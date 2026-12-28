@@ -84,9 +84,11 @@ pub(crate) fn grant_query(text: &str) -> Option<&str> {
 
 pub(super) fn prefix(text: &str) -> Option<(catalogue_search::Source, &str)> {
     let (name, words) = text.split_once(':')?;
-    // “Canada: A History” is also a perfectly ordinary title. Only the
-    // literal lowercase prefix selects the Canadian dataset portal.
-    if name.trim_end().eq_ignore_ascii_case("canada") && name != "canada" {
+    // “Canada: A History” and “Lab: A Memoir” are ordinary titles.
+    if ["canada", "lab"]
+        .into_iter()
+        .any(|id| name.trim_end().eq_ignore_ascii_case(id) && name != id)
+    {
         return None;
     }
     let source = catalogue_search::SOURCES
@@ -95,15 +97,23 @@ pub(super) fn prefix(text: &str) -> Option<(catalogue_search::Source, &str)> {
     Some((source, words))
 }
 
+/// A missing configuration cannot produce a picker offer or consent prompt.
+pub(crate) fn check_destination(engine: &Engine, text: &str) -> Result<(), EngineError> {
+    if let Some((source, _)) = prefix(text.trim_start_matches('\u{feff}').trim()) {
+        source.destination(engine)?;
+    }
+    Ok(())
+}
+
 /// Check for an explicit prefix before stripping any private filters.
-pub(super) fn requested_search(text: &str) -> Option<Result<catalogue_search::Search, EngineError>> {
+pub(super) fn requested_search(text: &str) -> Option<Result<(catalogue_search::Source, String), EngineError>> {
     prefix(text.trim_start_matches('\u{feff}').trim())?;
-    Some(explicit_search(&outgoing(text))?.map(|(search, _)| search))
+    Some(explicit_search(&outgoing(text))?.map(|(source, words)| (source, words.to_owned())))
 }
 
 /// Reserve the prefix even when its search is invalid. Only Method::Lookup
 /// may execute it, after the picker has disclosed these same words.
-fn explicit_search(text: &str) -> Option<Result<(catalogue_search::Search, &str), EngineError>> {
+fn explicit_search(text: &str) -> Option<Result<(catalogue_search::Source, &str), EngineError>> {
     let (source, words) = prefix(text)?;
     let words = words.trim();
     if words.starts_with(':')
@@ -114,7 +124,7 @@ fn explicit_search(text: &str) -> Option<Result<(catalogue_search::Search, &str)
     {
         return Some(Err(input()));
     }
-    Some(source.search(words, find::OFFERED).map(|search| (search, words)))
+    Some(catalogue_search::Source::validate(words, find::OFFERED).map(|()| (source, words)))
 }
 
 /// Where one identifier, reference text or address leads, before anything is asked.
@@ -231,7 +241,41 @@ impl Route {
     }
 }
 
-/// The full text and destinations behind the button, even if the screen shortens the text.
+/// The same snapshot supplies both the visible destination and the press token.
+pub(crate) struct Disclosure {
+    query: String,
+    to: Vec<To>,
+}
+
+impl Disclosure {
+    pub(crate) fn new(engine: &Engine, text: &str) -> Option<Self> {
+        let (query, mut to) = leaves(text)?;
+        if let Some((source, _)) = prefix(text.trim_start_matches('\u{feff}').trim())
+            && let Some(config) = source.destination(engine).ok()?
+        {
+            to = vec![To::Configured(source.id(), config.label())];
+        }
+        Some(Self { query, to })
+    }
+
+    pub(crate) fn token(&self) -> String {
+        consent(&self.query, &self.to)
+    }
+
+    pub(crate) fn say(&self, language: Language, id: &str, more: &[(&str, &str)]) -> String {
+        say_leaving(language, id, &self.query, &self.to, more)
+    }
+}
+
+pub(super) fn catalogue_consent(search: &catalogue_search::Search, words: &str) -> String {
+    let id = search.service().id();
+    let to = search
+        .configured_label()
+        .map_or(To::Service(id), |label| To::Configured(id, label));
+    consent(words, &[to])
+}
+
+#[cfg(test)]
 pub(crate) fn sent(text: &str) -> Option<String> {
     let (query, to) = leaves(text)?;
     Some(consent(&query, &to))
@@ -253,7 +297,7 @@ pub(super) fn leaves(text: &str) -> Option<(String, Vec<To>)> {
     }
     if let Some(search) = explicit_search(&text) {
         let (search, words) = search.ok()?;
-        return Some((words.to_owned(), vec![To::Service(search.service().id())]));
+        return Some((words.to_owned(), vec![To::Service(search.id())]));
     }
     if let Some(route) = Route::of(&text) {
         let route = route.ok()?;
@@ -289,6 +333,7 @@ pub(super) enum To {
     /// A service by its name in Settings.
     Service(&'static str),
     Host(String),
+    Configured(&'static str, String),
 }
 
 fn doi_sources() -> impl Iterator<Item = To> {
@@ -338,7 +383,7 @@ fn say_leaving(language: Language, id: &str, query: &str, to: &[To], more: &[(&s
     for to in to {
         let name = match to {
             To::Service(name) => catalogue::say(language, &format!("settings-online-service-{name}"), &[]),
-            To::Host(host) => host.clone(),
+            To::Host(host) | To::Configured(_, host) => host.clone(),
         };
         if !names.contains(&name) {
             names.push(name);
@@ -377,12 +422,14 @@ pub(crate) fn offers_row(engine: &Engine, text: &str) -> bool {
     if route.is_none() && crate::service::verification::is_reference(&text) {
         return false;
     }
-    let Some((_, to)) = leaves(&text) else { return false };
+    let Some(Disclosure { to, .. }) = Disclosure::new(engine, &text) else {
+        return false;
+    };
     let first = match to.first() {
         Some(To::Host(_)) if matches!(route, Some(Ok(Route::Grant(_)))) => Some(super::OnlineService::Crossref),
         // Opening a pasted address is separate from checking a library’s links.
         Some(To::Host(_)) => return true,
-        Some(To::Service(name)) => super::OnlineService::ALL
+        Some(To::Service(name) | To::Configured(name, _)) => super::OnlineService::ALL
             .into_iter()
             .find(|service| service.id() == *name),
         None => None,

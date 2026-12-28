@@ -265,9 +265,10 @@ impl EngineError {
                 | ErrorReason::OnlineService
                 | ErrorReason::OnlineOffline
                 | ErrorReason::OnlineLimited => R::Retry,
-                ErrorReason::OnlineActionsOff | ErrorReason::OnlineServiceOff | ErrorReason::UnpaywallEmailMissing => {
-                    R::ReviewSettings
-                }
+                ErrorReason::OnlineActionsOff
+                | ErrorReason::OnlineServiceOff
+                | ErrorReason::UnpaywallEmailMissing
+                | ErrorReason::LabCatalogueMissing => R::ReviewSettings,
                 ErrorReason::OnlineNotFound
                 | ErrorReason::OnlineDoiRegistry
                 | ErrorReason::OnlineInput

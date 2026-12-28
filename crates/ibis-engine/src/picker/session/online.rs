@@ -3,8 +3,8 @@
 use super::*;
 use crate::method::methods;
 use crate::online::{
-    AddRequest, AddUndo, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination, LookedUp,
-    LookupChoice, LookupRequest, UndoRequest,
+    AddRequest, AddUndo, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination,
+    Disclosure, LookedUp, LookupChoice, LookupRequest, UndoRequest,
 };
 use crate::picker::RowDetails;
 use crate::picker::commands::{self, Run, command};
@@ -240,13 +240,14 @@ impl Online {
         language: Language,
         offered: &[PickerActionId],
         sends: Option<&str>,
-        query: &str,
+        disclosure: Option<&Disclosure>,
     ) -> Option<PickerNotice> {
-        let (text, command) = if let Some(text) = &self.confirmation {
+        let (text, command) = if self.confirmation.is_some() {
             (
                 self.pdf_lookup.as_ref().map_or_else(
                     || {
-                        crate::online::say_sent(language, "picker-online-confirm-sends", text, &[])
+                        disclosure
+                            .map(|line| line.say(language, "picker-online-confirm-sends", &[]))
                             .unwrap_or_else(|| crate::catalogue::say(language, "picker-online-confirm-lookup", &[]))
                     },
                     |lookup| crate::online::say_sent_identifier(language, "picker-online-confirm-pdf", &lookup.id),
@@ -259,7 +260,7 @@ impl Online {
                 return None;
             }
             (
-                crate::online::say_sent(language, "picker-online-sends", query, &[])?,
+                disclosure?.say(language, "picker-online-sends", &[]),
                 Some(PickerActionId::LookupOnline),
             )
         } else {
@@ -529,17 +530,24 @@ impl PickerSession {
     }
 
     /// What the question to go online says a lookup would send.
-    pub(super) fn question(&self) -> Option<String> {
+    pub(super) fn disclosure(&self, engine: &Engine) -> Option<Disclosure> {
+        Disclosure::new(engine, self.online.confirmation.as_deref().unwrap_or(&self.query))
+    }
+
+    pub(super) fn question(&self, disclosure: Option<&Disclosure>) -> Option<String> {
+        self.online.confirmation.as_ref()?;
         match &self.online.pdf_lookup {
             Some(lookup) => Some(crate::online::lookup_input::sent_identifier(&lookup.id)),
-            None => crate::online::sent(self.online.confirmation.as_ref()?),
+            None => disclosure.map(Disclosure::token),
         }
     }
 
     /// Whether the question still asks about what the pressed screen said, so a press
     /// may switch lookups on and send it.
-    pub(in crate::picker) fn consents(&self, pressed: Option<&str>) -> bool {
-        self.awaiting_lookup_consent() && self.palette_input().is_none() && self.question().as_deref() == pressed
+    pub(in crate::picker) fn consents(&self, engine: &Engine, pressed: Option<&str>) -> bool {
+        self.awaiting_lookup_consent()
+            && self.palette_input().is_none()
+            && self.question(self.disclosure(engine).as_ref()).as_deref() == pressed
     }
 
     pub(in crate::picker) fn awaiting_lookup_consent(&self) -> bool {
@@ -581,7 +589,9 @@ impl PickerSession {
             lookup: if self.online.pdf.is_some() {
                 self.online.pdf_lookup.as_ref().map(|_| query.to_owned())
             } else {
-                crate::online::accepts_text(&crate::online::outgoing(query)).then_some(query.to_owned())
+                (crate::online::accepts_text(&crate::online::outgoing(query))
+                    && crate::online::lookup_input::check_destination(engine, query).is_ok())
+                .then(|| query.to_owned())
             },
             doi,
             url,
@@ -645,7 +655,7 @@ impl PickerSession {
                 return Err(crate::online::input());
             }
             // The question changed under the press. The new one waits for its own answer.
-            if !self.consents(pressed) {
+            if !self.consents(engine, pressed) {
                 return Ok(());
             }
             PickerActionId::LookupOnline
@@ -666,7 +676,7 @@ impl PickerSession {
             && !confirmed
             && let Some(text) = self.online_inputs(engine).lookup
         {
-            let sends = crate::online::sent(&text);
+            let sends = Disclosure::new(engine, &text).map(|line| line.token());
             if pressed.is_some() && sends.as_deref() != pressed {
                 return Ok(());
             }
@@ -680,17 +690,22 @@ impl PickerSession {
                 self.online.asked = sends;
             }
         }
-        self.execute_online(engine, command)
+        self.execute_online(engine, command, pressed)
     }
 
-    fn execute_online(&mut self, engine: &Engine, command: PickerActionId) -> Result<(), EngineError> {
+    fn execute_online(
+        &mut self,
+        engine: &Engine,
+        command: PickerActionId,
+        pressed: Option<&str>,
+    ) -> Result<(), EngineError> {
         self.online.confirmation = None;
         self.online.waiting = None;
         self.online.follow_up = None;
         // The message is about this command from here on, not about the last addition.
         self.online.cited = Cited::No;
         let cancel = Cancellation::default();
-        if let Err(error) = self.online_turn(engine, command, &cancel) {
+        if let Err(error) = self.online_turn(engine, command, pressed, &cancel) {
             // The first time, Zotero asks the person itself. The same button then goes on.
             let asks = error.reason == Some(ErrorReason::ZoteroAddAuthorization) && engine.ask_zotero().is_ok();
             let text = if asks {
@@ -701,7 +716,9 @@ impl PickerSession {
             };
             self.online.result = Some((text, false));
             self.online.follow_up = match error.reason {
-                Some(ErrorReason::OnlineActionsOff | ErrorReason::OnlineServiceOff) => Some(PickerActionId::Settings),
+                Some(
+                    ErrorReason::OnlineActionsOff | ErrorReason::OnlineServiceOff | ErrorReason::LabCatalogueMissing,
+                ) => Some(PickerActionId::Settings),
                 Some(
                     ErrorReason::OnlineOffline
                     | ErrorReason::OnlineLimited
@@ -876,6 +893,7 @@ impl PickerSession {
         if self.practice || !accepts_query(&text) || !crate::online::accepts_text(&text) {
             return Err(crate::online::input());
         }
+        crate::online::lookup_input::check_destination(engine, &text)?;
         // Only the very text that went out may go again unseen.
         let asked = self.online.asked.take().filter(|_| pressed && self.query == text);
         self.online.reset();
@@ -884,12 +902,12 @@ impl PickerSession {
         self.query = text;
         self.search(engine)?;
         // Structured entries and legal citations are read here, even with online actions off.
-        let sends = crate::online::sent(&self.query);
+        let sends = self.disclosure(engine).map(|line| line.token());
         if sends.is_none()
             && (crate::online::lookup_input::pasted_format(self.query.trim_start_matches('\u{feff}').trim()).is_some()
                 || crate::online::legal::parse(self.query.trim()).is_some())
         {
-            return self.execute_online(engine, PickerActionId::LookupOnline);
+            return self.execute_online(engine, PickerActionId::LookupOnline, None);
         }
         // An outside request is never a press, even for the same identifier twice.
         if !pressed {
@@ -1003,6 +1021,7 @@ impl PickerSession {
         &mut self,
         engine: &Engine,
         command: PickerActionId,
+        pressed: Option<&str>,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
         use PickerActionId::*;
@@ -1028,7 +1047,7 @@ impl PickerSession {
                         cff: None,
                         style: None,
                     };
-                    let result = engine.call::<methods::Lookup>(request, cancel)?.data;
+                    let result = crate::online::picker_lookup(engine, request, pressed, cancel)?.data;
                     self.palette_highlight = None;
                     if let Some(found) = result.found {
                         self.take_lookup(engine, identifier, found, cancel)?;

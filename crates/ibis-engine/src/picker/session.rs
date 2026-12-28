@@ -3807,9 +3807,13 @@ impl PickerSession {
             });
         let card = self.offers_lookup_on_card(&online);
         // While the question to go online stands, it says so itself.
-        let sends = (online.contains(&PickerActionId::LookupOnline) && !self.awaiting_lookup_consent())
-            .then(|| crate::online::sent(&self.query))
+        let disclosure = (online.contains(&PickerActionId::LookupOnline) || self.awaiting_lookup_consent())
+            .then(|| self.disclosure(engine))
             .flatten();
+        let sends = disclosure
+            .as_ref()
+            .filter(|_| !self.awaiting_lookup_consent())
+            .map(crate::online::Disclosure::token);
         let lookup = sends
             .as_deref()
             .filter(|_| {
@@ -3824,7 +3828,8 @@ impl PickerSession {
                     && !self.query.trim_start().starts_with('-')
             })
             .filter(|_| crate::online::lookup_input::offers_row(engine, &self.query))
-            .and_then(|_| crate::online::say_sent(language, "picker-look-sends", &self.query, &[]));
+            .and(disclosure.as_ref())
+            .map(|line| line.say(language, "picker-look-sends", &[]));
         // With no match, the card or the marked row has the same line and button.
         let online_notice = input
             .is_none()
@@ -3833,7 +3838,7 @@ impl PickerSession {
                     language,
                     &online,
                     sends.as_deref().filter(|_| !card && lookup.is_none()),
-                    &self.query,
+                    disclosure.as_ref(),
                 )
             })
             .flatten();
@@ -3923,7 +3928,8 @@ impl PickerSession {
             target_app: self.opening.target_app.as_ref().map(|app| app.id.as_str()),
             query: &self.query,
             sends: sends.as_deref(),
-            question: self.question(),
+            disclosure: disclosure.as_ref(),
+            question: self.question(disclosure.as_ref()),
             has_rows: input.is_some() || self.rows().next().is_some(),
             hidden: self.found.as_ref().and_then(|found| found.hidden.as_ref()),
             palette: input.is_some(),
@@ -3985,7 +3991,8 @@ impl PickerSession {
         {
             empty.title.clone_from(message);
             empty.detail = (sends.as_ref())
-                .and_then(|_| crate::online::say_sent(language, "picker-online-sends", &self.query, &[]));
+                .and(disclosure.as_ref())
+                .map(|line| line.say(language, "picker-online-sends", &[]));
         }
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
         let mut sections = self

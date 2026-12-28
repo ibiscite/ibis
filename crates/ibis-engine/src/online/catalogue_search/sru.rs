@@ -25,7 +25,7 @@ enum Node {
 
 type Fields = BTreeMap<String, Vec<String>>;
 
-pub(super) fn read(body: &[u8], limit: usize) -> Result<(u64, Records), EngineError> {
+pub(super) fn read(body: &[u8], limit: usize, catalogue_host: &str) -> Result<(u64, Records), EngineError> {
     use Node::*;
     let mut xml = NsReader::from_str(std::str::from_utf8(body).map_err(|_| service())?);
     xml.config_mut().expand_empty_elements = true;
@@ -92,7 +92,7 @@ pub(super) fn read(body: &[u8], limit: usize) -> Result<(u64, Records), EngineEr
                 Record => {
                     returned += 1;
                     if returned <= limit
-                        && let Some(row) = record(&fields)
+                        && let Some(row) = record(&fields, catalogue_host)
                     {
                         rows.push(row);
                     }
@@ -112,7 +112,7 @@ pub(super) fn read(body: &[u8], limit: usize) -> Result<(u64, Records), EngineEr
     Ok((count, rows))
 }
 
-fn record(fields: &Fields) -> Option<(String, Value)> {
+fn record(fields: &Fields, catalogue_host: &str) -> Option<(String, Value)> {
     let first = |key: &str| fields.get(key)?.first().map(String::as_str);
     let ids = fields.get("identifier").map_or(&[][..], Vec::as_slice);
     let url = ids
@@ -160,9 +160,11 @@ fn record(fields: &Fields) -> Option<(String, Value)> {
     if kind != "book"
         && let Some(url) = url
         && let Ok(parsed) = url::Url::parse(url)
+        && let Some(host) = parsed.host_str().map(|host| host.trim_end_matches('.'))
+        && host != catalogue_host
         && !matches!(
-            parsed.host_str(),
-            Some("catalogue.bnf.fr" | "d-nb.info" | "portal.dnb.de" | "swisscovery.slsp.ch")
+            host,
+            "catalogue.bnf.fr" | "d-nb.info" | "portal.dnb.de" | "swisscovery.slsp.ch"
         )
     {
         item["URL"] = json!(url);
