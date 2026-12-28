@@ -432,7 +432,6 @@ pub enum Reply {
     ReadingWeek(health::Checked<ReadingWeekResult>),
     PageImage(health::Checked<PageImageResult>),
     Share(Box<health::Checked<ShareResult>>),
-    Upload(Box<health::Checked<UploadResult>>),
     ExportBib(health::Checked<ExportBibResult>),
     Fields(FieldsResult),
     Placement(PlacementResult),

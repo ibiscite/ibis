@@ -52,8 +52,6 @@ With Search empty, the footer can show how many entries need checking. **Check L
 
 ### Rows by reference type
 
-What the engine sends today:
-
 | Type | Byline after the people | Date |
 | --- | --- | --- |
 | Journal article | Journal volume(issue) | Year |
@@ -61,20 +59,6 @@ What the engine sends today:
 | Everything else | The book, publisher or other container | Year |
 
 A missing part is left out. The Mac adds the kind for a dataset or software.
-
-Planned, chosen by the maintainer from mock-ups: the byline's middle part follows
-the type. Books show publisher and edition; chapters "in" the editor and book;
-theses the degree and institution; reports the series and number; video and
-audio the host and length; preprints the server and the word "Preprint";
-software its version.
-
-### One work in several libraries
-
-Planned ([#2423](https://github.com/ibiscite/ibis/issues/2423)): when libraries
-are searched together, records with exactly the same DOI share one row that lists
-their libraries, and the person chooses which to cite from. Records are never
-merged, and nothing groups on titles, authors or near matches. What Return does
-before that choice is still open.
 
 ## Search rules
 

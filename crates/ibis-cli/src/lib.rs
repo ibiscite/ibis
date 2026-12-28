@@ -128,8 +128,7 @@ fn public_actions() -> impl Iterator<Item = Method> {
 
 // Schema describes the protocol too. Only product actions are call targets.
 fn cli_methods() -> impl Iterator<Item = Method> {
-    // A program can upload only by typing the command, never through call.
-    public_actions().chain([Method::Upload, Method::Schema, Method::Call])
+    public_actions().chain([Method::Schema, Method::Call])
 }
 
 #[derive(Clone)]
@@ -1267,7 +1266,10 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         return Ok(Execution::Result(local(zotero_web::run(&backend, args, input)?), None));
     }
     if name == "accounts" {
-        return Ok(Execution::Result(local(accounts::run(args, input)?), None));
+        return Ok(Execution::Result(
+            local(accounts::run(args, input, mode.stdin_terminal())?),
+            None,
+        ));
     }
     if name == "shared-bib" {
         return Ok(Execution::Result(local(shared_bib::run(args)?), None));
@@ -1580,7 +1582,7 @@ fn open_libraries_using(
     // with part of it; the others can't, or they would leave papers out or cite the wrong one.
     if !named
         && !matches.get_flag("app-libraries")
-        && let Some((verb @ ("check" | "pack" | "upload" | "new-works" | "correct-pages"), args)) = matches.subcommand()
+        && let Some((verb @ ("check" | "pack" | "new-works" | "correct-pages"), args)) = matches.subcommand()
         // Beside the real manuscript, wherever the person's link to it is.
         && let Some(document) = commands::chosen(args, "document")?
     {

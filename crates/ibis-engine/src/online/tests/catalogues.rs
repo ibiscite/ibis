@@ -209,7 +209,7 @@ fn courtlistener_checks_only_reporter_citations_once_and_keeps_conflicts_visible
 /// Checking a document asks about each case it cites once, and sends no party's name.
 #[test]
 fn a_document_check_asks_about_the_cases_it_cites() {
-    use crate::online::cases::Holds;
+    use crate::online::cases::{Holds, Parties};
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
@@ -257,7 +257,7 @@ fn a_document_check_asks_about_the_cases_it_cites() {
     assert!(matches!(other, Holds::Another { name, .. } if name == "Vale v. Northwind"));
     assert_eq!(**right, Holds::Case { decided: None });
     assert_eq!(**silent, Holds::Unanswered);
-    assert!(matches!(several, Holds::Several { named: false, links } if links.len() == 2));
+    assert!(matches!(several, Holds::Several { parties: Parties::Unknown, links } if links.len() == 2));
     assert_eq!(**year, Holds::Case { decided: Some(1999) });
     let requests = server.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);

@@ -2,13 +2,23 @@
 //! Ibis. A token goes in and is never shown again.
 use crate::service::accounts::{self, ServiceAccount};
 use ibis_core::contract::settings::SettingsEntryPurpose as Purpose;
-use ibis_core::contract::{EngineError, ErrorCode};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 
-/// One service's account, and whether a token is saved for it.
+/// Where the token a service gets is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TokenPlace {
+    PasswordStore,
+    /// This computer has no password store, and the environment names the token.
+    Environment,
+    None,
+}
+
+/// One service's account, and where its token is kept.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SavedAccount {
     pub name: &'static str,
-    pub saved: bool,
+    pub token: TokenPlace,
     /// Where the person makes a token.
     pub manage: &'static str,
 }
@@ -33,13 +43,29 @@ fn named(wanted: &str) -> Result<ServiceAccount, EngineError> {
         .ok_or_else(|| ErrorCode::BadInput.into())
 }
 
-/// Every account, with what the password store says about it.
+/// Every account, with the token a request to it would carry.
 pub fn list() -> Result<Vec<SavedAccount>, EngineError> {
-    accounts::offered()
-        .map(|account| {
+    let found: Vec<_> = accounts::offered()
+        .map(|account| (account, accounts::token(&account)))
+        .collect();
+    // Without a password store nothing else can be saved, which is no reason
+    // to leave out the token that is used.
+    let environment = found
+        .iter()
+        .any(|(_, token)| matches!(token, Ok(Some((_, accounts::Kept::Environment)))));
+    found
+        .into_iter()
+        .map(|(account, token)| {
+            let token = match token {
+                Ok(Some((_, accounts::Kept::PasswordStore))) => TokenPlace::PasswordStore,
+                Ok(Some((_, accounts::Kept::Environment))) => TokenPlace::Environment,
+                Ok(None) => TokenPlace::None,
+                Err(error) if environment && error.reason == Some(ErrorReason::StoreUnavailable) => TokenPlace::None,
+                Err(error) => return Err(error),
+            };
             Ok(SavedAccount {
                 name: name(&account),
-                saved: accounts::read(account.store)?.is_some(),
+                token,
                 manage: account.manage,
             })
         })

@@ -146,19 +146,13 @@ fn certainly_after(later: &str, earlier: &str) -> bool {
 /// written by hand, and others beside it may have none.
 pub(super) fn knows_every_doi(document: &crate::OnlineDocument) -> bool {
     let snapshot = &document.snapshot;
-    let cited: Option<BTreeSet<String>> = match &document.items {
-        Some(items) => items
-            .iter()
-            .map(|item| record_doi(snapshot.get(item)?.object.as_record()?))
-            .collect(),
-        None => snapshot
-            .objects()
-            .iter()
-            .filter_map(|found| found.object.as_record())
-            .map(record_doi)
-            .collect(),
-    };
+    let cited: Option<BTreeSet<String>> = document
+        .items
+        .iter()
+        .map(|item| record_doi(snapshot.get(item)?.object.as_record()?))
+        .collect();
     document.unresolved == 0
+        && !document.cites_more
         && cited.is_some_and(|cited| {
             let mut typed = document.links.dois.iter();
             typed.all(|typed| cited.iter().any(|doi| doi.eq_ignore_ascii_case(typed)))

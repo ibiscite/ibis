@@ -122,6 +122,38 @@ pub(crate) fn change(account: Account, value: Option<&str>) -> Result<(), Engine
     .map_err(store_error)
 }
 
+/// Where a token comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kept {
+    PasswordStore,
+    /// The environment variable a server without a password store can use.
+    Environment,
+}
+
+/// The token a request to this service carries, and where it is kept. The one
+/// saved wins; the environment counts only where nothing can be saved.
+pub(crate) fn token(account: &ServiceAccount) -> Result<Option<(String, Kept)>, EngineError> {
+    let environment = (account.purpose == Purpose::CourtListenerToken)
+        .then(|| std::env::var("COURTLISTENER_API_TOKEN").ok())
+        .flatten();
+    chosen(read(account.store), environment)
+}
+
+fn chosen(
+    saved: Result<Option<String>, EngineError>,
+    environment: Option<String>,
+) -> Result<Option<(String, Kept)>, EngineError> {
+    match saved {
+        Ok(token) => Ok(token.map(|token| (token, Kept::PasswordStore))),
+        Err(error) if error.reason == Some(ErrorReason::StoreUnavailable) => environment
+            .map(|token| token.trim().to_owned())
+            .filter(|token| valid_token(token))
+            .map(|token| Some((token, Kept::Environment)))
+            .ok_or(error),
+        Err(error) => Err(error),
+    }
+}
+
 /// A short local key ID distinguishes accounts even when a provider does
 /// not expose a username offline. Never display any part of the token.
 pub(crate) fn key_id(token: &str) -> String {
@@ -161,6 +193,25 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_token_wins_and_the_environment_counts_only_without_a_password_store() {
+        let environment = || Some(" from-server ".to_owned());
+        let saved = |token: &str| Ok(Some(token.to_owned()));
+        assert_eq!(
+            chosen(saved("from-settings"), environment()).unwrap(),
+            Some(("from-settings".into(), Kept::PasswordStore))
+        );
+        // Forgotten in Settings means forgotten.
+        assert_eq!(chosen(Ok(None), environment()).unwrap(), None);
+        assert!(chosen(Err(store_error(SecretError::Locked)), environment()).is_err());
+        let nowhere = || Err(store_error(SecretError::Unavailable));
+        assert_eq!(
+            chosen(nowhere(), environment()).unwrap(),
+            Some(("from-server".into(), Kept::Environment))
+        );
+        assert!(chosen(nowhere(), None).is_err());
+    }
 
     #[test]
     fn account_status_does_not_collapse_a_store_problem_into_sign_out() {
