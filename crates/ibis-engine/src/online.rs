@@ -12,6 +12,7 @@ mod medical;
 mod place;
 mod providers;
 mod review;
+pub(crate) mod shared_bib;
 mod software;
 pub(crate) mod status;
 pub(crate) mod zenodo;

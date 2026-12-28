@@ -37,6 +37,24 @@ final class PickerTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testAClosestMatchKeepsItsMissingWordInEveryRowSize() {
+        let missing = PickerLinePart(priority: 3, text: "Missing “2019”")
+        let row = PickerRow(about: nil, authorCount: 1, authors: ["Ada Moss"], bylines: ["Ada Moss"], citation: nil,
+                            citationKey: nil, cite: "fixture", command: nil, dateText: "2018", firstAuthor: "Moss",
+                            flag: nil, fullByline: "Ada Moss", id: ItemRef(key: "moss", library: "fixture"),
+                            itemType: "book", journal: nil, kind: .book, kindLabel: "Book",
+                            lineParts: [PickerLinePart(priority: 1, text: "Moss"), missing], marks: nil,
+                            matchReasons: [missing.text, "Matches “tides”"], sentence: nil, title: "Invented tides",
+                            year: "2018")
+        for size in [Density.small, .medium, .large] {
+            let view = ResultRow(row: row, highlighted: false, emphasized: false, added: false,
+                                 note: nil, number: nil, size: size)
+            XCTAssertTrue(view.bylineParts.contains(missing))
+            XCTAssertTrue(view.spokenLabel.contains("Missing “2019”, Matches “tides”"))
+        }
+    }
+
     func testAPlusKeyChordKeepsThePlusKeyAndItsModifier() throws {
         let plus = try XCTUnwrap(PickerActionKey(PickerKeyChord(key: "+", modifiers: [.control])))
         XCTAssertEqual(plus.key, "+")

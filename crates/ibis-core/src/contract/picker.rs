@@ -29,6 +29,9 @@ pub struct PickerOpenRequest {
     /// A local document's display name and an opaque identity, if the shell knows them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_document: Option<PickerHistoryDocument>,
+    /// The one-use handoff from Writer's Add Citation command.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub writer_token: Option<String>,
     pub app: Option<String>,
     /// An opaque identifier for the lifetime of the picker app process.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -512,7 +515,8 @@ impl PickerFix {
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerLinePart {
     pub text: String,
-    /// Higher priorities keep their width first. The date has the highest.
+    /// Higher priorities keep their width first: 2 is the date. 3 warns that the row is only
+    /// near what was typed, and stands in rows of every size.
     pub priority: u32,
 }
 
@@ -1326,9 +1330,12 @@ pub enum PickerRowAction {
     CopyAiQuestion,
     /// The DOI or web page in the browser.
     OpenLink,
+    /// List this reference's local files for an explicit choice.
+    Attachments,
     /// The local PDF in the system's PDF app.
     OpenPdf,
     OpenPreview,
+    Highlights,
     /// The PDF in Zotero's reader.
     OpenPdfInZotero,
     OpenAtPage,
@@ -1347,6 +1354,33 @@ pub enum PickerRowAction {
     AddLookupZotero,
     /// The notice, DOI or archived copy that the row's flag names.
     OpenFlagged,
+}
+
+/// One resident file. Only the engine resolves its opaque identity to a path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerAttachment {
+    pub id: String,
+    pub label: String,
+    pub can_open: bool,
+    /// Suggested name for the save dialog.
+    pub name: String,
+}
+
+/// A read-only view of just the requested row, sent once and never kept in the picker state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerHighlights {
+    pub title: String,
+    pub reference: String,
+    pub marks: Vec<PickerHighlight>,
+    /// When there are no marks, distinguishes an empty list from an unavailable source.
+    pub message: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerHighlight {
+    pub page: Option<String>,
+    pub quote: String,
+    pub comment: Option<String>,
 }
 
 /// One act the shell performs once, after applying the reply that carries
@@ -1380,8 +1414,18 @@ pub enum PickerEffect {
         /// The search that shows this row, for the preview to open at its words.
         words: Option<String>,
     },
+    Highlights {
+        value: PickerHighlights,
+    },
     QuickLook {
         uris: Vec<String>,
+    },
+    /// Present each file with its own Open and Save As commands.
+    Attachments {
+        item: ItemRef,
+        files: Vec<PickerAttachment>,
+        open: String,
+        save: String,
     },
     /// Show this `file:` URI selected in the file manager.
     Reveal {
@@ -1830,6 +1874,17 @@ pub enum PickerIntent {
         id: super::Fingerprint,
         decision: PickerOutputDecision,
         file: Option<String>,
+    },
+    /// The exact file selected from [`PickerEffect::Attachments`].
+    OpenAttachment {
+        item: ItemRef,
+        attachment: String,
+    },
+    SaveAttachment {
+        item: ItemRef,
+        attachment: String,
+        destination: String,
+        replace: bool,
     },
     /// Save a copy of the row's PDF at `destination`, a path the person
     /// chose in a save dialog after [`PickerEffect::SaveCopy`].

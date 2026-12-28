@@ -1,6 +1,43 @@
 import AppKit
 import SwiftUI
 
+private struct SavedHighlights: View {
+    let value: PickerHighlights
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
+            Text(verbatim: value.title).macTextStyle(.title3).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: DesignTokens.gapSection) {
+                    Text(verbatim: value.reference).macTextStyle(.headline)
+                    if let message = value.message {
+                        Text(verbatim: message).macTextStyle(.body)
+                    }
+                    ForEach(value.marks.indices, id: \.self) { index in
+                        let mark = value.marks[index]
+                        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                            if let page = mark.page {
+                                Text(verbatim: page).macTextStyle(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Text(verbatim: mark.quote).macTextStyle(.body)
+                            if let comment = mark.comment {
+                                Text(verbatim: comment).macTextStyle(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .textSelection(.enabled)
+            }
+            Button(PickerWords.text(.closeWindow)) { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(DesignTokens.gapPage)
+        .frame(width: CGFloat(LayoutTokens.pickerCompactMacWidth), height: CGFloat(LayoutTokens.sheetHeight))
+    }
+}
+
 struct PickerView: View {
     @ObservedObject var store: PickerStore
     @FocusState private var focusedControl: PickerControl?
@@ -27,6 +64,15 @@ struct PickerView: View {
             .tint(store.accent.pickerColor(contrast))
         } else {
             picker
+                .sheet(isPresented: Binding(
+                    get: { store.savedHighlights != nil },
+                    set: { if !$0 { store.savedHighlights = nil } }
+                ), onDismiss: { store.restoreSearchFocus() }) {
+                    if let value = store.savedHighlights {
+                        SavedHighlights(value: value)
+                            .environment(\.pickerScale, scale)
+                    }
+                }
         }
     }
 
@@ -709,7 +755,8 @@ struct ResultRow: View {
         }
         .macTextStyle(.subheadline)
         .foregroundStyle(MacLayout.selectionInk(emphasized, otherwise: supportingInk))
-        .fixedSize(horizontal: size == .small && row.citation == nil, vertical: false)
+        // Long missing words share a small row with the title instead of pushing it out.
+        .fixedSize(horizontal: size == .small && row.citation == nil && missing == nil, vertical: false)
         .frame(maxWidth: size == .small ? nil : .infinity, alignment: .leading)
         if size == .large, let passage {
             Text(passage.styled(selected: emphasized)).macTextStyle(.subheadline).lineLimit(1)
@@ -733,8 +780,11 @@ struct ResultRow: View {
         return Text(passage.styled(selected: emphasized)).font(scale.font(.body))
     }
 
-    /// A small row has room for who and when. Under a sentence stands the paper it is from.
-    private var bylineParts: [PickerLinePart] {
+    /// The words a closest match lacks, which the engine keeps in every row size.
+    private var missing: PickerLinePart? { row.lineParts.first { $0.priority == 3 } }
+
+    /// A small row has room for who and when, and for what a closest match lacks. Under a sentence stands the paper it is from.
+    var bylineParts: [PickerLinePart] {
         let who = [row.firstAuthor, row.year].compactMap { $0 }.joined(separator: ", ")
         // A whole citation made before says below it which works it has and how long ago.
         if row.citation != nil { return row.lineParts }
@@ -744,7 +794,10 @@ struct ResultRow: View {
             if size == .small { return [place] }
             return [place, PickerLinePart(priority: 2, text: who), PickerLinePart(priority: 0, text: size == .large ? row.journal ?? "" : row.title)]
         }
-        if size == .small { return [PickerLinePart(priority: 1, text: who)] }
+        if size == .small {
+            guard let missing else { return [PickerLinePart(priority: 1, text: who)] }
+            return who.isEmpty ? [missing] : [PickerLinePart(priority: 2, text: who), missing]
+        }
         guard let passage else { return row.lineParts }
         // The sentence itself says why the row is here, so the place it was published comes back.
         if size == .large {

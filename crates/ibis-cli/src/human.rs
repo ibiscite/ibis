@@ -1652,6 +1652,7 @@ fn test_search(hits: Vec<ibis_engine::SearchHit>) -> Response {
         kept_words: false,
         parsed_query: Default::default(),
         ignored: Vec::new(),
+        has_completions: false,
         hint: None,
         source_health: SourceHealth::of(std::iter::empty()),
     })))
@@ -1692,6 +1693,7 @@ mod terminal_tests {
             display: None,
             matched: vec![],
             partial: false,
+            clues: vec![],
             updates: Vec::new(),
             dead_link: false,
             typo: false,

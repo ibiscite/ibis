@@ -1437,14 +1437,33 @@ impl ZoteroReading {
         // must not consume any of the allowance for full text either.
         let mut locations = transport.with_byte_budget(32 * 1024 * 1024);
         let mut transport = transport.with_byte_budget(32 * 1024 * 1024);
-        let add = |content: &mut ibis_core::search::SearchContent, parent, key: &str, text: &str, pages, pdf: bool| {
-            if !pdf {
-                content.add_other_attachment(parent, key, text)
-            } else if let Some(parts) = fulltext::pages(text, pages) {
-                content.add_pdf(parent, key, &parts, Some(1), Some(text))
+        let add = |content: &mut ibis_core::search::SearchContent,
+                   parent,
+                   key: &str,
+                   text: &str,
+                   (pages, total): (Option<u32>, Option<u32>),
+                   media: &str| {
+            let (fits, partial) = if media.eq_ignore_ascii_case("application/pdf") {
+                let verified = fulltext::pages(text, pages);
+                // Only verified breaks establish that a particular page has no words.
+                let partial = pages.zip(total).is_some_and(|(read, total)| read < total)
+                    || verified
+                        .as_deref()
+                        .unwrap_or(&[text])
+                        .iter()
+                        .any(|page| !crate::reading::has_searchable_text(page));
+                let first = verified.as_ref().map(|_| 1);
+                let parts = verified.unwrap_or_else(|| text.split('\u{c}').collect());
+                (content.add_pdf(parent, key, &parts, first, Some(text)), partial)
             } else {
-                let parts = text.split('\u{c}').collect::<Vec<_>>();
-                content.add_pdf(parent, key, &parts, None, Some(text))
+                (content.add_other_attachment(parent, key, text), false)
+            };
+            if !fits {
+                SearchRead::Budget
+            } else if partial {
+                SearchRead::Partial
+            } else {
+                SearchRead::Complete
             }
         };
         let item = |library: &LibraryId, key: &str| ItemRef {
@@ -1512,8 +1531,6 @@ impl ZoteroReading {
                         match read(&parent, file, counts) {
                             _ if cancelled() || !permitted() => SearchRead::Refused(Refusal::TimedOut),
                             Ok(found) => {
-                                let pages = found.indexed_pages;
-                                let total = found.total_pages;
                                 source = Some(SearchFile {
                                     stamp: self
                                         .data
@@ -1530,20 +1547,14 @@ impl ZoteroReading {
                                     location: file.location.into(),
                                     imported: file.imported,
                                 });
-                                if !add(
+                                add(
                                     content,
                                     parent,
                                     file.key,
                                     &found.text,
-                                    pages,
-                                    media.eq_ignore_ascii_case("application/pdf"),
-                                ) {
-                                    SearchRead::Budget
-                                } else if pages.zip(total).is_some_and(|(read, total)| read < total) {
-                                    SearchRead::Partial
-                                } else {
-                                    SearchRead::Complete
-                                }
+                                    (found.indexed_pages, found.total_pages),
+                                    media,
+                                )
                             }
                             Err(reason) => reason,
                         }
@@ -1592,11 +1603,10 @@ impl ZoteroReading {
             if cancelled() || !content.has_room() {
                 return;
             }
-            let mut searched = |id, revision, complete: bool| {
-                let read = if complete {
-                    SearchRead::Complete
-                } else {
-                    SearchRead::Refused(Refusal::TooLarge)
+            let mut searched = |id, revision, read| {
+                let read = match read {
+                    SearchRead::Budget => SearchRead::Refused(Refusal::TooLarge),
+                    other => other,
                 };
                 searched(id, read, Some(SearchOrigin::Desktop(revision)));
             };
@@ -1617,8 +1627,8 @@ impl ZoteroReading {
                                         item(id, parent),
                                         key,
                                         &indexed.text,
-                                        indexed.indexed_pages,
-                                        file.content_type.eq_ignore_ascii_case("application/pdf"),
+                                        (indexed.indexed_pages, indexed.total_pages),
+                                        &file.content_type,
                                     ),
                                 );
                             }
@@ -1632,7 +1642,8 @@ impl ZoteroReading {
                         .zip(self.closed.as_ref().and_then(|closed| closed.get(id)))
                     {
                         for (parent, attachments) in parents {
-                            for attachment in attachments.iter().filter(|attachment| attachment.indexed.is_some()) {
+                            for attachment in attachments {
+                                let Some(counts) = attachment.indexed else { continue };
                                 if cancelled() || !content.has_room() {
                                     return;
                                 }
@@ -1647,8 +1658,8 @@ impl ZoteroReading {
                                             item(id, parent),
                                             &attachment.key,
                                             &text,
-                                            attachment.indexed.and_then(|counts| counts.indexed_pages),
-                                            attachment.content_type.eq_ignore_ascii_case("application/pdf"),
+                                            (counts.indexed_pages, counts.total_pages),
+                                            &attachment.content_type,
                                         ),
                                     );
                                 }
@@ -1893,9 +1904,8 @@ impl ZoteroReading {
         parent: &ItemRef,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<Vec<crate::zotero_local::ItemAnnotation>, ZoteroError> {
-        let Some(data) = &self.data else {
-            return Ok(Vec::new());
-        };
+        // Losing the live API without a database to fall back to is not an empty page.
+        let data = self.data.as_ref().ok_or(ZoteroError::Location)?;
         Ok(closed::annotations(data, library, &parent.key, cancelled)?)
     }
 

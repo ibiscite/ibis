@@ -108,6 +108,24 @@ def target_dir(cwd):
     return (cwd / os.environ.get("CARGO_TARGET_DIR", os.environ.get("CARGO_BUILD_TARGET_DIR", "target"))).resolve()
 
 
+def private_target(cwd):
+    return target_dir(cwd) == cwd.resolve() / "target" and not (cwd / "target").is_symlink()
+
+
+@contextmanager
+def workspace_wrapper(cwd):
+    """Cargo hashes this path into workspace artifacts only. Keep it for both halves of a test."""
+    if (not local() or os.name == "nt" or "RUSTC_WORKSPACE_WRAPPER" in os.environ
+            or "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER" in os.environ or private_target(cwd)):
+        yield
+        return
+    os.environ["RUSTC_WORKSPACE_WRAPPER"] = str(Path(__file__).resolve().with_name("workspace-rustc.sh"))
+    try:
+        yield
+    finally:
+        del os.environ["RUSTC_WORKSPACE_WRAPPER"]
+
+
 @contextmanager
 def keep_target(cwd=Path(".")):
     """Sweep must spare the binaries until the last test has finished."""
@@ -171,8 +189,7 @@ def nextest_selection(command, cwd):
     if command[:3] != ["cargo", "nextest", "run"] or "--locked" not in command:
         return None
     # Another checkout can replace a shared target's executables between phases.
-    target = target_dir(cwd)
-    if target != cwd.resolve() / "target" or (cwd / "target").is_symlink():
+    if not private_target(cwd):
         return None
     # Custom target triples and separate build directories need nextest's own discovery.
     if "CARGO_BUILD_TARGET" in os.environ or "CARGO_BUILD_BUILD_DIR" in os.environ:
@@ -226,7 +243,7 @@ def run_nextest(selection, finish, **options):
 def run(command, finish, **options):
     """Only compilation holds the turn. Even a hung test leaves other builds free."""
     cwd = Path(options.get("cwd", "."))
-    with keep_target(cwd):
+    with keep_target(cwd), workspace_wrapper(cwd):
         if local() and not os.environ.get("IBIS_BUILD_TURN") and (selection := nextest_selection(command, cwd)):
             return run_nextest(selection, finish, **options)
         return run_protected(command, finish, **options)

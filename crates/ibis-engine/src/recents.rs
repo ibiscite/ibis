@@ -208,7 +208,7 @@ fn merge_group(groups: &mut Vec<RecentGroup>, mut update: RecentGroup) {
     groups.truncate(MAX_GROUPS);
 }
 
-fn valid_document(document: &PickerHistoryDocument) -> bool {
+pub(crate) fn valid_document(document: &PickerHistoryDocument) -> bool {
     valid(&document.name)
         && !document.name.contains(['/', '\\'])
         && !document.name.chars().any(ibis_core::model::is_hidden)

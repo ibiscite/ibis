@@ -128,6 +128,7 @@ fn picker_turn(params: &Value) -> bool {
                     "site",
                     "identity",
                     "history_document",
+                    "writer_token",
                 ]
                 .iter()
                 .all(|k| p[*k].is_null())

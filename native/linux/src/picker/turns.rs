@@ -289,6 +289,7 @@ impl Picker {
             let mut editing = None;
             let turn = match input {
                 Input::Open(_) | Input::Reload | Input::ReopenLibrary => Turn::Open {
+                    writer_token: self.writer_token.borrow().clone(),
                     editor: match input {
                         Input::Open(ref editor) => editor.clone(),
                         _ => self.editor.borrow().clone(),
@@ -545,6 +546,7 @@ impl Picker {
             .delivery
             .enabled
             .set(opened.tray_paste.as_ref().is_some_and(|paste| paste.enabled));
+        picker.placement.preference.set(Some(opened.picker_placement));
         picker.apply_picker_preferences(opened.picker_size, opened.search_icon, opened.double_click_sends);
         picker.apply_look(opened.appearance, opened.accent, opened.density, opened.text_size);
         picker.show_item_type.set(opened.show_item_type);
@@ -1092,7 +1094,13 @@ impl Picker {
                     if matches!(state.effect, Some(PickerEffect::ReopenLibrary {})) {
                         picker.perform_effect(PickerEffect::ReopenLibrary {}, None);
                         state.effect = None;
-                    } else if !current_press || !current && matches!(state.effect, Some(PickerEffect::Run { .. })) {
+                    } else if !current_press
+                        || !current
+                            && matches!(
+                                state.effect,
+                                Some(PickerEffect::Run { .. } | PickerEffect::Highlights { .. })
+                            )
+                    {
                         state.effect = None;
                     }
                     picker.take_delivery(&mut state);
