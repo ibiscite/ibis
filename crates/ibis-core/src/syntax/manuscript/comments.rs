@@ -196,8 +196,8 @@ fn python_string(text: &str, at: usize, work: &mut Work<'_>, depth: usize) -> Op
     }) {
         i += offset;
         let rest = &text[i..];
-        if rest.starts_with('\\') {
-            i = if formatted && rest[1..].starts_with(['{', '}']) {
+        if let Some(after) = rest.strip_prefix('\\') {
+            i = if formatted && after.starts_with(['{', '}']) {
                 i + 1
             } else {
                 escaped(text, i)
