@@ -1644,7 +1644,7 @@ home-pages-saved =
     }
 home-pages-changed = 確認後に書類、ライブラリ、添付ファイルのいずれかが変更されたため、何も保存されませんでした。もう一度ページ番号を確認してください。
 home-pages-apply = コピーを保存するには、--apply に確認した各ページのIDを、--to に新しいファイルを指定して、もう一度コマンドを実行してください。
-home-pages-limits = 出典表記に隣接する引用文だけを、印刷ページ番号のある添付ファイルと照合できます。参考文献には差し替え後の版だけを添付してください。ここではWordとOpenDocumentの書類は確認のみで、修正はできません。書類から読み込む別のファイルは確認の対象外です。他のファイルへのリンクが切れないよう、コピーは元の書類と同じフォルダに保存してください。
+home-pages-limits = 出典表記に隣接する引用文だけを、印刷ページ番号のある添付ファイルと照合できます。参考文献には差し替え後の版だけを添付してください。テキストボックス内、手で変更した出典表記、書類から読み込む別のファイルは修正されません。他のファイルへのリンクが切れないよう、コピーは元の書類と同じフォルダに保存してください。
 home-pages-unresolved = { $key }、{ $page }ページ：{ $why }
 home-pages-unresolved-found = { $key }、{ $page }ページ：{ $why }該当ページ：{ $pages }。
 home-pages-no-quotation = この出典表記に隣接する引用文がないため、照合できません。
@@ -1657,7 +1657,6 @@ home-pages-unknown = 添付ファイルでは引用箇所の印刷ページ番�
 home-pages-several-places = 引用文またはそのページ番号が複数の箇所にあります。
 home-pages-shortened = 引用文が省略または編集されているか、短すぎるため、引用箇所を確実に特定できません。
 home-pages-unwritable = このページ番号の書き方では、Ibisで安全に修正できません。
-home-pages-document-kind = 書類内のこのページ番号はご自身で修正してください。
 home-no-citations = 参考文献を引用すると、最近の引用がここに表示されます。
 home-history-off = 最近の引用の記録はオフになっています。
 home-cited-group = { $document } · { $app }

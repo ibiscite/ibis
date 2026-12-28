@@ -949,6 +949,7 @@ impl Work {
         let HomeResult::Report { mut report } = report(review.count(self.words.0), findings, None) else {
             unreachable!()
         };
+        let paragraphs = matches!(review.kind, crate::ManuscriptKind::Docx | crate::ManuscriptKind::Odt);
         report.note = Some(self.words.get("home-pages-limits"));
         if !review.corrections.is_empty() {
             let name = Path::new(&document.path);
@@ -964,7 +965,7 @@ impl Work {
                     .map(|found| HomeCorrection {
                         id: found.id,
                         text: found.quote,
-                        location: self.place(false, &found.place),
+                        location: self.place(paragraphs, &found.place),
                         line: HomeLineChange {
                             before: found.before,
                             after: found.after,

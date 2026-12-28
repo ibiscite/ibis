@@ -3,7 +3,7 @@
 //! span holds its start, so it keeps that span's formatting; its own
 //! formatting comes from automatic styles added for it.
 use super::archive::Archive;
-use super::xml::{Events, Frames, OFFICE, Plan, Segment, TEXT, escape, reference};
+use super::xml::{Events, Frames, Instruction, OFFICE, Plan, Segment, TEXT, escape, reference};
 use super::{Part, Refusal};
 use ibis_core::contract::{DisplayRun, Script};
 use quick_xml::Writer;
@@ -20,8 +20,10 @@ const STYLE_NAMESPACES: &str = r#"xmlns:style="urn:oasis:names:tc:opendocument:x
 
 pub fn scan(archive: &mut Archive<'_>, frames: &mut Frames) -> Result<(), Refusal> {
     let body = archive.text(BODY)?.ok_or(Refusal::Unsupported)?;
+    frames.files.push(BODY.to_owned());
     walk(&body, Part::Body, frames, None, None)?;
     if let Some(styles) = archive.text("styles.xml")? {
+        frames.files.push("styles.xml".to_owned());
         walk(&styles, Part::Header, frames, None, None)?;
     }
     Ok(())
@@ -268,6 +270,7 @@ impl Places {
 struct Pending {
     events: Vec<Event<'static>>,
     text: String,
+    source: std::ops::Range<usize>,
 }
 
 /// What a first reading finds for the reference list's paragraph style.
@@ -305,6 +308,10 @@ fn walk(
                 Event::CData(data) => pending.text.push_str(&data[..]),
                 _ => {}
             }
+            if pending.events.is_empty() {
+                pending.source = events.source();
+            }
+            pending.source.end = events.source().end;
             pending.events.push(event.into_owned());
             continue;
         }
@@ -366,13 +373,24 @@ fn walk(
                         if let Some(mark) = events.attribute(element, "text:name")?
                             && let Some(which) = frames.show(&mark)?
                         {
+                            frames.live[which].instruction = Instruction {
+                                source: value_source(xml, &events, element, &mark).into_iter().collect(),
+                                text: mark.clone(),
+                            };
                             live.push((mark, which));
                         }
                     }
                     b"text:reference-mark-end" if !live.is_empty() => {
                         let mark = events.attribute(element, "text:name")?.unwrap_or_default();
                         if let Some(open) = live.iter().position(|(name, _)| *name == mark) {
-                            frames.shown(live.remove(open).1);
+                            let which = live.remove(open).1;
+                            frames.shown(which);
+                            let source = &mut frames.live[which].instruction.source;
+                            // Both ends carry the name, or neither is written again.
+                            match value_source(xml, &events, element, &mark) {
+                                Some(end) if source.len() == 1 => source.push(end),
+                                _ => source.clear(),
+                            }
                         }
                     }
                     b"office:automatic-styles" => {
@@ -464,6 +482,23 @@ fn walk(
     Ok(found)
 }
 
+/// Where an element's attribute that reads `value` is written.
+fn value_source(
+    xml: &str,
+    events: &Events<'_>,
+    element: &quick_xml::events::BytesStart<'_>,
+    value: &str,
+) -> Option<std::ops::Range<usize>> {
+    let tag = events.source();
+    element.attributes().flatten().find_map(|attribute| {
+        let read = attribute
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+            .is_ok_and(|read| read == value);
+        let at = tag.start + xml.get(tag.clone())?.find(&*attribute.value)?;
+        read.then(|| at..at + attribute.value.len())
+    })
+}
+
 /// Write waiting character data, with any replacement that starts in it.
 fn flush(
     pending: &mut Pending,
@@ -474,11 +509,12 @@ fn flush(
     if pending.events.is_empty() {
         return Ok(());
     }
-    let Pending { events, text } = std::mem::take(pending);
+    let Pending { events, text, source } = std::mem::take(pending);
     let Some(paragraph) = frames.current() else {
         return Err(Refusal::Damaged);
     };
     let at = frames.push(paragraph, &text)?;
+    frames.written(paragraph, at, text.len(), source);
     let Some(out) = out else { return Ok(()) };
     if swallowed {
         return Ok(());

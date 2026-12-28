@@ -6,6 +6,7 @@ use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::name::{Namespace, NamespaceResolver, QName, ResolveResult};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 /// The deepest element nesting read.
 const MAX_DEPTH: usize = 256;
@@ -33,6 +34,8 @@ pub struct Events<'a> {
     ancestors: Vec<BytesStart<'a>>,
     namespaces: NamespaceResolver,
     pop_namespace: bool,
+    /// Where the last event starts in the text.
+    start: usize,
 }
 
 impl<'a> Events<'a> {
@@ -44,13 +47,20 @@ impl<'a> Events<'a> {
             ancestors: Vec::new(),
             namespaces: NamespaceResolver::default(),
             pop_namespace: false,
+            start: 0,
         }
+    }
+
+    /// The last event's bytes in the text.
+    pub fn source(&self) -> Range<usize> {
+        self.start..self.reader.buffer_position() as usize
     }
 
     pub fn next(&mut self) -> Result<Event<'a>, Refusal> {
         if std::mem::take(&mut self.pop_namespace) {
             self.namespaces.pop();
         }
+        self.start = self.reader.buffer_position() as usize;
         let event = self.reader.read_event().map_err(|_| Refusal::Damaged)?;
         match &event {
             Event::DocType(_) => return Err(Refusal::Unsafe),
@@ -257,6 +267,28 @@ pub struct Frames {
     note: Option<(usize, usize)>,
     stack: Vec<(usize, usize)>,
     text: usize,
+    /// The parts read so far, in order.
+    pub files: Vec<String>,
+    /// Where each piece of text is written, when asked for.
+    pub pieces: Option<Vec<Piece>>,
+}
+
+/// Text of a paragraph, from byte `at`, and the bytes of the part it is written in.
+pub struct Piece {
+    pub paragraph: usize,
+    pub at: usize,
+    pub len: usize,
+    pub file: usize,
+    pub source: Range<usize>,
+}
+
+/// A live citation's instruction as the document holds it.
+#[derive(Default)]
+pub struct Instruction {
+    pub text: String,
+    /// Where it is written: Word may split it, and OpenDocument repeats it.
+    /// Empty where it cannot be written again.
+    pub source: Vec<Range<usize>>,
 }
 
 /// A citation the word processor keeps up to date.
@@ -267,6 +299,11 @@ pub struct LiveField {
     pub at: usize,
     pub code: String,
     pub shown: String,
+    /// The paragraph and bytes that show it.
+    pub inner: usize,
+    pub bytes: Range<usize>,
+    pub file: usize,
+    pub instruction: Instruction,
 }
 
 impl Frames {
@@ -315,6 +352,10 @@ impl Frames {
             at,
             code: code.to_owned(),
             shown: String::new(),
+            inner: current,
+            bytes: 0..0,
+            file: self.files.len().saturating_sub(1),
+            instruction: Instruction::default(),
         });
         Ok(Some(self.live.len() - 1))
     }
@@ -322,7 +363,22 @@ impl Frames {
     pub fn shown(&mut self, which: usize) {
         if let Some(open) = self.showing.iter().position(|(live, ..)| *live == which) {
             let (_, paragraph, start) = self.showing.remove(open);
-            self.live[which].shown = self.paragraphs[paragraph].text[start..].to_owned();
+            let text = &self.paragraphs[paragraph].text;
+            self.live[which].shown = text[start..].to_owned();
+            self.live[which].bytes = start..text.len();
+        }
+    }
+    /// The text just pushed, `len` bytes at `at`, is written at `source`.
+    pub fn written(&mut self, paragraph: usize, at: usize, len: usize, source: Range<usize>) {
+        let file = self.files.len().saturating_sub(1);
+        if let Some(pieces) = &mut self.pieces {
+            pieces.push(Piece {
+                paragraph,
+                at,
+                len,
+                file,
+                source,
+            });
         }
     }
     pub fn open(&mut self, part: Part) -> Result<usize, Refusal> {

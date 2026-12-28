@@ -405,8 +405,7 @@ pub(super) fn declare_correct_pages(subcommand: Command) -> Command {
             "Attach the replacement as the reference's only version first. Run without --apply to review.\n\
              Only a quotation beside its citation can be matched, and only a PDF with printed page labels \
              gives a page.\n\
-             Copies are written for Markdown, Quarto, R Markdown, LaTeX and Typst. Word and OpenDocument files \
-             are reviewed only.\n\
+             Citations in text boxes, and live ones changed by hand, are only listed.\n\
              Keep the copy beside the original: its links to other files are not changed. Included files are \
              not reviewed.",
         )

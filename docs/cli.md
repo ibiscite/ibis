@@ -1724,7 +1724,10 @@ Before it writes, Ibis reads the manuscript, library and attachments again. If
 one of them changed so that a chosen correction no longer holds, it writes
 nothing and you review again. The original is never changed and an existing
 file is never replaced. Copies are written for Markdown, Quarto, R Markdown,
-LaTeX and Typst. Word and OpenDocument files are reviewed only. Files the
+LaTeX, Typst, Word and OpenDocument. In Word and OpenDocument files the page
+changes in typed markers and in the live citations of Zotero and Ibis, in the
+text and in notes. A citation in a text box, one whose words were changed by
+hand, and one whose style doesn't print the page last are only listed. Files the
 manuscript includes are not reviewed. Keep the copy beside the original, as its
 links to other files stay as they are. In the Ibis window, check the document
 and choose **Review Moved Pages…**.
