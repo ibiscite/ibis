@@ -1247,7 +1247,7 @@ impl PickerSession {
         }
         let card = self.suggestion_read.as_ref()?.take()?;
         self.suggestion_read = None;
-        self.suggestion_card = card;
+        self.suggestion_card = card.filter(|card| self.still_wanted(card));
         self.note_suggestion();
         Some((
             self.revision,

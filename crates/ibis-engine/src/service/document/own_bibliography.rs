@@ -23,6 +23,7 @@ pub(crate) fn sibling_bibliography(
         return None;
     }
     let bytes = ibis_sources::document::read(document, MAX_TEXT_BYTES as u64, super::stop(cancel)).ok()?;
+    cancel.check().ok()?;
     let text = ibis_sources::document::without_bom(std::str::from_utf8(&bytes).ok()?);
     let names = named(kind, text, folder);
     let [Ok(file)] = names.as_slice() else { return None };

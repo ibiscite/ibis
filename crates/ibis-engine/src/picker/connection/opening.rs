@@ -252,6 +252,7 @@ impl<'a> Connection<'a> {
         // own style, so its card holds no format and no citation text.
         let word_pane = self.session.word_pane();
         if ready
+            && !offered
             && matches!(self.source(), Some(settings::LibrarySetting::Zotero(_)))
             && let Some(target) = self
                 .target
