@@ -1774,9 +1774,9 @@ pub enum PickerIntent {
         /// How many inputs the shell had seen when this was pressed. `deliver` returns it.
         #[serde(default)]
         press: Option<u64>,
-        /// The revision on screen when Return was pressed. A citation the
-        /// engine only guessed is delivered only when that screen showed it,
-        /// and a Copy it showed never turns into Paste.
+        /// The revision on screen when Return was pressed. A match is
+        /// delivered only when that screen highlighted it, and a Copy it
+        /// showed never turns into Paste.
         #[serde(default)]
         shown: Option<u64>,
         #[serde(default)]

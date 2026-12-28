@@ -839,7 +839,7 @@ final class PickerStore: ObservableObject {
                     else if let clue { send(clue) }
                     if let typed { send(.type(query: typed)) }
                     if let pending, pending.query == query {
-                        // Pressed before anything showed, so it delivers only what the engine is sure of.
+                        // Pressed before anything showed, so the engine brings the match up and waits.
                         send(.enter(clicked: nil, copy: pending.copy, page: nil, press: deliveryMark, runAction: pending.runAction, seen: nil,
                                     shown: nil, variant: pending.variant))
                     }
