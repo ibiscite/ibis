@@ -121,7 +121,16 @@ impl Presses {
         use PickerRowAction::*;
         matches!(
             action,
-            CopyCitation | CopyEntry | CopyKey | CopyDoi | CopyBibtex | CopyRis | CopyCslJson | CopyLink | CopyPdfPath
+            CopyCitation
+                | CopyEntry
+                | CopyKey
+                | CopyDoi
+                | CopyBibtex
+                | CopyRis
+                | CopyCslJson
+                | CopyLink
+                | CopyAiQuestion
+                | CopyPdfPath
         )
     }
 
