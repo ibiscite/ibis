@@ -211,6 +211,7 @@
                             <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                 <Setter Property="AutomationProperties.AutomationId" Value="LibraryRow" />
+                                <Setter Property="AllowDrop" Value="True" />
                             </Style>
                         </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
