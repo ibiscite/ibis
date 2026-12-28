@@ -81,6 +81,7 @@ pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableField
         ("language", "langid"),
         ("genre", "type"),
         ("version", "version"),
+        ("source", "librarycatalog"),
         ("event-title", "eventtitle"),
         ("section", "section"),
         ("authority", "authority"),

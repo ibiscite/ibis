@@ -3821,7 +3821,7 @@ internal sealed class OnboardingPlaceIdConverter : JsonConverter<OnboardingPlace
 }
 
 [JsonConverter(typeof(OnlineServiceConverter))]
-public enum OnlineService { ClinicalTrials, FederalRegister, CourtListener, Crossref, Pubmed, Arxiv, OpenLibrary, Openalex, Wikidata, Wayback, Websites, Unpaywall, Orcid }
+public enum OnlineService { ClinicalTrials, FederalRegister, CourtListener, Bnf, Swisscovery, Canada, Crossref, Pubmed, Arxiv, OpenLibrary, Openalex, Wikidata, Dnb, Wayback, Websites, Unpaywall, Orcid }
 
 internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
 {
@@ -3830,12 +3830,16 @@ internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
         "clinical-trials" => OnlineService.ClinicalTrials,
         "federal-register" => OnlineService.FederalRegister,
         "court-listener" => OnlineService.CourtListener,
+        "bnf" => OnlineService.Bnf,
+        "swisscovery" => OnlineService.Swisscovery,
+        "canada" => OnlineService.Canada,
         "crossref" => OnlineService.Crossref,
         "pubmed" => OnlineService.Pubmed,
         "arxiv" => OnlineService.Arxiv,
         "open-library" => OnlineService.OpenLibrary,
         "openalex" => OnlineService.Openalex,
         "wikidata" => OnlineService.Wikidata,
+        "dnb" => OnlineService.Dnb,
         "wayback" => OnlineService.Wayback,
         "websites" => OnlineService.Websites,
         "unpaywall" => OnlineService.Unpaywall,
@@ -3848,12 +3852,16 @@ internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
         OnlineService.ClinicalTrials => "clinical-trials",
         OnlineService.FederalRegister => "federal-register",
         OnlineService.CourtListener => "court-listener",
+        OnlineService.Bnf => "bnf",
+        OnlineService.Swisscovery => "swisscovery",
+        OnlineService.Canada => "canada",
         OnlineService.Crossref => "crossref",
         OnlineService.Pubmed => "pubmed",
         OnlineService.Arxiv => "arxiv",
         OnlineService.OpenLibrary => "open-library",
         OnlineService.Openalex => "openalex",
         OnlineService.Wikidata => "wikidata",
+        OnlineService.Dnb => "dnb",
         OnlineService.Wayback => "wayback",
         OnlineService.Websites => "websites",
         OnlineService.Unpaywall => "unpaywall",

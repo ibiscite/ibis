@@ -272,7 +272,7 @@ certificates against the system's own. Services see your IP address, the request
 generic Ibis User-Agent. The requests carry no cookies, referrer, file path,
 document text, or library file, and no email address except to Unpaywall,
 which needs one and is off until you enter it. An explicitly submitted title
-or search phrase goes to OpenAlex.
+or search phrase goes to OpenAlex unless you name a catalogue as described below.
 
 What the checks found (DOIs, links, Crossref's updates, Unpaywall's answer,
 Wayback snapshot links and dates, and when each was checked) is kept in
@@ -301,6 +301,7 @@ from Microsoft separately from these local requests.
 | Look up a web page or media URL | Ibis fetches the pasted URL. YouTube, Vimeo, Spotify and Apple Podcasts media also send that URL to the provider’s oEmbed endpoint. Ibis skips redirects and resources linked by the page. |
 | Read a pasted legal citation | Ibis parses the printed citation on this computer. |
 | Look up a title or search phrase | OpenAlex receives the words Ibis shows before the lookup, at most six and a year, and returns metadata and any freely available PDF link. Ibis puts the works in order on your computer. |
+| Search a named catalogue | Each catalogue is off by default. The words after `dnb:` go to `services.dnb.de`, `bnf:` to `catalogue.bnf.fr`, `swisscovery:` to `swisscovery.slsp.ch` or lowercase `canada:` to `open.canada.ca`. Only the named service receives the search. Ibis removes local filters and sends the remaining search terms, up to 512 bytes. The OpenAlex six-word limit does not apply. Selecting a saved result does not repeat the search. |
 | Verify citations | With online verification requested and Online Actions enabled, Ibis sends unmatched DOIs to the DOI lookup services above. If you also enable CourtListener and supply `COURTLISTENER_API_TOKEN` in the engine environment, it sends only the volume, reporter and page of unmatched federal cases to CourtListener with that token. Party names stay local. Optional title search uses Crossref and OpenAlex. |
 | Retraction and correction checks | Each DOI goes to Crossref, when you ask and, while Crossref is switched on, once after adding a reference with a DOI. |
 | Identifier checks | `ibis check-identifiers` checks DOIs and ISBNs on this computer first. With Crossref on, each DOI goes to `doi.org` to see that it resolves, and the title and year of a work without a DOI go to Crossref to find one. Suggestions are returned, never written. |

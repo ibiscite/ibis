@@ -465,6 +465,14 @@ settings-online-service-arxiv = arXiv
 settings-online-service-arxiv-line = 照会する arXiv IDを arXivに送信します。
 settings-online-service-open-library = Open Library
 settings-online-service-open-library-line = 照会する ISBNを Open Libraryに送信します。
+settings-online-service-dnb = ドイツ国立図書館 (DNB)
+settings-online-service-dnb-line = 「dnb:」の後に入力した検索語だけを送信します。
+settings-online-service-bnf = フランス国立図書館 (BnF)
+settings-online-service-bnf-line = 「bnf:」の後に入力した検索語だけを送信します。
+settings-online-service-swisscovery = swisscovery
+settings-online-service-swisscovery-line = 「swisscovery:」の後に入力した検索語だけを送信します。
+settings-online-service-canada = カナダ政府オープンデータ
+settings-online-service-canada-line = 「canada:」の後に入力した検索語だけを送信します。
 settings-online-service-openalex = OpenAlex
 settings-online-service-openalex-line = 検索語を OpenAlex に送信します。関連文献を探すときや、Ibis が DOI の登録機関に対応していないときは、DOI も送信します。
 settings-online-service-wikidata = ウィキデータ
@@ -1509,6 +1517,8 @@ settings-monochrome-menu-bar-line = Ibisのアイコンを、システムのア�
 settings-monochrome-menu-bar-words = メニューバー トレイ アイコン 色 モノクロ 白黒 テンプレート
 # Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
 online-doi-no-updates = { $doi } — Crossrefに撤回や訂正の記録はありません。
+online-catalogue-choices = { $source } のレコードを選んでください。--json で検索結果を保存し、完全な ID を指定して ibis add --choice ID --bib refs.bib < results.json を実行します。
+    { $works }
 online-lookup-choices = 入力した語に合う文献です。目的の文献を識別子で検索してください:
     { $works }
 online-doi-not-found = { $doi } — CrossrefにはこのDOIの記録がありません。
