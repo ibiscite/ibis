@@ -1536,6 +1536,12 @@ picker-bar-several =
 # Said to a screen reader when Enter is pressed on a refused citation. $reason: why, in the engine's words.
 picker-closest-matches = Closest matches
 picker-closest-match = Closest match
+# Under a paper that matches only some of the words typed. A list is built one word at a time:
+# $before is the list so far, $clue the next word in its quotation marks.
+picker-clue = “{ $clue }”
+picker-clue-list = { $before }, { $clue }
+picker-clues-matched = Matches { $clues }
+picker-clues-missing = Missing { $clues }
 picker-spelling-match = Spelling match
 picker-no-matches = No matching references
 picker-no-matches-for = No matches for “{ $query }”

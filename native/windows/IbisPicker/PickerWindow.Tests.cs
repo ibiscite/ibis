@@ -459,6 +459,9 @@ public sealed partial class PickerWindow
             plain.ToString() != new PickerResult(source).ToString())
             throw new InvalidOperationException("Lead the byline with the type without repeating it aloud.");
         plain.ShowItemType = false;
+        var near = new PickerResult(source with { MatchReasons = ["Missing 2019", "Matches lantern"], LineParts = [new(3, "Missing 2019")] });
+        if (near.Byline != "Missing 2019 · " + original + " · Matches lantern")
+            throw new InvalidOperationException("Lead a closest match with the words it lacks, once.");
         var data = new PickerResult(source with { ItemType = "dataset", KindLabel = "Dataset" }) { ShowItemType = true };
         if (plain.Byline != original || original.Contains("Book") || data.Byline != "\u2068Dataset\u2069 · " + original)
             throw new InvalidOperationException("Switching the type off must restore the byline, and datasets get one type.");

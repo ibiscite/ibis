@@ -208,6 +208,10 @@ pub struct SearchHit {
     /// Some terms did not match: one of the closest matches, given only when
     /// nothing matches every term.
     pub partial: bool,
+    /// Which typed words a closest match has. Every front end reads them in the match reasons.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub clues: Vec<ibis_core::search::Clue>,
     /// Retractions, corrections and concerns Crossref listed for this DOI
     /// at the last online check, while that check is recent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1000,6 +1004,7 @@ impl Engine {
                     display: None,
                     typo: false,
                     partial: false,
+                    clues: Vec::new(),
                     updates: Vec::new(),
                     dead_link: false,
                     highlight: hit.highlight,
@@ -1332,6 +1337,7 @@ impl Engine {
                         matched: hit.matched,
                         typo: hit.typo,
                         partial: hit.partial,
+                        clues: hit.clues,
                         highlight: hit.highlight,
                         said,
                         attachments: hit.attachments,
