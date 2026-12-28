@@ -742,9 +742,9 @@ internal static partial class SettingsDeclaration {
                     "formats",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Control(),
+                            new SettingsBinding.DetailLink(),
                             SettingsCapability.Always,
-                            new SettingsControl.Detail("settings-choose", new SettingsDetailTargetDefaultFormat()),
+                            new SettingsControl.Detail(null, new SettingsDetailTargetDefaultFormat()),
                             null,
                             "settings-default-format-line",
                             "settings-default-format-line",
@@ -755,9 +755,9 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Control(),
+                            new SettingsBinding.DetailLink(),
                             SettingsCapability.Always,
-                            new SettingsControl.Detail("settings-choose", new SettingsDetailTargetDefaultKeyFormat()),
+                            new SettingsControl.Detail(null, new SettingsDetailTargetDefaultKeyFormat()),
                             null,
                             "settings-default-key-format-line",
                             "settings-default-key-format-line",
