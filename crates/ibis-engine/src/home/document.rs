@@ -12,9 +12,9 @@ use ibis_core::contract::change::ChangePresentation;
 use ibis_core::contract::home::*;
 use ibis_core::contract::settings::OnlineService;
 use ibis_core::contract::{
-    CitationResult, ErrorCode, Fingerprint, ItemOutcome, LibraryObject, OutputSpec, Place, Snapshot,
+    CitationResult, ErrorCode, Fingerprint, ItemOutcome, ItemRef, LibraryObject, OutputSpec, Place, Snapshot,
 };
-use ibis_core::identifier::public_doi;
+use ibis_core::identifier::{public_doi, record_doi};
 use ibis_core::syntax::manuscript::comments::Source;
 use ibis_sources::document::{Kind, Refusal};
 use std::path::{Path, PathBuf};
@@ -367,7 +367,7 @@ impl Work {
             if allow_online && self.engine.online_actions_enabled() {
                 self.phase("home-checking-online")?;
                 match online::check_document_links(&self.engine, &links, &self.cancel) {
-                    Ok((urls, dois)) => {
+                    Ok(online::DocumentChecks { urls, dois, later }) => {
                         findings.extend(urls.into_iter().filter_map(|check| {
                             let text = self.words.link(&check)?;
                             let mut finding = self.finding(&document, text, None, HomeFindingKind::Link);
@@ -385,6 +385,22 @@ impl Work {
                             self.words
                                 .doi(&check)
                                 .map(|text| self.finding(&document, text, None, kind))
+                        }));
+                        findings.extend(later.into_iter().map(|later| {
+                            let cites = |item: &ItemRef| {
+                                links
+                                    .snapshot
+                                    .get(item)
+                                    .and_then(|found| found.object.as_record())
+                                    .and_then(record_doi)
+                                    .is_some_and(|doi| doi.eq_ignore_ascii_case(&later.doi))
+                            };
+                            let place = cited
+                                .iter()
+                                .find(|citation| citation.items.iter().any(cites))
+                                .map(|citation| citation.place);
+                            let text = later.message(|id, args| self.words.with(id, args));
+                            self.finding(&document, text, place, HomeFindingKind::Retraction)
                         }));
                     }
                     Err(error) if error.code == ErrorCode::Cancelled => return Err(self.words.error(error)),
