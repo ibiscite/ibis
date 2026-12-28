@@ -33,6 +33,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $item = $root.FindFirst($descendants, $condition)
             # The rest of a long review is reached by scrolling.
             if ($item -and ($ReviewQuery.scrolled -or -not $item.Current.IsOffscreen)) { return $item }
+            if ($ReviewQuery.windowOnly) { return }
             $owned = [System.Windows.Automation.PropertyCondition]::new($a::ProcessIdProperty, $Owner)
             foreach ($popup in $a::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $owned)) {
                 $item = $popup.FindFirst($descendants, $condition)
