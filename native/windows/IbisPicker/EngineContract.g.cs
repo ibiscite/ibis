@@ -5295,7 +5295,7 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowActionConverter))]
-public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenPreview, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, CopyCitation, OpenLink, Attachments, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
+public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenPreview, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, CopyCitation, CopyAiQuestion, OpenLink, Attachments, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
 
 internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
 {
@@ -5314,6 +5314,7 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         "add-lookup-bibtex" => PickerRowAction.AddLookupBibtex,
         "add-lookup-zotero" => PickerRowAction.AddLookupZotero,
         "copy-citation" => PickerRowAction.CopyCitation,
+        "copy-ai-question" => PickerRowAction.CopyAiQuestion,
         "open-link" => PickerRowAction.OpenLink,
         "attachments" => PickerRowAction.Attachments,
         "open-pdf" => PickerRowAction.OpenPdf,
@@ -5342,6 +5343,7 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         PickerRowAction.AddLookupBibtex => "add-lookup-bibtex",
         PickerRowAction.AddLookupZotero => "add-lookup-zotero",
         PickerRowAction.CopyCitation => "copy-citation",
+        PickerRowAction.CopyAiQuestion => "copy-ai-question",
         PickerRowAction.OpenLink => "open-link",
         PickerRowAction.Attachments => "attachments",
         PickerRowAction.OpenPdf => "open-pdf",
