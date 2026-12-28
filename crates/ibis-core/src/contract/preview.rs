@@ -314,6 +314,12 @@ pub struct PreviewHits {
     pub searched_pages: u32,
     /// Pages left out of the search, even when there are matches.
     pub notice: Option<String>,
+    /// The button beside the notice that reads the scanned pages and searches them too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scans: Option<String>,
+    /// What to say while the scanned pages are read, such as “Reading scanned page 2 of 5…”.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading: Option<String>,
     pub done: bool,
 }
 
