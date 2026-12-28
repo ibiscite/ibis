@@ -192,7 +192,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             },
             onShortcut: shortcut =>
             {
-                if (row.Binding is SettingsBinding.Key)
+                if (row.Binding is SettingsBinding.Command)
                 {
                     focus = KeyControls(row.Id, card, label, helpLine);
                     return;

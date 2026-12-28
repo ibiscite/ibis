@@ -183,7 +183,7 @@ pub enum Binding {
     /// Open the declared detail with a summary of its current state.
     DetailLink,
     /// The key of the command this row names, saved on its own.
-    Key,
+    Command,
 }
 
 /// When a row can be changed.
@@ -474,7 +474,7 @@ pub(super) fn key_help_lines() -> impl Iterator<Item = (KeyCommand, &'static str
         .into_iter()
         .flat_map(|group| group.rows)
         .filter_map(|row| match row.binding {
-            Binding::Key => Some((KeyCommand::of_row(row.id)?, row.help_line)),
+            Binding::Command => Some((KeyCommand::of_row(row.id)?, row.help_line)),
             _ => None,
         })
 }
@@ -1095,7 +1095,7 @@ fn shortcut_groups(platform: Platform) -> Vec<Group> {
                 recordable: true,
                 unavailable: None,
             },
-            Binding::Key,
+            Binding::Command,
         )
     };
     let picker_row = |(command, id)| key_row(id, crate::keys::label_id(command), "settings-key-line");
@@ -1244,7 +1244,7 @@ fn settings_key(row: &Row, platform: Platform) -> Option<Cow<'static, str>> {
         Binding::Native {
             key: Native::OpeningShortcut,
         } => return Some(format!("shortcut.{system}").into()),
-        Binding::Key => {
+        Binding::Command => {
             let command = serde_json::to_value(KeyCommand::of_row(row.id)?).ok()?;
             return Some(format!("keys.{}.{system}", command.as_str()?).into());
         }
@@ -2524,7 +2524,7 @@ impl Declaration {
                         }
                         3
                     };
-                    let rank = if matches!(row.binding, Binding::Key) {
+                    let rank = if matches!(row.binding, Binding::Command) {
                         rank + 4
                     } else {
                         rank
@@ -2899,7 +2899,7 @@ mod tests {
             1
         );
         let picker_keys = rows(declaration)
-            .filter(|row| matches!(row.binding, Binding::Key))
+            .filter(|row| matches!(row.binding, Binding::Command))
             .map(|row| row.id)
             .collect::<HashSet<_>>();
         let system = platform.system();
@@ -3040,7 +3040,7 @@ mod tests {
                     Binding::Preference { key } => Some(key.file_key()),
                     Binding::Native { .. }
                     | Binding::Action { .. }
-                    | Binding::Key
+                    | Binding::Command
                     | Binding::Control
                     | Binding::DetailLink => None,
                 })

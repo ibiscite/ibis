@@ -309,7 +309,7 @@ impl Settings {
                         _ => None,
                     };
                     let rendered = match row.control {
-                        Control::Shortcut { .. } if matches!(row.binding, Binding::Key) => {
+                        Control::Shortcut { .. } if matches!(row.binding, Binding::Command) => {
                             let key = KeyRow::new(row, &declaration.words);
                             let rendered = key.row.clone();
                             keys.push(key);

@@ -1137,7 +1137,7 @@ fn reset_row(portable: &mut Portable, device: &mut Device, row: &declaration::Ro
             }
             reset_preference(portable, *key);
         }
-        (Binding::Key, id) => {
+        (Binding::Command, id) => {
             if let Some(command) = KeyCommand::of_row(id) {
                 save_key(portable, command, None);
             }
@@ -1196,7 +1196,7 @@ fn changed_rows(
                     },
                     _,
                 ) => settings.portable.shortcut.here().is_some(),
-                (Binding::Key, id) => keys.iter().any(|key| key.row == Some(id) && key.custom),
+                (Binding::Command, id) => keys.iter().any(|key| key.row == Some(id) && key.custom),
                 (_, R::PinnedStyles) => !settings.portable.pinned_styles.is_empty(),
                 (_, R::DefaultFormat) => settings.portable.output.is_some(),
                 (_, R::DefaultKeyFormat) => settings.portable.key_output.is_some(),
@@ -1727,7 +1727,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
                     Binding::Native {
                         key: Native::OpeningShortcut,
                     } => SettingsChangeRequest::SetShortcut { binding: choice()? },
-                    Binding::Key => SettingsChangeRequest::SetKey {
+                    Binding::Command => SettingsChangeRequest::SetKey {
                         row: row.id,
                         binding: choice()?,
                     },

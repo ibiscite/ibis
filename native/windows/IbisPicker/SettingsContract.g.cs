@@ -52,24 +52,24 @@ internal sealed record OnboardingTryStep(string? Key, string Title);
 internal sealed record OnboardingWriting(string Example, WritingPlace Id, string Line, SettingsRow[] Setup, string Title);
 internal enum SettingsAction { ShowScreenAccess, OpenShortcuts, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate }
 internal abstract record SettingsBinding {
-    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey);
+    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Command> onCommand);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey) => onPreference(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Command> onCommand) => onPreference(this);
     }
     internal sealed record Native(SettingsNative Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey) => onNative(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Command> onCommand) => onNative(this);
     }
     internal sealed record Action(SettingsButtonCommand Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey) => onAction(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Command> onCommand) => onAction(this);
     }
     internal sealed record Control : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey) => onControl(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Command> onCommand) => onControl(this);
     }
     internal sealed record DetailLink : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey) => onDetailLink(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Command> onCommand) => onDetailLink(this);
     }
-    internal sealed record Key : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey) => onKey(this);
+    internal sealed record Command : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Command> onCommand) => onCommand(this);
     }
 }
 internal enum SettingsButtonCommand { ReloadLibrary, OpenLanguageSettings, CopyDiagnostics, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis }
@@ -1294,7 +1294,7 @@ internal static partial class SettingsDeclaration {
                     "citing",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1307,7 +1307,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1320,7 +1320,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1333,7 +1333,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1346,7 +1346,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1359,7 +1359,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1372,7 +1372,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1393,7 +1393,7 @@ internal static partial class SettingsDeclaration {
                     "navigation",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1406,7 +1406,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1427,7 +1427,7 @@ internal static partial class SettingsDeclaration {
                     "library",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1440,7 +1440,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1453,7 +1453,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1474,7 +1474,7 @@ internal static partial class SettingsDeclaration {
                     "view",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1487,7 +1487,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1500,7 +1500,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1513,7 +1513,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1534,7 +1534,7 @@ internal static partial class SettingsDeclaration {
                     "help",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1547,7 +1547,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1560,7 +1560,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1573,7 +1573,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1594,7 +1594,7 @@ internal static partial class SettingsDeclaration {
                     "reader",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1607,7 +1607,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1620,7 +1620,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1633,7 +1633,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1646,7 +1646,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1659,7 +1659,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1672,7 +1672,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1685,7 +1685,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1698,7 +1698,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1711,7 +1711,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1724,7 +1724,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1745,7 +1745,7 @@ internal static partial class SettingsDeclaration {
                     "window",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1758,7 +1758,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1771,7 +1771,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1784,7 +1784,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1805,7 +1805,7 @@ internal static partial class SettingsDeclaration {
                     "more",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1818,7 +1818,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1831,7 +1831,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1844,7 +1844,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1857,7 +1857,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1870,7 +1870,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1883,7 +1883,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1896,7 +1896,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1909,7 +1909,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1922,7 +1922,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1935,7 +1935,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1948,7 +1948,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1961,7 +1961,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1974,7 +1974,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1987,7 +1987,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2000,7 +2000,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2013,7 +2013,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2026,7 +2026,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2039,7 +2039,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2052,7 +2052,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2065,7 +2065,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2078,7 +2078,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2091,7 +2091,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2104,7 +2104,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2117,7 +2117,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2130,7 +2130,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2143,7 +2143,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2156,7 +2156,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2169,7 +2169,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2182,7 +2182,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2195,7 +2195,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -2208,7 +2208,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(),
+                            new SettingsBinding.Command(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,

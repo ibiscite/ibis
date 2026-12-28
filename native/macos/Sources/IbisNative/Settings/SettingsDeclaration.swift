@@ -246,7 +246,7 @@ enum SettingsBinding: Hashable, Sendable {
     case action(key: SettingsButtonCommand)
     case control
     case detailLink
-    case key
+    case command
 }
 enum SettingsButtonCommand: String, Hashable, Sendable {
     case reloadLibrary = "reload-library"
@@ -1623,7 +1623,7 @@ enum SettingsDeclaration {
                     id: "citing",
                     rows: [
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1636,7 +1636,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1649,7 +1649,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1662,7 +1662,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1675,7 +1675,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1688,7 +1688,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1701,7 +1701,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1714,7 +1714,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1735,7 +1735,7 @@ enum SettingsDeclaration {
                     id: "navigation",
                     rows: [
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1748,7 +1748,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1761,7 +1761,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1774,7 +1774,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1795,7 +1795,7 @@ enum SettingsDeclaration {
                     id: "library",
                     rows: [
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1808,7 +1808,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1821,7 +1821,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1834,7 +1834,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1847,7 +1847,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1860,7 +1860,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1881,7 +1881,7 @@ enum SettingsDeclaration {
                     id: "view",
                     rows: [
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1894,7 +1894,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1907,7 +1907,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1920,7 +1920,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1941,7 +1941,7 @@ enum SettingsDeclaration {
                     id: "help",
                     rows: [
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1954,7 +1954,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1967,7 +1967,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1988,7 +1988,7 @@ enum SettingsDeclaration {
                     id: "reader",
                     rows: [
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2001,7 +2001,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2014,7 +2014,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2027,7 +2027,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2040,7 +2040,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2053,7 +2053,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2066,7 +2066,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2079,7 +2079,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2092,7 +2092,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2105,7 +2105,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2118,7 +2118,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2139,7 +2139,7 @@ enum SettingsDeclaration {
                     id: "window",
                     rows: [
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2152,7 +2152,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2165,7 +2165,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2178,7 +2178,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2199,7 +2199,7 @@ enum SettingsDeclaration {
                     id: "more",
                     rows: [
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2212,7 +2212,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2225,7 +2225,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2238,7 +2238,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2251,7 +2251,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2264,7 +2264,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2277,7 +2277,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2290,7 +2290,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2303,7 +2303,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2316,7 +2316,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2329,7 +2329,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2342,7 +2342,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2355,7 +2355,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2368,7 +2368,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2381,7 +2381,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2394,7 +2394,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2407,7 +2407,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2420,7 +2420,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2433,7 +2433,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2446,7 +2446,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2459,7 +2459,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2472,7 +2472,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2485,7 +2485,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2498,7 +2498,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2511,7 +2511,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2524,7 +2524,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2537,7 +2537,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .key,
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
