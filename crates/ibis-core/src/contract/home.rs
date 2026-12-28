@@ -187,6 +187,10 @@ pub enum HomeWork {
     CheckDocumentLocal {
         path: String,
     },
+    CompareReply {
+        path: String,
+        reply: String,
+    },
     /// The local check for the Mac's Shortcuts, with only the libraries granted to it.
     CheckDocumentForShortcut {
         path: String,
@@ -1248,6 +1252,14 @@ pub struct HomeAction {
 pub enum HomeTarget {
     CheckDocument {
         path: String,
+    },
+    CompareReply {
+        path: String,
+        extensions: Vec<String>,
+    },
+    CopyReply {
+        text: String,
+        message: String,
     },
     CheckLibrary {},
     /// Choose one file for ReadMerge.

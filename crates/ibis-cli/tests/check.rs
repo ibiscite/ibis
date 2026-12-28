@@ -74,6 +74,32 @@ Okafor writes \u{201c}invented seas\u{201d} [@okafor2018], as [@ghost] does.
 ";
 
 #[test]
+fn reviewer_reply_checks_only_the_chosen_text_files() {
+    let project = Project::new();
+    let draft = "\u{feff}# Results\r\n\r\nThe lanterns shone\r\nacross the bay.";
+    let reply = "Line 1: “The lanterns shone across the bay.”";
+    project.write("paper.md", draft);
+    project.write("reply.txt", reply);
+    let (status, stdout, stderr) = project.run(&["check", "paper.md", "--reply", "reply.txt", "--json"]);
+    assert_eq!(status, 1, "{stdout}{stderr}");
+    let row = &serde_json::from_str::<Value>(&stdout).unwrap()["data"]["findings"][0];
+    assert_eq!(row["status"], "moved");
+    assert_eq!(row["replacement"], "“The lanterns shone across the bay.” (Lines 3–4)");
+    assert_eq!(
+        std::fs::read_to_string(project.home.path().join("paper.md")).unwrap(),
+        draft
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.home.path().join("reply.txt")).unwrap(),
+        reply
+    );
+    project.write("reply.txt", row["replacement"].as_str().unwrap());
+    let (status, stdout, stderr) = project.run(&["check", "paper.md", "--reply", "reply.txt"]);
+    assert_eq!(status, 0, "{stdout}{stderr}");
+    assert!(stdout.contains("Lines 3–4"), "{stdout}");
+}
+
+#[test]
 fn source_comments_do_not_infer_an_end_page_from_a_single_number() {
     let project = Project::new();
     project.write(

@@ -220,7 +220,7 @@ def check_home_document(window, frame, document, out, appearance):
                "choosing the manuscript did not report the missing citation offline", seconds=30)
     picture(window, out, appearance, "home")
     actions = [check.say(key, key="clouds2025") for key in
-               ("home-check-document", "home-open-document", "home-reveal-file", "home-fix-rename")]
+               ("home-check-document", "home-open-document", "home-reveal-file", "reply-compare", "home-fix-rename")]
     buttons = [node for node in check.walk(frame) if node.getRole() == pyatspi.ROLE_PUSH_BUTTON
                and check.plain(node.name) in actions]
     assert [check.plain(node.name) for node in buttons] == actions

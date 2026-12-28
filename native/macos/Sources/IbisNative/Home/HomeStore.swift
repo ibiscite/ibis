@@ -809,6 +809,18 @@ final class HomeStore: ObservableObject {
             }
         case let .checkDocument(path):
             run(.checkDocument(path: path))
+        case let .compareReply(extensions, path):
+            guard let window else { return }
+            let panel = NSOpenPanel()
+            panel.message = action.help
+            panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+            panel.beginSheetModal(for: window) { [weak self] result in
+                guard let self, result == .OK, let file = panel.url, self.document?.path == path else { return }
+                self.run(.compareReply(path: path, reply: file.path), in: .thisDocument)
+            }
+        case let .copyReply(message, text):
+            messages[section] = write(text, html: nil, rtf: nil, token: ibis_native_begin(false))
+                ? message : PickerWords.text(.requestFailed)
         case let .merge(extensions):
             chooseMergeFile(extensions: extensions)
         case .checkLibrary:
@@ -957,7 +969,7 @@ final class HomeStore: ObservableObject {
             else { messages[destination] = nil }
         }
         switch work {
-        case .checkDocument, .checkDocumentLocal, .undoRename: clearDocumentReport()
+        case .checkDocument, .checkDocumentLocal, .compareReply, .undoRename: clearDocumentReport()
         case .finishDocument, .exportDocument, .exportReferences, .saveCorrections: savedFiles[destination] = nil
         default: break
         }

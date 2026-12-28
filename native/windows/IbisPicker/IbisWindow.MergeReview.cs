@@ -7,7 +7,7 @@ namespace IbisPicker;
 
 public sealed partial class IbisWindow
 {
-    private string? PickMergeFile(string[] extensions, string prompt)
+    private string? PickLocalFile(string[] extensions, string prompt)
     {
         try
         {
@@ -122,7 +122,7 @@ public sealed partial class IbisWindow
             args.Cancel = true;
             if (review.ChooseText is { } prompt)
             {
-                if (PickMergeFile(review.TextExtensions, prompt) is { } file)
+                if (PickLocalFile(review.TextExtensions, prompt) is { } file)
                     next.TrySetResult(new HomeLibraryChangePreviewMergeText(review.Revision, file));
             }
             else if (review.Back is not null)

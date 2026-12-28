@@ -32,6 +32,18 @@ impl Home {
                 gtk::UriLauncher::new(&url).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
             }
             HomeTarget::CheckDocument { path } => self.run(HomeWork::CheckDocument { path }),
+            HomeTarget::CompareReply { path, extensions } => {
+                self.pick_local_file(&action.label, &extensions, move |home, reply| {
+                    if !home.busy.get() && home.document.borrow().as_ref().is_some_and(|doc| doc.path == path) {
+                        home.clear_document_report();
+                        home.run_in(HomeWork::CompareReply { path, reply }, HomeSection::ThisDocument);
+                    }
+                });
+            }
+            HomeTarget::CopyReply { text, message } => {
+                self.copy(&text, None, None, &message, HomeSection::ThisDocument);
+                self.render();
+            }
             HomeTarget::Merge { extensions } => self.choose_merge(&action.label, &extensions),
             HomeTarget::CheckLibrary {} => self.run(HomeWork::CheckLibrary {}),
         }
