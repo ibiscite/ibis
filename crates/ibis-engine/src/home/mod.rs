@@ -793,8 +793,7 @@ impl Work {
         let mut work = request.work;
         if let CheckDocumentForShortcut { path } = work {
             self.phase("home-loading-library")?;
-            self.engine = crate::system_actions::shortcuts_libraries(&self.engine, saved, &self.cancel)
-                .and_then(|granted| self.engine.only(&granted))
+            self.engine = crate::system_actions::shortcuts_engine(&self.engine, saved, &self.cancel)
                 .map_err(|error| self.words.error(error))?;
             return self.check(self.document(path)?, false);
         }

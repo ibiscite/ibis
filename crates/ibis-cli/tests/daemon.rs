@@ -4016,6 +4016,14 @@ fn shell_replies_are_captured_for_the_shells() {
     );
     assert_eq!(reply(&grant)["result"]["enabled"], true);
     transcripts.push(("system-spotlight-change", grant));
+    assert_eq!(libraries["libraries"][0]["shortcuts"], false);
+    let allowed = shell_turn(
+        engine,
+        "system/shortcuts-change",
+        json!({"library":library_id,"enabled":true}),
+    );
+    assert_eq!(reply(&allowed)["result"]["enabled"], true);
+    transcripts.push(("system-shortcuts-change", allowed));
     let search = shell_turn(
         engine,
         shell_action(ActionId::SystemAction),

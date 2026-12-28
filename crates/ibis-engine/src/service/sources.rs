@@ -5,7 +5,7 @@ pub(super) use crate::integrations::zotero_error;
 use crate::integrations::{self, Choice, Context, FILE, Local, Read, WatchResult, ZOTERO};
 use ibis_os::sync::MutexExt;
 use ibis_sources::adapter::{AdapterError, SourceAdapter};
-use ibis_sources::zotero_source::{Library, LiveError, ZoteroReading, ZoteroSource};
+use ibis_sources::zotero_source::{Library, LiveError, ZoteroError, ZoteroReading, ZoteroSource};
 use ibis_sources::{LoadedLibrary, SourceError, SourceRevision, SourceWatch};
 use std::{
     collections::BTreeMap,
@@ -70,6 +70,26 @@ impl Owners {
             fixed_profile: source.id_of(Library::User),
             zotero: Mutex::new(source),
             zotero_port: Some(port),
+            ..Self::default()
+        }
+    }
+}
+impl Owners {
+    /// Nothing open yet, asking the same Zotero and zotero.org as these.
+    pub(super) fn unopened(&self) -> Self {
+        // Only an isolated endpoint has a profile to keep; a read finds this computer's.
+        let source = self.zotero_port.map(|_| {
+            let source = self.zotero.recover_lock();
+            source.choosing(&[Library::User]).unwrap_or_default()
+        });
+        Self {
+            zotero: Mutex::new(source.unwrap_or_default()),
+            zotero_port: self.zotero_port,
+            fixed_profile: self.fixed_profile.clone(),
+            #[cfg(test)]
+            zotero_discovery: self.zotero_discovery.clone(),
+            #[cfg(test)]
+            web: Mutex::new(self.web.recover_lock().unopened()),
             ..Self::default()
         }
     }
@@ -1041,6 +1061,31 @@ impl Engine {
     /// Read the chosen Zotero libraries; `libraries` replaces the choice. A
     /// new choice takes effect only once all its libraries are read, and the
     /// libraries no longer chosen leave in the same publication.
+    /// The ids these Zotero libraries have, found without reading any of them.
+    pub(super) fn zotero_ids(
+        &self,
+        libraries: &[ZoteroLibrary],
+        profile: Option<&str>,
+        cancel: &Cancellation,
+    ) -> Result<Vec<LibraryId>, EngineError> {
+        cancel.check()?;
+        let source = self.resources.zotero.recover_lock().clone();
+        let mut source = source.with_profile(profile.map(str::to_owned));
+        let stop = cancel.clone();
+        let cancelled = Arc::new(move || stop.is_cancelled());
+        #[cfg(test)]
+        if let Some(found) = &self.resources.zotero_discovery {
+            return source
+                .identify_discovered(self.zotero_port(), Ok(found), libraries, cancelled)
+                .map_err(zotero_error);
+        }
+        match self.resources.zotero_port {
+            Some(port) => source.identify(port, Err(ZoteroError::Location), libraries, cancelled),
+            None => source.identify_native(libraries, cancelled),
+        }
+        .map_err(zotero_error)
+    }
+
     pub(super) fn read_zotero(
         &self,
         reload: bool,
@@ -1499,6 +1544,71 @@ pub(crate) mod tests {
         let listed = engine.libraries().unwrap().libraries;
         assert_eq!(listed.len(), 2);
         assert_eq!(engine.zotero_groups().unwrap()[0].id, 4321);
+    }
+
+    #[test]
+    fn a_granted_group_opens_without_reading_the_other_zotero_libraries() {
+        let server = zotero_fixture::Server::new();
+        let host = Engine::with_zotero_port(server.port).unwrap();
+        let cancel = Cancellation::default();
+        // Group 99 is not in this Zotero.
+        let libraries = [Library::User, Library::Group(7), Library::Group(99)];
+        let ids = host.zotero_ids(&libraries, None, &cancel).unwrap();
+        assert!(server.requests.lock().unwrap().is_empty());
+        let chosen = crate::settings::ZoteroLibraries::new(libraries.to_vec()).unwrap();
+        let chosen = crate::settings::LibrarySetting::Zotero(chosen);
+        let engine = host
+            .open_granted(&chosen, &[ids[1].clone()].into(), None, &cancel)
+            .unwrap();
+        let open: Vec<_> = engine.state().unwrap().libraries.keys().cloned().collect();
+        assert_eq!(open, [ids[1].clone()]);
+        let search = serde_json::from_value(json!({"query":"atlas"})).unwrap();
+        engine.search(&search, &cancel).unwrap();
+        let requests = server.requests.lock().unwrap();
+        assert!(requests.iter().any(|line| line.contains("groups/7/")));
+        for off in ["groups/99/", "users/0/items"] {
+            assert!(!requests.iter().any(|line| line.contains(off)), "{requests:?}");
+        }
+        // The app's own engine opened, searched and indexed nothing.
+        assert!(host.state().unwrap().libraries.is_empty());
+        assert!(host.shared.search_content.recover_lock().is_none());
+    }
+
+    #[test]
+    fn a_granted_group_is_known_before_one_of_several_closed_profiles_is_read() {
+        let home = crate::test_support::scratch().unwrap();
+        // Port zero exercises the unreachable path without contacting a running app.
+        let host = invented_profiles(home.path(), 0)().unwrap();
+        let cancel = Cancellation::default();
+        let libraries = [Library::User, Library::Group(4321)];
+        let profile = Some("Invented library");
+        let ids = host.zotero_ids(&libraries, profile, &cancel).unwrap();
+        assert_eq!(
+            host.zotero_ids(&libraries, None, &cancel).unwrap_err().reason,
+            Some(ErrorReason::ZoteroProfileNeeded)
+        );
+        let chosen = crate::settings::ZoteroLibraries::new(libraries.to_vec()).unwrap();
+        let chosen = crate::settings::LibrarySetting::Zotero(chosen);
+        let open = |granted: &BTreeSet<LibraryId>| host.open_granted(&chosen, granted, profile, &cancel);
+        let listed = |engine: &Engine| {
+            engine
+                .state()
+                .unwrap()
+                .libraries
+                .keys()
+                .cloned()
+                .collect::<BTreeSet<_>>()
+        };
+        let group = BTreeSet::from([ids[1].clone()]);
+        assert_eq!(listed(&open(&group).unwrap()), group);
+        // The ids are those the whole read gives.
+        host.read_zotero(false, Some(&libraries), profile, &cancel).unwrap();
+        assert_eq!(listed(&host), ids.into_iter().collect());
+        let elsewhere = BTreeSet::from([LibraryId::digest(b"invented other profile")]);
+        assert_eq!(
+            open(&elsewhere).err().unwrap().reason,
+            Some(ErrorReason::ShortcutsPermission)
+        );
     }
 
     #[test]

@@ -50,8 +50,8 @@ changes to the citation. ⇧↩ reads the reference it added.
 ## More ways in
 
 A control in Control Center opens the picker. The Services menu takes selected
-text. App Intents and Spotlight find references; both start off, with one
-switch for each library. Every App Intent that reads a library, checks
+text. App Intents and Spotlight find references; both start off, each with its
+own switch for each library. Every App Intent that reads a library, checks
 included, has only those that are on; without one, its error says where the
 switch is.
 

@@ -742,6 +742,11 @@ pub fn named_library_id(path: &Path) -> ibis_core::contract::LibraryId {
     library_id(&path.canonicalize().ok().or_else(gone).unwrap_or(path.clone()))
 }
 
+/// The id of the shared bibliography at `address`, before its copy is read.
+pub fn shared_bib_id(address: &str) -> ibis_core::contract::LibraryId {
+    crate::identity::library_id(ibis_core::contract::LibraryKind::SharedBib, &[address.as_bytes()])
+}
+
 /// The library kind a file name can identify before the first read.
 pub fn file_kind(path: &Path) -> ibis_core::contract::LibraryKind {
     use ibis_core::contract::LibraryKind;
@@ -800,7 +805,7 @@ pub fn load_shared_bib(address: &str, text: &str) -> Result<LoadedLibrary, Sourc
     if text.trim_start().starts_with('<') || !bibtex::has_entry_block(text) {
         return Err(SourceError::UnknownFormat);
     }
-    let library = crate::identity::library_id(LibraryKind::SharedBib, &[address.as_bytes()]);
+    let library = shared_bib_id(address);
     let loaded = LoadedLibrary {
         kind: LibraryKind::SharedBib,
         ..load_text(library, "shared.bib", text)?

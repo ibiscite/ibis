@@ -99,12 +99,16 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **Clipboard:** copying replaces its contents. Clipboard managers, cloud
   clipboard and other apps may retain them. Copy Entry preserves original
   BibTeX fields, including `file` and `note`; inspect it before sharing.
-- **Spotlight and Shortcuts on macOS** start with every library off. Turn a
-  library on in Settings › Libraries to give this Mac’s Spotlight the reference
-  titles and opaque identifiers, and to let shortcuts search its references,
-  read their titles, authors and years, and cite them. Turning it off removes
-  the titles from the index, and no shortcut can search, cite, check or list
-  its references. Text a shortcut already received stays where it went.
+- **Spotlight on macOS** starts with every library off. Turn a library on in
+  Settings › Libraries to give this Mac’s Spotlight the reference titles and
+  opaque identifiers. Turning it off removes the titles from the index.
+- **Shortcuts on macOS** starts with every library off too, with a switch of its
+  own: turning on Spotlight doesn’t let shortcuts in. Turn a library on in
+  Settings › Libraries to let shortcuts search its references, read their
+  titles, authors and years, cite them and check citations against them. A
+  shortcut never reads or syncs a library that is off. Turning it off means no
+  shortcut can search, cite, check or list its references. Text a shortcut
+  already received stays where it went.
   A shortcut can’t use a bibliography file a document names unless that file is
   the chosen library and is on. With Online actions on, Look Up can still send
   the identifier the shortcut was given; nothing from a library that is off is

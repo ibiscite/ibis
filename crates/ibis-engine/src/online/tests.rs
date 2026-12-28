@@ -2491,7 +2491,7 @@ fn an_online_check_for_shortcuts_sends_nothing_of_a_library_that_is_off() {
     std::fs::write(&on, "@book{shore, title={Invented shore}}\n").unwrap();
     std::fs::write(&off, "@book{secret, title={Hidden title}, doi={10.5555/beacon}}\n").unwrap();
     let cancel = Cancellation::default();
-    let on = whole.open_file_id(&on, &cancel).unwrap();
+    let granted = whole.open_file_id(&on, &cancel).unwrap();
     whole.open_file_id(&off, &cancel).unwrap();
     let sent = |engine: &Engine| {
         let request = crate::VerifyRequest {
@@ -2507,7 +2507,8 @@ fn an_online_check_for_shortcuts_sends_nothing_of_a_library_that_is_off() {
             .map(|request| format!("{}{}", request.line, String::from_utf8_lossy(&request.body)))
             .collect::<String>()
     };
-    let engine = whole.only(&std::collections::BTreeSet::from([on])).unwrap();
+    let on = crate::settings::LibrarySetting::Bibtex(on);
+    let engine = whole.open_granted(&on, &[granted].into(), None, &cancel).unwrap();
     let requests = sent(&engine);
     assert!(
         !requests.contains("beacon") && !requests.contains("Hidden"),
@@ -2532,6 +2533,8 @@ fn a_shortcut_without_a_library_looks_up_only_the_identifier_it_was_given() {
     crate::settings::Owner::open(settings.clone())
         .change(|saved| {
             saved.portable.library = Some(crate::settings::LibrarySetting::Bibtex(library.clone()));
+            // Spotlight may show its titles, which gives a shortcut nothing.
+            saved.device.spotlight_libraries = [ibis_sources::named_library_id(&library)].into();
             Ok::<_, crate::settings::SettingsError>(())
         })
         .unwrap();

@@ -110,7 +110,7 @@ impl People {
         let daemon = Process(spawn_copy(home.command().arg("daemon")));
         home.connect(Path::new(IBIS));
         let mut window = PrivateEngine::start_with_mode(&home, "__picker_daemon");
-        // The launcher shows only libraries the person let the system search. End on the first file.
+        // The launcher shows only libraries the person let Shortcuts use. End on the first file.
         for file in files.iter().rev() {
             window.call("settings/change", json!({"operation":"choose-file","file":file}));
             let libraries = window.call(
@@ -118,7 +118,7 @@ impl People {
                 system_action(json!({"action":"spotlight-libraries"})),
             );
             window.call(
-                "system/spotlight-change",
+                "system/shortcuts-change",
                 json!({"library":libraries["libraries"][0]["id"],"enabled":true}),
             );
         }

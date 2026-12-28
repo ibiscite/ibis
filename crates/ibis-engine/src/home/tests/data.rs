@@ -140,7 +140,9 @@ fn a_document_check_for_shortcuts_uses_only_a_library_that_is_on() {
         settings::Owner::open(settings_file.clone())
             .change(|saved| {
                 saved.portable.library = Some(settings::LibrarySetting::Bibtex(library.to_owned()));
-                saved.device.spotlight_libraries = on.iter().cloned().collect();
+                saved.device.shortcuts_libraries = on.iter().cloned().collect();
+                // What Spotlight may show opens nothing here.
+                saved.device.spotlight_libraries = [ibis_sources::named_library_id(library)].into();
                 Ok::<_, settings::SettingsError>(())
             })
             .unwrap();

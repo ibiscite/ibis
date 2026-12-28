@@ -88,6 +88,20 @@ struct Prepared {
 }
 
 impl WebOwner {
+    /// Nothing open, with the same key and kept copies in a test.
+    #[cfg(test)]
+    pub(super) fn unopened(&self) -> Self {
+        Self {
+            test: self.test.as_ref().map(|test| TestPlace {
+                key: Mutex::new(test.key.recover_lock().clone()),
+                cache: test.cache.clone(),
+                http: test.http.clone(),
+                transport: test.transport.clone(),
+            }),
+            ..Self::default()
+        }
+    }
+
     fn retire(&mut self) {
         if let Some((_, active)) = self.active.take() {
             active.cancel();
@@ -107,17 +121,18 @@ pub(crate) struct TestPlace {
 
 pub(super) type WebLock = Mutex<WebOwner>;
 
-/// When this process last synced, and until when zotero.org asked it to
-/// wait: one pace for every engine, since each library choice opens its own.
+/// When this process last synced each library, and until when zotero.org asked
+/// it to wait: one pace for every engine, since each library choice opens its
+/// own. An engine with only some of the libraries never puts off the others.
 #[derive(Default)]
 struct Pace {
-    tried: Option<Instant>,
+    tried: BTreeMap<WebLibrary, Instant>,
     wait_until: Option<Instant>,
 }
 
 #[cfg(not(test))]
 static PACE: Mutex<Pace> = Mutex::new(Pace {
-    tried: None,
+    tried: BTreeMap::new(),
     wait_until: None,
 });
 
@@ -622,10 +637,14 @@ impl Engine {
             .any(|failure| failure.reason == Some(ErrorReason::ZoteroWebUnfinished));
         let sync = self.resources.web.recover_lock().pace(|pace| {
             let now = Instant::now();
-            let due = pace.tried.is_none_or(|last| now.duration_since(last) >= SYNC_EVERY);
+            let chosen = &read.selection.chosen;
+            let due = chosen.iter().any(|library| {
+                let last = pace.tried.get(library);
+                last.is_none_or(|last| now.duration_since(*last) >= SYNC_EVERY)
+            });
             let sync = matches!(mode, Read::Reload(_)) || due || unfinished || !complete;
             if sync && pace.wait_until.is_none_or(|until| now >= until) {
-                pace.tried = Some(now);
+                pace.tried.extend(chosen.iter().map(|library| (*library, now)));
             }
             sync
         });
@@ -823,7 +842,7 @@ impl Engine {
         let mut owner = self.resources.web.recover_lock();
         owner.write_key(Some(key))?;
         owner.retire();
-        owner.pace(|pace| pace.tried = None);
+        owner.pace(|pace| pace.tried.clear());
         Ok(account)
     }
 

@@ -515,6 +515,10 @@ pub struct Device {
     /// Library titles explicitly made searchable by the operating system on this device.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub spotlight_libraries: std::collections::BTreeSet<ibis_core::contract::LibraryId>,
+    /// Libraries the Mac's Shortcuts may search, cite and check with. Turned on by
+    /// themselves: letting the system search titles never lets a shortcut in.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub shortcuts_libraries: std::collections::BTreeSet<ibis_core::contract::LibraryId>,
     /// Stops requests from assistant connections that use this profile.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pause_ai: bool,

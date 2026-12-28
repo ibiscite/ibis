@@ -89,6 +89,10 @@ final class MacSystemActions {
     func setSpotlight(_ library: LibraryId, enabled: Bool) async throws {
         _ = try await engine.requestSystemSpotlightChange(.init(enabled: enabled, library: library))
     }
+
+    func setShortcuts(_ library: LibraryId, enabled: Bool) async throws {
+        _ = try await engine.requestSystemShortcutsChange(.init(enabled: enabled, library: library))
+    }
 }
 
 /// Shortcuts shows these words. It gives any other error only a number.

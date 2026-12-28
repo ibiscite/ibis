@@ -1,5 +1,7 @@
 import SwiftUI
 
+/// What outside Ibis may use each library. Spotlight and Shortcuts are separate
+/// choices, since a shortcut can do more with a reference than show its title.
 struct SpotlightSettings: View {
     let library: SettingsLibrary
     @State private var sources: [SpotlightLibrary] = []
@@ -11,7 +13,7 @@ struct SpotlightSettings: View {
         // there is anything to show. On an empty Group it never ran.
         VStack(alignment: .trailing, spacing: DesignTokens.gapTight) {
             ForEach(sources, id: \.id) { source in
-                Toggle(isOn: Binding(get: { source.enabled }, set: { set(source.id, enabled: $0) })) {
+                Toggle(isOn: Binding(get: { source.enabled }, set: { setSpotlight(source.id, enabled: $0) })) {
                     if sources.count == 1 {
                         Text(PickerWords.text(.spotlightLibrary))
                     } else {
@@ -20,17 +22,30 @@ struct SpotlightSettings: View {
                 }
                 .disabled(changing)
             }
-            if !sources.isEmpty {
-                Text(PickerWords.text(.spotlightExplanation))
-                    .macTextStyle(.callout)
-                    .foregroundStyle(.secondary)
+            if !sources.isEmpty { explanation(.spotlightExplanation) }
+            ForEach(sources, id: \.id) { source in
+                Toggle(isOn: Binding(get: { source.shortcuts }, set: { setShortcuts(source.id, enabled: $0) })) {
+                    if sources.count == 1 {
+                        Text(PickerWords.text(.shortcutsLibrary))
+                    } else {
+                        Text(PickerWords.text(.shortcutsNamedLibrary, source.name))
+                    }
+                }
+                .disabled(changing)
             }
+            if !sources.isEmpty { explanation(.shortcutsExplanation) }
             if let error { Text(error).macTextStyle(.callout).foregroundStyle(.secondary) }
         }
         .task(id: library) {
             guard ReviewState.requested == nil else { return }
             await load()
         }
+    }
+
+    private func explanation(_ word: PickerWord) -> some View {
+        Text(PickerWords.text(word))
+            .macTextStyle(.callout)
+            .foregroundStyle(.secondary)
     }
 
     @MainActor
@@ -47,14 +62,25 @@ struct SpotlightSettings: View {
     }
 
     @MainActor
-    private func set(_ id: LibraryId, enabled: Bool) {
+    private func setSpotlight(_ id: LibraryId, enabled: Bool) {
+        change { actions in
+            try await actions.setSpotlight(id, enabled: enabled)
+            actions.spotlight.refresh(using: actions, settingsChanged: true)
+        }
+    }
+
+    @MainActor
+    private func setShortcuts(_ id: LibraryId, enabled: Bool) {
+        change { try await $0.setShortcuts(id, enabled: enabled) }
+    }
+
+    @MainActor
+    private func change(_ make: @escaping @MainActor (MacSystemActions) async throws -> Void) {
         changing = true
         Task {
             defer { changing = false }
             do {
-                let actions = try MacSystemActions.running()
-                try await actions.setSpotlight(id, enabled: enabled)
-                actions.spotlight.refresh(using: actions, settingsChanged: true)
+                try await make(MacSystemActions.running())
                 await load()
             } catch let failure { error = pickerError(failure) }
         }

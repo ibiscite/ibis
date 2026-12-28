@@ -17,7 +17,8 @@ const SEARCH_LIMIT: usize = 40;
 const SELECTION_LIMIT: usize = 1000;
 const DESKTOP_LIMIT: usize = 10;
 const SPOTLIGHT_PAGE: usize = 250;
-const SPOTLIGHT_GRANTS: usize = 64;
+/// The most libraries one kind of permission may name.
+const GRANTS: usize = 64;
 
 /// Pages of an index rebuild use one immutable read. The next refresh reads
 /// the source again. A grant or source change invalidates an unfinished batch.
@@ -244,6 +245,7 @@ pub(crate) fn perform(
                     let name = engine.picker_library_name(&library.id)?;
                     Some(SpotlightLibrary {
                         enabled: saved.device.spotlight_libraries.contains(&library.id),
+                        shortcuts: saved.device.shortcuts_libraries.contains(&library.id),
                         id: library.id,
                         name,
                     })
@@ -329,65 +331,47 @@ fn not_for_shortcuts() -> EngineError {
     EngineError::because(ErrorCode::NotFound, ErrorReason::ShortcutsPermission)
 }
 
-/// Open the library Settings chose and say what of it the person lets Shortcuts use.
-/// A file opened for one session is never part of it.
-pub(crate) fn shortcuts_libraries(
-    engine: &Engine,
+/// What a shortcut has to work with: of the libraries Settings chose, those the
+/// person turned on for Shortcuts, opened apart from the app's own. A file opened
+/// for one session is never part of it.
+pub(crate) fn shortcuts_engine(
+    host: &Engine,
     saved: &settings::Settings,
     cancel: &Cancellation,
-) -> Result<BTreeSet<LibraryId>, EngineError> {
-    if saved.chosen().is_none() {
-        return Err(EngineError::because(ErrorCode::NotFound, ErrorReason::NoLibraryChosen));
-    }
-    if !desktop_enabled(saved) {
-        return Err(not_for_shortcuts());
-    }
-    open(engine, saved, None, cancel)?;
-    // One that couldn't be read again just now answers as it was last read, as in the app.
-    let mut granted = saved.device.spotlight_libraries.clone();
-    let open: BTreeSet<_> = engine
-        .libraries()?
-        .libraries
-        .into_iter()
-        .map(|library| library.id)
-        .collect();
-    granted.retain(|library| open.contains(library));
-    if granted.is_empty() {
-        return Err(not_for_shortcuts());
-    }
-    Ok(granted)
+) -> Result<Engine, EngineError> {
+    let chosen = saved
+        .chosen()
+        .ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::NoLibraryChosen))?;
+    let profile = saved.device.zotero_profile.as_deref();
+    host.open_granted(chosen, &saved.device.shortcuts_libraries, profile, cancel)
 }
 
 fn shortcut(
     action: SystemAction,
     language: Language,
-    whole: &Engine,
+    host: &Engine,
     saved: &settings::Settings,
     settings: &Path,
     cancel: &Cancellation,
 ) -> Result<SystemActionResult, EngineError> {
-    let allowed = shortcuts_libraries(whole, saved, cancel);
+    let allowed = shortcuts_engine(host, saved, cancel);
     if let SystemAction::Lookup { identifier } = action {
-        let text = shortcut_lookup(allowed, identifier, whole, saved, settings, cancel)?;
+        let text = shortcut_lookup(allowed, identifier, host, saved, settings, cancel)?;
         return Ok(SystemActionResult::Text { text });
     }
-    let granted = allowed?;
-    if let SystemAction::Search { query } = action {
-        // The whole engine keeps its index between keystrokes.
-        let mut search = search_request(query, SEARCH_LIMIT);
-        search.libraries = Some(granted.into_iter().collect());
-        let hits = whole.search(&search, cancel)?.hits;
-        return Ok(SystemActionResult::References {
-            references: hits
-                .iter()
-                .filter_map(|hit| hit.item.object.as_record())
-                .map(|record| reference(record, language))
-                .collect(),
-        });
-    }
-    let engine = whole.only(&granted)?;
+    let engine = allowed?;
     let snapshot = engine.snapshot()?;
     let citation = match action {
+        SystemAction::Search { query } => {
+            let hits = engine.search(&search_request(query, SEARCH_LIMIT), cancel)?.hits;
+            return Ok(SystemActionResult::References {
+                references: hits
+                    .iter()
+                    .filter_map(|hit| hit.item.object.as_record())
+                    .map(|record| reference(record, language))
+                    .collect(),
+            });
+        }
         SystemAction::References { ids } => {
             if ids.len() > SELECTION_LIMIT {
                 return Err(ErrorCode::ResourceLimit.into());
@@ -455,18 +439,17 @@ fn shortcut(
 /// Without a library to look in, an identifier can still be looked up online:
 /// only what the shortcut was given is sent.
 fn shortcut_lookup(
-    allowed: Result<BTreeSet<LibraryId>, EngineError>,
+    allowed: Result<Engine, EngineError>,
     identifier: String,
-    whole: &Engine,
+    host: &Engine,
     saved: &settings::Settings,
     settings: &Path,
     cancel: &Cancellation,
 ) -> Result<String, EngineError> {
     let id = identifier::parse_lookup(&identifier).ok_or_else(crate::online::input)?;
     let (engine, refused) = match allowed {
-        Ok(granted) => {
-            let engine = whole.only(&granted)?;
-            match identifier_matches(whole, &granted, &id, cancel)?.as_slice() {
+        Ok(engine) => {
+            match identifier_matches(&engine, &id, cancel)?.as_slice() {
                 [item] => return Ok(render(&engine, vec![item.clone()], None, true, saved, cancel)?.text),
                 [] => {}
                 _ => return Err(ErrorCode::BadInput.into()),
@@ -479,7 +462,7 @@ fn shortcut_lookup(
                 Some(ErrorReason::ShortcutsPermission | ErrorReason::NoLibraryChosen)
             ) =>
         {
-            (whole.without_libraries()?, Some(error))
+            (host.without_libraries()?, Some(error))
         }
         Err(error) => return Err(error),
     };
@@ -687,15 +670,9 @@ fn search_request(query: String, limit: usize) -> SearchRequest {
     }
 }
 
-fn identifier_matches(
-    engine: &Engine,
-    granted: &BTreeSet<LibraryId>,
-    id: &Identifier,
-    cancel: &Cancellation,
-) -> Result<Vec<ItemRef>, EngineError> {
+fn identifier_matches(engine: &Engine, id: &Identifier, cancel: &Cancellation) -> Result<Vec<ItemRef>, EngineError> {
     let matches = |id: &Identifier| -> Result<Vec<ItemRef>, EngineError> {
-        let mut search = search_request(format!("{}:{}", id.kind, id.value), 2);
-        search.libraries = Some(granted.iter().cloned().collect());
+        let search = search_request(format!("{}:{}", id.kind, id.value), 2);
         Ok(engine
             .search(&search, cancel)?
             .hits
@@ -894,6 +871,32 @@ pub(crate) fn change_spotlight(
     engine: impl FnOnce() -> Result<Engine, EngineError>,
 ) -> Result<SpotlightChangeResult, EngineError> {
     let SpotlightChangeRequest { library, enabled } = request;
+    change_grant(library, enabled, owner, engine, |device| {
+        &mut device.spotlight_libraries
+    })?;
+    Ok(SpotlightChangeResult { enabled })
+}
+
+/// A choice of its own: neither permission turns the other on or off.
+pub(crate) fn change_shortcuts(
+    request: ShortcutsChangeRequest,
+    owner: &settings::Owner,
+    engine: impl FnOnce() -> Result<Engine, EngineError>,
+) -> Result<ShortcutsChangeResult, EngineError> {
+    let ShortcutsChangeRequest { library, enabled } = request;
+    change_grant(library, enabled, owner, engine, |device| {
+        &mut device.shortcuts_libraries
+    })?;
+    Ok(ShortcutsChangeResult { enabled })
+}
+
+fn change_grant(
+    library: LibraryId,
+    enabled: bool,
+    owner: &settings::Owner,
+    engine: impl FnOnce() -> Result<Engine, EngineError>,
+    grants: fn(&mut settings::Device) -> &mut BTreeSet<LibraryId>,
+) -> Result<(), EngineError> {
     let loaded = owner.read();
     let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
     if enabled {
@@ -910,7 +913,7 @@ pub(crate) fn change_spotlight(
     }
     let source = saved.portable.library.clone();
     let profile = saved.device.zotero_profile.clone();
-    let (_, result) = owner
+    owner
         .change(|current| {
             if enabled {
                 if current.portable.library != source
@@ -919,18 +922,18 @@ pub(crate) fn change_spotlight(
                 {
                     return Err(settings::SettingsError::Changed);
                 }
-                let grants = &mut current.device.spotlight_libraries;
-                if grants.len() >= SPOTLIGHT_GRANTS && !grants.contains(&library) {
-                    return Err(settings::SettingsError::Invalid("too many Spotlight libraries".into()));
+                let grants = grants(&mut current.device);
+                if grants.len() >= GRANTS && !grants.contains(&library) {
+                    return Err(settings::SettingsError::Invalid("too many permitted libraries".into()));
                 }
                 grants.insert(library);
             } else {
-                current.device.spotlight_libraries.remove(&library);
+                grants(&mut current.device).remove(&library);
             }
-            Ok(SpotlightChangeResult { enabled })
+            Ok(())
         })
         .map_err(|error| error.code())?;
-    Ok(result)
+    Ok(())
 }
 
 pub(crate) mod destinations {
@@ -1294,17 +1297,32 @@ mod tests {
             }
         }
 
-        fn grant(&self) -> impl Fn(bool) -> SpotlightChangeResult + '_ {
+        fn listed(&self) -> SpotlightLibrary {
             let Ok(SystemActionResult::SpotlightLibraries { libraries }) =
                 self.call(SystemAction::SpotlightLibraries {})
             else {
                 panic!("expected libraries")
             };
-            let [library] = libraries.as_slice() else {
-                panic!("one library")
-            };
+            let [library] = <[_; 1]>::try_from(libraries).unwrap_or_else(|_| panic!("one library"));
+            library
+        }
+
+        /// Lets Shortcuts use the library, or stops them.
+        fn shortcuts(&self) -> impl Fn(bool) + '_ {
+            let library = self.listed();
+            assert!(!library.shortcuts);
+            move |enabled| {
+                let library = library.id.clone();
+                let request = ShortcutsChangeRequest { library, enabled };
+                let changed = change_shortcuts(request, &self.settings, test_engine).unwrap();
+                assert_eq!(changed.enabled, enabled);
+            }
+        }
+
+        fn grant(&self) -> impl Fn(bool) -> SpotlightChangeResult + '_ {
+            let library = self.listed();
             assert!(!library.enabled);
-            let id = library.id.clone();
+            let id = library.id;
             move |enabled| {
                 change_spotlight(
                     SpotlightChangeRequest {
@@ -1459,7 +1477,7 @@ mod tests {
     #[test]
     fn finds_stable_entities_and_cites_the_selection_or_document() {
         let fixture = Library::new(REFERENCES);
-        fixture.grant()(true);
+        fixture.shortcuts()(true);
         let Ok(SystemActionResult::References { references }) = fixture.call(SystemAction::Search {
             query: "lanterns".into(),
         }) else {
@@ -1575,7 +1593,7 @@ mod tests {
             }
         };
         hidden();
-        let grant = fixture.grant();
+        let grant = fixture.shortcuts();
         for _ in 0..2 {
             grant(true);
             for file in files {
@@ -1599,14 +1617,13 @@ mod tests {
         let whole = test_engine().unwrap();
         let on = whole.open_file_id(&fixture.library, &cancel).unwrap();
         let off = whole.open_file_id(&other, &cancel).unwrap();
-        let engine = whole.only(&BTreeSet::from([on.clone()])).unwrap();
-        let open: Vec<_> = engine
-            .libraries()
-            .unwrap()
-            .libraries
-            .into_iter()
-            .map(|open| open.id)
-            .collect();
+        let bib = |path: &Path| settings::LibrarySetting::Bibtex(path.to_owned());
+        let granted = BTreeSet::from([on.clone()]);
+        let engine = whole
+            .open_granted(&bib(&fixture.library), &granted, None, &cancel)
+            .unwrap();
+        let listed = engine.libraries().unwrap().libraries;
+        let open: Vec<_> = listed.into_iter().map(|open| open.id).collect();
         assert_eq!(open, [on.clone()]);
         let snapshot = engine.snapshot().unwrap();
         assert!(snapshot.objects().iter().all(|item| item.object.id().library == on));
@@ -1616,15 +1633,14 @@ mod tests {
             items.find(|item| item.library == *library).unwrap().opaque_reference()
         };
         assert!(selection(&snapshot, &[opaque(&on)]).is_ok());
+        let refused = Some(ErrorReason::ShortcutsPermission);
         assert_eq!(
             selection(&snapshot, &[opaque(&on), opaque(&off)]).err().unwrap().reason,
-            Some(ErrorReason::ShortcutsPermission)
+            refused
         );
-        // It can't be opened again either, and the engine the app uses still has both.
-        assert_eq!(
-            engine.open_file_id(&other, &cancel).err().unwrap().reason,
-            Some(ErrorReason::ShortcutsPermission)
-        );
+        // It can't be opened later either, and the engine the app uses still has both.
+        assert_eq!(engine.open_file_id(&other, &cancel).err().unwrap().reason, refused);
+        assert!(!engine.is_same(&whole));
         assert_eq!(whole.libraries().unwrap().libraries.len(), 2);
 
         let check = |engine: &Engine| {
@@ -1641,8 +1657,93 @@ mod tests {
         assert_eq!(check(&whole), [true, true]);
         assert_eq!(check(&engine), [true, false]);
 
-        // With every library on, nothing is read or indexed again.
-        assert!(whole.only(&BTreeSet::from([on, off])).unwrap().is_same(&whole));
+        // One that is off is refused by its name, before it is read or even found.
+        let open = |path: &Path, granted: &BTreeSet<_>| {
+            let engine = test_engine().unwrap();
+            let opened = engine.open_granted(&bib(path), granted, None, &cancel);
+            opened.err().unwrap().reason
+        };
+        assert_eq!(open(&fixture.library, &BTreeSet::new()), refused);
+        fs::remove_file(&other).unwrap();
+        assert_eq!(open(&other, &granted), refused);
+        assert_eq!(open(&other, &BTreeSet::from([off])), Some(ErrorReason::MissingFile));
+        let shared = settings::LibrarySetting::SharedBib("https://example.org/off.bib".parse().unwrap());
+        let opened = whole.open_granted(&shared, &granted, None, &cancel);
+        assert_eq!(opened.err().unwrap().reason, refused);
+    }
+
+    #[test]
+    fn letting_the_system_search_titles_never_lets_a_shortcut_in() {
+        let fixture = Library::new(REFERENCES);
+        let document = fixture.library.with_extension("md");
+        fs::write(&document, "A citation [@lantern].\n").unwrap();
+        let shown = || {
+            let query = "lanterns".into();
+            let Ok(SystemActionResult::DesktopResults { rows }) = fixture.call(SystemAction::DesktopSearch { query })
+            else {
+                panic!("expected desktop results")
+            };
+            let page = SystemAction::SpotlightPage {
+                offset: 0,
+                revision: None,
+            };
+            let Ok(SystemActionResult::SpotlightPage { page }) = fixture.call(page) else {
+                panic!("expected an index page")
+            };
+            assert_eq!(rows.is_empty(), page.entries.is_empty());
+            rows.into_iter().next().map(|row| row.id)
+        };
+        let search = || {
+            fixture.call(SystemAction::Search {
+                query: "lanterns".into(),
+            })
+        };
+
+        let (spotlight, shortcuts) = (fixture.grant(), fixture.shortcuts());
+        spotlight(true);
+        let id = shown().unwrap();
+        let listed = fixture.listed();
+        assert!(listed.enabled && !listed.shortcuts);
+        // Settings saved when Spotlight had the only switch say no more than that.
+        let saved = fs::read_to_string(fixture.settings.path()).unwrap();
+        assert!(saved.contains("spotlight_libraries") && !saved.contains("shortcuts_libraries"));
+        for action in [
+            SystemAction::Search {
+                query: "lanterns".into(),
+            },
+            SystemAction::References { ids: vec![id.clone()] },
+            SystemAction::Cite {
+                ids: vec![id],
+                format: Some("pandoc".into()),
+                bibliography: false,
+            },
+            SystemAction::DocumentBibliography {
+                path: document.to_str().unwrap().into(),
+                style: None,
+            },
+            SystemAction::Lookup {
+                identifier: "10.98765/invented".into(),
+            },
+            SystemAction::ShortcutVerifyCitations {
+                text: "Read [@lantern].".into(),
+            },
+        ] {
+            assert!(for_shortcuts(&action));
+            let refused = fixture.call(action).err().unwrap();
+            assert_eq!(refused.reason, Some(ErrorReason::ShortcutsPermission));
+        }
+
+        shortcuts(true);
+        assert!(search().is_ok());
+        spotlight(false);
+        assert!(search().is_ok());
+        assert_eq!(shown(), None);
+        let listed = fixture.listed();
+        assert!(!listed.enabled && listed.shortcuts);
+        spotlight(true);
+        shortcuts(false);
+        assert!(shown().is_some());
+        assert!(search().is_err());
     }
 
     #[test]
@@ -1671,7 +1772,7 @@ mod tests {
             }
         };
         refused(ErrorReason::ShortcutsPermission);
-        let grant = fixture.grant();
+        let grant = fixture.shortcuts();
         grant(true);
         for action in actions() {
             assert!(fixture.call(action).is_ok());
@@ -1699,7 +1800,7 @@ mod tests {
     #[test]
     fn identifier_lookup_prefers_local_matches_and_respects_the_online_switch() {
         let fixture = Library::new(REFERENCES);
-        fixture.grant()(true);
+        fixture.shortcuts()(true);
         for (identifier, title) in [
             ("https://doi.org/10.98765/invented", "Invented lanterns"),
             ("ISBN 9780306406157", "Invented bridges"),

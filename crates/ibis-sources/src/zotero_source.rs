@@ -99,6 +99,22 @@ impl ZoteroError {
         }
     }
 }
+/// Whether the database answers after a live read failed so: `Some` when the
+/// running Zotero shares nothing, `None` when it is closed.
+fn live_refusal(error: ZoteroError) -> Result<Option<ZoteroError>, ZoteroError> {
+    match error {
+        ZoteroError::Live(LiveError::NotAllowed) => Ok(Some(error)),
+        ZoteroError::Live(LiveError::Transport(TransportError::Unreachable)) => Ok(None),
+        error => Err(error),
+    }
+}
+fn closed_failure(refusal: Option<ZoteroError>, error: ZoteroError) -> ZoteroError {
+    match refusal {
+        // Zotero runs, so its switch is the way out of a file Ibis cannot read.
+        Some(refusal) if !error.cancelled() && error != ZoteroError::ProfileNeeded => refusal,
+        _ => error,
+    }
+}
 fn live_error(error: LiveError) -> ZoteroError {
     if error == LiveError::GroupNotFound {
         ZoteroError::LibraryNotFound
@@ -258,6 +274,70 @@ impl ZoteroSource {
             Profile::Running => None,
         }
     }
+    /// The ids `libraries` would be read under, without reading any of them.
+    /// A lone data directory gives them. With several, they follow from whose
+    /// library the profile holds, so only that is asked, as each read does first.
+    pub fn identify(
+        &self,
+        port: u16,
+        found: Result<&discovery::Discovery, ZoteroError>,
+        libraries: &[Library],
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<LibraryId>, ZoteroError> {
+        let profile = match &self.profile {
+            Profile::Known(profile) => profile.clone(),
+            Profile::Running => {
+                let data = found.and_then(|found| chosen_directory(found, self.profile_name.as_deref()));
+                self.owner(&mut LocalZotero::on_port(port), data, cancelled)?
+            }
+        };
+        Ok(libraries.iter().map(|library| library_id(&profile, *library)).collect())
+    }
+    /// [`Self::identify`] in one of the caller's discovered directories.
+    pub fn identify_discovered(
+        &mut self,
+        port: u16,
+        found: Result<&discovery::Discovery, ZoteroError>,
+        libraries: &[Library],
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<LibraryId>, ZoteroError> {
+        self.profile = read_profile(found);
+        self.identify(port, found, libraries, cancelled)
+    }
+    /// [`Self::identify`] for the Zotero on this computer.
+    pub fn identify_native(
+        &mut self,
+        libraries: &[Library],
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<LibraryId>, ZoteroError> {
+        let found = here();
+        self.identify_discovered(
+            DEFAULT_PORT,
+            found.as_ref().map_err(|error| *error),
+            libraries,
+            cancelled,
+        )
+    }
+    /// Whose library the profile holds: the running Zotero says, or the
+    /// database in `data` while Zotero is closed or shares nothing.
+    fn owner(
+        &self,
+        transport: &mut impl Transport,
+        data: Result<PathBuf, ZoteroError>,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<u8>, ZoteroError> {
+        let stop = || cancelled();
+        let refusal = match running_owner(transport, &mut Budget::new(Limits::default(), &stop)) {
+            Ok(owner) => return Ok(owner),
+            Err(error) => live_refusal(error)?,
+        };
+        data.and_then(|data| {
+            closed::read_selected(&data, Vec::new(), cancelled)
+                .map_err(|error| chosen_read_failed(error.into(), self.profile_name.as_deref()))
+        })
+        .map(|read| owner_identity(read.owner))
+        .map_err(|error| closed_failure(refusal, error))
+    }
     fn readers(libraries: &[Library]) -> Vec<LiveReader> {
         libraries.iter().copied().map(LiveReader::new).collect()
     }
@@ -386,16 +466,10 @@ impl ZoteroSource {
                 self.data = self.live_directory(data);
                 return Ok(loaded);
             }
-            Err(error @ ZoteroError::Live(LiveError::NotAllowed)) => Some(error),
-            Err(ZoteroError::Live(LiveError::Transport(TransportError::Unreachable))) => None,
-            Err(error) => return Err(error),
+            Err(error) => live_refusal(error)?,
         };
         data.and_then(|data| self.refresh_closed(data, reload, cancelled, on_full))
-            .map_err(|error| match refusal {
-                // Zotero runs, so its switch is the way out of a file Ibis cannot read.
-                Some(refusal) if !error.cancelled() && error != ZoteroError::ProfileNeeded => refusal,
-                _ => error,
-            })
+            .map_err(|error| closed_failure(refusal, error))
     }
 
     fn refresh_closed(
@@ -3084,6 +3158,23 @@ mod tests {
             assert_eq!(source.mode(), Some(ZoteroMode::Closed));
             ids(loaded)
         };
+        // The ids are known before a library is read: only the owner is asked.
+        struct OwnerOnly(u64);
+        impl Transport for OwnerOnly {
+            fn get(&mut self, path: &str) -> Result<Response, TransportError> {
+                assert!(path.starts_with("users/0/items/top?limit=1&"), "{path}");
+                Ok(owner_response(Some(self.0)))
+            }
+        }
+        let owner = several()
+            .owner(
+                &mut OwnerOnly(4242),
+                Err(ZoteroError::ProfileNeeded),
+                Arc::new(|| false),
+            )
+            .unwrap();
+        let read: Vec<_> = live(4242).into_iter().map(|item| item.library).collect();
+        assert_eq!(chosen.map(|library| library_id(&owner, library)).to_vec(), read);
         // Opening or closing Zotero keeps every reference, groups included.
         assert_eq!(closed(4242).len(), 2);
         assert_eq!(closed(4242), live(4242));

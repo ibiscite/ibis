@@ -920,6 +920,9 @@ impl<'a> Connection<'a> {
             ShellMethod::SpotlightChange => answer::<shell_methods::SpotlightChange>(params, |request| {
                 crate::system_actions::change_spotlight(request, &self.owner(), self.services.engine)
             }),
+            ShellMethod::ShortcutsChange => answer::<shell_methods::ShortcutsChange>(params, |request| {
+                crate::system_actions::change_shortcuts(request, &self.owner(), self.services.engine)
+            }),
             ShellMethod::Updates => {
                 answer::<shell_methods::Updates>(params, |request| crate::updates::answer(request, &self.owner()))
             }

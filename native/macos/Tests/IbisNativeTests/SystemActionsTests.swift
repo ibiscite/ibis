@@ -48,7 +48,12 @@ final class SystemActionsTests: XCTestCase {
         }
         let library = try XCTUnwrap(libraries.first)
         XCTAssertFalse(library.enabled)
+        XCTAssertFalse(library.shortcuts)
+        // Letting Spotlight show titles lets no shortcut in.
         try await system.setSpotlight(library.id, enabled: true)
+        await assertRefused("Search with Spotlight on") { _ = try await search.perform() }
+        await assertRefused("Check Document with Spotlight on") { _ = try await ownDocument.perform() }
+        try await system.setShortcuts(library.id, enabled: true)
         let found = try await search.perform()
         let reference = try XCTUnwrap(found.value?.first)
         XCTAssertEqual(reference.title, "Invented lanterns of North Quay")
@@ -99,7 +104,7 @@ final class SystemActionsTests: XCTestCase {
         XCTAssertEqual(openings, ["lanterns", add.reference])
 
         // Turning the library off stops the reference a shortcut saved.
-        try await system.setSpotlight(library.id, enabled: false)
+        try await system.setShortcuts(library.id, enabled: false)
         await assertRefused("Saved reference") { _ = try await ReferenceEntityQuery().entities(for: [reference.id]) }
         await assertRefused("Cite") { _ = try await cite.perform() }
         await assertRefused("Bibliography of a Document") { _ = try await documentBibliography.perform() }
