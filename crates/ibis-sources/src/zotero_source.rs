@@ -2022,9 +2022,8 @@ impl ZoteroReading {
         parent: &ItemRef,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<Vec<crate::zotero_local::ItemAnnotation>, ZoteroError> {
-        let Some(data) = &self.data else {
-            return Ok(Vec::new());
-        };
+        // Losing the live API without a database to fall back to is not an empty page.
+        let data = self.data.as_ref().ok_or(ZoteroError::Location)?;
         Ok(closed::annotations(data, library, &parent.key, cancelled)?)
     }
 

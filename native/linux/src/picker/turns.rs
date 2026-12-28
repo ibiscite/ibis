@@ -1086,7 +1086,13 @@ impl Picker {
                     if matches!(state.effect, Some(PickerEffect::ReopenLibrary {})) {
                         picker.perform_effect(PickerEffect::ReopenLibrary {}, None);
                         state.effect = None;
-                    } else if !current_press || !current && matches!(state.effect, Some(PickerEffect::Run { .. })) {
+                    } else if !current_press
+                        || !current
+                            && matches!(
+                                state.effect,
+                                Some(PickerEffect::Run { .. } | PickerEffect::Highlights { .. })
+                            )
+                    {
                         state.effect = None;
                     }
                     picker.take_delivery(&mut state);

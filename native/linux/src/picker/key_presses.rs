@@ -213,7 +213,15 @@ impl Picker {
             move |_, key, code, modifiers| {
                 let key = keys::latin(key, code, modifiers);
                 let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
-                if picker.composing.get() || picker.format.is_open() || picker.row_menu_open.get() {
+                if picker
+                    .search
+                    .root()
+                    .and_downcast::<adw::ApplicationWindow>()
+                    .is_some_and(|window| window.visible_dialog().is_some())
+                    || picker.composing.get()
+                    || picker.format.is_open()
+                    || picker.row_menu_open.get()
+                {
                     return glib::Propagation::Proceed;
                 }
                 let copies = keys::matches(&picker.copy_keys.borrow(), key, modifiers);
