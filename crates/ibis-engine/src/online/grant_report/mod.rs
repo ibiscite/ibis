@@ -73,7 +73,7 @@ impl Report {
                 .into_iter()
                 .map(|doi| doi.to_lowercase())
                 .collect();
-            let cites = |id| cited.items.as_ref().is_none_or(|items| items.contains(id));
+            let cites = |id| cited.items.contains(id);
             let objects = cited.snapshot.objects().iter();
             report.cited = objects
                 .filter_map(|found| match &found.object {
