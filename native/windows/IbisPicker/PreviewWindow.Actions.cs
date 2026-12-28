@@ -716,6 +716,11 @@ public sealed partial class PreviewWindow
 
     private void ForgetSelection()
     {
+        if (originalPassage is { } pin && pin.Window.TryGetTarget(out var reader) && ReferenceEquals(reader, this))
+        {
+            originalPassage = null;
+            if (Notice.Message == Word("preview-original-ready")) Notice.IsOpen = false;
+        }
         passage.Clear();
         sharePresenter.Dispose();
         selection = null;
@@ -1111,23 +1116,42 @@ public sealed partial class PreviewWindow
     // The original is a live selection in its own window, possibly on a different connection.
     private static (WeakReference<PreviewWindow> Window, int Turn)? originalPassage;
 
+    internal void RestoreIfMinimized()
+    {
+        if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+            { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } presenter)
+            presenter.Restore();
+    }
+
     private bool HasPassage(int turn) => !lifetime.IsCancellationRequested && turn == passage.Turn
         && selectionOrigin is null && selection is not null;
 
     private async Task<PreviewWireParallelPassage?> CheckedPassage(int turn, string? originalRevision = null)
     {
         if (!HasPassage(turn) || document is not { } opened || selection is not { } chosen) return null;
-        var reply = await engine.ActionReply(opened.Doc, originalRevision is null ? "use-original" : "compare-translation",
-            null, null, chosen.Id, lifetime.Token, original: originalRevision);
-        return HasPassage(turn) && opened.SameHandle(document) && reply is PreviewWireReplyParallel result
-            ? result.Value : null;
+        try
+        {
+            var reply = await engine.ActionReply(opened.Doc, originalRevision is null ? "use-original" : "compare-translation",
+                null, null, chosen.Id, lifetime.Token, original: originalRevision);
+            return HasPassage(turn) && opened.SameHandle(document) && reply is PreviewWireReplyParallel result
+                ? result.Value : null;
+        }
+        catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)
+        {
+            // The picker can replace its connection while the Reader stays open.
+            return null;
+        }
     }
 
     private async Task TwoLanguages(string action, int turn)
     {
         if (action == "use-original")
         {
-            if (await CheckedPassage(turn) is null) return;
+            if (await CheckedPassage(turn) is null)
+            {
+                if (HasPassage(turn)) SetNotice(Word("requestFailed"));
+                return;
+            }
             originalPassage = (new(this), turn);
             SetNotice(Word("preview-original-ready"));
             return;
@@ -1138,7 +1162,11 @@ public sealed partial class PreviewWindow
             SetNotice(Word("preview-original-needed"));
             return;
         }
-        if (await CheckedPassage(turn, first.Revision) is not { } second) return;
+        if (await CheckedPassage(turn, first.Revision) is not { } second)
+        {
+            if (HasPassage(turn)) SetNotice(Word("requestFailed"));
+            return;
+        }
         if (!reader.HasPassage(pin.Turn)) { SetNotice(Word("preview-original-needed")); return; }
         var parts = new StackPanel { Spacing = 12 };
         foreach (var part in new[] { first, second })
@@ -1163,6 +1191,7 @@ public sealed partial class PreviewWindow
             SetNotice(Word("preview-original-needed"));
             return;
         }
+        target.RestoreIfMinimized();
         target.NavigateTo(PreviewEngine.Place(confirmed.Place));
         target.Activate();
     }

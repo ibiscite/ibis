@@ -855,11 +855,13 @@ enum PickerWord {
     case previewCitePage
     case previewCiteSelection
     case previewCiteThroughPage
+    case previewCompareTranslation
     case previewContents
     case previewCopied
     case previewCopy
     case previewCopySelection
     case previewCopyWithCitation
+    case previewDifferentPdf
     case previewErrorCloud
     case previewErrorDamaged
     case previewErrorImage
@@ -903,6 +905,9 @@ enum PickerWord {
     case previewOpenLibraryFile
     case previewOpenOriginal
     case previewOpenZotero
+    case previewOriginal
+    case previewOriginalNeeded
+    case previewOriginalReady
     case previewPageConfirmedLabel
     case previewPageFailed
     case previewPageLoading
@@ -927,12 +932,17 @@ enum PickerWord {
     case previewSaveAs
     case previewShare
     case previewShortcuts
+    case previewShowOriginal
+    case previewShowTranslation
     case previewSidebar
     case previewSimilarPassage
     case previewSinceCited
+    case previewTranslation
     case previewTryAgain
+    case previewTwoLanguages
     case previewUnlinked
     case previewUnverified
+    case previewUseOriginal
     case previewWindow
     case previewZoom
     case previewZoomIn
@@ -1857,11 +1867,13 @@ enum PickerWords {
             .previewCitePage: "استشهد بهذه الصفحة",
             .previewCiteSelection: "استشهد بالتحديد",
             .previewCiteThroughPage: "استشهد حتى هذه الصفحة",
+            .previewCompareTranslation: "مقارنة الترجمة بالأصل",
             .previewContents: "جدول المحتويات",
             .previewCopied: "تم النسخ",
             .previewCopy: "نسخ",
             .previewCopySelection: "نسخ",
             .previewCopyWithCitation: "نسخ الاقتباس",
+            .previewDifferentPdf: "اختر الترجمة من ملف PDF مختلف.",
             .previewErrorCloud: "ملف PDF هذا غير موجود على هذا الحاسوب",
             .previewErrorDamaged: "ملف PDF هذا تالف",
             .previewErrorImage: "جزء من هذه الصفحة أكبر من أن يُرسم",
@@ -1905,6 +1917,9 @@ enum PickerWords {
             .previewOpenLibraryFile: "فتح ملف المكتبة",
             .previewOpenOriginal: "افتح في…",
             .previewOpenZotero: "افتح في Zotero",
+            .previewOriginal: "الأصل",
+            .previewOriginalNeeded: "حدّد المقطع الأصلي في ملف PDF آخر واختر «استخدام كنص أصلي».",
+            .previewOriginalReady: "أبقِ هذه الكلمات محددة. حدّد الترجمة في ملف PDF آخر واختر «مقارنة الترجمة بالأصل».",
             .previewPageConfirmedLabel: "من رقم صفحة مطبوع أكّدته",
             .previewPageFailed: "تعذّر رسم هذه الصفحة",
             .previewPageLoading: "جارٍ رسم الصفحة…",
@@ -1929,12 +1944,17 @@ enum PickerWords {
             .previewSaveAs: "احفظ باسم…",
             .previewShare: "مشاركة",
             .previewShortcuts: "في المعاينة",
+            .previewShowOriginal: "عرض الأصل",
+            .previewShowTranslation: "عرض الترجمة",
             .previewSidebar: "إظهار الشريط الجانبي أو إخفاؤه",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "من آخر استشهاد لك حتى هذه الصفحة",
+            .previewTranslation: "الترجمة",
             .previewTryAgain: "حاول مجددًا",
+            .previewTwoLanguages: "لغتان",
             .previewUnlinked: "اختر المرجع لملف PDF هذا.",
             .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
+            .previewUseOriginal: "استخدام كنص أصلي",
             .previewWindow: "معاينة",
             .previewZoom: "التكبير والتصغير",
             .previewZoomIn: "تكبير",
@@ -2795,11 +2815,13 @@ enum PickerWords {
             .previewCitePage: "Cite This Page",
             .previewCiteSelection: "Cite Selection",
             .previewCiteThroughPage: "Cite Through This Page",
+            .previewCompareTranslation: "Compare Translation with Original",
             .previewContents: "Contents",
             .previewCopied: "Copied",
             .previewCopy: "Copy",
             .previewCopySelection: "Copy",
             .previewCopyWithCitation: "Copy Quotation",
+            .previewDifferentPdf: "Choose the translation in a different PDF.",
             .previewErrorCloud: "This PDF isn’t on this computer",
             .previewErrorDamaged: "This PDF is damaged",
             .previewErrorImage: "Part of this page is too large to draw",
@@ -2843,6 +2865,9 @@ enum PickerWords {
             .previewOpenLibraryFile: "Open Library File",
             .previewOpenOriginal: "Open in…",
             .previewOpenZotero: "Open in Zotero",
+            .previewOriginal: "Original",
+            .previewOriginalNeeded: "Select the original passage in another PDF and choose “Use as Original”.",
+            .previewOriginalReady: "Keep these words selected. In another PDF, select the translation and choose “Compare Translation with Original”.",
             .previewPageConfirmedLabel: "From a printed page you confirmed",
             .previewPageFailed: "Couldn’t draw this page",
             .previewPageLoading: "Drawing page…",
@@ -2867,12 +2892,17 @@ enum PickerWords {
             .previewSaveAs: "Save As…",
             .previewShare: "Share",
             .previewShortcuts: "In Preview",
+            .previewShowOriginal: "Show Original",
+            .previewShowTranslation: "Show Translation",
             .previewSidebar: "Toggle Sidebar",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "From your last citation through this page",
+            .previewTranslation: "Translation",
             .previewTryAgain: "Try Again",
+            .previewTwoLanguages: "Two Languages",
             .previewUnlinked: "Choose the reference for this PDF.",
             .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
+            .previewUseOriginal: "Use as Original",
             .previewWindow: "Preview",
             .previewZoom: "Zoom",
             .previewZoomIn: "Zoom In",
@@ -3733,11 +3763,13 @@ enum PickerWords {
             .previewCitePage: "Citar esta página",
             .previewCiteSelection: "Citar selección",
             .previewCiteThroughPage: "Citar hasta esta página",
+            .previewCompareTranslation: "Comparar traducción con original",
             .previewContents: "Índice",
             .previewCopied: "Copiado",
             .previewCopy: "Copiar",
             .previewCopySelection: "Copiar",
             .previewCopyWithCitation: "Copiar cita textual",
+            .previewDifferentPdf: "Elige la traducción en un PDF distinto.",
             .previewErrorCloud: "Este PDF no está en este equipo",
             .previewErrorDamaged: "Este PDF está dañado",
             .previewErrorImage: "Una parte de esta página es demasiado grande para dibujarla",
@@ -3781,6 +3813,9 @@ enum PickerWords {
             .previewOpenLibraryFile: "Abrir el archivo de la biblioteca",
             .previewOpenOriginal: "Abrir en…",
             .previewOpenZotero: "Abrir en Zotero",
+            .previewOriginal: "Original",
+            .previewOriginalNeeded: "Selecciona el pasaje original en otro PDF y elige «Usar como original».",
+            .previewOriginalReady: "Mantén estas palabras seleccionadas. En otro PDF, selecciona la traducción y elige «Comparar traducción con original».",
             .previewPageConfirmedLabel: "De un número de página impreso que confirmaste",
             .previewPageFailed: "No se pudo dibujar esta página",
             .previewPageLoading: "Dibujando página…",
@@ -3805,12 +3840,17 @@ enum PickerWords {
             .previewSaveAs: "Guardar como…",
             .previewShare: "Compartir",
             .previewShortcuts: "En la vista previa",
+            .previewShowOriginal: "Mostrar original",
+            .previewShowTranslation: "Mostrar traducción",
             .previewSidebar: "Mostrar u ocultar la barra lateral",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "Desde tu última cita hasta esta página",
+            .previewTranslation: "Traducción",
             .previewTryAgain: "Volver a intentarlo",
+            .previewTwoLanguages: "Dos idiomas",
             .previewUnlinked: "Elige la referencia de este PDF.",
             .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
+            .previewUseOriginal: "Usar como original",
             .previewWindow: "Vista previa",
             .previewZoom: "Zoom",
             .previewZoomIn: "Acercar",
@@ -4671,11 +4711,13 @@ enum PickerWords {
             .previewCitePage: "このページを引用",
             .previewCiteSelection: "選択範囲を引用",
             .previewCiteThroughPage: "このページまで引用",
+            .previewCompareTranslation: "訳文を原文と比較",
             .previewContents: "目次",
             .previewCopied: "コピーしました",
             .previewCopy: "コピー",
             .previewCopySelection: "コピー",
             .previewCopyWithCitation: "引用文をコピー",
+            .previewDifferentPdf: "別のPDFから訳文を選んでください。",
             .previewErrorCloud: "このPDFはこのコンピュータにありません",
             .previewErrorDamaged: "このPDFは破損しています",
             .previewErrorImage: "このページの一部が大きすぎて描画できません",
@@ -4719,6 +4761,9 @@ enum PickerWords {
             .previewOpenLibraryFile: "ライブラリファイルを開く",
             .previewOpenOriginal: "別のアプリで開く…",
             .previewOpenZotero: "Zoteroで開く",
+            .previewOriginal: "原文",
+            .previewOriginalNeeded: "別のPDFで原文を選択し、「原文として使う」を選んでください。",
+            .previewOriginalReady: "選択を解除せずに、別のPDFで訳文を選択し、「訳文を原文と比較」を選んでください。",
             .previewPageConfirmedLabel: "確認した印刷ページ番号に基づく",
             .previewPageFailed: "このページを描画できませんでした",
             .previewPageLoading: "ページを描画しています…",
@@ -4743,12 +4788,17 @@ enum PickerWords {
             .previewSaveAs: "名前を付けて保存…",
             .previewShare: "共有",
             .previewShortcuts: "プレビュー内",
+            .previewShowOriginal: "原文を表示",
+            .previewShowTranslation: "訳文を表示",
             .previewSidebar: "サイドバーを表示／非表示",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "前回の引用箇所からこのページまで",
+            .previewTranslation: "訳文",
             .previewTryAgain: "再試行",
+            .previewTwoLanguages: "2つの言語",
             .previewUnlinked: "このPDFの文献を選んでください。",
             .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
+            .previewUseOriginal: "原文として使う",
             .previewWindow: "プレビュー",
             .previewZoom: "ズーム",
             .previewZoomIn: "拡大",
@@ -5609,11 +5659,13 @@ enum PickerWords {
             .previewCitePage: "引用此页",
             .previewCiteSelection: "引用所选内容",
             .previewCiteThroughPage: "引用至此页",
+            .previewCompareTranslation: "将译文与原文对照",
             .previewContents: "目录",
             .previewCopied: "已复制",
             .previewCopy: "复制",
             .previewCopySelection: "复制",
             .previewCopyWithCitation: "拷贝引文",
+            .previewDifferentPdf: "请在另一个 PDF 中选择译文。",
             .previewErrorCloud: "此 PDF 不在本机上",
             .previewErrorDamaged: "此 PDF 已损坏",
             .previewErrorImage: "此页的部分内容过大，无法绘制",
@@ -5657,6 +5709,9 @@ enum PickerWords {
             .previewOpenLibraryFile: "打开文献库文件",
             .previewOpenOriginal: "打开方式…",
             .previewOpenZotero: "在 Zotero 中打开",
+            .previewOriginal: "原文",
+            .previewOriginalNeeded: "在另一个 PDF 中选中原文，然后选择“用作原文”。",
+            .previewOriginalReady: "保持选中这些文字。在另一个 PDF 中选中译文，然后选择“将译文与原文对照”。",
             .previewPageConfirmedLabel: "来自你确认的印刷页码",
             .previewPageFailed: "无法绘制此页",
             .previewPageLoading: "正在绘制页面…",
@@ -5681,12 +5736,17 @@ enum PickerWords {
             .previewSaveAs: "另存为…",
             .previewShare: "共享",
             .previewShortcuts: "在预览中",
+            .previewShowOriginal: "显示原文",
+            .previewShowTranslation: "显示译文",
             .previewSidebar: "显示或隐藏边栏",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "从上次引用处到此页",
+            .previewTranslation: "译文",
             .previewTryAgain: "重试",
+            .previewTwoLanguages: "双语对照",
             .previewUnlinked: "为此 PDF 选择参考文献。",
             .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
+            .previewUseOriginal: "用作原文",
             .previewWindow: "预览",
             .previewZoom: "缩放",
             .previewZoomIn: "放大",

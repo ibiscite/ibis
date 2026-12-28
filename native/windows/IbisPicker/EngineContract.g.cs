@@ -5926,6 +5926,7 @@ internal sealed class PreferenceValueConverter : JsonConverter<PreferenceValue>
 public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("action"), JsonRequired] PreviewWireAction Action,
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
+    [property: JsonPropertyName("original")] string? Original = null,
     [property: JsonPropertyName("page")] ulong? Page = null,
     [property: JsonPropertyName("pages")] PreviewWirePageField? Pages = null,
     [property: JsonPropertyName("preview")] bool? Preview = null,
@@ -5934,7 +5935,7 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { RestoreLink, LinkReference, Copy, CopyWithCitation, Share, Print, ReadPage, Open, Zotero, Cite, CiteThrough, Resume, ClearSelection, CitePage }
+public enum PreviewWireAction { RestoreLink, LinkReference, Copy, CopyWithCitation, UseOriginal, CompareTranslation, Share, Print, ReadPage, Open, Zotero, Cite, CiteThrough, Resume, ClearSelection, CitePage }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
@@ -5944,6 +5945,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         "link-reference" => PreviewWireAction.LinkReference,
         "copy" => PreviewWireAction.Copy,
         "copy-with-citation" => PreviewWireAction.CopyWithCitation,
+        "use-original" => PreviewWireAction.UseOriginal,
+        "compare-translation" => PreviewWireAction.CompareTranslation,
         "share" => PreviewWireAction.Share,
         "print" => PreviewWireAction.Print,
         "read-page" => PreviewWireAction.ReadPage,
@@ -5963,6 +5966,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         PreviewWireAction.LinkReference => "link-reference",
         PreviewWireAction.Copy => "copy",
         PreviewWireAction.CopyWithCitation => "copy-with-citation",
+        PreviewWireAction.UseOriginal => "use-original",
+        PreviewWireAction.CompareTranslation => "compare-translation",
         PreviewWireAction.Share => "share",
         PreviewWireAction.Print => "print",
         PreviewWireAction.ReadPage => "read-page",
@@ -6218,6 +6223,12 @@ public sealed partial record PreviewWirePageRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("page"), JsonRequired] ulong Page);
 
+public sealed partial record PreviewWireParallelPassage(
+    [property: JsonPropertyName("place"), JsonRequired] PdfRenderPreviewPlace Place,
+    [property: JsonPropertyName("revision"), JsonRequired] string Revision,
+    [property: JsonPropertyName("source"), JsonRequired] string Source,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
+
 public sealed partial record PreviewWirePlaceRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("page"), JsonRequired] ulong Page,
@@ -6252,6 +6263,7 @@ public sealed partial record PreviewWireReleaseRequest(
 [JsonDerivedType(typeof(PreviewWireReplyText), "text")]
 [JsonDerivedType(typeof(PreviewWireReplyHighlights), "highlights")]
 [JsonDerivedType(typeof(PreviewWireReplySelection), "selection")]
+[JsonDerivedType(typeof(PreviewWireReplyParallel), "parallel")]
 [JsonDerivedType(typeof(PreviewWireReplyCitation), "citation")]
 [JsonDerivedType(typeof(PreviewWireReplyEffect), "effect")]
 [JsonDerivedType(typeof(PreviewWireReplyKeys), "keys")]
@@ -6274,6 +6286,7 @@ public abstract partial record PreviewWireReply
         Func<PreviewWireReplyText, T> onText,
         Func<PreviewWireReplyHighlights, T> onHighlights,
         Func<PreviewWireReplySelection, T> onSelection,
+        Func<PreviewWireReplyParallel, T> onParallel,
         Func<PreviewWireReplyCitation, T> onCitation,
         Func<PreviewWireReplyEffect, T> onEffect,
         Func<PreviewWireReplyKeys, T> onKeys,
@@ -6294,6 +6307,7 @@ public abstract partial record PreviewWireReply
         PreviewWireReplyText value => onText(value),
         PreviewWireReplyHighlights value => onHighlights(value),
         PreviewWireReplySelection value => onSelection(value),
+        PreviewWireReplyParallel value => onParallel(value),
         PreviewWireReplyCitation value => onCitation(value),
         PreviewWireReplyEffect value => onEffect(value),
         PreviewWireReplyKeys value => onKeys(value),
@@ -6340,6 +6354,8 @@ public sealed partial record PreviewWireReplyHighlights(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireHighlights Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplySelection(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireSelection Value) : PreviewWireReply;
+public sealed partial record PreviewWireReplyParallel(
+    [property: JsonPropertyName("value"), JsonRequired] PreviewWireParallelPassage Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyCitation(
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("revision"), JsonRequired] string Revision,
