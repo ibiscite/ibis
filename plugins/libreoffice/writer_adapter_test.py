@@ -333,7 +333,7 @@ class HelperTest(unittest.TestCase):
                 borrowed.stdout = BytesIO(partial)
                 fresh = self.start.return_value = Mock()
                 fresh.stdout = BytesIO(b'Content-Length: 11\r\n\r\n{"done":{}}')
-                self.assertEqual(self.session["run"](self.writer, "to-word"), ({"corrected": None}, None))
+                self.assertEqual(self.session["run"](self.writer, "to-word"), ({"corrected": None, "told": None}, None))
                 self.assertIs(self.session["idle"][0][1], fresh)
                 self.assertEqual(fresh.stdin.write.call_args, borrowed.stdin.write.call_args)
         self.writer.read.assert_not_called()

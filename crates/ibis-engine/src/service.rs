@@ -53,7 +53,7 @@ pub(crate) mod reading;
 pub(crate) mod verification;
 pub(crate) mod zotero_web;
 pub use ibis_sources::pdf::IndexProgress;
-pub use verification::typed::{TypedRequest, TypedResult};
+pub use verification::typed::{TypedCitation, TypedDoubt, TypedReference, TypedRequest, TypedResult};
 pub use verification::{MAX_VERIFY_BYTES, Verification, VerifyRequest};
 pub(crate) mod share;
 pub(crate) mod shared_bib;
