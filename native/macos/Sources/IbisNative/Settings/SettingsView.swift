@@ -666,7 +666,7 @@ struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action, .key, .control, .detailLink:
+        case .native, .action, .command, .control, .detailLink:
             nil
         }
     }

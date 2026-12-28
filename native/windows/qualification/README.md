@@ -73,10 +73,11 @@ The last check compares the active window and keyboard focus HWND. For
 controls sharing one HWND, a captured UI Automation runtime ID is checked
 during the password query only. If capture yielded no ID or focus changes
 after that query, a switch within one HWND can go undetected. A caret
-rectangle does not identify a text offset or document. Moving within one
-editor, switching documents in it, leaving and returning between samples,
-or changing focus after the last check can still redirect a paste. A Word
-caret move alone does not prove this fix.
+rectangle does not identify a text offset or document. A click or key press
+after the picker hid therefore keeps the citation copied: check it by
+clicking elsewhere in the same document right after Return. Windows tells
+only of presses it saw, so another program that asks for the same key first,
+or a change made without mouse or keyboard, can still redirect a paste.
 
 ## Reference actions and drag
 

@@ -34,6 +34,9 @@ const PATIENCE: Duration = Duration::from_millis(50);
 /// How long the destination has to read the citation. Windows reports no moment
 /// when it did.
 const AFTER: Duration = Duration::from_secs(1);
+/// Windows can refuse one format of a large copy for lack of memory. After this
+/// many tries it stays with Ibis, for a later paste over the same citation.
+const PUT_TRIES: usize = 3;
 /// A destination this many waits behind keeps the citation.
 const WAITS: usize = 10;
 
@@ -163,18 +166,32 @@ impl GiveBack {
 
     fn settle(&self, receipt: u32, owner: usize, read: bool) {
         let Ok(mut state) = self.0.lock() else { return };
-        let Some(pasted) = state.pasted.as_ref().filter(|pasted| pasted.receipt == receipt) else {
+        let State { pasted, restored } = &mut *state;
+        let Some(copy) = pasted.as_mut().filter(|pasted| pasted.receipt == receipt) else {
             return;
         };
-        if read && let Some(Saved(formats)) = &pasted.saved {
+        let mut tries = 0;
+        while read && let Some(Saved(formats)) = &copy.saved {
             // If a reader outlasts the restore, a later paste over this same
             // citation still owes the original copy. Keep it until then.
             let Some(open) = wait_for_reader(|| Clipboard::new_for(owner as clipboard_win::types::HWND).ok()) else {
                 return;
             };
-            state.restored = put(owner, open, &pasted.written, formats);
+            match put(owner, open, &copy.written, formats) {
+                Ok(marks) => {
+                    *restored = marks;
+                    break;
+                }
+                Err(None) => break,
+                Err(Some(citation)) => copy.written = citation,
+            }
+            tries += 1;
+            if tries == PUT_TRIES {
+                return;
+            }
+            std::thread::sleep(PATIENCE);
         }
-        state.pasted = None;
+        *pasted = None;
     }
 }
 
@@ -383,6 +400,26 @@ mod tests {
         mine(&[(formats::CF_UNICODETEXT, &utf16("Newer"))]);
         settle(6, true);
         assert_eq!(text_there(), "Newer");
+
+        // A copy that can't be put back leaves the whole citation and is not forgotten.
+        mine(&[(formats::CF_UNICODETEXT, &text)]);
+        cite(11);
+        let refuse = |bad: bool| {
+            let mut state = BACK.0.lock().unwrap();
+            let Saved(saved) = state.pasted.as_mut().unwrap().saved.as_mut().unwrap();
+            if bad {
+                saved.push((0, b"x".to_vec()));
+            } else {
+                saved.pop();
+            }
+        };
+        refuse(true);
+        settle(11, true);
+        assert_eq!(text_there(), "(Vale, 2024)");
+        assert!(BACK.current(11));
+        refuse(false);
+        settle(11, true);
+        assert_eq!(held(formats::CF_UNICODETEXT).unwrap(), text);
 
         // An app that never read its paste keeps the citation, and so do a
         // password, a private format alone and a whole spreadsheet.

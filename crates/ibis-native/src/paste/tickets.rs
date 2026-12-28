@@ -59,6 +59,12 @@ pub trait TicketDesk {
     fn release_keys(&self) -> bool;
     fn keys_unreleased(&self) -> bool;
     fn frontmost(&self) -> Option<Front>;
+    /// The last check found a key still held or the clipboard open in another
+    /// app. Both pass by themselves, so the paste waits.
+    fn held_back(&self) -> bool;
+    /// The person clicked or typed since the picker hid, so the caret may be
+    /// elsewhere in the same field.
+    fn person_acted(&self) -> bool;
     /// UI Automation checks the focused field in the target process. Failure
     /// or timeout is unproven, not evidence of a password field.
     fn focused_field(&self, pid: i32, check_runtime: bool) -> Option<Field>;
@@ -105,6 +111,11 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
             diagnosis::guard("picker");
             return Err(CopyReason::TargetChanged);
         }
+        if self.desk.person_acted() {
+            #[cfg(debug_assertions)]
+            diagnosis::guard("input");
+            return Err(CopyReason::TargetChanged);
+        }
         self.desk.check_clipboard(self.ticket.clipboard)
     }
 
@@ -133,10 +144,11 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
 
     fn target_in_front(&self, request: &DeliveryRequest) -> Result<(), CopyReason> {
         self.current()?;
-        let back = self
-            .desk
-            .frontmost()
-            .is_some_and(|front| front.pid == request.pid && front.id.as_deref() == Some(&request.id))
+        let front = self.desk.frontmost();
+        if front.is_none() && self.desk.held_back() {
+            return Err(CopyReason::PasteUnavailable);
+        }
+        let back = front.is_some_and(|front| front.pid == request.pid && front.id.as_deref() == Some(&request.id))
             && self.focus_ready() == Ok(true);
         // The front-app and clipboard probes can wait, and a clipboard manager
         // can replace the citation meanwhile: the clipboard is checked last.
@@ -239,12 +251,13 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
         // re-querying mutable evidence and inventing a different refusal reason.
         let refused = std::cell::Cell::new(None);
         let last = || {
-            let result = if self.desk.check_clipboard(self.ticket.clipboard).is_err() {
-                Some(PostResult::Copied(CopyReason::ClipboardChanged))
-            } else if self.focus_ready() != Ok(true) {
-                Some(PostResult::Copied(CopyReason::TargetChanged))
-            } else {
-                None
+            let result = match self.desk.check_clipboard(self.ticket.clipboard) {
+                Err(CopyReason::PasteUnavailable) => Some(PostResult::Unavailable),
+                Err(_) => Some(PostResult::Copied(CopyReason::ClipboardChanged)),
+                Ok(()) if self.focus_ready() != Ok(true) || self.desk.person_acted() => {
+                    Some(PostResult::Copied(CopyReason::TargetChanged))
+                }
+                Ok(()) => None,
             };
             refused.set(result.or(refused.get()));
             result.is_none()
@@ -264,7 +277,12 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
         } else if self.desk.keys_unreleased() {
             PostResult::KeyReleaseFailed
         } else {
-            refused.get().unwrap_or(PostResult::Refused)
+            // Nothing was sent, so what only passes by can be waited for again.
+            refused.get().unwrap_or(if self.desk.held_back() {
+                PostResult::Unavailable
+            } else {
+                PostResult::Refused
+            })
         }
     }
 
