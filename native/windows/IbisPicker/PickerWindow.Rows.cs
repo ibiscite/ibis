@@ -164,6 +164,12 @@ public sealed partial class PickerWindow
         foreach (var file in choices.Files)
         {
             var actions = new MenuFlyoutSubItem { Text = file.Label };
+            if (file.CanRead)
+                actions.Items.Add(MenuItem(choices.Read, () =>
+                {
+                    if (CurrentRow(choices.Item, state.Revision))
+                        SubmitAct(new PickerIntentReadAttachment(file.Id, choices.Item));
+                }));
             if (file.CanOpen)
                 actions.Items.Add(MenuItem(choices.Open, () =>
                 {

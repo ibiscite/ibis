@@ -2299,6 +2299,66 @@ fn a_check_names_a_trial_number_of_the_wrong_length_where_it_is() {
 }
 
 #[test]
+fn free_copy_quote_is_an_explicit_action_on_a_local_document_finding() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("invented.md");
+    let manuscript = "Vale writes “a private silver lighthouse” [@lantern2026, p. 35].";
+    fs::write(&path, manuscript).unwrap();
+    let bib = LIBRARY.replace("not-a-doi", "10.5555/lanterns");
+    fs::write(&fixture.library, &bib).unwrap();
+    for off in [
+        r#"{"online_actions":false}"#,
+        r#"{"online_actions":true,"online_services":["unpaywall"]}"#,
+    ] {
+        fs::write(&fixture.settings, off).unwrap();
+        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        assert!(!report.findings.iter().any(|finding| {
+            finding
+                .action
+                .as_ref()
+                .is_some_and(|action| action.label_id == "home-check-free-copy")
+        }));
+    }
+    let settings = r#"{"online_actions":true,"online_services":["unpaywall"],"unpaywall_email":"reader@example.org"}"#;
+    fs::write(&fixture.settings, settings).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let action = fix(&report);
+    assert_eq!(action.label_id, "home-check-free-copy");
+    let ask = offer(action);
+    assert!(
+        fixture
+            .run(HomeWork::Answered {
+                offer: ask,
+                values: vec![]
+            })
+            .result
+            .is_none()
+    );
+    let preview = fixture.report(HomeWork::Offered { offer: ask });
+    assert!(preview.message.contains("10.5555/lanterns") && preview.message.contains("reader@example.org"));
+    assert!(!preview.message.contains("private"));
+    let form = preview.form.unwrap();
+    assert!(form.fields.is_empty());
+    // A change to the address requires a fresh disclosure. Back is always local.
+    fs::write(&fixture.settings, settings.replace("reader@", "another@")).unwrap();
+    let revised = fixture.report(HomeWork::Answered {
+        offer: form.offer,
+        values: vec![],
+    });
+    assert!(revised.message.contains("another@example.org"));
+    let back = offer(&revised.actions[0]);
+    let returned = fixture.report(HomeWork::Offered { offer: back });
+    assert_eq!(fix(&returned).label_id, "home-check-free-copy");
+    let stale = fixture.run(HomeWork::Answered {
+        offer: revised.form.unwrap().offer,
+        values: vec![],
+    });
+    assert!(stale.result.is_none());
+    assert_eq!(fs::read_to_string(path).unwrap(), manuscript);
+    assert_eq!(fs::read_to_string(fixture.library).unwrap(), bib);
+}
+
+#[test]
 fn a_document_report_shows_what_leaves_before_it_looks_for_new_works() {
     let mut fixture = Fixture::new();
     let path = fixture.path("private-draft.md");
@@ -2379,6 +2439,55 @@ fn a_document_report_shows_what_leaves_before_it_looks_for_new_works() {
         &first.action.as_ref().unwrap().target,
         HomeTarget::OpenLink { url } if url == "https://doi.org/10.5555/nw-both"
     ));
+}
+
+#[test]
+fn a_document_report_places_a_paper_that_cites_a_work_withdrawn_before_it() {
+    let fixture = Fixture::new();
+    let on = r#"{"online_actions":true,"online_services":["crossref"]}"#;
+    fs::write(&fixture.settings, on).unwrap();
+    fs::write(
+        &fixture.library,
+        "@article{vale2020, title={Invented tides}, year={2020}, doi={10.5555/later-citing}}\n\
+         @article{fen2015, title={Invented lamps}, year={2015}, doi={10.5555/later-withdrawn}}\n\
+         @book{moss2016, title={Invented moss}, year={2016}}\n",
+    )
+    .unwrap();
+    let path = fixture.path("draft.md");
+    let server = crate::online::tests::Server::new();
+    let mut engine = Fixture::engine().unwrap();
+    engine.online_test_http = Some(Arc::new(server.http()));
+    engine.open_file(&fixture.library, &Cancellation::default()).unwrap();
+    let direct = "Your document also cites 10.5555/later-withdrawn itself.";
+    let indirect = "Ibis found no citation of 10.5555/later-withdrawn in your document.";
+    // The first check keeps the withdrawal for the others.
+    for (others, says) in [
+        (" and [@fen2015]", Some(direct)),
+        ("", Some(indirect)),
+        (" and [@moss2016]", None),
+    ] {
+        fs::write(&path, format!("Invented.\n\nSee [@vale2020]{others}.\n")).unwrap();
+        let work = Work::local(&fixture.settings, Words(Language::English), engine.clone());
+        let HomeResult::Report { report } = work.check(work.standing(&path).unwrap(), true).unwrap() else {
+            panic!("expected a report")
+        };
+        // The interface sets names apart with invisible isolation marks.
+        let plain = |finding: &HomeFinding| finding.text.replace(['\u{2068}', '\u{2069}'], "");
+        let texts: Vec<_> = report.findings.iter().map(plain).collect();
+        let at = texts
+            .iter()
+            .position(|text| {
+                text.contains("10.5555/later-citing, published 2020-03-05, cites 10.5555/later-withdrawn.")
+            })
+            .unwrap_or_else(|| panic!("{texts:?}"));
+        let (later, text) = (&report.findings[at], &texts[at]);
+        assert!(matches!(later.kind, HomeFindingKind::Retraction));
+        assert!(text.contains("2018-01-02"), "{text}");
+        for wording in [direct, indirect] {
+            assert_eq!(text.contains(wording), says == Some(wording), "{text}");
+        }
+        assert_eq!(later.place.as_ref().map(|place| place.line), Some(3));
+    }
 }
 
 #[test]

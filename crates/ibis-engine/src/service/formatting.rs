@@ -11,6 +11,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
+    time::Instant,
 };
 
 #[derive(Clone, Default)]
@@ -20,6 +21,7 @@ struct CancelState {
     cancelled: AtomicBool,
     handlers: Mutex<Handlers>,
     parent: Option<Cancellation>,
+    deadline: Option<Instant>,
 }
 #[derive(Default)]
 struct Handlers {
@@ -62,6 +64,20 @@ impl Cancellation {
             ..CancelState::default()
         }))
     }
+    /// A child that also counts as cancelled once `budget` has passed. Only work
+    /// that keeps asking notices: the time running out wakes no handler.
+    pub(crate) fn within(&self, budget: std::time::Duration) -> Self {
+        Self(Arc::new(CancelState {
+            parent: Some(self.clone()),
+            deadline: Some(Instant::now() + budget),
+            ..CancelState::default()
+        }))
+    }
+    /// The nearest deadline here or in a parent.
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        let parent = self.0.parent.as_ref().and_then(Self::deadline);
+        self.0.deadline.into_iter().chain(parent).min()
+    }
     pub(crate) fn same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
@@ -74,7 +90,9 @@ impl Cancellation {
         }
     }
     pub fn is_cancelled(&self) -> bool {
-        self.0.cancelled.load(Ordering::Acquire) || self.0.parent.as_ref().is_some_and(Self::is_cancelled)
+        self.0.cancelled.load(Ordering::Acquire)
+            || self.0.deadline.is_some_and(|end| Instant::now() >= end)
+            || self.0.parent.as_ref().is_some_and(Self::is_cancelled)
     }
     pub fn check(&self) -> Result<(), EngineError> {
         if self.is_cancelled() {
@@ -163,6 +181,21 @@ mod tests {
     use std::time::Duration;
     fn case() -> GoldenCase {
         serde_json::from_str(include_str!("../../../../fixtures/cases/02-pandoc.json")).unwrap()
+    }
+    #[test]
+    fn a_deadline_ends_its_children_and_not_its_parent() {
+        let parent = Cancellation::default();
+        assert!(parent.deadline().is_none());
+        let open = parent.within(Duration::from_secs(3600));
+        assert!(open.check().is_ok());
+        let spent = open.within(Duration::ZERO);
+        assert!(spent.child().is_cancelled() && !open.is_cancelled() && !parent.is_cancelled());
+        // A longer limit inside a shorter one cannot extend it.
+        let nested = spent.within(Duration::from_secs(3600));
+        assert_eq!(nested.deadline(), spent.deadline());
+        assert!(nested.is_cancelled());
+        parent.cancel();
+        assert!(open.is_cancelled());
     }
     #[test]
     fn a_parent_cancel_wakes_a_waiting_search() {

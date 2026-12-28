@@ -750,6 +750,11 @@ impl Engine {
         Ok(engine)
     }
 
+    /// Whether this engine answers something the person let into some libraries only.
+    pub(crate) fn limited_to_granted(&self) -> bool {
+        self.granted.is_some()
+    }
+
     /// Refused for a library this engine was not given.
     fn check_granted(&self, library: &LibraryId) -> Result<(), EngineError> {
         match &self.granted {

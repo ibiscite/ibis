@@ -461,7 +461,10 @@ impl Session {
         let offered = match &request.work {
             Offered { .. } => target.is_some(),
             // Only a form on screen can be answered, so nothing leaves that the person hasn't seen.
-            Answered { .. } => matches!(target, Some(Target::NewWorks { shown: true, .. })),
+            Answered { .. } => matches!(
+                target,
+                Some(Target::NewWorks { shown: true, .. } | Target::FreeQuote { confirm: Some(_), .. })
+            ),
             // Only a review on screen has rows to tick.
             SaveCorrections { .. } => matches!(target, Some(Target::PageCorrections { .. })),
             ExportDocument { path, .. } => saves.is_some_and(|(checked, _)| checked == path),
@@ -828,7 +831,10 @@ impl Work {
             return Ok(answer);
         }
         if !matches!(work, ChooseDocument { .. })
-            && !matches!(target, Some(Target::Archive { .. } | Target::NewWorks { .. }))
+            && !matches!(
+                target,
+                Some(Target::Archive { .. } | Target::NewWorks { .. } | Target::FreeQuote { .. })
+            )
         {
             self.phase("home-loading-library")?;
             let profile = saved.device.zotero_profile.as_deref();
@@ -857,6 +863,7 @@ impl Work {
                     &target,
                     Some(
                         Target::CompareSet { path, .. }
+                            | Target::BackToCheck { path }
                             | Target::PageReview { path }
                             | Target::PageCorrections { path }
                     ) if names_own(path)
@@ -872,7 +879,7 @@ impl Work {
         if matches!(
             work,
             CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
-        ) || matches!(target, Some(Target::CompareSet { .. }))
+        ) || matches!(target, Some(Target::CompareSet { .. } | Target::BackToCheck { .. }))
         {
             self.shown.library(source.as_ref());
         }
@@ -900,6 +907,13 @@ impl Work {
                 Some(Target::CompareSet { path, set }) => self.check_against(self.standing(&path)?, false, Some(&set)),
                 Some(Target::PageReview { path }) => self.review_pages(path),
                 Some(Target::Rename(rename)) => self.rename_key(rename),
+                Some(Target::FreeQuote {
+                    path,
+                    doi,
+                    quote,
+                    confirm: None,
+                }) => self.free_quote(path, doi, quote, None),
+                Some(Target::BackToCheck { path }) => self.check(self.standing(&path)?, false),
                 Some(Target::Archive { url }) => self.archive(url),
                 Some(Target::NewWorks {
                     path, dois, unresolved, ..
@@ -907,6 +921,12 @@ impl Work {
                 _ => Err(self.words.get("home-report-changed")),
             },
             Answered { values, .. } => match target {
+                Some(Target::FreeQuote {
+                    path,
+                    doi,
+                    quote,
+                    confirm: Some(confirm),
+                }) if values.is_empty() => self.free_quote(path, doi, quote, Some(confirm)),
                 Some(Target::NewWorks {
                     path,
                     dois,

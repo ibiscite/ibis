@@ -16,6 +16,8 @@ impl Words {
             CompareSet { .. } => ("home-compare-set", "home-compare-set-help"),
             PageReview { .. } => ("home-pages-review", "home-pages-review-help"),
             PageCorrections { .. } => ("home-pages-save", "home-pages-limits"),
+            FreeQuote { .. } => ("home-check-free-copy", "home-check-free-copy-help"),
+            BackToCheck { .. } => ("home-back-to-check", "home-back-to-check-help"),
             Archive { .. } => ("home-archive-snapshot", "picker-online-archive"),
             NewWorks { shown: false, .. } => ("home-new-works", "home-new-works-help"),
             NewWorks { .. } => ("home-new-works-search", "home-new-works-search-help"),

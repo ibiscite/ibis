@@ -4297,6 +4297,7 @@ public sealed partial record PickerAssistantOutput(
 
 public sealed partial record PickerAttachment(
     [property: JsonPropertyName("can_open"), JsonRequired] bool CanOpen,
+    [property: JsonPropertyName("can_read"), JsonRequired] bool CanRead,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("name"), JsonRequired] string Name);
@@ -4438,6 +4439,7 @@ public sealed partial record PickerEditorDelivery(
 [JsonDerivedType(typeof(PickerEffectPreview), "preview")]
 [JsonDerivedType(typeof(PickerEffectHighlights), "highlights")]
 [JsonDerivedType(typeof(PickerEffectQuickLook), "quick-look")]
+[JsonDerivedType(typeof(PickerEffectReading), "reading")]
 [JsonDerivedType(typeof(PickerEffectAttachments), "attachments")]
 [JsonDerivedType(typeof(PickerEffectReveal), "reveal")]
 [JsonDerivedType(typeof(PickerEffectSaveCopy), "save-copy")]
@@ -4460,10 +4462,13 @@ public sealed partial record PickerEffectHighlights(
     [property: JsonPropertyName("value"), JsonRequired] PickerHighlights Value) : PickerEffect;
 public sealed partial record PickerEffectQuickLook(
     [property: JsonPropertyName("uris"), JsonRequired] string[] Uris) : PickerEffect;
+public sealed partial record PickerEffectReading(
+    [property: JsonPropertyName("value"), JsonRequired] PickerReading Value) : PickerEffect;
 public sealed partial record PickerEffectAttachments(
     [property: JsonPropertyName("files"), JsonRequired] PickerAttachment[] Files,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("open"), JsonRequired] string Open,
+    [property: JsonPropertyName("read"), JsonRequired] string Read,
     [property: JsonPropertyName("save"), JsonRequired] string Save) : PickerEffect;
 public sealed partial record PickerEffectReveal(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PickerEffect;
@@ -4798,6 +4803,8 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentNoticeFeedback), "notice-feedback")]
 [JsonDerivedType(typeof(PickerIntentAssistantOutput), "assistant-output")]
 [JsonDerivedType(typeof(PickerIntentOpenAttachment), "open-attachment")]
+[JsonDerivedType(typeof(PickerIntentReadAttachment), "read-attachment")]
+[JsonDerivedType(typeof(PickerIntentCloseReading), "close-reading")]
 [JsonDerivedType(typeof(PickerIntentSaveAttachment), "save-attachment")]
 [JsonDerivedType(typeof(PickerIntentSavePdfCopy), "save-pdf-copy")]
 [JsonDerivedType(typeof(PickerIntentDismiss), "dismiss")]
@@ -4927,6 +4934,11 @@ public sealed partial record PickerIntentAssistantOutput(
 public sealed partial record PickerIntentOpenAttachment(
     [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
+public sealed partial record PickerIntentReadAttachment(
+    [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("part")] ulong? Part = null) : PickerIntent;
+public sealed partial record PickerIntentCloseReading : PickerIntent;
 public sealed partial record PickerIntentSaveAttachment(
     [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
@@ -5385,6 +5397,24 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
 public sealed partial record PickerRange(
     [property: JsonPropertyName("end"), JsonRequired] ulong End,
     [property: JsonPropertyName("start"), JsonRequired] ulong Start);
+
+public sealed partial record PickerReading(
+    [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("note"), JsonRequired] string Note,
+    [property: JsonPropertyName("reference"), JsonRequired] string Reference,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("turned"), JsonRequired] bool Turned,
+    [property: JsonPropertyName("file")] string? File = null,
+    [property: JsonPropertyName("next")] PickerReadingTurn? Next = null,
+    [property: JsonPropertyName("open")] string? Open = null,
+    [property: JsonPropertyName("position")] string? Position = null,
+    [property: JsonPropertyName("previous")] PickerReadingTurn? Previous = null);
+
+public sealed partial record PickerReadingTurn(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("part"), JsonRequired] ulong Part);
 
 public sealed partial record PickerReferenceList(
     [property: JsonPropertyName("plan"), JsonRequired] DeliveryPlan Plan,

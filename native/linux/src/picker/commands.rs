@@ -1,7 +1,10 @@
 //! The commands and menus, and what each one does.
 
 use super::*;
-use ibis_core::contract::picker::PickerHighlights;
+use ibis_core::contract::picker::{PickerHighlights, PickerReading, PickerReadingTurn};
+
+/// Names the reading view, so a turned part replaces the one on screen.
+const READING: &str = "ibis-reading";
 
 /// A lookup as the pressed screen offers it. It is taken at the press, because a later screen can name another text.
 pub(super) fn pressed_lookup(action: &PickerAction) -> Option<PickerIntent> {
@@ -271,6 +274,7 @@ impl Picker {
             PickerEffect::Attachments {
                 files,
                 item,
+                read,
                 open,
                 save,
             } => {
@@ -279,6 +283,27 @@ impl Picker {
                 let group = gio::SimpleActionGroup::new();
                 for (index, file) in files.into_iter().enumerate() {
                     let actions = gio::Menu::new();
+                    if file.can_read {
+                        let name = format!("file-{index}-read");
+                        let run = gio::SimpleAction::new(&name, None);
+                        let target = item.clone();
+                        let attachment = file.id.clone();
+                        run.connect_activate(glib::clone!(
+                            #[weak(rename_to = picker)]
+                            self,
+                            move |_, _| {
+                                if picker.current_menu_target(&target, revision) {
+                                    picker.enqueue(Input::Edit(PickerIntent::ReadAttachment {
+                                        item: target.clone(),
+                                        attachment: attachment.clone(),
+                                        part: None,
+                                    }));
+                                }
+                            }
+                        ));
+                        group.add_action(&run);
+                        actions.append(Some(&read), Some(&format!("row.{name}")));
+                    }
                     for (saving, label) in [(false, &open), (true, &save)] {
                         if !saving && !file.can_open {
                             continue;
@@ -320,6 +345,10 @@ impl Picker {
                 highlights_dialog(value).present(Some(&self.search));
                 true
             }
+            PickerEffect::Reading { value } => {
+                self.show_reading(value);
+                true
+            }
             PickerEffect::QuickLook { uris } => quick_look::show(self.search.upcast_ref(), uris),
             PickerEffect::Preview { item, printed, words } => {
                 self.open_preview(
@@ -344,6 +373,103 @@ impl Picker {
         if !done {
             self.set_status(&word("picker-native-request-failed"));
         }
+    }
+
+    /// Show one part of an attachment's words, in the view already open when
+    /// this answers a turn there.
+    fn show_reading(self: &Rc<Self>, value: PickerReading) {
+        let shown = self
+            .search
+            .root()
+            .and_downcast::<adw::ApplicationWindow>()
+            .and_then(|window| window.visible_dialog())
+            .filter(|dialog| dialog.widget_name() == READING);
+        if value.turned && shown.is_none() {
+            return; // Closed while the part was being read.
+        }
+        let title = value.title.clone();
+        let (view, text) = self.reading_view(value);
+        if let Some(dialog) = shown {
+            dialog.set_child(Some(&view));
+        } else {
+            let dialog = text_dialog(&title, &view);
+            dialog.set_widget_name(READING);
+            dialog.connect_closed(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_| picker.enqueue(Input::Edit(PickerIntent::CloseReading {}))
+            ));
+            dialog.present(Some(&self.search));
+        }
+        text.grab_focus();
+    }
+
+    fn reading_view(self: &Rc<Self>, value: PickerReading) -> (adw::ToolbarView, gtk::TextView) {
+        let (text, heading, supporting) = plain_text(&value.reference);
+        let buffer = text.buffer();
+        let mut end = buffer.end_iter();
+        buffer.insert_with_tags(&mut end, &value.reference, &[&heading]);
+        for line in value.file.iter().chain([&value.note]) {
+            buffer.insert(&mut end, "\n");
+            buffer.insert_with_tags(&mut end, line, &[&supporting]);
+        }
+        if !value.text.is_empty() {
+            buffer.insert(&mut end, "\n\n");
+            buffer.insert(&mut end, &value.text);
+        }
+        buffer.place_cursor(&buffer.start_iter());
+        let view = text_view(&text);
+        if let Some(label) = &value.open {
+            let button = gtk::Button::with_label(label);
+            let (item, attachment) = (value.item.clone(), value.attachment.clone());
+            button.connect_clicked(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |button| {
+                    if let Some(dialog) = button
+                        .ancestor(adw::Dialog::static_type())
+                        .and_downcast::<adw::Dialog>()
+                    {
+                        dialog.close();
+                    }
+                    picker.enqueue(Input::Edit(PickerIntent::OpenAttachment {
+                        item: item.clone(),
+                        attachment: attachment.clone(),
+                    }));
+                }
+            ));
+            let bar = gtk::ActionBar::new();
+            bar.pack_end(&button);
+            view.add_bottom_bar(&bar);
+        }
+        if let Some(position) = &value.position {
+            let bar = gtk::ActionBar::new();
+            bar.set_center_widget(Some(&gtk::Label::new(Some(position))));
+            let button = |turn: &PickerReadingTurn| {
+                let button = gtk::Button::with_label(&turn.label);
+                let (item, attachment, part) = (value.item.clone(), value.attachment.clone(), turn.part);
+                button.connect_clicked(glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |_| {
+                        picker.enqueue(Input::Edit(PickerIntent::ReadAttachment {
+                            item: item.clone(),
+                            attachment: attachment.clone(),
+                            part: Some(part),
+                        }));
+                    }
+                ));
+                button
+            };
+            if let Some(turn) = &value.previous {
+                bar.pack_start(&button(turn));
+            }
+            if let Some(turn) = &value.next {
+                bar.pack_end(&button(turn));
+            }
+            view.add_bottom_bar(&bar);
+        }
+        (view, text)
     }
 
     /// A command the palette or Return asked for, run as its key would.
@@ -586,8 +712,8 @@ impl Picker {
     }
 }
 
-/// One selectable, read-only document. The reference, quotes and comments are plain text.
-fn highlights_dialog(value: PickerHighlights) -> adw::Dialog {
+/// Selectable, read-only plain text, with its tags for a heading and for supporting lines.
+fn plain_text(label: &str) -> (gtk::TextView, gtk::TextTag, gtk::TextTag) {
     use glib::translate::IntoGlib;
     let text = gtk::TextView::builder()
         .editable(false)
@@ -597,12 +723,39 @@ fn highlights_dialog(value: PickerHighlights) -> adw::Dialog {
         .top_margin(design::GAP_GROUP)
         .bottom_margin(design::GAP_SECTION)
         .build();
-    text.update_property(&[gtk::accessible::Property::Label(&value.reference)]);
+    text.update_property(&[gtk::accessible::Property::Label(label)]);
     let buffer = text.buffer();
     let heading = gtk::TextTag::builder().weight(pango::Weight::Bold.into_glib()).build();
     let supporting = gtk::TextTag::builder().style(pango::Style::Italic).build();
     buffer.tag_table().add(&heading);
     buffer.tag_table().add(&supporting);
+    (text, heading, supporting)
+}
+
+fn text_view(text: &gtk::TextView) -> adw::ToolbarView {
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(text)
+        .build();
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&adw::HeaderBar::new());
+    view.set_content(Some(&scroll));
+    view
+}
+
+fn text_dialog(title: &str, view: &adw::ToolbarView) -> adw::Dialog {
+    adw::Dialog::builder()
+        .title(title)
+        .content_width(layout_tokens::PICKER_COMPACT_DESKTOP_WIDTH as i32)
+        .content_height(layout_tokens::SETTINGS_HEIGHT as i32)
+        .child(view)
+        .build()
+}
+
+/// One selectable, read-only document. The reference, quotes and comments are plain text.
+fn highlights_dialog(value: PickerHighlights) -> adw::Dialog {
+    let (text, heading, supporting) = plain_text(&value.reference);
+    let buffer = text.buffer();
     let mut end = buffer.end_iter();
     buffer.insert_with_tags(&mut end, &value.reference, &[&heading]);
     if let Some(message) = value.message {
@@ -622,17 +775,5 @@ fn highlights_dialog(value: PickerHighlights) -> adw::Dialog {
         }
     }
     buffer.place_cursor(&buffer.start_iter());
-    let scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&text)
-        .build();
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&adw::HeaderBar::new());
-    view.set_content(Some(&scroll));
-    adw::Dialog::builder()
-        .title(value.title)
-        .content_width(layout_tokens::PICKER_COMPACT_DESKTOP_WIDTH as i32)
-        .content_height(layout_tokens::SETTINGS_HEIGHT as i32)
-        .child(&view)
-        .build()
+    text_dialog(&value.title, &text_view(&text))
 }

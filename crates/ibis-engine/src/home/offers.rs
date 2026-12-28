@@ -47,6 +47,16 @@ pub(crate) enum Target {
     PageCorrections {
         path: String,
     },
+    /// The words stay behind an opaque offer. Only an answered preview can go online.
+    FreeQuote {
+        path: String,
+        doi: String,
+        quote: String,
+        confirm: Option<Fingerprint>,
+    },
+    BackToCheck {
+        path: String,
+    },
     Archive {
         url: String,
     },
@@ -109,6 +119,8 @@ impl Target {
             | Self::CompareSet { .. }
             | Self::PageReview { .. }
             | Self::PageCorrections { .. }
+            | Self::FreeQuote { .. }
+            | Self::BackToCheck { .. }
             | Self::Archive { .. }
             | Self::NewWorks { .. }
             | Self::Rename(_) => HomeTarget::Run {

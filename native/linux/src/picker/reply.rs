@@ -165,6 +165,15 @@ impl Picker {
         self.filters.set_visible(!filters.is_empty());
     }
 
+    pub(super) fn discard_effect(&self, effect: Option<PickerEffect>) {
+        // Forget an unseen opening before another queued Read can replace it.
+        if matches!(effect, Some(PickerEffect::Reading { value }) if !value.turned) {
+            self.pending
+                .borrow_mut()
+                .push_front(Input::Edit(PickerIntent::CloseReading {}));
+        }
+    }
+
     pub(super) fn present_reply(
         self: &Rc<Self>,
         mut state: PickerState,
@@ -182,6 +191,7 @@ impl Picker {
             self.announce_change(&state.query, change);
         }
         if self.format.reference_query() != state.query {
+            self.discard_effect(state.effect.take());
             self.fit_frame();
             self.resume_turns(stream);
             return;

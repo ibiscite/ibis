@@ -101,6 +101,8 @@ pub(crate) struct Http {
     services: BTreeSet<OnlineService>,
     /// A batch cannot keep a permission after the person withdraws it.
     settings: Option<std::path::PathBuf>,
+    /// For a one-off PDF check, never substitute a new address after consent.
+    shown_email: Option<String>,
     #[cfg(test)]
     local: Option<Url>,
 }
@@ -132,6 +134,7 @@ impl Http {
             deadline: None,
             services: BTreeSet::new(),
             settings: None,
+            shown_email: None,
             #[cfg(test)]
             local,
         }
@@ -179,6 +182,14 @@ impl Http {
         self.services.contains(&service)
     }
 
+    pub(super) fn pin_unpaywall_email(&mut self) -> Result<String, EngineError> {
+        let email = self
+            .permission(Some(OnlineService::Unpaywall))?
+            .ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::UnpaywallEmailMissing))?;
+        self.shown_email = Some(email.clone());
+        Ok(email)
+    }
+
     fn permission(&self, service: Option<OnlineService>) -> Result<Option<String>, EngineError> {
         self.cancel.check()?;
         let Some(path) = &self.settings else {
@@ -196,6 +207,11 @@ impl Http {
                 ErrorCode::SourceUnavailable,
                 ErrorReason::OnlineServiceOff,
             ));
+        }
+        if let Some(shown) = &self.shown_email
+            && (!settings.online_service(OnlineService::Unpaywall) || settings.unpaywall_email.as_ref() != Some(shown))
+        {
+            return Err(super::off());
         }
         Ok(if service == Some(OnlineService::Unpaywall) {
             settings.unpaywall_email.clone()

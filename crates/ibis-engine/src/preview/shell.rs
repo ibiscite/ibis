@@ -75,6 +75,9 @@ struct FindProgress {
     // Only the preceding searchable page of the same query and snapshot.
     // Its geometry lets a hit spanning batches open on its first page.
     previous: Option<PageText>,
+    // Native Find appends each batch and F3 follows that order. Stream exact
+    // hits immediately, then offer the closest wording after the last page.
+    approximate: Vec<PreviewHit>,
 }
 
 #[derive(Default)]
@@ -1624,9 +1627,10 @@ impl View {
                 if let Some(original) = quotation {
                     let prior = progress.previous.as_ref().zip(self.pages.get(&(n - 1)));
                     if let Some(current) = &text
-                        && find_quotation(original, prior, (&info, current), &mut hits)
+                        && let Some(reason) =
+                            find_quotation(original, prior, (&info, current), &mut hits, &mut progress.approximate)
                     {
-                        incomplete = Some(word("preview-quote-limited", &[]));
+                        incomplete = Some(word(reason, &[]));
                     }
                     progress.previous = text;
                 } else if let (Some(folded), Some(text)) = (&folded, &text) {
@@ -1650,7 +1654,10 @@ impl View {
             }
             self.keep(info);
         }
-        coverage.matched |= !hits.is_empty();
+        if end == count {
+            hits.append(&mut progress.approximate);
+        }
+        coverage.matched |= !hits.is_empty() || !progress.approximate.is_empty();
         let notice = if coverage.pages != end {
             Some(word("preview-find-incomplete", &[]))
         } else if end == count {
@@ -2518,13 +2525,14 @@ fn quotation(query: &str) -> Option<&str> {
     Some(words.strip_suffix(close).unwrap_or(words).trim())
 }
 
-/// Return whether this page holds more candidates than the sidebar shows.
+/// Report any limit that kept candidates out of the sidebar.
 fn find_quotation(
     original: &str,
     previous: Option<(&PageText, &PageInfo)>,
     (info, text): (&PageInfo, &PageText),
     hits: &mut Vec<PreviewHit>,
-) -> bool {
+    approximate: &mut Vec<PreviewHit>,
+) -> Option<&'static str> {
     const LIMIT: usize = 100;
     let Ok(candidates) = crate::service::reading::quotation_hits(
         original,
@@ -2533,8 +2541,14 @@ fn find_quotation(
         LIMIT + 1,
         || Ok::<(), std::convert::Infallible>(()),
     );
-    let limited = candidates.len() > LIMIT;
+    let mut limited = (candidates.len() > LIMIT).then_some("preview-quote-limited");
     for candidate in candidates.into_iter().take(LIMIT) {
+        // Bound retained geometry across a whole book, without displacing
+        // any exact hit on a later page.
+        if !candidate.exact && approximate.len() >= LIMIT {
+            limited = Some("preview-find-incomplete");
+            continue;
+        }
         let (start, page) = previous.filter(|_| candidate.across).unwrap_or((text, info));
         let rects = text_rects(start, candidate.chars.start, candidate.chars.end);
         let label = if candidate.exact {
@@ -2551,7 +2565,8 @@ fn find_quotation(
         } else {
             word("preview-pdf-page", &[("page", &number)])
         };
-        hits.push(PreviewHit {
+        let output = if candidate.exact { &mut *hits } else { &mut *approximate };
+        output.push(PreviewHit {
             place: before(page.page, &rects),
             rects,
             snippet: format!("{mark} · {} · {}", word(label, &[]), candidate.context),
@@ -3082,8 +3097,10 @@ mod tests {
         let query = "“The ships reached port”";
         let first = view.find_batch(query.into(), 0, 1, 2, vec![sheet(1, "The boats reached port.")]);
         assert!(first.review && !first.done);
-        assert!(first.hits[0].snippet.contains("Approximate"));
-        assert!(first.hits[0].snippet.contains("The boats reached port"));
+        assert!(
+            first.hits.is_empty(),
+            "F3 must not take an approximate hit before later exact matches"
+        );
         let second = view.find_batch(
             query.into(),
             1,
@@ -3092,10 +3109,12 @@ mod tests {
             vec![sheet(2, "East. The ships reached port. West. The ships reached port.")],
         );
         assert!(second.done && second.review && second.notice.is_none());
-        assert_eq!(second.hits.len(), 2);
+        assert_eq!(second.hits.len(), 3);
+        assert_eq!(second.hits[2].place.page, 1);
+        assert!(second.hits[2].snippet.contains("Approximate"));
+        assert!(second.hits[2].snippet.contains("The boats reached port"));
         assert!(
-            second
-                .hits
+            second.hits[..2]
                 .iter()
                 .all(|hit| hit.snippet.contains("Exact") && hit.place.page == 2)
         );
@@ -3103,6 +3122,10 @@ mod tests {
         assert!(second.hits[0].rects != second.hits[1].rects);
         assert_eq!(view.place.unwrap().page, 1);
         assert!(view.selection.is_none());
+        let near = view.find_batch(query.into(), 0, 1, 1, vec![sheet(1, "The boats reached port.")]);
+        assert!(near.notice.is_none() && near.hits.len() == 1);
+        assert!(near.hits[0].snippet.contains("Approximate"));
+        view.find_batch(query.into(), 0, 1, 2, vec![sheet(1, "The boats reached port.")]);
         let missing = view.find_batch(query.into(), 0, 1, 1, vec![sheet(1, "No sign of land.")]);
         assert!(missing.hits.is_empty());
         assert_eq!(missing.notice, Some(word("quote-missing", &[])));

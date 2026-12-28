@@ -316,7 +316,8 @@ impl LocalZotero {
         }
     }
 
-    pub(crate) fn until(mut self, end: std::time::Instant) -> Self {
+    /// Every request must also end by `end`.
+    pub fn until(mut self, end: std::time::Instant) -> Self {
         self.until = Some(end);
         self
     }

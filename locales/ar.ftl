@@ -204,6 +204,17 @@ intent-phrase-search = ابحث في مراجع { $applicationName }
 
 ## The picker
 
+picker-attachment-read = اقرأ
+picker-reading-title = عرض القراءة
+picker-reading-text-only = النص فقط. افتح الملف الأصلي للاطّلاع على التنسيق والصور وأي محتوى لم يظهر هنا.
+picker-reading-position = الجزء { $part } من { $count }
+picker-reading-previous = الجزء السابق
+picker-reading-next = الجزء التالي
+picker-reading-open = افتح الملف الأصلي
+picker-reading-changed = نُقل هذا الملف أو تغيّر. اختره مجددًا من المرفقات.
+picker-reading-empty = لم يجد Ibis نصًا في هذا الملف.
+picker-reading-too-large = هذا الملف كبير جدًا ولا يمكن قراءته هنا.
+picker-reading-unavailable = تعذّر على Ibis قراءة نص هذا الملف.
 picker-search-label = ابحث في المراجع
 picker-first-return = اضغط على Return للاستشهاد أو Shift+Return لإضافة مرجع آخر
 picker-first-enter = اضغط على Enter للاستشهاد أو Shift+Enter لإضافة مرجع آخر
@@ -2650,6 +2661,9 @@ online-doi-invalid = { $doi } — هذا ليس DOI صالحًا.
 online-doi-updates = { $doi } — يذكر Crossref: { $updates }. اقرأ إشعار الناشر قبل الاستشهاد به.
 online-update-notice = إشعار { $update }
 online-update-related = { $update } ({ $doi })
+later-citation = يستشهد البحث { $doi } المنشور بتاريخ { $published } بالعمل { $cited }. وفقًا لـ Retraction Watch، سُحب هذا العمل بتاريخ { $withdrawn }. تحقّق من كيفية استخدامه في البحث.
+later-citation-direct = { $finding } يستشهد مستندك أيضًا بالعمل { $cited } مباشرةً.
+later-citation-indirect = { $finding } لم يجد Ibis في مستندك استشهادًا بالعمل { $cited }.
 # Lines of `ibis open-access`. $version is Unpaywall's word for the copy, such as acceptedVersion.
 online-oa-free = { $doi } — نسخة مجانية ({ $version }): { $url } تحقّق من أن النص الكامل هو النسخة التي تستشهد بها.
 online-oa-closed = { $doi } — يعرف Unpaywall هذا العمل لكنه لم يجد نسخة مجانية.
@@ -4130,3 +4144,17 @@ home-compare-set = قارن مع { $file }
 home-compare-set-help = اعرف أي المراجع المستشهد بها تغيّرت منذ حفظ { $file }. لن تتغيّر ملفاتك.
 home-compared-set = تمت المقارنة مع { $file }. لم تتغيّر ملفاتك.
 home-set-unreadable = تعذّر على Ibis قراءة المراجع المحفوظة. صدّرها مجددًا أو اختر «تحقّق من المستند».
+home-check-free-copy = التحقّق باستخدام نسخة مجانية…
+home-check-free-copy-help = راجع ما سيُرسل إلى Unpaywall قبل التحقّق من الاقتباس.
+home-free-copy-submit = إرسال معرّف DOI والبريد الإلكتروني
+home-back-to-check = العودة إلى فحص المستند
+home-back-to-check-help = افحص المستند مجددًا على هذا الكمبيوتر.
+free-copy-disclosure = سيرسل Ibis معرّف DOI ‏{ $doi } وعنوان بريدك الإلكتروني { $email } إلى Unpaywall. إذا توفّر ملف PDF مجاني، فسيطلبه Ibis من الموقع المضيف ويتحقّق من الاقتباس على هذا الكمبيوتر ثم يتخلّص من الملف. يبقى الاقتباس على هذا الكمبيوتر.
+free-copy-unchecked = لم يُفحص الاقتباس. تعذّر على Ibis الحصول على النسخة المجانية أو قراءة ما يكفي منها.
+free-copy-unavailable = لم يُفحص الاقتباس. لا يتوفّر في Unpaywall ملف PDF مجاني لهذا المعرّف.
+free-copy-inconclusive = وجد Ibis صياغة مشابهة في النسخة المجانية، لكنّه لم يتمكّن من التحقّق من الاقتباس كاملًا. قارنه بالنسخة التي تستشهد بها.
+free-copy-not-found = لم يجد Ibis هذه الصياغة في النسخة المجانية. راجع النسخة التي تستشهد بها.
+free-copy-multiple = يظهر الاقتباس في عدة صفحات من النسخة المجانية. راجع المقطع والنسخة التي تستشهد بها.
+free-copy-unknown-page = وجد Ibis الاقتباس في النسخة المجانية، لكن تعذّر التحقّق من رقم الصفحة المطبوع. راجع النسخة التي تستشهد بها.
+free-copy-found = وجد Ibis الاقتباس في النسخة المجانية (ص. { $pages }). تحقّق من أرقام الصفحات في النسخة التي تستشهد بها.
+cli-free-copy-confirm = للموافقة، كرّر الأمر بالاقتباس نفسه وأضف --confirm-free-copy { $token }

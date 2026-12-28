@@ -1181,6 +1181,11 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         }
         _ => (name, args),
     };
+    if name == Method::Check.as_str()
+        && let Some(doi) = args.get_one::<String>("free-copy")
+    {
+        return commands::documents::free_copy(engine, doi, args, input);
+    }
     // `check --online WHAT` is one of the engine's online checks.
     let name = if name == Method::Check.as_str() {
         args.get_one::<Method>("online").map_or(name, |method| method.as_str())

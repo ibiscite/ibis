@@ -605,6 +605,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `MANUSCRIPT` | A Markdown, Quarto, R Markdown, LaTeX, Typst, Word, OpenDocument, Python or Rust file. Ibis never changes it. |
 | `--set SET_FILE` | A reference set (a CSL-JSON file `export` wrote) the cited records must still match: a lock file for co-authors and builds. |
 | `--quotes` | Check each quotation just before a citation against the text of the cited reference's attachments, and on the cited page. |
+| `--free-copy DOI` | Preview checking one quotation from stdin (up to 1,024 characters) against a free PDF |
+| `--confirm-free-copy TOKEN` | Send the previewed DOI and email to Unpaywall, then check the same quotation locally |
 | `--online CHECK` | Ask an online service: identifiers, retractions, links, open-access or names |
 | `--library` | With --online: check every open library |
 | `--item DOI_OR_URL` | With --online: check this one DOI, or link for links |
@@ -1290,9 +1292,41 @@ open library. A manuscript check includes identifiers and links written in
 the manuscript and in the references it cites from the open libraries.
 Crossref can list retractions, corrections, expressions of concern, and
 notices about other works. An empty Crossref update list means only that
-Crossref listed no updates. A link check reports whether a public link is
-alive, redirected, dead, or could not be checked. With `--json`, a Wayback
-result provides `data.snapshot_url` and `data.snapshot_date` when it has a
+Crossref listed no updates.
+
+The same check names a paper published after a work in its own reference list
+was withdrawn. In the window, Check Document shows it at the paper's first
+citation when it checks online with Crossref on. The result says whether the
+manuscript also cites the withdrawn work itself or only reaches it through
+that paper. It leaves this out when the manuscript cites a work whose DOI Ibis
+doesn't know, or has a DOI typed in its text that no cited record has.
+`--json` has both dates in `later_citations`. A paper can cite a
+withdrawn work on purpose, so read how it does.
+
+Ibis reads this from the Crossref answers the check already gets and sends
+nothing more. It names a paper only when all of this is known:
+
+- Crossref has the paper's reference list, and the publisher gave the withdrawn
+  work's DOI there. A DOI Crossref matched itself is left out.
+- Crossref passes on a Retraction Watch date for a retraction or withdrawal of
+  that work. Corrections, concerns, partial retractions, reinstated works and
+  dates only a publisher gave are left out.
+- Ibis asked Crossref about that work in this check or in the last 30 days. To
+  include works you have but the manuscript doesn't cite, first run
+  `ibis check --online retractions --library --file references.bib`. An AI app
+  gets only what its own request finds, never what you checked earlier.
+- The cited work came out before its withdrawal and the citing paper came
+  out afterward. If either date says only 2020 and the withdrawal was in
+  2020, or a date is unreadable, Ibis leaves out the finding.
+- Neither record at Crossref says the paper is a notice about that work.
+
+The date is when the paper came out, not when it was written. Ibis looks one
+step, at the works a checked paper cites, not at what those cite. No finding
+doesn't mean there is no such citation. Zotero's own retraction marks aren't
+used here, and `ibis check` without `--online` doesn't look for this.
+
+A link check reports whether a public link is alive, redirected, dead, or
+could not be checked. With `--json`, a Wayback result provides `data.snapshot_url` and `data.snapshot_date` when it has a
 snapshot. With Wayback on, a link check also looks up a snapshot for each
 dead link. Save asks Wayback to make a public snapshot only if the check
 finds none.
@@ -1586,6 +1620,23 @@ LaTeX and Typst. Word and OpenDocument files are reviewed only. Files the
 manuscript includes are not reviewed. Keep the copy beside the original, as its
 links to other files stay as they are. In the Ibis window, check the document
 and choose **Review Moved Pages…**.
+
+### Check a quotation against a free copy
+
+With online actions and Unpaywall enabled and your email set, read a quotation
+of up to 1,024 characters from standard input. The first command shows what
+would be sent. Replace TOKEN with the value from that preview to proceed.
+
+```sh
+ibis check --free-copy 10.5555/invented.1 < quotation.txt
+ibis check --free-copy 10.5555/invented.1 --confirm-free-copy TOKEN < quotation.txt
+```
+
+The preview is specific to the DOI, email address and quotation. Only the DOI
+and email go to Unpaywall. Ibis fetches an available PDF from its host,
+checks the quotation locally and discards the file. Compare page numbers
+with your edition. A partial match is inconclusive. The preview and a match
+exit with 0. A missing, ambiguous or unchecked quotation exits with 1.
 
 ### Checking papers cited in code
 
