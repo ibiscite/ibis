@@ -423,6 +423,9 @@ private struct HomeCitationRow: View {
             if let works = citation.works, !works.isEmpty {
                 Text(works.joined(separator: "; ")).foregroundStyle(supportingInk).lineLimit(nil)
             }
+            if let revisions = citation.revisions, !revisions.isEmpty {
+                Text(revisions.joined(separator: "\n")).lineLimit(nil).textSelection(.enabled)
+            }
         }
         .help(citation.text)
     }

@@ -605,6 +605,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `MANUSCRIPT` | A Markdown, Quarto, R Markdown, LaTeX, Typst, Word, OpenDocument, Python or Rust file, or plain text with --reply. Ibis never changes it. |
 | `--reply REPLY` | Compare double-quoted sentences and line references in a reviewer reply with the manuscript. Both must be local UTF-8 text or Markdown files. Skips citation checks. |
 | `--set SET_FILE` | A reference set (a CSL-JSON file `export` wrote) the cited records must still match: a lock file for co-authors and builds. |
+| `--citation KEY` | With --set, show the saved revision for this exact key as written in the manuscript. |
 | `--quotes` | Check each quotation just before a citation against the text of the cited reference's attachments, and on the cited page. |
 | `--free-copy DOI` | Preview checking one quotation from stdin (up to 1,024 characters) against a free PDF |
 | `--confirm-free-copy TOKEN` | Send the previewed DOI and email to Unpaywall, then check the same quotation locally |
@@ -1567,7 +1568,15 @@ references need your judgment. An empty reply never counts as a match.
 ```sh
 ibis check thesis.md --file library.bib
 ibis check thesis.tex --set references.json --quotes
+ibis check lab.md --set lab.json --citation wash
 ```
+
+For a note that cites `[@wash]`, use `--citation wash` with the set saved for
+that note. The first line lists where the key occurs and the saved version,
+date and DOI when available. In `--json`, see `revisions.wash.places`,
+`revisions.wash.saved` and, for a changed revision of the same work,
+`revisions.wash.current`. The full document check still runs. An uncited key
+or a key without a unique readable match also gives exit code 1.
 
 You may name a document or `.bib` file through a link, or in a linked folder.
 Ibis follows the link once, to the real file, and a change goes there, so the

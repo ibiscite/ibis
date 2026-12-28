@@ -824,8 +824,29 @@ fn check_report(result: &CheckResult) -> String {
         CheckResult::Checked(checked) => checked,
     };
     let offers = &checked.set_offers;
+    let mut report = Vec::new();
+    for (key, revision) in &checked.revisions {
+        let places = revision
+            .places
+            .iter()
+            .map(|place| check_place(Some(*place)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        report.push(format!(
+            "{}\t{}\t{}",
+            if places.is_empty() { "-" } else { &places },
+            field(key),
+            revision.message(field, cli)
+        ));
+    }
+    let show_revision = checked.revisions.is_empty();
     let checked = &checked.read;
-    let mut report: Vec<String> = checked.findings.iter().map(check_finding).collect();
+    report.extend(
+        checked
+            .findings
+            .iter()
+            .map(|finding| check_finding(finding, show_revision)),
+    );
     let counts = [
         ("citations", checked.citations.to_string()),
         ("keys", checked.keys.to_string()),
@@ -1000,7 +1021,15 @@ fn trials_report(read: &ibis_engine::trials::Trials) -> String {
         .join("\n")
 }
 
-fn check_finding(finding: &Finding) -> String {
+fn check_place(place: Option<ibis_core::contract::Place>) -> String {
+    match place {
+        None => "-".to_owned(),
+        Some(place) if place.aside => cli("cli-check-aside", &[]),
+        Some(place) => format!("{}:{}", place.line, place.column),
+    }
+}
+
+fn check_finding(finding: &Finding, show_revision: bool) -> String {
     let key = finding.key.as_deref().map(field).unwrap_or_default();
     let current = finding.current.as_deref().map(field).unwrap_or_default();
     let problem = match finding.problem {
@@ -1044,15 +1073,9 @@ fn check_finding(finding: &Finding) -> String {
             &[("line", &finding.line.unwrap_or_default().to_string())],
         ),
     };
-    let place = finding.place.map_or_else(
-        || "-".to_owned(),
-        |place| match place.aside {
-            true => cli("cli-check-aside", &[]),
-            false => format!("{}:{}", place.line, place.column),
-        },
-    );
+    let place = check_place(finding.place);
     let mut line = format!("{place}\t{key}\t{problem}");
-    if let Some(revision) = &finding.revision {
+    if show_revision && let Some(revision) = &finding.revision {
         line.push_str(&format!("\n\t\t{}", revision.message(field, cli)));
     }
     if let Some(help) = &finding.help {

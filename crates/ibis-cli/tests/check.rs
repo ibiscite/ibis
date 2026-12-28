@@ -212,6 +212,67 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
 }
 
 #[test]
+fn lab_note_citation_uses_the_literal_saved_key_even_when_the_library_changes() {
+    let project = Project::new();
+    project.write("lab.md", "[@wash].\n[@wash; @rinse].");
+    let library = "@book{wash, title={Invented Wash Protocol}, author={Vale, Ada}, date={2025-03-04}, version={1}, doi={10.5555/wash.v1}}";
+    project.write("refs.bib", library);
+    let (status, set, stderr) = project.run(&["cite", "wash", "--format", "csl-json"]);
+    assert_eq!(status, 0, "{stderr}");
+    project.write("lab.json", &set);
+    let check = ["check", "lab.md", "--set", "lab.json", "--citation", "wash"];
+    let (_, text, _) = project.run(&check);
+    assert!(
+        text.starts_with("1:1, 2:1\twash\tSaved: version 1, dated 2025-03-04, DOI 10.5555/wash.v1."),
+        "{text}"
+    );
+    project.write(
+        "refs.bib",
+        &library
+            .replace("version={1}", "version={2}")
+            .replace("wash.v1", "wash.v2"),
+    );
+    let mut args = check.to_vec();
+    args.push("--json");
+    let (status, json, _) = project.run(&args);
+    assert_eq!(status, 1, "{json}");
+    let data = &serde_json::from_str::<Value>(&json).unwrap()["data"];
+    let entry = &data["revisions"]["wash"];
+    assert_eq!(entry["saved"]["version"], "1");
+    assert_eq!(entry["current"]["doi"], "10.5555/wash.v2");
+    assert_eq!(entry["places"][1]["line"], 2);
+    assert!(data["revisions"].get("rinse").is_none());
+    assert!(data.get("cited").is_none());
+
+    project.write(
+        "refs.bib",
+        &library
+            .replace("Invented Wash Protocol", "Unrelated Study")
+            .replace("version={1}", "version={7}"),
+    );
+    let (_, text, _) = project.run(&check);
+    assert!(
+        text.contains("Saved: version 1") && !text.contains("version 7"),
+        "{text}"
+    );
+
+    project.library("Invented seas");
+    let (_, text, _) = project.run(&check);
+    assert!(
+        text.contains("Saved: version 1") && !text.contains("In your library now"),
+        "{text}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.home.path().join("lab.json")).unwrap(),
+        set
+    );
+    project.write("lab.md", "[@atlas2026]");
+    let (status, text, _) = project.run(&check);
+    assert_eq!(status, 1);
+    assert!(text.contains("isn’t cited") && !text.contains("wash.v1"), "{text}");
+}
+
+#[test]
 fn a_reference_set_locks_the_cited_records_for_co_authors() {
     let project = Project::new();
     project.write("draft.md", "As [@atlas2026] and [@okafor2018] show.\n");

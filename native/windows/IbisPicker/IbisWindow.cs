@@ -801,7 +801,8 @@ public sealed partial class IbisWindow : Window
             Citations.Children.Add(title);
             foreach (var citation in citations)
             {
-                var row = ReviewText(string.Join("\n", new[] { citation.Text }.Concat(citation.Works ?? []).Append(citation.Place)));
+                var lines = new[] { citation.Text }.Concat(citation.Works ?? []).Concat(citation.Revisions ?? []).Append(citation.Place);
+                var row = ReviewText(string.Join("\n", lines));
                 AutomationProperties.SetAutomationId(row, "HomeCitation");
                 Citations.Children.Add(row);
                 if (citation.Items is [var single])

@@ -347,6 +347,7 @@ impl Home {
             for (group_index, citation) in report.citations.iter().enumerate() {
                 let detail = std::iter::once(citation.place.as_str())
                     .chain(citation.works.iter().map(String::as_str))
+                    .chain(citation.revisions.iter().map(String::as_str))
                     .collect::<Vec<_>>()
                     .join("\n");
                 let row = adw::ActionRow::builder()

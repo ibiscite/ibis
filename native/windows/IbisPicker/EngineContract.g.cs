@@ -2340,6 +2340,7 @@ public sealed partial record HomeCitation(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
     [property: JsonPropertyName("place"), JsonRequired] string Place,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("revisions")] string[]? Revisions = null,
     [property: JsonPropertyName("works")] string[]? Works = null);
 
 public sealed partial record HomeCloudFolder(

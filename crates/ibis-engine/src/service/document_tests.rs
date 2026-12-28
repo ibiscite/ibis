@@ -353,6 +353,57 @@ fn a_cancelled_format_stops_before_file_identity_preflight() {
 }
 
 #[test]
+fn lab_note_citation_never_chooses_between_conflicting_saved_records() {
+    let fixture = Fixture::new("@book{wash, title={Invented Wash}, version={9}}");
+    let saved =
+        serde_json::json!({"type":"book","title":"Invented Wash","id":"wash","citation-key":"wash","version":"1"});
+    let other = |id: &str, key: &str| serde_json::json!({"type":"book","title":"Invented Wash","id":id,"citation-key":key,"version":"2"});
+    for records in [
+        vec![saved.clone(), other("wash", "wash")],
+        vec![other("wash", "different"), saved.clone()],
+        vec![saved, other("different", "wash")],
+        vec![other("different", "wash")],
+        vec![other("Wash", "Wash")],
+        vec![other("wash", "different")],
+        vec![],
+    ] {
+        let set = fixture.file("lab.json", &serde_json::to_string(&records).unwrap());
+        let result = fixture
+            .engine
+            .check_document(
+                &CheckRequest {
+                    text: Some("[@wash]".into()),
+                    kind: Some(TextKind::Markdown),
+                    set: Some(set),
+                    citation: Some("wash".into()),
+                    ..Default::default()
+                },
+                &Cancellation::default(),
+            )
+            .unwrap()
+            .value;
+        assert!(!result.settled());
+        // Duplicate CSL ids already fail when the set is read.
+        if records.len() == 2 && records[0]["id"] == records[1]["id"] {
+            assert_eq!(
+                result,
+                CheckResult::Refused {
+                    file: Which::Set,
+                    reason: Refusal::Damaged
+                }
+            );
+            continue;
+        }
+        let CheckResult::Checked(checked) = result else {
+            panic!("{records:?}: {result:?}")
+        };
+        let entry = &checked.revisions["wash"];
+        assert!(entry.saved.is_none() && entry.current.is_none(), "{entry:?}");
+        assert!(checked.read.findings.iter().all(|finding| finding.revision.is_none()));
+    }
+}
+
+#[test]
 fn a_set_keeps_the_cited_revision_and_shows_it_beside_the_librarys() {
     let library = |title: &str, version: &str, date: &str, doi: &str| {
         format!(

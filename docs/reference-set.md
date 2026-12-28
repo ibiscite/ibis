@@ -136,6 +136,20 @@ document's folder. It must have the document's name, as an export
 does (`thesis.json` for `thesis.docx`), or be named `references.json`. Ibis
 compares only when you choose it.
 
+### Which protocol did a lab note cite?
+
+For a note like `Washed twice [@wash].`, choose **Compare with lab.json**
+in Check Document if that’s the set you saved for `lab.md`. Under Citations,
+each mention shows what that file recorded for `wash`, even if the library
+lost the entry or reused the key. In a group, each key has its own line.
+From the command line, run `ibis check lab.md --set lab.json --citation wash`.
+
+Choose the set that belongs to the note. Ibis can’t establish the history
+of a file that was replaced. The key written in the note must match both
+`citation-key` and `id` in exactly one saved record. A renamed key, a similar
+title or a live Office field’s generated label cannot supply that match.
+Missing details stay missing. A date or DOI alone may cover several versions.
+
 ## Checking quotations
 
 A check can also look up each quotation that ends just before a citation,
