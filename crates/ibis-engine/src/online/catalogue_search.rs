@@ -205,7 +205,7 @@ impl Search {
         }
         let accessed = date(retrieved_on).ok_or_else(input)?;
         let (count, records) = match self.source.protocol {
-            Protocol::Sru { .. } => sru::read(body, self.limit)?,
+            Protocol::Sru { .. } => sru::read(body, self.limit, self.url.host_str().ok_or_else(service)?)?,
             Protocol::Ckan => {
                 let endpoint = self
                     .configuration
@@ -318,10 +318,18 @@ fn dataset(package: &Value, base: &str) -> Option<(String, Value)> {
     if let Some(publisher) = title(&package["organization"]) {
         record["publisher"] = json!(publisher);
     }
-    if let Some(creator) = text(&package["creator"]) {
+    if let Some(creator) = text(&package["creator"]).or_else(|| text(&package["author"])) {
         record["author"] = json!([{"literal":creator}]);
     }
-    if let Some(issued) = text(&package["date_published"]).and_then(date) {
+    // CKAN's metadata timestamps date the catalogue entry, not the dataset.
+    // Only an explicit publication date can supply the citation's issued date.
+    let issued = text(&package["date_published"])
+        .or_else(|| text(&package["issued"]))
+        .or_else(|| {
+            let extras = package["extras"].as_array()?;
+            text(&extras.iter().find(|extra| extra["key"] == "issued")?["value"])
+        });
+    if let Some(issued) = issued.and_then(date) {
         record["issued"] = issued;
     }
     if let Some(doi) = text(&package["digital_object_identifier"]).and_then(public_doi) {

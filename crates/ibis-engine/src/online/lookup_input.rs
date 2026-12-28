@@ -64,15 +64,25 @@ pub(crate) fn outgoing(text: &str) -> String {
 
 pub(super) fn prefix(text: &str) -> Option<(catalogue_search::Source, &str)> {
     let (name, words) = text.split_once(':')?;
-    // “Canada: A History” is also a perfectly ordinary title. Only the
-    // literal lowercase prefix selects the Canadian dataset portal.
-    if name.trim_end().eq_ignore_ascii_case("canada") && name != "canada" {
+    // “Canada: A History” and “Lab: A Memoir” are ordinary titles.
+    if ["canada", "lab"]
+        .into_iter()
+        .any(|id| name.trim_end().eq_ignore_ascii_case(id) && name != id)
+    {
         return None;
     }
     let source = catalogue_search::SOURCES
         .into_iter()
         .find(|source| name.trim_end().eq_ignore_ascii_case(source.id()))?;
     Some((source, words))
+}
+
+/// A missing configuration cannot produce a picker offer or consent prompt.
+pub(crate) fn check_destination(engine: &Engine, text: &str) -> Result<(), EngineError> {
+    if let Some((source, _)) = prefix(text.trim_start_matches('\u{feff}').trim()) {
+        source.destination(engine)?;
+    }
+    Ok(())
 }
 
 /// Check for an explicit prefix before stripping any private filters.
@@ -210,7 +220,7 @@ impl Disclosure {
     pub(crate) fn new(engine: &Engine, text: &str) -> Option<Self> {
         let (query, mut to) = leaves(text)?;
         if let Some((source, _)) = prefix(text.trim_start_matches('\u{feff}').trim())
-            && let Ok(Some(config)) = source.destination(engine)
+            && let Some(config) = source.destination(engine).ok()?
         {
             to = vec![To::Configured(source.id(), config.label())];
         }
@@ -380,7 +390,9 @@ pub(crate) fn offers_row(engine: &Engine, text: &str) -> bool {
     if Route::of(&text).is_none() && crate::service::verification::is_reference(&text) {
         return false;
     }
-    let Some((_, to)) = leaves(&text) else { return false };
+    let Some(Disclosure { to, .. }) = Disclosure::new(engine, &text) else {
+        return false;
+    };
     let first = match to.first() {
         // Opening a pasted address is separate from checking a library’s links.
         Some(To::Host(_)) => return true,

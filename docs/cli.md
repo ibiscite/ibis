@@ -448,7 +448,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
-| `REFERENCE` | An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title, search phrase or catalogue search (dnb:, bnf:, swisscovery:, canada:) |
+| `REFERENCE` | An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title, search phrase or catalogue search (dnb:, bnf:, swisscovery:, canada:, lab:) |
 | `--pdf FILE` | Read this local PDF before looking up an identifier. |
 | `--style STYLE` | CSL style ID. Defaults to APA. |
 
@@ -1383,15 +1383,25 @@ ibis settings set lab_catalogue '{"name":"Tide Survey","standard":"ckan","addres
 
 SRU needs version 1.2, the `cql.serverChoice` index and Dublin Core
 records in XML (`dc`). CKAN needs the full `/api/3/action/package_search`
-endpoint. For a different BnF endpoint, use
-`ibis settings set bnf_endpoint https://library.example.org/bnf/SRU`.
-It must support BnF’s `bib.anywhere` index and `dublincore` schema.
-Use a public address without credentials, query parameters or a fragment.
+endpoint. Ibis reads CKAN’s author and uses an explicit `date_published`
+or `issued` date, including `issued` in extras. It leaves the publication
+date blank when only the catalogue entry’s creation or edit date is known.
+
+To change the BnF destination, replace the default address in
+`ibis settings set bnf_endpoint https://catalogue.bnf.fr/api/SRU`.
+The host must be `bnf.fr` or a subdomain and support BnF’s `bib.anywhere`
+index and `dublincore` schema. Use a public HTTPS address without
+credentials, query parameters or a fragment.
+
+With a system proxy, Ibis must also be able to resolve the configured
+host locally to public addresses. If only the proxy can resolve the host,
+Ibis reports that it is offline and sends no search.
 
 After changing a destination, enable **Online actions** and the corresponding
 **Lab catalogue** or **National Library of France (BnF)** switch under
 **Settings › Libraries › Online services**. In the picker, type
-`lab: Copper tides` or `bnf: Les lanternes`, check the destination and choose
+`lab: Copper tides` or `bnf: Les lanternes`. Use a lowercase `lab:` prefix so
+`Lab: A Memoir` remains a title search. Check the destination and choose
 **Look Up Online**. Choose one of the returned records. The CLI uses the
 same prefixes and saved result selection as above.
 

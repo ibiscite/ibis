@@ -3906,6 +3906,7 @@ enum OnlineService: String, Codable, Hashable, Sendable {
     case bnf = "bnf"
     case swisscovery = "swisscovery"
     case canada = "canada"
+    case lab = "lab"
     case crossref = "crossref"
     case pubmed = "pubmed"
     case arxiv = "arxiv"

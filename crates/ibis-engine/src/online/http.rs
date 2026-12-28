@@ -2,7 +2,7 @@
 //! implicit. Nothing connects to loopback in production, except a proxy the
 //! system names. Certificates are checked against the system's own, so a
 //! company proxy that inspects TLS works as it does for the browser.
-use super::{input, offline, service};
+use super::{catalogue_search::Search, input, offline, service};
 use ibis_core::citable::{PublicUrl, is_global_address};
 use ibis_core::contract::settings::OnlineService;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
@@ -28,7 +28,33 @@ const REQUEST: Duration = Duration::from_secs(15);
 const ZOTERO_WEB_BODY: u64 = 16 * 1024 * 1024;
 pub(crate) const REDIRECTS: usize = 5;
 
-/// Shared by every action on the same client, keyed only by registered hosts.
+/// Dynamic addresses are accepted only as part of a checked, typed search.
+#[derive(Clone, Copy)]
+enum CatalogueTarget<'a> {
+    Registered(&'a Url),
+    Search(&'a Search),
+}
+
+impl<'a> CatalogueTarget<'a> {
+    fn url(self) -> &'a Url {
+        match self {
+            Self::Registered(url) => url,
+            Self::Search(query) => query.url(),
+        }
+    }
+}
+
+/// Shared by every action on the same client, keyed only by validated hosts.
+#[derive(Default)]
+struct Providers(Mutex<BTreeMap<String, Arc<Mutex<Provider>>>>);
+
+impl Providers {
+    fn get(&self, host: &str) -> Result<Arc<Mutex<Provider>>, EngineError> {
+        let mut providers = self.0.lock().map_err(|_| service())?;
+        Ok(providers.entry(host.to_owned()).or_default().clone())
+    }
+}
+
 #[derive(Default)]
 struct Provider {
     next: Option<Instant>,
@@ -69,7 +95,7 @@ fn spacing(url: &Url) -> Duration {
 pub(crate) struct Http {
     agent: Agent,
     cancel: crate::Cancellation,
-    providers: Arc<BTreeMap<&'static str, Mutex<Provider>>>,
+    providers: Arc<Providers>,
     deadline: Option<Instant>,
     /// The services switched on for this request; [`Http::endpoint`] refuses the rest.
     services: BTreeSet<OnlineService>,
@@ -102,13 +128,7 @@ impl Http {
                 #[cfg(test)]
                 local.as_ref().and_then(Url::port),
             ),
-            providers: Arc::new(
-                super::CATALOGUES
-                    .iter()
-                    .flat_map(|source| source.hosts)
-                    .map(|host| (*host, Mutex::default()))
-                    .collect(),
-            ),
+            providers: Arc::default(),
             deadline: None,
             services: BTreeSet::new(),
             settings: None,
@@ -263,8 +283,13 @@ impl Http {
         }
         self.permission(None)?;
         offline_in_tests(&url)?;
+        let connect = if configured_catalogue && let Some(end) = self.deadline {
+            CONNECT.min(end.checked_duration_since(Instant::now()).ok_or(ErrorCode::TimedOut)?)
+        } else {
+            CONNECT
+        };
         let timeout = NextTimeout {
-            after: CONNECT.into(),
+            after: connect.into(),
             ..NextTimeout::default()
         };
         match DefaultResolver::default().resolve(&uri, self.agent.config(), timeout) {
@@ -320,7 +345,7 @@ impl Http {
     ) -> Result<Response<Body>, EngineError> {
         let url = self.endpoint("https://www.courtlistener.com/api/rest/v4/citation-lookup/")?;
         cancel.check()?;
-        self.catalogue_request(&url, |target, remaining| {
+        self.catalogue_request(CatalogueTarget::Registered(&url), |target, remaining| {
             self.agent
                 .post(target.as_str())
                 .header("Authorization", format!("Token {token}"))
@@ -337,47 +362,27 @@ impl Http {
         for (_, asked) in url.query_pairs() {
             super::place::may_leave(&asked)?;
         }
-        self.catalogue_get(url, accept)
+        self.catalogue_get(CatalogueTarget::Registered(url), accept)
     }
 
     /// Search checks the literal terms before CQL adds its own backslashes.
     /// A private configuration authorizes only this typed search, never
     /// ordinary catalogue GETs, page loads, authentication or redirects.
-    pub(super) fn search(&self, query: &super::catalogue_search::Search) -> Result<Vec<u8>, EngineError> {
-        let owner = query.service();
-        self.require(owner)?;
-        let check_destination = || {
-            let saved = crate::settings::load(self.settings.as_deref().ok_or_else(super::off)?);
-            let settings = saved.cites().map_err(|_| super::off())?;
-            query.check_destination(&settings.device)
-        };
-        let response = if matches!(owner, OnlineService::Lab | OnlineService::Bnf) && check_destination()? {
-            self.permission(Some(owner))?;
-            let url = self.public_link(query.url().as_str(), true)?;
-            let target = self.target(&url, Some(owner))?;
-            // Proxy DNS can take seconds. The same switch could now name a different lab.
-            check_destination()?;
-            self.agent
-                .get(target.as_str())
-                .header("Accept", query.accept())
-                .call()
-                .map_err(unreached)?
-        } else {
-            if self.check_catalogue(query.url())? != Some(owner) {
-                return Err(service());
-            }
-            self.catalogue_get(query.url(), query.accept())?
-        };
+    pub(super) fn search(&self, query: &Search) -> Result<Vec<u8>, EngineError> {
+        let response = self.catalogue_get(CatalogueTarget::Search(query), query.accept())?;
+        if response.status().as_u16() == 429 {
+            return Err(super::limited());
+        }
         if !response.status().is_success() {
             return Err(service());
         }
         body(response)
     }
 
-    fn catalogue_get(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
-        self.catalogue_request(url, |target, remaining| {
+    fn catalogue_get(&self, catalogue: CatalogueTarget<'_>, accept: &str) -> Result<Response<Body>, EngineError> {
+        self.catalogue_request(catalogue, |target, remaining| {
             let mut request = self.agent.get(target.as_str()).header("Accept", accept);
-            if url.host_str() == Some("www.wikidata.org") {
+            if catalogue.url().host_str() == Some("www.wikidata.org") {
                 request = request.header(
                     "User-Agent",
                     concat!("Ibis/", env!("CARGO_PKG_VERSION"), " (https://ibiscite.org)"),
@@ -389,11 +394,31 @@ impl Http {
 
     fn catalogue_request(
         &self,
-        url: &Url,
+        request: CatalogueTarget<'_>,
         send: impl FnOnce(&Url, Duration) -> Result<Response<Body>, ureq::Error>,
     ) -> Result<Response<Body>, EngineError> {
-        let destination = self.check_catalogue(url)?;
+        let url = request.url();
+        let check_destination = || {
+            let CatalogueTarget::Search(query) = request else {
+                return self.check_catalogue(url).map(|owner| (owner, false));
+            };
+            let owner = query.service();
+            self.require(owner)?;
+            if matches!(owner, OnlineService::Lab | OnlineService::Bnf) {
+                let saved = crate::settings::load(self.settings.as_deref().ok_or_else(super::off)?);
+                let settings = saved.cites().map_err(|_| super::off())?;
+                if query.check_destination(&settings.device)? {
+                    return Ok((Some(owner), true));
+                }
+            }
+            if self.check_catalogue(url)? != Some(owner) {
+                return Err(service());
+            }
+            Ok((Some(owner), false))
+        };
+        let (destination, configured) = check_destination()?;
         let host = url.host_str().ok_or_else(service)?;
+        let state = self.providers.get(host)?;
         let limit = match host {
             "archive.org" | "web.archive.org" => Duration::from_secs(25),
             _ => REQUEST,
@@ -411,7 +436,7 @@ impl Http {
                 return Err(ErrorCode::TimedOut.into());
             }
             let mut wait = Duration::from_millis(25).min(end - now);
-            match self.providers[host].try_lock() {
+            match state.try_lock() {
                 Ok(state) => {
                     if state.retry.is_some_and(|retry| retry > now) {
                         return Err(super::limited());
@@ -426,6 +451,15 @@ impl Http {
             }
             std::thread::sleep(wait);
         };
+        if configured {
+            self.permission(destination)?;
+            self.public_link(url.as_str(), true)?;
+        }
+        // Provider waits and proxy DNS can outlive an address change, even
+        // when the user has already switched the replacement service on.
+        if matches!(destination, Some(OnlineService::Lab | OnlineService::Bnf)) {
+            check_destination()?;
+        }
         let target = self.target(url, destination)?;
         let started = Instant::now();
         let remaining = end.checked_duration_since(started).ok_or(ErrorCode::TimedOut)?;
@@ -777,7 +811,8 @@ mod tests {
         let mut http = Http::local(Url::parse("http://127.0.0.1:1/").unwrap());
         http.services.insert(OnlineService::Crossref);
         let url = http.endpoint("https://api.crossref.org/works").unwrap();
-        let _busy = http.providers["api.crossref.org"].lock().unwrap();
+        let provider = http.providers.get("api.crossref.org").unwrap();
+        let _busy = provider.lock().unwrap();
         let expired = http.clone().until(Instant::now());
         assert_eq!(
             expired.get(&url, "application/json").unwrap_err().code,

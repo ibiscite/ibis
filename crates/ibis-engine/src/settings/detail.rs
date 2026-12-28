@@ -307,29 +307,34 @@ fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
     let rows = crate::online::services()
         .map(|(service, name)| {
             let id = format!("settings-online-service-{name}");
+            use crate::online::catalogue_search::{BNF, LAB};
+            use ibis_core::contract::settings::OnlineService;
+            let config = match service {
+                OnlineService::Lab => LAB.destination(engine),
+                OnlineService::Bnf => BNF.destination(engine),
+                _ => Ok(None),
+            };
+            let ready = config.is_ok();
             let on = saved.online_services.contains(&service);
             let mut row = Row::new(name, crate::catalogue::say(None, &id, &[]))
                 .help(crate::catalogue::say(None, &format!("{id}-line"), &[]))
                 .key("online_services")
                 .toggle(
-                    on,
-                    master.then(|| change(Change::SetOnlineService { service, on: !on })),
+                    ready && on,
+                    (master && ready).then(|| change(Change::SetOnlineService { service, on: !on })),
                 );
-            if service == ibis_core::contract::settings::OnlineService::Unpaywall && saved.unpaywall_email.is_none() {
-                row.value = Some(crate::catalogue::say(None, "settings-online-service-needs-email", &[]));
-            }
-            use crate::online::catalogue_search::{BNF, LAB};
-            use ibis_core::contract::settings::OnlineService;
-            let source = match service {
-                OnlineService::Lab => Some(LAB),
-                OnlineService::Bnf => Some(BNF),
-                _ => None,
+            row.value = match config {
+                Ok(Some(config)) => Some(config.label()),
+                Err(_) => Some(crate::catalogue::say(
+                    None,
+                    "settings-online-service-needs-address",
+                    &[],
+                )),
+                Ok(None) if service == OnlineService::Unpaywall && saved.unpaywall_email.is_none() => {
+                    Some(crate::catalogue::say(None, "settings-online-service-needs-email", &[]))
+                }
+                Ok(None) => None,
             };
-            if let Some(source) = source
-                && let Ok(Some(config)) = source.destination(engine)
-            {
-                row.value = Some(config.label());
-            }
             row
         })
         .collect();
@@ -2021,9 +2026,18 @@ mod online_services_tests {
                     }
                 });
             assert!(purposes.eq(super::accounts::UPLOADS.map(|account| account.purpose)));
-            page.groups[0]
-                .rows
-                .iter()
+            let rows = &page.groups[0].rows;
+            let lab = rows.iter().find(|row| row.id == "lab").unwrap();
+            assert!(lab.value.is_some());
+            assert!(matches!(
+                lab.controls.as_slice(),
+                [Control::Toggle {
+                    on: false,
+                    action: None
+                }]
+            ));
+            rows.iter()
+                .filter(|row| row.id != "lab")
                 .flat_map(|row| &row.controls)
                 .all(|control| matches!(control, Control::Toggle { action: Some(_), .. }))
         };

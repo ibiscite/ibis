@@ -3821,7 +3821,7 @@ internal sealed class OnboardingPlaceIdConverter : JsonConverter<OnboardingPlace
 }
 
 [JsonConverter(typeof(OnlineServiceConverter))]
-public enum OnlineService { ClinicalTrials, FederalRegister, CourtListener, Bnf, Swisscovery, Canada, Crossref, Pubmed, Arxiv, OpenLibrary, Openalex, Wikidata, Dnb, Wayback, Websites, Unpaywall, Orcid }
+public enum OnlineService { ClinicalTrials, FederalRegister, CourtListener, Bnf, Swisscovery, Canada, Lab, Crossref, Pubmed, Arxiv, OpenLibrary, Openalex, Wikidata, Dnb, Wayback, Websites, Unpaywall, Orcid }
 
 internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
 {
@@ -3833,6 +3833,7 @@ internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
         "bnf" => OnlineService.Bnf,
         "swisscovery" => OnlineService.Swisscovery,
         "canada" => OnlineService.Canada,
+        "lab" => OnlineService.Lab,
         "crossref" => OnlineService.Crossref,
         "pubmed" => OnlineService.Pubmed,
         "arxiv" => OnlineService.Arxiv,
@@ -3855,6 +3856,7 @@ internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
         OnlineService.Bnf => "bnf",
         OnlineService.Swisscovery => "swisscovery",
         OnlineService.Canada => "canada",
+        OnlineService.Lab => "lab",
         OnlineService.Crossref => "crossref",
         OnlineService.Pubmed => "pubmed",
         OnlineService.Arxiv => "arxiv",

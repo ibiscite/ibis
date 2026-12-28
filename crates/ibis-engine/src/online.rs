@@ -412,8 +412,9 @@ fn catalogue_lookup(
     }
     let (source, words) = query?;
     let http = engine.online_http(cancel)?;
+    let destination = source.destination(engine)?;
     http.require(source.service)?;
-    let search = source.search_at(&words, find::OFFERED, source.destination(engine)?)?;
+    let search = source.search_at(&words, find::OFFERED, destination)?;
     if pressed.is_some_and(|token| token != lookup_input::catalogue_consent(&search, &words)) {
         return Err(input());
     }

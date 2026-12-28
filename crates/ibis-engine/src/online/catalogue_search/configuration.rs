@@ -2,6 +2,7 @@
 //! host for other operations, or take an address from the lookup request.
 use super::{BNF, EngineError, OnlineService, Protocol, Source, Url, input};
 use ibis_core::citable::PublicUrl;
+use ibis_core::contract::{ErrorCode, ErrorReason};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -30,6 +31,7 @@ pub(crate) fn validate_endpoint(address: &str, owner: OnlineService) -> Result<(
         || url.port().is_some()
         || address.contains(['@', '?', '#', '%'])
         || host.ends_with('.')
+        || owner == OnlineService::Bnf && host != "bnf.fr" && !host.ends_with(".bnf.fr")
         || !url
             .path()
             .bytes()
@@ -79,11 +81,16 @@ impl Source {
         self.configured(&saved.cites().map_err(|_| input())?.device)
     }
 
-    pub(super) fn configured(self, device: &crate::settings::Device) -> Result<Option<LabCatalogue>, EngineError> {
+    pub(crate) fn configured(self, device: &crate::settings::Device) -> Result<Option<LabCatalogue>, EngineError> {
         match self.service {
             OnlineService::Lab => {
-                let lab = device.lab_catalogue.as_ref().ok_or_else(input)?;
-                lab.validate()?;
+                let lab = device
+                    .lab_catalogue
+                    .as_ref()
+                    .filter(|lab| lab.validate().is_ok())
+                    .ok_or_else(|| {
+                        EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::LabCatalogueMissing)
+                    })?;
                 Ok(Some(lab.clone()))
             }
             OnlineService::Bnf => device

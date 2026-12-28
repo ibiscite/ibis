@@ -12,9 +12,8 @@ pub(super) fn reply(path: &str, target: &str) -> Option<&'static str> {
         "/sru/dnb" | "/lab/sru" => include_str!("../catalogue_search/dnb.xml"),
         "/api/SRU" | "/alternate/SRU" => include_str!("../catalogue_search/bnf.xml"),
         "/view/sru/41SLSP_NETWORK" => include_str!("../catalogue_search/swisscovery.xml"),
-        "/data/en/api/3/action/package_search" | "/tides/api/3/action/package_search" => {
-            include_str!("../catalogue_search/canada.json")
-        }
+        "/data/en/api/3/action/package_search" => include_str!("../catalogue_search/canada.json"),
+        "/tides/api/3/action/package_search" => include_str!("../catalogue_search/lab.json"),
         "/api/v2/studies/NCT01234567" if target.contains("?fields=NCTId") => {
             r#"{"protocolSection":{"identificationModule":{"nctId":"NCT01234567","briefTitle":"Invented lantern study","organization":{"fullName":"Vale Institute"}},"statusModule":{"studyFirstPostDateStruct":{"date":"2025-01-06"}}}}"#
         }
@@ -299,10 +298,13 @@ fn explicit_catalogues_send_only_disclosed_words_and_offer_even_a_single_hit() {
 }
 
 #[test]
-fn canada_in_a_title_is_not_an_instruction_to_search_government_data() {
+fn catalogue_names_in_titles_are_not_search_instructions() {
     for title in [
         "Canada: A History of Imagined Islands",
         "Canada : une histoire des îles",
+        "Lab: A Memoir",
+        "LAB: A History of the Institute",
+        "Lab : une histoire des sciences",
     ] {
         assert!(lookup_input::requested_search(title).is_none());
         assert!(lookup_input::by_word(title));
@@ -327,10 +329,12 @@ fn a_refused_catalogue_search_never_falls_back_to_a_general_lookup() {
         let id = source.id();
         assert!(!OnlineService::LOOKUP.iter().any(|s| s.id() == id));
         let text = format!("{id}: 10.1234/invented");
-        assert_eq!(
-            lookup(&engine, &text).unwrap_err().reason,
-            Some(ErrorReason::OnlineServiceOff)
-        );
+        let reason = if id == "lab" {
+            ErrorReason::LabCatalogueMissing
+        } else {
+            ErrorReason::OnlineServiceOff
+        };
+        assert_eq!(lookup(&engine, &text).unwrap_err().reason, Some(reason));
         assert!(!lookup_input::offers_row(&engine, &text));
     }
     let settings = folder.path().join("settings.json");
@@ -421,7 +425,7 @@ fn configured_catalogues_require_separate_consent_and_only_send_public_words() {
     let cancel = Cancellation::default();
     let lookup = |engine: &Engine, text: &str| engine.dispatch(Method::Lookup, &json!({"identifier":text}), &cancel);
     let lab = json!({"name":"Tide Survey","standard":"ckan","address":"https://data.example.org/tides/api/3/action/package_search"});
-    let bnf = json!("https://books.example.org/alternate/SRU");
+    let bnf = json!("https://invented.bnf.fr/alternate/SRU");
     set_key(&owner, "lab_catalogue", lab.clone()).unwrap();
     set_key(&owner, "bnf_endpoint", bnf.clone()).unwrap();
     assert_eq!(get_key(&owner, "lab_catalogue").unwrap(), lab);
@@ -458,7 +462,12 @@ fn configured_catalogues_require_separate_consent_and_only_send_public_words() {
     let data: LookupResult = serde_json::from_value(response.data).unwrap();
     let id = "lab:https://data.example.org/tides/api/3/action/package_search:invented-coves";
     let chosen = catalogue_search::select(&data, id).unwrap();
-    assert_eq!(chosen["title"], "Les criques");
+    assert_eq!(chosen["title"], "Coves of Lantern Bay");
+    assert_eq!(chosen["author"][0]["literal"], "Vale Research Group");
+    assert_eq!(chosen["issued"]["date-parts"][0], json!([2022, 5, 16]));
+    let first = &data.choices[0].record;
+    assert!(first.get("issued").is_none());
+    assert_eq!(first["author"][0]["literal"], "Tide Survey Office");
     assert_eq!(chosen["source"], "Tide Survey");
     assert_eq!(chosen["URL"], "https://data.example.org/tides/dataset/invented-coves");
     assert!(chosen["accessed"]["date-parts"][0].is_array());
@@ -469,7 +478,7 @@ fn configured_catalogues_require_separate_consent_and_only_send_public_words() {
         response.data["choices"][0]["record"]["id"]
             .as_str()
             .unwrap()
-            .starts_with("bnf:https://books.example.org/alternate/SRU:")
+            .starts_with("bnf:https://invented.bnf.fr/alternate/SRU:")
     );
     let requests = std::mem::take(&mut *server.requests.lock().unwrap());
     assert_eq!(requests.len(), 2);
@@ -490,8 +499,17 @@ fn configured_catalogues_require_separate_consent_and_only_send_public_words() {
     set_key(&owner, "lab_catalogue", Value::Null).unwrap();
     set_key(&owner, "bnf_endpoint", Value::Null).unwrap();
     assert_eq!(get_key(&owner, "online_services").unwrap(), json!(["unpaywall"]));
-    set_key(&owner, "online_services", json!(["lab"])).unwrap();
-    assert!(lookup(&engine, text).is_err());
+    assert_eq!(
+        set_key(&owner, "online_services", json!(["lab"])).unwrap_err().reason,
+        Some(ErrorReason::LabCatalogueMissing)
+    );
+    assert_eq!(get_key(&owner, "online_services").unwrap(), json!(["unpaywall"]));
+    assert_eq!(
+        lookup(&engine, text).unwrap_err().reason,
+        Some(ErrorReason::LabCatalogueMissing)
+    );
+    assert!(!lookup_input::offers_row(&engine, text));
+    assert!(Disclosure::new(&engine, text).is_none());
     assert!(server.requests.lock().unwrap().is_empty());
 }
 
@@ -513,12 +531,28 @@ fn lab_picker_binds_the_displayed_destination_even_if_the_service_is_enabled_aga
         assert!(!owner.read().settings.portable.online_service(OnlineService::Lab));
         set_key(&owner, "online_services", json!(["lab"])).unwrap();
     };
-    configure("https://first.example.org/lab/sru");
     let path = folder.path().join("invented.bib");
     let contents = "@book{mirrors, title={Invented mirrors}}\n";
     std::fs::write(&path, contents).unwrap();
     engine.open_file(&path, &Cancellation::default()).unwrap();
     let mut picker = over_a_file(&path, |_| {}, &engine);
+    let missing = picker
+        .act(
+            &engine,
+            PickerIntent::Type {
+                query: "lab: Copper tides".into(),
+            },
+        )
+        .unwrap();
+    assert!(missing.screen.lookup_line.is_none() && missing.screen.lookup_sends.is_none());
+    assert!(
+        !missing
+            .screen
+            .actions
+            .iter()
+            .any(|action| action.id == ibis_core::contract::picker::PickerActionId::LookupOnline && action.enabled)
+    );
+    configure("https://first.example.org/lab/sru");
     let shown = picker
         .act(
             &engine,
@@ -605,11 +639,61 @@ fn a_saved_bnf_override_is_revalidated_and_never_redirected_or_retried_at_the_de
             &Cancellation::default(),
         )
     };
-    assert!(lookup("https://reader:secret@books.example.org/SRU").is_err());
+    for address in [
+        "https://reader:secret@invented.bnf.fr/SRU",
+        "https://library.example.org/SRU",
+        "https://bnf.fr.example.org/SRU",
+        "https://notbnf.fr/SRU",
+        "https://invented.bnf.fr/SRU?token=secret",
+    ] {
+        assert!(lookup(address).is_err(), "{address}");
+    }
     assert!(server.requests.lock().unwrap().is_empty());
     // This fixture replies with a 302 to another host.
-    assert!(lookup("https://books.example.org/10.5555/other-registry").is_err());
+    assert!(lookup("https://invented.bnf.fr/10.5555/other-registry").is_err());
     let requests = server.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
     assert!(requests[0].line.starts_with("GET /10.5555/other-registry?"));
+}
+
+#[test]
+fn configured_catalogue_requests_share_deadlines_and_host_backoff() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("settings.json");
+    let ask = |host: &str, endpoint: &str| {
+        std::fs::write(
+            &path,
+            json!({
+                "online_actions":true, "online_services":["lab"],
+                "lab_catalogue":{"name":"Tides", "standard":"sru", "address":format!("https://{host}{endpoint}")}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let source = catalogue_search::LAB;
+        source
+            .search_at("Tides", 1, source.destination(&engine).unwrap())
+            .unwrap()
+    };
+    let http = engine.online_http(&Cancellation::default()).unwrap();
+    assert!(!http.allows(OnlineService::Lab));
+    let busy = ask("books.example.org", "/10.5555/busy");
+    let http = engine.online_http(&Cancellation::default()).unwrap();
+    assert_eq!(
+        http.clone().until(Instant::now()).search(&busy).unwrap_err().code,
+        ErrorCode::TimedOut
+    );
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert_eq!(http.search(&busy).unwrap_err(), limited());
+    assert_eq!(
+        http.search(&ask("books.example.org", "/lab/sru")).unwrap_err(),
+        limited()
+    );
+    assert!(http.search(&ask("other.example.org", "/lab/sru")).is_ok());
+    let paused = ask("paused.example.org", "/lab/paused");
+    assert_eq!(http.search(&paused).unwrap_err(), service());
+    assert_eq!(http.search(&paused).unwrap_err(), limited());
+    assert_eq!(server.requests.lock().unwrap().len(), 3);
 }

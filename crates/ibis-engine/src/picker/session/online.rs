@@ -581,7 +581,9 @@ impl PickerSession {
             lookup: if self.online.pdf.is_some() {
                 self.online.pdf_lookup.as_ref().map(|_| query.to_owned())
             } else {
-                crate::online::accepts_text(&crate::online::outgoing(query)).then_some(query.to_owned())
+                (crate::online::accepts_text(&crate::online::outgoing(query))
+                    && crate::online::lookup_input::check_destination(engine, query).is_ok())
+                .then(|| query.to_owned())
             },
             doi,
             url,
@@ -706,7 +708,9 @@ impl PickerSession {
             };
             self.online.result = Some((text, false));
             self.online.follow_up = match error.reason {
-                Some(ErrorReason::OnlineActionsOff | ErrorReason::OnlineServiceOff) => Some(PickerActionId::Settings),
+                Some(
+                    ErrorReason::OnlineActionsOff | ErrorReason::OnlineServiceOff | ErrorReason::LabCatalogueMissing,
+                ) => Some(PickerActionId::Settings),
                 Some(
                     ErrorReason::OnlineOffline
                     | ErrorReason::OnlineLimited
@@ -881,6 +885,7 @@ impl PickerSession {
         if self.practice || !accepts_query(&text) || !crate::online::accepts_text(&text) {
             return Err(crate::online::input());
         }
+        crate::online::lookup_input::check_destination(engine, &text)?;
         // Only the very text that went out may go again unseen.
         let asked = self.online.asked.take().filter(|_| pressed && self.query == text);
         self.online.reset();
