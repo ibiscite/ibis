@@ -24,6 +24,79 @@ fn of(entries: &[(usize, usize, &[&str])]) -> Vec<(usize, usize, Vec<String>)> {
 }
 
 #[test]
+fn source_comments_skip_strings_tags_and_code_and_keep_character_positions() {
+    use comments::Source::*;
+    let python = r####"@decorator
+def model(): pass
+value = """not prose
+# [@docstring]
+"""
+log = f"{table["# [@inner]"]} {n:#x} # [@outer]"
+text = r'# [@string]'
+é = 3  # method [@vale2024, p. 4; -@fen2023]
+# @param x `[@example]`
+"####;
+    let rust = r####"fn model<'a>(x: &'a str) {
+    let quote = '"';
+    let s = "escaped \" // [@fake]";
+    let r = br##"not "# /* [@raw] */"##;
+    /* nested /* note */ [@vale2024, p. 4; -@fen2023] */ let n = 1;
+    // @param x `[@example]`
+}"####;
+    for (source, text, line, column) in [(Python, python, 8, 17), (Rust, rust, 5, 26)] {
+        let read = comments::scan(source, text, &|| false);
+        assert!(read.problems.is_empty(), "{:?}", read.problems);
+        let [citation] = read.citations.as_slice() else {
+            panic!("{:?}", read.citations)
+        };
+        assert_eq!((citation.place.line, citation.place.column), (line, column));
+        assert_eq!(citation.cites[0].key, "vale2024");
+        assert_eq!(citation.cites[0].locator.as_ref().unwrap().value, "4");
+        assert_eq!(citation.cites[1].key, "fen2023");
+        assert!(citation.cites[1].suppress_author);
+        assert_eq!(
+            citation.end.unwrap().column,
+            column + "[@vale2024, p. 4; -@fen2023]".len()
+        );
+        assert!(!comments::scan(source, text, &|| true).complete());
+    }
+}
+
+#[test]
+fn source_comments_after_formatted_strings_operators_and_escapes() {
+    use comments::Source::*;
+    for (source, code) in [
+        (Python, r##"pattern = rf"{n}\s*\{{""##),
+        (Python, r##"value = f"{s[1:].lstrip('{')}""##),
+        (Python, r##"if"{" in s: pass"##),
+        (Python, "# out = [W @ x + b]"),
+        (Rust, r##"let pair = ('\u{41}','"');"##),
+        (Rust, r##"let pair = ('\x41','"');"##),
+        (Rust, "// [first @ .., last]"),
+    ] {
+        let mark = if source == Python { "#" } else { "//" };
+        let text = format!("{code}\n{mark} [@ghost]");
+        let read = comments::scan(source, &text, &|| false);
+        assert!(read.problems.is_empty(), "{code}: {:?}", read.problems);
+        assert_eq!(read.citations.len(), 1, "{code}");
+        assert_eq!(read.citations[0].cites[0].key, "ghost");
+        assert_eq!(read.citations[0].place.line, 2);
+    }
+    for (source, text) in [(Python, "x = \"\"\"\n# [@ghost]"), (Rust, "r#\"\n// [@ghost]")] {
+        assert!(!comments::scan(source, text, &|| false).complete());
+    }
+}
+
+#[test]
+fn source_comments_do_not_change_markdown_or_enable_manuscript_edits() {
+    for name in ["example.py", "example.rs"] {
+        assert!(TextKind::of(Path::new(name)).is_none());
+    }
+    let text = "```python\n# [@example]\n```\n\n    // [@sample]\n\nSee [@vale2024].";
+    assert_eq!(keys(TextKind::Markdown, text), of(&[(7, 5, &["vale2024"])]));
+}
+
+#[test]
 fn quarto_citations_are_read_outside_code_and_comments() {
     let text = "---\nauthor: \"Mail @nobody\"\nbibliography: refs.bib\n---\n\
 Lanterns guide ships [@vale2024, p. 12; -@fen2023].\n\
