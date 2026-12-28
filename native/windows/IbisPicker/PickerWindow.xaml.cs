@@ -31,7 +31,7 @@ public sealed partial class PickerWindow : Window
     private NativeCapture? openedFor;
     // Counts the times the picker was shown: work begun in one showing never lands in the next.
     private long showing;
-    private long? announcedSearchHint;
+    private ulong? reportedSearchHint;
     private PasteChoice? openedChoice;
     // The capture a queued reopen is for, so a stale open does not queue another.
     private NativeCapture? reopenFor;
@@ -331,6 +331,7 @@ public sealed partial class PickerWindow : Window
             SetAppearance(opened.Appearance);
             SetAccent(opened.Accent);
             ApplyLook(opened.TextSize, opened.Density);
+            ShowSearchMark(opened.SearchIcon);
             showItemType = opened.ShowItemType;
             previewPanel = opened.PreviewPanel;
             if (summoned || shownState is null)
@@ -1115,8 +1116,13 @@ public sealed partial class PickerWindow : Window
     private void OpenCommands()
     {
         // A second press while they open must not take back what was typed since the first.
-        if (runningIntent is not PickerIntentOpenPalette && !turns.Any(turn => turn.Intent is PickerIntentOpenPalette))
-            SubmitAct(new PickerIntentOpenPalette(FocusedCitation()), clearSearch: true);
+        if (runningIntent is PickerIntentOpenPalette || turns.Any(turn => turn.Intent is PickerIntentOpenPalette))
+            return;
+
+        // WinUI can show the last letters before TextChanged. Give the engine
+        // that search to restore before reusing the box for command names.
+        QueryChanged(Search, null);
+        SubmitAct(new PickerIntentOpenPalette(FocusedCitation()), clearSearch: true);
     }
 
     // WinUI can change Text before TextChanged records its input revision.
@@ -1208,19 +1214,23 @@ public sealed partial class PickerWindow : Window
         AnnounceState(state, noticeOpened);
     }
 
-    private void ShowEmptySearchHint(string? hint)
+    private void ShowEmptySearchHint(PickerSearchHint? hint)
     {
-        if (mode != PickerMode.Results || palette is not null ||
+        if (mode != PickerMode.Results || palette is not null || LibraryScreen ||
             inputQuery.Length != 0 || ReadsAs.Text.Length != 0 || NoticeBar.IsOpen)
             hint = null;
-        resultGroups.FirstOrDefault()?.ShowHint(hint);
-        ToolTipService.SetToolTip(Search, hint);
-        if (string.IsNullOrEmpty(hint))
-            return;
-        if (announcedSearchHint != showing && active && AppWindow.IsVisible)
+        // Keep the caption's height over results. An empty picker has no group to carry it.
+        var first = resultGroups.FirstOrDefault();
+        bool inGroup = libraryEmpty is null && first?.HintVisibility == Visibility.Visible;
+        first?.ShowHint(inGroup ? hint?.Text : null);
+        EmptySearchKeys.Text = !inGroup && hint is not null ? hint.Text : "";
+        EmptySearchKeys.Visibility = EmptySearchKeys.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ToolTipService.SetToolTip(Search, hint?.Text);
+        if (hint is not null && reportedSearchHint != hint.Opening && active && AppWindow.IsVisible)
         {
-            announcedSearchHint = showing;
-            Speak([hint], "PickerSearchHint");
+            reportedSearchHint = hint.Opening;
+            Speak([hint.Text], "PickerSearchHint");
+            ReportShown(hint.Opening, NoticePrompt.FirstKeysTip);
         }
     }
 
@@ -1311,6 +1321,7 @@ public sealed partial class PickerWindow : Window
         if (formatOpen)
             Search.Text = "";
         ShowSearchPrompt();
+        ShowSearchMark(searchIcon);
         ShowEmptySearchHint(screen?.EmptySearchHint);
         FormatArea.Visibility = formatOpen ? Visibility.Visible : Visibility.Collapsed;
         CitationDetailsArea.Visibility = detailsOpen ? Visibility.Visible : Visibility.Collapsed;
@@ -1373,6 +1384,14 @@ public sealed partial class PickerWindow : Window
         palette = null;
     }
 
+    private void ReportShown(ulong opening, NoticePrompt prompt)
+    {
+        var intent = new PickerIntentNoticeFeedback(NoticeFeedback.Shown, opening, prompt);
+        long source = libraryRevision;
+        long input = inputRevision;
+        Enqueue(client => Act(client, intent, source, input), intent);
+    }
+
     private void SetNotice(PickerNotice? notice)
     {
         if (this.notice?.Id != notice?.Id)
@@ -1382,10 +1401,7 @@ public sealed partial class PickerWindow : Window
             reportedNotice != (notice.Opening, prompt))
         {
             reportedNotice = (notice.Opening, prompt);
-            var intent = new PickerIntentNoticeFeedback(NoticeFeedback.Shown, notice.Opening, prompt);
-            long source = libraryRevision;
-            long input = inputRevision;
-            Enqueue(client => Act(client, intent, source, input), intent);
+            ReportShown(notice.Opening, prompt);
         }
         SetNoticeTimer(notice);
         var action = NoticeButton();
@@ -1551,6 +1567,7 @@ public sealed partial class PickerWindow : Window
 
         engine?.Dispose();
         engine = null;
+        reportedSearchHint = null;
         opening = false;
         openedLibrary = null;
         choosingLibraryFile = false;

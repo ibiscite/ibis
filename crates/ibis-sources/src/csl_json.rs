@@ -498,6 +498,7 @@ fn field_kind(name: &str) -> Option<FieldKind> {
         | "version"
         | "volume-title"
         | "volume-title-short"
+        | "wikidata"
         | "year-suffix" => Some(FieldKind::Text),
         "id"
         | "chapter-number"

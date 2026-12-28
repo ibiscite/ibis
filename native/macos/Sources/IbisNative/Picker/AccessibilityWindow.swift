@@ -77,6 +77,8 @@ enum AccessibilityWindow {
 
         func stopReading() { binding.reader?.stop() }
 
+        var savedPath: String? { binding.path }
+
         enum Answer: Sendable {
             case inFront(Binding)
             /// Another app, window or document is in front.

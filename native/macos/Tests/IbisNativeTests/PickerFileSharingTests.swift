@@ -36,6 +36,19 @@ final class PickerFileSharingTests: XCTestCase {
         XCTAssertTrue(picker.referenceMenu(for: lanterns).flatMap(\.actions).allSatisfy { !fileLabels.contains($0.label) })
         XCTAssertTrue(picker.referenceFileDrag(lanterns).registeredTypeIdentifiers.isEmpty)
 
+        picker.highlight(atlas)
+        try await eventually { picker.settled && picker.screen?.rowMenuTarget == atlas }
+        let menu = picker.nativeReferenceMenu(for: atlas)
+        let groups = picker.referenceMenu(for: atlas)
+        XCTAssertEqual(menu.items.filter(\.isSectionHeader).map(\.title), groups.compactMap(\.label))
+        XCTAssertFalse(menu.items.filter(\.isSectionHeader).isEmpty)
+        let peek = try XCTUnwrap(picker.action(.peek))
+        let key = try XCTUnwrap(picker.key(for: .peek))
+        let entry = try XCTUnwrap(menu.item(withTitle: peek.label))
+        XCTAssertEqual(entry.keyEquivalent, key.key)
+        XCTAssertEqual(entry.keyEquivalentModifierMask, key.modifiers)
+        XCTAssertNil(picker.referenceMenu(for: lanterns).flatMap(\.actions).first { $0.label == peek.label }?.binding)
+
         let resolved = try await picker.referenceFile(atlas)
         XCTAssertEqual(resolved.standardizedFileURL, pdf.standardizedFileURL)
         let pasteboard = NSPasteboard.withUniqueName()

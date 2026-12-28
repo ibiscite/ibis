@@ -64,6 +64,7 @@ thread_local! {
 #[derive(Clone)]
 pub struct Client {
     pub picker: Option<u64>,
+    retry_open: bool,
     send_turn: Rc<Transport>,
     current: Rc<dyn Fn() -> bool>,
 }
@@ -87,6 +88,7 @@ impl Client {
     ) -> Self {
         Self {
             picker,
+            retry_open: false,
             send_turn: Rc::new(f),
             current: Rc::new(current),
         }
@@ -97,7 +99,7 @@ impl Client {
         let generation = Rc::new(Cell::new(connection.generation()));
         let bound = generation.clone();
         let live = connection.clone();
-        Self::new(
+        let mut client = Self::new(
             None,
             move || bound.get() == live.generation(),
             move |method, params| {
@@ -105,6 +107,28 @@ impl Client {
                     generation.set(connection.generation());
                 }
                 Box::pin(connection.clone().turn(generation.get(), method, params))
+            },
+        );
+        client.retry_open = true;
+        client
+    }
+
+    /// Quote handles and all subsequent Reader turns belong to the subscription
+    /// that offered them. A Reader must never keep that subscription alive.
+    pub fn desktop(stream: &Arc<tokio::sync::Mutex<Stream>>) -> Self {
+        let live = Arc::downgrade(stream);
+        let pipe = live.clone();
+        Self::new(
+            None,
+            move || live.upgrade().is_some(),
+            move |method, params| {
+                let pipe = pipe.clone();
+                Box::pin(async move {
+                    let mut stream = pipe.upgrade().ok_or_else(failed)?.lock_owned().await;
+                    gio::spawn_blocking(move || stream.preview_turn(method, params))
+                        .await
+                        .map_err(|_| failed())?
+                })
             },
         )
     }
@@ -142,7 +166,7 @@ impl Client {
         let first = self.send::<M>(params).await;
         // A dead standalone pipe was discarded by the transport. Only a fresh open
         // makes sense on a new connection: document ids belong to the old one.
-        let (reply, mut completions) = if self.picker.is_none()
+        let (reply, mut completions) = if self.retry_open
             && M::METHOD == shell_methods::PreviewOpen::METHOD
             && first.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
             && current()
@@ -444,10 +468,10 @@ mod tests {
     }
 
     #[test]
-    fn a_dead_standalone_connection_retries_open_only_once() {
+    fn only_a_standalone_connection_retries_open_after_disconnect() {
         let calls = Rc::new(Cell::new(0));
         let count = calls.clone();
-        let client = Client::new(
+        let mut client = Client::new(
             None,
             || true,
             move |_, _| {
@@ -456,15 +480,19 @@ mod tests {
             },
         );
         glib::MainContext::new().block_on(async {
-            let open = PreviewOpenRequest {
-                target: PreviewTargetRequest::File {
-                    path: "tides.pdf".into(),
-                },
+            let mut open = PreviewOpenRequest {
+                target: PreviewTargetRequest::Quote { offer: "live".into() },
                 library_file: None,
                 printed: None,
                 words: None,
                 peek: None,
                 handoff: None,
+            };
+            assert!(client.request_preview_open(&open, || true).await.is_err());
+            assert_eq!(calls.replace(0), 1);
+            client.retry_open = true;
+            open.target = PreviewTargetRequest::File {
+                path: "tides.pdf".into(),
             };
             assert!(client.request_preview_open(&open, || true).await.is_err());
             assert_eq!(calls.get(), 2);

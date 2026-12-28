@@ -37,7 +37,7 @@ const DATE_FIELDS: [&str; 9] = [
 ];
 
 /// Fields never inherited (BibLaTeX's non-inheritable fields plus links).
-const NOT_INHERITED: [&str; 19] = [
+const NOT_INHERITED: [&str; 20] = [
     "groups",
     "ids",
     "crossref",
@@ -57,6 +57,7 @@ const NOT_INHERITED: [&str; 19] = [
     "shorthandintro",
     "sortkey",
     "sorttitle",
+    "wikidata",
 ];
 
 /// Longest inheritance chain (and macro nesting) followed.

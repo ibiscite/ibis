@@ -574,6 +574,7 @@ impl Picker {
             welcome: OnceCell::new(),
             first_open: RefCell::default(),
             shown_notice: Cell::default(),
+            shown_search_hint: Cell::default(),
             told_newer_settings: Cell::default(),
             file: RefCell::new(file),
             editor: RefCell::new(None),

@@ -48,6 +48,8 @@ struct Paper {
     switched_before_moves: bool,
     switched: bool,
     switched_before_write: bool,
+    /// A bookmark, lock or unreadable range that prevents returning to a style.
+    protected_range: bool,
     /// What the person types into the new field before the citation is written.
     typed_into_new: Option<&'static str>,
     /// Word makes the first note and never puts the citation in it.
@@ -100,6 +102,22 @@ impl Paper {
 
     fn index(&self, id: &str) -> usize {
         (0..self.fields.len()).find(|index| self.id(*index) == id).unwrap()
+    }
+}
+
+impl restore::StyleDocument for Paper {
+    fn bind_style_window(&mut self, path: &Path) -> Result<(), Problem> {
+        if path != Path::new("/Papers/Invented.docx") {
+            return Err(Problem::Switched);
+        }
+        Ok(())
+    }
+
+    fn guard_style_ranges(&mut self, snapshot: &Snapshot, _writing: bool) -> Result<(), Problem> {
+        if self.protected_range || self.fields.len() != snapshot.fields.len() {
+            return Err(Problem::Changed);
+        }
+        Ok(())
     }
 }
 
@@ -612,17 +630,225 @@ fn a_restyle_moves_citations_between_the_text_and_footnotes() {
     assert_eq!(paper.noted, noted, "a refresh in an in-text style leaves notes alone");
 }
 
-/// Two citations and a bibliography in the text, in APA.
-fn cited(engine: &Engine) -> Paper {
+fn body_citations(engine: &Engine) -> Paper {
     let mut paper = Paper::new();
-    for command in [
-        Command::Insert(cite("vale2024")),
-        Command::Insert(cite("vale2024")),
-        Command::Bibliography,
-    ] {
-        run(&mut paper, command, Some("apa"), false, &mut ask(engine)).unwrap();
+    for _ in 0..2 {
+        run(
+            &mut paper,
+            Command::Insert(cite("vale2024")),
+            Some("apa"),
+            false,
+            &mut ask(engine),
+        )
+        .unwrap();
     }
     paper
+}
+
+/// Two citations and a bibliography in the text, in APA.
+fn cited(engine: &Engine) -> Paper {
+    let mut paper = body_citations(engine);
+    run(&mut paper, Command::Bibliography, Some("apa"), false, &mut ask(engine)).unwrap();
+    paper
+}
+
+const SAVED_PAPER: &str = "/Papers/Invented.docx";
+
+#[test]
+fn restore_style_reformats_the_live_body_citations_once_more() {
+    let engine = engine();
+    let mut paper = body_citations(&engine);
+    let original = paper.fields.clone();
+    let (_, offer) = restore::restyle(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut ask(&engine)).unwrap();
+    let changed = paper.fields.clone();
+    assert_ne!(changed[0].1, original[0].1);
+    let mut requests = 0;
+    offer
+        .unwrap()
+        .apply(&mut paper, &mut |request| {
+            requests += 1;
+            assert_eq!(request.style.as_deref(), Some("apa"));
+            assert_eq!(request.confirmed_word_style().as_deref(), Some("ieee"));
+            assert!(!request.current_library && !request.adopt_zotero);
+            assert!(request.fields.iter().all(|field| field.set.is_none()));
+            assert_eq!(request.fields[0].text, changed[0].1);
+            ask(&engine)(request)
+        })
+        .unwrap();
+    assert_eq!(requests, 1);
+    for (field, before) in paper.fields.iter().zip(&original) {
+        assert_eq!(field.1, before.1);
+    }
+    let now = paper.read().unwrap();
+    assert_eq!(
+        Field::document_style(
+            FieldsApp::Word,
+            now.prefs.as_deref(),
+            now.fields.iter().map(|field| field.code.as_str())
+        )
+        .as_deref(),
+        Some("apa")
+    );
+    assert_eq!(paper.written.len(), 2);
+}
+
+#[test]
+fn restore_style_is_not_offered_when_the_conversion_cannot_be_verified() {
+    let engine = engine();
+    let paper = body_citations(&engine);
+    for risk in [
+        "same",
+        "tracked",
+        "held",
+        "edited",
+        "anchor",
+        "notes",
+        "mixed",
+        "bibliography",
+        "raised",
+        "post-write",
+    ] {
+        let mut paper = paper.clone();
+        let style = match risk {
+            "same" => "apa",
+            "notes" => "chicago-notes-bibliography",
+            "raised" => "nature",
+            _ => "ieee",
+        };
+        match risk {
+            "tracked" => paper.track_after_insert = true,
+            "held" => paper.held[0] = true,
+            "edited" => paper.fields[0].1.push_str(" by hand"),
+            "anchor" => paper.protected_range = true,
+            "bibliography" => paper = cited(&engine),
+            "mixed" => paper.fields[0].0 = paper.fields[0].0.replace(r#""style":"apa""#, r#""style":"ieee""#),
+            "post-write" => paper.meddle_after = Some(paper.reads + 2),
+            _ => {}
+        }
+        let (_, offer) = restore::restyle(&mut paper, Path::new(SAVED_PAPER), style, &mut ask(&engine)).unwrap();
+        assert!(offer.is_none(), "{risk}");
+    }
+}
+
+#[test]
+fn restore_style_rechecks_the_window_fields_and_protections_before_writing() {
+    let engine = engine();
+    let paper = body_citations(&engine);
+    for risk in [
+        "window",
+        "typed",
+        "code",
+        "preferences",
+        "note",
+        "tracked",
+        "locked",
+        "held-late",
+        "formatter",
+    ] {
+        let mut paper = paper.clone();
+        let (_, offer) = restore::restyle(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut ask(&engine)).unwrap();
+        paper.written.clear();
+        match risk {
+            "window" => paper.switched = true,
+            "typed" => paper.fields[0].1.push_str(" typed since"),
+            "code" => paper.fields[1].0.push(' '),
+            "preferences" => paper.pieces[0].1.push(' '),
+            "note" => paper.blank_notes += 1,
+            "tracked" => paper.track_after_insert = true,
+            "locked" => paper.protected_range = true,
+            "held-late" => paper.hold_after = Some(paper.reads + 1),
+            _ => {}
+        }
+        let before = paper.clone();
+        let result = offer.unwrap().apply(&mut paper, &mut |request| {
+            if risk == "formatter" {
+                Err(Problem::Engine)
+            } else {
+                ask(&engine)(request)
+            }
+        });
+        assert!(result.is_err(), "{risk}");
+        assert!(paper.written.is_empty(), "{risk}");
+        assert_eq!(paper.pieces, before.pieces);
+        assert_eq!(paper.fields, before.fields);
+        assert_eq!(paper.noted, before.noted);
+    }
+}
+
+#[test]
+fn restore_style_path_mismatch_withdraws_only_the_offer() {
+    let engine = engine();
+    let mut paper = body_citations(&engine);
+    let before = paper.fields.clone();
+    let (_, offer) = restore::restyle(
+        &mut paper,
+        Path::new("/Elsewhere/Invented.docx"),
+        "ieee",
+        &mut ask(&engine),
+    )
+    .unwrap();
+    assert!(offer.is_none());
+    assert_ne!(paper.fields[0].1, before[0].1);
+    assert_eq!(paper.written.len(), 2);
+}
+
+#[test]
+fn restore_style_refuses_formatted_plans_both_at_the_offer_and_the_click() {
+    let engine = engine();
+    for attempt in [1, 2] {
+        for indent in [false, true] {
+            let mut paper = body_citations(&engine);
+            let mut returns = 0;
+            let mut format = |request: &FieldsRequest| {
+                let mut result = ask(&engine)(request)?;
+                if request.style.as_deref() == Some("apa")
+                    && let FieldsResult::Refreshed(answer) = &mut result
+                {
+                    returns += 1;
+                    if returns == attempt {
+                        let last = answer.edits.last_mut().unwrap();
+                        if indent {
+                            last.indent = Some(FieldIndent {
+                                left_points: 36,
+                                first_line_points: -36,
+                            });
+                        } else {
+                            last.paragraphs[0][0].italic = true;
+                        }
+                    }
+                }
+                Ok(result)
+            };
+            let (_, offer) = restore::restyle(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut format).unwrap();
+            if attempt == 1 {
+                assert!(offer.is_none());
+            } else {
+                paper.written.clear();
+                assert_eq!(offer.unwrap().apply(&mut paper, &mut format), Err(Problem::Changed));
+                assert!(paper.written.is_empty());
+            }
+            assert_eq!(returns, attempt);
+        }
+    }
+}
+
+#[test]
+fn restore_style_reports_a_stopped_or_unconfirmed_batch() {
+    let engine = engine();
+    for stop in [1, 2, 3] {
+        let mut paper = body_citations(&engine);
+        let (_, offer) = restore::restyle(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut ask(&engine)).unwrap();
+        if stop == 3 {
+            // Word reports success, but the final read no longer matches.
+            paper.meddle_after = Some(paper.reads + 2);
+        } else {
+            paper.stops_after = Some(stop);
+        }
+        assert_eq!(
+            offer.unwrap().apply(&mut paper, &mut ask(&engine)),
+            Err(Problem::Halfway)
+        );
+    }
 }
 
 const NOTES: Option<&str> = Some("chicago-notes-bibliography");

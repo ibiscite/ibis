@@ -31,7 +31,7 @@ fn shared_bibtex_reopens_with_the_same_records_and_keys() {
     let exported = dir.join("share-out.bib");
     let records = json!([
         {"id":"one","citation-key":"atlas2026","type":"book","title":"Invented atlas","author":[{"family":"Doe","given":"Ada"}],"publisher":"Imaginary Press","issued":{"date-parts":[[2026]]},"note":"PRIVATE","URL":"file:///home/PRIVATE/atlas.pdf"},
-        {"id":"two","citation-key":"rivers2025","type":"article-journal","title":"Invented rivers","container-title":"Imaginary Journal","volume":"4","issue":"2","page":"12–20","DOI":"10.1000/Invented%2F~_#{x}^","URL":"https://example.invalid/a~b^c", "issued":{"date-parts":[[2025]]}},
+        {"id":"two","citation-key":"rivers2025","type":"article-journal","title":"Invented rivers","container-title":"Imaginary Journal","volume":"4","issue":"2","page":"12–20","DOI":"10.1000/Invented%2F~_#{x}^","URL":"https://example.invalid/a~b^c", "issued":{"date-parts":[[2025]]},"wikidata":"Q999900001"},
         {"id":"three","citation-key":"hostile","type":"book","title":r"Invented } @misc{ \input{x} \write18{x} a--b and ``c''"},
         {"id":"four","citation-key":"rich","type":"book","author":[{"family":"Berg","given":"Jan","dropping-particle":"van der"},{"family":"Wit","given":"Ada","non-dropping-particle":"de"},{"family":"de Vale","given":"Rui"},{"literal":"Invented Research and Tests"}],"title":"Invented <i>rivers</i> &amp; tides <span class=\"nocase\">DNA</span> <b>bold</b> <sub>2</sub>"}
     ]);
@@ -56,6 +56,9 @@ fn shared_bibtex_reopens_with_the_same_records_and_keys() {
     assert!(bibtex.contains("{de Vale}, Rui"), "{bibtex}");
     assert!(bibtex.contains("{Invented Research and Tests}"), "{bibtex}");
     std::fs::write(&exported, bibtex).unwrap();
+    let (code, q, errors) = run(&exported, &["cite", "--format", "wikipedia-cite-q", "rivers2025"]);
+    assert_eq!(code, 0, "{errors}");
+    assert_eq!(q, "{{Cite Q|Q999900001}}\n");
     let (code, search, errors) = run(&exported, &["search", "Invented", "--json"]);
     assert_eq!(code, 0, "{errors}");
     let search: Value = serde_json::from_str(&search).unwrap();

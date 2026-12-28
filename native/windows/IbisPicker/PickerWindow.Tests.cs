@@ -81,8 +81,9 @@ public sealed partial class PickerWindow
                 throw new InvalidOperationException("A new opening without a frame inherited the old line or height.");
 
             picker.ShowScreen(null);
-            double edge = picker.SearchArea.Padding.Left + picker.IbisSearchMark.Width +
-                picker.IbisSearchMark.Margin.Right + picker.Search.Padding.Left;
+            picker.CheckSearchMark(picker.IbisSearchMark);
+            double edge = picker.SearchArea.Padding.Left + picker.SearchMarkSlot.Width +
+                picker.SearchMarkSlot.Margin.Right + picker.Search.Padding.Left;
             if (picker.SearchArea.BorderThickness.Bottom != 0 || edge != picker.ReadsAs.Margin.Left ||
                 edge != picker.PreviewStrip.Padding.Left || edge != picker.CitationFooter.Padding.Left)
                 throw new InvalidOperationException("Search, paper and citation must share a leading edge without a search divider.");
@@ -117,6 +118,10 @@ public sealed partial class PickerWindow
                 throw new InvalidOperationException("Reserve the tools and show only the commands key before the first reply.");
             picker.Search.IsEnabled = true;
             picker.SetSearchText("Invented lanterns", select: true);
+            picker.ShowSearchMark(SearchIcon.Magnifier);
+            picker.CheckSearchMark(picker.MagnifierMark);
+            if (picker.MagnifierMark.Symbol != Symbol.Find || picker.Search.SelectionLength != picker.Search.Text.Length)
+                throw new InvalidOperationException("Switch to the magnifier without disturbing the selected search.");
             picker.WordClicked(new Microsoft.UI.Xaml.Controls.Button { Tag = "Invented" }, null!);
             if (picker.Search.Text != "Invented lanterns")
                 throw new InvalidOperationException("An old heading must keep newly typed words.");
@@ -125,9 +130,8 @@ public sealed partial class PickerWindow
             picker.SetSearchText("");
             var first = new PickerResultGroup(new(PickerSectionKind.Best, []), first: true);
             var later = new PickerResultGroup(new(PickerSectionKind.CitedHere, [], Heading: true));
-            picker.resultGroups = [first, later];
             picker.screen = new([], new(DeliveryAction.Copy, "", ""), [], [], "", "", false, [], [], [],
-                true, PickerSize.Standard, default, [], [], [], EmptySearchHint: "First hint");
+                true, PickerSize.Standard, default, [], [], [], EmptySearchHint: new(1, "First hint"));
             picker.CitationPreviewButton.Visibility = Visibility.Visible;
             picker.ShowFooter();
             picker.ShowPreviewStrip();
@@ -146,14 +150,30 @@ public sealed partial class PickerWindow
             picker.CitationPreviewButton.Visibility = Visibility.Collapsed;
             picker.ShowPreviewStrip();
             picker.ShowEmptySearchHint(picker.screen.EmptySearchHint);
-            if (first.HeadingVisibility != Visibility.Collapsed || first.HintVisibility != Visibility.Visible ||
-                first.SearchHint != "First hint" || later.HintVisibility != Visibility.Collapsed ||
+            if (picker.EmptySearchKeys.Visibility != Visibility.Visible || picker.EmptySearchKeys.Text != "First hint")
+                throw new InvalidOperationException("An empty picker needs visible keys even without a result group.");
+            picker.SetNoticeBar("Copied");
+            if (picker.EmptySearchKeys.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("The receipt takes the reminder's place.");
+            picker.SetNoticeBar(null);
+            picker.resultGroups = [first, later];
+            picker.ShowEmptySearchHint(picker.screen.EmptySearchHint);
+            if (picker.EmptySearchKeys.Visibility != Visibility.Collapsed || first.HeadingVisibility != Visibility.Collapsed ||
+                first.HintVisibility != Visibility.Visible || first.SearchHint != "First hint" || later.HintVisibility != Visibility.Collapsed ||
                 ToolTipService.GetToolTip(picker.Search) is not "First hint")
                 throw new InvalidOperationException("Show the keys on the first group alone, even without a heading.");
+            picker.ShowSearchMark(SearchIcon.None);
+            picker.CheckSearchMark(null);
             picker.SetMode(PickerMode.Formats);
+            picker.CheckSearchMark(picker.FormatMark);
+            picker.ShowSearchMark(SearchIcon.Magnifier);
+            picker.CheckSearchMark(picker.FormatMark);
             if (ToolTipService.GetToolTip(picker.Search) is not null)
                 throw new InvalidOperationException("Change Format inherited the library reminder.");
             picker.SetMode(PickerMode.Results);
+            picker.CheckSearchMark(picker.MagnifierMark);
+            picker.ShowSearchMark(SearchIcon.Bird);
+            picker.CheckSearchMark(picker.IbisSearchMark);
             if (ToolTipService.GetToolTip(picker.Search) is not "First hint")
                 throw new InvalidOperationException("Returning to an empty search must restore the reminder.");
             picker.palette = new([]);
@@ -163,6 +183,16 @@ public sealed partial class PickerWindow
             picker.palette = null;
             picker.ShowEmptySearchHint(picker.screen.EmptySearchHint);
             picker.screen = null;
+            // Hold TextChanged back as if Ctrl+K beat it to the dispatcher.
+            picker.composing = true;
+            picker.Search.Text = "lamp";
+            picker.composing = false;
+            long beforeCommands = picker.inputRevision;
+            picker.OpenCommands();
+            if (picker.lastTyped != beforeCommands + 1 || picker.inputRevision != picker.lastTyped + 1 ||
+                picker.Search.Text.Length != 0 || picker.inputQuery.Length != 0)
+                throw new InvalidOperationException("Commands must save the visible search before clearing it.");
+
             long undo = picker.BeginInput();
             picker.Search.Text = "vale";
             picker.QueryChanged(picker.Search, null);
@@ -217,6 +247,17 @@ public sealed partial class PickerWindow
         {
             picker.Close();
         }
+    }
+
+    private void CheckSearchMark(UIElement? expected)
+    {
+        if (SearchMarkSlot.Visibility != Visibility.Visible || SearchMarkSlot.IsHitTestVisible ||
+            AutomationProperties.GetName(Search) != Search.PlaceholderText)
+            throw new InvalidOperationException("Reserve the mark's space and let the search prompt name the field.");
+        foreach (var mark in SearchMarkSlot.Children)
+            if (mark.Visibility != (mark == expected ? Visibility.Visible : Visibility.Collapsed) ||
+                AutomationProperties.GetAccessibilityView(mark) != Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw)
+                throw new InvalidOperationException("Show only the chosen mark without announcing it.");
     }
 
     // Use the picker's actual handlers and continuations without a grant, clipboard or Word process.

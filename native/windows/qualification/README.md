@@ -24,6 +24,60 @@ to type.
 Add `--bibliography` to check **Deliver Bibliography Entry** with paste turned
 off.
 
+## Focus during a paste (#3347)
+
+On Predator, close Ibis and Notepad. Run the staged Debug picker's clipboard
+handoff check first. It replaces the clipboard during one Return and expects
+exactly one paste on the next Return in Notepad.
+
+```powershell
+python -B scripts/kept_clipboard.py python -B native/windows/qualification/check-picker.py "$bundle/IbisPicker.exe" --clipboard-handoff
+```
+
+For the focus check, use a fresh PowerShell session and a disposable profile.
+The debug gate gives you up to 750 ms after the picker hides to change fields.
+
+```powershell
+$env:IBIS_CONFIG_DIR = python scripts/native_check.py profile
+$env:IBIS_TEST_PROFILE = '1'
+$env:IBIS_CHECK_HANDOFF = Join-Path $env:IBIS_CONFIG_DIR 'handoff'
+New-Item -ItemType File $env:IBIS_CHECK_HANDOFF
+Start-Process "$bundle/IbisPicker.exe"
+```
+
+1. Choose the sample library, enable paste and clipboard restore, and copy
+   `blue lantern`. Use a dialog with two separate edit controls, for example
+   Header and Footer in Notepad's Page Setup. Clear both and focus Header.
+2. Open the picker with Ctrl+Shift+Y, search for `vale` and confirm the button
+   offers Paste. Press Return. As soon as the dialog returns, click Footer.
+   Keep it focused. Both fields must stay empty and
+   `Get-Content "$env:IBIS_CHECK_HANDOFF.result"` must say `TargetChanged`.
+   Paste manually to verify the citation stayed on the clipboard. Cancel the dialog.
+3. Remove the gate file and its result. Copy `blue lantern` again and repeat
+   in an empty Notepad document without moving focus. Expect one citation,
+   a fresh `Pasted` result and the original clipboard back.
+4. Open the picker from Header again and pin it. Click Footer, click back
+   into the visible picker, then press Return on a citation. With Footer
+   still the dialog's focused control, expect a copy and no insertion.
+   Summon with Ctrl+Shift+Y from Footer to capture it explicitly. Return
+   should now paste there once. Cancel the dialog, quit the test app,
+   discard the document and remove the temporary profile.
+
+By the time the pinned picker's activation handler runs, the editor no
+longer has keyboard focus. The picker keeps the original capture for that
+Return. Refreshing it on click would need a separate handoff before
+activation. A shortcut from the editor or a new showing after delivery
+can take a fresh capture.
+
+The last check compares the active window and keyboard focus HWND. For
+controls sharing one HWND, a captured UI Automation runtime ID is checked
+during the password query only. If capture yielded no ID or focus changes
+after that query, a switch within one HWND can go undetected. A caret
+rectangle does not identify a text offset or document. Moving within one
+editor, switching documents in it, leaving and returning between samples,
+or changing focus after the last check can still redirect a paste. A Word
+caret move alone does not prove this fix.
+
 ## Reference actions and drag
 
 On Windows 11 and Windows 10 22H2, search for `lanterns` in the matrix library.

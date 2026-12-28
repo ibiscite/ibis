@@ -287,7 +287,9 @@ public sealed partial class PreviewWindow : Window
             return null;
         bool asksPage = candidate.openRequests.Take()?.AsksPage == true;
         Incoming? incoming = null;
-        if (opened.HandleKey != document?.HandleKey || (candidate.origin ?? activePicker) != origin)
+        // A quote has its own verified passage and no reusable open request.
+        if (candidate.target.Quote is not null || target.Quote is not null || opened.HandleKey != document?.HandleKey ||
+            (candidate.origin ?? activePicker) != origin)
         {
             // The connection and its handle move together. Closing the candidate must release neither.
             incoming = new(opened, candidate.engine, candidate.ownConnection, candidate.origin, candidate.refreshPicker,
@@ -455,7 +457,7 @@ public sealed partial class PreviewWindow : Window
             };
         }
         Button? again = null;
-        if (retry)
+        if (retry && (target.Quote is null || document is not null || retryAction is not null))
         {
             again = new Button { Content = Word("preview-retry") };
             again.Click += async (_, _) =>

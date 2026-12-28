@@ -84,6 +84,7 @@ final class PickerStore: ObservableObject {
     private var screenSearch: Task<Void, Never>?
     private var screenTextFromClipboard = false
     private var shownPrompt: (UInt64, NoticePrompt)?
+    private var shownSearchHint: UInt64?
     private var availableNoticeOffers: [NoticePrompt] = []
     /// A staged update the next picker may offer to restart into.
     private var updateReady = false
@@ -269,7 +270,7 @@ final class PickerStore: ObservableObject {
     private(set) var writingCitation = false
     private var targetName: String?
     private var targetPID: Int32?
-    private var wordDestination: AccessibilityWindow.WordDestination?
+    private(set) var wordDestination: AccessibilityWindow.WordDestination?
     private var pasteTargetChanged = false
     private var selectionSearch: String?
     private var openingClue: PickerIntent?
@@ -466,7 +467,19 @@ final class PickerStore: ObservableObject {
         if readingScreen { return PickerWords.text(.readingScreenText) }
         return copiedScreenshot ? PickerWords.text(.copiedScreenshot) : state?.readsAs
     }
-    var listNote: String? { readsAs ?? (query.isEmpty ? screen?.emptySearchHint : nil) }
+    var searchHint: PickerSearchHint? {
+        guard query.isEmpty, readsAs == nil, !hasNotice, !isOpening, !keyboardHelpOpen,
+              !formatMenuOpen, !citationDetailsOpen, citationVerification == nil else { return nil }
+        return screen?.emptySearchHint
+    }
+    var listNote: String? { readsAs ?? searchHint?.text }
+    var headerNote: String? {
+        guard showsList else { return listNote }
+        guard let searchHint else { return nil }
+        // Some lists have no heading or use the heading for their own words.
+        if screen?.empty == nil, let first = resultSections.first, first.heading == true, first.title == nil { return nil }
+        return searchHint.text
+    }
     var isSearchingScreen: Bool { screenSearch != nil }
     var isCapturingScreen: Bool { screenSnip != nil }
 
@@ -482,18 +495,32 @@ final class PickerStore: ObservableObject {
         shownPrompt = (notice.opening, prompt)
     }
 
-    private func takeShownNotice() -> PickerIntent? {
-        guard let (opening, prompt) = shownPrompt else { return nil }
+    func searchHintShown() {
+        guard opening != nil, panel?.isVisible == true, let searchHint else { return }
+        shownSearchHint = searchHint.opening
+    }
+
+    // The keys may have given way to another notice before the picker closes.
+    private func takeShownNotices() -> [PickerIntent] {
+        var shown: [PickerIntent] = []
+        if let shownSearchHint {
+            shown.append(.noticeFeedback(feedback: .shown, opening: shownSearchHint, prompt: .firstKeysTip))
+        }
+        if let (opening, prompt) = shownPrompt {
+            shown.append(.noticeFeedback(feedback: .shown, opening: opening, prompt: prompt))
+        }
+        shownSearchHint = nil
         shownPrompt = nil
-        return .noticeFeedback(feedback: .shown, opening: opening, prompt: prompt)
+        return shown
     }
 
     private func acknowledgeShownNoticeAfterDelivery() {
-        guard let shown = takeShownNotice() else { return }
+        let shown = takeShownNotices()
+        guard !shown.isEmpty else { return }
         let previous = dismissal
         dismissal = Task { [acknowledgeNoticeShown] in
             await previous?.value
-            try? await acknowledgeNoticeShown(shown)
+            for intent in shown { try? await acknowledgeNoticeShown(intent) }
         }
     }
 
@@ -789,6 +816,7 @@ final class PickerStore: ObservableObject {
                 let updated = presentation()
                 if context.copy != updated.copy { send(.presentation(presentation: updated)) }
                 shownPrompt = nil
+                if request.summoned == true { shownSearchHint = nil }
                 updateNoticeContext()
                 if resumed { revealHighlight() }
                 let pending = pendingReturn.take()
@@ -856,13 +884,13 @@ final class PickerStore: ObservableObject {
             let previousDismissal = dismissal
             let openingTask = openingTask
             let pendingIntents = pump
-            let shown = takeShownNotice()
+            let shown = takeShownNotices()
             pendingDismissals += 1
             dismissal = Task { [weak self, engine, acknowledgeNoticeShown] in
                 await previousDismissal?.value
                 await openingTask?.value
                 await pendingIntents?.value
-                if let shown { try? await acknowledgeNoticeShown(shown) }
+                for intent in shown { try? await acknowledgeNoticeShown(intent) }
                 let final = try? await engine.act(.dismiss)
                 guard let self else { return }
                 self.pendingDismissals -= 1
@@ -1288,7 +1316,8 @@ final class PickerStore: ObservableObject {
         if case .type = intent { lastTyped = inputs }
         let copy: RowCopy?
         if case let .rowAction(action, _) = intent,
-           [.copyCitation, .copyEntry, .copyKey, .copyDoi, .copyBibtex, .copyRis, .copyCslJson, .copyLink, .copyPdfPath].contains(action) {
+           [.copyCitation, .copyEntry, .copyKey, .copyDoi, .copyBibtex, .copyRis, .copyCslJson,
+            .copyLink, .copyAiQuestion, .copyPdfPath].contains(action) {
             copy = (beginCopyPress(), beginRowCopy())
         } else {
             copy = nil

@@ -203,3 +203,37 @@ pub(crate) fn snapshot(reply: &serde_json::Value, expected: serde_json::Value) {
         assert_eq!(reply.get(key), Some(value), "snapshot field {key}");
     }
 }
+
+/// The desktop side of a local quote handoff, without a renderer or shell.
+pub struct QuoteDesktop {
+    pub owner: std::sync::Arc<crate::settings::Owner>,
+    listener: std::sync::Arc<crate::events::Subscription>,
+}
+
+impl QuoteDesktop {
+    pub fn new(path: PathBuf) -> Result<Self, ibis_core::contract::EngineError> {
+        use ibis_os::sync::MutexExt;
+        use std::sync::Arc;
+        let owner = Arc::new(crate::settings::Owner::open(path));
+        let listener = Arc::new(owner.subscribe(None, Arc::new(|| {}))?);
+        owner.quotes.recover_lock().attach(&listener);
+        Ok(Self { owner, listener })
+    }
+
+    pub fn pending_quote(&self) -> Option<String> {
+        use ibis_os::sync::MutexExt;
+        match self.owner.quotes.recover_lock().change(&self.listener, &self.owner)? {
+            ibis_core::contract::events::Event::QuoteOffer { offer, .. } => offer,
+            _ => None,
+        }
+    }
+
+    pub fn open_quote(&self, id: &str) -> Option<crate::QuoteLocation> {
+        use ibis_os::sync::MutexExt;
+        self.owner
+            .quotes
+            .recover_lock()
+            .claim(&self.owner, id, |_, location| Ok(location))
+            .ok()
+    }
+}

@@ -675,6 +675,10 @@ pub(crate) fn entries(
     Ok((list.clone(), answer.entries))
 }
 
+#[cfg(any(target_os = "macos", test))]
+#[path = "restore.rs"]
+pub(super) mod restore;
+
 /// Runs `command` on a Word `document`, asking `fields` what to write.
 /// `style` is used only for a document that has no style yet, unless `restyle`.
 pub(crate) fn run(

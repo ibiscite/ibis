@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 const LIMIT: usize = 100;
 
@@ -156,12 +157,34 @@ pub fn adding_enabled(settings: &Settings, app: &str) -> bool {
             .is_some_and(|grants| grants.adding_denied)
 }
 
+#[derive(PartialEq)]
+struct AttachmentScope {
+    outside: bool,
+    effective: Attachment,
+    app_override: Option<Attachment>,
+}
+
+fn scope(settings: &Settings, app: Option<&str>, library: &LibraryId) -> AttachmentScope {
+    AttachmentScope {
+        outside: settings.device.attachment_text_outside_library,
+        effective: attachment(settings, app, library),
+        app_override: app.and_then(|id| attachment_override(settings, id, library)),
+    }
+}
+
 /// Compare against one settings snapshot, including an explicit app override
 /// even when it happens to equal the library default.
 pub fn same_attachment(before: &Settings, saved: &Settings, app: Option<&str>, library: &LibraryId) -> bool {
-    saved.device.attachment_text_outside_library == before.device.attachment_text_outside_library
-        && attachment(saved, app, library) == attachment(before, app, library)
-        && app.is_none_or(|id| attachment_override(saved, id, library) == attachment_override(before, id, library))
+    scope(before, app, library) == scope(saved, app, library)
+}
+
+impl super::Device {
+    /// An explicit edit counts even if Once already left the switch off.
+    /// None is the initial revision. If entropy fails, still save revocations
+    /// but leave quote verification disabled until the next successful edit.
+    pub(super) fn edit_ai_access(&mut self) {
+        self.ai_access_revision = Some(crate::library::identity::random_id().unwrap_or_default());
+    }
 }
 
 /// Validate the same library and scope again after extraction. The writer
@@ -186,20 +209,117 @@ pub fn finish_attachment(
         if !current(saved) {
             return Ok::<_, SettingsError>(false);
         }
-        if let Some(rule) = app.and_then(|id| saved.device.ai_grants.get_mut(id)?.attachment_text.get_mut(library)) {
-            // Do not fall back to a more permissive library default.
-            *rule = Attachment {
-                grant: Grant::Off,
-                granted: None,
-            };
-        } else {
-            saved.device.attachment_text_once.retain(|id| id != library);
-            saved.device.attachment_text_grants.remove(library);
-        }
+        consume_once(saved, app, library);
         Ok(true)
     })
     .map(|(_, allowed)| allowed)
     .map_err(EngineError::from)
+}
+
+fn consume_once(saved: &mut Settings, app: Option<&str>, library: &LibraryId) {
+    if let Some(rule) = app.and_then(|id| saved.device.ai_grants.get_mut(id)?.attachment_text.get_mut(library)) {
+        // Do not fall back to a more permissive library default.
+        *rule = Attachment {
+            grant: Grant::Off,
+            granted: None,
+        };
+    } else {
+        saved.device.attachment_text_once.retain(|id| id != library);
+        saved.device.attachment_text_grants.remove(library);
+    }
+}
+
+/// Keep with one verified match in memory. Only the final local click may
+/// spend this check. It grants no further access to an assistant.
+pub struct QuoteReopen {
+    app: Option<String>,
+    library: LibraryId,
+    revision: Option<String>,
+    remaining: AttachmentScope,
+    started: Instant,
+    issued: SystemTime,
+}
+
+impl QuoteReopen {
+    const WINDOW: Duration = Duration::from_secs(5 * 60);
+
+    pub(crate) fn deadline(&self) -> Instant {
+        self.started + Self::WINDOW
+    }
+
+    /// Whether the offer may still be shown. A click checks again under the writer lock.
+    pub(crate) fn current(&self, saved: &Settings, app: Option<&str>) -> bool {
+        // Some monotonic clocks stop while the computer sleeps.
+        self.app.as_deref() == app
+            && self.started.elapsed() < Self::WINDOW
+            && self.issued.elapsed().is_ok_and(|age| age < Self::WINDOW)
+            && saved.device.ai_access_revision == self.revision
+            && active(saved, app)
+            && app.is_none_or(|id| search_enabled(saved, id))
+            && scope(saved, app, &self.library) == self.remaining
+    }
+
+    /// Commit only the local handoff under the settings writer lock. Never
+    /// edit settings or do slow Reader work inside `open`.
+    pub(crate) fn open_if_current<T>(
+        self,
+        path: &Path,
+        app: Option<&str>,
+        library: &LibraryId,
+        open: impl FnOnce() -> T,
+    ) -> Option<T> {
+        if &self.library != library {
+            return None;
+        }
+        super::with_delivery_settings(path, |saved| self.current(saved?, app).then(open))
+            .ok()
+            .flatten()
+    }
+}
+
+/// Use instead of `finish_attachment` only after successful quote verification.
+/// Recheck remembered access with a read. For Once, take the post-consumption
+/// scope from the same transaction that approved it.
+pub fn finish_verified_quote(
+    path: &Path,
+    before: &Settings,
+    app: Option<&str>,
+    library: &LibraryId,
+) -> Result<Option<QuoteReopen>, EngineError> {
+    let grant = attachment(before, app, library).grant;
+    if grant == Grant::Off || !active(before, app) || before.device.ai_access_revision.as_deref() == Some("") {
+        return Ok(None);
+    }
+    let current = |saved: &Settings| {
+        active(saved, app)
+            && saved.device.ai_access_revision == before.device.ai_access_revision
+            && same_attachment(before, saved, app, library)
+    };
+    let guard = |saved: &Settings| QuoteReopen {
+        app: app.map(str::to_owned),
+        library: library.clone(),
+        revision: saved.device.ai_access_revision.clone(),
+        remaining: scope(saved, app, library),
+        started: Instant::now(),
+        issued: SystemTime::now(),
+    };
+    if grant == Grant::Remember {
+        // A read must not invalidate another verification of the same snapshot.
+        let loaded = super::load_at_once(path);
+        return Ok(loaded.cites().ok().filter(|saved| current(saved)).map(guard));
+    }
+    super::transaction(path, |saved| {
+        if !current(saved) {
+            return Ok::<_, EngineError>(None);
+        }
+        consume_once(saved, app, library);
+        // A spent Once can look just like a missing settings file.
+        if saved.device.ai_access_revision.is_none() {
+            saved.device.ai_access_revision = Some(crate::library::identity::random_id()?);
+        }
+        Ok(Some(guard(saved)))
+    })
+    .map(|(_, guard)| guard)
 }
 
 pub(super) fn change_attachment(
@@ -218,6 +338,7 @@ pub(super) fn change_attachment(
     let _ = owner
         .change(|settings| {
             let device = &mut settings.device;
+            device.edit_ai_access();
             if let Some(app) = app {
                 let rules = &mut device.ai_grants.entry(app).or_default().attachment_text;
                 if let Some(grant) = grant {
@@ -261,6 +382,7 @@ pub fn note_connection(path: &Path, app: &str, connected: bool, by: Actor) -> Re
         return Err(ErrorCode::BadInput.into());
     }
     let (_, before) = super::transaction(path, |settings| {
+        settings.device.edit_ai_access();
         let before = settings.device.ai_grants.get(app).cloned();
         let grants = settings.device.ai_grants.entry(app.to_owned()).or_default();
         grants.disconnected = !connected;
@@ -293,6 +415,7 @@ pub fn restore_grants(path: &Path, app: &str, grants: Option<AppGrants>) -> Resu
         return Err(ErrorCode::BadInput.into());
     }
     super::transaction(path, |settings| {
+        settings.device.edit_ai_access();
         match grants {
             Some(grants) => settings.device.ai_grants.insert(app.to_owned(), grants),
             None => settings.device.ai_grants.remove(app),
@@ -375,6 +498,211 @@ mod tests {
 
     fn take_attachment_grant(path: &Path, app: Option<&str>, library: &LibraryId) -> Result<bool, EngineError> {
         finish_attachment(path, load(path).cites().unwrap(), app, library, true)
+    }
+
+    fn set_access(owner: &Owner, app: Option<&str>, library: &LibraryId, grant: Grant) {
+        change_attachment(
+            owner,
+            app.map(str::to_owned),
+            library.clone(),
+            Some(grant),
+            Actor::Settings,
+        )
+        .unwrap();
+    }
+
+    fn verified(path: &Path, app: Option<&str>, library: &LibraryId) -> QuoteReopen {
+        finish_verified_quote(path, load(path).cites().unwrap(), app, library)
+            .unwrap()
+            .unwrap()
+    }
+
+    impl QuoteReopen {
+        fn allows_open(self, path: &Path, app: Option<&str>, library: &LibraryId) -> bool {
+            self.open_if_current(path, app, library, || ()).is_some()
+        }
+    }
+
+    #[test]
+    fn two_first_remembered_quotes_share_a_snapshot_without_writing_settings() {
+        let local = tempfile::tempdir().unwrap();
+        let path = local.path().join("settings.json");
+        let library = LibraryId::new("invented-library").unwrap();
+        let original = r#"{"attachment_text":["invented-library"]}"#;
+        std::fs::write(&path, original).unwrap();
+        let loaded = load(&path);
+        let before = loaded.cites().unwrap();
+        assert!(before.device.ai_access_revision.is_none());
+        let finish = || finish_verified_quote(&path, before, None, &library).unwrap().unwrap();
+        let guards = std::thread::scope(|scope| {
+            let first = scope.spawn(finish);
+            let second = scope.spawn(finish);
+            [first.join().unwrap(), second.join().unwrap()]
+        });
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        assert!(!path.with_extension("json.bak").exists());
+        assert!(!path.with_extension("json.lock").exists());
+        for guard in guards {
+            assert!(guard.allows_open(&path, None, &library));
+        }
+    }
+
+    #[test]
+    fn only_once_needs_the_settings_writer_to_answer_a_verified_quote() {
+        let local = tempfile::tempdir().unwrap();
+        let path = &local.path().join("settings.json");
+        let remembered = LibraryId::new("remembered").unwrap();
+        let once = LibraryId::new("once").unwrap();
+        std::fs::write(
+            path,
+            r#"{"attachment_text":["remembered"],"attachment_text_once":["once"],"ai_access_revision":"saved"}"#,
+        )
+        .unwrap();
+        let loaded = load(path);
+        let before = loaded.cites().unwrap();
+        let lock = path.with_extension("json.lock");
+        std::fs::create_dir(&lock).unwrap();
+        let guard = finish_verified_quote(path, before, None, &remembered).unwrap().unwrap();
+        assert!(finish_verified_quote(path, before, None, &once).is_err());
+        std::fs::remove_dir(lock).unwrap();
+        assert!(guard.allows_open(path, None, &remembered));
+        assert!(take_attachment_grant(path, None, &once).unwrap());
+    }
+
+    #[test]
+    fn a_verified_quote_spends_once_and_only_the_winner_can_reopen() {
+        let local = tempfile::tempdir().unwrap();
+        let owner = Owner::open(local.path().join("settings.json"));
+        let path = owner.path();
+        let library = LibraryId::new("invented-library").unwrap();
+        let app = Some("codex");
+        set_access(&owner, None, &library, Grant::Remember);
+        set_access(&owner, app, &library, Grant::Once);
+        let loaded = load(path);
+        let finish = || finish_verified_quote(path, loaded.cites().unwrap(), app, &library).unwrap();
+        let guard = finish().unwrap();
+        assert!(finish().is_none());
+        assert!(!take_attachment_grant(path, app, &library).unwrap());
+        assert!(guard.allows_open(path, app, &library));
+        assert!(take_attachment_grant(path, None, &library).unwrap());
+    }
+
+    #[test]
+    fn turning_off_already_spent_access_cancels_a_quote() {
+        let local = tempfile::tempdir().unwrap();
+        let owner = Owner::open(local.path().join("settings.json"));
+        let path = owner.path();
+        let library = LibraryId::new("invented-library").unwrap();
+        for app in [None, Some("codex")] {
+            set_access(&owner, app, &library, Grant::Once);
+            let guard = verified(path, app, &library);
+            assert!(!take_attachment_grant(path, app, &library).unwrap());
+            set_access(&owner, app, &library, Grant::Off);
+            assert!(!guard.allows_open(path, app, &library));
+        }
+        set_access(&owner, None, &library, Grant::Once);
+        let guard = verified(path, None, &library);
+        crate::settings::native::set_key(&owner, "attachment_text_once", serde_json::json!([])).unwrap();
+        assert!(!guard.allows_open(path, None, &library));
+    }
+
+    #[test]
+    fn a_remembered_quote_is_bound_to_one_app_library_and_five_minutes() {
+        let local = tempfile::tempdir().unwrap();
+        let owner = Owner::open(local.path().join("settings.json"));
+        let path = owner.path();
+        let library = LibraryId::new("invented-library").unwrap();
+        let other = LibraryId::new("other-library").unwrap();
+        let app = Some("codex");
+        set_access(&owner, None, &library, Grant::Remember);
+        let guard = || verified(path, app, &library);
+        assert!(!guard().allows_open(path, Some("cursor"), &library));
+        assert!(!guard().allows_open(path, app, &other));
+        let mut expired = guard();
+        expired.issued -= Duration::from_secs(300);
+        assert!(!expired.allows_open(path, app, &library));
+        let fresh = guard();
+        crate::settings::native::set_key(&owner, "ai_log_queries", serde_json::json!(true)).unwrap();
+        assert!(fresh.allows_open(path, app, &library));
+        assert!(take_attachment_grant(path, app, &library).unwrap());
+    }
+
+    #[test]
+    fn restoring_access_never_revives_a_quote_or_approves_a_stale_check() {
+        use crate::settings::native::change_settings;
+        use ibis_core::contract::settings::SettingsChangeRequest as Change;
+        let local = tempfile::tempdir().unwrap();
+        let owner = Owner::open(local.path().join("settings.json"));
+        let path = owner.path();
+        let library = LibraryId::new("invented-library").unwrap();
+        let app = Some("codex");
+        let set = |grant| set_access(&owner, None, &library, grant);
+        set(Grant::Remember);
+        let change = |request| {
+            change_settings(request, &owner, None, |_, _| Ok(0)).unwrap();
+        };
+        let check = |edit: &dyn Fn()| {
+            let loaded = load(path);
+            let before = loaded.cites().unwrap();
+            let guard = finish_verified_quote(path, before, app, &library).unwrap().unwrap();
+            edit();
+            assert!(!guard.allows_open(path, app, &library));
+            assert!(finish_verified_quote(path, before, app, &library).unwrap().is_none());
+            assert!(take_attachment_grant(path, app, &library).unwrap());
+        };
+        check(&|| {
+            set(Grant::Off);
+            set(Grant::Remember);
+        });
+        check(&|| {
+            for paused in [true, false] {
+                change(Change::PauseAi { paused });
+            }
+        });
+        check(&|| {
+            for enabled in [false, true] {
+                change(Change::SetAiSearch {
+                    app: "codex".into(),
+                    enabled,
+                });
+            }
+        });
+        check(&|| {
+            for connected in [false, true] {
+                note_connection(path, "codex", connected, Actor::Settings).unwrap();
+            }
+        });
+        check(&|| {
+            for enabled in [true, false] {
+                change(Change::SetOutsideFiles { enabled });
+            }
+        });
+        check(&|| change(Change::ResetAll {}));
+    }
+
+    #[test]
+    fn repairing_settings_cannot_revive_a_quote_from_the_backup() {
+        let local = tempfile::tempdir().unwrap();
+        let owner = Owner::open(local.path().join("settings.json"));
+        let path = owner.path();
+        let library = LibraryId::new("invented-library").unwrap();
+        std::fs::write(path, r#"{"attachment_text":["invented-library"]}"#).unwrap();
+        for _ in 0..2 {
+            // Exercise both the initial revision and one saved by an earlier repair.
+            let loaded = load(path);
+            let before = loaded.cites().unwrap();
+            let finish = || finish_verified_quote(path, before, None, &library).unwrap();
+            let guard = finish().unwrap();
+            owner.reset_all().unwrap();
+            assert!(finish().is_none());
+            std::fs::write(path, "{").unwrap();
+            assert!(finish().is_none());
+            let (_, plan) = crate::settings_backup::prepare(path.to_owned(), path.with_extension("json.bak")).unwrap();
+            owner.restore(&plan).unwrap();
+            assert!(take_attachment_grant(path, None, &library).unwrap());
+            assert!(!guard.allows_open(path, None, &library));
+            assert!(finish().is_none());
+        }
     }
 
     #[test]
