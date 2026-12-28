@@ -38,7 +38,7 @@ internal abstract record HelpCommand {
     }
 }
 internal sealed record HelpItem(HelpCommand Command, bool GroupStart, string Label);
-internal sealed record Onboarding(string Back, string ChoicesTitle, string Choose, string Cite, string CiteUnset, Demo Demo, long FoundLimit, string Home, string LibraryLater, string LibraryNone, string LibraryTitle, OnboardingMoment[] Moments, string MoreSources, OnboardingTip[] Moves, string MovesTitle, OnboardingOpening Opening, OnboardingPlace[] Places, string PreviewTitle, SettingsRow[] Ready, SettingsRecommended Recommended, string References, SettingsLibrarySourceId[] SecondarySources, SettingsRow Shortcut, string Title, string TryAgain, string TryDone, string TryDoneTitle, string TryOpen, string TrySentence, OnboardingTryStep[] TrySteps, OnboardingWriting[] Writing, string WritingSetUp);
+internal sealed record Onboarding(string Back, string Choose, Demo Demo, long FoundLimit, OnboardingMoment[] Moments, string MoreSources, OnboardingOpening Opening, OnboardingPlace[] Places, SettingsRow[] Ready, string References, SettingsLibrarySourceId[] SecondarySources, string Title);
 internal sealed record OnboardingInstruction(PracticeProgress Event, string? Key, string Title, string? WithoutShortcut);
 internal sealed record OnboardingLanded(string? Line, string Next);
 internal sealed record OnboardingMail(string People, string Subject, string To, string Topic);
@@ -47,9 +47,6 @@ internal sealed record OnboardingOpening(string Everywhere, string Found, string
 internal sealed record OnboardingPaper(string Author, bool Chosen, string Title, string Year);
 internal sealed record OnboardingPlace(string Citation, string Document, string? Finished, OnboardingPlaceId Id, string Line, string Output, SettingsRow[] Setup, OnboardingStyle[] Styles, string Title, WritingPlace Writing);
 internal sealed record OnboardingStyle(string Output, string Title);
-internal sealed record OnboardingTip(PickerActionId Command, string? Keys, string Line, string Title);
-internal sealed record OnboardingTryStep(string? Key, string Title);
-internal sealed record OnboardingWriting(string Example, WritingPlace Id, string Line, SettingsRow[] Setup, string Title);
 internal enum SettingsAction { ShowScreenAccess, OpenShortcuts, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey);
@@ -117,7 +114,6 @@ internal abstract record SettingsControl {
 internal sealed record SettingsGroup(bool Collapsed, string? Footer, string Id, SettingsRow[] Rows, string? Title);
 internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, LoginItem, Updates, AutomaticUpdates, UpdateChannel }
 internal sealed record SettingsOption(string Id, string Label);
-internal sealed record SettingsRecommended(string AllOn, string Except, SettingsRow[] Rows, string Title, string TurnsOn);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
 internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
@@ -2228,10 +2224,7 @@ internal static partial class SettingsDeclaration {
 
     internal static readonly Onboarding Onboarding = new Onboarding(
         "onboarding-back",
-        "settings-welcome-choices-title",
         "settings-welcome-choose",
-        "settings-welcome-cite",
-        "settings-welcome-cite-unset",
         new Demo(
             "demo-choose-library-copy",
             "demo-cite",
@@ -2481,10 +2474,6 @@ internal static partial class SettingsDeclaration {
             "demo-word-unavailable"
         ),
         2,
-        "settings-welcome-home-windows",
-        "settings-welcome-library-later",
-        "settings-welcome-library-none",
-        "settings-welcome-library-title",
         [
             new OnboardingMoment(
                 OnboardingMomentId.Cite,
@@ -2556,33 +2545,6 @@ internal static partial class SettingsDeclaration {
             )
         ],
         "welcome-more-sources",
-        [
-            new OnboardingTip(
-                PickerActionId.Toggle,
-                "Shift+Enter",
-                "settings-welcome-tip-several-line",
-                "settings-welcome-tip-several"
-            ),
-            new OnboardingTip(
-                PickerActionId.Peek,
-                "Alt+P",
-                "settings-welcome-tip-peek-line",
-                "settings-welcome-tip-peek"
-            ),
-            new OnboardingTip(
-                PickerActionId.Format,
-                "Ctrl+Shift+F",
-                "settings-welcome-tip-format-line",
-                "settings-welcome-tip-format"
-            ),
-            new OnboardingTip(
-                PickerActionId.Actions,
-                "Ctrl+K",
-                "settings-welcome-tip-commands-line",
-                "settings-welcome-tip-commands"
-            )
-        ],
-        "settings-welcome-moves-title",
         new OnboardingOpening(
             "welcome-everywhere",
             "welcome-found",
@@ -2774,7 +2736,6 @@ internal static partial class SettingsDeclaration {
                 WritingPlace.LibreOffice
             )
         ],
-        "settings-welcome-preview-title",
         [
             new SettingsRow(
                 new SettingsBinding.Native(SettingsNative.OpeningShortcut),
@@ -2803,182 +2764,12 @@ internal static partial class SettingsDeclaration {
                 null
             )
         ],
-        new SettingsRecommended(
-            "recommended-all-on",
-            "recommended-except",
-            [
-                new SettingsRow(
-                    new SettingsBinding.Preference(SettingsPreference.OnlineActions),
-                    SettingsCapability.Always,
-                    new SettingsControl.Toggle(true),
-                    null,
-                    "settings-online-actions-help",
-                    "recommended-why-online",
-                    SettingsRowId.OnlineActions,
-                    "settings-online-actions",
-                    ["settings-online-actions-words"],
-                    "online_actions",
-                    null
-                ),
-                new SettingsRow(
-                    new SettingsBinding.Preference(SettingsPreference.RecentCitations),
-                    SettingsCapability.Always,
-                    new SettingsControl.Toggle(true),
-                    null,
-                    "settings-recent-citations-line",
-                    "recommended-why-recent",
-                    SettingsRowId.RecentCitations,
-                    "settings-recent-citations",
-                    [],
-                    "recent_citations",
-                    null
-                ),
-                new SettingsRow(
-                    new SettingsBinding.Preference(SettingsPreference.LearnSearch),
-                    SettingsCapability.Always,
-                    new SettingsControl.Toggle(true),
-                    null,
-                    "settings-learn-search-line",
-                    "recommended-why-learn",
-                    SettingsRowId.LearnSearch,
-                    "settings-learn-search",
-                    [],
-                    "learn_search",
-                    null
-                ),
-                new SettingsRow(
-                    new SettingsBinding.Native(SettingsNative.LoginItem),
-                    SettingsCapability.LoginItem,
-                    new SettingsControl.Toggle(false),
-                    null,
-                    "general-login-description",
-                    "recommended-why-login",
-                    SettingsRowId.LoginItem,
-                    "general-login-label",
-                    ["settings-startup-words"],
-                    null,
-                    null
-                )
-            ],
-            "recommended-title",
-            "recommended-turns-on"
-        ),
         "picker-references",
         [
             SettingsLibrarySourceId.PreviousZotero,
             SettingsLibrarySourceId.ZoteroWeb
         ],
-        new SettingsRow(
-            new SettingsBinding.Native(SettingsNative.OpeningShortcut),
-            SettingsCapability.Always,
-            new SettingsControl.Shortcut(true, null),
-            null,
-            "settings-shortcut-edge",
-            "settings-shortcut-edge-line",
-            SettingsRowId.Shortcut,
-            "picker-native-open",
-            ["settings-shortcut-words", "shortcuts-use-default"],
-            null,
-            null
-        ),
-        "onboarding-title",
-        "settings-welcome-try-again",
-        "settings-welcome-try-done",
-        "settings-welcome-try-done-title",
-        "settings-welcome-try-open",
-        "settings-welcome-paste-sentence",
-        [
-            new OnboardingTryStep(null, "settings-welcome-try-step-open"),
-            new OnboardingTryStep(null, "settings-welcome-try-step-type"),
-            new OnboardingTryStep("Enter", "settings-welcome-try-step-cite")
-        ],
-        [
-            new OnboardingWriting(
-                "\\cite{shannon1948}",
-                WritingPlace.Latex,
-                "settings-welcome-writing-latex-line",
-                [],
-                "settings-welcome-writing-latex"
-            ),
-            new OnboardingWriting(
-                "[@shannon1948]",
-                WritingPlace.Markdown,
-                "settings-welcome-writing-markdown-line",
-                [
-                    new SettingsRow(
-                        new SettingsBinding.Control(),
-                        SettingsCapability.Always,
-                        new SettingsControl.Integration(WritingApp.Obsidian),
-                        null,
-                        "settings-obsidian-help",
-                        "settings-obsidian-footer",
-                        SettingsRowId.ObsidianVaults,
-                        "settings-obsidian",
-                        ["settings-obsidian-words"],
-                        null,
-                        null
-                    )
-                ],
-                "settings-welcome-writing-markdown"
-            ),
-            new OnboardingWriting(
-                "(Shannon, 1948)",
-                WritingPlace.Word,
-                "settings-word-fields-line",
-                [
-                    new SettingsRow(
-                        new SettingsBinding.Control(),
-                        SettingsCapability.WordPane,
-                        new SettingsControl.Integration(WritingApp.Word),
-                        null,
-                        "settings-word-help",
-                        "settings-word-line",
-                        SettingsRowId.WordPane,
-                        "settings-word",
-                        ["settings-word-words"],
-                        null,
-                        null
-                    )
-                ],
-                "settings-welcome-writing-word"
-            ),
-            new OnboardingWriting(
-                "(Shannon, 1948)",
-                WritingPlace.LibreOffice,
-                "settings-welcome-writing-writer-line",
-                [
-                    new SettingsRow(
-                        new SettingsBinding.Control(),
-                        SettingsCapability.Always,
-                        new SettingsControl.Integration(WritingApp.LibreOffice),
-                        null,
-                        "settings-libreoffice-help",
-                        "settings-libreoffice-line",
-                        SettingsRowId.ConnectionLibreOffice,
-                        "settings-libreoffice",
-                        ["settings-libreoffice-words"],
-                        null,
-                        null
-                    )
-                ],
-                "settings-welcome-writing-writer"
-            ),
-            new OnboardingWriting(
-                "(Shannon, 1948)",
-                WritingPlace.GoogleDocs,
-                "settings-welcome-writing-anywhere-line",
-                [],
-                "settings-welcome-writing-google-docs"
-            ),
-            new OnboardingWriting(
-                "(Shannon, 1948)",
-                WritingPlace.Anywhere,
-                "settings-welcome-writing-anywhere-line",
-                [],
-                "settings-welcome-writing-anywhere"
-            )
-        ],
-        "settings-welcome-writing-set-up"
+        "onboarding-title"
     );
 
     internal static readonly HelpItem[] Help = [
@@ -3270,14 +3061,6 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "حدّث الاستشهادات",
             ["picker-word-restore-style"] = "Restore previous style",
             ["picker-word-restyle"] = "غيّر نمط المستند",
-            ["recommended-all-on"] = "كلها مفعّلة",
-            ["recommended-except"] = "كلها مفعّلة، عدا: \u2068{IBIS_VALUE}\u2069",
-            ["recommended-title"] = "الإعدادات الموصى بها",
-            ["recommended-turns-on"] = "يفعّل: \u2068{IBIS_VALUE}\u2069",
-            ["recommended-why-learn"] = "يقدّم الأوراق التي تستشهد بها كثيرًا. ولا يُرسل شيء.",
-            ["recommended-why-login"] = "يعمل الاختصار فور تسجيل الدخول.",
-            ["recommended-why-online"] = "يبحث فقط عن المعرّف أو العنوان الذي تطلبه، ويتحقق من سحب الأوراق الجديدة.",
-            ["recommended-why-recent"] = "يعيد ما استشهدت به مؤخرًا. ويُحفظ على هذا الكمبيوتر.",
             ["settings-about"] = "حول Ibis",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-licence"] = "ترخيص Ibis",
@@ -3518,42 +3301,13 @@ internal static partial class SettingsDeclaration {
             ["settings-view-licences"] = "اعرض تراخيص المصادر المفتوحة",
             ["settings-welcome-choices-title"] = "أين مراجعك؟",
             ["settings-welcome-choose"] = "اختر مراجعك",
-            ["settings-welcome-cite"] = "ضع المؤشر في مستندك واضغط على \u2068{IBIS_VALUE}\u2069.",
-            ["settings-welcome-cite-unset"] = "أعدّ الاختصار، ثم اضغط عليه والمؤشر في مستندك.",
             ["settings-welcome-finish"] = "تم",
-            ["settings-welcome-home-windows"] = "يبقى Ibis في منطقة الإعلام. اضغط اختصارك في أي تطبيق أو انقر على الطائر.",
-            ["settings-welcome-library-later"] = "يمكنك تجربة استشهاد أولًا والاختيار لاحقًا.",
-            ["settings-welcome-library-none"] = "لم يُختر شيء بعد",
-            ["settings-welcome-library-title"] = "مراجعك",
-            ["settings-welcome-moves-title"] = "ماذا يمكنني أن أفعل أيضًا؟",
-            ["settings-welcome-paste-sentence"] = "غيّرت الدراسة طريقة قياسنا للمعلومات \u2068{IBIS_VALUE}\u2069.",
-            ["settings-welcome-preview-title"] = "هكذا يبدو استشهادك",
-            ["settings-welcome-tip-commands"] = "الأوامر",
-            ["settings-welcome-tip-commands-line"] = "ابحث بالاسم عن أي وظيفة أخرى في Ibis.",
-            ["settings-welcome-tip-format"] = "غيّر التنسيق",
-            ["settings-welcome-tip-format-line"] = "\u200fAPA وChicago ومفاتيح LaTeX وغيرها مع مثال يتحدّث فورًا.",
-            ["settings-welcome-tip-peek"] = "معاينة سريعة",
-            ["settings-welcome-tip-peek-line"] = "اعرض المرجع كاملًا وافتح ملف PDF الخاص به.",
-            ["settings-welcome-tip-several"] = "استشهد بعدة مراجع",
-            ["settings-welcome-tip-several-line"] = "يضيف الورقة المحددة لتبحث عن التالية.",
-            ["settings-welcome-try-again"] = "حاول مجددًا",
-            ["settings-welcome-try-done"] = "ويعمل بالطريقة نفسها في مستنداتك.",
-            ["settings-welcome-try-done-title"] = "أنشأت استشهادك الأول",
-            ["settings-welcome-try-open"] = "جرّب",
-            ["settings-welcome-try-step-cite"] = "اضغط على \u2068{IBIS_VALUE}\u2069 للاستشهاد بها",
-            ["settings-welcome-try-step-open"] = "اختر جرّب",
-            ["settings-welcome-try-step-type"] = "اكتب «Shannon» للعثور على ورقة",
-            ["settings-welcome-writing-anywhere"] = "في أي مكان آخر",
             ["settings-welcome-writing-anywhere-line"] = "نص جاهز بنمطك في أي تطبيق. ويبقى كما أدرجته.",
             ["settings-welcome-writing-google-docs"] = "مستندات Google",
-            ["settings-welcome-writing-latex"] = "\u200fLaTeX أو Overleaf",
             ["settings-welcome-writing-latex-line"] = "يحتوي مستندك على مفتاح الورقة. وينشئ LaTeX الاستشهاد منه عند كل تجميع.",
-            ["settings-welcome-writing-markdown"] = "\u200fMarkdown أو Obsidian",
             ["settings-welcome-writing-markdown-line"] = "يحتوي مستندك على مفتاح الورقة. وينشئ Pandoc الاستشهاد منه عند التصدير.",
-            ["settings-welcome-writing-set-up"] = "إعداد",
             ["settings-welcome-writing-title"] = "أين تكتب؟",
             ["settings-welcome-writing-word"] = "Word",
-            ["settings-welcome-writing-writer"] = "LibreOffice Writer",
             ["settings-welcome-writing-writer-line"] = "ثبّت إضافة Ibis وأعد تشغيل LibreOffice لإدراج استشهادات قابلة للتحرير.",
             ["settings-word"] = "لوحة Ibis في Word",
             ["settings-word-fields"] = "استشهادات قابلة للتعديل في Word",
@@ -4147,14 +3901,6 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "Update Citations",
             ["picker-word-restore-style"] = "Restore previous style",
             ["picker-word-restyle"] = "Restyle Document",
-            ["recommended-all-on"] = "All on",
-            ["recommended-except"] = "All on, except: \u2068{IBIS_VALUE}\u2069",
-            ["recommended-title"] = "Recommended settings",
-            ["recommended-turns-on"] = "Turns on: \u2068{IBIS_VALUE}\u2069",
-            ["recommended-why-learn"] = "Puts the papers you cite often higher. Nothing is sent.",
-            ["recommended-why-login"] = "Your shortcut works as soon as you sign in.",
-            ["recommended-why-online"] = "Looks up only the identifier or title you ask about, and checks new papers for retractions.",
-            ["recommended-why-recent"] = "Brings back what you cited lately. Kept on this computer.",
             ["settings-about"] = "About Ibis",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-licence"] = "Ibis license",
@@ -4395,42 +4141,13 @@ internal static partial class SettingsDeclaration {
             ["settings-view-licences"] = "View Open Source Licenses",
             ["settings-welcome-choices-title"] = "Where are your references?",
             ["settings-welcome-choose"] = "Choose Your References",
-            ["settings-welcome-cite"] = "Put your cursor in your document and press \u2068{IBIS_VALUE}\u2069.",
-            ["settings-welcome-cite-unset"] = "Set up the shortcut, then press it with your cursor in your document.",
             ["settings-welcome-finish"] = "Done",
-            ["settings-welcome-home-windows"] = "Ibis waits in the notification area. Press your shortcut in any app, or click the bird.",
-            ["settings-welcome-library-later"] = "You can try a citation first and choose later.",
-            ["settings-welcome-library-none"] = "Nothing chosen yet",
-            ["settings-welcome-library-title"] = "Your references",
-            ["settings-welcome-moves-title"] = "What else can I do?",
-            ["settings-welcome-paste-sentence"] = "The study changed how we measure information \u2068{IBIS_VALUE}\u2069.",
-            ["settings-welcome-preview-title"] = "How your citation looks",
-            ["settings-welcome-tip-commands"] = "Commands",
-            ["settings-welcome-tip-commands-line"] = "Find anything else Ibis can do by name.",
-            ["settings-welcome-tip-format"] = "Change the format",
-            ["settings-welcome-tip-format-line"] = "APA, Chicago, LaTeX keys and many more, with a live sample.",
-            ["settings-welcome-tip-peek"] = "Peek",
-            ["settings-welcome-tip-peek-line"] = "See the whole reference and open its PDF.",
-            ["settings-welcome-tip-several"] = "Cite several",
-            ["settings-welcome-tip-several-line"] = "Adds the highlighted paper, so you can search for the next.",
-            ["settings-welcome-try-again"] = "Try Again",
-            ["settings-welcome-try-done"] = "It works the same way in your own documents.",
-            ["settings-welcome-try-done-title"] = "You made your first citation",
-            ["settings-welcome-try-open"] = "Try It",
-            ["settings-welcome-try-step-cite"] = "Press \u2068{IBIS_VALUE}\u2069 to cite it",
-            ["settings-welcome-try-step-open"] = "Choose Try It",
-            ["settings-welcome-try-step-type"] = "Type “Shannon” to find a paper",
-            ["settings-welcome-writing-anywhere"] = "Anywhere else",
             ["settings-welcome-writing-anywhere-line"] = "Finished text in your style, in any app. It stays as you put it in.",
             ["settings-welcome-writing-google-docs"] = "Google Docs",
-            ["settings-welcome-writing-latex"] = "LaTeX or Overleaf",
             ["settings-welcome-writing-latex-line"] = "Your document holds the paper’s key. LaTeX builds the citation from it each time it compiles.",
-            ["settings-welcome-writing-markdown"] = "Markdown or Obsidian",
             ["settings-welcome-writing-markdown-line"] = "Your document holds the paper’s key. Pandoc builds the citation from it when you export.",
-            ["settings-welcome-writing-set-up"] = "Set Up",
             ["settings-welcome-writing-title"] = "Where do you write?",
             ["settings-welcome-writing-word"] = "Word",
-            ["settings-welcome-writing-writer"] = "LibreOffice Writer",
             ["settings-welcome-writing-writer-line"] = "Install the Ibis extension and restart LibreOffice to insert editable citations.",
             ["settings-word"] = "Ibis pane in Word",
             ["settings-word-fields"] = "Editable citations in Word",
@@ -5024,14 +4741,6 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "Actualizar citas",
             ["picker-word-restore-style"] = "Restore previous style",
             ["picker-word-restyle"] = "Cambiar el estilo del documento",
-            ["recommended-all-on"] = "Todos activados",
-            ["recommended-except"] = "Todos activados, excepto: \u2068{IBIS_VALUE}\u2069",
-            ["recommended-title"] = "Ajustes recomendados",
-            ["recommended-turns-on"] = "Activa: \u2068{IBIS_VALUE}\u2069",
-            ["recommended-why-learn"] = "Sube los artículos que citas a menudo. No se envía nada.",
-            ["recommended-why-login"] = "El atajo funciona en cuanto inicias sesión.",
-            ["recommended-why-online"] = "Consulta solo el identificador o el título que pides y comprueba si los artículos nuevos se han retractado.",
-            ["recommended-why-recent"] = "Recupera lo que has citado hace poco. Se guarda en este ordenador.",
             ["settings-about"] = "Acerca de Ibis",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-licence"] = "Licencia de Ibis",
@@ -5272,42 +4981,13 @@ internal static partial class SettingsDeclaration {
             ["settings-view-licences"] = "Ver licencias de código abierto",
             ["settings-welcome-choices-title"] = "¿Dónde están tus referencias?",
             ["settings-welcome-choose"] = "Elegir tus referencias",
-            ["settings-welcome-cite"] = "Pon el cursor en tu documento y pulsa \u2068{IBIS_VALUE}\u2069.",
-            ["settings-welcome-cite-unset"] = "Configura el atajo y púlsalo con el cursor en tu documento.",
             ["settings-welcome-finish"] = "Listo",
-            ["settings-welcome-home-windows"] = "Ibis está en el área de notificación. Pulsa el atajo en cualquier aplicación o haz clic en el pájaro.",
-            ["settings-welcome-library-later"] = "Puedes probar una cita primero y elegir después.",
-            ["settings-welcome-library-none"] = "Aún no has elegido nada",
-            ["settings-welcome-library-title"] = "Tus referencias",
-            ["settings-welcome-moves-title"] = "¿Qué más puedo hacer?",
-            ["settings-welcome-paste-sentence"] = "El estudio cambió nuestra forma de medir la información \u2068{IBIS_VALUE}\u2069.",
-            ["settings-welcome-preview-title"] = "Así se ve tu cita",
-            ["settings-welcome-tip-commands"] = "Comandos",
-            ["settings-welcome-tip-commands-line"] = "Busca por nombre cualquier otra función de Ibis.",
-            ["settings-welcome-tip-format"] = "Cambiar el formato",
-            ["settings-welcome-tip-format-line"] = "APA, Chicago, claves de LaTeX y mucho más, con un ejemplo en tiempo real.",
-            ["settings-welcome-tip-peek"] = "Vista rápida",
-            ["settings-welcome-tip-peek-line"] = "Consulta la referencia completa y abre su PDF.",
-            ["settings-welcome-tip-several"] = "Citar varias referencias",
-            ["settings-welcome-tip-several-line"] = "Añade el artículo resaltado para que busques el siguiente.",
-            ["settings-welcome-try-again"] = "Volver a intentar",
-            ["settings-welcome-try-done"] = "En tus documentos funciona igual.",
-            ["settings-welcome-try-done-title"] = "Has hecho tu primera cita",
-            ["settings-welcome-try-open"] = "Probar",
-            ["settings-welcome-try-step-cite"] = "Pulsa \u2068{IBIS_VALUE}\u2069 para citarlo",
-            ["settings-welcome-try-step-open"] = "Elige Probar",
-            ["settings-welcome-try-step-type"] = "Escribe «Shannon» para buscar un artículo",
-            ["settings-welcome-writing-anywhere"] = "En cualquier otro sitio",
             ["settings-welcome-writing-anywhere-line"] = "Texto acabado en tu estilo, en cualquier aplicación. Se queda como lo insertas.",
             ["settings-welcome-writing-google-docs"] = "Documentos de Google",
-            ["settings-welcome-writing-latex"] = "LaTeX u Overleaf",
             ["settings-welcome-writing-latex-line"] = "Tu documento guarda la clave del artículo. LaTeX crea la cita a partir de ella cada vez que compila.",
-            ["settings-welcome-writing-markdown"] = "Markdown u Obsidian",
             ["settings-welcome-writing-markdown-line"] = "Tu documento guarda la clave del artículo. Pandoc crea la cita a partir de ella al exportar.",
-            ["settings-welcome-writing-set-up"] = "Configurar",
             ["settings-welcome-writing-title"] = "¿Dónde escribes?",
             ["settings-welcome-writing-word"] = "Word",
-            ["settings-welcome-writing-writer"] = "LibreOffice Writer",
             ["settings-welcome-writing-writer-line"] = "Instala la extensión de Ibis y reinicia LibreOffice para insertar citas editables.",
             ["settings-word"] = "Panel de Ibis en Word",
             ["settings-word-fields"] = "Citas editables en Word",
@@ -5901,14 +5581,6 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "引用を更新",
             ["picker-word-restore-style"] = "Restore previous style",
             ["picker-word-restyle"] = "書類の引用スタイルを変更",
-            ["recommended-all-on"] = "すべてオン",
-            ["recommended-except"] = "次を除きすべてオン：\u2068{IBIS_VALUE}\u2069",
-            ["recommended-title"] = "おすすめの設定",
-            ["recommended-turns-on"] = "オンにする設定：\u2068{IBIS_VALUE}\u2069",
-            ["recommended-why-learn"] = "よく引用する論文を上に表示します。何も送信されません。",
-            ["recommended-why-login"] = "サインインするとすぐにショートカットが使えます。",
-            ["recommended-why-online"] = "調べたい識別子やタイトルだけを照会し、新しい論文の撤回を確認します。",
-            ["recommended-why-recent"] = "最近引用したものをすぐ呼び出せます。このコンピュータにだけ保存されます。",
             ["settings-about"] = "Ibisについて",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-licence"] = "Ibisライセンス",
@@ -6149,42 +5821,13 @@ internal static partial class SettingsDeclaration {
             ["settings-view-licences"] = "オープンソースライセンスを表示",
             ["settings-welcome-choices-title"] = "参考文献はどこにありますか？",
             ["settings-welcome-choose"] = "参考文献を選択",
-            ["settings-welcome-cite"] = "書類にカーソルを置いて \u2068{IBIS_VALUE}\u2069 を押します。",
-            ["settings-welcome-cite-unset"] = "ショートカットを設定し、書類にカーソルを置いて押します。",
             ["settings-welcome-finish"] = "完了",
-            ["settings-welcome-home-windows"] = "Ibisは通知領域で待機します。どのアプリからでもショートカットを押すか、鳥のアイコンをクリックしてください。",
-            ["settings-welcome-library-later"] = "先に引用を試して、あとで選べます。",
-            ["settings-welcome-library-none"] = "まだ選択されていません",
-            ["settings-welcome-library-title"] = "参考文献",
-            ["settings-welcome-moves-title"] = "ほかにできること",
-            ["settings-welcome-paste-sentence"] = "この研究は情報の測り方を変えました \u2068{IBIS_VALUE}\u2069。",
-            ["settings-welcome-preview-title"] = "引用の見え方",
-            ["settings-welcome-tip-commands"] = "コマンド",
-            ["settings-welcome-tip-commands-line"] = "Ibisのほかの機能を名前で検索できます。",
-            ["settings-welcome-tip-format"] = "形式を変更",
-            ["settings-welcome-tip-format-line"] = "APA、Chicago、LaTeXキーなどの例をリアルタイムで確認できます。",
-            ["settings-welcome-tip-peek"] = "クイック表示",
-            ["settings-welcome-tip-peek-line"] = "参考文献全体を確認してPDFを開けます。",
-            ["settings-welcome-tip-several"] = "複数の文献を引用",
-            ["settings-welcome-tip-several-line"] = "選択中の論文を追加し、次の論文を探せます。",
-            ["settings-welcome-try-again"] = "再試行",
-            ["settings-welcome-try-done"] = "ご自分の書類でも同じようにできます。",
-            ["settings-welcome-try-done-title"] = "初めての引用ができました",
-            ["settings-welcome-try-open"] = "試す",
-            ["settings-welcome-try-step-cite"] = "\u2068{IBIS_VALUE}\u2069 を押して引用する",
-            ["settings-welcome-try-step-open"] = "試すを選ぶ",
-            ["settings-welcome-try-step-type"] = "「Shannon」と入力して論文を探す",
-            ["settings-welcome-writing-anywhere"] = "その他のアプリ",
             ["settings-welcome-writing-anywhere-line"] = "どのアプリにも、選んだスタイルの完成したテキストが入ります。あとから変わりません。",
             ["settings-welcome-writing-google-docs"] = "Google Docs",
-            ["settings-welcome-writing-latex"] = "LaTeXまたは Overleaf",
             ["settings-welcome-writing-latex-line"] = "書類には論文のキーが入ります。コンパイルのたびに、LaTeXがそこから引用を作ります。",
-            ["settings-welcome-writing-markdown"] = "Markdownまたは Obsidian",
             ["settings-welcome-writing-markdown-line"] = "書類には論文のキーが入ります。書き出すときに、Pandocがそこから引用を作ります。",
-            ["settings-welcome-writing-set-up"] = "設定",
             ["settings-welcome-writing-title"] = "どのアプリで書きますか？",
             ["settings-welcome-writing-word"] = "Word",
-            ["settings-welcome-writing-writer"] = "LibreOffice Writer",
             ["settings-welcome-writing-writer-line"] = "編集可能な引用を挿入するには、Ibis拡張機能をインストールしてLibreOfficeを再起動します。",
             ["settings-word"] = "WordのIbis作業ウインドウ",
             ["settings-word-fields"] = "Wordで編集できる引用",
@@ -6778,14 +6421,6 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "更新引用",
             ["picker-word-restore-style"] = "Restore previous style",
             ["picker-word-restyle"] = "更改文稿样式",
-            ["recommended-all-on"] = "全部开启",
-            ["recommended-except"] = "全部开启，除了：\u2068{IBIS_VALUE}\u2069",
-            ["recommended-title"] = "推荐设置",
-            ["recommended-turns-on"] = "将开启：\u2068{IBIS_VALUE}\u2069",
-            ["recommended-why-learn"] = "将常引用的论文排在前面。不会发送任何内容。",
-            ["recommended-why-login"] = "登录后快捷键即可使用。",
-            ["recommended-why-online"] = "仅查询你指定的标识符或标题，并检查新论文是否被撤稿。",
-            ["recommended-why-recent"] = "快速找回最近引用的内容。仅保存在此电脑上。",
             ["settings-about"] = "关于 Ibis",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-licence"] = "Ibis 许可证",
@@ -7026,42 +6661,13 @@ internal static partial class SettingsDeclaration {
             ["settings-view-licences"] = "查看开源许可证",
             ["settings-welcome-choices-title"] = "你的参考文献在哪里？",
             ["settings-welcome-choose"] = "选择你的参考文献",
-            ["settings-welcome-cite"] = "将光标放在文档中，然后按 \u2068{IBIS_VALUE}\u2069。",
-            ["settings-welcome-cite-unset"] = "先设置快捷键，然后将光标放在文档中并按下它。",
             ["settings-welcome-finish"] = "完成",
-            ["settings-welcome-home-windows"] = "Ibis 在通知区域中等候。在任意应用中按快捷键，或单击小鸟图标。",
-            ["settings-welcome-library-later"] = "你可以先试一次引用，稍后再选择。",
-            ["settings-welcome-library-none"] = "尚未选择",
-            ["settings-welcome-library-title"] = "你的参考文献",
-            ["settings-welcome-moves-title"] = "还能做什么？",
-            ["settings-welcome-paste-sentence"] = "这项研究改变了我们衡量信息的方式 \u2068{IBIS_VALUE}\u2069。",
-            ["settings-welcome-preview-title"] = "引用的样子",
-            ["settings-welcome-tip-commands"] = "命令",
-            ["settings-welcome-tip-commands-line"] = "按名称查找 Ibis 的其他功能。",
-            ["settings-welcome-tip-format"] = "更改格式",
-            ["settings-welcome-tip-format-line"] = "APA、Chicago、LaTeX 引用键等多种格式，实时显示示例。",
-            ["settings-welcome-tip-peek"] = "速览",
-            ["settings-welcome-tip-peek-line"] = "查看完整文献信息并打开 PDF。",
-            ["settings-welcome-tip-several"] = "同时引用多篇文献",
-            ["settings-welcome-tip-several-line"] = "添加高亮的论文，然后继续查找下一篇。",
-            ["settings-welcome-try-again"] = "重试",
-            ["settings-welcome-try-done"] = "在你自己的文档中也是这样操作。",
-            ["settings-welcome-try-done-title"] = "你完成了首次引用",
-            ["settings-welcome-try-open"] = "试一试",
-            ["settings-welcome-try-step-cite"] = "按 \u2068{IBIS_VALUE}\u2069 引用",
-            ["settings-welcome-try-step-open"] = "选择“试一试”",
-            ["settings-welcome-try-step-type"] = "输入“Shannon”查找论文",
-            ["settings-welcome-writing-anywhere"] = "其他任何地方",
             ["settings-welcome-writing-anywhere-line"] = "在任何应用中以你的样式插入成品文本，插入后保持不变。",
             ["settings-welcome-writing-google-docs"] = "Google 文档",
-            ["settings-welcome-writing-latex"] = "LaTeX 或 Overleaf",
             ["settings-welcome-writing-latex-line"] = "文档保存论文的引用键。LaTeX 每次编译时据此生成引用。",
-            ["settings-welcome-writing-markdown"] = "Markdown 或 Obsidian",
             ["settings-welcome-writing-markdown-line"] = "文档保存论文的引用键。导出时 Pandoc 据此生成引用。",
-            ["settings-welcome-writing-set-up"] = "设置",
             ["settings-welcome-writing-title"] = "你在哪里写作？",
             ["settings-welcome-writing-word"] = "Word",
-            ["settings-welcome-writing-writer"] = "LibreOffice Writer",
             ["settings-welcome-writing-writer-line"] = "安装 Ibis 扩展并重新启动 LibreOffice，即可插入可编辑的引用。",
             ["settings-word"] = "Word 中的 Ibis 窗格",
             ["settings-word-fields"] = "Word 中的可编辑引用",

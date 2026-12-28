@@ -460,11 +460,11 @@ private struct DemoDocumentHeader: View {
     let scale: CGFloat
 
     var body: some View {
-        if let writing = SettingsDeclaration.onboarding.writing.first(where: { $0.id == place }) {
+        if let writing = SettingsDeclaration.onboarding.places.first(where: { $0.writing == place }) {
             DemoCardHeader(title: SettingsDeclaration.text(writing.title), scale: scale) {
                 WritingPlaceMark(place: place)
             } trailing: {
-                Text(writing.example).monospaced().foregroundStyle(supportingInk).lineLimit(1)
+                Text(writing.citation).monospaced().foregroundStyle(supportingInk).lineLimit(1)
             }
         }
     }
