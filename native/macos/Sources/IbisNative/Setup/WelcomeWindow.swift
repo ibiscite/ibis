@@ -69,13 +69,19 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
                 guard !model.busy, let place = setup.place, let state = setup.state else { return }
                 model.apply(.finishWelcome(place: place.writing, practiced: state.practiced)) { [weak self] in
                     guard let self else { return }
-                    let ask = state.firstRun && window?.isVisible == true && model.saved?.firstRun == false
-                        && model.saved?.preferences.paste == true && ReviewState.requested == nil && !OwnPreferences.forTests
+                    let ask = Self.shouldOfferPaste(firstRun: state.firstRun, visible: window?.isVisible == true,
+                                                     finished: model.saved?.firstRun == false,
+                                                     enabled: model.saved?.preferences.paste == true)
+                        && ReviewState.requested == nil && !OwnPreferences.forTests
                     finished()
                     PermissionHelper.shared.requestOnce(ifEnabled: ask)
                 }
             }
         }
+    }
+
+    static func shouldOfferPaste(firstRun: Bool, visible: Bool, finished: Bool, enabled: Bool) -> Bool {
+        firstRun && visible && finished && enabled
     }
 
     private func finished() {
@@ -768,7 +774,7 @@ private struct WelcomeView: View {
 
     private func settingsRow(_ row: SettingsRow) -> some View {
         SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                        libraries: libraries, reloadLibrary: {}, focus: $focusedRow, offersReset: false)
+                        libraries: libraries, reloadLibrary: {}, focus: $focusedRow, welcomeFirstRun: setup.firstTime == true)
     }
 }
 

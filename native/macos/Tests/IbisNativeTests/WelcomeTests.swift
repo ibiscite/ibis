@@ -10,6 +10,30 @@ final class WelcomeTests: XCTestCase {
         let toggle = try XCTUnwrap(rows.first { $0.id == .paste })
         XCTAssertEqual(toggle.helpLine, "welcome-paste-permission")
         XCTAssertFalse(rows.contains { $0.id == .pasteAccess })
+
+        func hint(firstRun: Bool = true, asked: Bool = false, enabled: Bool = true,
+                  granted: Bool = false, limited: Bool = false) -> String {
+            SettingsRowView.pasteHelp(toggle, firstRun: firstRun, asked: asked, enabled: enabled,
+                                      granted: granted, limited: limited)
+        }
+        XCTAssertEqual(hint(), SettingsDeclaration.text(toggle.helpLine))
+        XCTAssertEqual(hint(enabled: false), PickerWords.text(.pickerNativePasteCopyMode))
+        XCTAssertEqual(hint(enabled: false, granted: true), PickerWords.text(.pickerNativePasteCopyMode))
+        XCTAssertEqual(hint(granted: true), PickerWords.text(.pickerNativeSettingsPasteReady))
+        XCTAssertEqual(hint(asked: true, limited: true), PickerWords.text(.pickerNativeSettingsPasteLimited))
+        XCTAssertTrue(hint(limited: true).contains(PickerWords.text(.pickerNativeSettingsPasteLimited)))
+        XCTAssertTrue(hint(limited: true).contains(SettingsDeclaration.text(toggle.helpLine)))
+        XCTAssertEqual(hint(asked: true), PickerWords.text(.pickerNativeSettingsPasteAccessNeeded))
+        XCTAssertEqual(hint(firstRun: false), PickerWords.text(.pickerNativeSettingsPasteAccessNeeded))
+    }
+
+    @MainActor
+    func testOnlyFinishingVisibleFirstRunWithPasteOnCanRequestAccess() {
+        XCTAssertTrue(WelcomeWindow.shouldOfferPaste(firstRun: true, visible: true, finished: true, enabled: true))
+        XCTAssertFalse(WelcomeWindow.shouldOfferPaste(firstRun: false, visible: true, finished: true, enabled: true))
+        XCTAssertFalse(WelcomeWindow.shouldOfferPaste(firstRun: true, visible: false, finished: true, enabled: true))
+        XCTAssertFalse(WelcomeWindow.shouldOfferPaste(firstRun: true, visible: true, finished: false, enabled: true))
+        XCTAssertFalse(WelcomeWindow.shouldOfferPaste(firstRun: true, visible: true, finished: true, enabled: false))
     }
 
     @MainActor

@@ -567,9 +567,7 @@ impl Welcome {
             if !enabled {
                 access.row.set_visible(true);
                 access.button.set_visible(false);
-                access
-                    .row
-                    .set_subtitle(&crate::word_with("picker-paste-refusal", &[("reason", "paste-off")]));
+                access.row.set_subtitle(self.text("picker-native-paste-copy-mode"));
             }
         }
     }
