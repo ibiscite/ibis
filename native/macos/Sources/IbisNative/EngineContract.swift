@@ -6070,6 +6070,7 @@ enum PreferenceValue: Codable, Hashable, Sendable {
 struct PreviewWireActRequest: Codable, Hashable, Sendable {
     let action: PreviewWireAction
     let doc: UInt64
+    let original: Fingerprint?
     let page: UInt64?
     let pages: PreviewWirePageField?
     let preview: Bool?
@@ -6080,6 +6081,7 @@ struct PreviewWireActRequest: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case action = "action"
         case doc = "doc"
+        case original = "original"
         case page = "page"
         case pages = "pages"
         case preview = "preview"
@@ -6094,6 +6096,8 @@ enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case linkReference = "link-reference"
     case copy = "copy"
     case copyWithCitation = "copy-with-citation"
+    case useOriginal = "use-original"
+    case compareTranslation = "compare-translation"
     case share = "share"
     case print = "print"
     case readPage = "read-page"
@@ -6509,6 +6513,13 @@ struct PreviewWirePageRequest: Codable, Hashable, Sendable {
     let page: UInt64
 }
 
+struct PreviewWireParallelPassage: Codable, Hashable, Sendable {
+    let place: PdfRenderPreviewPlace
+    let revision: Fingerprint
+    let source: String
+    let text: String
+}
+
 struct PreviewWirePlaceRequest: Codable, Hashable, Sendable {
     let doc: UInt64
     let page: UInt64
@@ -6547,6 +6558,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     case text(value: PdfRenderPageText)
     case highlights(value: PreviewWireHighlights)
     case selection(value: PreviewWireSelection)
+    case parallel(value: PreviewWireParallelPassage)
     case citation(label: String, revision: String, text: String)
     case effect(relabeled: [PreviewWirePageReply], selected: String?, value: PreviewWireEffect)
     case keys(commands: [PreviewWireCommand], shortcuts: [PreviewWireShortcut])
@@ -6596,6 +6608,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case "text": self = .text(value: try container.decode(PdfRenderPageText.self, forKey: .value))
         case "highlights": self = .highlights(value: try container.decode(PreviewWireHighlights.self, forKey: .value))
         case "selection": self = .selection(value: try container.decode(PreviewWireSelection.self, forKey: .value))
+        case "parallel": self = .parallel(value: try container.decode(PreviewWireParallelPassage.self, forKey: .value))
         case "citation": self = .citation(label: try container.decode(String.self, forKey: .label), revision: try container.decode(String.self, forKey: .revision), text: try container.decode(String.self, forKey: .text))
         case "effect": self = .effect(relabeled: try container.decode([PreviewWirePageReply].self, forKey: .relabeled), selected: try container.decodeIfPresent(String.self, forKey: .selected), value: try container.decode(PreviewWireEffect.self, forKey: .value))
         case "keys": self = .keys(commands: try container.decode([PreviewWireCommand].self, forKey: .commands), shortcuts: try container.decode([PreviewWireShortcut].self, forKey: .shortcuts))
@@ -6660,6 +6673,9 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
             try container.encode(value, forKey: .value)
         case let .selection(value):
             try container.encode("selection", forKey: .kind)
+            try container.encode(value, forKey: .value)
+        case let .parallel(value):
+            try container.encode("parallel", forKey: .kind)
             try container.encode(value, forKey: .value)
         case let .citation(label, revision, text):
             try container.encode("citation", forKey: .kind)

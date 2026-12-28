@@ -321,6 +321,83 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertEqual(reader.pagesWanted, 0)
     }
 
+    @MainActor
+    func testTwoLanguagesNeedsAnotherPDFAndTheOriginalSelection() async throws {
+        let fixture = try Fixture()
+        let reader = try tidalReader(fixture)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 400),
+                              styleMask: [], backing: .buffered, defer: true)
+        reader.window = window
+        reader.open()
+        defer { reader.close(); withExtendedLifetime(window) {} }
+        try await eventually { reader.isReady && !reader.commands.joined().isEmpty }
+        let original = try XCTUnwrap(reader.commands.joined().first { $0.action == .useOriginal })
+        let compare = try XCTUnwrap(reader.commands.joined().first { $0.action == .compareTranslation })
+        XCTAssertFalse(reader.allows(original))
+        XCTAssertFalse(reader.allows(compare))
+        let drag = PreviewCanvasDrag(from: .init(page: 1, point: CGPoint(x: 60, y: 60)),
+                                     to: .init(page: 1, point: CGPoint(x: 500, y: 700)), mode: .text)
+        reader.setSelection(drag)
+        reader.run(original)
+        try await eventually(observed: reader.status) { reader.status == reader.word("original-ready") }
+        reader.run(compare)
+        try await eventually(observed: reader.status) { reader.status == reader.word("different-pdf") }
+        reader.setSelection(drag)
+        reader.run(compare)
+        try await eventually(observed: reader.status) { reader.status == reader.word("original-needed") }
+    }
+
+    @MainActor
+    func testTwoLanguagesJumpsToEachReadersOwnSelection() async throws {
+        let first = try Fixture(), second = try Fixture()
+        let original = try tidalReader(first), translation = try tidalReader(second)
+        // Keep the fixture's PDF offsets while changing the second passage.
+        let pdf = second.root.appendingPathComponent("tidal-notebook.pdf")
+        var bytes = try Data(contentsOf: pdf)
+        let range = try XCTUnwrap(bytes.range(of: Data("The last marker".utf8)))
+        let translated = Data("Le dernier amer".utf8)
+        XCTAssertEqual(range.count, translated.count)
+        bytes.replaceSubrange(range, with: translated)
+        try bytes.write(to: pdf)
+
+        func window(for reader: PreviewReader) -> NSWindow {
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 540, height: 540),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+            reader.window = window
+            reader.open()
+            return window
+        }
+        let left = window(for: original), right = window(for: translation)
+        defer {
+            if let sheet = right.attachedSheet { right.endSheet(sheet, returnCode: .cancel) }
+            original.close()
+            translation.close()
+            left.orderOut(nil)
+            right.orderOut(nil)
+            withExtendedLifetime((first, second)) {}
+        }
+        try await eventually { original.isReady && translation.isReady }
+        func select(_ reader: PreviewReader, page: Int) {
+            reader.setSelection(.init(from: .init(page: page, point: CGPoint(x: 60, y: 60)),
+                                      to: .init(page: page, point: CGPoint(x: 500, y: 700)), mode: .text))
+        }
+        select(original, page: 2)
+        original.act(.useOriginal)
+        try await eventually(observed: original.status) { original.status == original.word("original-ready") }
+        select(translation, page: 3)
+        try await eventually { translation.selection?.text.contains("Le dernier amer") == true }
+        original.move(to: PreviewPlace(page: 1))
+        translation.move(to: PreviewPlace(page: 1))
+        for choice in [NSApplication.ModalResponse.alertFirstButtonReturn, .alertSecondButtonReturn] {
+            translation.act(.compareTranslation)
+            try await eventually(observed: translation.status) { right.attachedSheet != nil }
+            right.endSheet(try XCTUnwrap(right.attachedSheet), returnCode: choice)
+            let target = choice == .alertFirstButtonReturn ? original : translation
+            let page = choice == .alertFirstButtonReturn ? 2 : 3
+            try await eventually(observed: translation.status) { target.current.page == page }
+        }
+    }
+
     /// Share pressed before the engine has read the passage sends the passage, never the whole PDF.
     @MainActor
     func testShareWaitsForThePassageJustSelected() async throws {

@@ -109,6 +109,8 @@ pub enum PreviewAction {
     Resume,
     Copy,
     CopyWithCitation,
+    UseOriginal,
+    CompareTranslation,
     Share,
     Print,
     ReadPage,
@@ -128,6 +130,16 @@ impl PreviewAction {
             Self::Cite | Self::CitePage | Self::CiteThrough | Self::CopyWithCitation
         )
     }
+}
+
+/// One live text selection, checked by the connection that owns its PDF.
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[schemars(rename = "PreviewWireParallelPassage")]
+pub struct PreviewParallelPassage {
+    pub revision: Fingerprint,
+    pub place: PreviewPlace,
+    pub source: String,
+    pub text: String,
 }
 
 /// The button beside a PDF Ibis cannot show: what it opens, in words that say so.
@@ -467,6 +479,9 @@ pub enum PreviewReply {
     },
     Selection {
         value: PreviewSelection,
+    },
+    Parallel {
+        value: PreviewParallelPassage,
     },
     /// Also returned instead of delivery when the visible proposal has changed.
     Citation {

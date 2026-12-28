@@ -94,6 +94,13 @@ Mac it can open beside the writing with the sidebar closed.
   Search comes first. A page already cited is kept if it has the words.
   Several possible pages or an incomplete search get a notice. If the words
   cannot be located, check the page before citing.
+- **Two Languages.** Select a passage and choose **Use as Original**. Keep
+  that selection open. In another PDF, select the corresponding words and
+  choose **Compare Translation with Original**. Each passage shows its
+  source and its own page numbers. Choose **Show Original** or **Show
+  Translation** to return to the passage. Changing the original selection
+  or closing its window clears the pairing. Ibis keeps it only for this
+  session and does not translate the text.
 - **Highlights are read only.** Preview shows what was marked in Zotero in this PDF, and not in the reference's other PDFs. A highlight whose place on the page isn't known is never drawn on a guess. When Zotero can't answer, the PDF opens without them.
 - **Go to a page** (⌥⌘G, Ctrl+G) reads a printed number. With no such page it says so and offers the PDF page with that number as a named choice. It never jumps silently.
 - **Find** (⌘F, Ctrl+F) shows a count and moves with ⌘G and ⇧⌘G on the Mac, F3 and Shift+F3 elsewhere. To find a quotation in a new edition, open that PDF and put the original words in double quotation marks in Find. Matches shows each occurrence with its page, nearby text and an Exact or Approximate label. Choose one to inspect it. A quotation across a page break shows both PDF page numbers and opens at its first words. A search leaves the original citation alone. A page without text says it is an image, never "no matches". **Page Text** shows a page's words to read and copy, recognised ones too.
