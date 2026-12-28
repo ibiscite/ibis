@@ -885,18 +885,40 @@ fn preview_library(matches: &ArgMatches) -> Result<Option<String>, EngineError> 
         .transpose()
 }
 
-/// The row of a saved evidence table as the desktop app takes it. The app checks
-/// it against the library and the PDF; nothing here trusts or prints its words.
-fn evidence_target(saved: &Path, row: Option<u32>, input: &mut impl BufRead) -> Result<String, Failure> {
+/// Hands a row of a saved evidence table to the desktop app, which checks it
+/// against the library and the PDF. The app is told a name, never the words.
+fn open_evidence(
+    saved: &Path,
+    args: &ArgMatches,
+    library_file: Option<String>,
+    input: &mut impl BufRead,
+) -> Result<(), Failure> {
+    let row = evidence_row(saved, args.get_one("row").copied(), input)?;
+    let (_, settings) = settings_backup::settings_file()?;
+    let ticket = ibis_engine::preview::EvidenceTicket::issue(&settings, row, library_file)?;
+    let app = args.get_one::<PathBuf>("app").map(PathBuf::as_path);
+    #[cfg(target_os = "macos")]
+    toggle::preview(app, &json!({"target":{"kind":"quote","offer":ticket.offer()}}))?;
+    #[cfg(not(target_os = "macos"))]
+    toggle::launch_with(app, &["--evidence", ticket.offer()])?;
+    if !ticket.claimed_within(Duration::from_secs(30)) {
+        return Err(EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAnswer).into());
+    }
+    Ok(())
+}
+
+fn evidence_row(
+    saved: &Path,
+    row: Option<u32>,
+    input: &mut impl BufRead,
+) -> Result<ibis_engine::preview::EvidenceRow, Failure> {
     let saved = if saved == Path::new("-") {
         stdin_json(input)
     } else {
         let file = std::fs::File::open(commands::real(saved)?).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
         stdin_json(&mut std::io::BufReader::new(file))
     };
-    let chosen = saved
-        .and_then(|saved| ibis_engine::preview::EvidenceRow::choose(&saved, row))
-        .and_then(|row| row.target());
+    let chosen = saved.and_then(|saved| ibis_engine::preview::EvidenceRow::choose(&saved, row));
     explain(chosen, |error| match error.code {
         ErrorCode::NotFound => cli("cli-evidence-row", &[]),
         _ => cli("cli-evidence-help", &[]),
@@ -1237,19 +1259,22 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         ));
     }
     if name == "preview" {
-        let (target, is_file) = if let Some(saved) = args.get_one::<PathBuf>("evidence") {
-            (evidence_target(saved, args.get_one("row").copied(), input)?, false)
+        if let Some(saved) = args.get_one::<PathBuf>("evidence") {
+            open_evidence(saved, args, preview_library(matches)?, input)?;
+            return Ok(Execution::Result(local(success(json!({"opened":true}), None)), None));
+        }
+        let target = args
+            .get_one::<String>("target")
+            .ok_or(EngineError::new(ErrorCode::Usage))?;
+        let path = Path::new(target);
+        let is_file = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")) || path.is_file();
+        let target = if is_file {
+            commands::real(path)?
+                .into_os_string()
+                .into_string()
+                .map_err(|_| EngineError::new(ErrorCode::BadInput))?
         } else {
-            let target = args
-                .get_one::<String>("target")
-                .ok_or(EngineError::new(ErrorCode::Usage))?;
-            let path = Path::new(target);
-            if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")) || path.is_file() {
-                let file = commands::real(path)?.into_os_string().into_string();
-                (file.map_err(|_| EngineError::new(ErrorCode::BadInput))?, true)
-            } else {
-                (target.clone(), false)
-            }
+            target.clone()
         };
         let printed = args.get_one::<String>("page");
         let find = args.get_one::<String>("find");
@@ -2110,11 +2135,12 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_evidence_row_stands_in_for_the_preview_target() {
+    fn a_saved_evidence_row_is_read_from_a_file_or_stdin() {
         for args in [
             &["ibis", "preview"][..],
             &["ibis", "preview", "atlas", "--evidence", "rows.json"],
             &["ibis", "preview", "--evidence", "rows.json", "--page", "417"],
+            &["ibis", "preview", "--evidence", "rows.json", "--find", "30"],
             &["ibis", "preview", "atlas", "--row", "2"],
         ] {
             assert!(command().try_get_matches_from(args).is_err(), "{args:?}");
@@ -2124,11 +2150,10 @@ mod tests {
             {"row":2,"value":"30","unit":"percent","attachment":"att:a.0.0","pdf_page":3,"cite_page":null,"quote":"30 percent"},
         ])
         .to_string();
-        let choose = |saved: &str, row| evidence_target(Path::new(saved), row, &mut rows.as_bytes());
+        let choose = |saved: &str, row| evidence_row(Path::new(saved), row, &mut rows.as_bytes());
         let piped = choose("-", Some(2)).unwrap_or_else(|_| panic!());
-        let sent: Value = serde_json::from_str(&piped).unwrap();
         assert_eq!(
-            sent,
+            json!(piped),
             json!({"attachment":"att:a.0.0","pdf_page":3,"quote":"30 percent"})
         );
         let folder = tempfile::tempdir().unwrap();

@@ -23,7 +23,7 @@ use std::{
 };
 
 pub use cache::TileLease;
-pub use evidence::EvidenceRow;
+pub use evidence::{EvidenceRow, EvidenceTicket};
 pub use ibis_sources::pdf::render::{
     Bookmark, ObjectBounds, PageInfo, PageText, PixelRect, PreviewChar, PreviewPlace, PreviewRect, PreviewRun,
     RenderError, Tile,

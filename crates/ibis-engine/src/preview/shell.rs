@@ -690,6 +690,7 @@ impl Shell {
 
     fn open(&mut self, mut open: Open, cx: &mut Context<'_>) -> Result<Reply, EngineError> {
         static POOL: OnceLock<Option<PreviewPool>> = OnceLock::new();
+        evidence::sweep(cx.settings);
         let Some(pool) = POOL.get_or_init(|| PreviewPool::new(std::env::current_exe().ok()?).ok()) else {
             return Err(unavailable());
         };
@@ -709,6 +710,30 @@ impl Shell {
                     || open.printed.is_some()
                 {
                     return Err(ErrorCode::BadInput.into());
+                }
+                if evidence::is_ticket(&offer) {
+                    let (row, library_file) = evidence::claim(cx.settings, &offer)?;
+                    let view = View {
+                        explicit: library_file.as_ref().map(|_| cx.engine.isolated()).transpose()?,
+                        evidence: true,
+                        ..View::default()
+                    };
+                    let library = library_file
+                        .map(PathBuf::from)
+                        .map(crate::settings::LibrarySetting::Bibtex)
+                        .or(cx.library.take().filter(|_| !cx.loaded));
+                    let work = PreviewWork::OpenEvidence {
+                        row,
+                        library,
+                        profile: cx.profile.take(),
+                    };
+                    let reply = ReplyTo::Open {
+                        title: String::new(),
+                        requested: None,
+                        peek: None,
+                        handoff: None,
+                    };
+                    return self.begin_open(pool, cx.engine, view, work, reply);
                 }
                 let owner = self.quote_owner.clone().ok_or(ErrorCode::NotFound)?;
                 return owner.quotes.recover_lock().claim(&owner, &offer, |engine, location| {
@@ -731,43 +756,13 @@ impl Shell {
                 });
             }
             Target::Item { item, attachment } => (PreviewTarget::Item { item, attachment }, String::new()),
-            Target::Key { key } => {
-                if let Some(row) = EvidenceRow::from_target(&key) {
-                    let row = row?;
-                    if open.peek.is_some() || open.handoff.is_some() || open.words.is_some() || open.printed.is_some() {
-                        return Err(ErrorCode::BadInput.into());
-                    }
-                    let view = View {
-                        explicit: open.library_file.as_ref().map(|_| cx.engine.isolated()).transpose()?,
-                        evidence: true,
-                        ..View::default()
-                    };
-                    let library = open
-                        .library_file
-                        .map(PathBuf::from)
-                        .map(crate::settings::LibrarySetting::Bibtex)
-                        .or(cx.library.take().filter(|_| !cx.loaded));
-                    let work = PreviewWork::OpenEvidence {
-                        row,
-                        library,
-                        profile: cx.profile.take(),
-                    };
-                    let reply = ReplyTo::Open {
-                        title: String::new(),
-                        requested: None,
-                        peek: None,
-                        handoff: None,
-                    };
-                    return self.begin_open(pool, cx.engine, view, work, reply);
-                }
-                (
-                    PreviewTarget::Item {
-                        item: ItemSelector::Key(key),
-                        attachment: None,
-                    },
-                    String::new(),
-                )
-            }
+            Target::Key { key } => (
+                PreviewTarget::Item {
+                    item: ItemSelector::Key(key),
+                    attachment: None,
+                },
+                String::new(),
+            ),
         };
         let item = match &target {
             PreviewTarget::Item { item, .. } => Some(item.clone()),
@@ -1200,10 +1195,6 @@ impl Shell {
                         // An open window goes to the found words with this document, not its own.
                         handle_key: match sought {
                             Some(_) => Fingerprint::of_bytes(format!("sought {}", pending.doc).as_bytes()),
-                            // Each window counts its documents from 1, so a number would repeat.
-                            None if view.evidence => {
-                                Fingerprint::of_bytes(crate::library::identity::random_id()?.as_bytes())
-                            }
                             None => source.handle_key(&info.revision, view.links.key().as_ref()),
                         },
                         title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),

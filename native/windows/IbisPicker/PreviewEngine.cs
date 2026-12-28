@@ -11,6 +11,9 @@ internal sealed record WinPreviewTarget(string Kind, ItemRef? Item = null, strin
     internal static WinPreviewTarget Argument(string value) =>
         PathIsAbsolute(value) ? new("file", Path: value) : new("key", Key: value);
 
+    // Claimed once like a quotation offer, so it is never retried or listed as recent.
+    internal static WinPreviewTarget Evidence(string ticket) => new("quote", Quote: new("", ticket));
+
     private static bool PathIsAbsolute(string value) => System.IO.Path.IsPathFullyQualified(value);
 }
 
