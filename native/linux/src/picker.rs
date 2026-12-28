@@ -131,6 +131,7 @@ impl Presses {
                 | CopyRis
                 | CopyCslJson
                 | CopyLink
+                | CopyAtTimestamp
                 | CopyAiQuestion
                 | CopyPdfPath
         )

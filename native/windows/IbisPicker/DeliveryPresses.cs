@@ -10,7 +10,7 @@ internal sealed class DeliveryPresses
     internal static bool Copies(PickerRowAction action) => action is
         PickerRowAction.CopyCitation or PickerRowAction.CopyEntry or PickerRowAction.CopyKey or PickerRowAction.CopyDoi
         or PickerRowAction.CopyBibtex or PickerRowAction.CopyRis or PickerRowAction.CopyCslJson or PickerRowAction.CopyLink
-        or PickerRowAction.CopyAiQuestion or PickerRowAction.CopyPdfPath;
+        or PickerRowAction.CopyAtTimestamp or PickerRowAction.CopyAiQuestion or PickerRowAction.CopyPdfPath;
 
     internal ulong Revision => (ulong)Interlocked.Read(ref revision);
 
