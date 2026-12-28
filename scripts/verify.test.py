@@ -139,6 +139,23 @@ class Selection(unittest.TestCase):
         self.assertNotIn("rdeps", quick)
         self.assertEqual(verify.near("crates/ibis-cli/tests/daemon.rs"), "binary_id(=ibis::daemon)")
 
+    def test_native_harness_edits_keep_the_same_checks_without_generating_bindings(self):
+        for system, harness, source in (
+            ("linux", "native/linux/check-picker.py", "native/linux/src/main.rs"),
+            ("linux", "native/linux/search/check.sh", "native/linux/src/tokens.css"),
+            ("macos", "native/macos/Tests/IbisNativeTests/Fixture.swift", "native/macos/Info.plist"),
+            ("windows", "native/windows/package/register.ps1", "native/windows/IbisPicker/DesignTokens.g.xaml"),
+            ("windows", "native/windows/qualification/check-home.py", "native/windows/IbisPicker/EngineContract.g.cs"),
+            ("windows", "native/windows/ContractTests/Program.cs", "native/windows/IbisPalette/Program.cs"),
+        ):
+            for quick in (False, True):
+                with self.subTest(harness=harness, quick=quick):
+                    fixes, steps, devices = verify.plan([harness], system, quick)
+                    mixed, checks, needed = verify.plan([harness, source], system, quick)
+                    self.assertEqual(fixes, [])
+                    self.assertEqual(dict(mixed)["generated files"], verify.GENERATE_NATIVE)
+                    self.assertEqual((steps, devices), (checks, needed))
+
     def test_shell_only_edits_use_the_native_generator_under_the_build_lock(self):
         for path in ("native/linux/src/settings/welcome.rs", "native/windows/IbisPicker/App.xaml.cs",
                      "native/macos/Sources/IbisNative/App.swift"):
