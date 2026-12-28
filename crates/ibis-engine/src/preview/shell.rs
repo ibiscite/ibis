@@ -70,9 +70,17 @@ struct Pending {
 }
 
 #[derive(Default)]
+struct FindProgress {
+    coverage: crate::service::reading::SearchCoverage,
+    // Only the preceding searchable page of the same query and snapshot.
+    // Its geometry lets a hit spanning batches open on its first page.
+    previous: Option<PageText>,
+}
+
+#[derive(Default)]
 struct View {
     opening: u64,
-    find: Option<(String, crate::service::reading::SearchCoverage)>,
+    find: Option<(String, FindProgress)>,
     dialog: Option<Box<link::Dialog>>,
     link_turn: u64,
     links: LibrarySession,
@@ -273,6 +281,7 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-back",
         "preview-forward",
         "preview-find",
+        "preview-find-hint",
         "preview-matches",
         "preview-previous-match",
         "preview-next-match",
@@ -483,9 +492,12 @@ impl Shell {
             ShellMethod::PreviewFind => {
                 let find: Find = decode(params)?;
                 let from = find.from.unwrap_or_default();
-                if find.query.trim().is_empty() || from >= count {
+                let query = find.query.trim().to_owned();
+                if query.is_empty() || quotation(&query).is_some_and(str::is_empty) || from >= count {
+                    view.find = None;
                     return Ok(Reply::Hits {
                         value: PreviewHits {
+                            review: false,
                             incomplete: None,
                             hits: vec![],
                             searched_pages: from.min(count),
@@ -494,10 +506,9 @@ impl Shell {
                         },
                     });
                 }
-                if find.query.len() > 512 {
+                if quotation(&query).map_or(query.len() > 512, |quote| quote.chars().count() > 1024) {
                     return Err(ErrorCode::BadInput.into());
                 }
-                let query = PageWords::query(&find.query);
                 let end = count.min(from + SEARCH_PAGES);
                 (
                     PreviewWork::Inspect {
@@ -1570,17 +1581,21 @@ impl View {
     ) -> PreviewHits {
         let mut hits = Vec::new();
         let mut incomplete = None;
-        let mut coverage = self
+        let quotation = quotation(&query);
+        let folded = quotation.is_none().then(|| PageWords::query(&query));
+        let mut progress = self
             .find
             .take()
-            .filter(|(last, coverage)| last == &query && coverage.pages == from)
-            .map(|(_, coverage)| coverage)
+            .filter(|(last, progress)| last == &query && progress.coverage.pages == from)
+            .map(|(_, progress)| progress)
             .unwrap_or_default();
+        let coverage = &mut progress.coverage;
         // Inspect returns pages in order, omitting failed metadata. Count each
         // omission in its own slot so later page numbers stay right.
         let mut pages = pages.into_iter().peekable();
         for n in from + 1..=end {
             let Some((info, text)) = pages.next_if(|(info, _)| info.page == n) else {
+                progress.previous = None;
                 coverage.searchable(None, n, count, None);
                 incomplete = Some(word("preview-find-incomplete", &[]));
                 continue;
@@ -1590,17 +1605,27 @@ impl View {
                 n,
                 count,
                 info.label.as_deref(),
-            ) && let Some(text) = text.as_ref()
-            {
-                let first = hits.len();
-                find_page(&query, info.page, text, &mut hits);
-                if hits.len() > first {
-                    let page = self.page(&info, count);
-                    for hit in &mut hits[first..] {
-                        hit.snippet = format!("{} · {}", page.short, hit.snippet);
+            ) {
+                if let Some(original) = quotation {
+                    let prior = progress.previous.as_ref().zip(self.pages.get(&(n - 1)));
+                    if let Some(current) = &text
+                        && find_quotation(original, prior, (&info, current), &mut hits)
+                    {
+                        incomplete = Some(word("preview-quote-limited", &[]));
+                    }
+                    progress.previous = text;
+                } else if let (Some(folded), Some(text)) = (&folded, &text) {
+                    let first = hits.len();
+                    find_page(folded, info.page, text, &mut hits);
+                    if hits.len() > first {
+                        let mark = self.page(&info, count).short;
+                        for hit in &mut hits[first..] {
+                            hit.snippet = format!("{mark} · {}", hit.snippet);
+                        }
                     }
                 }
             } else {
+                progress.previous = None;
                 let key = if count == 1 && text.is_some() {
                     "preview-no-text"
                 } else {
@@ -1614,12 +1639,15 @@ impl View {
         let notice = if coverage.pages != end {
             Some(word("preview-find-incomplete", &[]))
         } else if end == count {
-            coverage.notice()
+            coverage.notice().or_else(|| {
+                (!coverage.matched && quotation.is_some_and(|q| !q.is_empty())).then(|| word("quote-missing", &[]))
+            })
         } else {
-            self.find = Some((query, coverage));
+            self.find = Some((query, progress));
             None
         };
         PreviewHits {
+            review: folded.is_none(),
             incomplete,
             hits,
             notice,
@@ -2403,6 +2431,59 @@ fn text_rects(words: &PageText, lo: usize, hi: usize) -> Vec<PreviewRect> {
         .collect()
 }
 
+/// Enter review mode from the opening mark so typing a quotation never
+/// jumps the Reader to a partial match.
+fn quotation(query: &str) -> Option<&str> {
+    let (open, close) = [('"', '"'), ('“', '”'), ('«', '»')]
+        .into_iter()
+        .find(|(open, _)| query.starts_with(*open))?;
+    let words = query.strip_prefix(open)?;
+    Some(words.strip_suffix(close).unwrap_or(words).trim())
+}
+
+/// Return whether this page holds more candidates than the sidebar shows.
+fn find_quotation(
+    original: &str,
+    previous: Option<(&PageText, &PageInfo)>,
+    (info, text): (&PageInfo, &PageText),
+    hits: &mut Vec<PreviewHit>,
+) -> bool {
+    const LIMIT: usize = 100;
+    let Ok(candidates) = crate::service::reading::quotation_hits(
+        original,
+        previous.map(|(text, info)| (text.text.as_str(), info.label.as_deref())),
+        (&text.text, info.label.as_deref()),
+        LIMIT + 1,
+        || Ok::<(), std::convert::Infallible>(()),
+    );
+    let limited = candidates.len() > LIMIT;
+    for candidate in candidates.into_iter().take(LIMIT) {
+        let (start, page) = previous.filter(|_| candidate.across).unwrap_or((text, info));
+        let rects = text_rects(start, candidate.chars.start, candidate.chars.end);
+        let label = if candidate.exact {
+            "quote-exact"
+        } else {
+            "quote-approximate"
+        };
+        let number = page.page.to_string();
+        let mark = if candidate.across {
+            word(
+                "preview-quote-across",
+                &[("page", &number), ("next", &info.page.to_string())],
+            )
+        } else {
+            word("preview-pdf-page", &[("page", &number)])
+        };
+        hits.push(PreviewHit {
+            place: before(page.page, &rects),
+            rects,
+            snippet: format!("{mark} · {} · {}", word(label, &[]), candidate.context),
+            sentence: None,
+        });
+    }
+    limited
+}
+
 fn find_page(query: &str, page: u32, words: &PageText, hits: &mut Vec<PreviewHit>) {
     let reading = PageWords::new(&words.text);
     let prefixes = ["fig ", "fig. ", "figure "];
@@ -2913,6 +2994,73 @@ mod tests {
         };
         assert_eq!(value.text, "The tide\nwill turn\nat dawn.");
         assert_eq!(value.pages, "11–13");
+    }
+
+    #[test]
+    fn quoted_find_offers_context_without_moving_or_selecting_even_when_the_words_changed() {
+        let mut view = View {
+            place: Some(PreviewPlace { page: 1, y: 0 }),
+            ..Default::default()
+        };
+        let query = "“The ships reached port”";
+        let first = view.find_batch(query.into(), 0, 1, 2, vec![sheet(1, "The boats reached port.")]);
+        assert!(first.review && !first.done);
+        assert!(first.hits[0].snippet.contains("Approximate"));
+        assert!(first.hits[0].snippet.contains("The boats reached port"));
+        let second = view.find_batch(
+            query.into(),
+            1,
+            2,
+            2,
+            vec![sheet(2, "East. The ships reached port. West. The ships reached port.")],
+        );
+        assert!(second.done && second.review && second.notice.is_none());
+        assert_eq!(second.hits.len(), 2);
+        assert!(
+            second
+                .hits
+                .iter()
+                .all(|hit| hit.snippet.contains("Exact") && hit.place.page == 2)
+        );
+        assert_ne!(second.hits[0].snippet, second.hits[1].snippet);
+        assert!(second.hits[0].rects != second.hits[1].rects);
+        assert_eq!(view.place.unwrap().page, 1);
+        assert!(view.selection.is_none());
+        let missing = view.find_batch(query.into(), 0, 1, 1, vec![sheet(1, "No sign of land.")]);
+        assert!(missing.hits.is_empty());
+        assert_eq!(missing.notice, Some(word("quote-missing", &[])));
+        let unread = view.find_batch(query.into(), 0, 1, 1, vec![]);
+        assert_ne!(unread.notice, missing.notice);
+    }
+
+    #[test]
+    fn a_quotation_can_cross_a_find_batch_but_not_a_gap_or_a_query_change() {
+        let query = "“The ships reached port”";
+        let mut view = View::default();
+        let first = sheet(2, "12\nÉté. The ships\n");
+        let expected = text_rects(first.1.as_ref().unwrap(), 8, 17);
+        let batch = view.find_batch(query.into(), 0, 2, 3, vec![sheet(1, "Preface"), first]);
+        assert!(batch.hits.is_empty());
+        let last = view.find_batch(query.into(), 2, 3, 3, vec![sheet(3, "13\nreached port.")]);
+        assert!(last.review && last.done && last.notice.is_none());
+        assert_eq!(last.hits.len(), 1);
+        let hit = &last.hits[0];
+        assert!(hit.snippet.contains("PDF pages 2–3") && hit.snippet.contains("Exact"));
+        assert_eq!(hit.place.page, 2);
+        assert_eq!(hit.rects, expected);
+        assert!(!hit.rects.is_empty());
+        let gap = view.find_batch(
+            query.into(),
+            0,
+            3,
+            3,
+            vec![sheet(1, "The ships"), sheet(3, "reached port.")],
+        );
+        assert!(gap.hits.is_empty() && gap.notice.is_some());
+        view.find_batch("“another query”".into(), 0, 1, 2, vec![sheet(1, "The ships")]);
+        let changed = view.find_batch(query.into(), 1, 2, 2, vec![sheet(2, "reached port.")]);
+        assert!(changed.hits.is_empty());
+        assert_eq!(changed.notice, Some(word("preview-find-incomplete", &[])));
     }
 
     #[test]

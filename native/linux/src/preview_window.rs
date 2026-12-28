@@ -746,10 +746,10 @@ pub fn open(
     let find_bar = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
     find_bar.set_visible(false);
     let find = gtk::SearchEntry::builder()
-        .placeholder_text(word("preview-find"))
+        .placeholder_text(word("preview-find-hint"))
         .hexpand(true)
         .build();
-    find.update_property(&[gtk::accessible::Property::Label(&word("preview-find"))]);
+    find.update_property(&[gtk::accessible::Property::Label(&word("preview-find-hint"))]);
     let find_count = gtk::Label::builder().wrap(true).build();
     let searching = gtk::Spinner::new();
     let close_find = button("window-close-symbolic", "reader-close-find");
@@ -2303,11 +2303,15 @@ impl Reader {
                     reader.hits.borrow_mut().push(hit);
                     reader.connect(button.clone(), move |reader| reader.jump_match(index));
                     reader.matches.append(&button);
-                    if index == 1 {
+                    if found.review && index == 0 {
+                        reader.stack.set_visible_child_name("matches");
+                        reader.split.set_show_sidebar(true);
+                    } else if !found.review && index == 1 {
                         reader.stack.set_visible_child_name("matches");
                     }
                 }
-                if move_to_first == Some(reader.follow_generation.get())
+                if !found.review
+                    && move_to_first == Some(reader.follow_generation.get())
                     && reader.current_hit.get().is_none()
                     && !reader.hits.borrow().is_empty()
                 {

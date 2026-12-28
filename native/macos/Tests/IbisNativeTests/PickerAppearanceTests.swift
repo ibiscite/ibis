@@ -160,11 +160,13 @@ final class PickerAppearanceTests: XCTestCase {
         store.type("lantern zzqxv")
         try await eventually {
             store.settled && store.resultSections.first?.word == "lantern"
-                && resultsLaidOut(2) && store.screen?.lookupLine != nil && fitted()
+                && resultsLaidOut(3) && store.screen?.lookupLine != nil && fitted()
         }
         XCTAssertEqual(store.resultSections.first?.word, "lantern")
         XCTAssertEqual(store.references.count, 1)
-        XCTAssertEqual(store.highlight, store.rows.last?.id)
+        let lookup = try XCTUnwrap(store.rows.first { $0.command == .lookupOnline })
+        XCTAssertEqual(store.highlight, lookup.id)
+        XCTAssertEqual(store.rows.last?.command, .leavePlaceholder)
         XCTAssertEqual(panel.frame, fresh)
         store.type("zzqxv")
         try await eventually {

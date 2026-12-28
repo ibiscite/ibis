@@ -96,6 +96,7 @@ reason-not-taken = Not inserted. The app didn’t answer.
 reason-online-actions-off = Online actions are off. Turn on { settings-online-actions } in Settings › { settings-libraries }.
     .cli = Or run: ibis settings set online_actions true
 reason-online-service-off = The online service this needs is off. Turn it on in Settings › { settings-libraries } › { settings-online-services }.
+reason-lab-catalogue-missing = Set up a lab catalogue first. In a terminal, use ibis settings set lab_catalogue with a JSON object containing name, standard and address.
 reason-unpaywall-email-missing = Unpaywall needs your email address. Add it in Settings › { settings-libraries } › { settings-online-services }.
     .cli = Set it with: ibis settings set unpaywall_email you@example.org
 reason-online-service = The online service couldn’t answer. Try again later.
@@ -676,13 +677,15 @@ settings-online-service-open-library-line = Sends an ISBN to Open Library to loo
 settings-online-service-dnb = German National Library (DNB)
 settings-online-service-dnb-line = Sends only the search terms you enter after “dnb:”.
 settings-online-service-bnf = National Library of France (BnF)
-settings-online-service-bnf-line = Sends only the search terms you enter after “bnf:”.
+settings-online-service-bnf-line = Sends only the words after “bnf:”. To change the address, run ibis settings set bnf_endpoint followed by an HTTPS URL on bnf.fr or a subdomain.
 settings-online-service-swisscovery = swisscovery
 settings-online-service-swisscovery-line = Sends only the search terms you enter after “swisscovery:”.
 settings-online-service-canada = Open Government Canada
 settings-online-service-canada-line = Sends only the search terms you enter after “canada:”.
+settings-online-service-lab = Lab catalogue
+settings-online-service-lab-line = Sends only the words after lowercase “lab:”. In a terminal, use ibis settings set lab_catalogue with a JSON object containing name, standard (sru or ckan) and address (HTTPS).
 settings-online-service-openalex = OpenAlex
-settings-online-service-openalex-line = Sends search terms to OpenAlex. Also sends the DOI for related works or when Ibis doesn’t support its registry.
+settings-online-service-openalex-line = Sends search terms to OpenAlex. Also sends the DOI for related works or when Ibis doesn’t support its registry, and a document’s DOIs when you look for new related works.
 settings-online-service-wikidata = Wikidata
 settings-online-service-wikidata-line = Sends a QID to Wikidata to look up that item and any linked author or publication names.
 settings-online-service-clinical-trials = ClinicalTrials.gov
@@ -699,6 +702,7 @@ settings-online-service-unpaywall = Unpaywall
 settings-online-service-unpaywall-line = Sends a DOI and your email to Unpaywall to find a free copy.
 settings-online-service-orcid = ORCID
 settings-online-service-orcid-line = Sends a DOI to ORCID to find the names its authors registered.
+settings-online-service-needs-address = Needs a public HTTPS address
 settings-online-service-needs-email = Needs your email
 settings-unpaywall-email = Email for Unpaywall
 settings-unpaywall-email-line = Unpaywall needs an email address, sent only to Unpaywall with each check.
@@ -2273,6 +2277,48 @@ online-doi-invalid = { $doi } — This isn’t a valid DOI.
 online-doi-updates = { $doi } — Crossref lists: { $updates }. Check the publisher’s notice before citing it.
 online-update-notice = notice of { $update }
 online-update-related = { $update } ({ $doi })
+# Lines of `ibis new-works` and its report in the window. $label is the person's name for the draft, $since a date
+# such as 2026-01-31, and $works titles separated by semicolons.
+new-works-found = { $count ->
+    [one] One work published since { $since } shares references with “{ $label }”.
+   *[other] { $count } works published since { $since } share references with “{ $label }”.
+}
+new-works-none = OpenAlex listed no work published since { $since } that shares a reference with “{ $label }”.
+new-works-nothing-compared = No reference of “{ $label }” could be compared. Ibis compares references that have a DOI OpenAlex knows.
+new-works-shares = { $count ->
+    [one] Shares one reference: { $works }
+   *[other] Shares { $count } references: { $works }
+}
+new-works-shown = { $count ->
+    [one] Only the work with the most shared references is listed.
+   *[other] Only the { $count } works with the most shared references are listed.
+}
+new-works-incomplete = Some newer works may be missing: OpenAlex stopped answering or had more than Ibis reads.
+new-works-not-checked = { $count ->
+    [one] One DOI wasn’t compared.
+   *[other] { $count } DOIs weren’t compared.
+}
+new-works-unknown = { $count ->
+    [one] OpenAlex doesn’t know one DOI.
+   *[other] OpenAlex doesn’t know { $count } DOIs.
+}
+new-works-unresolved = { $count ->
+    [one] One citation isn’t in the library, so it wasn’t compared.
+   *[other] { $count } citations aren’t in the library, so they weren’t compared.
+}
+home-new-works = Find New Related Works…
+home-new-works-help = Choose a date and a label, and see what goes to OpenAlex before anything is sent.
+home-new-works-search = Send DOIs and Find Works
+home-new-works-search-help = Ask OpenAlex for works published since this date that cite your references.
+# The person's own name for the draft, shown with the results.
+home-new-works-label = Label (stays on this computer)
+home-new-works-date = Published since (YYYY-MM-DD)
+home-new-works-bad-date = Enter today or an earlier date, like 2026-01-31.
+home-new-works-ask = { $count ->
+    [one] Find newer works that cite the same reference as “{ $label }”? OpenAlex gets the DOI below and the dates to search, never the document, its name or your label.
+   *[other] Find newer works that cite the same references as “{ $label }”? OpenAlex gets the { $count } DOIs below and the dates to search, never the document, its name or your label.
+}
+home-new-works-searching = Looking for new related works…
 # Lines of `ibis open-access`. $version is Unpaywall's word for the copy, such as acceptedVersion.
 online-oa-free = { $doi } — A free copy ({ $version }): { $url } Check that the full text is the version you cite.
 online-oa-closed = { $doi } — Unpaywall knows this work but found no free copy.
@@ -2331,6 +2377,10 @@ palette-ibis = Ibis
 palette-word = This Word document
 picker-online-lookup = Look Up Online
 picker-look-online = Look Online
+picker-leave-placeholder = Leave a Placeholder
+picker-placeholder-copy = Copy Placeholder { $mark }
+picker-placeholder-paste = Paste Placeholder { $mark }
+picker-placeholder-fill = In Word, use Find Placeholders to review matches, then Cite All.
 picker-look-for = Look online for “{ $query }”
 picker-look-sends = Sends only “{ $query }” to { $to }.
 picker-only-word = Only { $word }
@@ -2685,6 +2735,7 @@ cli-no-attachment = '{ $key }' has no attachments.
 cli-several-attachments = '{ $key }' has several attachments. List them and use the id of one: ibis attachments { $key }{ $libraries }
 cli-evidence-help = --evidence needs a table’s JSON entries, each with its attachment, pdf_page and quote.
 cli-evidence-row = no single entry matches. Give its number with --row N; each entry needs its own row number.
+cli-find-quotation-words = give a quotation of up to 1024 characters.
 cli-find-in-words = give the words to find, up to 200 characters.
 cli-records-too-large = the records on stdin are more than 1 MiB; send fewer at a time.
 cli-bibliography-needs-style = --bibliography needs a style: give --style, or a --format that is a style.
@@ -2849,6 +2900,9 @@ cli-find-in-none = No passage holds those words.
 cli-find-in-keyless = this reference has no citation key of its own to hand on; cite the words with: ibis quote
 cli-find-in-unnumbered = note: the PDF doesn’t say which printed page some of these words are on, so their lines have no page
 cli-find-in-more = The first { $count } passages; add words to narrow it.
+quote-exact = Exact
+quote-approximate = Approximate
+quote-missing = No matching passage. Your citation is unchanged.
 quote-found-printed-page = Found on PDF page { $page }, printed page { $label }.
 quote-found-unknown-page = Found on PDF page { $page }. The PDF doesn’t say which printed page that is, so add it by hand.
 quote-found-supplied-page = Found on PDF page { $page }. Printed page unknown. Citing page { $label } as supplied.
@@ -3034,6 +3088,8 @@ cli-set-offer-mint = Add { $key } to this set with ibis reference-set SET_FILE -
 cli-set-offer-mint-item = A cited reference needs a project key. Its reference is { $item }. Pass the item ID from search --json to ibis reference-set SET_FILE --id ID_JSON.
 cli-set-offer-forget = Forget { $key } with ibis reference-set SET_FILE --forget { $key }.
 cli-check-cites-everything = \nocite{"{"}*{"}"} cites the whole bibliography; only the keys cited by name were checked.
+check-quote-similar = Found similar wording only. Compare the quotation in Reader before changing the citation.
+check-quote-similar-pages = Found similar wording on { $pages }. Compare the quotation in Reader before changing the citation.
 cli-check-quote-not-found = The quotation isn’t in the cited reference’s text
 cli-check-quote-on-other-page = The quotation isn’t on the cited page; it is on { $pages }
 cli-check-quote-page-differs = The attached files have the quotation on different pages: { $pages }. Check which one you cite
@@ -4341,6 +4397,9 @@ preview-sidebar = Toggle Sidebar
 preview-back = Back
 preview-forward = Forward
 preview-find = Find
+preview-find-hint = Find words or “a quotation”
+preview-quote-across = PDF pages { $page }–{ $next }
+preview-quote-limited = Showing up to 100 matches per page. Try a longer quotation.
 preview-matches = Matches
 preview-previous-match = Previous Match
 preview-next-match = Next Match

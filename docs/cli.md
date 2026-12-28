@@ -360,6 +360,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `add` | — |
 | `undo` | — |
 | `retraction-check` | `retraction_check` |
+| `new-works` | — |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
 | `suggest-names` | `suggest_names` |
@@ -464,7 +465,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
-| `REFERENCE` | An identifier, grant:NUMBER (optionally followed by funder:10.13039/ID), software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title, search phrase or catalogue search (dnb:, bnf:, swisscovery:, canada:) |
+| `REFERENCE` | An identifier, grant:NUMBER (optionally followed by funder:10.13039/ID), software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title, search phrase or catalogue search (dnb:, bnf:, swisscovery:, canada:, lab:) |
 | `--pdf FILE` | Read this local PDF before looking up an identifier. |
 | `--style STYLE` | CSL style ID. Defaults to APA. |
 
@@ -487,6 +488,14 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `ADDITION` | The addition to undo, as ibis add printed it |
 | `--yes` | Remove the addition without asking |
+
+**`ibis new-works`**: Works published since a date that share references with a draft, the largest overlap first
+
+| Option | Does |
+| --- | --- |
+| `MANUSCRIPT` | The draft in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
+| `--since DATE` | The first day of publication to include, as YYYY-MM-DD. |
+| `--label NAME` | Your name for this draft in the result. The file's name without one. Never sent. |
 
 **`ibis project`**: Check keys, append missing references or undo an append in one project's own `.bib`
 
@@ -661,6 +670,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `ATTACHMENT` | The reference's citation key, or an attachment's id from ibis attachments when it has several |
 | `WORDS` | The words to find, ignoring case; quote several words |
+| `--quotation` | Compare a quotation with this edition and show exact and approximate passages for review |
 | `--keys` | Print only the citation key and the page to cite, one line per page |
 
 **`ibis index`**: Queue the local PDFs of a reference for background text indexing
@@ -1299,6 +1309,19 @@ only initials. Both return `changes` (each a proposal-shaped change, its
 `not_checked`, the works not checked online; they write nothing. Use
 `--library` for the open libraries or `--bib FILE` for a file.
 
+`ibis new-works chapter.docx --since 2026-01-31 --label "Chapter 2"` lists works
+published since that day that cite at least one reference of the draft. The most
+shared references come first, then the newest, and each work names the
+references it shares. OpenAlex gets the DOIs of up to 100 references and the
+dates; the draft, its path and the label stay on this computer. The date is the
+day of publication OpenAlex lists, so a work it added late can be missed. With
+`--json`, `complete` is false when OpenAlex had more works than Ibis read or
+stopped answering, `not_checked` counts the DOIs left out and `unknown` names
+those OpenAlex doesn't have. In the window, choose **Find New Related Works…**
+after checking a document. It lists the DOIs and asks for a label and a date
+before anything is sent. The date can’t be later than today, and works dated
+later than today are never listed.
+
 `verify --online` reads the text on this computer and sends only what it finds
 there of references your library lacks, each to a service you have on:
 
@@ -1394,6 +1417,50 @@ retractions after saving. Use lowercase `canada:` for data. A title like
 ibis add --choice canada:example-id --bib references.bib --json < results.json
 ibis add --choice canada:example-id --bib references.bib --confirm TOKEN < results.json
 ```
+
+### A lab catalogue or another BnF address
+
+Set one lab catalogue on this computer. Replace the example with your
+catalogue’s public HTTPS search endpoint. Use one of these commands.
+
+```sh
+ibis settings set lab_catalogue '{"name":"Lantern Lab","standard":"sru","address":"https://library.example.org/sru"}'
+ibis settings set lab_catalogue '{"name":"Tide Survey","standard":"ckan","address":"https://data.example.org/api/3/action/package_search"}'
+```
+
+SRU needs version 1.2, the `cql.serverChoice` index and Dublin Core
+records in XML (`dc`). CKAN needs the full `/api/3/action/package_search`
+endpoint. Ibis reads CKAN’s author and uses an explicit `date_published`
+or `issued` date, including `issued` in extras. It leaves the publication
+date blank when only the catalogue entry’s creation or edit date is known.
+
+To change the BnF destination, replace the default address in
+`ibis settings set bnf_endpoint https://catalogue.bnf.fr/api/SRU`.
+The host must be `bnf.fr` or a subdomain and support BnF’s `bib.anywhere`
+index and `dublincore` schema. Use a public HTTPS address without
+credentials, query parameters or a fragment.
+
+With a system proxy, Ibis must also be able to resolve the configured
+host locally to public addresses. If only the proxy can resolve the host,
+Ibis reports that it is offline and sends no search.
+
+After changing a destination, enable **Online actions** and the corresponding
+**Lab catalogue** or **National Library of France (BnF)** switch under
+**Settings › Libraries › Online services**. In the picker, type
+`lab: Copper tides` or `bnf: Les lanternes`. Use a lowercase `lab:` prefix so
+`Lab: A Memoir` remains a title search. Check the destination and choose
+**Look Up Online**. Choose one of the returned records. The CLI uses the
+same prefixes and saved result selection as above.
+
+```sh
+ibis lookup 'lab: Copper tides' --json > results.json
+ibis settings get lab_catalogue
+ibis settings set lab_catalogue null
+ibis settings set bnf_endpoint null
+```
+
+The last two commands remove the lab catalogue and restore the default
+BnF address. Each change switches that service off.
 
 ### Software
 
@@ -1758,6 +1825,19 @@ If Ibis could not search some pages, it says how many. It lists up to five
 runs of missing PDF pages, such as 2–7 and 10. For more runs it gives the
 count alone. The warning goes to standard error with `--keys` and appears in
 `notice` with `--json`.
+
+To locate a quotation in a replacement edition, run
+`ibis find vale2024lanterns "The lanterns guide every ship" --quotation`.
+Use the citation key or a current attachment ID. The old ID stays retired.
+The results put exact wording first and show each occurrence in context.
+A quotation can span two consecutive readable pages. In `--json`,
+`pdf_page` names the first and `last_pdf_page` the second. Ibis reports
+`cite_page` and `last_cite_page` only for verified printed labels.
+For four or more words, Ibis also looks for one word added, omitted or
+changed. Differences in case or punctuation can also give an approximate
+match. In `--json`, each passage has an `exact` flag. Compare the passages
+before choosing one. This search leaves your original citation alone and
+cannot be combined with `--keys`.
 
 `quote` finds the exact words together on one PDF page and prints them in
 quotation marks followed by the citation. It keeps the PDF's wording and

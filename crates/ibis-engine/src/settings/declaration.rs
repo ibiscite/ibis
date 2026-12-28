@@ -71,7 +71,12 @@ pub struct Row {
 /// detail row without a button, it shows the row's state word from the
 /// settings result, dimmed, with a chevron. A press opens the row's target
 /// page where the shell has it, and its detail otherwise.
-pub const LINK_ROWS: [RowId; 2] = [RowId::AiPermission, RowId::BackupFolder];
+pub const LINK_ROWS: [RowId; 4] = [
+    RowId::AiPermission,
+    RowId::BackupFolder,
+    RowId::DefaultFormat,
+    RowId::DefaultKeyFormat,
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -822,14 +827,14 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             R::DefaultFormat,
                             "settings-default-format",
                             "settings-default-format-line",
-                            Some("settings-choose"),
+                            None,
                             Detail::DefaultFormat {},
                         ),
                         detail(
                             R::DefaultKeyFormat,
                             "settings-default-key-format",
                             "settings-default-key-format-line",
-                            Some("settings-choose"),
+                            None,
                             Detail::DefaultKeyFormat {},
                         ),
                         Row {

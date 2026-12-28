@@ -113,6 +113,15 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.libraryLoading && store.library?.selected?.item == row.item }
         XCTAssertEqual(store.libraryFilters.query, "marsh")
         XCTAssertEqual(store.librarySelection, row.item)
+
+        // Cited In is a filter under Library. Returning from a document keeps it.
+        let filter = HomeLibraryListId.citedIn(place: String(repeating: "a", count: 64))
+        store.setLibraryFilter(\.list, to: filter)
+        store.select(.thisDocument)
+        XCTAssertEqual(store.section, .thisDocument)
+        store.visitLibrary(nil)
+        XCTAssertEqual(store.libraryFilters.list, filter)
+        XCTAssertEqual(store.libraryFilters.query, "marsh")
     }
 
     func testLibraryAndImportUseTheSameBackThreshold() {
@@ -143,6 +152,15 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.libraryLoading && !store.libraryRows.isEmpty }
         XCTAssertEqual(store.library?.query.query, "")
         XCTAssertTrue(store.filterValue.isEmpty)
+
+        store.visitLibrary(.addedByAi)
+        store.setLibraryFilter(\.query, to: "Quillfeather")
+        store.setLibraryFilter(\.query, to: "")
+        try await eventually { !store.libraryLoading && store.library?.query.list == .addedByAi }
+        XCTAssertTrue(store.libraryRows.isEmpty)
+        store.visitLibrary(nil)
+        try await eventually { !store.libraryLoading && !store.libraryRows.isEmpty }
+        XCTAssertEqual(store.libraryFilters, HomeStore.LibraryFilters())
     }
 
     @MainActor
@@ -360,6 +378,39 @@ final class HomeWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testDroppingOnePDFUsesTheRowUnderThePointerAndLibraryUndo() async throws {
+        let fixture = try Fixture()
+        _ = try fixture.identifyDaemon()
+        let shelf = try fixture.shelf()
+        let before = Data("@book{fern,title={Invented fern}}\n@book{moss,title={Invented moss}}\n".utf8)
+        try before.write(to: shelf)
+        let pdf = fixture.root.appendingPathComponent("Field notes.PDF")
+        let bytes = inventedPDF(pages: ["Invented field notes."])
+        try bytes.write(to: pdf)
+        let store = HomeStore(engine: fixture.client(), libraryFile: shelf, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in XCTFail("Unexpected PDF lookup") })
+        defer { store.close() }
+        await store.load()
+        try await eventually { !store.libraryLoading && store.libraryRows.count == 2 }
+        let target = try XCTUnwrap(store.libraryRows.first { $0.key == "fern" })
+        let other = try XCTUnwrap(store.libraryRows.first { $0.key == "moss" })
+        XCTAssertTrue(target.canAttach)
+        store.drop([pdf], on: target)
+        store.selectLibraryItems([other.item])
+        try await eventually { !store.busy && !store.libraryLoading && store.library?.undo != nil }
+        XCTAssertEqual(store.libraryRows.filter(\.hasPdf).map(\.item), [target.item])
+        XCTAssertEqual(store.libraryRows.count, 2)
+        store.libraryUndo()
+        try await eventually { !store.busy && !store.libraryLoading && store.library?.undo == nil }
+        XCTAssertEqual(try Data(contentsOf: shelf), before)
+        XCTAssertEqual(try Data(contentsOf: pdf), bytes)
+
+        store.drop([pdf])
+        try await eventually { store.intake != nil }
+        XCTAssertEqual(try Data(contentsOf: shelf), before)
+    }
+
+    @MainActor
     func testLibraryDropWaitsForRunningJobAndKeepsItsDestination() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
@@ -520,6 +571,37 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(store.document, document)
         XCTAssertEqual(store.messages[.thisDocument], cancelled.status)
         XCTAssertTrue(remembered.isEmpty)
+    }
+
+    /// The row chosen in the last check must not hide the works a search then finds.
+    @MainActor
+    func testANewReportShowsEveryFindingAndAFormSendsWhatWasTyped() async throws {
+        let fixture = try Fixture()
+        let offer = HomeOffer(number: 0, revision: 7)
+        let answer = HomeWork.answered(offer: offer, values: [RecordValue(id: "label", value: "Invented chapter"),
+                                                              RecordValue(id: "since", value: "2026-01-31")])
+        let findings = ["Invented tides", "Invented lamps"].map {
+            HomeFinding(action: nil, kind: .newWork, location: nil, place: nil, text: $0)
+        }
+        let report = HomeReport(actions: nil, batch: nil, citations: nil, files: [], findings: findings, fixes: nil,
+                                form: nil, link: nil, message: "", note: nil, saved: nil, tools: nil, undo: nil)
+        var requests: [HomeWork] = []
+        let store = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in }, startHome: { request in
+                                  requests.append(request.work)
+                                  let job = AsyncThrowingStream<HomeJobState, Error>.makeStream()
+                                  job.continuation.yield(HomeJobState(cancellable: false, id: 1, openedDocument: nil,
+                                                                      result: .report(report: report), running: false, status: ""))
+                                  job.continuation.finish()
+                                  return job.stream
+                              })
+        defer { store.close() }
+        store.showEvidence(1)
+        XCTAssertEqual(store.evidence, 1)
+        store.run(answer, in: .thisDocument)
+        try await eventually { !store.busy && store.reports[.thisDocument] == report }
+        XCTAssertNil(store.evidence)
+        XCTAssertEqual(requests.first, answer)
     }
 
     func testHomeJobsThroughTheDaemon() async throws {

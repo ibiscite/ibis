@@ -36,8 +36,8 @@ enum MacLayout {
     /// Every Settings row is this tall at least: a title and its one help line.
     static let settingsRowHeight: CGFloat = 2 * iconWidth - DesignTokens.gapRelated
     /// The Ibis window opens at this size and shrinks to the minimum. Its
-    /// sidebar opens at the narrow end and widens up to Settings' sidebar.
-    static let homeSize = CGSize(width: 900, height: 600)
+    /// sidebar starts wide enough for the list names and their counts.
+    static let homeSize = CGSize(width: 1020, height: 660)
     static let homeMinimumSize = CGSize(width: 720, height: 480)
     /// The list keeps a readable width beside the details; the sidebar folds first.
     static let homeListMinimum: CGFloat = 340

@@ -78,6 +78,30 @@ def outcome(ibis, asked, expected, address):
     return "ok" if expected.casefold() in title.casefold() else f"FAILED: got “{title}”"
 
 
+def new_works(ibis):
+    """The filters for DOIs, citing works and dates, with a draft that cites one much cited work."""
+    doi, address = "10.1038/nature12373", "https://api.openalex.org/works/W2741809807"
+    with tempfile.TemporaryDirectory(prefix="ibis-lookups-", ignore_cleanup_errors=True) as home:
+        home = os.path.realpath(home)  # macOS temporary directories can start with the /var symlink.
+        open(os.path.join(home, ".ibis-test-profile"), "x").close()
+        library, draft = os.path.join(home, "empty.bib"), os.path.join(home, "draft.md")
+        open(library, "w").close()
+        with open(draft, "w", encoding="utf-8") as file:
+            file.write(f"See https://doi.org/{doi}.\n")
+        ran = subprocess.run(
+            [ibis, "new-works", draft, "--since", "2024-01-01", "--json", "--file", library], text=True,
+            encoding="utf-8", capture_output=True, env=os.environ | {"IBIS_TEST_PROFILE": "0", "IBIS_CONFIG_DIR": home})
+    answer = json.loads(ran.stdout)
+    if not answer["ok"]:
+        problem = answer["error"].get("reason") or answer["error"]["code"]
+        if problem == "online-limited" or problem in UNANSWERED and not answers(address):
+            return "not checked: the service is down or asks to slow down"
+        return f"FAILED: {problem}"
+    works = answer["data"]["works"]
+    right = works and all([shared["doi"] for shared in work["shared"]] == [doi] for work in works)
+    return "ok" if right else f"FAILED: got {len(works)} works"
+
+
 def zotero_org():
     """Before Ibis files references in a zotero.org collection it asks for exactly those, by key, without their PDFs and
     notes. The library is the public one in zotero.org's own examples."""
@@ -107,6 +131,7 @@ def main():
     with ThreadPoolExecutor() as at_once:
         web = at_once.submit(zotero_org)
         said = list(at_once.map(lambda rows: [(row[0], outcome(ibis, *row)) for row in rows], services.values()))
+        said.append([("openalex.org: new works that share a reference", new_works(ibis))])
         said.append([("zotero.org: two references by key", web.result())])
     for asked, result in itertools.chain(*said):
         print(f"{asked[:60]:60} {result}")

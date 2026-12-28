@@ -2094,6 +2094,89 @@ fn a_check_names_a_trial_number_of_the_wrong_length_where_it_is() {
 }
 
 #[test]
+fn a_document_report_shows_what_leaves_before_it_looks_for_new_works() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("private-draft.md");
+    fs::write(&path, "See https://doi.org/10.5555/nw-one and [@lantern2026].\n").unwrap();
+    let offered = |report: &HomeReport| {
+        let mut actions = report.actions.iter();
+        actions.find(|action| action.label_id == "home-new-works").cloned()
+    };
+    for off in [
+        r#"{"online_actions":false}"#,
+        r#"{"online_actions":true,"online_services":["crossref"]}"#,
+    ] {
+        fs::write(&fixture.settings, off).unwrap();
+        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        assert!(offered(&report).is_none(), "{off}");
+    }
+    let on = r#"{"online_actions":true,"online_services":["openalex"]}"#;
+    fs::write(&fixture.settings, on).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let values = |label: &str, since: &str| {
+        [("label", label), ("since", since)]
+            .map(|(id, value)| RecordValue {
+                id: id.into(),
+                value: value.into(),
+            })
+            .to_vec()
+    };
+    // Nothing is searched for before the DOIs have been shown.
+    let early = fixture.run(HomeWork::Answered {
+        offer: offer(&offered(&report).unwrap()),
+        values: values("", "2026-01-01"),
+    });
+    assert!(early.result.is_none());
+    let ask = fixture.report(HomeWork::Offered {
+        offer: offer(&offered(&report).unwrap()),
+    });
+    let sent: Vec<_> = ask.citations.iter().map(|sent| sent.text.as_str()).collect();
+    assert_eq!(sent, ["10.5555/nw-one"]);
+    let form = ask.form.unwrap();
+    assert_eq!(form.fields[0].value, "private-draft.md");
+    assert!(crate::online::baseline(&form.fields[1].value).is_some());
+
+    // A date still to come gives the form back as it was filled in.
+    let again = fixture.report(HomeWork::Answered {
+        offer: form.offer,
+        values: values("Private label", "9999-01-01"),
+    });
+    let form = again.form.unwrap();
+    let filled: Vec<_> = form.fields.iter().map(|field| field.value.as_str()).collect();
+    assert_eq!(filled, ["Private label", "9999-01-01"]);
+    assert!(form.fields[1].problem.is_some());
+    assert_eq!(again.citations.len(), 1);
+
+    let server = crate::online::tests::Server::new();
+    let mut engine = Fixture::engine().unwrap();
+    engine.online_test_http = Some(Arc::new(server.http()));
+    let work = Work::local(&fixture.settings, Words(Language::English), engine);
+    let dois = vec!["10.5555/nw-one".to_owned(), "10.5555/nw-two".to_owned()];
+    let found = work.new_works(path, dois, 0, &values(" Private label ", "2026-01-01"));
+    let HomeResult::Report { report } = found.unwrap() else {
+        panic!("expected a report")
+    };
+    assert!(report.message.contains("Private label"), "{}", report.message);
+    assert!(report.message.contains("2026-01-01"), "{}", report.message);
+    for request in server.requests.lock().unwrap().iter() {
+        let sent = format!("{}{}", request.line, request.headers).to_lowercase();
+        assert!(!sent.contains("private"), "{sent}");
+    }
+    assert_eq!(report.findings.len(), 3);
+    let first = &report.findings[0];
+    assert!(matches!(first.kind, HomeFindingKind::NewWork));
+    assert!(
+        first
+            .text
+            .contains("Shares 2 references: Invented tides; Invented lamps")
+    );
+    assert!(matches!(
+        &first.action.as_ref().unwrap().target,
+        HomeTarget::OpenLink { url } if url == "https://doi.org/10.5555/nw-both"
+    ));
+}
+
+#[test]
 fn citations_preserve_reverse_library_order_and_repetitions() {
     let mut fixture = Fixture::new();
     fs::write(

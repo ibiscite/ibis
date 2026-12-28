@@ -324,6 +324,9 @@ pub struct PickerSession {
     /// When Return was pressed, until its delivery asks.
     entered: Option<Instant>,
     receipt_loss: Option<(String, String)>,
+    /// A single press on a displayed placeholder. Passive search results can
+    /// redraw the screen between Return and the shell asking for delivery.
+    placeholder_order: Option<(PickerDelivery, String)>,
     /// The main button says Word or Writer gets an editable citation.
     promises_editable: bool,
     /// Writer's add-on takes it, not a paste into Word.
@@ -1040,8 +1043,16 @@ impl PickerSession {
             .collect()
     }
 
-    /// A replaced clipboard puts the pending citation back on the shelf.
-    pub(super) fn copy_resume(&mut self) -> PickerResume {
+    /// A replaced clipboard restores a placeholder's search, never the paper
+    /// that happened to be highlighted under Commands.
+    pub(super) fn copy_resume(&mut self, placeholder: bool) -> PickerResume {
+        if placeholder {
+            return PickerResume {
+                query: self.query.clone(),
+                read_query: self.read_query,
+                ..PickerResume::default()
+            };
+        }
         let entries = self.pending();
         let origins = self.pending_origins(&entries, &self.filled_on_shelf());
         if self.corrects() {
@@ -1064,6 +1075,16 @@ impl PickerSession {
             item.origin = origin;
         }
         self.with_missing_and_waiting(draft).into()
+    }
+
+    pub(super) fn restore_copy(&mut self, engine: &Engine, resume: PickerResume) -> Result<(), EngineError> {
+        if resume.query.is_empty() {
+            self.resume_citation(engine, resume);
+            return Ok(());
+        }
+        self.query = resume.query;
+        self.read_query = resume.read_query;
+        self.search(engine)
     }
 
     pub(super) fn read_search(&self) -> bool {
@@ -1127,6 +1148,7 @@ impl PickerSession {
 
     /// After a delivery or Start Over, there is no citation left to resume.
     pub fn delivered(&mut self) {
+        self.placeholder_order = None;
         self.editor_has_it = false;
         self.correction = None;
         self.waiting = None;
@@ -1437,6 +1459,7 @@ impl PickerSession {
     pub(super) fn observe_input(&mut self, intent: &PickerIntent) -> Option<String> {
         self.early = self.early.filter(|_| intent.is_passive());
         if !intent.is_passive() {
+            self.placeholder_order = None;
             self.passage_due = None;
             self.passages = None;
         }
@@ -2376,7 +2399,7 @@ impl PickerSession {
 
     fn mark(&mut self, item: ItemRef) {
         if self.palette_rows.contains(&item) {
-            if self.lookup_row(&item) {
+            if self.lookup_row(&item) || !self.palette_open && self.placeholder_row(&item) {
                 self.clear_selection();
                 if let Some(typing) = self.typed.last_mut() {
                     typing.picked = None;
@@ -3807,9 +3830,13 @@ impl PickerSession {
             });
         let card = self.offers_lookup_on_card(&online);
         // While the question to go online stands, it says so itself.
-        let sends = (online.contains(&PickerActionId::LookupOnline) && !self.awaiting_lookup_consent())
-            .then(|| crate::online::sent(&self.query))
+        let disclosure = (online.contains(&PickerActionId::LookupOnline) || self.awaiting_lookup_consent())
+            .then(|| self.disclosure(engine))
             .flatten();
+        let sends = disclosure
+            .as_ref()
+            .filter(|_| !self.awaiting_lookup_consent())
+            .map(crate::online::Disclosure::token);
         let lookup = sends
             .as_deref()
             .filter(|_| {
@@ -3824,7 +3851,8 @@ impl PickerSession {
                     && !self.query.trim_start().starts_with('-')
             })
             .filter(|_| crate::online::lookup_input::offers_row(engine, &self.query))
-            .and_then(|_| crate::online::say_sent(language, "picker-look-sends", &self.query, &[]));
+            .and(disclosure.as_ref())
+            .map(|line| line.say(language, "picker-look-sends", &[]));
         // With no match, the card or the marked row has the same line and button.
         let online_notice = input
             .is_none()
@@ -3833,7 +3861,7 @@ impl PickerSession {
                     language,
                     &online,
                     sends.as_deref().filter(|_| !card && lookup.is_none()),
-                    &self.query,
+                    disclosure.as_ref(),
                 )
             })
             .flatten();
@@ -3899,6 +3927,9 @@ impl PickerSession {
             .unwrap_or_default();
         let snapshot = engine.snapshot().ok();
         let quick_look = self.quick_look_available(engine);
+        let placeholder = (input.is_some() || lookup.is_some())
+            .then(|| self.placeholder())
+            .flatten();
         let mut screen = ScreenInput {
             language,
             library: self.opening.library.as_ref(),
@@ -3908,6 +3939,7 @@ impl PickerSession {
             practice_words: self.practice_words.as_deref().unwrap_or("shannon"),
             presentation: &self.presentation,
             delivery_plan,
+            placeholder: placeholder.as_ref().map(|mark| mark.label(language)),
             reference_list_bibtex: self.reference_list_kind() == Some(ReferenceListKind::Bibtex),
             reference_list: self.reference_list(engine).map(|list| {
                 let plan = super::delivery::plan(
@@ -3923,7 +3955,8 @@ impl PickerSession {
             target_app: self.opening.target_app.as_ref().map(|app| app.id.as_str()),
             query: &self.query,
             sends: sends.as_deref(),
-            question: self.question(),
+            disclosure: disclosure.as_ref(),
+            question: self.question(disclosure.as_ref()),
             has_rows: input.is_some() || self.rows().next().is_some(),
             hidden: self.found.as_ref().and_then(|found| found.hidden.as_ref()),
             palette: input.is_some(),
@@ -3985,7 +4018,8 @@ impl PickerSession {
         {
             empty.title.clone_from(message);
             empty.detail = (sends.as_ref())
-                .and_then(|_| crate::online::say_sent(language, "picker-online-sends", &self.query, &[]));
+                .and(disclosure.as_ref())
+                .map(|line| line.say(language, "picker-online-sends", &[]));
         }
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
         let mut sections = self
@@ -4143,6 +4177,9 @@ impl PickerSession {
                     .collect();
             }
         }
+        if highlight.as_ref().is_some_and(|id| self.placeholder_row(id)) {
+            reads_as = Some(catalogue::say(language, "picker-placeholder-fill", &[]));
+        }
         screen.sections = sections;
         let keyed = preview
             .as_ref()
@@ -4275,7 +4312,7 @@ impl PickerSession {
             forms: if self.is_editor() { Vec::new() } else { self.forms() },
             status,
         };
-        self.note_shown(&state, proposed);
+        self.note_shown(&state, proposed, placeholder);
         state
     }
 }

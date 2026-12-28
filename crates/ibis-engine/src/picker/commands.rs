@@ -46,6 +46,7 @@ pub(crate) enum Keywords {
 pub(crate) enum Run {
     Link(Link),
     Native,
+    Placeholder,
     Deliver(DeliveryVariant),
     Session(fn() -> PickerIntent),
     Connection(fn() -> PickerIntent),
@@ -126,7 +127,7 @@ pub(crate) struct Command {
 impl Command {
     pub fn intent(&self, selected: Option<&ItemRef>, edit: Option<&PickerEditTarget>) -> Option<PickerIntent> {
         Some(match self.run {
-            Run::Native | Run::Link(_) | Run::Deliver(_) => return None,
+            Run::Native | Run::Placeholder | Run::Link(_) | Run::Deliver(_) => return None,
             Run::Connection(bind) | Run::Session(bind) => bind(),
             Run::Item(bind) => bind(selected?.clone(), edit.filter(|t| Some(&t.item) == selected).cloned()),
             Run::Online => I::Online {

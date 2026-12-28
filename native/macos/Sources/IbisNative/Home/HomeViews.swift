@@ -8,6 +8,18 @@ struct HomeSidebar: View {
     enum Item: Hashable {
         case document(URL)
         case section(HomeSection)
+        case list(HomeLibraryListId)
+    }
+
+    // Per-document lists can run to hundreds. Keep those in Filter and Sort.
+    private var sidebarLists: [HomeLibraryList] {
+        (store.library?.lists ?? []).filter { list in
+            switch list.id {
+            case .citedIn: false
+            case .citedSinceOpening: list.count > 0 || store.libraryFilters.list == list.id
+            case .addedByAi, .cited: true
+            }
+        }
     }
 
     private var selection: Binding<Item?> {
@@ -15,11 +27,14 @@ struct HomeSidebar: View {
             if store.section == .thisDocument {
                 return store.document.map { .document(URL(fileURLWithPath: $0.path)) }
             }
+            if let id = store.libraryFilters.list, sidebarLists.contains(where: { $0.id == id }) { return .list(id) }
             return .section(store.section)
         } set: { item in
             switch item {
             case let .document(url):
                 if store.document?.path == url.path { store.select(.thisDocument) } else { store.open(url) }
+            case .section(.library): store.visitLibrary(nil)
+            case let .list(id): store.visitLibrary(id)
             case let .section(section): store.select(section)
             case nil: break
             }
@@ -30,9 +45,22 @@ struct HomeSidebar: View {
         List(selection: selection) {
             if let words = store.model?.words {
                 if let library = store.model?.sections.first(where: { $0.section == .library }) {
-                    row(library.title, symbol: icon(.library), selected: store.section == .library,
+                    row(library.title, symbol: icon(.library), selected: selection.wrappedValue == .section(.library),
                         anchor: HomeSection.library.rawValue)
                         .tag(Item.section(.library))
+                    ForEach(sidebarLists, id: \.id) { list in
+                        Label(list.title, systemImage: list.symbol)
+                            .lineLimit(1)
+                            .help(list.title)
+                            .badge(Int(clamping: list.count))
+                            .tag(Item.list(list.id))
+                    }
+                    if let check = store.overview?.actions.first(where: { $0.target == .checkLibrary }) {
+                        HomeActionButton(store: store, action: check, symbol: "checklist")
+                            .buttonStyle(.plain)
+                            .selectionDisabled()
+                            .disabled(store.section != .library || store.libraryLoading || store.libraryReadError != nil)
+                    }
                 }
                 Section {
                     ForEach(store.sidebarDocuments, id: \.self) { url in
@@ -244,6 +272,7 @@ private struct HomeDocumentView: View {
                             }
                         }
                     }
+                    if let form = report.form { HomeReportForm(store: store, form: form).id(form) }
                     if !report.findings.isEmpty {
                         Section {
                             if let action = report.batch, let batch = action.batch {
@@ -265,7 +294,8 @@ private struct HomeDocumentView: View {
                             }
                         } header: {
                             HStack {
-                                Text(words.needsAttention)
+                                // New works are results, not problems.
+                                if report.findings.contains(where: { $0.kind != .newWork }) { Text(words.needsAttention) }
                                 Spacer()
                                 if let tools = report.tools { reviewControls(tools) }
                             }
@@ -288,6 +318,39 @@ private struct HomeDocumentView: View {
             .formStyle(.grouped)
             .disabled(store.busy && store.job == nil)
         }
+    }
+}
+
+/// The fields a report asks for. A newer report's form starts from its own values.
+private struct HomeReportForm: View {
+    @ObservedObject var store: HomeStore
+    let form: HomeForm
+    @State private var values: [String: String] = [:]
+    @FocusState private var focus: String?
+
+    var body: some View {
+        Section {
+            ForEach(form.fields.filter(\.visible), id: \.id) { field in
+                TextField(field.label, text: Binding(get: { values[field.id] ?? field.value }, set: { values[field.id] = $0 }))
+                    .focused($focus, equals: field.id)
+                    .accessibilityIdentifier("home-form-\(field.id)")
+                    .onSubmit(submit)
+                if let problem = field.problem { Text(problem).foregroundStyle(.red) }
+            }
+            Button(form.submit, action: submit)
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("home-form-submit")
+                .accessibilityHint(form.help)
+                .help(form.help)
+        }
+        .disabled(store.busy)
+        .onAppear { focus = form.fields.first { $0.problem != nil }?.id }
+    }
+
+    private func submit() {
+        store.run(.answered(offer: form.offer, values: form.fields.map {
+            RecordValue(id: $0.id, value: values[$0.id] ?? $0.value)
+        }))
     }
 }
 
@@ -433,5 +496,16 @@ struct CitationStyleSearch: View {
     private func select(_ style: SettingsCatalogueOption?) {
         selection = style
         choosing = false
+    }
+}
+
+extension HomeLibraryList {
+    var symbol: String {
+        switch id {
+        case .cited: "quote.opening"
+        case .citedSinceOpening: "clock"
+        case .addedByAi: "sparkles"
+        case .citedIn: "doc.text"
+        }
     }
 }

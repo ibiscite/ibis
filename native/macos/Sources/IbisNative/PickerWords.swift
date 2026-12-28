@@ -873,6 +873,7 @@ enum PickerWord {
     case previewErrorSlow
     case previewErrorUnavailable
     case previewFind
+    case previewFindHint
     case previewFindIncomplete
     case previewFindOneUnknown
     case previewFitWidth
@@ -915,6 +916,7 @@ enum PickerWord {
     case previewPreviousMatch
     case previewPreviousPage
     case previewPrint
+    case previewQuoteLimited
     case previewReading
     case previewReadingSlow
     case previewRecent
@@ -1872,6 +1874,7 @@ enum PickerWords {
             .previewErrorSlow: "استغرق فتح ملف PDF هذا وقتًا طويلًا جدًا",
             .previewErrorUnavailable: "تعذّر على Ibis فتح ملف PDF هذا",
             .previewFind: "بحث",
+            .previewFindHint: "Find words or “a quotation”",
             .previewFindIncomplete: "البحث غير مكتمل",
             .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "ملاءمة العرض",
@@ -1914,6 +1917,7 @@ enum PickerWords {
             .previewPreviousMatch: "النتيجة السابقة",
             .previewPreviousPage: "الصفحة السابقة",
             .previewPrint: "طباعة…",
+            .previewQuoteLimited: "Showing up to 100 matches per page. Try a longer quotation.",
             .previewReading: "Reading this page…",
             .previewReadingSlow: "Reading this page took too long. Try again.",
             .previewRecent: "افتح PDF…",
@@ -2807,6 +2811,7 @@ enum PickerWords {
             .previewErrorSlow: "This PDF took too long to open",
             .previewErrorUnavailable: "Ibis couldn’t open this PDF",
             .previewFind: "Find",
+            .previewFindHint: "Find words or “a quotation”",
             .previewFindIncomplete: "Search incomplete",
             .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "Fit Width",
@@ -2849,6 +2854,7 @@ enum PickerWords {
             .previewPreviousMatch: "Previous Match",
             .previewPreviousPage: "Previous Page",
             .previewPrint: "Print…",
+            .previewQuoteLimited: "Showing up to 100 matches per page. Try a longer quotation.",
             .previewReading: "Reading this page…",
             .previewReadingSlow: "Reading this page took too long. Try again.",
             .previewRecent: "Open PDF…",
@@ -3742,6 +3748,7 @@ enum PickerWords {
             .previewErrorSlow: "Este PDF tardó demasiado en abrirse",
             .previewErrorUnavailable: "Ibis no pudo abrir este PDF",
             .previewFind: "Buscar",
+            .previewFindHint: "Find words or “a quotation”",
             .previewFindIncomplete: "Búsqueda incompleta",
             .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "Ajustar al ancho",
@@ -3784,6 +3791,7 @@ enum PickerWords {
             .previewPreviousMatch: "Coincidencia anterior",
             .previewPreviousPage: "Página anterior",
             .previewPrint: "Imprimir…",
+            .previewQuoteLimited: "Showing up to 100 matches per page. Try a longer quotation.",
             .previewReading: "Reading this page…",
             .previewReadingSlow: "Reading this page took too long. Try again.",
             .previewRecent: "Abrir PDF…",
@@ -4677,6 +4685,7 @@ enum PickerWords {
             .previewErrorSlow: "このPDFを開くのに時間がかかりすぎました",
             .previewErrorUnavailable: "IbisでこのPDFを開けませんでした",
             .previewFind: "検索",
+            .previewFindHint: "Find words or “a quotation”",
             .previewFindIncomplete: "検索が完了しませんでした",
             .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "幅に合わせる",
@@ -4719,6 +4728,7 @@ enum PickerWords {
             .previewPreviousMatch: "前の検索結果",
             .previewPreviousPage: "前のページ",
             .previewPrint: "印刷…",
+            .previewQuoteLimited: "Showing up to 100 matches per page. Try a longer quotation.",
             .previewReading: "Reading this page…",
             .previewReadingSlow: "Reading this page took too long. Try again.",
             .previewRecent: "PDFを開く…",
@@ -5612,6 +5622,7 @@ enum PickerWords {
             .previewErrorSlow: "打开此 PDF 超时",
             .previewErrorUnavailable: "Ibis 无法打开此 PDF",
             .previewFind: "查找",
+            .previewFindHint: "Find words or “a quotation”",
             .previewFindIncomplete: "搜索未完成",
             .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "适合宽度",
@@ -5654,6 +5665,7 @@ enum PickerWords {
             .previewPreviousMatch: "上一个匹配项",
             .previewPreviousPage: "上一页",
             .previewPrint: "打印…",
+            .previewQuoteLimited: "Showing up to 100 matches per page. Try a longer quotation.",
             .previewReading: "Reading this page…",
             .previewReadingSlow: "Reading this page took too long. Try again.",
             .previewRecent: "打开 PDF…",

@@ -1071,9 +1071,9 @@ enum SettingsDeclaration {
                     id: "formats",
                     rows: [
                         SettingsRow(
-                            binding: .control,
+                            binding: .detailLink,
                             capability: .always,
-                            control: .detail(button: "settings-choose", target: .defaultFormat),
+                            control: .detail(button: nil, target: .defaultFormat),
                             enabledWhen: nil,
                             help: "settings-default-format-line",
                             helpLine: "settings-default-format-line",
@@ -1084,9 +1084,9 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .control,
+                            binding: .detailLink,
                             capability: .always,
-                            control: .detail(button: "settings-choose", target: .defaultKeyFormat),
+                            control: .detail(button: nil, target: .defaultKeyFormat),
                             enabledWhen: nil,
                             help: "settings-default-key-format-line",
                             helpLine: "settings-default-key-format-line",
@@ -4151,6 +4151,7 @@ enum SettingsDeclaration {
         "preview-error-slow": .previewErrorSlow,
         "preview-error-unavailable": .previewErrorUnavailable,
         "preview-find": .previewFind,
+        "preview-find-hint": .previewFindHint,
         "preview-find-incomplete": .previewFindIncomplete,
         "preview-find-one-unknown": .previewFindOneUnknown,
         "preview-fit-width": .previewFitWidth,
@@ -4193,6 +4194,7 @@ enum SettingsDeclaration {
         "preview-previous-match": .previewPreviousMatch,
         "preview-previous-page": .previewPreviousPage,
         "preview-print": .previewPrint,
+        "preview-quote-limited": .previewQuoteLimited,
         "preview-reading": .previewReading,
         "preview-reading-slow": .previewReadingSlow,
         "preview-recent": .previewRecent,

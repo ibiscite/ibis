@@ -818,6 +818,8 @@ fn prompts_offer_citation_and_evidence_checks_with_completed_arguments() {
         "quote",
         "unverified",
         "ibis preview --evidence",
+        "quote_range",
+        "original citation",
     ] {
         assert!(text.contains(term), "{term} missing from {text}");
     }

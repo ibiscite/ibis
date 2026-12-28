@@ -37,6 +37,13 @@ pub(crate) enum Target {
     Archive {
         url: String,
     },
+    /// Until every DOI has been `shown`, only show them, with a form for the label and the date.
+    NewWorks {
+        path: String,
+        dois: Vec<String>,
+        unresolved: usize,
+        shown: bool,
+    },
     Rename(Rename),
     /// Add references to the manuscript's own `.bib` under the keys it cites.
     Add {
@@ -85,10 +92,12 @@ impl Target {
                 extensions: vec!["bib".into()],
             },
             Self::CheckLibrary => HomeTarget::CheckLibrary {},
-            Self::ZoteroCollection { .. } | Self::Archive { .. } | Self::Rename(_) => HomeTarget::Run {
-                offer,
-                clears_report: self.ends_report(),
-            },
+            Self::ZoteroCollection { .. } | Self::Archive { .. } | Self::NewWorks { .. } | Self::Rename(_) => {
+                HomeTarget::Run {
+                    offer,
+                    clears_report: self.ends_report(),
+                }
+            }
             Self::Add { document, .. } => HomeTarget::Change {
                 offer,
                 recheck: Some(document.clone()),

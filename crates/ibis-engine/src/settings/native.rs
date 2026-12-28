@@ -304,8 +304,7 @@ pub fn change_settings(
             return read_settings(SettingsReadRequest::Read {}, owner, opened);
         }
         SettingsChangeRequest::SetOnlineService { service, on } => {
-            return change(owner, opened, |portable| {
-                let services = portable.edit_online_services();
+            return change_services(owner, opened, |services| {
                 if on {
                     services.insert(service);
                 } else {
@@ -795,10 +794,36 @@ fn change(
     let saved = save(owner, |settings| {
         change(&mut settings.portable);
     })?;
+    changed(&saved, owner, opened)
+}
+
+fn change_services(
+    owner: &Owner,
+    opened: Option<&Opened>,
+    edit: impl FnOnce(&mut std::collections::BTreeSet<OnlineService>),
+) -> Result<SettingsResult, EngineError> {
+    // Validate in the same transaction as the grant, even for a stale Settings page.
+    let (saved, ()) = owner.change(|settings| {
+        let services = settings.portable.edit_online_services();
+        let lab = crate::online::catalogue_search::LAB.configured(&settings.device);
+        // A stale, manually edited grant must not prevent revoking other grants.
+        if lab.is_err() {
+            services.remove(&OnlineService::Lab);
+        }
+        edit(services);
+        if services.contains(&OnlineService::Lab) {
+            lab?;
+        }
+        Ok::<_, EngineError>(())
+    })?;
+    changed(&saved, owner, opened)
+}
+
+fn changed(saved: &Settings, owner: &Owner, opened: Option<&Opened>) -> Result<SettingsResult, EngineError> {
     if !saved.portable.recent_citations() || !saved.portable.learn_search() {
         crate::recents::clear_disabled(owner.path()).map_err(|_| ErrorCode::SourceUnavailable)?;
     }
-    result(&saved, owner.path(), opened)
+    result(saved, owner.path(), opened)
 }
 
 /// How a preference is kept in the saved file.
@@ -1174,7 +1199,7 @@ pub fn settings_backup(
 }
 
 /// The state words of the rows that open a page of their own.
-fn row_states(pause_ai: bool, folder: Option<&SettingsBackupFolder>) -> Vec<SettingsRowState> {
+fn row_states(settings: &Settings, folder: Option<&SettingsBackupFolder>) -> Vec<SettingsRowState> {
     declaration::LINK_ROWS
         .into_iter()
         .map(|row| {
@@ -1193,7 +1218,19 @@ fn row_states(pause_ai: bool, folder: Option<&SettingsBackupFolder>) -> Vec<Sett
                     };
                     return SettingsRowState { row, text };
                 }
-                _ if pause_ai => "settings-state-paused",
+                SettingsRowId::DefaultFormat | SettingsRowId::DefaultKeyFormat => {
+                    let chosen = if row == SettingsRowId::DefaultFormat {
+                        &settings.portable.output
+                    } else {
+                        &settings.portable.key_output
+                    };
+                    if let Some(id) = chosen {
+                        let text = outputs::find(id).map_or_else(|| id.clone(), |entry| format_option(&entry).label);
+                        return SettingsRowState { row, text };
+                    }
+                    "settings-format-default"
+                }
+                _ if settings.device.pause_ai => "settings-state-paused",
                 _ => "settings-state-on",
             };
             SettingsRowState {
@@ -1346,7 +1383,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
         library_sources: None,
         recommended_login: None,
         online_services: portable.online_services().into_iter().collect(),
-        row_states: row_states(settings.device.pause_ai, backup_folder.as_ref()),
+        row_states: row_states(settings, backup_folder.as_ref()),
         first_run: settings.first_run(),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
@@ -1510,10 +1547,35 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
             "editor_endpoint" => SettingsChangeRequest::SetEditorEndpoint { on: boolean()? },
             "unpaywall_email" => SettingsChangeRequest::SetUnpaywallEmail { email: choice()? },
             "backup_folder" => SettingsChangeRequest::SetBackupFolder { folder: choice()? },
+            "lab_catalogue" => {
+                let lab: Option<crate::online::catalogue_search::LabCatalogue> =
+                    serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
+                if let Some(catalogue) = &lab {
+                    catalogue.validate()?;
+                }
+                return change_device(owner, |settings| {
+                    if settings.device.lab_catalogue != lab {
+                        settings.portable.edit_online_services().remove(&OnlineService::Lab);
+                        settings.device.lab_catalogue = lab;
+                    }
+                });
+            }
+            "bnf_endpoint" => {
+                let address = choice()?;
+                if let Some(url) = &address {
+                    crate::online::catalogue_search::validate_endpoint(url, OnlineService::Bnf)?;
+                }
+                return change_device(owner, |settings| {
+                    if settings.device.bnf_endpoint != address {
+                        settings.portable.edit_online_services().remove(&OnlineService::Bnf);
+                        settings.device.bnf_endpoint = address;
+                    }
+                });
+            }
             "online_services" => {
                 let services: std::collections::BTreeSet<OnlineService> =
                     serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
-                return change(owner, None, |portable| *portable.edit_online_services() = services).map(drop);
+                return change_services(owner, None, |selected| *selected = services).map(drop);
             }
             "pinned_styles" => {
                 let pins: Vec<String> = serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
@@ -1651,6 +1713,8 @@ fn structured_key(key: &str) -> bool {
             | "ai_log_queries"
             | "attachment_text"
             | "attachment_text_once"
+            | "lab_catalogue"
+            | "bnf_endpoint"
             | "online_services"
             | "unpaywall_email"
     ) || attachment_key(key).is_some()
@@ -1992,6 +2056,34 @@ mod tests {
             finish(WritingPlace::Anywhere, !practiced);
             assert_eq!(owner.read().settings, saved);
         }
+    }
+
+    #[test]
+    fn citing_rows_show_the_current_document_and_key_formats_even_when_ai_is_paused() {
+        let mut settings = Settings::default();
+        let shown = |settings: &Settings, id| {
+            row_states(settings, None)
+                .into_iter()
+                .find(|state| state.row == id)
+                .unwrap()
+                .text
+        };
+        assert_eq!(
+            shown(&settings, SettingsRowId::DefaultFormat),
+            catalogue::say(None, "settings-format-default", &[])
+        );
+        settings.device.pause_ai = true;
+        settings.portable.output = Some("ieee".into());
+        settings.portable.key_output = Some("pandoc".into());
+        assert_eq!(shown(&settings, SettingsRowId::DefaultFormat), "IEEE");
+        assert_eq!(
+            shown(&settings, SettingsRowId::DefaultKeyFormat),
+            format_option(&outputs::find("pandoc").unwrap()).label
+        );
+        assert_eq!(
+            shown(&settings, SettingsRowId::AiPermission),
+            catalogue::say(None, "settings-state-paused", &[])
+        );
     }
 
     #[test]

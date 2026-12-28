@@ -15,10 +15,11 @@ struct IntegrationRow: View {
                 }
             }
         } label: {
-            Text(SettingsDeclaration.text(row.label))
-            Text(SettingsDeclaration.text(row.helpLine)).foregroundStyle(supportingInk)
-            if let status = pane.progress ?? pane.result?.status, !status.isEmpty {
-                Text(status).foregroundStyle(supportingInk)
+            Text(SettingsDeclaration.text(row.label)).macTextStyle(.body)
+            let help = SettingsDeclaration.text(row.helpLine)
+            Text(help).macTextStyle(.subheadline).foregroundStyle(supportingInk)
+            if let status = pane.progress ?? pane.result?.status, !status.isEmpty, status != help {
+                Text(status).macTextStyle(.callout)
             }
             if let problem = pane.failure ?? pane.result?.problem {
                 SettingsWarning(message: problem)
@@ -38,9 +39,9 @@ struct IntegrationRow: View {
                     BareSwitch(vault.name, isOn: Binding(get: { vault.installed }, set: { _ in pane.ask(vault.toggle) }))
                 }
             } label: {
-                Text(vault.name)
-                Text(vault.path).foregroundStyle(supportingInk)
-                Text(vault.status).foregroundStyle(supportingInk)
+                Text(vault.name).macTextStyle(.body)
+                Text(vault.path).macTextStyle(.subheadline).foregroundStyle(supportingInk)
+                Text(vault.status).macTextStyle(.callout)
             }
             .disabled(pane.busy)
             .help(vault.path)

@@ -95,9 +95,9 @@ final class SettingsSearchTests: XCTestCase {
             return view.subviews.contains(where: revealedBelowTheFold)
         }
 
-        let sizes = [NSSize(width: CGFloat(LayoutTokens.settingsWidth), height: CGFloat(LayoutTokens.settingsHeight)),
-                     NSSize(width: CGFloat(LayoutTokens.settingsMinWidth), height: CGFloat(LayoutTokens.settingsMinHeight))]
-        for size in sizes {
+        let opening = NSSize(width: CGFloat(LayoutTokens.settingsWidth), height: CGFloat(LayoutTokens.settingsHeight))
+        let minimum = NSSize(width: CGFloat(LayoutTokens.settingsMinWidth), height: CGFloat(LayoutTokens.settingsMinHeight))
+        for (size, larger) in [(opening, false), (minimum, false), (opening, true)] {
             _ = try await engine.setPreference(.giveBackClipboard, .boolean(false))
             let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                                 pasteAccess: { true }) { _ in }
@@ -109,6 +109,10 @@ final class SettingsSearchTests: XCTestCase {
                 settings.reviewTextSize != nil && window.title == SettingsPane.general.title
             }
 
+            if larger {
+                settings.useLargerTextForReview()
+                try await eventually { settings.reviewTextSize == true }
+            }
             let find = try keyEvent("f", key: UInt16(kVK_ANSI_F), flags: [.command], to: window)
             XCTAssertTrue(window.performKeyEquivalent(with: find))
             try await eventually(details: "⌘F focuses search at \(size).", observed: window.focusSnapshot) {
@@ -137,6 +141,12 @@ final class SettingsSearchTests: XCTestCase {
                                  observed: window.focusSnapshot) {
                 window.title == SettingsPane.citing.title && !field.hasFocus
                     && window.contentView.map(revealedBelowTheFold) == true
+            }
+            if size == opening {
+                // Return only dismisses the sidebar when the window is compact.
+                try await eventually(details: "Sidebar search stays visible after Return (larger text: \(larger)).") {
+                    field.window == window && !field.isHiddenOrHasHiddenAncestor && !field.visibleRect.isEmpty
+                }
             }
         }
     }
