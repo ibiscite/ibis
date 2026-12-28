@@ -422,6 +422,7 @@ macro_rules! rows {
                     "minimum": (Self::$shell == Self::DeliveryReceipt).then(crate::picker::delivery::minimum),
                     "held_failure": (Self::$shell == Self::DeliveryReceipt).then_some("wordInsertFailed"),
                     "ack": (Turn::$turn == Turn::Held).then(|| schema_for!(DeliveryAck)),
+                    "news": (Self::$shell == Self::ChangesSubscribe).then(|| schema_for!(ibis_core::contract::events::Event)),
                     "docs": concat!($($shell_doc),+).trim(),
                     "params": Self::$shell.params_schema(),
                     "result": Self::$shell.result_schema(),
@@ -1000,7 +1001,7 @@ rows! {
     shell {
         /// The shell's interface language, sent first on each new connection.
         Hello "picker/hello": PickerHelloRequest => PickerHelloResult { turn: Read, deadline: Startup }
-        /// Take a fresh snapshot and follow changes on this connection.
+        /// Hear what stands now and every later change on this connection.
         ChangesSubscribe "changes/subscribe": Subscribe => Subscribed { turn: Read, deadline: Read }
         /// The paste policy for an app, read before the system captures it.
         CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => PasteChoice { turn: Read, deadline: Read }

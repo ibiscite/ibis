@@ -110,7 +110,14 @@ fn cover_every_method(fixtures: &[(&str, Vec<Turn>)]) {
         } else {
             replied.contains(method.as_str())
         };
-        assert!(covered, "{method} has no captured reply: {:?}", turns().filter(|t| t.method == *method).map(|t| &t.reply).collect::<Vec<_>>());
+        assert!(
+            covered,
+            "{method} has no captured reply: {:?}",
+            turns()
+                .filter(|t| t.method == *method)
+                .map(|t| &t.reply)
+                .collect::<Vec<_>>()
+        );
     }
     // A refusal in each family: the picker session, its practice and settings.
     for family in ["picker/deliver", "picker/practice", "settings/", "home/"] {
@@ -184,7 +191,9 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     );
     assert!(report.text.contains(&engine), "{}", report.text);
     assert!(
-        report.text.ends_with("  com.example.notes unknown: secure-input\n"),
+        report
+            .text
+            .ends_with("  com.example.notes unknown: copied (secure-input)\n"),
         "{}",
         report.text
     );
