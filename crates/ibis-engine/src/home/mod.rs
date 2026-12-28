@@ -822,6 +822,13 @@ impl Work {
         {
             self.phase("home-loading-library")?;
             let profile = saved.device.zotero_profile.as_deref();
+            // A document that names its own bibliography can be checked without the library.
+            let names_own = |path: &str| {
+                crate::chosen::file(Path::new(path))
+                    .ok()
+                    .and_then(|file| crate::bibliography_files(&file, &self.cancel).ok())
+                    .is_some_and(|(files, _)| !files.is_empty())
+            };
             let optional = match &work {
                 CheckDocument { path }
                 | CheckDocumentLocal { path }
@@ -835,10 +842,8 @@ impl Work {
                 | Share {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
-                } => crate::chosen::file(Path::new(path))
-                    .ok()
-                    .and_then(|file| crate::bibliography_files(&file, &self.cancel).ok())
-                    .is_some_and(|(files, _)| !files.is_empty()),
+                } => names_own(path),
+                Offered { .. } => matches!(&target, Some(Target::CompareSet { path, .. }) if names_own(path)),
                 _ => false,
             };
             if let Err(error) = self.engine.open_chosen(source.as_ref(), profile, &self.cancel)
@@ -850,7 +855,8 @@ impl Work {
         if matches!(
             work,
             CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
-        ) {
+        ) || matches!(target, Some(Target::CompareSet { .. }))
+        {
             self.shown.library(source.as_ref());
         }
         self.verify(&mut work, source.as_ref())?;
@@ -873,6 +879,7 @@ impl Work {
                 Some(Target::ZoteroCollection {
                     path, library, confirm, ..
                 }) => self.collection(path, library, confirm),
+                Some(Target::CompareSet { path, set }) => self.check_against(self.standing(&path)?, false, Some(&set)),
                 Some(Target::Rename(rename)) => self.rename_key(rename),
                 Some(Target::Archive { url }) => self.archive(url),
                 Some(Target::NewWorks {

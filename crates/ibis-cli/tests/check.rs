@@ -213,6 +213,27 @@ fn a_reference_set_locks_the_cited_records_for_co_authors() {
          Read Pandoc citation markers such as [@key, p. 12].\nChecked against refs.bib.\n"
     );
 
+    // A new revision is shown beside the saved one, without saying which is newer.
+    project.library("Invented seas");
+    let library = std::fs::read_to_string(project.home.path().join("refs.bib")).unwrap();
+    project.write(
+        "refs.bib",
+        &library.replace(
+            "year = {2018}",
+            "date = {2019-02-03}, version = {2}, doi = {10.5555/seas.v2}",
+        ),
+    );
+    let (status, stdout, _) = project.run(&["check", "draft.md", "--set", "references.json"]);
+    assert_eq!(status, 1);
+    assert!(
+        stdout.starts_with(
+            "1:21\tokafor2018\tThe record changed since the reference set was written\n\
+             \t\tSaved: no version, dated 2018, no DOI. \
+             In your library now: version 2, dated 2019-02-03, DOI 10.5555/seas.v2.\n"
+        ),
+        "{stdout}"
+    );
+
     let (status, stdout, _) = project.run(&["check", "draft.md", "--set", "missing.json"]);
     assert_eq!(
         (status, stdout.as_str()),

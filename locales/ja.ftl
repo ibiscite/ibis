@@ -3808,3 +3808,21 @@ loss-publication-date = 出版日
 source-warning-key-case = 大文字と小文字だけが異なる引用キーがあります。Ibis は両方の文献を保持しました。
 
 home-export-short-dates = RIS では { $count } 件の文献の出版日を短縮または省略しました。
+
+home-check-changed = { $key }は文献の保存後に変更されました
+home-check-key-changed = { $key }は現在、別の文献を指している可能性があります
+home-check-not-in-set = 保存した文献に{ $key }がありません
+home-check-keyless-not-in-set = 引用した文献が保存済みの文献に含まれていません
+home-check-twice-in-set = 保存した文献に{ $key }が2件あります
+home-check-uncompared = { $key }を保存した文献と比較できませんでした
+revision-changed = 保存時：{ $saved }。現在のライブラリ：{ $current }。
+revision-version = バージョン { $value }
+revision-no-version = バージョンなし
+revision-date = 日付 { $value }
+revision-no-date = 日付なし
+revision-doi = DOI { $value }
+revision-no-doi = DOIなし
+home-compare-set = { $file }と比較
+home-compare-set-help = { $file }の保存後に変更された引用文献を確認します。ファイルは変更されません。
+home-compared-set = { $file }と比較しました。ファイルは変更されていません。
+home-set-unreadable = 保存した文献を読み込めませんでした。再度書き出すか、「書類を確認」を選んでください。

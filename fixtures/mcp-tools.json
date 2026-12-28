@@ -832,6 +832,39 @@
                   },
                   "problem": {
                     "type": "string"
+                  },
+                  "revision": {
+                    "properties": {
+                      "current": {
+                        "properties": {
+                          "doi": {
+                            "type": "string"
+                          },
+                          "issued": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "saved": {
+                        "properties": {
+                          "doi": {
+                            "type": "string"
+                          },
+                          "issued": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
                   }
                 },
                 "required": [

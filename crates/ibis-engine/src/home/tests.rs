@@ -272,6 +272,7 @@ fn opening_keeps_the_selection_when_the_local_check_fails() {
 fn source_comments_open_locally_with_no_script_launch_or_edit() {
     let mut fixture = Fixture::new();
     fs::write(&fixture.settings, r#"{"online_actions":true}"#).unwrap();
+    fs::write(fixture.path("model.json"), r#"[{"citation-key":"lantern2026"}]"#).unwrap();
     for (name, code, prefix) in [
         ("model.PY", "label = \"NCT1234567 https://example.org/ [@string]\"", "#"),
         (
@@ -294,6 +295,12 @@ fn source_comments_open_locally_with_no_script_launch_or_edit() {
         let Some(HomeResult::Report { report }) = opened.result else {
             panic!("{}", opened.status)
         };
+        assert!(
+            !report
+                .actions
+                .iter()
+                .any(|action| action.label_id == "home-compare-set")
+        );
         assert_eq!(report.citations.len(), 2);
         assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
         let [finding] = report.findings.as_slice() else {
@@ -1758,6 +1765,96 @@ fn a_check_uses_the_manuscripts_own_bibliography_and_names_it() {
         crate::catalogue::unmarked(&finding.action.as_ref().unwrap().label),
         "Add to refs.bib"
     );
+}
+
+#[test]
+fn a_check_offers_to_compare_each_distinct_set_even_with_identical_bytes() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    let saved = r#"[{"citation-key":"lantern2026","type":"book","title":"An Invented Lantern"}]"#;
+    for name in ["draft.json", "References.json"] {
+        fs::write(fixture.path(name), saved).unwrap();
+    }
+    for text in ["No citations.", "See [@lantern2026]."] {
+        fs::write(&path, text).unwrap();
+        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        let actions: Vec<_> = report
+            .actions
+            .iter()
+            .filter(|action| action.label_id == "home-compare-set")
+            .map(|action| crate::catalogue::unmarked(&action.label).to_string())
+            .collect();
+        if text.starts_with("No") {
+            assert!(actions.is_empty());
+        } else {
+            assert_eq!(actions, ["Compare with draft.json", "Compare with References.json"]);
+        }
+    }
+}
+
+#[test]
+fn a_check_offers_to_compare_with_the_references_saved_beside_the_document() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    fs::write(&path, "See [@lantern2026].\n").unwrap();
+    let compares = |report: &HomeReport| -> Vec<HomeAction> {
+        report
+            .actions
+            .iter()
+            .filter(|action| action.label_id == "home-compare-set")
+            .cloned()
+            .collect()
+    };
+    // Another JSON file of that name is not a set, and offers nothing.
+    let set = fixture.path("references.json");
+    fs::write(&set, r#"{"name": "invented"}"#).unwrap();
+    fs::write(fixture.path("draft.json"), "[]").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    assert!(compares(&report).is_empty());
+
+    let saved = r#"[{"id": "lantern2026", "citation-key": "lantern2026", "type": "book",
+        "title": "An Invented Lantern", "author":[{"family":"Vale","given":"Ada"}], "version": "1", "issued": {"date-parts": [[2025, 3, 4]]}}]"#;
+    fs::write(&set, saved).unwrap();
+    let library = fs::read_to_string(&fixture.library).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    // Until asked, the check says nothing about the set.
+    assert!(report.findings.iter().all(|finding| !finding.text.contains("saved")));
+    let offers = compares(&report);
+    let [compare] = offers.as_slice() else {
+        panic!("{offers:?}")
+    };
+    assert_eq!(
+        crate::catalogue::unmarked(&compare.label),
+        "Compare with references.json"
+    );
+
+    let compared = fixture.report(HomeWork::Offered { offer: offer(compare) });
+    let texts: Vec<_> = compared
+        .findings
+        .iter()
+        .map(|finding| crate::catalogue::unmarked(&finding.text).to_string())
+        .collect();
+    assert!(
+        texts.iter().any(|text| {
+            text.starts_with("lantern2026 changed since the references were saved. Saved: version 1, dated 2025-03-04")
+                && text.contains("In your library now: no version, dated 2026")
+        }),
+        "{texts:?}"
+    );
+    let note = compared.note.as_deref().map(crate::catalogue::unmarked).unwrap();
+    assert!(note.contains("Compared with references.json."), "{note}");
+    assert_eq!(fs::read_to_string(&set).unwrap(), saved);
+    assert_eq!(fs::read_to_string(&fixture.library).unwrap(), library);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "See [@lantern2026].\n");
+
+    // The set was damaged after it was offered.
+    let again = compares(&compared);
+    fs::write(&set, "{").unwrap();
+    let job = fixture.run(HomeWork::Offered {
+        offer: offer(&again[0]),
+    });
+    assert!(job.result.is_none());
+    assert_eq!(job.status, Words(Language::default()).get("home-set-unreadable"));
 }
 
 #[test]
