@@ -169,7 +169,7 @@ mod tests {
             request: Some("invented".into()),
         });
         desktop.view(Event::Editor { request: None });
-        assert_eq!(receive.try_iter().count(), 1);
+        assert_eq!(receive.try_iter().count(), 2, "a wake may repeat, never be missing");
         assert!(matches!(
             desktop.drain().make_contiguous(),
             [Event::Editor { request: None }]
