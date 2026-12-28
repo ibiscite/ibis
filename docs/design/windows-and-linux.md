@@ -16,12 +16,11 @@ the choices that are special to them. The controls for each job are in
 7. **Materials:** Acrylic for the Windows popup and Mica for its long-lived windows; a solid background on GNOME. Glass is the Mac's.
 8. **When Ibis can only copy:** the main button reads Copy. After copying, a line in the picker says how to paste.
 9. **Peek** is a popup beside the picker on Windows and a pane in the results area on GNOME.
-10. **System search:** Windows Search, the GNOME Shell search provider and KRunner find references when the person turns it on for a library, as Spotlight does on the Mac.
+10. **System search:** PowerToys Command Palette, the GNOME Shell search provider and KRunner find references when the person turns it on for a library, as Spotlight does on the Mac.
 
 ## Linux paste, packages and shortcut help
 
 - **Paste on Linux** starts off. The setting applies to the whole desktop. With paste on, Ibis checks focus on X11 or asks for keyboard permission through the Remote Desktop portal on Wayland. When it cannot paste, it copies and explains why.
-- **Flathub** (planned, [#47](https://github.com/ibiscite/ibis/issues/47)): updates come with the system, and folders are granted through the file chooser portal.
 - **Shortcut help** is each system's own: `AdwShortcutsDialog` on GNOME (Ctrl+?), Settings › Shortcuts on Windows, and keys in menus and tooltips. No cheat sheet drawn by Ibis.
 
 ## Parts by surface

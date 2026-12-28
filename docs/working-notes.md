@@ -4,17 +4,9 @@ Things about testing and the apps around Ibis that aren't visible in the code. A
 when something took you an hour, and delete it when it is no longer true. Set-up and
 commands are in the [guide](../GUIDE.md).
 
-## Continue on a new computer
-
-1. Clone the repository and follow [the guide](../GUIDE.md#set-up). Nothing else is needed.
-2. Open the pinned issue "Where Ibis stands and what comes next". It lists the pull requests
-   in the order to try and merge, and the open work.
-3. Any editor or agent will do. Agents read `AGENTS.md`, and the way of one change is
-   `.agents/skills/one-change/SKILL.md`.
-
 ## Tests
 
-- `cargo nextest` stops a hung test, `cargo test` doesn't. Without PDFium or Node 24 about 30
+- `cargo nextest` stops a hung test, `cargo test` doesn't. Without PDFium or a current Node about 30
   PDF and plugin tests fail; `scripts/dev.sh check tests` finds both.
 - On a Mac the temporary folder is a link. A test that compares paths must use the
   one Ibis resolved. To see such a fault on Linux, set `TMPDIR` to a link.
@@ -77,7 +69,7 @@ commands are in the [guide](../GUIDE.md).
 
 - A try in the real app needs the screen to itself and no second copy of Ibis running.
 - `target/shell-replies` belongs to one branch. After switching, delete it and run
-  `cargo test -p ibis`, or `ContractFixtureTests` fails.
+  `scripts/dev.sh check replies`, or `ContractFixtureTests` fails.
 - After a change to a Swift test, build again before `swift test --skip-build`.
 
 ## GNOME
@@ -109,7 +101,8 @@ commands are in the [guide](../GUIDE.md).
 ## GitHub
 
 - About 20 jobs run at once, 5 of them on Macs. A Mac job that finds no free Mac is dropped
-  after 15 minutes or more, and `Checks` passes with a warning.
+  after 15 minutes or more. `Checks` still passes, with a warning, unless the pull request
+  changes `native/macos` or `ibis-native-ffi`: Swift that no longer compiled reached main that way.
 - After a push, wait a minute before marking a draft ready, or two runs meet on one commit.
 - A website preview only builds the website. Look for `Checks` for the app, or
   `Checks (stack)` when the base is another branch. A merge conflict prevents CI.

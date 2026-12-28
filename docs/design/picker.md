@@ -52,8 +52,6 @@ With Search empty, the footer can show how many entries need checking. **Check L
 
 ### Rows by reference type
 
-What the engine sends today:
-
 | Type | Byline after the people | Date |
 | --- | --- | --- |
 | Journal article | Journal volume(issue) | Year |
@@ -61,20 +59,6 @@ What the engine sends today:
 | Everything else | The book, publisher or other container | Year |
 
 A missing part is left out. The Mac adds the kind for a dataset or software.
-
-Planned, chosen by the maintainer from mock-ups: the byline's middle part follows
-the type. Books show publisher and edition; chapters "in" the editor and book;
-theses the degree and institution; reports the series and number; video and
-audio the host and length; preprints the server and the word "Preprint";
-software its version.
-
-### One work in several libraries
-
-Planned ([#2423](https://github.com/ibiscite/ibis/issues/2423)): when libraries
-are searched together, records with exactly the same DOI share one row that lists
-their libraries, and the person chooses which to cite from. Records are never
-merged, and nothing groups on titles, authors or near matches. What Return does
-before that choice is still open.
 
 ## Search rules
 
@@ -93,7 +77,7 @@ Built in `ibis-core`, so every client shares them.
 - ⇧↩ adds the highlighted reference, or every reference a finished search names, and clears the search for the next one. It never removes. ⌘-click adds or removes. Tab only moves. In an empty search, ⌫ removes the last one added.
 - The card shows exactly what Return delivers, and a count when it holds several. It stays, in secondary ink, while a search catches up, and it survives a search with no matches.
 - The citation itself says when finished text leaves out a page or year letters. A screen reader speaks the explanation. A receipt or tip can still stand in the notice line. Live Word citations use the document’s numbering and year letters.
-- One Return cites, even while the preview is being prepared. If Return beats the explanation, the receipt gives it in the same words, once.
+- One Return cites what was marked on screen when it was pressed, even while the preview is being prepared. A Return that beats the search shows the match first, and the next one cites it. When the last letters didn't change the match, it is cited at once. If Return beats the explanation, the receipt gives it in the same words, once.
 - **Keep My Order** turns on when a person moves a reference in a style that sorts, and is in Commands. Keys always keep the order. `ibis cite --keep-order` matches.
 - Undo and Redo step through changes to the citation.
 

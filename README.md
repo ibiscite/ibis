@@ -19,10 +19,9 @@ or link you ask Ibis to look up, check, or archive.
 
 Ibis is a native Mac app for Apple silicon, on macOS 27. It has two
 update channels: Nightly, built from the latest changes, and numbered releases.
-Both are the same app, so installing one replaces the other. The native app
-ships on the Nightly channel for now.
+Both are the same app, so installing one replaces the other.
 Download the disk image from the [newest Nightly](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true).
-On an Intel Mac, use the [latest numbered release](https://github.com/ibiscite/ibis/releases/latest).
+For an Intel Mac, [0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) is the last version.
 
 1. Open the disk image and drag Ibis to Applications.
 2. Open it from Applications. It is signed with Ibis's own certificate, not
@@ -71,10 +70,8 @@ On Arch Linux or Omarchy (Hyprland), see [Arch, Omarchy and Hyprland](docs/arch.
 3. Search by author, title, year, key or identifier. Pick with the arrow keys.
    Shift+Enter adds references to a citation.
 4. Choose the output beside search, then press Enter. macOS and Windows
-   attempt to paste; when unavailable, Ibis copies and explains why. Linux
-   copies. The very first Enter pastes into a practice line inside Ibis, so
-   you see what it does before macOS asks for Accessibility; the permission
-   guide is in Settings › Citing › Pasting.
+   attempt to paste; when unavailable, Ibis copies and explains why. On Linux,
+   Ibis copies until you turn on pasting in **Settings › Citing**.
 
 The format menu offers key syntaxes and formatted citations. A remembered
 format belongs to the app you came from; an unidentified app uses the default key
@@ -159,7 +156,7 @@ Report vulnerabilities through the [private channels in the security policy](SEC
 
 Ibis is a solo project. The maintainer and their AI agents write it.
 Report public bugs through [GitHub Issues](https://github.com/ibiscite/ibis/issues). For development, see [GUIDE.md](GUIDE.md).
-Future work lives in the roadmap.
+Open work is in [one issue](https://github.com/ibiscite/ibis/issues/3373).
 
 ## License
 

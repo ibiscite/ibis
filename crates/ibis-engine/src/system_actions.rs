@@ -147,9 +147,14 @@ pub(crate) fn perform(
             let progress = engine()?.pdf_index_status();
             let pdf_index = (progress.waiting + progress.ready + progress.failed > 0)
                 .then(|| crate::service::reading::index_progress_text(&progress, request.language));
+            let paused = saved.device.pause_ai;
             return Ok(SystemActionResult::AiStatus {
-                paused: saved.device.pause_ai,
-                last_request_ms: settings::agent_access::last_request(settings).map(|time| time.saturating_mul(1000)),
+                paused,
+                can_pause: paused || crate::agent_apps::any_connected(),
+                last_request_ms: (!paused)
+                    .then(|| settings::agent_access::last_request(settings))
+                    .flatten()
+                    .map(|time| time.saturating_mul(1000)),
                 pdf_index,
                 history_enabled: saved.portable.recent_citations(),
             });

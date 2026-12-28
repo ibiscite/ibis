@@ -20,30 +20,34 @@ own, and for someone without a manager it is the way into a bibliography file.
 
 ## The first release
 
-The first cross-platform release includes every experiment the maintainer chose,
-including those once planned for later. The [release checklist](https://github.com/ibiscite/ibis/issues/3367)
-tracks the choices and their checks. Follow the latest [maintainer decisions](https://github.com/ibiscite/ibis/issues/3369)
-when sketches disagree. The [archive](https://github.com/ibiscite/ibis/issues/3378)
-also holds alternatives that were never chosen.
+The first release comes out for the Mac, Windows and Linux together, with every experiment
+the maintainer chose. In this order:
 
-Keep the integrations. Try citing in the picker, Word, LibreOffice and text editors
-with LaTeX, Markdown and Typst. Try reading PDFs, searching highlights, collections
-and tags, adding by DOI, link and PDF, working in Obsidian and code editors,
-checking a document, using AI apps and the command line, and sharing references.
-Include the Library window, pasting into Google Docs, Welcome, Settings and backup.
-Check the integrated app on Mac, Windows and GNOME wherever the platform supports
-the workflow.
+1. Finish the features in the [open issues](https://github.com/ibiscite/ibis/issues/3373).
+   The list is closed: a new idea is written down for later.
+2. Go over the design of each screen.
+3. Try everything by hand once, on one Nightly, by the
+   [release checklist](https://github.com/ibiscite/ibis/issues/3367). The Mac and Linux come
+   first. Windows waits for a real Windows computer; until then its app must build and
+   follow the engine.
+4. The maintainer tries it, and nothing is released before their yes.
 
-The engine controls what is available in `crates/ibis-core/src/contract/resting.rs`.
-A hidden feature still needs a decision and a real trial before it is offered.
-No app hides anything by itself.
+Features not offered yet are hidden in one place, `crates/ibis-core/src/contract/resting.rs`,
+and no app hides anything by itself. All of them join the first release: each leaves that
+list when it is finished. New words are written in English only, and the languages are
+translated once, at the end.
+
+The integrations stay. Where sketches disagree, the latest
+[maintainer decisions](https://github.com/ibiscite/ibis/issues/3369) win. The
+[archive](https://github.com/ibiscite/ibis/issues/3378) also holds what was never chosen.
 
 ## Citing
 
 - Return cites, everywhere. Shift+Return adds and keeps going, and never removes.
   Cmd or Ctrl+Return opens the paper. Option or Alt+Return cites differently. Tab only
   moves. Escape never clears the citation or its Undo.
-- A key pressed counts for the row that was on the screen when it was pressed.
+- A key pressed counts for the row that was on the screen when it was pressed. Return never
+  cites a match that was not on the screen: Ibis shows it first and waits for a second Return.
 - One picker, no modes. When the app in front gives a clue, one row at the top offers it;
   typing hides it, and a late suggestion never takes the highlight.
 - A source's own citation key stands. Ibis never hands out a key another reference has or
@@ -73,8 +77,10 @@ No app hides anything by itself.
   A name Ibis doesn't know is refused, never searched as words.
 - No Ibis server, no automatic crash reports, no AI inside Ibis.
 - AI apps get citation data. Text of files, page images and whole files need a yes for each
-  library; highlights and comments need one for each app. They never get a path, and they
-  can add but not edit or delete. What they add is marked and can be undone.
+  library; highlights and comments need one for each app. They never get a path. They can
+  add, and ask for a title or year to be corrected; only the person changes or deletes. What
+  they add is marked and can be undone.
+- An app without permission to read PDFs learns that some weren't searched, never how many.
 
 ## Design
 

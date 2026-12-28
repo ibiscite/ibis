@@ -12,8 +12,8 @@ tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev` (or `nix develop`)
 Start here: [where Ibis stands](https://github.com/ibiscite/ibis/issues/3373) lists the open
 work. What is settled is in [decisions](docs/decisions.md), and what cost others an hour in
 [working notes](docs/working-notes.md). Take one issue and follow
-[one change, from idea to merged](.agents/skills/one-change/SKILL.md). Each change
-goes in by itself, the same day. Public bug reports go to
+[one change, from idea to merged](.agents/skills/one-change/SKILL.md). A fault that puts a
+wrong citation in a text, loses work or stops a person goes first. Public bug reports go to
 [GitHub Issues](https://github.com/ibiscite/ibis/issues).
 
 Title the pull request in [Conventional Commits](https://www.conventionalcommits.org/)
@@ -46,7 +46,8 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
 3. Build each app: the compiler names every place that must handle the new case.
    Keep platform code to what only that system can do ([patterns](docs/patterns.md)).
 4. `scripts/dev.sh verify` checks what the change touches and lists what still
-   needs a real machine. A change is done when both have passed.
+   needs a real machine. Put that list in the pull request: those checks wait for
+   [one round of tries](docs/decisions.md#the-first-release).
 
 ## Test
 
@@ -105,13 +106,13 @@ Quick check, Test CLI and Test daemon share the Rust tests on Linux. A pull
 request also builds Windows and GNOME, and runs the Mac tests when it changes
 the Mac app or the core. A draft runs the full Rust suite in Quick check alone.
 Its `Checks` stays red until it is marked ready and all has run.
-GitHub may have no free Mac: `Checks` then passes with a warning. A cancelled
-Mac fails it. The "Mac" status on main's last commit stays yellow until one has
+GitHub may have no free Mac: `Checks` then passes with a warning, unless the pull
+request changes `native/macos` (the generated contract too) or `ibis-native-ffi`. That
+one must build there, so Retry Mac asks again,
+twice; after that, re-run the failed jobs. A cancelled Mac fails `Checks`. The "Mac" status on main's last commit stays yellow until one has
 passed it; every merge asks GitHub for one again, or run `scripts/dev.sh check main`
 on a Mac. Main checks one merge at a time and then the newest, so a merge in between
-is cancelled: not tested, not passed. Fix a red main before anything else. On Mac,
-Windows and Ubuntu, open the picker, search, cite in a text editor and Word, and
-open Settings. Compare the same screens side by side.
+is cancelled: not tested, not passed. Fix a red main before anything else.
 
 ## Sharing one machine
 
