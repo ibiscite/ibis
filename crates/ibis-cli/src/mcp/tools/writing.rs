@@ -1,4 +1,4 @@
-//! Add-only library tools and user-reviewed picker output offers.
+//! Library requests and user-reviewed picker output offers.
 use super::*;
 use crate::mcp::Session;
 use ibis_core::contract::LibraryId;
@@ -63,6 +63,23 @@ pub(super) const TOOLS: &[Tool] = &[
         answer: Answer::Lists(additions),
     },
     Tool {
+        name: "propose_edit",
+        title: "Propose a reference edit",
+        description: "Request one change to an existing literal BibTeX title or four-digit year. Send one request per reference. Only the person can apply it in Ibis.",
+        input: || {
+            json!({
+                "type":"object", "properties":{
+                    "ref":{"type":"string","description":"The complete checked ref from search."},
+                    "field":{"type":"string","enum":["title","year"]},
+                    "value":{"type":"string","minLength":1,"maxLength":1024,"description":"Plain text, without TeX commands."}
+                },
+                "required":["ref","field","value"], "additionalProperties":false
+            })
+        },
+        output: output_reply,
+        answer: Answer::ProposesEdit(propose_edit),
+    },
+    Tool {
         name: "propose_insert",
         title: "Propose a citation to insert",
         description: "Send selected references to the Ibis picker for review. The person chooses when and where to insert the citation.",
@@ -83,6 +100,31 @@ pub(super) const TOOLS: &[Tool] = &[
         }),
     },
 ];
+
+fn propose_edit(
+    engine: &Engine,
+    session: &Session,
+    args: &Map<String, Value>,
+    cancel: &Cancellation,
+) -> Result<Value, Refusal> {
+    let (app, path) = session
+        .settings_client
+        .as_deref()
+        .zip(session.access_path())
+        .ok_or_else(|| Refusal::bad(ToolProblem::Arguments, &[]))?;
+    let item = selected(engine, args, cancel)?.value;
+    let snapshot = engine.snapshot()?;
+    let text = |key: &str| {
+        args.get(key)
+            .and_then(Value::as_str)
+            .ok_or_else(|| Refusal::bad(ToolProblem::Arguments, &[]))
+    };
+    if text("ref")? != ibis_engine::checked_reference(&snapshot, &item) {
+        return Err(Refusal::bad(ToolProblem::StaleReference, &[]));
+    }
+    let proposal = engine.propose_edit(path, app, &item, text("field")?, text("value")?, cancel)?;
+    Ok(json!({"proposal":proposal, "message":ibis_engine::catalogue::text("ai-add-mcp-pending", None, &[])}))
+}
 
 fn output_input() -> Value {
     json!({
@@ -254,7 +296,9 @@ fn additions(_: &Engine, session: &Session, _: &Map<String, Value>, _: &Cancella
         Proposals::beside(settings)
             .list()?
             .iter()
-            .filter(|proposal| proposal.source.as_ref().is_some_and(|source| &source.app == app))
+            .filter(|proposal| {
+                proposal.edit.is_none() && proposal.source.as_ref().is_some_and(|source| &source.app == app)
+            })
             .take(MAX_LIST)
             .map(addition)
             .collect()

@@ -360,7 +360,7 @@ app-open-link-title = Open Link
 -proposal-edit-input = Revise the proposal and try again.
 refusal-unknown-proposal = No proposal has this id.
     .cli = Run `ibis proposals list` with the same options to find the id.
-    .app = Open Added by AI in the Ibis window to refresh the list.
+    .app = Open AI Requests in the Ibis window to refresh the list.
 refusal-proposal-unreadable = This proposal’s file can’t be read.
     .cli = { -proposal-ask-again }
     .app = { -proposal-ask-again }
@@ -454,6 +454,7 @@ failed-pdfs-stay = { $files ->
 refusal-not-downloaded = None of the free PDFs could be downloaded; nothing was changed.
     .cli = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
     .app = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
+refusal-edits-disabled = This app can’t propose edits to this library. Check its permissions in AI Apps.
 refusal-adding-disabled = { reason-ai-adding-disabled }
 refusal-zotero-authorization = { reason-zotero-add-authorization }
 refusal-zotero-write = { reason-online-zotero }
@@ -2134,7 +2135,7 @@ home-update-corrected = correction
 home-update-concern = expression of concern
 home-update-reinstated = reinstatement
 ## The Ibis window as a document inspector, and Review Changes.
-home-added-by-ai = Added by AI
+home-added-by-ai = AI Requests
 home-documents = Documents
 home-needs-attention = Needs Attention
 home-citations = Citations
@@ -3808,10 +3809,10 @@ ai-apps-failure = Failed
 ai-apps-test = Test Search
 ai-apps-test-help = Copy the prompt and paste it into a new chat in this app.
 ai-apps-test-prompt = Use Ibis to search my library for a title. Ask me which title to find.
-ai-add-reviewed = All additions reviewed
+ai-add-reviewed = All requests reviewed
 ai-add-to-confirm = { $count ->
-    [one] One reference from an AI app waits for your answer
-   *[other] { $count } references from AI apps wait for your answer
+    [one] One request from an AI app awaits review
+   *[other] { $count } requests from AI apps await review
 }
 settings-pause-ai = Pause All AI Access
 settings-resume-ai = Resume AI Access
@@ -3845,15 +3846,24 @@ settings-about-copy-version = Copy Version
 settings-doi-field = DOI
 ai-apps-reveal-config = Reveal Config
 ai-apps-search-and-cite = Search and cite
+ai-edit-setting = Propose edits to this library
+ai-edit-setting-line = Review title and year changes in AI Requests. Only you can apply them.
+ai-edit-title = { $app } proposes a change to { $key }
+ai-edit-applied = You applied a change from { $app } to { $key }
+ai-edit-message = { $library } · { $field }
+    Before: { $before }
+    After: { $after }
+ai-edit-apply = Apply Edit
+ai-edit-decline = Decline
 ai-add-setting = Add references
 ai-add-setting-line = Ibis asks you to confirm each reference before adding it.
 ai-add-verified = The catalog matched this identifier.
 ai-add-manual = Add references from manually configured apps
-ai-add-review = Added by AI
+ai-add-review = AI Requests
 ai-add-review-count =
     { $count ->
-        [one] 1 AI addition to review
-       *[other] { $count } AI additions to review
+        [one] 1 AI request to review
+       *[other] { $count } AI requests to review
     }
 ai-add-keep = Keep
 ai-add-remove = Remove
@@ -4680,8 +4690,8 @@ home-local-import = Import Files…
 home-local-back = Back
 home-local-empty = No references here yet
 home-ai-elsewhere = { $count ->
-    [one] One more is in another library. Review it in the Ibis window, under Added by AI.
-   *[other] { $count } more are in other libraries. Review them in the Ibis window, under Added by AI.
+    [one] One more is in another library. Review it in the Ibis window, under AI Requests.
+   *[other] { $count } more are in other libraries. Review them in the Ibis window, under AI Requests.
 }
 home-local-no-matches = No matching references
 home-local-clear-filters = Clear Filters

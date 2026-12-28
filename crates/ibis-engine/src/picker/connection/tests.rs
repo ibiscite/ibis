@@ -456,7 +456,7 @@ fn waiting_additions_reach_a_separate_picker_before_the_daily_tip() {
     for _ in 0..3 {
         let state = picker.open(false).1.state;
         let notice = state.screen.notice.unwrap();
-        assert_eq!(notice.text, "One reference from an AI app waits for your answer");
+        assert_eq!(notice.text, "One request from an AI app awaits review");
         assert_eq!(notice.command, Some(review));
         let action = state.screen.actions.iter().find(|a| a.id == review).unwrap();
         assert!(action.keys.is_empty());
@@ -2960,4 +2960,60 @@ fn reopen_last_delivers_without_a_history_file() {
     let state = picker.act(PickerIntent::ReopenLast);
     let entered = picker.act(press(&state, None));
     assert_eq!(deliver(&mut picker, &entered), text);
+}
+
+#[test]
+fn proposed_edits_use_the_desktop_grant_and_only_the_reviewed_row_changes() {
+    use ibis_core::contract::system_actions::{SystemActionRequest, SystemActionResult, SystemReferenceChange};
+
+    let rig = Switching::new();
+    let before = "@book{a,title={Wind}}\n@book{b,title={Water},year=1999}\n";
+    let file = rig.file("weather.bib", before);
+    let mut desktop = rig.picker();
+    desktop.choose(&file);
+    desktop.open(false);
+    let snapshot = desktop.picker.engine.snapshot().unwrap();
+    let edit = |key: &str, field, value| {
+        let item = snapshot.get(snapshot.unique_key_owner(key).unwrap()).unwrap();
+        desktop
+            .picker
+            .engine
+            .propose_edit(&rig.settings, "codex", item, field, value, &Cancellation::default())
+    };
+    assert!(edit("a", "title", "Storm").is_err());
+    let mut settings = rig.picker();
+    settings.call(
+        ShellMethod::SettingsChange,
+        json!(SettingsChangeRequest::SetAiEdits {
+            app: "codex".into(),
+            library: snapshot.unique_key_owner("a").unwrap().library.clone(),
+            enabled: true,
+        }),
+    );
+    let first = edit("a", "title", "Storm").unwrap();
+    let second = edit("b", "year", "2001").unwrap();
+    let page = desktop.call(
+        ShellMethod::SystemAction,
+        json!(SystemActionRequest {
+            language: Language::default(),
+            file: None,
+            action: SystemAction::AiAdditions { offset: 0 },
+        }),
+    );
+    let SystemActionResult::AiAdditions { state } = serde_json::from_value(page).unwrap() else {
+        panic!()
+    };
+    assert_eq!(state.confirmations.len(), 2);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    for (id, label) in [(second, "Apply Edit"), (first, "Decline")] {
+        let row = state.confirmations.iter().find(|row| row.id == id).unwrap();
+        let choice = row.choices.iter().find(|choice| choice.label == label).unwrap();
+        desktop.call(
+            ShellMethod::SystemReferenceChange,
+            json!(SystemReferenceChange::ReviewAiAddition {
+                decision: choice.decision.clone(),
+            }),
+        );
+    }
+    assert_eq!(std::fs::read_to_string(file).unwrap(), before.replace("1999", "{2001}"));
 }

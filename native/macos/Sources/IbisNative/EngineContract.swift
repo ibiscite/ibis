@@ -1114,12 +1114,15 @@ struct AiAddition: Codable, Hashable, Sendable {
 }
 
 struct AiAdditionConfirmation: Codable, Hashable, Sendable {
+    let choices: [AiReviewChoice]
     let explanation: String
     let id: String
     let title: String
 }
 
 enum AiAdditionDecision: Codable, Hashable, Sendable {
+    case applyEdit(confirm: Fingerprint, id: String)
+    case undoEdit(id: String)
     case add(id: String)
     case dontAdd(id: String)
     case keep(id: String)
@@ -1129,6 +1132,7 @@ enum AiAdditionDecision: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case choice = "choice"
+        case confirm = "confirm"
         case id = "id"
         case ids = "ids"
     }
@@ -1136,6 +1140,8 @@ enum AiAdditionDecision: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .choice) {
+        case "apply-edit": self = .applyEdit(confirm: try container.decode(Fingerprint.self, forKey: .confirm), id: try container.decode(String.self, forKey: .id))
+        case "undo-edit": self = .undoEdit(id: try container.decode(String.self, forKey: .id))
         case "add": self = .add(id: try container.decode(String.self, forKey: .id))
         case "dont-add": self = .dontAdd(id: try container.decode(String.self, forKey: .id))
         case "keep": self = .keep(id: try container.decode(String.self, forKey: .id))
@@ -1149,6 +1155,13 @@ enum AiAdditionDecision: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case let .applyEdit(confirm, id):
+            try container.encode("apply-edit", forKey: .choice)
+            try container.encode(confirm, forKey: .confirm)
+            try container.encode(id, forKey: .id)
+        case let .undoEdit(id):
+            try container.encode("undo-edit", forKey: .choice)
+            try container.encode(id, forKey: .id)
         case let .add(id):
             try container.encode("add", forKey: .choice)
             try container.encode(id, forKey: .id)
@@ -1200,6 +1213,11 @@ struct AiAdditionState: Codable, Hashable, Sendable {
         case unreviewed = "unreviewed"
         case zoteroStatus = "zotero_status"
     }
+}
+
+struct AiReviewChoice: Codable, Hashable, Sendable {
+    let decision: AiAdditionDecision
+    let label: String
 }
 
 enum AnsweringEngine: String, Codable, Hashable, Sendable {
@@ -7216,6 +7234,8 @@ struct SettingsAiApp: Codable, Hashable, Sendable {
     let addingEnabled: Bool
     let config: String?
     let connected: Bool
+    let editGrant: SettingsGrantAttribution?
+    let editLibrary: LibraryId?
     let highlightsEnabled: Bool
     let highlightsGrant: SettingsGrantAttribution?
     let id: String
@@ -7235,6 +7255,8 @@ struct SettingsAiApp: Codable, Hashable, Sendable {
         case addingEnabled = "adding_enabled"
         case config = "config"
         case connected = "connected"
+        case editGrant = "edit_grant"
+        case editLibrary = "edit_library"
         case highlightsEnabled = "highlights_enabled"
         case highlightsGrant = "highlights_grant"
         case id = "id"
@@ -7416,6 +7438,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case clearSearchHistory
     case pauseAi(paused: Bool)
     case setAiSearch(app: String, enabled: Bool)
+    case setAiEdits(app: String, enabled: Bool, library: LibraryId)
     case setAiOutputs(app: String, enabled: Bool)
     case setAiHighlights(app: String, enabled: Bool)
     case setAiAdding(app: String, enabled: Bool)
@@ -7467,8 +7490,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case row = "row"
         case paused = "paused"
         case enabled = "enabled"
-        case grant = "grant"
         case library = "library"
+        case grant = "grant"
         case service = "service"
         case email = "email"
         case pinned = "pinned"
@@ -7514,6 +7537,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "clear-search-history": self = .clearSearchHistory
         case "pause-ai": self = .pauseAi(paused: try container.decode(Bool.self, forKey: .paused))
         case "set-ai-search": self = .setAiSearch(app: try container.decode(String.self, forKey: .app), enabled: try container.decode(Bool.self, forKey: .enabled))
+        case "set-ai-edits": self = .setAiEdits(app: try container.decode(String.self, forKey: .app), enabled: try container.decode(Bool.self, forKey: .enabled), library: try container.decode(LibraryId.self, forKey: .library))
         case "set-ai-outputs": self = .setAiOutputs(app: try container.decode(String.self, forKey: .app), enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-ai-highlights": self = .setAiHighlights(app: try container.decode(String.self, forKey: .app), enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-ai-adding": self = .setAiAdding(app: try container.decode(String.self, forKey: .app), enabled: try container.decode(Bool.self, forKey: .enabled))
@@ -7623,6 +7647,11 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode("set-ai-search", forKey: .operation)
             try container.encode(app, forKey: .app)
             try container.encode(enabled, forKey: .enabled)
+        case let .setAiEdits(app, enabled, library):
+            try container.encode("set-ai-edits", forKey: .operation)
+            try container.encode(app, forKey: .app)
+            try container.encode(enabled, forKey: .enabled)
+            try container.encode(library, forKey: .library)
         case let .setAiOutputs(app, enabled):
             try container.encode("set-ai-outputs", forKey: .operation)
             try container.encode(app, forKey: .app)

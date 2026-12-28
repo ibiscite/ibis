@@ -4,7 +4,7 @@
 use super::*;
 use ibis_core::contract::Language;
 use ibis_core::contract::system_actions::{
-    AiAddition, AiAdditionConfirmation, AiAdditionDecision, AiAdditionReceipt, AiAdditionState,
+    AiAddition, AiAdditionConfirmation, AiAdditionDecision, AiAdditionReceipt, AiAdditionState, AiReviewChoice,
 };
 
 impl Proposals {
@@ -66,6 +66,10 @@ impl Proposals {
                 continue;
             }
             if proposal.status != Status::Writing && !proposal.broke_off() {
+                continue;
+            }
+            if proposal.edit.is_some() {
+                proposal.recover_edit(self)?;
                 continue;
             }
             let published = match (&proposal.target, proposal.receipt.as_ref()) {
@@ -137,9 +141,7 @@ impl Proposals {
     /// journal only: a list never settles or writes anything.
     pub(crate) fn to_review(&self, language: Language) -> Vec<Added> {
         let entries = self.list().unwrap_or_default();
-        let waiting = entries
-            .into_iter()
-            .filter(|entry| entry.status == Status::Applied && entry.source.is_some());
+        let waiting = entries.into_iter().filter(|entry| entry.is_applied_addition());
         waiting
             .filter_map(|entry| {
                 let verified = verified(&entry);
@@ -158,16 +160,27 @@ impl Proposals {
             .collect()
     }
 
-    /// How many additions wait for the person's yes.
+    /// How many requests have their own review row outside the library records.
     pub(crate) fn to_confirm(&self) -> usize {
         let entries = self.list().unwrap_or_default();
-        let waiting = |entry: &&Proposal| entry.status == Status::Pending && entry.source.is_some();
+        let waiting = |entry: &&Proposal| {
+            entry.source.is_some()
+                && (entry.status == Status::Pending || entry.edit.is_some() && entry.status == Status::Applied)
+        };
         entries.iter().filter(waiting).count()
     }
 }
 
 impl Proposal {
+    fn is_applied_addition(&self) -> bool {
+        self.edit.is_none() && self.status == Status::Applied && self.source.is_some()
+    }
+
     pub(crate) fn awaits_confirmation(&self, saved: Option<&settings::Settings>) -> bool {
+        // A revoked request can still be declined, an applied edit undone.
+        if self.edit.is_some() {
+            return self.source.is_some() && matches!(self.status, Status::Pending | Status::Applied);
+        }
         self.status == Status::Pending
             && self
                 .source
@@ -179,7 +192,7 @@ impl Proposal {
 const PAGE: usize = 100;
 
 fn verified(proposal: &Proposal) -> bool {
-    proposal.status == Status::Applied && proposal.source.is_some() && proposal.unverified.is_none()
+    proposal.is_applied_addition() && proposal.unverified.is_none()
 }
 
 fn reason(proposal: &Proposal, language: Language) -> String {
@@ -253,9 +266,7 @@ fn review_page(
     let saved = loaded.cites().ok();
     let word = |id, vars: &[(&str, &str)]| crate::catalogue::text_in(language, id, None, vars).unwrap_or_default();
 
-    let applied = entries
-        .iter()
-        .filter(|proposal| proposal.status == Status::Applied && proposal.source.is_some());
+    let applied = entries.iter().filter(|proposal| proposal.is_applied_addition());
     let applied_count = applied.clone().count();
     let offset = (offset.min(applied_count.saturating_sub(1)) / PAGE) * PAGE;
     let mut ids = Vec::new();
@@ -285,12 +296,60 @@ fn review_page(
             })
         })
         .collect();
+    let selected = std::cell::LazyCell::new(|| saved.and_then(agent_access::edit_library));
     let confirmations: Vec<_> = entries
         .iter()
         .rev()
         .filter(|proposal| proposal.awaits_confirmation(saved))
         .filter_map(|proposal| {
             let source = proposal.source.as_ref()?;
+            let id = proposal.id.clone();
+            let choice = |label, decision| AiReviewChoice {
+                label: word(label, &[]),
+                decision,
+            };
+            if let Some(edit) = &proposal.edit {
+                use AiAdditionDecision::*;
+                let applied = proposal.status == Status::Applied;
+                let mut choices = vec![];
+                let here = selected.as_ref() == Some(proposal.target.library());
+                if applied {
+                    if here {
+                        choices.push(choice("picker-undo", UndoEdit { id: id.clone() }));
+                    }
+                    choices.push(choice("ai-add-keep", Keep { id: id.clone() }));
+                } else {
+                    choices.push(choice("ai-edit-decline", DontAdd { id: id.clone() }));
+                    if here
+                        && saved.and_then(|s| agent_access::edit_grant(s, &source.app))
+                            == Some(proposal.target.library())
+                        && let Some(confirm) = proposal.edit_confirm()
+                    {
+                        choices.push(choice(
+                            "ai-edit-apply",
+                            ApplyEdit {
+                                id: id.clone(),
+                                confirm,
+                            },
+                        ));
+                    }
+                }
+                let title = if applied { "ai-edit-applied" } else { "ai-edit-title" };
+                return Some(AiAdditionConfirmation {
+                    id,
+                    title: word(title, &[("app", &source.name), ("key", &edit.key)]),
+                    explanation: word(
+                        "ai-edit-message",
+                        &[
+                            ("library", &proposal.target.place()),
+                            ("field", &edit.change.field),
+                            ("before", edit.change.before.as_deref()?),
+                            ("after", edit.change.after.as_deref()?),
+                        ],
+                    ),
+                    choices,
+                });
+            }
             let reason = reason(proposal, language);
             let title = [clean_label(proposal.title()), evidence(proposal)]
                 .into_iter()
@@ -299,6 +358,10 @@ fn review_page(
                 .join(" · ");
             Some(AiAdditionConfirmation {
                 id: proposal.id.clone(),
+                choices: vec![
+                    choice("ai-add-confirm-no", AiAdditionDecision::DontAdd { id: id.clone() }),
+                    choice("ai-add-confirm-yes", AiAdditionDecision::Add { id }),
+                ],
                 title: word("ai-add-confirm-title", &[("app", &source.name)]),
                 explanation: word(
                     "ai-add-confirm-message",
@@ -316,7 +379,7 @@ fn review_page(
     let receipt = entries
         .iter()
         .rev()
-        .filter(|proposal| proposal.status == Status::Applied && !proposal.notified)
+        .filter(|proposal| proposal.is_applied_addition() && !proposal.notified)
         .find_map(|proposal| {
             let source = proposal.source.as_ref()?;
             let reference = evidence(proposal);
@@ -381,13 +444,15 @@ impl Engine {
         }
         let _lock = store.lock()?;
         match decision {
+            ApplyEdit { id, confirm } => self.decide_edit(&store, settings, &id, Some(confirm), cancel),
+            UndoEdit { id } => self.decide_edit(&store, settings, &id, None, cancel),
             Add { id } => {
                 let mut proposal = store.get(&id)?;
                 if proposal.broke_off() {
                     let settled = store.recover(vec![proposal], settings, &self.zotero_root())?;
                     proposal = settled.into_iter().next().ok_or(WriteProblem::UnknownProposal)?;
                 }
-                if proposal.status != Status::Pending || proposal.source.is_none() {
+                if proposal.edit.is_some() || proposal.status != Status::Pending || proposal.source.is_none() {
                     return Err(WriteProblem::Decided.into());
                 }
                 let result = (|| {
@@ -435,6 +500,7 @@ impl Engine {
                     store.get(&id)?,
                     Proposal {
                         source: Some(_),
+                        edit: None,
                         status: Status::Applied,
                         ..
                     }
@@ -491,7 +557,10 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Proposal, WriteError> {
         let mut proposal = store.get(id)?;
-        if !matches!(proposal.status, Status::Applied | Status::Kept) || proposal.receipt.is_none() {
+        if proposal.edit.is_some()
+            || !matches!(proposal.status, Status::Applied | Status::Kept)
+            || proposal.receipt.is_none()
+        {
             return Err(WriteProblem::Decided.into());
         }
         match (&proposal.target, proposal.receipt.as_ref()) {

@@ -2754,6 +2754,86 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
+    "description": "Request one change to an existing literal BibTeX title or four-digit year. Send one request per reference. Only the person can apply it in Ibis.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "enum": [
+            "title",
+            "year"
+          ],
+          "type": "string"
+        },
+        "ref": {
+          "description": "The complete checked ref from search.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Plain text, without TeX commands.",
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "field",
+        "value"
+      ],
+      "type": "object"
+    },
+    "name": "propose_edit",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "properties": {
+            "guidance": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "proposal": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "proposal",
+            "message"
+          ]
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Propose a reference edit"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
     "description": "Send selected references to the Ibis picker for review. The person chooses when and where to insert the citation.",
     "inputSchema": {
       "additionalProperties": false,

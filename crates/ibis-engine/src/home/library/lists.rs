@@ -138,7 +138,7 @@ pub(super) fn read(beside: Beside<'_>, snapshot: &Snapshot, words: Words) -> Lis
         None,
         added,
     );
-    // What still waits for a yes is in no library, and so in no row.
+    // Each proposal has its own review row, even before a reference exists.
     let waiting = proposals.to_confirm();
     ai.row.count += waiting;
     ai.empty = match waiting {

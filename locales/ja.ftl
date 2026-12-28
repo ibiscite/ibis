@@ -1505,7 +1505,7 @@ home-update-corrected = 訂正
 home-update-concern = 懸念表明
 home-update-reinstated = 復活
 ## The Ibis window as a document inspector, and Review Changes.
-home-added-by-ai = AIで追加
+home-added-by-ai = AIからのリクエスト
 home-documents = 書類
 home-needs-attention = 注意が必要
 home-citations = 引用
@@ -2263,8 +2263,8 @@ ai-apps-failure = 失敗
 ai-apps-test = 検索をテスト
 ai-apps-test-help = プロンプトをコピーし、このアプリの新しいチャットに貼り付けてください。
 ai-apps-test-prompt = Ibis でライブラリのタイトルを検索してください。検索するタイトルを私に聞いてください。
-ai-add-reviewed = すべての追加を確認しました
-ai-add-to-confirm = AI アプリからの文献 { $count } 件が回答を待っています
+ai-add-reviewed = すべてのリクエストを確認しました
+ai-add-to-confirm = AIアプリからのリクエスト { $count } 件が確認を待っています
 settings-pause-ai = すべてのAIアクセスを一時停止
 settings-resume-ai = AIアクセスを再開
 settings-pause-paste = ペーストを一時停止
@@ -2297,14 +2297,24 @@ settings-about-copy-version = バージョンをコピー
 settings-doi-field = DOI
 ai-apps-reveal-config = 設定ファイルを表示
 ai-apps-search-and-cite = 検索と引用
+refusal-edits-disabled = このアプリはこのライブラリへの変更を提案できません。「AIアプリ」で権限を確認してください。
+ai-edit-setting = このライブラリへの変更を提案
+ai-edit-setting-line = 「AIからのリクエスト」でタイトルと年の変更を確認できます。適用できるのはあなただけです。
+ai-edit-title = { $app } が { $key } の変更を提案しています
+ai-edit-applied = { $app } が提案した { $key } の変更を適用しました
+ai-edit-message = { $library } · { $field }
+    変更前: { $before }
+    変更後: { $after }
+ai-edit-apply = 変更を適用
+ai-edit-decline = 却下
 ai-add-setting = 参考文献を追加
 ai-add-setting-line = Ibis は参考文献を追加するたびに確認を求めます。
 ai-add-verified = この識別子に一致する文献がカタログに見つかりました。
 ai-add-manual = 手動で設定したアプリから参考文献を追加
-ai-add-review = AIで追加
+ai-add-review = AIからのリクエスト
 ai-add-review-count =
     { $count ->
-       *[other] AI が追加した要確認の参考文献 { $count } 件
+       *[other] 要確認のAIリクエスト { $count } 件
     }
 ai-add-keep = 残す
 ai-add-remove = 削除

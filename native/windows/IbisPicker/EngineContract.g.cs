@@ -835,11 +835,14 @@ public sealed partial record AiAddition(
     [property: JsonPropertyName("title"), JsonRequired] string Title);
 
 public sealed partial record AiAdditionConfirmation(
+    [property: JsonPropertyName("choices"), JsonRequired] AiReviewChoice[] Choices,
     [property: JsonPropertyName("explanation"), JsonRequired] string Explanation,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("title"), JsonRequired] string Title);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "choice", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(AiAdditionDecisionApplyEdit), "apply-edit")]
+[JsonDerivedType(typeof(AiAdditionDecisionUndoEdit), "undo-edit")]
 [JsonDerivedType(typeof(AiAdditionDecisionAdd), "add")]
 [JsonDerivedType(typeof(AiAdditionDecisionDontAdd), "dont-add")]
 [JsonDerivedType(typeof(AiAdditionDecisionKeep), "keep")]
@@ -847,6 +850,11 @@ public sealed partial record AiAdditionConfirmation(
 [JsonDerivedType(typeof(AiAdditionDecisionRemove), "remove")]
 [JsonDerivedType(typeof(AiAdditionDecisionAcknowledge), "acknowledge")]
 public abstract partial record AiAdditionDecision;
+public sealed partial record AiAdditionDecisionApplyEdit(
+    [property: JsonPropertyName("confirm"), JsonRequired] string Confirm,
+    [property: JsonPropertyName("id"), JsonRequired] string Id) : AiAdditionDecision;
+public sealed partial record AiAdditionDecisionUndoEdit(
+    [property: JsonPropertyName("id"), JsonRequired] string Id) : AiAdditionDecision;
 public sealed partial record AiAdditionDecisionAdd(
     [property: JsonPropertyName("id"), JsonRequired] string Id) : AiAdditionDecision;
 public sealed partial record AiAdditionDecisionDontAdd(
@@ -875,6 +883,10 @@ public sealed partial record AiAdditionState(
     [property: JsonPropertyName("previous")] ulong? Previous = null,
     [property: JsonPropertyName("receipt")] AiAdditionReceipt? Receipt = null,
     [property: JsonPropertyName("zotero_status")] string? ZoteroStatus = null);
+
+public sealed partial record AiReviewChoice(
+    [property: JsonPropertyName("decision"), JsonRequired] AiAdditionDecision Decision,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
 
 [JsonConverter(typeof(AnsweringEngineConverter))]
 public enum AnsweringEngine { Daemon, Private, InProcess }
@@ -6926,6 +6938,8 @@ public sealed partial record SettingsAiApp(
     [property: JsonPropertyName("status"), JsonRequired] string Status,
     [property: JsonPropertyName("action")] SettingsAiAction? Action = null,
     [property: JsonPropertyName("config")] string? Config = null,
+    [property: JsonPropertyName("edit_grant")] SettingsGrantAttribution? EditGrant = null,
+    [property: JsonPropertyName("edit_library")] string? EditLibrary = null,
     [property: JsonPropertyName("highlights_grant")] SettingsGrantAttribution? HighlightsGrant = null,
     [property: JsonPropertyName("outputs_grant")] SettingsGrantAttribution? OutputsGrant = null,
     [property: JsonPropertyName("preview")] string? Preview = null,
@@ -7084,6 +7098,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestClearSearchHistory), "clear-search-history")]
 [JsonDerivedType(typeof(SettingsChangeRequestPauseAi), "pause-ai")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAiSearch), "set-ai-search")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetAiEdits), "set-ai-edits")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAiOutputs), "set-ai-outputs")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAiHighlights), "set-ai-highlights")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAiAdding), "set-ai-adding")]
@@ -7164,6 +7179,10 @@ public sealed partial record SettingsChangeRequestPauseAi(
 public sealed partial record SettingsChangeRequestSetAiSearch(
     [property: JsonPropertyName("app"), JsonRequired] string App,
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetAiEdits(
+    [property: JsonPropertyName("app"), JsonRequired] string App,
+    [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
+    [property: JsonPropertyName("library"), JsonRequired] string Library) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetAiOutputs(
     [property: JsonPropertyName("app"), JsonRequired] string App,
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;

@@ -41,6 +41,7 @@ pub enum WriteProblem {
     NotWritten,
     Cancelled,
     AddingDisabled,
+    EditsDisabled,
     ZoteroAuthorization,
     ZoteroWrite,
     /// An identifier alone, which could not be looked up because Online actions are off.
@@ -121,7 +122,7 @@ impl WriteProblem {
             | Self::LookupUnavailable => R::Retry,
             Self::Decided | Self::Cancelled | Self::FilesReplaced | Self::NoSafeRename => R::Close,
             Self::TooLarge | Self::Invalid | Self::LookupNotFound => R::EditInput,
-            Self::LookupOff => R::ReviewSettings,
+            Self::LookupOff | Self::EditsDisabled => R::ReviewSettings,
             Self::NoTarget
             | Self::UnknownLibrary
             | Self::LibraryKind

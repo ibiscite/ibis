@@ -71,7 +71,7 @@ pub(super) fn text(tool: &str, answer: &mut Value) -> String {
         )],
         "add_reference" | "project_append" => added(data),
         "additions" => additions(data),
-        "propose_insert" | "propose_export" => vec![
+        "propose_edit" | "propose_insert" | "propose_export" => vec![
             data.get("message")
                 .and_then(Value::as_str)
                 .map(line)

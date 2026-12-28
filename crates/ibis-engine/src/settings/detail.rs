@@ -1156,6 +1156,13 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool, engine: &crate::E
             if app.adding_enabled {
                 rows.push(row("adding", &crate::catalogue::say(None, "ai-add-setting", &[]), None));
             }
+            if app.edit_grant.is_some() {
+                rows.push(row(
+                    "edits",
+                    &crate::catalogue::say(None, "ai-edit-setting", &[]),
+                    app.edit_grant,
+                ));
+            }
             if app.outputs_enabled {
                 rows.push(row(
                     "outputs",
@@ -1423,6 +1430,26 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
             search.help = Some(result.connect_for_controls.clone());
         }
         let mut rows = vec![search];
+        if app.managed
+            && let Some(library) = app.edit_library
+        {
+            rows.push(
+                Row::new("edits", crate::catalogue::say(None, "ai-edit-setting", &[]))
+                    .help(crate::catalogue::say(None, "ai-edit-setting-line", &[]))
+                    .grant(app.edit_grant)
+                    .key(&format!("ai_grants.{id}.edits"))
+                    .toggle(
+                        app.edit_grant.is_some(),
+                        (!result.paused && app.search_enabled).then(|| {
+                            change(Change::SetAiEdits {
+                                app: id.to_owned(),
+                                library,
+                                enabled: app.edit_grant.is_none(),
+                            })
+                        }),
+                    ),
+            );
+        }
         rows.push(
             Row::new("outputs", crate::catalogue::say(None, "ai-apps-propose-outputs", &[]))
                 .help(crate::catalogue::say(None, "ai-apps-propose-outputs-line", &[]))

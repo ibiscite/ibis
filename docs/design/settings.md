@@ -63,8 +63,10 @@ and query text is not kept by default.
 
 Each app has an **Add references** switch, on by default. A project must allow
 additions to its own BibTeX file. Additions wait for review in the Ibis
-window under **Added by AI**, with Keep, Remove and Keep All. The menu shows the
-same count.
+window under **AI Requests**, with Keep, Remove and Keep All. The menu shows the
+same count. **Propose edits to this library** starts off for each connected
+app. It lets the app request title and year changes in the selected BibTeX
+library. The person reviews each field and decides whether to apply it.
 
 ## Files and tools
 

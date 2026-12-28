@@ -1550,7 +1550,7 @@ home-update-corrected = corrección
 home-update-concern = aviso de preocupación
 home-update-reinstated = restablecimiento
 ## The Ibis window as a document inspector, and Review Changes.
-home-added-by-ai = Añadido por IA
+home-added-by-ai = Solicitudes de IA
 home-documents = Documentos
 home-needs-attention = Requiere atención
 home-citations = Citas
@@ -2336,10 +2336,10 @@ ai-apps-failure = Error
 ai-apps-test = Probar búsqueda
 ai-apps-test-help = Copia la solicitud y pégala en un chat nuevo de esta aplicación.
 ai-apps-test-prompt = Usa Ibis para buscar un título en mi biblioteca. Pregúntame qué título buscar.
-ai-add-reviewed = Se han revisado todas las referencias añadidas
+ai-add-reviewed = Se han revisado todas las solicitudes
 ai-add-to-confirm = { $count ->
-    [one] Una referencia de una app de IA espera tu respuesta
-   *[other] { $count } referencias de apps de IA esperan tu respuesta
+    [one] Una solicitud de una app de IA espera tu revisión
+   *[other] { $count } solicitudes de apps de IA esperan tu revisión
 }
 settings-pause-ai = Pausar todo el acceso de las apps de IA a Ibis
 settings-resume-ai = Reanudar el acceso de las apps de IA a Ibis
@@ -2373,16 +2373,26 @@ settings-about-copy-version = Copiar versión
 settings-doi-field = DOI
 ai-apps-reveal-config = Mostrar archivo de configuración
 ai-apps-search-and-cite = Buscar y citar
+refusal-edits-disabled = Esta app no puede proponer cambios en esta biblioteca. Comprueba sus permisos en Apps de IA.
+ai-edit-setting = Proponer cambios en esta biblioteca
+ai-edit-setting-line = Revisa los cambios de título y año en Solicitudes de IA. Solo tú puedes aplicarlos.
+ai-edit-title = { $app } propone un cambio en { $key }
+ai-edit-applied = Has aplicado un cambio de { $app } en { $key }
+ai-edit-message = { $library } · { $field }
+    Antes: { $before }
+    Después: { $after }
+ai-edit-apply = Aplicar cambio
+ai-edit-decline = Rechazar
 ai-add-setting = Añadir referencias
 ai-add-setting-line = Ibis te pide confirmación antes de añadir cada referencia.
 ai-add-verified = El catálogo encontró una coincidencia para este identificador.
 ai-add-manual = Añadir referencias de apps configuradas manualmente
-ai-add-review = Añadido por IA
+ai-add-review = Solicitudes de IA
 ai-add-review-count =
     { $count ->
-        [one] 1 referencia añadida por IA pendiente de revisión
-        [many] { $count } referencias añadidas por IA pendientes de revisión
-       *[other] { $count } referencias añadidas por IA pendientes de revisión
+        [one] 1 solicitud de IA pendiente de revisión
+        [many] { $count } solicitudes de IA pendientes de revisión
+       *[other] { $count } solicitudes de IA pendientes de revisión
     }
 ai-add-keep = Conservar
 ai-add-remove = Quitar

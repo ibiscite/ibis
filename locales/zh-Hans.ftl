@@ -1330,8 +1330,8 @@ ai-apps-failure = 失败
 ai-apps-test = 测试搜索
 ai-apps-test-help = 复制提示词并粘贴到此应用的新对话中。
 ai-apps-test-prompt = 请使用 Ibis 在我的文献库中搜索标题。先问我要查找哪个标题。
-ai-add-reviewed = 已审阅所有新增条目
-ai-add-to-confirm = 有 { $count } 条来自 AI 应用的文献等待你的答复
+ai-add-reviewed = 已审阅所有请求
+ai-add-to-confirm = 有 { $count } 条来自 AI 应用的请求待审阅
 settings-pause-ai = 暂停所有 AI 访问
 settings-resume-ai = 恢复 AI 访问
 settings-pause-paste = 暂停粘贴
@@ -1893,7 +1893,7 @@ home-update-withdrawn = 撤回
 home-update-corrected = 更正
 home-update-concern = 编辑部关切声明
 home-update-reinstated = 恢复
-home-added-by-ai = AI 添加
+home-added-by-ai = AI 请求
 home-documents = 文稿
 home-needs-attention = 需要注意
 home-citations = 引用
@@ -2199,13 +2199,23 @@ ai-apps-cause-full = 磁盘已满
 ai-apps-cause-system = 系统错误 { $code }
 ai-apps-reveal-config = 显示配置
 ai-apps-search-and-cite = 搜索和引用
+refusal-edits-disabled = 此应用无法对此文献库提出修改建议。请在“AI 应用”中检查其权限。
+ai-edit-setting = 对此文献库提出修改建议
+ai-edit-setting-line = 在“AI 请求”中查看标题和年份的修改建议。只有你可以应用这些修改。
+ai-edit-title = { $app } 建议修改 { $key }
+ai-edit-applied = 你已将 { $app } 建议的修改应用于 { $key }
+ai-edit-message = { $library } · { $field }
+    修改前: { $before }
+    修改后: { $after }
+ai-edit-apply = 应用修改
+ai-edit-decline = 拒绝
 ai-add-setting = 添加参考文献
 ai-add-setting-line = 每次添加参考文献前，Ibis 都会请你确认。
 ai-add-verified = 目录中找到了与此标识符匹配的文献。
 ai-add-manual = 从手动配置的应用添加参考文献
-ai-add-review = AI 添加
+ai-add-review = AI 请求
 ai-add-review-count = { $count ->
-   *[other] { $count } 项 AI 添加待审阅
+   *[other] { $count } 项 AI 请求待审阅
 }
 ai-add-keep = 保留
 ai-add-remove = 移除

@@ -204,9 +204,11 @@ pub enum SystemActionResult {
     },
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "choice", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum AiAdditionDecision {
+    ApplyEdit { id: String, confirm: Fingerprint },
+    UndoEdit { id: String },
     Add { id: String },
     DontAdd { id: String },
     Keep { id: String },
@@ -237,11 +239,18 @@ pub struct AiAddition {
     pub detail: String,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AiReviewChoice {
+    pub label: String,
+    pub decision: AiAdditionDecision,
+}
+
+#[derive(PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AiAdditionConfirmation {
     pub id: String,
     pub title: String,
     pub explanation: String,
+    pub choices: Vec<AiReviewChoice>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

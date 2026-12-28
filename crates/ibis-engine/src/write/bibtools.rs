@@ -405,7 +405,7 @@ fn in_order(indices: &[usize]) -> BTreeSet<usize> {
     kept
 }
 
-fn field_changes(
+pub(super) fn field_changes(
     before: &ibis_sources::bibtex_edit::Entry<'_>,
     after: &ibis_sources::bibtex_edit::Entry<'_>,
 ) -> Vec<FieldChange> {

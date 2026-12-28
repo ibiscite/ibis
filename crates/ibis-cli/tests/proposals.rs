@@ -470,3 +470,65 @@ fn cli_corrupt_proposal_keeps_its_exit_category_and_can_be_proposed_again() {
         json!(WriteProblem::Decided.problem())
     );
 }
+
+#[test]
+fn proposed_edits_are_opt_in_scoped_and_never_applied_by_mcp_or_cli() {
+    let home = Home::new();
+    let args = ["mcp", "--app-libraries", "--settings-client", "codex"];
+    let dir = home.home.config_dir().join(ibis_engine::settings::PROFILE);
+    std::fs::create_dir_all(&dir).unwrap();
+    let bib = home.home.path().join("refs.bib");
+    let mut settings = json!({"schema_version":2,"online_actions":false,"library":{"bibtex":bib}});
+    let save = |value: &Value| std::fs::write(dir.join("settings.json"), value.to_string()).unwrap();
+    save(&settings);
+    let call = |id: u64, name: &str, arguments: Value| {
+        json!({
+            "jsonrpc":"2.0", "id":id, "method":"tools/call", "params":{"name":name,"arguments":arguments}
+        })
+    };
+    let replies = home.mcp(
+        &args,
+        &[
+            list(1),
+            call(2, "search", json!({"query":"Guide"})),
+            call(3, "libraries", json!({})),
+        ],
+    );
+    let library = &replies[3]["result"]["structuredContent"]["libraries"][0]["id"];
+    assert!(!names(&replies[1]).contains(&"propose_edit".into()));
+    let reference = replies[2]["result"]["structuredContent"]["hits"][0]["ref"]
+        .as_str()
+        .unwrap();
+    let edit = |id, reference: &str| {
+        call(
+            id,
+            "propose_edit",
+            json!({"ref":reference, "field":"year", "value":"2025"}),
+        )
+    };
+    settings["ai_grants"] = json!({"codex":{"edits":[library,{"by":"settings","time":1}]}});
+    save(&settings);
+    let others = home.mcp(&["mcp", "--app-libraries", "--settings-client", "cursor"], &[list(1)]);
+    assert!(!names(&others[1]).contains(&"propose_edit".into()));
+    let replies = home.mcp(&args, &[list(1), edit(2, "lee2024"), edit(3, reference)]);
+    let tools = names(&replies[1]);
+    assert!(tools.contains(&"propose_edit".into()));
+    assert!(
+        !tools
+            .iter()
+            .any(|tool| tool.contains("apply") || tool.contains("approve"))
+    );
+    assert_eq!(replies[2]["result"]["isError"], true);
+    let answer = &replies[3]["result"]["structuredContent"];
+    let id = answer["proposal"].as_str().unwrap_or_else(|| panic!("{answer}"));
+    assert!(!answer.to_string().contains("refs.bib"));
+    let (code, before, _) = home.run(&["proposals", "show", id]);
+    assert_eq!(code, 0);
+    assert!(
+        before.contains("lee2024") && before.contains("{2024} → {2025}"),
+        "{before}"
+    );
+    assert_ne!(home.run(&["proposals", "apply", id]).0, 0);
+    assert_eq!(home.run(&["proposals", "reject", id]).0, 0);
+    assert_eq!(std::fs::read_to_string(&bib).unwrap(), BIB);
+}
