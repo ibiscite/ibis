@@ -32,7 +32,7 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
   Word, or `native/macos/paper-test.py`, which types once nobody has touched the Mac for a
   while. Each writes an invented paper of 30 citations and compares them all after every
   step, listed in `scripts/paper.py`.
-- CLI: `cargo run -p ibis -- --help`.
+- CLI: `bash scripts/serial.sh cargo run -p ibis -- --help`.
 - Website: `node website/build.mjs`.
 
 ## Add or change a feature
@@ -40,7 +40,7 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
 1. Declare it once in the engine: a method row in `crates/ibis-engine/src/method.rs`,
    a setting or action in `crates/ibis-engine/src/settings/declaration.rs`, words
    in `locales/en-US.ftl`.
-2. `node scripts/gen.mjs` regenerates the Swift, C# and Rust bindings, the CLI
+2. `bash scripts/serial.sh node scripts/gen.mjs` regenerates the Swift, C# and Rust bindings, the CLI
    reference and the settings pages. If you push stale files, Quick check
    fails and attaches the right ones as `generated-files`, even on drafts.
 3. Build each app: the compiler names every place that must handle the new case.
@@ -124,13 +124,20 @@ removes finished worktrees and old build output, keeps all builds together under
 60 GB and logs what it freed in `~/.cache/ibis-sweep.log`.
 On a Mac, `bash scripts/mac-main.sh --install` tests main every hour while nobody
 uses the computer, and `--uninstall` stops it.
-Set one build folder for all worktrees in your shell environment:
-`export CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0`. The cleanup only
-finds folders named `ibis-target*` in the home folder or beside the checkout.
-If Rust names fields or variants that exist only on another branch, retry the
-failed check with this checkout's own output, for example
-`CARGO_TARGET_DIR="$PWD/target" scripts/dev.sh check native`. Keep that setting for
-the rest of this task. Leave the shared folder intact for other builds.
+
+On Mac and Linux, builds of the root Rust workspace can share dependencies.
+For example, on Mac run
+`CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0 scripts/dev.sh check native`.
+Use `scripts/dev.sh` or `bash scripts/serial.sh cargo …` from the checkout root.
+Cargo uses the path of each checkout's compiler wrapper to keep its workspace
+crates separate. The final binaries in the shared folder can still be replaced
+by the next build. Cleanup finds shared folders named `ibis-target*` in the home
+folder or beside the checkout.
+
+Keep the default per-checkout `target` on Windows, for GNOME's separate workspace,
+for Clippy (including `verify`), or with your own workspace wrapper. If your shell
+already sets a shared folder, use `CARGO_TARGET_DIR="$PWD/target" scripts/dev.sh verify`.
+Leave the shared folder intact for other builds.
 
 Check for 20 GB of free disk. `scripts/dev.sh` waits for memory and a turn to build,
 then runs tests without the turn. Set `CARGO_BUILD_JOBS` to choose the worker count.

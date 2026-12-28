@@ -60,7 +60,6 @@
 .picker-actions .key-caps { direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
 .picker-library { flex: 1; min-width: 0; display: flex; align-items: center; gap: calc((var(--tile) - var(--status-dot)) / 2 + var(--row-gap)); }
 .picker-library > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.picker-dot { flex: none; margin-inline-start: calc((var(--tile) - var(--status-dot)) / 2); width: var(--status-dot); height: var(--status-dot); border-radius: var(--r-full); background: var(--status-ok); }
 /* As the app's footer: small quiet actions, only the primary filled. */
 .picker .picker-actions button, .picker .picker-actions .picker-static-control { min-height: var(--control-small-h); padding-block: 0; background: transparent; box-shadow: none; }
 .picker .picker-actions .picker-more { color: var(--text-secondary); }
