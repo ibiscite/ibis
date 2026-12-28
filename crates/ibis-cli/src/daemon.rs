@@ -1008,7 +1008,7 @@ fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connect
         connections.mcp_sessions.fetch_add(1, Ordering::Relaxed);
         let mut framed = Framed { reader, writer };
         framed.session()?;
-        mcp::serve(engine, framed, options, &connections.draining)?;
+        mcp::serve(host, engine, framed, options, &connections.draining)?;
     }
     Ok(())
 }

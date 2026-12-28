@@ -10,6 +10,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case addReference
         case openHome
         case openPreview
+        case openQuote(UUID)
         case recentPreview(UUID)
         case verifyCitations
         case reviewAiAdditions
@@ -29,6 +30,13 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case quit
     }
 
+    private weak var quoteItem: NSMenuItem?
+    var quoteAction: QuoteOffers.Action? {
+        didSet {
+            if tracking { quoteItem?.isEnabled = false }
+            update()
+        }
+    }
     var recentPreviews: [(id: UUID, title: String)] = []
 
     struct Snapshot {
@@ -198,7 +206,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         }
         let name = word(.app)
         let pending = additionLabel
-        button?.setAccessibilityTitle([name, state.library?.summary, pending].compactMap { $0 }.joined(separator: ", "))
+        button?.setAccessibilityTitle([name, state.library?.summary, pending, quoteAction?.label].compactMap { $0 }.joined(separator: ", "))
         if let button {
             let count = additionCount
             let badge = count > 0 ? String(count) : ""
@@ -247,6 +255,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case .ibisWindow:
             add(word(.openIbisWindow), action: .openHome)
         case .openPreview:
+            if let quoteAction { quoteItem = add(quoteAction.label, action: .openQuote(quoteAction.id)) }
             if recentPreviews.isEmpty {
                 add(word(.previewOpen), action: .openPreview)
             } else {
@@ -365,6 +374,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
     @objc private func activate(_ item: NSMenuItem) {
         guard let action = item.representedObject as? Action else { return }
         switch action {
+        case let .openQuote(id):
+            guard quoteAction?.id == id else { return }
         case let .library(_, expected):
             guard snapshot().library == expected else { return }
         case let .undoProjectAppend(append):

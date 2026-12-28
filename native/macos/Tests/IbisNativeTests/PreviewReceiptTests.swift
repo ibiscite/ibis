@@ -2,6 +2,14 @@ import XCTest
 @testable import IbisNative
 
 final class PreviewReceiptTests: XCTestCase {
+    func testFileOpenCannotClaimALiveQuote() throws {
+        let file = "/private/tmp/ibis-preview-\(getpid())-\(DispatchTime.now().uptimeNanoseconds).ibis-preview-request"
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        let bytes = Data(#"{"target":{"kind":"quote","offer":"invented"}}"#.utf8)
+        XCTAssertTrue(FileManager.default.createFile(atPath: file, contents: bytes, attributes: [.posixPermissions: 0o600]))
+        XCTAssertNil(PreviewReceipt(file: file))
+    }
+
     /// `ibis preview` leaves its request in /private/tmp and waits for the answer in the same file.
     func testTheCommandsRequestOpensAndIsAnswered() throws {
         let name = "ibis-preview-\(getpid())-\(DispatchTime.now().uptimeNanoseconds).ibis-preview-request"

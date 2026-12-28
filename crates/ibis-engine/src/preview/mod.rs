@@ -5,6 +5,7 @@ mod cache;
 pub mod contract;
 mod jobs;
 mod links;
+pub(crate) mod offers;
 pub(crate) mod shell;
 
 use crate::{Cancellation, Engine, TextAvailability, request::ItemSelector};
@@ -27,6 +28,7 @@ pub use ibis_sources::pdf::render::{
 };
 pub use jobs::{PreviewJob, PreviewResponse, PreviewSession, PreviewView};
 pub(crate) use links::told;
+pub use offers::QuoteSession;
 pub(crate) use shell::{opening, said};
 
 /// A native text selection, in the same reading order and coordinates as a PDF drag.
@@ -195,6 +197,7 @@ impl From<EngineError> for PreviewError {
 
 pub enum PreviewWork {
     Open(PreviewTarget),
+    OpenLocation(crate::QuoteLocation),
     /// Recheck a single-page quotation against the Reader's own snapshot.
     /// It must identify one passage. Use a longer quotation if the words repeat.
     OpenQuote {
@@ -540,6 +543,7 @@ impl Document {
             | PreviewWork::Labels(_)
             | PreviewWork::Open(_)
             | PreviewWork::OpenQuote { .. }
+            | PreviewWork::OpenLocation(_)
             | PreviewWork::OpenConfigured { .. }
             | PreviewWork::Print(None) => {
                 return Err(PreviewError::Stale);

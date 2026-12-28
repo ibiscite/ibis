@@ -56,8 +56,9 @@ final class PeekPane: NSView {
     required init?(coder: NSCoder) { nil }
 
     func openReader(asksPage: Bool = false) {
-        guard let reader = engineReader, let document = reader.document, document.peekOpenLabel != nil else { return }
-        expandPreview?(PreviewOpenRequest(target: reader.request.target, peek: reader.request.peek,
+        guard let reader = engineReader, let request = reader.request,
+              let document = reader.document, document.peekOpenLabel != nil else { return }
+        expandPreview?(PreviewOpenRequest(target: request.target, peek: request.peek,
                                           handoff: document.anchor, asksPage: asksPage))
     }
 

@@ -87,6 +87,7 @@ impl Write for Output {
 }
 
 pub(super) fn serve(
+    host: &crate::headless::Host,
     engine: Engine,
     mut framed: Framed,
     options: crate::headless::McpOptions,
@@ -94,6 +95,13 @@ pub(super) fn serve(
 ) -> io::Result<()> {
     let library_problem = options.library_problem.map(mcp::Refusal::startup);
     let session = crate::mcp_session(options.client.as_deref(), library_problem);
+    let session = match session.access_path() {
+        Some(path) => {
+            let owner = host.settings_for(path.to_owned());
+            session.with_desktop(owner)
+        }
+        None => session,
+    };
     framed.send(&Ok::<_, EngineError>(()))?;
     let mut input = Input::new(framed.reader);
     input.draining = Some(draining);

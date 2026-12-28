@@ -72,6 +72,12 @@ struct HomeLibraryBrowser: View {
 
     private var notices: some View {
         VStack {
+            if let action = store.quoteAction {
+                Button(action.label, systemImage: "quote.opening") { store.openQuote?(action.id) }
+                    .id(action.id)
+                    .padding(DesignTokens.gapRelated)
+                    .background(.regularMaterial, in: .capsule)
+            }
             if store.libraryPane != .check, let review = store.inlineReview() {
                 ReviewChangesView(store: store, review: review, words: homeWords)
                     .id(review.id).padding().background(.regularMaterial)

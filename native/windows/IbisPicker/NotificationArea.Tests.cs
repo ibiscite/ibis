@@ -40,8 +40,11 @@ internal sealed partial class NotificationArea
                 var citation = new RecentCopy(new(false, id), "Invented citation");
                 var entry = new RecentCopy(new(true, id), "Invented bibliography");
                 var preview = new RecentPreview(WinPreviewTarget.Argument("atlas"), "Invented PDF", "atlas.bib");
+                var quotes = new DesktopQuotes();
+                if (populated) quotes.Update(new(Label: "Show quote from A & B", Offer: "invented"));
                 using var tray = new NotificationArea(0, () => null, (_, _) => { }, register: false)
                 {
+                    Quotes = quotes,
                     Previews = populated ? [preview] : [],
                     Recent = populated ? [citation, entry] : [],
                     Library = populated
@@ -66,13 +69,22 @@ internal sealed partial class NotificationArea
                     tray.ProjectAppend = undo with { Token = new string('b', 64) };
                     tray.Recent = [];
                     tray.Previews = [];
+                    if (populated)
+                    {
+                        var selected = choices.Values.Single(item => item.Command == Command.OpenQuote).Quote;
+                        if (selected is null || selected != quotes.Current)
+                            throw new InvalidOperationException("The tray lost the quote shown on its menu.");
+                        quotes.Update(new(Label: selected.Label, Offer: "replacement"));
+                        if (quotes.Take(selected) is not null)
+                            throw new InvalidOperationException("A stale menu opened a replacement quote.");
+                    }
                     if (populated && (choices.Values.Single(item => item.Command == Command.UndoProjectAppend).Append != undo ||
                         choices.Values.Single(item => item.Command == Command.Preview).Preview != preview ||
                         !choices.Values.Where(item => item.Command == Command.Recent).Select(item => item.Copy)
                             .SequenceEqual(new[] { citation.Action, entry.Action })))
                         throw new InvalidOperationException("A tray action lost the identity shown on its menu.");
                     Command[] expected = populated
-                        ? [Command.Open, Command.ScreenSearch, Command.IbisWindow, Command.Preview, Command.AddReference,
+                        ? [Command.Open, Command.ScreenSearch, Command.IbisWindow, Command.OpenQuote, Command.Preview, Command.AddReference,
                            separator, 0, Command.Recent, Command.Recent, separator, 0, Command.OpenLibrary, Command.ReloadLibrary, Command.ChooseLibrary,
                            separator, 0, Command.ReviewAiAdditions, Command.UndoProjectAppend,
                            Command.DecideProject, separator, Command.PausePaste, Command.PauseAi,
@@ -101,7 +113,10 @@ internal sealed partial class NotificationArea
                     int helpPosition = Array.IndexOf(expected, Command.Help);
                     AssertMenuLabel(menu, 0, open, context);
                     if (populated)
+                    {
+                        AssertMenuLabel(menu, Array.IndexOf(expected, Command.OpenQuote), "Show quote from A && B", context);
                         AssertMenuLabel(menu, Array.IndexOf(expected, Command.Recent), "Invented citation", context);
+                    }
                     AssertMenuLabel(menu, helpPosition, help, context);
                     HMENU submenu = GetSubMenu(menu, helpPosition);
                     int reportCommand = Array.FindIndex(SettingsDeclaration.Help, item => item.Command is HelpCommand.Feedback { Form: FeedbackKind.Problem });
