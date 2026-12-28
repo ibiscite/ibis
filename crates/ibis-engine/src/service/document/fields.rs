@@ -38,7 +38,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
 use works::Works;
 
@@ -104,36 +104,6 @@ impl FieldsRequest {
                     || matches!(&field.set, Some(FieldSet::Correct { cites, .. })
                     if cites.iter().any(|cite| matches!(cite, CorrectedCite::Cite(_))))
             })
-    }
-
-    /// The titles of the works the document holds with `answer` in it, each
-    /// once, those the answer changes first. They come from the library where
-    /// it has the work, and are what a person allows by name.
-    pub fn works_after(&self, answer: &FieldsAnswer) -> Vec<String> {
-        let items = |code: &str| match Read::parse(code) {
-            Some(Read::Citation { mut json, .. }) => match json.remove("citationItems") {
-                Some(Value::Array(items)) => items,
-                _ => Vec::new(),
-            },
-            _ => Vec::new(),
-        };
-        let (mut changed, mut same) = (Vec::new(), Vec::new());
-        let mut seen = BTreeSet::new();
-        for field in &self.fields {
-            let edit = answer.edits.iter().find(|edit| edit.id == field.id);
-            let before = items(&field.code);
-            let after = edit.map_or_else(|| before.clone(), |edit| items(&edit.code));
-            for (at, item) in after.iter().enumerate() {
-                let Some(work) = held_work(item) else { continue };
-                if !seen.insert(first_uri(item)) {
-                    continue;
-                }
-                let kept = before.get(at).is_some_and(|old| old["itemData"] == item["itemData"]);
-                if kept { &mut same } else { &mut changed }.push(work.title);
-            }
-        }
-        changed.append(&mut same);
-        changed
     }
 }
 
@@ -497,6 +467,10 @@ pub struct FieldsAnswer {
     /// now, such as one whose number moved, and what it would write.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stale: Option<String>,
+    /// The titles of the records an update took from the library, each once and
+    /// those with new details first: all of the library that is in this answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_library: Vec<String>,
     /// Names the references the library did not match, which keep the details
     /// the document carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -982,6 +956,7 @@ fn refresh(
 
     let current = request.current_library.then(|| engine.state()).transpose()?;
     let mut unresolved: BTreeMap<String, String> = BTreeMap::new();
+    let mut from_library: Vec<(&ItemRef, bool, String)> = Vec::new();
     let mut redirects = BTreeMap::new();
     let library = LibraryId::digest(b"references a document carries");
     let mut works = Works::new(
@@ -1072,7 +1047,13 @@ fn refresh(
                             entry["uri"] = json!(uri);
                         }
                     }
-                    entry["itemData"] = Value::Object(data);
+                    let data = Value::Object(data);
+                    let changed = entry.get("itemData") != Some(&data);
+                    match from_library.iter_mut().find(|(id, ..)| **id == record.id) {
+                        Some((_, seen, _)) => *seen |= changed,
+                        None => from_library.push((&record.id, changed, ConfirmedWork::read(record).title)),
+                    }
+                    entry["itemData"] = data;
                 } else {
                     let title = entry["itemData"]["title"].as_str().map(str::trim);
                     let name = title.filter(|title| !title.is_empty()).unwrap_or(&field.text);
@@ -1399,7 +1380,12 @@ fn refresh(
                             if let Some(custom) = overrides.get(uri) {
                                 let mut custom = custom.clone();
                                 if request.app == FieldsApp::GoogleDocs {
-                                    custom.retain(docs_keep);
+                                    // Symbols alone stay, and Docs' side refuses them:
+                                    // nothing would mean leaving the entry out.
+                                    let left: String = custom.chars().filter(|c| docs_keep(*c)).collect();
+                                    if !left.trim().is_empty() {
+                                        custom = left;
+                                    }
                                 }
                                 if !custom.is_empty() {
                                     runs.push(plain_run(&custom));
@@ -1499,6 +1485,10 @@ fn refresh(
         edits,
         kept,
         stale: stale_edits(&stale),
+        from_library: {
+            from_library.sort_by_key(|(_, changed, _)| !changed);
+            from_library.into_iter().map(|(.., title)| title).collect()
+        },
         unresolved: unmatched(unresolved.into_values().collect()),
         unprinted,
         damaged: Vec::new(),
@@ -1860,10 +1850,10 @@ fn held_work(entry: &Value) -> Option<ConfirmedWork> {
 
 /// Whether a reference is still the work a citation holds. Whoever can edit a
 /// Google document can change the script that asks for it, so there an address
-/// gets nothing: the document has to hold the same work already.
+/// gets nothing: the document has to describe the same work already.
 fn is_still(app: FieldsApp, entry: &Value, record: &ibis_core::contract::Record) -> bool {
     match held_work(entry) {
-        Some(work) if app == FieldsApp::GoogleDocs => work.matches(record),
+        Some(work) if app == FieldsApp::GoogleDocs => work.described(record),
         Some(work) => work.still(record),
         None => app != FieldsApp::GoogleDocs,
     }

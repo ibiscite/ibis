@@ -99,7 +99,8 @@ export class FakeDoc {
           const at = pos++;
           elements.push({ ...position(at), endIndex: pos, ...(marks[at] ?
             { footnoteReference: { footnoteId: marks[at] } } : ch === "\ufffc" ?
-              { inlineObjectElement: {} } : { textRun: { content: ch } }) });
+              { inlineObjectElement: {} } : { textRun: { content: ch,
+              ...(from === 1 && this.raised?.includes(at) && { textStyle: { baselineOffset: "SUPERSCRIPT" } }) } }) });
         }
         return { ...position(startIndex), endIndex: pos, paragraph: { elements } };
       };

@@ -12,7 +12,7 @@ function showSidebar() {
 // has a character for each of Docs' positions, U+FFFC where none is text and
 // a line break right before each paragraph.
 function story_(content) {
-  const story = { lines: [], refs: [], suggested: [], plain: "" };
+  const story = { lines: [], refs: [], suggested: [], raised: [], plain: "" };
   (function walk(blocks, inside) {
     for (const block of blocks) {
       for (const row of block.table?.tableRows || []) for (const cell of row.tableCells) walk(cell.content, true);
@@ -23,6 +23,7 @@ function story_(content) {
       block.text = block.paragraph.elements.map(e => {
         e.startIndex ??= 0;
         if (e.footnoteReference) story.refs.push(e);
+        if (e.textRun?.textStyle?.baselineOffset === "SUPERSCRIPT") story.raised.push(e);
         if (e.textRun?.suggestedInsertionIds?.length || e.textRun?.suggestedDeletionIds?.length) story.suggested.push(e);
         return e.textRun?.content ?? "\ufffc".repeat(e.endIndex - e.startIndex);
       }).join("");
@@ -119,6 +120,7 @@ function cursor_(doc, ctx) {
   const digest = text => Utilities.base64EncodeWebSafe(
     Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8));
   const lead = plain.slice(Math.max(plain.lastIndexOf("\n", index - 1) + 1, index - 40), index);
+  const tail = plain.slice(index, Math.min(plain.indexOf("\n", index), index + 40));
   return { index, segment, before: segment ? mark : ctx.main.refs.filter(r => r.startIndex < index).length,
     at: segment ? ctx.main.refs[mark].startIndex : index,
     // A bibliography between list items would become some.
@@ -128,7 +130,7 @@ function cursor_(doc, ctx) {
       outline: ctx.main.lines.map(paragraph).filter(p => p.outline_level),
       preceding: Array.from(lead_(story, index)).at(-1) || "",
       following: story.refs.some(r => r.startIndex === index) ? "\u0002" : "" },
-    lead: digest(lead), twice: plain.indexOf(lead) !== plain.lastIndexOf(lead),
+    lead: digest(lead), tail, twice: plain.indexOf(lead) !== plain.lastIndexOf(lead),
     above: digest(plain.slice(0, index)), below: digest(plain.slice(index)) };
 }
 
@@ -386,7 +388,8 @@ function commit_(ctx, { create, requests }) {
     }
     batch(requests, revision);
   } catch (failure) {
-    if (!settled_(ctx, create, requests, ids, batch)) throw failure;
+    // The document says that nothing of it is in.
+    if (!settled_(ctx, create, requests, ids, batch)) throw Error(failure.message + " (unwritten)");
   }
   return true;
 }
@@ -431,7 +434,8 @@ function stays_(now, before) {
   if (!now || !before) return false;
   const facts = c => JSON.stringify([c.segment, c.before, c.boundary, c.facts]);
   return facts(now) === facts(before) &&
-    (now.above === before.above || now.below === before.below && now.lead === before.lead && !now.twice);
+    // Another paragraph can begin alike, once the one before it is gone.
+    (now.above === before.above && (now.below === before.below || !!before.tail && now.tail.startsWith(before.tail)) || now.below === before.below && now.lead === before.lead && !now.twice);
 }
 
 function applyEdits(before, pending, prefs, edits, moves, adopted = []) {
@@ -478,12 +482,16 @@ function unlinkAll(before) {
   return !requests.length || commit_(ctx, { requests, create: [] });
 }
 
-// Where a story says a text by itself: a 1 isn't in 1980.
-function said_({ plain }, text) {
+// Where a story says a text by itself: a 1 isn't in 1980. A raised one is by
+// itself right after a word too, as long as the raised text is no longer.
+function said_({ plain, raised }, text) {
+  const up = at => raised.some(e => e.startIndex <= at && at < e.endIndex);
   const word = ch => /[\p{L}\p{N}]/u.test(ch || "");
+  const joined = (own, other) => word(plain[own]) && word(plain[other]) && up(own) === up(other);
   const found = [];
   for (let from = plain.indexOf(text), seen = 0; text && from >= 0 && seen < 50; from = plain.indexOf(text, from + 1), seen++) {
-    if (!(word(text[0]) && word(plain[from - 1]) || word(text.at(-1)) && word(plain[from + text.length]))) found.push(from);
+    const end = from + text.length;
+    if (!joined(from, from - 1) && !joined(end - 1, end)) found.push(from);
   }
   return found;
 }
@@ -516,29 +524,38 @@ function findPlain(before, texts) {
 // without showing each one. Require one exact match per result, in order, in
 // the same story. Somebody may have added notes since, so a note's number is no
 // proof: every note that says the same has to be one of these citations, and
-// one without letters has to be all its note says, or stand in brackets.
-function attachWord(before, fields, prefs, edits, source) {
+// one without letters has to be all its note says. In the text such a one could
+// be any number, so it is raised or in brackets, and the person sees each in its
+// place before anything is written: `sure` is their yes.
+function attachWord(before, fields, prefs, edits, source, sure) {
   const ctx = context_();
   if (ctx.id !== before.id || ctx.tab !== before.tab || ctx.revision !== before.revision ||
       snapshot_(ctx).prefs || !fields.length || fields.length !== edits.length) return false;
   let last = { at: 0, to: 0, segment: null };
+  const unsure = [];
   for (const f of fields) {
     const text = f.text.replaceAll("\r", "\n");
     const ref = f.note ? ctx.refs[f.note - 1] : null;
     if (!text || text.includes("\ufffc") || f.note && (!ref || f.id === "bibl")) return false;
     const segment = ref?.footnoteReference.footnoteId ?? null;
     const story = segment ? ctx.notes[segment] : ctx.main, { plain, lines } = story;
-    const [from] = said_(story, text);
-    if (from == null || plain.indexOf(text) !== plain.lastIndexOf(text)) return false;
-    if (!/\p{L}/u.test(text) && (segment ? plain.trim() !== text.trim() : !/^[[(].*[\])]$/.test(text))) return false;
+    const [from, again] = said_(story, text);
+    if (from == null || again != null) return false;
+    const to = from + text.length;
+    if (!/\p{L}/u.test(text)) {
+      const bare = said => said.replace(/[\s.]+$/, "").trim();
+      const up = story.raised.some(e => e.startIndex <= from && from < e.endIndex);
+      if (segment ? bare(plain) !== bare(text) : !up && !/^[[(].*[\])]$/.test(text)) return false;
+      if (!segment) unsure.push([plain.slice(Math.max(0, from - 24), from), text, plain.slice(to, to + 24)].join("").trim());
+    }
     const owns = i => fields.some(o => o.note === i + 1 && o.text === f.text);
     if (segment && ctx.refs.some((r, i) => said_(ctx.notes[r.footnoteReference.footnoteId], text).length && !owns(i))) return false;
-    const to = from + text.length;
     if (f.id === "bibl" ? !lines.some(l => l.startIndex === from) || plain[to] !== "\n" : text.includes("\n")) return false;
     Object.assign(f, { segment, from, to, at: ref?.startIndex ?? from });
     if (f.at < last.at || f.at === last.at && (f.segment !== last.segment || from < last.to) ||
         !segment && !last.segment && from < last.to) return false;
     last = f;
   }
+  if (unsure.length && !sure) return { unsure };
   return commit_(ctx, plan_(ctx, fields, null, prefs, edits, {}, source, true));
 }

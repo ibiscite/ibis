@@ -3692,8 +3692,8 @@ google-docs-allow = Allow
 google-docs-update = Update this Google document from your library?
 google-docs-update-detail =
     { $count ->
-        [one] The document gets your library’s current details of one work:
-       *[other] The document gets your library’s current details of { $count } works:
+        [one] The document gets your library’s current details of one work, with its abstract and keywords:
+       *[other] The document gets your library’s current details of { $count } works, with their abstracts and keywords:
     }
 google-docs-update-more = and { $count } more
 google-docs-cite = Cite
@@ -3725,6 +3725,14 @@ google-docs-unlink-body = Every citation and the bibliography in this tab become
 google-docs-caret = Place the cursor in a paragraph outside a citation.
 google-docs-storage = This document has too much citation data. Try a shorter document.
 google-docs-missing = A citation is missing its data. Check the original document.
+google-docs-update-none = Nothing from your library goes into the document. It only learns that Ibis found none of its works to update.
+google-docs-unwritten = Google Docs refused the change, so nothing was changed. Try again.
+google-docs-endnotes = Nothing was loaded. The Word document has citations in endnotes, and Google Docs has only footnotes. Turn them into footnotes in Word, then read it again.
+google-docs-import-check = Are these numbers the citations? Ibis can’t tell from the numbers alone.
+google-docs-import-confirm = Yes, Load Them
+google-docs-choose-again = Choose Again
+google-docs-not-updated = To update one, use Choose Again under its citation.
+google-docs-refusal-another-work = The document holds other details for the work with this citation key. If it is the same paper, delete all its citations here and cite it again. If it isn’t, give the new reference its own key in your library first.
 google-docs-blank-notes = Nothing was changed, but an empty footnote may be left. Delete it if nobody else made it.
 google-docs-stripped = Nothing was changed. The text holds symbols that Google Docs can’t take, such as the bullets of a symbol font. Delete them, then try again.
 google-docs-bibl = This tab already has a bibliography. Refresh it to update the entries.

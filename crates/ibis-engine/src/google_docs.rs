@@ -195,13 +195,18 @@ impl Pairing {
     }
 
     /// The library's current details of the works with these `titles` go into
-    /// the document, if the person agrees now. The request can come from a
+    /// the document, if the person agrees now. Without any the document still
+    /// learns that they aren't there, so that takes a yes too. The request can come from a
     /// script someone changed, so no earlier yes covers it.
     pub fn update(&self, titles: &[String], show: impl FnOnce(&PairingNotice) -> bool) -> Result<(), ConsentError> {
         let language = catalogue::language();
         let say = |key| catalogue::say(language, key, &[]);
         let counted = |key, count: usize| catalogue::say(language, key, &[("count", &count.to_string())]);
-        let mut detail = vec![counted("google-docs-update-detail", titles.len())];
+        let mut detail = vec![if titles.is_empty() {
+            say("google-docs-update-none")
+        } else {
+            counted("google-docs-update-detail", titles.len())
+        }];
         detail.extend(titles.iter().take(NAMED).map(|title| {
             let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
             let mut short: String = title.chars().filter(|c| !c.is_control()).take(100).collect();

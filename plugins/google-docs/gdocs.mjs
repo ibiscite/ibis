@@ -40,9 +40,14 @@ export function googleDocument(call = script, rpc, adopted = [], shown) {
       base ??= await look();
       return base;
     },
-    /** `adopt` is the person's yes to Ibis managing the citations Zotero made. */
-    async importWord(snapshot, adopt = false) {
+    /**
+     * `adopt` is the person's yes to Ibis managing the citations Zotero made,
+     * `sure` their yes to the numbers an earlier try threw as `unsure`.
+     */
+    async importWord(snapshot, adopt = false, sure = false) {
       await this.read();
+      // An endnote and a footnote can have the same number.
+      if (snapshot.fields?.some(({ id }) => /^e\d+\./.test(id))) throw Error("endnotes");
       if (base.prefs || !snapshot.prefs || !snapshot.fields?.length) throw Error("missing");
       const fields = snapshot.fields.map(({ code, text, note }) => {
         if (!code.trimStart().startsWith("ADDIN ")) throw Error("missing");
@@ -51,9 +56,10 @@ export function googleDocument(call = script, rpc, adopted = [], shown) {
       });
       const answer = await rpc("fields", { app: this.app, prefs: snapshot.prefs, fields, ...(adopt && { adopt_zotero: true }) });
       if (answer.outcome === "refused") throw new WordActionError("actionFieldsRefused", { reason: String(answer.reason) });
-      if (answer.outcome !== "refreshed" || !await call("attachWord", base, fields, answer.prefs, answer.edits, await wordSource(snapshot))) {
-        throw Error("missing");
-      }
+      const done = answer.outcome === "refreshed" &&
+        await call("attachWord", base, fields, answer.prefs, answer.edits, await wordSource(snapshot), sure);
+      if (done?.unsure) throw Object.assign(Error("importCheck"), { unsure: done.unsure });
+      if (done !== true) throw Error("missing");
     },
     async placeholder(insert) {
       const { code } = insert;
