@@ -62,7 +62,7 @@ impl Home {
         self.styles.borrow()[slot(section)].clone()
     }
 
-    pub(super) fn show_style(self: &Rc<Self>, model: &HomeModel, section: HomeSection, items: Vec<ItemRef>) {
+    fn style_row(self: &Rc<Self>, model: &HomeModel, section: HomeSection, items: Vec<ItemRef>) -> adw::ComboRow {
         let names: Vec<_> = std::iter::once(model.words.default_style.as_str())
             .chain(model.styles.iter().map(|style| style.label.as_str()))
             .collect();
@@ -83,9 +83,7 @@ impl Home {
                 home.review_bibliography(section, items.clone());
             }
         });
-        let group = adw::PreferencesGroup::new();
-        group.add(&row);
-        self.page.append(&group);
+        row
     }
 
     pub(super) fn review_bibliography(self: &Rc<Self>, section: HomeSection, items: Vec<ItemRef>) {
@@ -145,13 +143,14 @@ impl Home {
         self: &Rc<Self>,
         model: &HomeModel,
         actions: &gio::SimpleActionGroup,
+        document: &adw::PreferencesGroup,
         line: &adw::WrapBox,
         tools: &HomeDocumentTools,
     ) {
         let words = &model.words;
         let section = HomeSection::ThisDocument;
         if !tools.items.is_empty() || tools.finish.is_some() {
-            self.show_style(model, section, tools.items.clone());
+            document.add(&self.style_row(model, section, tools.items.clone()));
         }
         if !tools.exports.is_empty() {
             let path = tools.path.clone();
