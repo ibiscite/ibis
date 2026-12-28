@@ -220,6 +220,7 @@ pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contr
         ("zoom-out", "preview-zoom-out", format!("{main}+-")),
         ("zoom-reset", "preview-zoom-reset", format!("{main}+0")),
         ("cite-page", "preview-cite", "Return".to_owned()),
+        ("add-page", "key-add-to-citation", "Shift+Return".to_owned()),
         (
             "cite-through-page",
             "preview-cite-through-page",
@@ -693,6 +694,7 @@ mod tests {
             let rows = preview_shortcuts_for(system);
             let key = |id: &str| Binding::from(&rows.iter().find(|row| row.id == id).unwrap().key).to_string();
             assert_eq!(key("cite-page"), "Return");
+            assert_eq!(key("add-page"), "Shift+Return");
             assert_eq!(key("cite-through-page"), "Alt+Return");
             for (at, row) in rows.iter().enumerate() {
                 assert!(
