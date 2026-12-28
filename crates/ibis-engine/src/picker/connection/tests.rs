@@ -2261,6 +2261,238 @@ fn a_citation_to_repeat_can_be_changed_first_and_is_gone_while_searching() {
     assert_eq!(listed(&latex), [r"\cite[p.~12]{tide}, \cite{delta}"]);
 }
 
+const TIDES: &str = "@dataset{tides, title={Invented Tides}, author={Vale, Avery}, date={2025-03-04}, version={1.2}, doi={10.5555/tides.v1}}";
+
+#[test]
+fn check_library_offers_the_changed_dataset_only_after_a_successful_citation() {
+    use ibis_core::contract::home::*;
+    let rig = coast_library();
+    let file = rig.file("coast.bib", TIDES);
+    let mut picker = rig.picker();
+    in_apa(&mut picker);
+    // No document identity is available on some systems.
+    over(&mut picker, None);
+    let state = type_in(&mut picker, "tides");
+    assert!(crate::recents::versions(&rig.settings).is_empty());
+    picker
+        .picker
+        .answer(
+            ShellMethod::Deliver,
+            &delivery_request(&state),
+            Instant::now() + Duration::from_secs(5),
+            |_| Ok(DeliveryAck::Declined),
+        )
+        .unwrap();
+    assert!(crate::recents::versions(&rig.settings).is_empty());
+    drop(picker);
+    let mut picker = rig.picker();
+    over(&mut picker, None);
+    let state = type_in(&mut picker, "tides");
+    deliver(&mut picker, &state);
+    drop(picker);
+    let history = std::fs::read_to_string(crate::recents::file(&rig.settings)).unwrap();
+    assert!(!history.contains("Invented Tides"));
+    let current = TIDES
+        .replace("1.2", "2.0")
+        .replace("2025-03-04", "2026-05-06")
+        .replace("v1", "v2");
+    rig.file("coast.bib", &current);
+    let mut window = rig.picker();
+    let mut run = |work| {
+        run_home_job(
+            &mut window,
+            HomeStartRequest {
+                language: Language::English,
+                library_file: Some(file.clone()),
+                work,
+            },
+        )
+    };
+    let HomeResult::Report { report } = run(HomeWork::CheckLibrary {}) else {
+        panic!()
+    };
+    let (finding, offer) = report
+        .findings
+        .iter()
+        .find_map(|row| match row.action.as_ref()?.target {
+            HomeTarget::SaveRevision { offer, .. } => Some((row, offer)),
+            _ => None,
+        })
+        .unwrap();
+    for value in ["1.2", "2025-03-04", "tides.v1", "2.0", "2026-05-06", "tides.v2"] {
+        assert!(finding.text.contains(value), "{}", finding.text);
+    }
+    let path = rig.home.path().join("updated.json");
+    assert!(!path.exists());
+    let destination = path.to_str().unwrap().to_owned();
+    let HomeResult::Report { report } = run(HomeWork::SaveRevision {
+        offer,
+        destination: destination.clone(),
+    }) else {
+        panic!()
+    };
+    assert_eq!(report.saved, Some(destination));
+    let bytes = std::fs::read_to_string(path).unwrap();
+    let saved: Vec<Value> = serde_json::from_str(&bytes).unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0]["citation-key"], "tides");
+    assert_eq!(saved[0]["version"], "2.0");
+    assert!(!bytes.contains("tides.v1") && !bytes.contains("TextEdit"));
+    assert_eq!(std::fs::read_to_string(file).unwrap(), current);
+    assert_eq!(
+        crate::recents::versions(&rig.settings)[0].revision.version.as_deref(),
+        Some("1.2")
+    );
+}
+
+#[test]
+fn a_mixed_citation_retains_the_dataset_without_offering_a_partial_repeat() {
+    let rig = coast_library();
+    rig.file("coast.bib", TIDES);
+    let mut first = rig.picker();
+    over(&mut first, Some('b'));
+    let state = type_in(&mut first, "tides");
+    deliver(&mut first, &state);
+    drop(first);
+    assert_eq!(
+        crate::recents::versions(&rig.settings)[0].revision.version.as_deref(),
+        Some("1.2")
+    );
+
+    let updated = TIDES.replace("1.2", "2.0");
+    rig.file(
+        "coast.bib",
+        &format!("{updated}\n@book{{atlas,title={{Island Atlas}}}}"),
+    );
+    let mut picker = rig.picker();
+    let open = |picker: &mut Switcher<'_>| {
+        picker
+            .open_with(json!({
+                "language":"en-US","app":"org.invented.Writer","summoned":true,
+                "history_document":{"name":"Invented Draft.md","identity":"a".repeat(64)}
+            }))
+            .1
+            .state
+    };
+    open(&mut picker);
+    type_in(&mut picker, "island");
+    picker.act(add());
+    type_in(&mut picker, "tides");
+    let both = picker.act(add());
+    assert_eq!(both.citation.len(), 2);
+    let text = deliver(&mut picker, &both);
+    drop(picker);
+    let history = crate::recents::versions(&rig.settings);
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].revision.version.as_deref(), Some("2.0"));
+    let mut picker = rig.picker();
+    let opened = open(&mut picker);
+    assert!(!listed(&opened).contains(&text.as_str()));
+    assert!(
+        opened
+            .screen
+            .sections
+            .iter()
+            .all(|s| s.title.as_deref() != Some("Cited in this document"))
+    );
+    drop(picker);
+
+    // An unversioned citation must not resurrect the first app's version.
+    let unversioned = TIDES.replace("date={2025-03-04}, version={1.2}, ", "");
+    rig.file("coast.bib", &unversioned);
+    let mut last = rig.picker();
+    open(&mut last);
+    let state = type_in(&mut last, "tides");
+    deliver(&mut last, &state);
+    drop(last);
+    assert!(crate::recents::versions(&rig.settings).is_empty());
+}
+
+#[test]
+fn a_date_only_review_cannot_overwrite_a_set_or_outlive_a_changed_work_or_history_clear() {
+    use crate::{ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult};
+    let rig = coast_library();
+    let original = TIDES.replace("version={1.2}, ", "");
+    let file = rig.file("coast.bib", &original);
+    let mut picker = rig.picker();
+    in_apa(&mut picker);
+    over(&mut picker, Some('a'));
+    let state = type_in(&mut picker, "tides");
+    deliver(&mut picker, &state);
+    drop(picker);
+    let cancel = Cancellation::default();
+    let path = rig.home.path().join("new.json");
+    let engine = |text: &str| {
+        rig.file("coast.bib", text);
+        let engine = Engine::new()
+            .unwrap()
+            .without_file_watches()
+            .with_online_settings(rig.settings.clone());
+        engine.open_file(Path::new(&file), &cancel).unwrap();
+        engine
+    };
+    let review = |engine: &Engine, confirm| {
+        engine.edit_reference_set(
+            &ReferenceSetRequest {
+                path: path.clone(),
+                edit: ReferenceSetEdit::Cited {
+                    key: "tides".into(),
+                    confirm,
+                },
+            },
+            &cancel,
+        )
+    };
+    let current = original.replace("2025-03-04", "2025-03-05");
+    let unchanged = engine(&original);
+    let ReferenceSetResult::Reviewed { review: same } = review(&unchanged, None).unwrap() else {
+        panic!()
+    };
+    assert!(same.confirm.is_none());
+    let changed = engine(&current);
+    assert!(changed.for_ai_app().recent_revisions(&cancel).unwrap().is_empty());
+    let ReferenceSetResult::Reviewed { review: preview } = review(&changed, None).unwrap() else {
+        panic!()
+    };
+    assert_eq!(preview.cited.issued.as_deref(), Some("2025-03-04"));
+    assert!(preview.confirm.is_some());
+    assert!(!path.exists());
+    std::fs::write(&path, "[]").unwrap();
+    assert_eq!(
+        review(&changed, preview.confirm.clone()).unwrap_err().reason,
+        Some(ErrorReason::DestinationExists)
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "[]");
+    std::fs::remove_file(&path).unwrap();
+    // The library changed while the save dialog was open, before a watcher published it.
+    rig.file("coast.bib", &current.replace("03-05", "03-06"));
+    assert!(matches!(
+        review(&changed, preview.confirm.clone()).unwrap(),
+        ReferenceSetResult::Unavailable {}
+    ));
+    assert!(!path.exists());
+    for different in [
+        current.replace("03-05", "03-06"),
+        current.replace("date=", "publisher={Elsewhere}, date="),
+        current.replace("Invented Tides", "Different Study"),
+        current.replace("Vale", "Moss"),
+        format!("{current}\n{original}"),
+    ] {
+        assert!(matches!(
+            review(&engine(&different), preview.confirm.clone()).unwrap(),
+            ReferenceSetResult::Unavailable {}
+        ));
+        assert!(!path.exists());
+    }
+    history::History::open(&rig.settings).forget().unwrap();
+    assert!(crate::recents::versions(&rig.settings).is_empty());
+    assert!(matches!(
+        review(&engine(&current), preview.confirm).unwrap(),
+        ReferenceSetResult::Unavailable {}
+    ));
+    assert!(!path.exists());
+}
+
 #[test]
 fn a_citation_is_offered_again_only_whole_and_only_with_history_on() {
     let rig = Switching::new();

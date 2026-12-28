@@ -2,6 +2,7 @@
 //! ordinary CSL-JSON. A pin reserves one key even after it is forgotten.
 use super::*;
 use crate::error;
+use crate::recents::CitedVersion;
 use crate::write::{CollectionReport, KeyStyle, zotero::Citation};
 use ibis_core::contract::LibraryId;
 use ibis_core::contract::Record;
@@ -26,6 +27,11 @@ pub enum ReferenceSetEdit {
         library: LibraryId,
         confirm: Option<Fingerprint>,
     },
+    /// Compare with local picker history. A confirmation creates a new one-record set.
+    Cited {
+        key: String,
+        confirm: Option<Fingerprint>,
+    },
     Mint {
         items: Vec<ItemSelector>,
         /// A project bibliography whose keys and key style are also in use.
@@ -42,6 +48,10 @@ pub enum ReferenceSetResult {
     ZoteroCollection {
         report: Box<CollectionReport>,
     },
+    Reviewed {
+        review: Box<RevisionReview>,
+    },
+    Unavailable {},
     Saved {
         keys: Vec<String>,
     },
@@ -239,6 +249,88 @@ impl Engine {
             .map_err(Into::into)
     }
 
+    /// One pass over the library even when many recent citations have changed.
+    /// Do not resolve through aliases, duplicate keys, or a replacement item.
+    pub(crate) fn recent_revisions(&self, cancel: &Cancellation) -> Result<Vec<RevisionReview>, EngineError> {
+        let state = self.state()?;
+        Ok(self
+            .review_records(&state, cancel)?
+            .into_iter()
+            .map(|(review, _)| review)
+            .collect())
+    }
+
+    fn review_records<'a>(
+        &self,
+        state: &'a State,
+        cancel: &Cancellation,
+    ) -> Result<Vec<(RevisionReview, &'a Record)>, EngineError> {
+        if self.for_ai_app || self.limited_to_granted() {
+            return Ok(Vec::new());
+        }
+        let Some(settings) = self.settings_path() else {
+            return Ok(Vec::new());
+        };
+        let history = crate::recents::versions(settings);
+        if history.is_empty() {
+            return Ok(Vec::new());
+        }
+        let snapshot = state.index.snapshot();
+        // Keep only the keys under review, even in a large library.
+        let mut claims: HashMap<_, _> = history
+            .iter()
+            .filter_map(|entry| {
+                let record = snapshot.get(&entry.item)?.object.as_record()?;
+                Some((record.citation_key().ok()??, &record.id))
+            })
+            .collect();
+        for row in snapshot.objects() {
+            cancel.check()?;
+            if let Some(record) = row.object.as_record() {
+                for key in record.lookup_keys() {
+                    if claims.get(key).is_some_and(|owner| **owner != record.id) {
+                        claims.remove(key);
+                    }
+                }
+            }
+        }
+        Ok(history
+            .into_iter()
+            .filter_map(|entry| {
+                let object = snapshot.get(&entry.item)?;
+                let record = object.object.as_record()?;
+                let key = record.citation_key().ok()??;
+                if !claims.contains_key(key)
+                    || state.libraries.values().any(|lib| {
+                        lib.cut_short
+                            || lib.refresh_error.is_some()
+                            || lib.duplicate_keys.contains_key(key)
+                            || lib.damaged_keys.contains_key(key)
+                    })
+                    || CitedVersion::identity(record)? != entry.identity
+                {
+                    return None;
+                }
+                let current = Revision::fields(|field| record.csl.get(field));
+                if !current.readable() {
+                    return None;
+                }
+                let token = Fingerprint::of_bytes(&serde_json::to_vec(&(&entry, &object.fingerprints.cite)).ok()?);
+                let confirm = RevisionChange::difference(entry.revision.clone(), current.clone()).map(|_| token);
+                Some((
+                    RevisionReview {
+                        key: key.to_owned(),
+                        title: record.summary().title?,
+                        cited: entry.revision,
+                        current,
+                        confirm,
+                    },
+                    record,
+                ))
+            })
+            .collect())
+    }
+
     pub fn edit_reference_set(
         &self,
         request: &ReferenceSetRequest,
@@ -260,6 +352,12 @@ impl Engine {
             .map_or_else(|| Ok(Pins::default()), |bytes| serde_json::from_slice(bytes))
             .map_err(|_| unavailable())?;
         let before = read_optional(&path, MAX_SET_BYTES, cancel)?;
+        if matches!(request.edit, ReferenceSetEdit::Cited { .. }) && (before.is_some() || pins.0.contains_key(&scope)) {
+            return Err(EngineError::because(
+                ErrorCode::BadInput,
+                ErrorReason::DestinationExists,
+            ));
+        }
         let mut records: Vec<Value> = before
             .as_ref()
             .map_or_else(|| Ok(Vec::new()), |bytes| serde_json::from_slice(bytes))
@@ -267,8 +365,32 @@ impl Engine {
         let existing: Vec<&str> = records.iter().map(key).collect::<Option<_>>().ok_or_else(unavailable)?;
         let mut pins_changed = false;
         let forgetting = matches!(request.edit, ReferenceSetEdit::Forget { .. });
+        let mut reviewed_snapshot = None;
         let answer = match &request.edit {
             ReferenceSetEdit::ZoteroCollection { .. } => unreachable!(),
+            ReferenceSetEdit::Cited { key, confirm } => {
+                let state = self.state()?;
+                let Some((review, record)) = self
+                    .review_records(&state, cancel)?
+                    .into_iter()
+                    .find(|(review, _)| review.key == *key)
+                else {
+                    return Ok(ReferenceSetResult::Unavailable {});
+                };
+                if confirm.is_none() {
+                    return Ok(ReferenceSetResult::Reviewed {
+                        review: Box::new(review),
+                    });
+                }
+                if review.confirm != *confirm {
+                    return Ok(ReferenceSetResult::Unavailable {});
+                }
+                reviewed_snapshot = Some(state.index.snapshot().clone());
+                records.push(keyed(record, key));
+                ReferenceSetResult::Saved {
+                    keys: vec![key.clone()],
+                }
+            }
             ReferenceSetEdit::Forget { key: stale } => {
                 if let Some(pin) = pins
                     .0
@@ -386,6 +508,13 @@ impl Engine {
             }
         };
         let after = self.write_set_records(records, cancel)?;
+        // A save dialog can outlive a file edit or an in-memory library refresh.
+        // Check the source bytes too, even if no file watcher has published them.
+        if let Some(snapshot) = reviewed_snapshot
+            && (!self.reads_current_files() || !Arc::ptr_eq(&snapshot, &self.snapshot()?))
+        {
+            return Ok(ReferenceSetResult::Unavailable {});
+        }
         let pins_after = if pins_changed {
             let bytes = serde_json::to_vec(&pins).map_err(|_| unavailable())?;
             if bytes.len() > MAX_PINS_BYTES || pins.0.values().map(Vec::len).sum::<usize>() > MAX_PINS {

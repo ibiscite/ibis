@@ -216,6 +216,37 @@ fn project_append_is_one_byte_preserving_write_with_an_exact_undo() -> Result {
 }
 
 #[test]
+fn a_reference_set_cannot_adopt_a_version_just_because_the_key_exists() -> Result {
+    let home = TestHome::new()?;
+    let root = home.path();
+    std::fs::write(
+        root.join("tides.bib"),
+        "@dataset{tides, title={Synthetic tides}, author={Vale, Ada}, year={2026}, version={2}}",
+    )?;
+    for confirm in [false, true] {
+        let mut command = home.command(env!("CARGO_BIN_EXE_ibis"));
+        command.current_dir(root).args([
+            "reference-set",
+            "new.json",
+            "--file",
+            "tides.bib",
+            "--cited",
+            "tides",
+            "--json",
+        ]);
+        if confirm {
+            command.arg("--confirm").arg("a".repeat(64));
+        }
+        let output = command.output()?;
+        let result: Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(result["data"]["outcome"], "unavailable", "{result}");
+        assert!(!output.status.success());
+        assert!(!root.join("new.json").exists());
+    }
+    Ok(())
+}
+
+#[test]
 fn reference_set_mints_pins_and_forgets_without_reusing_a_changed_key() -> Result {
     let home = TestHome::new()?;
     let root = home.path().canonicalize()?;

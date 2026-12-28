@@ -53,6 +53,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("new-works", "document:answered"),
     ("format", "document:finish-document"),
     ("correct-pages", "document:save-corrections"),
+    ("reference-set", "document:save-revision"),
     (
         "pack",
         "share-references document:export-document document:export-references document:prepare-share \

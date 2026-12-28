@@ -278,6 +278,7 @@ fn writes(work: &HomeWork) -> bool {
         UndoRename { .. }
         | ExportDocument { .. }
         | FinishDocument { .. }
+        | SaveRevision { .. }
         | SaveCorrections { .. }
         | ExportReferences { .. }
         | Upload { .. }
@@ -462,7 +463,7 @@ impl Session {
         let id = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
         let words = Words(request.language);
         let target = match &request.work {
-            Offered { offer } | Answered { offer, .. } | SaveCorrections { offer, .. } => {
+            Offered { offer } | Answered { offer, .. } | SaveRevision { offer, .. } | SaveCorrections { offer, .. } => {
                 state.memory.find(*offer).map(|(_, target)| target.clone())
             }
             _ => None,
@@ -475,6 +476,7 @@ impl Session {
                 target,
                 Some(Target::NewWorks { shown: true, .. } | Target::FreeQuote { confirm: Some(_), .. })
             ),
+            SaveRevision { .. } => matches!(target, Some(Target::SaveRevision { .. })),
             // Only a review on screen has rows to tick.
             SaveCorrections { .. } => matches!(target, Some(Target::PageCorrections { .. })),
             ExportDocument { path, .. } => saves.is_some_and(|(checked, _)| checked == path),
@@ -1006,6 +1008,30 @@ impl Work {
             PrepareShare { source, choice } => self.prepare_share(source, choice, saved),
             AcknowledgePack { .. } | AcknowledgeShare { .. } | Upload { .. } => {
                 Err(self.words.get("home-upload-changed"))
+            }
+            SaveRevision { destination, .. } => {
+                let Some(Target::SaveRevision { key, confirm, .. }) = target else {
+                    return Err(self.words.get("revision-unavailable-now"));
+                };
+                let request = crate::ReferenceSetRequest {
+                    path: self.destination(&destination)?,
+                    edit: crate::ReferenceSetEdit::Cited {
+                        key,
+                        confirm: Some(confirm),
+                    },
+                };
+                match self
+                    .engine
+                    .edit_reference_set(&request, &self.cancel)
+                    .map_err(|error| self.words.error(error))?
+                {
+                    crate::ReferenceSetResult::Saved { .. } => Ok(document::report(
+                        self.words.get("revision-saved-new"),
+                        Vec::new(),
+                        Some(destination),
+                    )),
+                    _ => Err(self.words.get("revision-unavailable-now")),
+                }
             }
             CheckLibrary {} => {
                 let result = self.check_library(match &source {

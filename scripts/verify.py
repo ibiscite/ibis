@@ -38,7 +38,7 @@ LIMIT = 30 * 60  # No check takes this long, so one that does hangs and nobody m
 
 # Tests that compare the whole repository with a list. Any app, plugin or word
 # can break them.
-LISTS = "(package(=ibis-engine) & test(/^(design_scale|parity|catalogue)::|declared_actions$/))"
+LISTS = "(package(=ibis-engine) & test(/^(design_scale|parity|command_line|catalogue)::|declared_actions$/))"
 
 # Slow tests, and the only places a change can break them. Everything else in a
 # changed crate always runs.
@@ -224,7 +224,7 @@ def plan(paths, system, quick=False):
     if under("crates/", *DEPENDENCIES):
         steps.append(("lint", ["cargo", "clippy", "--quiet", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]))
     if chosen := tests(paths, quick):
-        # Catalogue and declared_actions live in the library, parity and design_scale in engine.
+        # Catalogue and declared_actions live in the library, parity, command_line and design_scale in engine.
         targets = ["--lib", "--test", "engine"] if chosen == LISTS else []
         steps.append(("tests", [*NEXTEST, *targets, "--max-fail", "5",
                                 "--status-level", "fail", "--final-status-level", "none", "--show-progress", "none",

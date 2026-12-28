@@ -2,7 +2,7 @@
 //! with their pages. Return cites the marked one again. A document that has none starts as before,
 //! with the papers cited and added last. So does an opening without a document.
 use super::*;
-use crate::recents::{Cited, CitedItem};
+use crate::recents::{CitationCapture, Cited, CitedItem, CitedVersion};
 use crate::service::verification::ConfirmedWork;
 use ibis_core::contract::LibraryId;
 
@@ -98,25 +98,42 @@ impl PickerSession {
         Some(state)
     }
 
-    pub(in crate::picker) fn repeat(&self, engine: &Engine, entries: &[PickerEntry]) -> Option<Cited> {
+    pub(in crate::picker) fn capture_citation(
+        &self,
+        engine: &Engine,
+        entries: &[PickerEntry],
+    ) -> Option<CitationCapture> {
         let snapshot = engine.snapshot().ok()?;
+        let at_ms = crate::service::now_ms();
         let mut items = Vec::new();
+        let mut revisions = Vec::new();
         for entry in entries {
-            let object = snapshot.get(&entry.row.id)?;
+            let Some(object) = snapshot.get(&entry.row.id) else {
+                continue;
+            };
             if object.fingerprints.cite != entry.row.cite {
-                return None;
+                continue;
             }
-            items.push(CitedItem {
-                item: entry.row.id.clone(),
-                work: work(object.object.as_record()?)?,
-                details: entry.details.clone(),
-            });
+            let Some(record) = object.object.as_record() else {
+                continue;
+            };
+            if let Some(revision) = CitedVersion::capture(record, at_ms) {
+                revisions.push(revision);
+            }
+            if let Some(work) = work(record) {
+                items.push(CitedItem {
+                    item: entry.row.id.clone(),
+                    work,
+                    details: entry.details.clone(),
+                });
+            }
         }
-        Some(Cited {
+        let repeat = (items.len() == entries.len()).then(|| Cited {
             keep_order: self.pending_order() && items.len() > 1,
             items,
-            at_ms: crate::service::now_ms(),
-        })
+            at_ms,
+        });
+        Some(CitationCapture { repeat, revisions })
     }
 
     /// Reads the citations afresh. One with a work the library no longer has, or that this format

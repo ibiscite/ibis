@@ -596,7 +596,10 @@ links and Crossref. Cited projects the acknowledged delivery history with
 the open library’s records. When macOS can identify a local document for a
 delivery, history holds its file name and a digest of its path, and the
 last five citations made in it with their pages, for the picker to offer
-again. It holds works and pages, never the written citation. The
+again. Each group can also hold a version, date and DOI for each recent
+keyed dataset or versioned work, with a fingerprint of its identity. Check
+Library compares these locally, including in apps without a known document.
+History never holds the written citation. The
 `recent_citations` setting gates the history and the saved picker draft.
 
 ### AI additions

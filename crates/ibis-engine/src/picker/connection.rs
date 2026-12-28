@@ -21,7 +21,7 @@ use super::{
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
-use crate::recents::{Cited, DocumentScope, List, RecentGroup, SessionReferences};
+use crate::recents::{CitationCapture, DocumentScope, List, RecentGroup, SessionReferences};
 use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine, PreparedFileReload};
 use delivering::Delivered;

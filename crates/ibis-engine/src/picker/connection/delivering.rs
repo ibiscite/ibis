@@ -11,7 +11,7 @@ pub(super) struct Delivered {
     pub(super) corrected: bool,
     pub(super) items: Vec<ItemRef>,
     pub(super) epoch: Arc<u64>,
-    pub(super) repeat: Option<Cited>,
+    pub(super) capture: Option<CitationCapture>,
     pub(super) citation: Option<(PickerDraft, Option<SystemCitation>, Option<SystemCitation>)>,
     pub(super) reference_list: Option<(crate::picker::reference_list::AppReferenceList, Arc<()>)>,
     pub(super) target: Option<AppId>,
@@ -300,20 +300,23 @@ impl<'a> Connection<'a> {
                 let ack = copied?;
                 self.last_delivery = granted;
                 if matches!(ack, DeliveryAck::Written | DeliveryAck::Held) {
-                    let mut repeat = None;
+                    let mut capture = None;
                     let citation = citation_text.map(|citation| {
                         let session = &self.session;
                         let mut entries = session.pending();
+                        capture = session.capture_citation(&self.engine, &entries);
                         if session.read_search()
                             && entries.iter().any(|entry| entry.details != PickerDetails::default())
                         {
+                            if let Some(history) = &mut capture {
+                                history.repeat = None;
+                            }
                             // The app's reference list needs only the works.
                             for entry in &mut entries {
                                 entry.details = PickerDetails::default();
                             }
                             return (session.delivery_draft(entries), None, None);
                         }
-                        repeat = session.repeat(&self.engine, &entries);
                         let bibliography = self
                             .session
                             .bibliography()
@@ -333,7 +336,7 @@ impl<'a> Connection<'a> {
                         corrected: corrects,
                         items,
                         epoch,
-                        repeat,
+                        capture,
                         citation,
                         reference_list,
                         target: self.target.clone(),

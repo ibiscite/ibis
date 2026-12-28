@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import CIbisNative
 import XCTest
 @testable import IbisNative
 
@@ -698,6 +699,70 @@ final class HomeWindowTests: XCTestCase {
         store.undoReceipt()
         try await eventually { !store.busy }
         XCTAssertEqual(checks, 3)
+    }
+
+    @MainActor
+    func testDatasetCitationOffersANewSetInLibraryAndCLI() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let library = fixture.root.appendingPathComponent("Invented.bib")
+        let original = "@dataset{tides, title={Invented Tides}, author={Vale, Avery}, year={2025}, version={1.2}}"
+        try Data(original.utf8).write(to: library)
+        try FileManager.default.createDirectory(at: fixture.settings.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try Data(#"{"online_actions":false,"paste":false}"#.utf8).write(to: fixture.settings)
+        try fixture.identifyDaemon()
+        var written = false
+        let picker = PickerStore(engine: fixture.client(), file: library, writeCitation: { _ in
+            written = true
+            return 1
+        }, nativePasteDecision: { _, _ in IbisCopied })
+        picker.present(app: "com.apple.TextEdit", name: "TextEdit")
+        defer { picker.dismiss() }
+        try await eventually { picker.libraryReady && picker.settled }
+        picker.type("tides")
+        try await eventually { picker.settled && picker.screen?.preview != nil }
+        picker.deliver()
+        try await eventually { written && !picker.isDelivering }
+        let updated = Data(original.replacingOccurrences(of: "1.2", with: "2.0").utf8)
+        try updated.write(to: library)
+        let store = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in })
+        let controller = HomeWindow(store: store, additions: nil, closed: {})
+        controller.showWindow(nil)
+        defer { controller.close() }
+        let check = { store.overview?.actions.first { $0.target == .checkLibrary } }
+        try await eventually { check() != nil && !store.busy }
+        store.perform(try XCTUnwrap(check()))
+        try await eventually { !store.busy && store.reports[.library] != nil }
+        let row = try XCTUnwrap(store.reports[.library]?.findings.first { finding in
+            if case .saveRevision = finding.action?.target { return true }
+            return false
+        })
+        XCTAssertTrue(row.text.contains("1.2") && row.text.contains("2.0"))
+        let destination = fixture.root.appendingPathComponent("Revised.json")
+        func cli(_ extra: [String]) throws -> String {
+            let process = Process()
+            let pipe = Pipe()
+            process.executableURL = fixture.binary
+            process.arguments = ["reference-set", destination.path, "--file", library.path, "--cited", "tides"] + extra
+            process.environment = ProcessInfo.processInfo.environment.merging(fixture.sealed) { $1 }
+            process.standardOutput = pipe
+            try process.run()
+            let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            if !extra.isEmpty { XCTAssertEqual(process.terminationStatus, 0, text) }
+            return text
+        }
+        let preview = try cli([])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+        let token = try XCTUnwrap(preview.components(separatedBy: "--confirm ").dropFirst().first, preview)
+        _ = try cli(["--confirm", token.trimmingCharacters(in: .whitespacesAndNewlines)])
+        let records = try JSONSerialization.jsonObject(with: Data(contentsOf: destination)) as? [[String: Any]]
+        XCTAssertEqual(records?.count, 1)
+        XCTAssertEqual(records?.first?["version"] as? String, "2.0")
+        XCTAssertEqual(try Data(contentsOf: library), updated)
     }
 
     @MainActor

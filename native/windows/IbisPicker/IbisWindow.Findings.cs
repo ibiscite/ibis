@@ -20,6 +20,13 @@ public sealed partial class IbisWindow
     private void BindAction(ButtonBase button, HomeAction action)
     {
         Describe(button, action);
+        if (action.Target is HomeTargetSaveRevision save)
+        {
+            var source = libraryGeneration;
+            button.Click += async (_, _) => await WhenFreeAsync(() =>
+                SaveAsync(save.File, action.Label, (path, _) => new HomeWorkSaveRevision(path, save.Offer), source));
+            return;
+        }
         button.Click += async (_, _) => await WhenFreeAsync(() => InvokeAsync(action));
     }
 
