@@ -26,7 +26,7 @@ off.
 
 ## Focus during a paste (#3347)
 
-On Predator, close Ibis and Notepad. Run the staged Debug picker's clipboard
+Close Ibis and Notepad. Run the staged Debug picker's clipboard
 handoff check first. It replaces the clipboard during one Return and expects
 exactly one paste on the next Return in Notepad.
 
