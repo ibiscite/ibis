@@ -197,6 +197,12 @@ def script_checks(paths):
     return [(f"{name} tests", [sys.executable, "-B", f"scripts/{name}.test.py"]) for name in sorted(selected)]
 
 
+def native_script_or_test(path):
+    """gen.mjs neither writes these files nor scans them for catalogue lookups."""
+    return (path.startswith(("native/macos/Tests/", "native/windows/ContractTests/", "native/windows/qualification/"))
+            or path.startswith("native/") and path.endswith((".py", ".ps1", ".sh")))
+
+
 def plan(paths, system, quick=False):
     """What puts files right, what checks them, and what still needs a machine."""
     fixes, steps, devices = [], [], []
@@ -208,7 +214,7 @@ def plan(paths, system, quick=False):
         for manifest in ("Cargo.toml", "native/linux/Cargo.toml"):
             fixes.append((f"{manifest.removesuffix('.toml')}.lock",
                           ["cargo", "metadata", "--quiet", "--format-version", "1", "--manifest-path", manifest]))
-    if under(*GENERATOR_INPUTS):
+    if under(*GENERATOR_INPUTS) and not all(map(native_script_or_test, paths)):
         # The native writer covers every shell binding and catalogue lookup.
         # A mixed edit can also change schemas, CLI help or assistant tools.
         native_only = all(path.startswith("native/") for path in paths)
