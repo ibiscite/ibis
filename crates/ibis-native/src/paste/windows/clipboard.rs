@@ -144,41 +144,52 @@ pub(super) fn private() -> bool {
 
 /// Put what was copied before a citation back over it, while the clipboard
 /// still holds the write counted `written`. Clipboard history has it already.
-/// Returns the marks on either side of our own replacement.
+/// Returns the marks on either side of our own replacement, if they can be
+/// proved. When it fails with the citation still there, the error has its
+/// mark for another try; without one the clipboard is someone else's.
 #[cfg(target_os = "windows")]
 pub(super) fn put(
     owner: usize,
     open: clipboard_win::Clipboard,
     written: &ClipboardMark,
     saved: &[(u32, Vec<u8>)],
-) -> Option<(ClipboardMark, ClipboardMark)> {
+) -> Result<Option<(ClipboardMark, ClipboardMark)>, Option<ClipboardMark>> {
     use clipboard_win::raw;
     let owner = owner as clipboard_win::types::HWND;
     let before = ClipboardMark::capture();
     if !written.same(&before) {
-        return None;
+        return Err(None);
     }
+    let unchanged = || Err(Some(before.clone()));
     // Keep the eager citation (including the exclusions) for rollback.
     // Only read our verified formats, never a foreign delayed representation.
     let mut citation = Vec::new();
     for &kind in written.formats.iter().filter(|kind| !matches!(kind, 1 | 7 | 16)) {
         let mut data = Vec::new();
-        raw::get_vec(kind, &mut data).ok()?;
+        if raw::get_vec(kind, &mut data).is_err() {
+            return unchanged();
+        }
         citation.push((kind, data));
     }
     let marks = citation.iter().take(TRANSIENT_FORMATS.len());
-    raw::empty().ok()?;
-    let mut formats = Vec::new();
-    for (format, data) in marks.chain(saved) {
-        if raw::set_without_clear(*format, data).is_err() {
-            // Never knowingly leave just part of a saved copy.
-            raw::empty().ok()?;
-            for (kind, bytes) in citation {
-                raw::set_without_clear(kind, &bytes).ok()?;
+    if raw::empty().is_err() {
+        return unchanged();
+    }
+    let set = |wanted: &[&(u32, Vec<u8>)]| {
+        let mut formats = Vec::new();
+        let whole = wanted.iter().all(|(kind, data)| {
+            let set = raw::set_without_clear(*kind, data).is_ok();
+            if set {
+                formats.push(*kind);
             }
-            return None;
-        }
-        formats.push(*format);
+            set
+        });
+        (whole, formats)
+    };
+    let (whole, mut formats) = set(&marks.chain(saved).collect::<Vec<_>>());
+    if !whole && raw::empty().is_ok() {
+        // Never knowingly leave just part of a saved copy.
+        (_, formats) = set(&citation.iter().collect::<Vec<_>>());
     }
     let put = ClipboardMark {
         count: formats.len(),
@@ -186,7 +197,12 @@ pub(super) fn put(
         sequence: sequence(),
     };
     drop(open);
-    windows_sequence(owner, &put).map(|back| (before, back))
+    let there = windows_sequence(owner, &put);
+    if whole {
+        Ok(there.map(|back| (before, back)))
+    } else {
+        Err(there)
+    }
 }
 
 /// Publish while the clipboard is open for the owner.

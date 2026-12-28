@@ -311,7 +311,7 @@ struct PreviewClient: Sendable {
     }
 
     func find(_ query: String, from: UInt64, in doc: PreviewDocumentHandle) async throws -> PreviewWireHits {
-        let params = PreviewWireFindRequest(doc: doc.id, from: from, query: query)
+        let params = PreviewWireFindRequest(doc: doc.id, from: from, query: query, recognize: nil)
         guard case .hits(let value) = try await requestPreviewFind(params, document: doc)
         else { throw PreviewClientError.invalidReply }
         return value

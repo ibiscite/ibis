@@ -88,6 +88,10 @@ pub struct PreviewFindRequest {
     pub doc: u64,
     pub query: String,
     pub from: Option<u32>,
+    /// Search again from the first page, reading the scanned pages on the way.
+    /// Send it with every batch once the button `PreviewHits.scans` names was pressed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recognize: bool,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]

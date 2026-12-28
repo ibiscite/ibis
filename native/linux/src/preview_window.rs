@@ -2262,6 +2262,7 @@ impl Reader {
                             doc,
                             query: query.clone(),
                             from: Some(from),
+                            recognize: false,
                         },
                         current,
                     )
