@@ -7,6 +7,7 @@ mod details;
 mod drops;
 mod engine;
 mod format;
+mod give_back;
 mod google_docs;
 mod hyprland;
 mod ibis_window;

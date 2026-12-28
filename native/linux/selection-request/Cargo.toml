@@ -1,0 +1,12 @@
+[package]
+name = "ibis-selection-request"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+gdk4-x11 = { version = "0.11", features = ["xlib"] }
+
+[lints.rust]
+unsafe_code = "deny"
