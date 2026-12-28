@@ -2526,7 +2526,7 @@ fn checking_one_copied_citation_stays_local_with_online_actions_enabled() {
     assert_eq!(wrong.rows[0].detail, "Year differs");
     let missing = check("10.5555/beacon");
     assert_eq!(missing.rows[0].label, "Not found");
-    assert!(missing.report.contains("Looked in: the library"));
+    assert!(missing.report.ends_with("Looked in: \u{2068}the library\u{2069}"));
     let several = check("[@lantern; @missing]");
     assert!(several.rows.is_empty() && several.report.contains("Copy just one citation"));
     assert!(check(" ").rows.is_empty());

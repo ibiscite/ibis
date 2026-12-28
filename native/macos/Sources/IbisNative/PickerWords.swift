@@ -34,6 +34,7 @@ enum PickerWord {
     case bibliographySaved
     case cancel
     case changed
+    case checkCopiedCitation
     case checkDocument
     case checkForUpdates
     case choose
@@ -801,6 +802,7 @@ enum PickerWord {
     case shortcutsDescription
     case shortcutsUseDefault
     case verifyCommand
+    case verifyCopiedCitation
     case welcomeCiteNext
     case welcomeCiteOpen
     case welcomeCiteOpenWithout
@@ -1031,6 +1033,7 @@ enum PickerWords {
             .bibliographySaved: "حُفظت قائمة المراجع.",
             .cancel: "إلغاء",
             .changed: "تغيّر الاستشهاد. راجعه قبل إعادة المحاولة.",
+            .checkCopiedCitation: "Check Copied Citation Locally",
             .checkDocument: "تحقّق من \u{2068}{IBIS_VALUE}\u{2069}…",
             .checkForUpdates: "ابحث عن تحديثات…",
             .choose: "اختر مكتبة…",
@@ -1798,6 +1801,7 @@ enum PickerWords {
             .shortcutsDescription: "انقر الاختصار، ثم اكتب اختصارًا جديدًا. يلغي Esc.",
             .shortcutsUseDefault: "استخدم الافتراضي",
             .verifyCommand: "تحقّق من الاستشهادات",
+            .verifyCopiedCitation: "Check Copied Citation Locally",
             .welcomeCiteNext: "Try an Exact Page",
             .welcomeCiteOpen: "Press \u{2068}{IBIS_VALUE}\u{2069} and find Shannon’s paper",
             .welcomeCiteOpenWithout: "Open Ibis and find Shannon’s paper",
@@ -1964,6 +1968,7 @@ enum PickerWords {
             .bibliographySaved: "Bibliography saved.",
             .cancel: "Cancel",
             .changed: "The citation changed. Review it before trying again.",
+            .checkCopiedCitation: "Check Copied Citation Locally",
             .checkDocument: "Check \u{2068}{IBIS_VALUE}\u{2069}…",
             .checkForUpdates: "Check for Updates…",
             .choose: "Choose Library…",
@@ -2731,6 +2736,7 @@ enum PickerWords {
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
             .shortcutsUseDefault: "Use Default",
             .verifyCommand: "Check Citations",
+            .verifyCopiedCitation: "Check Copied Citation Locally",
             .welcomeCiteNext: "Try an Exact Page",
             .welcomeCiteOpen: "Press \u{2068}{IBIS_VALUE}\u{2069} and find Shannon’s paper",
             .welcomeCiteOpenWithout: "Open Ibis and find Shannon’s paper",
@@ -2897,6 +2903,7 @@ enum PickerWords {
             .bibliographySaved: "Bibliografía guardada.",
             .cancel: "Cancelar",
             .changed: "La cita ha cambiado. Revísala antes de volver a intentarlo.",
+            .checkCopiedCitation: "Check Copied Citation Locally",
             .checkDocument: "Comprobar \u{2068}{IBIS_VALUE}\u{2069}…",
             .checkForUpdates: "Buscar actualizaciones…",
             .choose: "Elegir biblioteca…",
@@ -3664,6 +3671,7 @@ enum PickerWords {
             .shortcutsDescription: "Haz clic en el atajo y pulsa la nueva combinación. Pulsa Esc para cancelar.",
             .shortcutsUseDefault: "Usar valor por omisión",
             .verifyCommand: "Comprobar citas",
+            .verifyCopiedCitation: "Check Copied Citation Locally",
             .welcomeCiteNext: "Try an Exact Page",
             .welcomeCiteOpen: "Press \u{2068}{IBIS_VALUE}\u{2069} and find Shannon’s paper",
             .welcomeCiteOpenWithout: "Open Ibis and find Shannon’s paper",
@@ -3830,6 +3838,7 @@ enum PickerWords {
             .bibliographySaved: "文献リストを保存しました。",
             .cancel: "キャンセル",
             .changed: "引用が変更されました。内容を確認してから、もう一度お試しください。",
+            .checkCopiedCitation: "Check Copied Citation Locally",
             .checkDocument: "\u{2068}{IBIS_VALUE}\u{2069} を確認…",
             .checkForUpdates: "アップデートを確認…",
             .choose: "ライブラリを選択…",
@@ -4597,6 +4606,7 @@ enum PickerWords {
             .shortcutsDescription: "ショートカットをクリックして、新しいキーを入力します。Escキーでキャンセルできます。",
             .shortcutsUseDefault: "デフォルトを使用",
             .verifyCommand: "引用を確認",
+            .verifyCopiedCitation: "Check Copied Citation Locally",
             .welcomeCiteNext: "Try an Exact Page",
             .welcomeCiteOpen: "Press \u{2068}{IBIS_VALUE}\u{2069} and find Shannon’s paper",
             .welcomeCiteOpenWithout: "Open Ibis and find Shannon’s paper",
@@ -4763,6 +4773,7 @@ enum PickerWords {
             .bibliographySaved: "已保存参考文献表。",
             .cancel: "取消",
             .changed: "引用已更改。请检查后重试。",
+            .checkCopiedCitation: "Check Copied Citation Locally",
             .checkDocument: "检查“\u{2068}{IBIS_VALUE}\u{2069}”…",
             .checkForUpdates: "检查更新…",
             .choose: "选择文献库…",
@@ -5530,6 +5541,7 @@ enum PickerWords {
             .shortcutsDescription: "点按快捷键，然后输入新的快捷键。按 Esc 取消。",
             .shortcutsUseDefault: "使用默认",
             .verifyCommand: "检查引用",
+            .verifyCopiedCitation: "Check Copied Citation Locally",
             .welcomeCiteNext: "Try an Exact Page",
             .welcomeCiteOpen: "Press \u{2068}{IBIS_VALUE}\u{2069} and find Shannon’s paper",
             .welcomeCiteOpenWithout: "Open Ibis and find Shannon’s paper",
