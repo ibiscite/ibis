@@ -103,8 +103,9 @@ A failed check on GitHub says in a line each what broke, on the run's summary pa
 beside the code. Read that, not the log: `gh api repos/ibiscite/ibis/check-runs/JOB/annotations`.
 
 Quick check, Test CLI and Test daemon share the Rust tests on Linux. A pull
-request also builds Windows and GNOME, and runs the Mac tests when it changes
-the Mac app or the core. A draft runs the full Rust suite in Quick check alone.
+request also builds Windows and GNOME, and the Mac app when it changes that or
+the core. Main runs the Rust tests on a Mac too; a pull request does only when it
+changes `ibis-os`, `ibis-native` or `ibis-native-ffi`. A draft runs the full Rust suite in Quick check alone.
 Its `Checks` stays red until it is marked ready and all has run.
 GitHub may have no free Mac: `Checks` then passes with a warning, unless the pull
 request changes `native/macos` (the generated contract too) or `ibis-native-ffi`. That
