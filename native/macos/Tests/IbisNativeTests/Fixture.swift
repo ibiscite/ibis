@@ -51,7 +51,7 @@ final class Fixture {
 
     var opening: PickerOpenRequest {
         PickerOpenRequest(app: "com.apple.TextEdit", appRun: nil, editor: nil, file: library.path, historyDocument: nil, identity: nil, language: .enUS,
-                          presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil)
+                          presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil, writerToken: nil)
     }
 
     var settings: URL {

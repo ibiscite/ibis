@@ -6821,6 +6821,81 @@ fn returns_on(engine: &Engine, picker: &mut PickerSession, state: &PickerState) 
 }
 
 #[test]
+fn writer_menu_offers_copy_when_only_plain_text_could_go_to_the_window() {
+    let (dir, engine) = two_books();
+    let settings = dir.path().join("settings.json");
+    std::fs::write(&settings, r#"{"paste":true,"word_fields":true}"#).unwrap();
+    let app = crate::libreoffice::app();
+    let verified = WriterBinding::Verified("a".repeat(32));
+    for (serial, (format, ready, binding, editable)) in [
+        ("pandoc", true, &verified, false),
+        ("apa", false, &verified, false), // installed add-on is out of date
+        ("apa", true, &WriterBinding::Unverified, false),
+        ("apa", true, &verified, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut picker = PickerSession::default();
+        let mut opening = ready_library();
+        opening.presentation.paste_ready = true;
+        opening.target_app = Some(app.clone());
+        opening.writer_ready = ready;
+        opening.writer_binding = binding.clone();
+        picker.open(&engine, opening, scope(format), Vec::new(), Language::English, None);
+        let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+        let action = if editable {
+            DeliveryAction::Paste
+        } else {
+            DeliveryAction::Copy
+        };
+        assert_eq!(typed.screen.delivery_plan.action, action);
+        assert_eq!(picker.promises_editable(), editable);
+        let entered = returns_on(&engine, &mut picker, &typed);
+        let order = entered.deliver.unwrap();
+        assert!(matches!(order.intent, DeliveryIntent::Return { shown, .. } if shown == action));
+        if editable {
+            continue;
+        }
+        // Even a delayed press naming a previous Paste button must not
+        // release paste keys or attempt an unsupported Writer insertion.
+        let mut copied = false;
+        deliver(
+            &engine,
+            &settings,
+            PickerDeliverRequest {
+                ticket: order.ticket,
+                content_hash: order.content_hash,
+                intent: DeliveryIntent::Return {
+                    shown: DeliveryAction::Paste,
+                    shown_reason: None,
+                },
+                refusal: None,
+                delivery: format!("{serial:032x}").try_into().unwrap(),
+            },
+            Context {
+                destination: Some((&app, None)),
+                writer_binding: binding,
+                promised_editable: picker.promises_editable(),
+                ..Context::default()
+            },
+            |_| true,
+            |grant| {
+                assert_eq!(grant.plan.action, DeliveryAction::Copy);
+                assert!(!grant.authorize_send && grant.destination_send.is_none());
+                assert_eq!(grant.text, typed.screen.preview.as_ref().unwrap().text);
+                copied = true;
+                Ok(DeliveryAck::Written)
+            },
+        )
+        .unwrap()
+        .ack
+        .unwrap();
+        assert!(copied);
+    }
+}
+
+#[test]
 fn a_return_before_the_citation_is_formatted_keeps_what_the_button_will_say() {
     use ibis_core::contract::picker::DeliveryAction;
     use ibis_core::contract::picker::DeliveryIntent;
