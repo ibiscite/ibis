@@ -231,7 +231,7 @@ pub struct PickerSession {
     editor_has_it: bool,
     /// The citation that was waiting when an editor asked, for as long as Undo brings it back.
     waiting: Option<PickerDraft>,
-    practice: bool,
+    pub(super) practice: bool,
     /// What the practice asks for, when the introduction chose it.
     practice_words: Option<String>,
     presentation: PickerPresentation,
@@ -425,7 +425,7 @@ impl PickerSession {
         Ok(added)
     }
 
-    fn picker_draft<'a>(
+    pub(super) fn picker_draft<'a>(
         &self,
         items: impl IntoIterator<Item = (&'a PickerRow, &'a PickerDetails)>,
         format: &str,
@@ -722,7 +722,7 @@ impl PickerSession {
         self.presentation.paste_ready
     }
 
-    fn can_paste_text(&self) -> bool {
+    pub(super) fn can_paste_text(&self) -> bool {
         // The native window alone cannot prove which Writer document is
         // active. Only an editable citation can go through insert_for.
         self.paste_ready() && self.opening.writer_binding == WriterBinding::Ordinary
@@ -1004,7 +1004,7 @@ impl PickerSession {
         &self.missing
     }
 
-    fn has_citation(&self) -> bool {
+    pub(super) fn has_citation(&self) -> bool {
         !self.added.is_empty() || !self.missing.is_empty()
     }
 
@@ -1044,7 +1044,7 @@ impl PickerSession {
         entries
             .iter()
             .map(|entry| {
-                if let Some(added) = self.added.get(entry.edit_target.index) {
+                if let Some(added) = self.added.get(entry.edit_target.index).filter(|_| entry.added) {
                     let mut origin = added.origin.clone();
                     origin.read |= self.read_query && filled.iter().any(|(id, _)| id == &entry.row.id);
                     origin
@@ -1077,7 +1077,8 @@ impl PickerSession {
                 .zip(origins)
                 .map(|(entry, origin)| {
                     let proposed = self.proposed_in(&entry).is_some();
-                    (entry.row, entry.details, proposed, origin)
+                    let place = self.place_in_document(&entry);
+                    ((entry.row, entry.details, proposed, origin), place)
                 })
                 .collect();
             return PickerResume {
@@ -1655,6 +1656,8 @@ impl PickerSession {
                 }
             }
             Selected { text } => self.search_selected(engine, &text)?,
+            // The connection reads it, once the library is there.
+            CitationHere { .. } | TextHere { .. } => return Err(ErrorCode::BadInput.into()),
             Suggest { source, text } => self.suggest(engine, source, &text),
             SuggestReaderPage { reader } => self.suggest_reader(engine, reader),
             DismissSuggestion => self.clear_suggestion(),
@@ -1839,7 +1842,7 @@ impl PickerSession {
                                 || self.queued_move_for_add(shown, id)
                         }))
                 {
-                    self.add_pending(engine, false)?;
+                    self.add_pending(engine, false, false)?;
                 }
             }
             CiteSuggestion { offer } => {
@@ -1950,7 +1953,7 @@ impl PickerSession {
             } => {
                 let occurrence = if self.current_target(&target) {
                     if target.occurrence.is_none() {
-                        self.add_pending(engine, keep_search == Some(true))?;
+                        self.add_pending(engine, keep_search == Some(true), true)?;
                     }
                     self.added
                         .get(target.index)
@@ -2761,13 +2764,19 @@ impl PickerSession {
     }
 
     /// Moves the pending references onto the shelf in a single undoable edit.
-    fn add_pending(&mut self, engine: &Engine, keep_search: bool) -> Result<(), EngineError> {
+    /// `replaces` stages what Return would send, where a paper takes the place of the
+    /// document's. Adding keeps both.
+    fn add_pending(&mut self, engine: &Engine, keep_search: bool, replaces: bool) -> Result<(), EngineError> {
         if self.blocked() || self.chooses_first(engine, None)? {
             return Ok(());
         }
         let filled = self.filled_on_shelf();
         let keep_order = self.pending_order();
-        let entries = self.pending();
+        let entries = if replaces {
+            self.pending()
+        } else {
+            self.pending_with(&self.added).0
+        };
         let origins = self.pending_origins(&entries, &filled);
         let (added, pending): (Vec<_>, Vec<_>) = entries.into_iter().partition(|entry| entry.added);
         let pending: Vec<_> = pending.into_iter().map(|entry| (entry.row, entry.details)).collect();
@@ -2795,6 +2804,11 @@ impl PickerSession {
             self.save_undo();
             self.keep_order = keep_order;
         }
+        self.added.retain(|entry| {
+            added
+                .iter()
+                .any(|shown| shown.edit_target.occurrence == Some(entry.occurrence))
+        });
         for (entry, shown) in self.added.iter_mut().zip(added) {
             if filled.iter().any(|(id, page)| id == &entry.row.id && *page) {
                 entry.proposed = None;
@@ -2907,6 +2921,16 @@ impl PickerSession {
         self.highlight
             .as_ref()
             .filter(|item| self.typed.last().is_none_or(|typing| typing.details_for(item)))
+    }
+
+    /// Whether the search names this paper, finished or as the row it is at.
+    pub(super) fn names(&self, item: &ItemRef) -> bool {
+        self.found.iter().flat_map(|found| &found.segments).any(|segment| {
+            let list = segment.list.iter().flatten();
+            let row = segment.row.as_ref().filter(|_| segment.complete);
+            list.chain(row).any(|row| &row.id == item)
+                || !segment.complete && segment.list.is_none() && self.typed_highlight() == Some(item)
+        })
     }
 
     fn typed_details(&self, item: &ItemRef) -> PickerDetails {
@@ -3087,7 +3111,9 @@ impl PickerSession {
     /// The count is how many pending references come from finished searches
     /// and pasted lists, independent of the row the person moves to.
     fn pending_decided(&self) -> (Vec<PickerEntry>, bool, usize) {
-        self.pending_with(&self.added)
+        let mut pending = self.pending_with(&self.added);
+        self.stand_in(&mut pending.0);
+        pending
     }
 
     fn pending_with(&self, added: &[Added]) -> (Vec<PickerEntry>, bool, usize) {
@@ -3287,7 +3313,10 @@ impl PickerSession {
     /// References the library does not have: one looked up online, and those the
     /// document holds.
     pub(super) fn outside(&self) -> Option<Arc<Snapshot>> {
-        let held = self.correction.as_ref().map(super::correction::Correction::outside);
+        let held = self
+            .correction
+            .as_ref()
+            .and_then(super::correction::Correction::outside);
         match (self.online.lookup(), held) {
             (Some(found), Some(held)) => held.merged(found, |_| true).ok().map(Arc::new),
             (one, other) => one.or(other).cloned(),
@@ -3325,8 +3354,8 @@ impl PickerSession {
             .map(|output| output.forms.clone())
             .unwrap_or_default()
             .into_iter()
-            // A citation in a document has only these.
-            .filter(|form| !self.corrects() || matches!(form, CitationForm::Normal | CitationForm::YearOnly))
+            // A field in a document has only these.
+            .filter(|form| !self.corrects_field() || matches!(form, CitationForm::Normal | CitationForm::YearOnly))
             .collect()
     }
 
@@ -3768,7 +3797,7 @@ impl PickerSession {
         };
         let writer = self.opening.writer_ready
             && self.opening.writer_binding != WriterBinding::Unverified
-            && (self.choices.word_fields || self.corrects())
+            && (self.choices.word_fields || self.corrects_field())
             && offers_delivery
             && !shares
             && !self.is_editor()
@@ -3805,7 +3834,7 @@ impl PickerSession {
                     super::delivery::plan(language, crate::SYSTEM, self.delivery_target(), None, false, false);
             }
         }
-        if self.corrects() {
+        if self.corrects_field() || self.corrects() && delivery_plan.action == DeliveryAction::Paste {
             super::delivery::label_correction(&mut delivery_plan, language);
         } else if (offers_delivery || saves_and_cites) && entries.len() > 1 {
             super::delivery::label_several(&mut delivery_plan, entries.len(), language);
@@ -4308,6 +4337,7 @@ impl PickerSession {
             });
         screen.preview = (can_deliver && screen.show_action_row).then_some(preview).flatten();
         screen.preview_pending = pending && screen.show_action_row;
+        screen.replaces = (screen.preview.as_ref()).and_then(|preview| self.replaces(&preview.text));
         if let Some(preview) = &screen.preview
             && self
                 .receipt_loss

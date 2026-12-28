@@ -613,6 +613,7 @@ impl ScreenInput<'_> {
             scope_suggestions: None,
             sort: PickerSort::default(),
             sort_options: Vec::new(),
+            replaces: None,
             left_out: None,
             lookup_line: None,
             lookup_sends: None,
