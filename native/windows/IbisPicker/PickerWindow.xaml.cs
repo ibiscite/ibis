@@ -1042,7 +1042,7 @@ public sealed partial class PickerWindow : Window
             editorDelivering = false;
             if (attempt.Background is not null && presses.Current(attempt))
                 StopWatchingForeground();
-            if (reopen && StillWanted() && delivered?.Effect is not (DeliveryEffectWriteFailed or DeliveryEffectStopped) && IsCurrent(source, input))
+            if (reopen && StillWanted() && delivered is not { KeepDraft: true } && IsCurrent(source, input))
                 ReopenPinnedPicker();
         }
 
@@ -1103,7 +1103,7 @@ public sealed partial class PickerWindow : Window
                     delivered.Text, "Delivery");
         }
         // The tray's recent citations follow the delivery, as on the Mac and GNOME.
-        if (delivered is not null && delivered.Effect is not DeliveryEffectWriteFailed && !closing.IsCancellationRequested)
+        if (delivered is not null && !delivered.KeepDraft && !closing.IsCancellationRequested)
         {
             Enqueue(ReadSetupSettings);
             ibisWindow?.CitedChanged();
@@ -1118,7 +1118,7 @@ public sealed partial class PickerWindow : Window
         if (!IsCurrent(source, input))
             return;
 
-        if (delivered.Effect is DeliveryEffectWriteFailed)
+        if (delivered.KeepDraft)
         {
             // The engine keeps the reason and issues a fresh ticket for Try Again.
             await RefreshTicket();

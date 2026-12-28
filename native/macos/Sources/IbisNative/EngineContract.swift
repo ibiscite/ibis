@@ -802,7 +802,13 @@ extension DeliveryReceipt {
         case .stopped: .deliveryStopped
         case .writeFailed: held ? .wordInsertFailed : .deliveryWriteFailed
         }
-        return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, needsAttention: true, sayOutside: true, show: true, text: PickerWords.text(word))
+        let keepDraft = switch effect {
+        case .copied(.clipboardChanged): true
+        case .stopped: true
+        case .writeFailed: true
+        default: false
+        }
+        return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, keepDraft: keepDraft, needsAttention: true, sayOutside: true, show: true, text: PickerWords.text(word))
     }
 }
 
@@ -1624,6 +1630,7 @@ struct DeliveryReceipt: Codable, Hashable, Sendable {
     let countsForLogin: Bool
     let effect: DeliveryEffect
     let fix: PickerFix?
+    let keepDraft: Bool
     let needsAttention: Bool
     let sayOutside: Bool
     let show: Bool
@@ -1634,6 +1641,7 @@ struct DeliveryReceipt: Codable, Hashable, Sendable {
         case countsForLogin = "counts_for_login"
         case effect = "effect"
         case fix = "fix"
+        case keepDraft = "keep_draft"
         case needsAttention = "needs_attention"
         case sayOutside = "say_outside"
         case show = "show"
@@ -5621,6 +5629,7 @@ struct PickerPracticeResult: Codable, Hashable, Sendable {
     let completed: String?
     let preview: PickerPracticePreview?
     let state: PickerState
+    let typed: Bool
 }
 
 struct PickerPresentation: Codable, Hashable, Sendable {
@@ -9094,7 +9103,7 @@ enum SystemActionResult: Codable, Hashable, Sendable {
     case citation(citation: SystemCitation)
     case text(text: String)
     case mcpClients(clients: [SettingsCatalogueOption])
-    case aiStatus(historyEnabled: Bool, lastRequestMs: UInt64?, paused: Bool, pdfIndex: String?)
+    case aiStatus(canPause: Bool, historyEnabled: Bool, lastRequestMs: UInt64?, paused: Bool, pdfIndex: String?)
     case aiAdditions(state: AiAdditionState)
     case droppedFiles(dropped: DroppedFiles)
     case citationReview(review: CitationReview)
@@ -9108,6 +9117,7 @@ enum SystemActionResult: Codable, Hashable, Sendable {
         case citation = "citation"
         case text = "text"
         case clients = "clients"
+        case canPause = "can_pause"
         case historyEnabled = "history_enabled"
         case lastRequestMs = "last_request_ms"
         case paused = "paused"
@@ -9127,7 +9137,7 @@ enum SystemActionResult: Codable, Hashable, Sendable {
         case "citation": self = .citation(citation: try container.decode(SystemCitation.self, forKey: .citation))
         case "text": self = .text(text: try container.decode(String.self, forKey: .text))
         case "mcp-clients": self = .mcpClients(clients: try container.decode([SettingsCatalogueOption].self, forKey: .clients))
-        case "ai-status": self = .aiStatus(historyEnabled: try container.decode(Bool.self, forKey: .historyEnabled), lastRequestMs: try container.decodeIfPresent(UInt64.self, forKey: .lastRequestMs), paused: try container.decode(Bool.self, forKey: .paused), pdfIndex: try container.decodeIfPresent(String.self, forKey: .pdfIndex))
+        case "ai-status": self = .aiStatus(canPause: try container.decode(Bool.self, forKey: .canPause), historyEnabled: try container.decode(Bool.self, forKey: .historyEnabled), lastRequestMs: try container.decodeIfPresent(UInt64.self, forKey: .lastRequestMs), paused: try container.decode(Bool.self, forKey: .paused), pdfIndex: try container.decodeIfPresent(String.self, forKey: .pdfIndex))
         case "ai-additions": self = .aiAdditions(state: try container.decode(AiAdditionState.self, forKey: .state))
         case "dropped-files": self = .droppedFiles(dropped: try container.decode(DroppedFiles.self, forKey: .dropped))
         case "citation-review": self = .citationReview(review: try container.decode(CitationReview.self, forKey: .review))
@@ -9155,8 +9165,9 @@ enum SystemActionResult: Codable, Hashable, Sendable {
         case let .mcpClients(clients):
             try container.encode("mcp-clients", forKey: .outcome)
             try container.encode(clients, forKey: .clients)
-        case let .aiStatus(historyEnabled, lastRequestMs, paused, pdfIndex):
+        case let .aiStatus(canPause, historyEnabled, lastRequestMs, paused, pdfIndex):
             try container.encode("ai-status", forKey: .outcome)
+            try container.encode(canPause, forKey: .canPause)
             try container.encode(historyEnabled, forKey: .historyEnabled)
             try container.encodeIfPresent(lastRequestMs, forKey: .lastRequestMs)
             try container.encode(paused, forKey: .paused)

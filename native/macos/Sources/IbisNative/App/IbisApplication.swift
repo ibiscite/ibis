@@ -289,7 +289,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private var lastAiRequest: Date?
     private var pdfIndexStatus: String?
     private var launchDocument: URL?
-    private var connectedAssistant = false
+    private var canPauseAi = false
     private var launchSystemOpening: MacSystemActions.Opening?
     private var previousApp: NSRunningApplication?
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -302,7 +302,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: PermissionHelper.shared.secureInputEnabled,
               library: menuState.library, paste: menuState.paste,
               pasteGranted: ibis_native_paste_granted(), aiPaused: menuState.aiPaused,
-              aiConnected: connectedAssistant, monochrome: menuState.monochrome, lastAiRequest: lastAiRequest,
+              canPauseAi: canPauseAi, monochrome: menuState.monochrome, lastAiRequest: lastAiRequest,
               pdfIndexStatus: pdfIndexStatus, recent: menuState.recent, newerSettings: menuState.newerSettings)
     }, updateEntry: { [weak self] in
         self?.updates.status?.menuEntry
@@ -840,18 +840,15 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     private func refreshStatus() async {
         systemActions.spotlight.refresh(using: systemActions)
-        if case let .aiStatus(historyEnabled, lastRequest, paused, progress)? = try? await systemActions.call(.aiStatus) {
+        if case let .aiStatus(pausable, historyEnabled, lastRequest, paused, progress)? = try? await systemActions.call(.aiStatus) {
             guard !Task.isCancelled else { return }
             lastAiRequest = lastRequest.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+            canPauseAi = pausable
             menuState.confirmAiPause(paused)
             pdfIndexStatus = progress
             store.historyEnabled = historyEnabled
             if !historyEnabled { homeWindow?.store.hideHistory() }
             statusMenu.update()
-        }
-        if let apps = try? await aiSettingsEngine.requestSettingsAi(.init()), !Task.isCancelled {
-            let connected = apps.apps.contains(where: \.connected)
-            if connectedAssistant != connected { connectedAssistant = connected; statusMenu.update() }
         }
     }
 
