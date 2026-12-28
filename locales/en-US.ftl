@@ -3160,6 +3160,7 @@ cli-destination-remote = note: Ibis copies for { $name }, because keystrokes rea
 cli-destination-shortcut = note: Ibis copies for { $name }, because its paste key does something else.
 cli-destination-copy = note: Ibis copies for { $name }.
 cli-doctor-all-good = All good.
+cli-doctor-rest-good = No problems found. Not checked: { $checks }.
 cli-doctor-one-finding = 1 thing to look at.
 cli-doctor-findings = { $count } things to look at.
 cli-doctor-last-read = Last good read: { $age }.

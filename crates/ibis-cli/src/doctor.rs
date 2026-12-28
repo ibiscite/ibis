@@ -190,13 +190,12 @@ impl Checks {
     /// The one exit rule: a failed check or a library that needs attention.
     /// A check that was skipped on purpose is not a problem.
     fn findings(&self) -> bool {
-        [&self.libraries, &self.config, &self.adapters]
-            .iter()
-            .any(|check| check["status"] == "failed" || check["status"] == "findings")
-            || self
-                .sources
-                .iter()
-                .any(|source| !matches!(source["status"].as_str(), Some("ok" | "not-checked")))
+        let adapters = Some(&self.adapters).filter(|adapters| !adapters.is_null());
+        [&self.libraries, &self.config]
+            .into_iter()
+            .chain(adapters)
+            .chain(&self.sources)
+            .any(|check| status(check) == CheckStatus::Failed || status(check) == CheckStatus::Findings)
     }
 }
 
@@ -271,14 +270,22 @@ fn report_text(data: &Value, now_ms: u64) -> String {
             ));
         }
     }
-    let problems = checks
+    let mut outcomes: Vec<_> = checks
         .iter()
-        .filter(|(_, result)| matches!(result["status"].as_str(), Some("findings" | "failed")))
-        .count()
-        + usize::from(adapters["status"] == "failed");
+        .map(|(label, result)| (label.as_str(), status(result)))
+        .collect();
+    if !adapters.is_null() {
+        outcomes.push(("Source adapters", status(adapters)));
+    }
+    let labels = |wanted: &[CheckStatus]| {
+        let found = outcomes.iter().filter(|(_, outcome)| wanted.contains(outcome));
+        found.map(|(label, _)| *label).collect::<Vec<_>>()
+    };
+    let skipped = labels(&[CheckStatus::NotChecked]);
     text.push('\n');
-    text.push_str(&match problems {
-        0 => cli("cli-doctor-all-good", &[]),
+    text.push_str(&match labels(&[CheckStatus::Findings, CheckStatus::Failed]).len() {
+        0 if skipped.is_empty() => cli("cli-doctor-all-good", &[]),
+        0 => cli("cli-doctor-rest-good", &[("checks", &skipped.join(", "))]),
         1 => cli("cli-doctor-one-finding", &[]),
         count => cli("cli-doctor-findings", &[("count", &count.to_string())]),
     });
@@ -289,11 +296,11 @@ fn summary(label: &str, result: &Value) -> String {
     let fallback = cli("cli-doctor-check-failed", &[]);
     let message = result["message"].as_str().unwrap_or(&fallback);
     let code = result["code"].as_str().unwrap_or("internal");
-    match result["status"].as_str() {
-        Some("ok") => format!("ok    {label}: {message}\n"),
-        Some("findings") => format!("warn  {label}: {message} [{code}]\n"),
-        Some("not-checked") => format!("skip  {label}: {message}\n"),
-        _ => format!("fail  {label}: {message} [{code}]\n"),
+    match status(result) {
+        CheckStatus::Ok => format!("ok    {label}: {message}\n"),
+        CheckStatus::Findings => format!("warn  {label}: {message} [{code}]\n"),
+        CheckStatus::NotChecked => format!("skip  {label}: {message}\n"),
+        CheckStatus::Failed => format!("fail  {label}: {message} [{code}]\n"),
     }
 }
 
@@ -444,11 +451,13 @@ fn look(
     Ok(looked)
 }
 
-fn status(status: &str) -> CheckStatus {
-    match status {
-        "ok" => CheckStatus::Ok,
-        "findings" => CheckStatus::Findings,
-        "not-checked" => CheckStatus::NotChecked,
+/// The one reading of a check's outcome: its line, the conclusion, the exit status
+/// and the copied report all go by it.
+fn status(check: &Value) -> CheckStatus {
+    match check["status"].as_str() {
+        Some("ok") => CheckStatus::Ok,
+        Some("findings") => CheckStatus::Findings,
+        Some("not-checked") => CheckStatus::NotChecked,
         _ => CheckStatus::Failed,
     }
 }
@@ -460,7 +469,7 @@ fn report(checks: &Checks, exit_code: ExitCode) -> Result<DispatchResult, Failur
     let outcome = |name, check: &Value| {
         diagnostics::check(
             name,
-            status(check["status"].as_str().unwrap_or("failed")),
+            status(check),
             check["code"].as_str().unwrap_or("internal"),
         )
     };
@@ -480,7 +489,7 @@ fn report(checks: &Checks, exit_code: ExitCode) -> Result<DispatchResult, Failur
             Ok(library) => diagnostics::source(library),
             Err((kind, _, _)) => diagnostics::unread_source(
                 *kind,
-                status(checked["status"].as_str().unwrap_or("failed")),
+                status(checked),
                 checked["code"].as_str().unwrap_or("internal"),
             ),
         })
@@ -548,6 +557,7 @@ mod tests {
             "capabilities": {"actions": ["search", "cite"], "key_outputs": [{}], "csl_styles": {"count": 3}},
             "config": {"status":"not-checked", "code":"config-not-requested", "message":"Add --config to check settings."},
             "library_check": {"status":"ok", "code":"sources-reported", "message":"Each selected source has its own result below."},
+            "library_ids": {"status":"ok", "code":"ids-last", "message":"The fixed message."},
             "sources": sources,
         })
     }
@@ -561,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn a_healthy_report_ends_in_all_good_and_a_skipped_check_is_not_a_problem() {
+    fn only_a_report_that_checked_everything_ends_in_all_good() {
         let current = json!({"state":"current", "updated_at_ms":5});
         let text = report_text(&report(vec![source("ok", "source-ok", current)]), 10);
         assert!(
@@ -574,10 +584,16 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("Libraries:"), "{text}");
-        assert!(text.ends_with("All good."), "{text}");
+        assert!(text.ends_with("No problems found. Not checked: Settings."), "{text}");
         // A current source was read just now, so no raw time reaches a person.
         assert!(!text.contains("Last good read"), "{text}");
         assert!(!text.contains("epoch"), "{text}");
+        let mut all = report(vec![source("ok", "source-ok", json!({}))]);
+        all["config"]["status"] = json!("ok");
+        assert!(report_text(&all, 10).ends_with("\nAll good."));
+        let skipped = source("not-checked", "zotero-not-checked", json!({}));
+        all["sources"].as_array_mut().unwrap().push(skipped);
+        assert!(report_text(&all, 10).ends_with("Not checked: Library 1 (file)."));
     }
 
     #[test]
