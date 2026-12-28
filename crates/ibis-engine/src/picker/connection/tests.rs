@@ -247,6 +247,32 @@ impl Switcher<'_> {
 }
 
 #[test]
+fn failed_shared_bib_reload_keeps_citing_and_reports_the_failure() {
+    let rig = Switching::new();
+    let bib: settings::SharedBib = "https://group.example/refs.bib".parse().unwrap();
+    let saved = json!({"library":{"shared-bib":bib},"online_actions":false,"show_tips":false});
+    std::fs::write(&rig.settings, saved.to_string()).unwrap();
+    let cache = rig.home.path().join("shared-bib");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(
+        cache.join(format!("{}.bib", bib.digest().as_str())),
+        "@book{atlas, title={Island Atlas}, author={Vale, Ana}, year={2026}}",
+    )
+    .unwrap();
+    let mut picker = rig.picker();
+    let (_, opened) = picker.open(true);
+    assert!(opened.libraries[0].condition == PickerLibraryCondition::Ready);
+    let notice = opened.state.screen.notice.unwrap();
+    assert_eq!(notice.status.unwrap().cause, PickerProblemKind::LibraryRefreshFailed);
+    assert_eq!(
+        picker.picker.retained_failure.unwrap().reason,
+        Some(ErrorReason::OnlineActionsOff)
+    );
+    let search = picker.act(PickerIntent::Type { query: "Atlas".into() });
+    assert_eq!(search.screen.sections[0].rows.len(), 1);
+}
+
+#[test]
 fn the_entry_count_precedes_the_tip_and_leaves_on_typing() {
     for tips in [true, false] {
         let rig = Switching::new();

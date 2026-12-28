@@ -661,6 +661,16 @@ impl<'a> Connection<'a> {
         self.retained_failure = None;
         match read {
             Ok(Loaded { engine, looked }) => {
+                // A shared list can open successfully from its saved copy
+                // even though the requested refresh failed.
+                if matches!(selection.source, settings::LibrarySetting::SharedBib(_)) {
+                    self.retained_failure = engine.libraries().ok().and_then(|result| {
+                        let info = result.libraries.first()?;
+                        let mut failure = EngineError::new(info.refresh_error?);
+                        failure.reason = info.refresh_reason;
+                        Some(failure)
+                    });
+                }
                 self.engine = engine;
                 self.looked = looked;
                 if looked.is_none() {
