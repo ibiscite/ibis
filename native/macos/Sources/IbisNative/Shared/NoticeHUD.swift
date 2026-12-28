@@ -16,21 +16,32 @@ final class NoticeHUD {
     }
     private var panel: NSPanel?
     private var hide: DispatchWorkItem?
-    private var receipt = 0
+    static let actionSeconds = 7.0
+    private(set) var receipt = 0
     /// The receipt's beaks in window points, for review captures only.
     var reviewMarks: [Int: CGRect] = [:]
 
     @discardableResult
     func show(_ text: String, kind: Kind = .info, animate: Bool = false, on display: NSScreen? = nil,
-              undo: (() -> Void)? = nil) -> NSWindow {
-        let notice = NoticeView(text: text, kind: kind, animate: animate, undo: undo.map { action in
+              actionTitle: String? = nil, undo: (() -> Void)? = nil) -> NSWindow {
+        let shown = receipt &+ 1
+        let notice = NoticeView(text: text, kind: kind, animate: animate, actionTitle: actionTitle, undo: undo.map { action in
             { [weak self] in
-                self?.hide?.cancel()
-                self?.panel?.orderOut(nil)
+                guard let self, self.receipt == shown else { return }
+                self.dismiss(shown)
                 action()
             }
         })
         return present(notice, spoken: text, on: display, holdsUndo: undo != nil)
+    }
+
+    /// A helper may exit after another notice has taken the same panel.
+    func dismiss(_ shown: Int) {
+        guard receipt == shown else { return }
+        receipt &+= 1
+        hide?.cancel()
+        panel?.orderOut(nil)
+        panel?.contentViewController = nil
     }
 
     /// The copy receipt: one line in one pill, "Copied" and then, between the
@@ -70,7 +81,7 @@ final class NoticeHUD {
         let shown = receipt
         let work = DispatchWorkItem { [weak self] in self?.fade(shown) }
         hide = work
-        let seconds = !holdsUndo ? (NSWorkspace.shared.isVoiceOverEnabled ? 4.0 : 3.0) : 7.0
+        let seconds = !holdsUndo ? (NSWorkspace.shared.isVoiceOverEnabled ? 4.0 : 3.0) : Self.actionSeconds
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
         return panel
     }
@@ -105,6 +116,7 @@ private struct NoticeView: View {
     let text: String
     let kind: NoticeHUD.Kind
     let animate: Bool
+    let actionTitle: String?
     let undo: (() -> Void)?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -126,7 +138,7 @@ private struct NoticeView: View {
             if motion { symbol.symbolEffect(.bounce, value: arrived) }
             else { symbol }
             if let undo {
-                Button(PickerWords.text(.undo), action: undo)
+                Button(actionTitle ?? PickerWords.text(.undo), action: undo)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .allowsWindowActivationEvents()

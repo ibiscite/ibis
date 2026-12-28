@@ -614,8 +614,14 @@ pub(super) fn restore(path: &Path, plan: &Plan) -> Result<bool, BackupError> {
     if plan.restored == loaded.settings && !repair {
         return Ok(false);
     }
+    // Repair can bring back an old grant, including one with no revision.
+    // Start a fresh revision on every repair, even if the plan is reused.
+    let mut restored = std::borrow::Cow::Borrowed(&plan.restored);
+    if repair {
+        restored.to_mut().device.edit_ai_access();
+    }
     let backed_up =
-        super::write_settings_checked(path, &plan.restored, damaged, &before, false).map_err(|error| match error {
+        super::write_settings_checked(path, &restored, damaged, &before, false).map_err(|error| match error {
             SettingsError::Changed => BackupError::Changed,
             other => BackupError::Settings(other),
         })?;

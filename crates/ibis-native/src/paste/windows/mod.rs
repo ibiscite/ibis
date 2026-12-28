@@ -11,7 +11,7 @@ use super::keys::{PasteEvent, PasteKeys};
 use super::queries::{PasswordQueries, QueryWorker, display_name};
 #[cfg(debug_assertions)]
 use super::tickets::diagnosis;
-use super::tickets::{TicketDesk, deliver_ticket};
+use super::tickets::{Field, Focus, TicketDesk, deliver_ticket};
 use super::{Captured, Delivered, DeliveryTicket, LastTarget, key_release_failed};
 use ibis_core::destination::{AppPaste, CopyReason};
 
@@ -37,7 +37,20 @@ const ASK_LIMIT: Duration = Duration::from_millis(250);
 /// winsafe handles are Send but neither Clone nor Sync. Share an immutable
 /// HWND by borrowing it under a lock; no raw copying or unsafe is needed.
 #[derive(Clone)]
-pub struct Window(pub Arc<Mutex<w::HWND>>);
+pub struct Window {
+    handle: Arc<Mutex<w::HWND>>,
+    pub(super) focus: Focus,
+}
+
+/// Read the foreground queue in one snapshot, without messaging the app.
+/// The caret rectangle is layout geometry, not a position in a document.
+fn focused_control(window: usize) -> Option<std::num::NonZeroUsize> {
+    let info = w::GetGUIThreadInfo(0).ok()?;
+    if info.hwndActive.ptr() as usize != window {
+        return None;
+    }
+    std::num::NonZeroUsize::new(info.hwndFocus.ptr() as usize)
+}
 
 /// Only a PDF filename from the captured viewer. Never read document contents.
 pub fn pdf_name(front: &Front, window: &Window) -> Option<String> {
@@ -54,7 +67,7 @@ pub fn pdf_name(front: &Front, window: &Window) -> Option<String> {
     ) {
         return None;
     }
-    let window = window.0.lock().ok()?;
+    let window = window.handle.lock().ok()?;
     if window.GetWindowThreadProcessId().1 != u32::try_from(front.pid).ok()? {
         return None;
     }
@@ -67,15 +80,28 @@ pub fn pdf_name(front: &Front, window: &Window) -> Option<String> {
 /// The app in front, before the picker shows; its window is kept unless it is
 /// Ibis itself, so showing the picker again keeps the earlier one.
 pub fn capture() -> (Option<Front>, Option<Window>) {
-    let window = w::HWND::GetForegroundWindow();
-    let mut front = window.as_ref().and_then(|window| front(window, true));
+    let Some(handle) = w::HWND::GetForegroundWindow() else {
+        return (None, None);
+    };
+    // Freeze focus before the name and selection queries can wait.
+    let window = handle.ptr() as usize;
+    let mut focus = Focus {
+        active: window,
+        control: focused_control(window),
+        runtime: None,
+    };
+    let mut front = front(&handle, true);
     if let Some(front) = front
         .as_mut()
         .filter(|front| u32::try_from(front.pid).ok() != Some(std::process::id()))
     {
-        front.search = selected_text(front.pid);
+        (focus.runtime, front.search) = selection_and_focus(front.pid);
     }
-    (front, window.map(|window| Window(Arc::new(Mutex::new(window)))))
+    let target = Window {
+        handle: Arc::new(Mutex::new(handle)),
+        focus,
+    };
+    (front, Some(target))
 }
 
 /// `capture::press_takes_target` for the window in front now.
@@ -113,30 +139,40 @@ fn front(window: &w::HWND, capture: bool) -> Option<Front> {
     })
 }
 
-/// The selection in the focused field of the app in front, to seed the search
-/// as the Mac does. Only the selection is read, never the rest of the field,
-/// and only one short line is used; nothing of it is kept. The selection's
-/// state stays `Unknown`, so pasting is decided as before.
-fn selected_text(pid: i32) -> Option<SelectedText> {
-    let native_pid = u32::try_from(pid).ok()?;
-    SELECTION_QUERIES
-        .run(pid, ASK_LIMIT, move || {
-            if foreground_pid() != Some(pid) {
-                return None;
-            }
-            let field = uiautomation::UIAutomation::new().ok()?.get_focused_element().ok()?;
-            if field.get_process_id().ok()? != native_pid || field.is_password().unwrap_or(true) {
-                return None;
-            }
-            let pattern = field.get_pattern::<uiautomation::patterns::UITextPattern>().ok()?;
-            let [range] = pattern.get_selection().ok()?.try_into().ok()?;
-            // One unit past the limit is enough to tell that a selection is too long.
-            let limit = i32::try_from(super::capture::SHORT_SELECTION + 1).ok()?;
-            let text: String = range.get_text(limit).ok()?;
-            Selection::of_text(&text).1
-        })
-        .flatten()
+fn runtime_id(field: &uiautomation::UIElement) -> Option<Vec<i32>> {
+    field.get_runtime_id().ok().filter(|id| (1..=128).contains(&id.len()))
 }
+
+/// Keep the focused element's ID even for an empty selection or a control
+/// without a text pattern. Use the existing bounded worker for both reads.
+fn selection_and_focus(pid: i32) -> (Option<Vec<i32>>, Option<SelectedText>) {
+    SELECTION_QUERIES.selection(pid, ASK_LIMIT, move |observed| {
+        if foreground_pid() != Some(pid) {
+            return None;
+        }
+        let field = uiautomation::UIAutomation::new().ok()?.get_focused_element().ok()?;
+        if field.get_process_id().ok()? != u32::try_from(pid).ok()? {
+            return None;
+        }
+        if let Some(runtime) = runtime_id(&field) {
+            let _ = observed.set(runtime);
+        }
+        if field.is_password().unwrap_or(true) {
+            return None;
+        }
+        selected_text(&field)
+    })
+}
+
+/// Only a short, single-line selection seeds the search. Never read the rest of the field.
+fn selected_text(field: &uiautomation::UIElement) -> Option<SelectedText> {
+    let pattern = field.get_pattern::<uiautomation::patterns::UITextPattern>().ok()?;
+    let [range] = pattern.get_selection().ok()?.try_into().ok()?;
+    let limit = i32::try_from(super::capture::SHORT_SELECTION + 1).ok()?;
+    let text: String = range.get_text(limit).ok()?;
+    Selection::of_text(&text).1
+}
+
 /// The app's own name from its version resource, such as "Microsoft Word".
 fn described(path: &str) -> Option<String> {
     let info = w::HVERSIONINFO::GetFileVersionInfo(path).ok()?;
@@ -197,8 +233,8 @@ fn foreground_pid() -> Option<i32> {
     i32::try_from(window.GetWindowThreadProcessId().1).ok()
 }
 
-/// The focused field of the app in front takes a password.
-fn password_focused(pid: i32) -> Option<bool> {
+/// Check the identity of the same element we ask about password entry.
+fn focused_field(pid: i32, check_runtime: bool) -> Option<Field> {
     let native_pid = u32::try_from(pid).ok()?;
     // A thread of its own: UI Automation needs COM set up on the thread that
     // calls it, and a hung app must not hold the paste.
@@ -213,7 +249,15 @@ fn password_focused(pid: i32) -> Option<bool> {
             if field.get_process_id().ok()? != native_pid {
                 return None;
             }
-            field.is_password().ok()
+            let password = field.is_password().ok()?;
+            Some(Field {
+                password,
+                runtime: if check_runtime && !password {
+                    runtime_id(&field)
+                } else {
+                    None
+                },
+            })
         })
         .flatten()
 }
@@ -269,7 +313,7 @@ pub fn return_focus(host: &impl Host) {
         return;
     }
     let window = host.last_target().target_window();
-    if let Some(window) = window.as_ref().and_then(|window| window.0.lock().ok())
+    if let Some(window) = window.as_ref().and_then(|window| window.handle.lock().ok())
         && window.IsWindow()
         && window.IsWindowVisible()
         && !window.IsIconic()
@@ -360,7 +404,7 @@ impl<H: Host> TicketDesk for Win<'_, H> {
     }
 
     fn restore(&self, window: &Window, pid: i32) -> bool {
-        let Ok(window) = window.0.lock() else {
+        let Ok(window) = window.handle.lock() else {
             return false;
         };
         if !window.IsWindow()
@@ -377,11 +421,11 @@ impl<H: Host> TicketDesk for Win<'_, H> {
     }
 
     fn window_in_front(&self, window: &Window) -> bool {
-        window.0.lock().is_ok_and(|window| {
-            window.IsWindow()
-                && window.IsWindowVisible()
-                && !window.IsIconic()
-                && w::HWND::GetForegroundWindow().as_ref() == Some(&*window)
+        w::HWND::GetForegroundWindow().is_some_and(|front| {
+            front.ptr() as usize == window.focus.active
+                && front.IsWindow()
+                && front.IsWindowVisible()
+                && !front.IsIconic()
         })
     }
 
@@ -445,8 +489,16 @@ impl<H: Host> TicketDesk for Win<'_, H> {
         app
     }
 
-    fn secure_field(&self, pid: i32) -> Option<bool> {
-        password_focused(pid)
+    fn focused_field(&self, pid: i32, check_runtime: bool) -> Option<Field> {
+        focused_field(pid, check_runtime)
+    }
+
+    fn captured_focus(window: &Window) -> &Focus {
+        &window.focus
+    }
+
+    fn focused_control(&self, window: usize) -> Option<std::num::NonZeroUsize> {
+        focused_control(window)
     }
 
     fn wait(&self, time: Duration) {
@@ -1155,7 +1207,8 @@ mod tests {
                     }
                     // Wait as delivery does: a clipboard reader reacting to the
                     // copy, such as clipboard history, would make Notepad drop it.
-                    (password_focused(front.pid) == Some(false) && clipboard_free(window)).then_some(())
+                    (focused_field(front.pid, false).is_some_and(|field| !field.password) && clipboard_free(window))
+                        .then_some(())
                 })
                 .ok_or(last)
             },

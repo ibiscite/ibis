@@ -111,7 +111,7 @@ fn every_output_has_one_id_and_one_name() {
 #[test]
 fn each_example_is_what_the_engine_writes() {
     let (engine, id) = engine();
-    let (template_engine, template_id) = sample(&[("URL", "https://example.org/study")]);
+    let (template_engine, template_id) = sample(&[("URL", "https://example.org/study"), ("wikidata", "Q999900001")]);
     let mut wrong = vec![];
     for output in outputs::outputs() {
         let (engine, id) = if matches!(output.output, OutputSpec::Template { .. }) {
@@ -335,6 +335,38 @@ fn unheld_public_identifiers_offer_resolver_links() {
     }
     assert!(search(&engine, "http://localhost/private").list.is_none());
     assert!(search(&engine, "https://name@example.org/hidden").list.is_none());
+}
+
+#[test]
+fn wikipedia_cite_q_requires_a_canonical_wikidata_item() {
+    for invalid in [
+        "",
+        "Q",
+        "q999900001",
+        "Q0",
+        "Q01",
+        "Q+1",
+        "Q18446744073709551616",
+        "Q999900001|title=Other",
+        "Q1<b>2</b>",
+    ] {
+        let (engine, id) = sample(&[("wikidata", invalid)]);
+        let result = engine
+            .cite(
+                &request(&[(id, None)], CitationForm::Normal, preset("wikipedia-cite-q")),
+                &Cancellation::default(),
+            )
+            .unwrap();
+        assert_eq!(result.text, "", "{invalid:?}");
+        assert_eq!(
+            result.outcomes,
+            [ItemOutcome::Refused {
+                item: 0,
+                error: CitationError::MissingDetails
+            }],
+            "{invalid:?}"
+        );
+    }
 }
 
 #[test]

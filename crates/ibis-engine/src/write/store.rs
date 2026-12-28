@@ -4,7 +4,7 @@
 use super::{FORMAT, MAX_PENDING, MAX_PROPOSAL_BYTES, Proposal, Status, Target, WriteError, WriteProblem};
 use crate::service::now_ms;
 use ibis_core::contract::{Fingerprint, Language};
-use ibis_os::atomic_file::{AtomicFile, FileLock, open_private};
+use ibis_os::atomic_file::{AtomicFile, FileLock, open_private, sync_directory};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -218,24 +218,54 @@ impl Proposals {
         if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
             return Err(WriteProblem::TooLarge.into());
         }
-        let staged = AtomicFile::new(&target.path, after)
-            .and_then(AtomicFile::stored)
-            .map_err(|_| WriteProblem::NotWritten)?;
         let backup = self.backup_path(target)?;
+        let undo = undone.map(|path| (path, new_id(&[], 0)));
+        let staged = match &undo {
+            Some((_, id)) => AtomicFile::new_at(&target.path, after, undo_stage(target, id)),
+            None => AtomicFile::new(&target.path, after),
+        }
+        .and_then(AtomicFile::stored)
+        .map_err(|_| WriteProblem::NotWritten)?;
         AtomicFile::new(&backup, before)
             .and_then(AtomicFile::create)
             .map_err(|_| WriteProblem::BackupFailed)?;
-        if let Err(problem) = check() {
+        // Withdraw the receipt before publishing. The backup itself records
+        // which temporary name the atomic replacement will consume.
+        let pending = if let Some((path, id)) = undo {
+            let number = backup_number(path).ok_or(WriteProblem::BackupFailed)?;
+            let stage = undo_stage(target, &id);
+            let text = std::str::from_utf8(after).map_err(|_| WriteProblem::Invalid)?;
+            let stamp = super::bib::created(&stage, &stage, text).ok();
+            let stamp = stamp.as_ref().map_or("unknown", Fingerprint::as_str);
+            let marked = path.with_file_name(format!("undo-{id}-{stamp}.ibis-backup-{number}"));
+            sync_directory(&target.path);
+            fs::rename(path, &marked).map_err(|_| {
+                let _ = fs::remove_file(&backup);
+                WriteProblem::BackupFailed
+            })?;
+            sync_directory(&marked);
+            Some((path, marked))
+        } else {
+            None
+        };
+        // On refusal keep the stage alive until the receipt has its
+        // original name again. Its absence would signal a published Undo.
+        let written = match check() {
+            Ok(()) => staged.replace().map_err(|_| WriteProblem::NotWritten.into()),
+            Err(problem) => Err(problem),
+        };
+        if let Err(problem) = written {
+            if let Some((path, marked)) = pending
+                && fs::rename(marked, path).is_ok()
+            {
+                sync_directory(path);
+            }
             let _ = fs::remove_file(&backup);
             return Err(problem);
         }
-        staged.replace().map_err(|_| {
-            let _ = fs::remove_file(&backup);
-            WriteProblem::NotWritten
-        })?;
-        if let Some(undone) = undone {
-            let _ = fs::remove_file(super::files::kept(undone));
-            let _ = fs::remove_file(undone);
+        if let Some((path, marked)) = pending {
+            let _ = fs::remove_file(super::files::kept(path));
+            let _ = fs::remove_file(marked);
         }
         self.prune_backups(&backup);
         Ok(backup)
@@ -245,10 +275,15 @@ impl Proposals {
     fn backup_path(&self, target: &Target) -> Result<PathBuf, WriteError> {
         let dir = self.backup_directory(target);
         private_folder(&dir).map_err(|_| WriteProblem::BackupFailed)?;
-        let next = backups(&dir)?
+        let next = self
+            .ready_backups(target)?
             .last()
             .map_or(Some(1), |(number, _)| number.checked_add(1))
             .ok_or(WriteProblem::BackupFailed)?;
+        Self::backup_at(&dir, target, next)
+    }
+
+    fn backup_at(dir: &Path, target: &Target, next: u64) -> Result<PathBuf, WriteError> {
         let mut name = target
             .resolved
             .file_name()
@@ -263,15 +298,72 @@ impl Proposals {
         self.dir.with_file_name("library-backups").join(identity.as_str())
     }
 
+    /// Under the writer lock, before a retry or another replacement. Only
+    /// an unpublished Undo still has its own stage, even on drives without
+    /// file IDs. A completed Undo must stay spent if the same text returns.
+    fn ready_backups(&self, target: &Target) -> Result<Vec<(u64, PathBuf)>, WriteError> {
+        let dir = self.backup_directory(target);
+        let mut ready = Vec::new();
+        for (number, path) in backups(&dir)? {
+            let original = Self::backup_at(&dir, target, number)?;
+            if path == original {
+                ready.push((number, path));
+                continue;
+            }
+            let (id, stamp) = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_prefix("undo-"))
+                .and_then(|name| name.split_once(".ibis-backup-"))
+                .and_then(|(note, _)| note.split_once('-'))
+                .filter(|(id, stamp)| {
+                    valid_id(id)
+                        && (*stamp == "unknown" || stamp.len() == 64 && stamp.bytes().all(|b| b.is_ascii_hexdigit()))
+                })
+                .ok_or(WriteProblem::BackupFailed)?;
+            let stage = undo_stage(target, id);
+            match fs::symlink_metadata(&stage) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    fs::remove_file(&path).map_err(|_| WriteProblem::BackupFailed)?;
+                    let _ = fs::remove_file(super::files::kept(&original));
+                    sync_directory(&path);
+                    continue;
+                }
+                Err(_) => return Err(WriteProblem::BackupFailed.into()),
+                Ok(metadata) if !metadata.is_file() => continue,
+                Ok(_) => {}
+            }
+            // An intact stage proves Undo never published. Restore only the
+            // backup name. The receipt still has to match the current text.
+            let text = super::bib::read(&stage)?;
+            if text != super::bib::read(&path)?
+                || stamp != "unknown" && super::bib::created(&stage, &stage, &text)?.as_str() != stamp
+            {
+                continue;
+            }
+            if original.try_exists().map_err(|_| WriteProblem::BackupFailed)? {
+                return Err(WriteProblem::BackupFailed.into());
+            }
+            fs::rename(&path, &original).map_err(|_| WriteProblem::BackupFailed)?;
+            sync_directory(&path);
+            ready.push((number, original));
+            if stamp != "unknown" {
+                super::bib::discard_stage(&stage, stamp);
+            }
+        }
+        Ok(ready)
+    }
+
     /// The backup of the change that `names` recognizes, its text, and what
     /// `names` says of the change. An undo keeps a backup too, so the change
-    /// before the one just undone is not the newest.
+    /// before the one just undone is not the newest. Hold the writer lock:
+    /// looking up a receipt can settle a stopped Undo.
     pub(super) fn replaced_by<T>(
         &self,
         target: &Target,
         names: impl Fn(&Path, &str) -> Option<T>,
     ) -> Result<(PathBuf, String, T), WriteError> {
-        backups(&self.backup_directory(target))?
+        self.ready_backups(target)?
             .into_iter()
             .rev()
             .find_map(|(_, backup)| {
@@ -420,16 +512,19 @@ fn private_folder(dir: &Path) -> std::io::Result<()> {
     }
 }
 
+fn undo_stage(target: &Target, id: &str) -> PathBuf {
+    target.path.with_file_name(format!(".ibis-undo-{id}"))
+}
+
+fn backup_number(path: &Path) -> Option<u64> {
+    path.file_name()?.to_str()?.rsplit_once(".ibis-backup-")?.1.parse().ok()
+}
+
 fn backups(dir: &Path) -> Result<Vec<(u64, PathBuf)>, WriteError> {
     let mut found = Vec::new();
     for entry in fs::read_dir(dir).map_err(|_| WriteProblem::BackupFailed)? {
         let entry = entry.map_err(|_| WriteProblem::BackupFailed)?;
-        if let Some(number) = entry
-            .file_name()
-            .to_str()
-            .and_then(|name| name.rsplit_once(".ibis-backup-").map(|(_, number)| number))
-            .and_then(|number| number.parse::<u64>().ok())
-        {
+        if let Some(number) = backup_number(&entry.path()) {
             found.push((number, entry.path()));
         }
     }

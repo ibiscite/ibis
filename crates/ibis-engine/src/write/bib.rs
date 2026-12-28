@@ -165,6 +165,24 @@ fn creation(path: &Path, FileIdentity(volume, index, detail): FileIdentity, afte
     token(path, &format!("\0created:{volume}:{index}:{detail}"), after)
 }
 
+/// The backup is safe again. Leave a temporary file we cannot identify alone.
+pub(super) fn discard_stage(stage: &Path, stamp: &str) {
+    #[cfg(windows)]
+    if let Ok(file) = ibis_os::checked_file::windows_file(stage, true)
+        && let Some(identity) = FileIdentity::opened(&file)
+        && let Ok(text) = read_file(&file)
+        && creation(stage, identity, &text).as_str() == stamp
+    {
+        let _ = ibis_os::checked_file::remove_opened(file);
+    }
+    #[cfg(not(windows))]
+    if let Ok(text) = read(stage)
+        && created(stage, stage, &text).is_ok_and(|named| named.as_str() == stamp)
+    {
+        let _ = std::fs::remove_file(stage);
+    }
+}
+
 /// Replace `before` with `after` in `target`, keeping a backup, while the
 /// file still holds `before`. The caller holds the store's writer lock. The
 /// token returned undoes exactly this replacement with [`undo`].
@@ -227,6 +245,7 @@ pub(crate) fn undo(
 /// Check the list before Undo restores a companion manuscript. The actual
 /// replacement checks again, since either file could change in between.
 pub(crate) fn check_merge_undo(store: &Proposals, path: &Path, expected: &Fingerprint) -> Result<(), WriteError> {
+    let _lock = store.lock()?;
     let target = target(Chosen::saved(path))?;
     let current = read(path)?;
     store.replaced_by(&target, |backup, before| {

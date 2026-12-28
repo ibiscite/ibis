@@ -151,6 +151,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private var projectNotice: UInt64 = 0
     private var previewWindows: [UUID: PreviewWindow] = [:]
     private var recentPreviews: [(id: UUID, identity: String, request: PreviewOpenRequest, title: String)] = []
+    private var quoteOffers = QuoteOffers() {
+        didSet {
+            guard oldValue.action?.id != quoteOffers.action?.id else { return }
+            statusMenu.quoteAction = quoteOffers.action
+            homeWindow?.store.quoteAction = quoteOffers.action
+        }
+    }
     private lazy var editorRequests = EditorRequests(engine: engine.separateConnection(), open: { [weak self] request in
         guard let self, !updates.restarting else { return false }
         return panel.summonForEditor(request)
@@ -272,7 +279,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     })
 
     private var homeWindow: HomeWindow?
-    private lazy var aiAdditions = AiAdditions(engine: engine.separateConnection())
+    private lazy var aiAdditions = AiAdditions(engine: engine.separateConnection()) { [weak self] in
+        self?.runStatusAction(.reviewAiAdditions)
+    }
     private lazy var aiSettingsEngine = engine.separateConnection()
     private var settingsUpdates: Task<Void, Never>?
     private var statusUpdates: Task<Void, Never>?
@@ -350,11 +359,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
             editorRequests.start(additions: { [weak self] state in
                 self?.statusUpdates?.cancel()
-                self?.statusUpdates = Task { [weak self] in await self?.refreshStatus() }
-                self?.statusMenu.updateAiAdditions(label: state.label, count: Int(state.count))
+                if state != nil { self?.statusUpdates = Task { [weak self] in await self?.refreshStatus() } }
+                self?.statusMenu.updateAiAdditions(label: state?.label ?? "", count: Int(state?.count ?? 0))
                 self?.aiAdditions.changed(state) { [weak self] request in
                     await self?.confirmAiAddition(request)
                 }
+            }, quote: { [weak self] offer, label in
+                self?.quoteOffers.replace(offer, label: label)
             }, project: { [weak self] in self?.projectChanged(undo: $0, open: $1, notice: $2) })
         }
         menuCatalog = store.$catalog.sink { [weak self] catalog in
@@ -713,7 +724,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             self?.restoreAccessoryWhenPossible()
         }
         reader.didOpen = { [weak self, weak preview, key = key.recent] document in
-            guard let self else { return }
+            // A quote opens at the daemon's verified anchor. Reusing an existing
+            // window would leave it at its old page, and the offer cannot be replayed.
+            guard let self, let key else { return }
             if let preview, let existing = self.previewWindows.first(where: {
                 $0.key != identifier && $0.value.reader.document?.matches(document) == true
             })?.value {
@@ -859,6 +872,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             self?.useLibrary(.file(file), fromSettings: true)
         }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) })
         home.startReferences = { [weak self] window in self?.startLibraryFile(in: window) }
+        home.quoteAction = quoteOffers.action
+        home.openQuote = { [weak self] in self?.openQuote($0) }
         home.openPreview = { [weak self] item in
             self?.showPreview(PreviewOpenRequest(target: .item(item)))
         }
@@ -950,6 +965,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         settings.show(.libraries, detail: .zoteroWeb)
     }
 
+    private func openQuote(_ id: UUID) {
+        guard !updates.restarting, let request = quoteOffers.take(id) else { return }
+        showPreview(request)
+    }
+
     private func runStatusAction(_ action: StatusItemMenu.Action) {
         switch action {
         case .open: toggle()
@@ -959,6 +979,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         case .addReference: addReference()
         case .openHome: showHome()
         case .openPreview: choosePreview()
+        case let .openQuote(id): openQuote(id)
         case let .recentPreview(id):
             if let recent = recentPreviews.first(where: { $0.id == id }) {
                 showPreview(recent.request, title: recent.title)

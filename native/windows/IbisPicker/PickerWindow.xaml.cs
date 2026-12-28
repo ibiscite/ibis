@@ -331,6 +331,7 @@ public sealed partial class PickerWindow : Window
             SetAppearance(opened.Appearance);
             SetAccent(opened.Accent);
             ApplyLook(opened.TextSize, opened.Density);
+            ShowSearchMark(opened.SearchIcon);
             showItemType = opened.ShowItemType;
             previewPanel = opened.PreviewPanel;
             if (summoned || shownState is null)
@@ -1115,8 +1116,13 @@ public sealed partial class PickerWindow : Window
     private void OpenCommands()
     {
         // A second press while they open must not take back what was typed since the first.
-        if (runningIntent is not PickerIntentOpenPalette && !turns.Any(turn => turn.Intent is PickerIntentOpenPalette))
-            SubmitAct(new PickerIntentOpenPalette(FocusedCitation()), clearSearch: true);
+        if (runningIntent is PickerIntentOpenPalette || turns.Any(turn => turn.Intent is PickerIntentOpenPalette))
+            return;
+
+        // WinUI can show the last letters before TextChanged. Give the engine
+        // that search to restore before reusing the box for command names.
+        QueryChanged(Search, null);
+        SubmitAct(new PickerIntentOpenPalette(FocusedCitation()), clearSearch: true);
     }
 
     // WinUI can change Text before TextChanged records its input revision.
@@ -1315,6 +1321,7 @@ public sealed partial class PickerWindow : Window
         if (formatOpen)
             Search.Text = "";
         ShowSearchPrompt();
+        ShowSearchMark(searchIcon);
         ShowEmptySearchHint(screen?.EmptySearchHint);
         FormatArea.Visibility = formatOpen ? Visibility.Visible : Visibility.Collapsed;
         CitationDetailsArea.Visibility = detailsOpen ? Visibility.Visible : Visibility.Collapsed;

@@ -245,6 +245,7 @@ pub fn change_settings(
                 return Err(ErrorCode::BadInput.into());
             }
             let saved = save(owner, |settings| {
+                settings.device.edit_ai_access();
                 if enabled {
                     settings.device.ai_search_denied.remove(&app);
                     settings.device.ai_grants.entry(app).or_default().search =
@@ -327,6 +328,7 @@ pub fn change_settings(
         }
         SettingsChangeRequest::PauseAi { paused } => {
             let saved = save(owner, |settings| {
+                settings.device.edit_ai_access();
                 settings.device.pause_ai = paused;
             })?;
             return result(&saved, owner.path(), opened);
@@ -466,6 +468,7 @@ pub fn change_settings(
         }
         SettingsChangeRequest::SetOutsideFiles { enabled } => {
             let saved = save(owner, |settings| {
+                settings.device.edit_ai_access();
                 settings.device.attachment_text_outside_library = enabled;
             })?;
             return result(&saved, owner.path(), opened);
@@ -1559,6 +1562,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
                 }
                 return change_device(owner, |settings| {
                     let device = &mut settings.device;
+                    device.edit_ai_access();
                     let (selected, other) = if key == "attachment_text" {
                         (&mut device.attachment_text, &mut device.attachment_text_once)
                     } else {

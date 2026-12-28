@@ -26,6 +26,7 @@ mod cancellation_tests;
 mod elicit;
 mod errors;
 mod prompts;
+mod quotes;
 mod resources;
 mod summary;
 mod tools;
@@ -194,7 +195,11 @@ fn serve_with<R: BufRead, W: Write + Send>(
                             } else {
                                 write_reply(&mut transport.writer, &reply)
                             };
+                            job.session
+                                .quotes
+                                .finish(&job.engine, sent.is_ok() && reply["result"]["isError"] == false);
                             if let Err(error) = sent {
+                                job.session.quotes.close();
                                 transport.failure = Some(error);
                                 for cancel in transport.requests.values() {
                                     cancel.cancel();
@@ -262,6 +267,7 @@ fn serve_with<R: BufRead, W: Write + Send>(
                             if uses_library_selection(&message)
                                 && let Some((selected, problem)) = refresh()?
                             {
+                                session.quotes.restart(session.settings_client.as_deref());
                                 engine = manage(selected);
                                 session.library_problem = problem;
                                 session.citations = None;
@@ -342,6 +348,8 @@ fn serve_with<R: BufRead, W: Write + Send>(
                 }
             }
         })();
+        // Both stdio and daemon sessions end here, before accepted work drains.
+        session.quotes.close();
         if result.is_err() {
             let transport = transport.recover_lock();
             for cancel in transport.requests.values() {
@@ -390,6 +398,7 @@ pub struct Session {
     client: Option<String>,
     settings_client: Option<String>,
     search: std::sync::OnceLock<Box<SearchAccess>>,
+    quotes: quotes::Quotes,
 }
 
 #[derive(Debug, Clone)]
@@ -436,7 +445,7 @@ impl Session {
         self
     }
 
-    fn access_path(&self) -> Option<&std::path::Path> {
+    pub(crate) fn access_path(&self) -> Option<&std::path::Path> {
         match &self.formats {
             Formats::File(path) => Some(path),
             _ => None,
@@ -571,6 +580,7 @@ pub fn handle(engine: &Engine, session: &mut Session, message: &Value) -> Option
             .map(Arc::new);
     }
     let mut reply = handle_with_cancellation(engine, session, message, &cancel)?;
+    session.quotes.finish(engine, reply["result"]["isError"] == false);
     if session.search.get().is_some() {
         session.finish_search(engine, &mut reply);
         session.record(
@@ -714,6 +724,9 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
                     -32602,
                     "Invalid params: initialize needs protocolVersion, capabilities and clientInfo with name and version",
                 ));
+            }
+            if session.initialized {
+                session.quotes.restart(session.settings_client.as_deref());
             }
             session.initialized = true;
             session.client = params

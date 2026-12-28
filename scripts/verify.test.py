@@ -139,6 +139,24 @@ class Selection(unittest.TestCase):
         self.assertNotIn("rdeps", quick)
         self.assertEqual(verify.near("crates/ibis-cli/tests/daemon.rs"), "binary_id(=ibis::daemon)")
 
+    def test_shell_only_edits_use_the_native_generator_under_the_build_lock(self):
+        for path in ("native/linux/src/settings/welcome.rs", "native/windows/IbisPicker/App.xaml.cs",
+                     "native/macos/Sources/IbisNative/App.swift"):
+            for quick in (False, True):
+                with self.subTest(path=path, quick=quick):
+                    fixes, _, _ = verify.plan([path], "linux", quick)
+                    command = dict(fixes)["generated files"]
+                    self.assertEqual(command, ["node", "scripts/gen.mjs", "--native"])
+                    with mock.patch.object(verify.build_turn, "run", return_value=0) as run:
+                        self.assertEqual(verify.check(command), 0)
+                        run.assert_called_once_with(command, verify.finish)
+
+    def test_mixed_changes_still_generate_every_output(self):
+        for path in ("crates/ibis-core/src/lib.rs", "crates/ibis-engine/src/kept.rs",
+                     "locales/en-US.ftl", "scripts/gen.mjs", "docs/cli.md"):
+            fixes, _, _ = verify.plan(["native/linux/src/main.rs", path], "linux", quick=True)
+            self.assertEqual(dict(fixes)["generated files"], ["node", "scripts/gen.mjs"], path)
+
     def test_an_app_change_checks_the_lists_every_app_must_match(self):
         self.assertIn(verify.LISTS, verify.tests(["native/macos/Sources/IbisNative/App.swift"], quick=True))
         self.assertIsNone(verify.tests(["GUIDE.md"], quick=False))

@@ -2063,6 +2063,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 [JsonDerivedType(typeof(EventLibrary), "library")]
 [JsonDerivedType(typeof(EventSettings), "settings")]
 [JsonDerivedType(typeof(EventOpened), "opened")]
+[JsonDerivedType(typeof(EventQuoteOffer), "quote-offer")]
 [JsonDerivedType(typeof(EventEditor), "editor")]
 [JsonDerivedType(typeof(EventAiAdditions), "ai-additions")]
 [JsonDerivedType(typeof(EventUpdate), "update")]
@@ -2085,6 +2086,9 @@ public sealed partial record EventSettings(
     [property: JsonPropertyName("readable"), JsonRequired] bool Readable) : Event;
 public sealed partial record EventOpened(
     [property: JsonPropertyName("opening"), JsonRequired] PickerOpenResult Opening) : Event;
+public sealed partial record EventQuoteOffer(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("offer")] string? Offer = null) : Event;
 public sealed partial record EventEditor(
     [property: JsonPropertyName("request")] string? Request = null) : Event;
 public sealed partial record EventAiAdditions(
@@ -6318,6 +6322,7 @@ public sealed partial record PreviewWireShortcut(
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(PreviewWireTargetRequestItem), "item")]
 [JsonDerivedType(typeof(PreviewWireTargetRequestKey), "key")]
+[JsonDerivedType(typeof(PreviewWireTargetRequestQuote), "quote")]
 [JsonDerivedType(typeof(PreviewWireTargetRequestFile), "file")]
 public abstract partial record PreviewWireTargetRequest;
 public sealed partial record PreviewWireTargetRequestItem(
@@ -6325,6 +6330,8 @@ public sealed partial record PreviewWireTargetRequestItem(
     [property: JsonPropertyName("attachment")] string? Attachment = null) : PreviewWireTargetRequest;
 public sealed partial record PreviewWireTargetRequestKey(
     [property: JsonPropertyName("key"), JsonRequired] string Key) : PreviewWireTargetRequest;
+public sealed partial record PreviewWireTargetRequestQuote(
+    [property: JsonPropertyName("offer"), JsonRequired] string Offer) : PreviewWireTargetRequest;
 public sealed partial record PreviewWireTargetRequestFile(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PreviewWireTargetRequest;
 
