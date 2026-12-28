@@ -268,3 +268,263 @@ fn an_attachment_without_a_pdf_can_be_saved_but_executables_cannot_be_launched()
     assert!(saved.effect.is_none());
     assert_eq!(fs::read(&copy).unwrap(), b"invented bytes");
 }
+
+fn zipped(entries: &[(&str, &str)]) -> Vec<u8> {
+    use std::io::Write;
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, text) in entries {
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        archive.start_file(*name, options).unwrap();
+        archive.write_all(text.as_bytes()).unwrap();
+    }
+    archive.finish().unwrap().into_inner()
+}
+
+struct ReadingShelf {
+    _dir: tempfile::TempDir,
+    root: std::path::PathBuf,
+    engine: Engine,
+    picker: PickerSession,
+    item: ItemRef,
+    files: Vec<ibis_core::contract::picker::PickerAttachment>,
+}
+
+impl ReadingShelf {
+    /// A picker on one invented reference whose `file` field is `field`.
+    fn new(field: &str, write: impl FnOnce(&std::path::Path)) -> Self {
+        use crate::picker::tests::{act, session};
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let root = ibis_sources::plain_path(&dir.path().canonicalize().unwrap()).join("library");
+        std::fs::create_dir(&root).unwrap();
+        write(&root);
+        let library = root.join("invented.bib");
+        std::fs::write(
+            &library,
+            format!("@book{{atlas,title={{Invented Atlas}},file={{{field}}}}}"),
+        )
+        .unwrap();
+        let engine = Engine::new().unwrap().with_documents_in_process();
+        engine.open_file_id(&library, &Cancellation::default()).unwrap();
+        let mut picker = session(&engine, "apa");
+        let shown = act(&mut picker, &engine, json!({"intent":"type","query":"atlas"}));
+        let item = shown.highlight.unwrap();
+        let menu = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"row-action","item":item,"action":"attachments"}),
+        );
+        let Some(PickerEffect::Attachments { files, .. }) = menu.effect else {
+            panic!("file choices")
+        };
+        Self {
+            _dir: dir,
+            root,
+            engine,
+            picker,
+            item,
+            files,
+        }
+    }
+
+    fn file(&self, name: &str) -> &ibis_core::contract::picker::PickerAttachment {
+        self.files.iter().find(|file| file.label.ends_with(name)).unwrap()
+    }
+
+    fn read(&mut self, name: &str, part: Option<u32>) -> ibis_core::contract::picker::PickerReading {
+        let intent = PickerIntent::ReadAttachment {
+            item: self.item.clone(),
+            attachment: self.file(name).id.clone(),
+            part,
+        };
+        match self.picker.act(&self.engine, intent).unwrap().effect {
+            Some(PickerEffect::Reading { value }) => value,
+            _ => panic!("reading"),
+        }
+    }
+}
+
+#[test]
+fn reading_view_shows_web_epub_and_office_words_as_inert_text() {
+    let mut shelf = ReadingShelf::new("page.html;book.epub;brief.docx;table.csv;atlas.pdf", |root| {
+        std::fs::write(
+            root.join("page.html"),
+            "<html><head><script>hidden()</script></head><body><h1>Tides</h1>\
+             <p>Lanterns &amp; gulls &lt;b&gt;.</p><img src='https://example.invalid/x.png'></body></html>",
+        )
+        .unwrap();
+        let book = zipped(&[
+            ("mimetype", "application/epub+zip"),
+            (
+                "one.xhtml",
+                "<html><body><p>Invented first chapter.</p><p>Its end.</p></body></html>",
+            ),
+        ]);
+        std::fs::write(root.join("book.epub"), book).unwrap();
+        let word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        let package = "http://schemas.openxmlformats.org/package/2006";
+        let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
+        let brief = zipped(&[
+            (
+                "[Content_Types].xml",
+                format!(
+                    "<Types xmlns=\"{package}/content-types\"><Default Extension=\"rels\" \
+                     ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\
+                     <Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-\
+                     officedocument.wordprocessingml.document.main+xml\"/></Types>"
+                )
+                .as_str(),
+            ),
+            (
+                "_rels/.rels",
+                format!(
+                    "<Relationships xmlns=\"{package}/relationships\"><Relationship Id=\"rId1\" \
+                     Type=\"{office}\" Target=\"word/document.xml\"/></Relationships>"
+                )
+                .as_str(),
+            ),
+            (
+                "word/document.xml",
+                format!(
+                    "<w:document xmlns:w=\"{word}\"><w:body><w:p><w:r><w:t>Invented brief.</w:t></w:r></w:p>\
+                     <w:p><w:r><w:t>Second paragraph.</w:t></w:r></w:p></w:body></w:document>"
+                )
+                .as_str(),
+            ),
+        ]);
+        std::fs::write(root.join("brief.docx"), brief).unwrap();
+        std::fs::write(root.join("table.csv"), "a,b").unwrap();
+        std::fs::write(root.join("atlas.pdf"), "%PDF-1.7\n").unwrap();
+    });
+    for (name, text) in [
+        ("page.html", "Tides\n\nLanterns & gulls <b>."),
+        ("book.epub", "Invented first chapter.\n\nIts end."),
+        ("brief.docx", "Invented brief.\n\nSecond paragraph."),
+    ] {
+        assert!(shelf.file(name).can_read, "{name}");
+        let shown = shelf.read(name, None);
+        assert_eq!(shown.text, text, "{name}");
+        assert_eq!(shown.open.as_deref(), Some("Open Original"));
+        assert!(shown.position.is_none() && shown.previous.is_none() && shown.next.is_none() && !shown.turned);
+    }
+    // PDFs stay with the Reader, and a table has no words to show.
+    for name in ["table.csv", "atlas.pdf"] {
+        assert!(!shelf.file(name).can_read, "{name}");
+        let refused = shelf.read(name, None);
+        assert!(refused.text.is_empty() && refused.open.is_some(), "{name}");
+    }
+}
+
+#[test]
+fn reading_view_turns_long_text_and_refuses_a_replaced_file() {
+    let long = format!("Start.\n\n{}\n\nFinish.", "invented words ".repeat(3_000));
+    let mut shelf = ReadingShelf::new("notes.txt", |root| {
+        std::fs::write(root.join("notes.txt"), &long).unwrap()
+    });
+    let first = shelf.read("notes.txt", None);
+    assert_eq!(first.text, "Start.");
+    assert!(first.position.is_some() && first.previous.is_none());
+    let mut words = first.text.clone();
+    let mut next = first.next;
+    while let Some(turn) = next {
+        let shown = shelf.read("notes.txt", Some(turn.part));
+        assert!(shown.turned && shown.text.len() <= crate::service::MAX_READ_BYTES);
+        assert_eq!(shown.previous.unwrap().part, turn.part - 1);
+        words.push(' ');
+        words.push_str(&shown.text);
+        next = shown.next;
+    }
+    assert!(words.split_whitespace().eq(long.split_whitespace()));
+
+    std::fs::write(shelf.root.join("notes.txt"), "Another edition.").unwrap();
+    let stale = shelf.read("notes.txt", None);
+    assert!(stale.text.is_empty() && stale.open.is_none() && stale.file.is_none());
+}
+
+#[test]
+fn reading_view_never_mixes_editions_when_an_edit_keeps_size_and_time() {
+    let edition = |word: &str| format!("{word}.\n\n{}\n\n{word}.", format!("{word} ").repeat(10_000));
+    let mut shelf = ReadingShelf::new("notes.txt", |root| {
+        std::fs::write(root.join("notes.txt"), edition("gulls")).unwrap()
+    });
+    let path = shelf.root.join("notes.txt");
+    let id = shelf.file("notes.txt").id.clone();
+    let turn = shelf.read("notes.txt", None).next.unwrap().part;
+
+    let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    std::io::Write::write_all(&mut file, edition("terns").as_bytes()).unwrap();
+    file.set_modified(modified).unwrap();
+    drop(file);
+    // The listing cannot tell the two editions apart.
+    let listed = shelf
+        .engine
+        .picker_attachments(&shelf.item, &Cancellation::default())
+        .unwrap();
+    assert_eq!(listed[0].id, id);
+
+    let shown = shelf.read("notes.txt", Some(turn)).text;
+    assert!(shown.contains("gulls") && !shown.contains("terns"));
+    assert_eq!(shelf.read("notes.txt", Some(1)).text, "gulls.");
+    // Opening it again reads the file again, and every part is then the new edition.
+    assert_eq!(shelf.read("notes.txt", None).text, "terns.");
+    let shown = shelf.read("notes.txt", Some(turn)).text;
+    assert!(shown.contains("terns") && !shown.contains("gulls"));
+}
+
+#[test]
+fn reading_view_forgets_its_words_when_it_closes() {
+    let long = format!("Start.\n\n{}", "invented words ".repeat(3_000));
+    let mut shelf = ReadingShelf::new("notes.txt;short.txt", |root| {
+        std::fs::write(root.join("notes.txt"), &long).unwrap();
+        std::fs::write(root.join("short.txt"), "Brief.").unwrap();
+    });
+    let typed = PickerIntent::Type { query: "atlas".into() };
+    for close in [PickerIntent::CloseReading {}, typed, PickerIntent::Dismiss] {
+        assert!(shelf.read("notes.txt", None).next.is_some());
+        assert!(shelf.picker.reading.is_some());
+        shelf.picker.act(&shelf.engine, close).unwrap();
+        assert!(shelf.picker.reading.is_none());
+    }
+    // A late turn says so, and does not read the file again.
+    shelf.picker.reading = None;
+    let shown = shelf.read("notes.txt", Some(2));
+    assert!(shown.turned && shown.text.is_empty() && shown.next.is_none() && !shown.note.is_empty());
+    // Another file, or a part there is not, ends the reading too.
+    for (name, part) in [("short.txt", None), ("short.txt", Some(2)), ("notes.txt", Some(99))] {
+        assert!(shelf.read("notes.txt", None).next.is_some());
+        shelf.read(name, part);
+        assert!(shelf.picker.reading.is_none(), "{name} {part:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn reading_view_keeps_the_outside_library_setting_while_open_original_still_works() {
+    let elsewhere = tempfile::tempdir().unwrap();
+    let page = ibis_sources::plain_path(&elsewhere.path().canonicalize().unwrap()).join("page.html");
+    std::fs::write(&page, "<p>Private invented words.</p>").unwrap();
+    let mut shelf = ReadingShelf::new(page.to_str().unwrap(), |_| {});
+    let refused = shelf.read("page.html", None);
+    assert!(refused.text.is_empty() && refused.note.contains("outside the library"));
+    assert!(refused.open.is_some());
+    let open = PickerIntent::OpenAttachment {
+        item: shelf.item.clone(),
+        attachment: refused.attachment,
+    };
+    let opened = shelf.picker.act(&shelf.engine, open).unwrap().effect;
+    assert!(matches!(opened, Some(PickerEffect::Open { uri, page: None }) if uri.ends_with("/page.html")));
+
+    // Turning the setting off also ends a reading that needed it.
+    std::fs::write(
+        &page,
+        format!("<p>Start.</p><p>{}</p>", "invented words ".repeat(3_000)),
+    )
+    .unwrap();
+    let mut shelf = ReadingShelf::new(page.to_str().unwrap(), |_| {});
+    shelf.engine = shelf.engine.with_attachment_text_outside_library(true);
+    let next = shelf.read("page.html", None).next.unwrap().part;
+    shelf.engine = shelf.engine.with_attachment_text_outside_library(false);
+    assert!(shelf.read("page.html", Some(next)).text.is_empty());
+    assert!(shelf.picker.reading.is_none());
+}

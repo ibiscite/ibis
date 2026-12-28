@@ -201,6 +201,17 @@ cause-value = 記載された値を読み取れません。
 
 app-window-picker = Ibisピッカー
 app-window-settings = Ibisの設定
+picker-attachment-read = 読む
+picker-reading-title = リーディング表示
+picker-reading-text-only = テキストのみを表示します。レイアウトや画像、省略された内容は元のファイルで確認できます。
+picker-reading-position = 全{ $count }部の第{ $part }部
+picker-reading-previous = 前の部分
+picker-reading-next = 次の部分
+picker-reading-open = 元のファイルを開く
+picker-reading-changed = ファイルが移動または変更されました。「添付ファイル」から選び直してください。
+picker-reading-empty = このファイルにテキストが見つかりませんでした。
+picker-reading-too-large = このファイルは大きすぎるため、ここでは読めません。
+picker-reading-unavailable = このファイルのテキストを読み取れませんでした。
 picker-native-settings-paste-access = ペーストの許可
 picker-native-settings-give-back = ペースト後にクリップボードを復元
 picker-native-settings-give-back-description = { $platform ->

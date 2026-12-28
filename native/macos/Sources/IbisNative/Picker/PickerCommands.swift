@@ -166,8 +166,13 @@ extension PickerStore {
             if panel?.pickerIsOpen == true, state?.query == query { savedHighlights = value }
             return
         }
+        if case .reading(let value) = effect {
+            // A turned part belongs to the view that asked for it. That view may have closed.
+            if panel?.pickerIsOpen == true, state?.query == query, !value.turned || reading != nil { reading = value }
+            return
+        }
         let succeeded = switch effect {
-        case .run, .preview, .highlights, .reopenLibrary: true
+        case .run, .preview, .highlights, .reading, .reopenLibrary: true
         case .copy(let text): copy?(PickerDragResult(html: nil, rtf: nil, text: text)) == true
         case .copyCitation(let content): copy?(content) == true
         case let .open(page, uri): openPickerLink(uri, at: page)
@@ -178,8 +183,8 @@ extension PickerStore {
                 NSWorkspace.shared.activateFileViewerSelecting([file])
                 return true
             } ?? false
-        case let .attachments(files, item, open, save):
-            showAttachments(files, for: item, open: open, save: save)
+        case let .attachments(files, item, open, read, save):
+            showAttachments(files, for: item, read: read, open: open, save: save)
         case .saveCopy(let item, let name): saveCopy(of: item, suggesting: name)
         }
         if !succeeded { reportFailedAction() }
@@ -195,12 +200,18 @@ extension PickerStore {
         return openExternal(url)
     }
 
-    private func showAttachments(_ files: [PickerAttachment], for item: ItemRef, open: String, save: String) -> Bool {
+    private func showAttachments(_ files: [PickerAttachment], for item: ItemRef, read: String, open: String, save: String) -> Bool {
         guard let panel, let revision = state?.revision else { return false }
         let menu = NSMenu()
         for file in files {
             let actions = NSMenu(title: file.label)
             menu.addItem(withTitle: file.label, action: nil, keyEquivalent: "").submenu = actions
+            if file.canRead {
+                actions.addItem(PickerMenuItem(read) { [weak self] in
+                    guard let self, state?.revision == revision else { return }
+                    send(.readAttachment(attachment: file.id, item: item, part: nil))
+                })
+            }
             if file.canOpen {
                 actions.addItem(PickerMenuItem(open) { [weak self] in
                     guard let self, state?.revision == revision else { return }

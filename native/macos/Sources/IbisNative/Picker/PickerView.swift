@@ -38,6 +38,62 @@ private struct SavedHighlights: View {
     }
 }
 
+/// The words of a saved web page, e-book or document. Verbatim text only: no markup, links or web view.
+private struct ReadingView: View {
+    let value: PickerReading
+    let turn: (UInt64) -> Void
+    let openOriginal: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
+            Text(verbatim: value.title).macTextStyle(.title3).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.gapSection) {
+                    VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                        Text(verbatim: value.reference).macTextStyle(.headline)
+                        if let file = value.file {
+                            Text(verbatim: file).macTextStyle(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Text(verbatim: value.note).macTextStyle(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if !value.text.isEmpty { Text(verbatim: value.text).macTextStyle(.body) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+            }
+            // Another part starts at its top.
+            .id(value.position)
+            if let position = value.position {
+                HStack {
+                    if let previous = value.previous {
+                        Button(previous.label) { turn(previous.part) }
+                    }
+                    Spacer()
+                    Text(verbatim: position).macTextStyle(.subheadline).foregroundStyle(.secondary)
+                    Spacer()
+                    if let next = value.next {
+                        Button(next.label) { turn(next.part) }
+                    }
+                }
+            }
+            HStack {
+                if let open = value.open {
+                    Button(open) {
+                        dismiss()
+                        openOriginal()
+                    }
+                }
+                Spacer()
+                Button(PickerWords.text(.closeWindow)) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(DesignTokens.gapPage)
+        .frame(width: CGFloat(LayoutTokens.pickerCompactMacWidth), height: CGFloat(LayoutTokens.sheetHeight))
+    }
+}
+
 struct PickerView: View {
     @ObservedObject var store: PickerStore
     @FocusState private var focusedControl: PickerControl?
@@ -71,6 +127,19 @@ struct PickerView: View {
                     if let value = store.savedHighlights {
                         SavedHighlights(value: value)
                             .environment(\.pickerScale, scale)
+                    }
+                }
+                .sheet(isPresented: Binding(
+                    get: { store.reading != nil },
+                    set: { if !$0 { store.closeReading() } }
+                ), onDismiss: { store.restoreSearchFocus() }) {
+                    if let value = store.reading {
+                        ReadingView(value: value, turn: { part in
+                            store.send(.readAttachment(attachment: value.attachment, item: value.item, part: part))
+                        }, openOriginal: {
+                            store.send(.openAttachment(attachment: value.attachment, item: value.item))
+                        })
+                        .environment(\.pickerScale, scale)
                     }
                 }
         }

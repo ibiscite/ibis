@@ -204,6 +204,17 @@ intent-phrase-search = ابحث في مراجع { $applicationName }
 
 ## The picker
 
+picker-attachment-read = اقرأ
+picker-reading-title = عرض القراءة
+picker-reading-text-only = النص فقط. افتح الملف الأصلي للاطّلاع على التنسيق والصور وأي محتوى لم يظهر هنا.
+picker-reading-position = الجزء { $part } من { $count }
+picker-reading-previous = الجزء السابق
+picker-reading-next = الجزء التالي
+picker-reading-open = افتح الملف الأصلي
+picker-reading-changed = نُقل هذا الملف أو تغيّر. اختره مجددًا من المرفقات.
+picker-reading-empty = لم يجد Ibis نصًا في هذا الملف.
+picker-reading-too-large = هذا الملف كبير جدًا ولا يمكن قراءته هنا.
+picker-reading-unavailable = تعذّر على Ibis قراءة نص هذا الملف.
 picker-search-label = ابحث في المراجع
 picker-first-return = اضغط على Return للاستشهاد أو Shift+Return لإضافة مرجع آخر
 picker-first-enter = اضغط على Enter للاستشهاد أو Shift+Enter لإضافة مرجع آخر

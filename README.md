@@ -114,6 +114,11 @@ Both show up to 100 marks, newest first, with creation times in UTC. Only PDFs
 attached to a reference are included. Standalone PDFs are skipped. A shared
 group library can include marks from other readers. AI apps have no weekly view.
 
+To read a saved web page, EPUB, Word (`.docx`), OpenDocument text or plain text
+file without leaving Ibis, open the reference's menu, choose Files ›
+Attachments… and then Read. Ibis shows only the text. Open Original opens the
+file in its own app.
+
 Keys come from Zotero's Citation Key field, Extra or Better BibTeX. Conflicts
 block key output until resolved in Zotero. You can also choose a `.bib` export;
 Ibis reads local changes automatically where file notifications work.

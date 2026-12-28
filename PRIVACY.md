@@ -46,6 +46,11 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   this is off by default, separate for each library, kept only on this
   computer and excluded from settings backups. Replies are bounded to five
   pages or 32 KiB of text, or ten passages. Attachment IDs contain no path.
+  Read in the picker's Attachments menu shows you the text of one saved web page,
+  EPUB, Word, OpenDocument or plain text file. Ibis reads the file on this
+  computer, loads nothing it links to and saves no copy of the text. A long
+  text stays in memory only while its view is open. This gives AI apps no new
+  access.
 - **Your highlights and comments:** an AI app gets what you marked and wrote
   in your PDFs in Zotero's reader, only after you turn on "Read
   your highlights and comments" for that app in Settings. It is off by
