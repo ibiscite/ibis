@@ -739,9 +739,14 @@ impl<'a> Connection<'a> {
                 Ok(SettingsWatchResult { generation, snapshot })
             }),
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
-                use ibis_core::contract::settings::SettingsChangeRequest;
+                use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntryPurpose};
                 // Secret entry and removal never reach the settings owner or its history.
                 let account = match &request {
+                    // An address is a library choice, saved with Undo like any other.
+                    SettingsChangeRequest::Enter {
+                        purpose: SettingsEntryPurpose::SharedBib,
+                        ..
+                    } => None,
                     SettingsChangeRequest::Enter { purpose, text } => Some((*purpose, Some(text.as_str()))),
                     SettingsChangeRequest::ForgetAccount { purpose } => Some((*purpose, None)),
                     _ => None,
@@ -813,7 +818,14 @@ impl<'a> Connection<'a> {
                                 folder_without_pdfs = kept.kept == 0 && kept.retried.is_empty() && !kept.cut_short;
                             }
                         }
-                        if let Err(error) = super::open_library(&engine, library, false, profile, &cancel) {
+                        // Choosing an address is the request to fetch it, and nothing is saved unless it reads.
+                        let opened = match library {
+                            settings::LibrarySetting::SharedBib(bib) => {
+                                engine.fetch_shared_bib(bib, &cancel).map(|_| ())
+                            }
+                            _ => super::open_library(&engine, library, false, profile, &cancel),
+                        };
+                        if let Err(error) = opened {
                             if folder_without_pdfs && error.reason == Some(ErrorReason::MissingFile) {
                                 return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownFormat));
                             }

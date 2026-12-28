@@ -114,6 +114,7 @@ pub fn open_library(
             .prepare_zotero_reload(reload, Some(libraries.libraries()), profile, cancel)
             .and_then(|prepared| engine.accept_zotero_reload(prepared)),
         LibrarySetting::ZoteroWeb(libraries) => engine.open_zotero_web(Some(libraries.libraries()), reload, cancel),
+        LibrarySetting::SharedBib(bib) => engine.open_shared_bib(bib, reload, cancel),
     }
 }
 
@@ -168,6 +169,7 @@ fn open_result(
                 LibraryKind::ZoteroWeb,
                 None,
             ),
+            LibrarySetting::SharedBib(bib) => (bib.name(), LibraryKind::SharedBib, None),
         };
         let condition = match (source, &error) {
             _ if loading => PickerLibraryCondition::Loading,
@@ -243,6 +245,12 @@ fn open_result(
                         PickerFix::AllowFileAccess,
                     )
                 }
+                // The address is chosen already: fetching it is what is left to do.
+                PickerLibraryCondition::Unreadable if library.kind == LibraryKind::SharedBib => (
+                    PickerProblemKind::LibraryUnreadable,
+                    "picker-native-library-unreadable",
+                    PickerFix::ReloadLibrary,
+                ),
                 PickerLibraryCondition::Unreadable => (
                     PickerProblemKind::LibraryUnreadable,
                     "picker-native-library-unreadable",
@@ -274,6 +282,7 @@ fn open_result(
             LibrarySetting::Bibtex(_) => crate::library::LoadError::File(error),
             LibrarySetting::Zotero(_) => crate::library::LoadError::Zotero(error),
             LibrarySetting::ZoteroWeb(_) => crate::library::LoadError::ZoteroWeb(error),
+            LibrarySetting::SharedBib(_) => crate::library::LoadError::SharedBib(error),
         };
         let reason = crate::catalogue::say(language, load.message_id(), &[]);
         let mut chars = reason.chars();
