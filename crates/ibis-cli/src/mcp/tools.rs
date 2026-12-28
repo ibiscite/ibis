@@ -297,7 +297,7 @@ fn undescribed(schema: &mut Value) {
 #[derive(Debug, Clone)]
 pub struct Refusal {
     code: ErrorCode,
-    advice: Cow<'static, str>,
+    pub(super) advice: Cow<'static, str>,
     problem: Box<ibis_core::contract::Problem>,
     strict_cause: Option<ibis_core::contract::StrictCause>,
 }

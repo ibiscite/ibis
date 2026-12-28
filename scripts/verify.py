@@ -3,6 +3,7 @@
 
     scripts/dev.sh verify [BASE] [--quick] [--dry-run]
     scripts/verify.py BASE --needs-macos      whether GitHub should ask for a Mac
+    scripts/verify.py BASE --needs-swift      whether it must not merge without one
 
 BASE defaults to origin/main. Uncommitted changes count. Formatting and
 generated files are put right rather than reported. Each check prints one line,
@@ -172,6 +173,23 @@ def app_needs(app, paths):
     return any(path.startswith((*APPS[app], *DEPENDENCIES, "locales/", "scripts/dev.sh", ".github/workflows/ci.yml"))
                or path.startswith("crates/") and "/src/" in path and not re.search(r"(^|[/_])tests?(\.rs|/)", path)
                for path in paths)
+
+
+# What the Swift app is written or generated from (scripts/gen.mjs). Only a Mac build
+# notices Swift that no longer fits it.
+SWIFT = ("native/macos/", "crates/ibis-native-ffi/", "crates/ibis-gen/", "scripts/gen", "crates/ibis-core/src/contract",
+         "crates/ibis-core/src/destination", *(f"crates/ibis-engine/src/{name}" for name in (
+             "actions", "keys.rs", "method.rs", "picker/design.rs", "picker/layout.rs", "picker/words.rs",
+             "preview/contract", "request.rs", "service/document/placement.rs", "settings")))
+
+
+def swift_needs(paths, base):
+    """Whether a change can stop the Mac app from compiling. English counts when a word goes."""
+    def words(text):
+        return set(re.findall(r"^([a-z][\w-]*) =", text, re.MULTILINE))
+    english = "locales/en-US.ftl"
+    return any(path.startswith(SWIFT) for path in paths) or english in paths and bool(
+        words(git("show", f"{base}:{english}")) - words((ROOT / english).read_text(encoding="utf-8")))
 
 
 def script_checks(paths):
@@ -352,7 +370,7 @@ def still_needs(devices):
 
 def main(argv):
     options = {arg for arg in argv if arg.startswith("--")}
-    if unknown := options - {"--quick", "--dry-run", "--push", "--needs-macos"}:
+    if unknown := options - {"--quick", "--dry-run", "--push", "--needs-macos", "--needs-swift"}:
         sys.exit(f"Unknown option: {' '.join(unknown)}")
     push = "--push" in options
     quick = push or "--quick" in options
@@ -371,6 +389,9 @@ def main(argv):
         return 1
     if "--needs-macos" in options:
         print(str(app_needs("macos", paths)).lower())
+        return 0
+    if "--needs-swift" in options:
+        print(str(swift_needs(paths, start)).lower())
         return 0
     if not paths:
         print("Nothing changed since", base)

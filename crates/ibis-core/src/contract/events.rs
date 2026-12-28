@@ -80,6 +80,12 @@ pub enum Event {
     Job {
         job: Arc<HomeJobState>,
     },
+    /// The document behind the report on screen, or a bibliography it was
+    /// checked against, was saved again. If that report is still shown, send
+    /// `check-document-local` for this path. It asks nothing online.
+    Document {
+        path: String,
+    },
     Delivery {
         ack: Option<DeliveryAck>,
         outcome: super::write::WriteOutcome,

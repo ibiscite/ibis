@@ -10,18 +10,6 @@ public sealed partial class PickerWindow
     private readonly Dictionary<(WinPreviewTarget Target, string? Library), PreviewWindow> previewRequests = [];
     private readonly Dictionary<string, PreviewWindow> previewDocuments = [];
     private PreviewWindow? pickerPreview;
-    private WinPreviewShortcut[] previewKeys = [];
-
-    private async Task LoadPreviewKeys()
-    {
-        try
-        {
-            using var connection = new PreviewConnection();
-            previewKeys = (await new PreviewEngine(connection.Turn).Keys(closing.Token)).Shortcuts;
-            settingsWindow?.ShowPreviewKeys(previewKeys);
-        }
-        catch (Exception error) when (IsEngineError(error)) { }
-    }
 
     internal void OpenPreviewArgument(PickerLaunch request)
     {
