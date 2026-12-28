@@ -45,6 +45,7 @@ fn bibdesk_link(key: &str) -> String {
 #[derive(Clone, Copy, Default)]
 struct Offers {
     copy_citation: bool,
+    copy_ai_question: bool,
     zotero: bool,
     pdf: bool,
     page: Option<NonZeroU32>,
@@ -64,6 +65,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
     use PickerRowAction::*;
     let Offers {
         copy_citation,
+        copy_ai_question,
         zotero,
         pdf,
         page,
@@ -88,6 +90,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
             ibis_core::identifier::record_doi(record).is_some(),
         ),
         (CopyLink, "picker-row-copy-link", has_link),
+        (CopyAiQuestion, "picker-row-copy-ai-question", copy_ai_question),
         (CopyBibtex, "picker-row-copy-bibtex", true),
         (CopyRis, "picker-row-copy-ris", true),
         (CopyCslJson, "picker-row-copy-csl-json", true),
@@ -111,9 +114,8 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
 fn submenu(id: PickerRowAction) -> Option<&'static str> {
     use PickerRowAction::*;
     match id {
-        CopyCitation | CopyEntry | CopyKey | CopyDoi | CopyLink | CopyBibtex | CopyRis | CopyCslJson => {
-            Some("picker-native-copy")
-        }
+        CopyCitation | CopyEntry | CopyKey | CopyDoi | CopyLink | CopyAiQuestion | CopyBibtex | CopyRis
+        | CopyCslJson => Some("picker-native-copy"),
         OpenPdf | OpenPdfInZotero | QuickLookPdf | SavePdfCopy | RevealPdf | CopyPdfPath => Some("picker-row-files"),
         OpenPreview | OpenAtPage | OpenLink | RevealInZotero | ShowInBibdesk | AddLookupBibtex | AddLookupZotero
         | OpenFlagged => None,
@@ -121,6 +123,61 @@ fn submenu(id: PickerRowAction) -> Option<&'static str> {
 }
 
 impl PickerSession {
+    /// The row's display title can be a private source key, and its byline
+    /// can include a search hit. Read only named fields of the work on screen.
+    fn question_reference(&self, snapshot: &Snapshot) -> Option<(&ItemRef, serde_json::Value)> {
+        let row = self.reference_target()?;
+        let pending = self.pending();
+        let [entry] = pending.as_slice() else { return None };
+        if entry.row.id != row.id || entry.row.cite != row.cite {
+            return None;
+        }
+        let item = self
+            .online
+            .lookup()
+            .and_then(|s| s.get(&row.id))
+            .or_else(|| snapshot.get(&row.id))?;
+        if item.fingerprints.cite != row.cite {
+            return None;
+        }
+        let record = item.object.as_record()?;
+        let fields = ibis_core::citable::CitableFields::for_shared_file(
+            ["title", "author", "issued", "container-title", "publisher"]
+                .into_iter()
+                .filter_map(|name| Some((name.to_owned(), record.csl.get(name)?.clone())))
+                .collect(),
+        );
+        let summary = ibis_core::summary::RecordSummary::citable(&fields);
+        let doi = ibis_core::identifier::record_doi(record).filter(|doi| !doi.chars().any(ibis_core::model::is_hidden));
+        let key = record
+            .citation_key()
+            .ok()
+            .flatten()
+            .filter(|key| key.chars().all(|c| c.is_alphanumeric() || "-_.:+".contains(c)));
+        if summary.title.is_none() && doi.is_none() && key.is_none() {
+            return None;
+        }
+        let mut reference = serde_json::Map::new();
+        for (name, value) in [
+            ("title", summary.title),
+            ("year", summary.year),
+            ("venue", summary.container),
+            ("doi", doi),
+            ("citekey", key.map(str::to_owned)),
+        ] {
+            if let Some(value) = value {
+                reference.insert(name.into(), value.into());
+            }
+        }
+        if !summary.authors.is_empty() {
+            reference.insert(
+                "authors".into(),
+                summary.authors.into_iter().map(|author| author.name).collect(),
+            );
+        }
+        Some((&row.id, serde_json::Value::Object(reference)))
+    }
+
     /// BibDesk opens `.bib` files on macOS; it selects an entry by key.
     fn bibdesk_rows(&self) -> bool {
         crate::SYSTEM == ibis_core::destination::System::Macos
@@ -280,6 +337,7 @@ impl PickerSession {
         let bibdesk = self.bibdesk_rows();
         let online = self.offered_online(engine);
         let copy_citation = !self.is_editor() && self.format().is_some();
+        let question = self.question_reference(snapshot).map(|(id, _)| id);
         let mut menus: Vec<PickerRowMenu> = Vec::new();
 
         let selected = self.reference_target().map(|row| &row.id);
@@ -310,6 +368,7 @@ impl PickerSession {
                         record,
                         Offers {
                             copy_citation,
+                            copy_ai_question: question == Some(&row.id),
                             zotero: zotero && lookup.is_none(),
                             pdf,
                             page: pdf.then(|| self.row_page(&row.id)).flatten(),
@@ -424,10 +483,21 @@ impl PickerSession {
         if self.practice || !self.opening.ready() || self.palette_input().is_some() || !self.row_allowed(item, action) {
             return Err(ErrorCode::Usage.into());
         }
+        // Reject a stale menu before it can even choose a different online result.
+        let snapshot = engine.snapshot()?;
+        let question = if action == CopyAiQuestion {
+            let (target, reference) = self.question_reference(&snapshot).ok_or(ErrorCode::BadInput)?;
+            if target != item {
+                return Err(ErrorCode::BadInput.into());
+            }
+            Some(reference)
+        } else {
+            None
+        };
         // Reading about a work is how one is chosen; taking it along is not.
         let takes = matches!(
             action,
-            CopyCitation | CopyKey | CopyDoi | CopyBibtex | CopyRis | CopyCslJson | CopyEntry
+            CopyCitation | CopyKey | CopyDoi | CopyBibtex | CopyRis | CopyCslJson | CopyEntry | CopyAiQuestion
         );
         if takes && self.chooses_first(engine, Some(item))? {
             return Ok(self.state(engine));
@@ -437,7 +507,6 @@ impl PickerSession {
             .chain(self.added().map(|(row, _)| row))
             .find(|row| &row.id == item)
             .ok_or(ErrorCode::NotFound)?;
-        let snapshot = engine.snapshot()?;
         let lookup = self.online.lookup().and_then(|snapshot| snapshot.get(item));
         if let Some(command) = crate::picker::commands::ALL
             .iter()
@@ -467,6 +536,7 @@ impl PickerSession {
             .is_some_and(|pdfs| pdfs.available && &pdfs.item == item && Arc::ptr_eq(&pdfs.snapshot, &snapshot));
         let offers = Offers {
             copy_citation: !self.is_editor() && self.format().is_some(),
+            copy_ai_question: question.is_some(),
             zotero,
             pdf,
             page,
@@ -610,6 +680,14 @@ impl PickerSession {
                     CopyKey => row.citation_key.clone(),
                     CopyDoi => ibis_core::identifier::record_doi(record),
                     CopyLink => link(record),
+                    CopyAiQuestion => question.and_then(|reference| {
+                        crate::catalogue::text_in(
+                            self.language,
+                            "picker-ai-question",
+                            None,
+                            &[("reference", &reference.to_string())],
+                        )
+                    }),
                     CopyBibtex | CopyRis | CopyCslJson => {
                         let format = match action {
                             CopyRis => "ris",

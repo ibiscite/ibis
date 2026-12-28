@@ -1321,6 +1321,8 @@ pub enum PickerRowAction {
     CopyCslJson,
     CopyEntry,
     CopyLink,
+    /// A question to paste into an AI app, with just this work's bibliographic details.
+    CopyAiQuestion,
     /// The DOI or web page in the browser.
     OpenLink,
     /// The local PDF in the system's PDF app.
