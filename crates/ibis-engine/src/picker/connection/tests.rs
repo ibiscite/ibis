@@ -1014,6 +1014,41 @@ fn a_stopped_delivery_leaves_the_citation_and_undo_in_the_picker() {
     assert!(reopened.screen.notice.is_none_or(|n| receipt["text"] != n.text));
 }
 
+/// Every app follows `keep_draft` alone, so it must agree with what the picker still holds.
+#[test]
+fn a_receipt_says_whether_the_draft_is_still_in_the_picker() {
+    for (ack, outcome, switched) in [
+        (DeliveryAck::Declined, "write-failed", false),
+        (DeliveryAck::Stopped, "stopped", false),
+        (DeliveryAck::Written, "copied", false),
+        (DeliveryAck::Written, "copied", true),
+    ] {
+        let rig = Switching::new();
+        coast(&rig, json!({}));
+        let river = rig.file("river.bib", "@book{fen,title={Fen Birds},author={Fen, Bo}}");
+        let mut picker = rig.picker();
+        picker.open(false);
+        let state = type_in(&mut picker, "atlas");
+        let request = delivery_request(&state);
+        let until = Instant::now() + crate::Deadline::Delivery.duration();
+        let turn = picker.picker.answer(ShellMethod::Deliver, &request, until, |_| Ok(ack));
+        assert!(matches!(turn, Ok(Turned::Delivered)));
+        if switched {
+            picker.choose(&river);
+            picker.open(true);
+        }
+        let receipt = picker.call(
+            ShellMethod::DeliveryReceipt,
+            json!({"delivery":request["delivery"],"effect":{"outcome":outcome}}),
+        );
+        let kept = matches!(ack, DeliveryAck::Declined | DeliveryAck::Stopped);
+        assert_eq!(receipt["keep_draft"], kept, "{outcome} {switched}");
+        let after = picker.act(PickerIntent::Preview);
+        assert_eq!(after.query.is_empty(), !kept, "{outcome} {switched}");
+        assert_eq!(after.citation.is_empty(), !kept, "{outcome} {switched}");
+    }
+}
+
 #[test]
 fn a_citation_of_the_document_is_shown_as_the_document_holds_it() {
     use crate::CorrectedCite::Kept;

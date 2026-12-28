@@ -12,6 +12,8 @@ pub struct PickerPractice {
     engine: Engine,
     session: PickerSession,
     output: OutputSpec,
+    /// What the introduction asks for, in lower case.
+    words: Option<String>,
 }
 
 impl PickerPractice {
@@ -24,11 +26,13 @@ impl PickerPractice {
         let output = crate::outputs::find(output.as_deref().unwrap_or("apa")).ok_or(ErrorCode::BadInput)?;
         let output = output.output.clone();
         let engine = samples()?;
+        let asked = words.as_ref().map(|words| words.to_lowercase());
         let (session, state) = PickerSession::open_practice(&engine, language, words, choices);
         let mut practice = Self {
             engine,
             session,
             output,
+            words: asked,
         };
         let result = practice.result(state, false)?;
         Ok((practice, result))
@@ -83,9 +87,14 @@ impl PickerPractice {
             super::announcements::Change::Refresh,
             self.session.language(),
         );
+        // "Turing" already finds the paper; the page number is still to come.
+        let query = state.query.trim().to_lowercase();
+        let unfinished = |words: &String| *words != query && words.starts_with(&query);
+        let typed = preview.is_some() && !query.is_empty() && !self.words.as_ref().is_some_and(unfinished);
         Ok(PickerPracticeResult {
             state,
             preview,
+            typed,
             completed,
             cited,
         })
@@ -237,6 +246,26 @@ mod tests {
         let result = practice.act(PickerPracticeRequest::Complete).unwrap();
         assert_eq!(result.completed.as_deref(), Some("(Turing, 1950, p. 433)"));
         assert!(result.state.deliver.is_none());
+    }
+
+    #[test]
+    fn the_example_counts_as_typed_with_its_page() {
+        let (mut practice, opened) =
+            PickerPractice::open(Language::default(), Some("Turing 433".into()), None, Default::default()).unwrap();
+        assert!(!opened.typed);
+        for (query, typed) in [
+            ("tur", false),
+            ("Turing", false),
+            ("Turing ", false),
+            ("turing 433", true),
+            ("shannon", true),
+            ("nothing like this", false),
+            ("", false),
+        ] {
+            let query = query.to_owned();
+            let result = practice.act(PickerPracticeRequest::Type { query: query.clone() }).unwrap();
+            assert_eq!(result.typed, typed, "{query:?}");
+        }
     }
 
     #[test]

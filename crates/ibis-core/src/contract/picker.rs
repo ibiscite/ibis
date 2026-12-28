@@ -945,6 +945,11 @@ pub enum DeliveryEffect {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct DeliveryReceipt {
     pub effect: DeliveryEffect,
+    /// Nothing left Ibis. The picker keeps the search and the citation, or comes
+    /// back with them if it closed for Word, and is not brought back for a pin.
+    /// Otherwise the citation is out, or may be: the search empties and the
+    /// picker stays closed, unless the grant said `reopen`.
+    pub keep_draft: bool,
     pub text: String,
     /// Routine confirmations stay in the app or use an accessibility announcement.
     pub needs_attention: bool,
@@ -2332,6 +2337,9 @@ pub enum PickerPracticeRequest {
 pub struct PickerPracticeResult {
     pub state: PickerState,
     pub preview: Option<PickerPracticePreview>,
+    /// The introduction can go on to Return: what was typed finds a paper and
+    /// is not just the beginning of the words it asked for.
+    pub typed: bool,
     /// Text for the in-app practice line after Return.
     pub completed: Option<String>,
     /// What that line cites, to show it again in another style.

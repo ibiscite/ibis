@@ -4425,6 +4425,7 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
             ] {
                 let result = decide(effect, attempted_paste);
                 assert!(result.show, "{effect:?}");
+                assert_eq!(result.keep_draft, matches!(effect, DeliveryEffect::WriteFailed {}));
                 assert_eq!(result.needs_attention, !matches!(effect, DeliveryEffect::PasteSent {}));
                 assert_eq!(result.say_outside, result.needs_attention, "{effect:?}");
                 assert!(!result.text.contains(citation));

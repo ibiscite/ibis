@@ -42,7 +42,6 @@ final class PickerStore: ObservableObject {
     @Published private(set) var practicing = false
     @Published private(set) var practiceResult: PickerPracticeResult?
     private(set) var practiceDestination: String?
-    private var practiceWords: String?
     var practiceChooseLibrary: (() -> Void)?
     var practiceProgress: ((PracticeProgress) -> Void)?
     var practiceCompleted: ((String, [CitationItem]) -> Void)?
@@ -1031,7 +1030,6 @@ final class PickerStore: ObservableObject {
     func presentPractice(_ words: String? = nil, output: String? = nil, destination: String? = nil) {
         dismiss()
         practiceDestination = destination
-        practiceWords = words?.lowercased()
         catalog = nil
         targetName = nil
         targetPID = nil
@@ -1095,7 +1093,6 @@ final class PickerStore: ObservableObject {
         pendingReturn = nil
         practicing = false
         practiceDestination = nil
-        practiceWords = nil
         practiceResult = nil
         query = ""
         state = catalog?.state
@@ -1621,10 +1618,7 @@ final class PickerStore: ObservableObject {
         }
         state = next.withoutEffect
         if openedOnlyForPractice, practicing, next.query == query, practiceResult?.completed == nil {
-            // Keep the page number in sight while the name alone already matches.
-            let typed = query.lowercased()
-            let unfinished = practiceWords.map { $0 != typed && $0.hasPrefix(typed) } ?? false
-            practiceProgress?(practiceResult?.preview == nil || unfinished ? .opened : .typed)
+            practiceProgress?(practiceResult?.typed == true ? .typed : .opened)
         }
         scheduleNoticeExpiry(next.screen.notice)
         if !showsList || (previous?.palette != nil) != inPalette { resetResultsScroll() }
@@ -2032,7 +2026,7 @@ final class PickerStore: ObservableObject {
                                                               effect: .copied(reason: .clipboardChanged), word: nil)
                     result = (try? await engine.requestPickerDeliveryReceipt(changed)) ??
                         DeliveryReceipt(copiedText: nil, countsForLogin: false, effect: .writeFailed, fix: nil,
-                                        needsAttention: true, sayOutside: true, show: true,
+                                        keepDraft: true, needsAttention: true, sayOutside: true, show: true,
                                         text: PickerWords.text(.deliveryClipboardChanged))
                 }
                 if let result, case .stopped = result.effect {
@@ -2050,7 +2044,7 @@ final class PickerStore: ObservableObject {
                             if !searchAfterReturn, case .destinationSent = result.effect { query = "" }
                             await refreshState(generation)
                         }
-                        if case .writeFailed = result.effect { return }
+                        if result.keepDraft { return }
                         didDeliver?()
                     }
                     return
@@ -2064,9 +2058,7 @@ final class PickerStore: ObservableObject {
                     return
                 }
                 loginOffer?.recordCitationDelivery(result)
-                // The citation may be in the document. The person looks there, and Return can't send it again.
-                if case .unknown(.noAnswer) = result.effect { panel?.dismiss(forDelivery: true) }
-                if case .writeFailed = result.effect {
+                if result.keepDraft {
                     if result.fix == .allowAutomation, !Self.showedAutomation {
                         Self.showedAutomation = true
                         Self.openPrivacy("Privacy_Automation")
@@ -2079,7 +2071,9 @@ final class PickerStore: ObservableObject {
                         await refreshState(generation)
                     }
                 } else {
-                    if case .copied = result.effect, panel?.pickerIsOpen == true {
+                    // A paste closed the picker already. When no answer came, the citation may
+                    // be in the document: the person looks there, and Return can't send it again.
+                    if panel?.pickerIsOpen == true {
                         panel?.dismiss(forDelivery: true)
                     }
                     let willReopen = reopen && panel?.pickerIsOpen == false

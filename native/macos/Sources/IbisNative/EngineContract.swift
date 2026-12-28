@@ -802,7 +802,13 @@ extension DeliveryReceipt {
         case .stopped: .deliveryStopped
         case .writeFailed: held ? .wordInsertFailed : .deliveryWriteFailed
         }
-        return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, needsAttention: true, sayOutside: true, show: true, text: PickerWords.text(word))
+        let keepDraft = switch effect {
+        case .copied(.clipboardChanged): true
+        case .stopped: true
+        case .writeFailed: true
+        default: false
+        }
+        return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, keepDraft: keepDraft, needsAttention: true, sayOutside: true, show: true, text: PickerWords.text(word))
     }
 }
 
@@ -1624,6 +1630,7 @@ struct DeliveryReceipt: Codable, Hashable, Sendable {
     let countsForLogin: Bool
     let effect: DeliveryEffect
     let fix: PickerFix?
+    let keepDraft: Bool
     let needsAttention: Bool
     let sayOutside: Bool
     let show: Bool
@@ -1634,6 +1641,7 @@ struct DeliveryReceipt: Codable, Hashable, Sendable {
         case countsForLogin = "counts_for_login"
         case effect = "effect"
         case fix = "fix"
+        case keepDraft = "keep_draft"
         case needsAttention = "needs_attention"
         case sayOutside = "say_outside"
         case show = "show"
@@ -5621,6 +5629,7 @@ struct PickerPracticeResult: Codable, Hashable, Sendable {
     let completed: String?
     let preview: PickerPracticePreview?
     let state: PickerState
+    let typed: Bool
 }
 
 struct PickerPresentation: Codable, Hashable, Sendable {

@@ -182,7 +182,12 @@ export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, pas
         return `        case .${fieldName(outcome)}${pattern}: ${label}`;
       }),
       "        }",
-      "        return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, needsAttention: true, sayOutside: true, show: true, text: PickerWords.text(word))",
+      "        let keepDraft = switch effect {",
+      ...minimum.filter(([, , keep]) => keep).map(([{ outcome, reason }]) =>
+        `        case .${fieldName(outcome)}${reason ? `(.${fieldName(reason)})` : ""}: true`),
+      "        default: false",
+      "        }",
+      "        return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, keepDraft: keepDraft, needsAttention: true, sayOutside: true, show: true, text: PickerWords.text(word))",
       "    }",
       "}",
     ].join("\n")),
