@@ -587,15 +587,41 @@ fn a_percent_sign_in_a_latex_address_hides_no_citation() {
         r"\url{https://example.org/a%20b}",
         r"\url {https://example.org/{a}%20b}",
         r"\href[pdfnewwindow]{https://example.org/a%20b}{here}",
+        r"\href[foo={a]b}]{https://example.org/a%20b}{here}",
+        r"\href{https://example.org/\}%20b}{here}",
         r"\path{a%b}",
+        r"\path|a%20b|",
+        r"\url|https://example.org/a%20b|",
+        // Nothing inside an address cites.
+        r"\path{notes%20archive\cite{ghost}}",
+        r"\path|\cite{ghost}|",
     ] {
-        let text = format!("See {address} and\n\\cite{{vale}}. % \\cite{{fen}}");
-        assert_eq!(keys(TextKind::Latex, &text), of(&[(2, 1, &["vale"])]), "{address}");
+        let text = format!("See {address} and \\cite{{vale}}. % \\cite{{fen}}");
+        let found = keys(TextKind::Latex, &text);
+        let found: Vec<_> = found.iter().map(|cited| &cited.2).collect();
+        assert_eq!(found, [&["vale"]], "{address}");
+    }
+    // What a link shows is text, and the bare names start no address.
+    for text in [
+        r"\href{https://example.org/a%20b}{as \cite{vale} says}",
+        r"\path (0,0) -- (1,1) node {\cite{vale}};",
+        r"Use \url. See \cite{vale}. Then stop.",
+        r"\newcommand{\link}{\url} \cite{vale} {}",
+    ] {
+        assert_eq!(keys(TextKind::Latex, text).len(), 1, "{text}");
     }
     // Without its closing brace, a comment stays a comment.
     let open = "\\url{https://example.org/ % \\cite{vale}\n\n\\cite{fen}";
     assert_eq!(keys(TextKind::Latex, open), of(&[(3, 1, &["fen"])]));
     assert!(keys(TextKind::Latex, r"\urldef % \cite{vale}").is_empty());
+}
+
+#[test]
+fn a_backslash_before_any_letter_is_read() {
+    assert_eq!(
+        keys(TextKind::Latex, "\\資料 \\é \\cite{vale} \\"),
+        of(&[(1, 8, &["vale"])])
+    );
 }
 
 #[test]

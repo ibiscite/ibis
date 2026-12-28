@@ -6,6 +6,7 @@ use ibis_core::contract::Language;
 use ibis_core::contract::system_actions::{
     AiAddition, AiAdditionConfirmation, AiAdditionDecision, AiAdditionReceipt, AiAdditionState, AiReviewChoice,
 };
+use ibis_core::summary::full_date_text;
 
 impl Proposals {
     pub fn reject(&self, id: &str, cancel: &Cancellation) -> Result<Proposal, WriteError> {
@@ -221,27 +222,40 @@ fn other_fields(proposal: &Proposal) -> String {
     let text = |value: &Value| match value {
         Value::String(text) => Some(clean_label(text)),
         Value::Number(number) => Some(number.to_string()),
+        Value::Object(_) => full_date_text(Some(value)),
         _ => None,
     };
     let person = |name: &Value| {
         let part = |key| name.get(key).and_then(text);
         let whole = [
             part("given"),
+            part("dropping-particle"),
             part("non-dropping-particle"),
             part("family"),
+            part("suffix"),
             part("literal"),
         ];
         whole.into_iter().flatten().collect::<Vec<_>>().join(" ")
     };
-    proposal
-        .fields
+    let mut fields = proposal.fields.clone();
+    if proposal.source.is_some() {
+        // In Zotero the mark is the only tag.
+        if matches!(proposal.target, Destination::Zotero { .. }) {
+            fields.remove("keyword");
+        }
+        mark(&mut fields);
+    }
+    fields
         .iter()
-        .filter(|(name, _)| !matches!(name.as_str(), "id" | "type" | "title" | "issued" | "wikidata"))
+        .filter(|(name, _)| !matches!(name.as_str(), "id" | "title" | "wikidata"))
         .filter_map(|(name, value)| {
             let value = match value {
                 Value::Array(people) => people
                     .iter()
-                    .map(|name| text(name).unwrap_or_else(|| person(name)))
+                    .map(|name| match name {
+                        Value::Object(_) => person(name),
+                        name => text(name).unwrap_or_default(),
+                    })
                     .collect::<Vec<_>>()
                     .join(", "),
                 value => text(value)?,

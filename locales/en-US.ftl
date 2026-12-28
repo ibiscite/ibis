@@ -4322,6 +4322,7 @@ word-pane-find-in-pdf = Find in PDF
 word-pane-pdf-words = Words to find
 word-pane-back-to-results = Back to results
 word-pane-pdf-nothing = Those words aren’t in this PDF.
+word-pane-passage-moved = Nothing went in, because the search moved to another reference. Search for the quoted one again.
 word-pane-pdf-page = PDF page { $page }
 word-pane-printed-page = p. { $page }
 word-pane-quote = Quote

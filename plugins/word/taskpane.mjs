@@ -1102,19 +1102,26 @@ export function mountPane(page, office, word, host, platform) {
   // Return as in the desktop pickers: the engine checks the citation and
   // grants it as Word's citation fields hold it, the pane writes it, then
   // says the write ended. Text before it, such as a quotation, goes in first.
-  async function insertCitation(before, clicked = null) {
+  // From a passage, the clicked paper is its own, so nothing goes in without it.
+  async function insertCitation(before, clicked = null, passage = false) {
     if (chosenDetails()) {
       // Return ahead of the answer: the rows come up to choose from, as for any guess nobody saw.
       if (!clicked && !library.seen()) return void await library.settle();
-      if (!await addHighlighted(clicked)) return;
+      if (!await addHighlighted(clicked)) {
+        if (passage) throw new Error(words.passageMoved);
+        return;
+      }
       // The clicked row is in the citation now, with its details.
       clicked = null;
     }
     const shown = library.state()?.revision;
     const seen = clicked ?? library.seen();
     const state = await library.act({ intent: "enter", seen, shown, clicked, page: null, run_action: false });
-    // A guess the person has not seen stays up to choose from.
-    if (!state.deliver || !state.screen.preview) return;
+    if (!state.deliver || !state.screen.preview) {
+      if (passage) throw new Error(words.passageMoved);
+      // A guess the person has not seen stays up to choose from.
+      return;
+    }
     const { preview, delivery_plan: plan } = state.screen;
     let result;
     await cite.deliver({
@@ -1231,12 +1238,13 @@ export function mountPane(page, office, word, host, platform) {
         quote: quoting ? shown.replace(/^…|…$/g, "") : quote,
         pdf_page: physical,
       });
+      // The words are this paper's, whatever else the citation holds: choose it as a click would.
+      const { highlight } = await library.act({ intent: "highlight", item });
+      if (!sameItem(highlight, item)) throw new Error(words.passageMoved);
       // Only a printed page is cited. Without one, a page the person typed stands.
       if (found.cite_page) citeLocator.set({ term: "page", value: found.cite_page });
       pdfPanel.hidden = true;
-      // The words are this paper's, whatever else the citation holds: choose it as a click would.
-      await library.act({ intent: "highlight", item });
-      await insertCitation(quoting ? `“${shown.startsWith("…") ? "…" : ""}${found.quote}${shown.endsWith("…") ? "…" : ""}”` : null, item);
+      await insertCitation(quoting ? `“${shown.startsWith("…") ? "…" : ""}${found.quote}${shown.endsWith("…") ? "…" : ""}”` : null, item, true);
       if (found.notice) tell(found.notice, "warning");
     });
     // The whole page as text, to read around the words without opening the PDF.
@@ -1312,7 +1320,7 @@ export function mountPane(page, office, word, host, platform) {
     pdfSearch = setTimeout(async () => {
       try {
         const answer = await rpc("find", { attachment, query: words_ });
-        if ((pdfQuery.value ?? "").trim() !== words_) return;
+        if ((pdfQuery.value ?? "").trim() !== words_ || pdf?.attachment !== attachment) return;
         passages.replaceChildren(...answer.passages.map(passageRow));
         get("pdf-empty").textContent = words.pdfNothing;
         get("pdf-empty").hidden = Boolean(answer.passages.length);

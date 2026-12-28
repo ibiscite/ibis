@@ -221,6 +221,51 @@ test("a quotation is cited to its own paper, whatever the search and the citatio
   assert.match((await texts(page)).join("\n"), /harbour was charted[^]*Fen, 2023; Moss, 2020, p. 7/);
 });
 
+test("a quotation without a printed page brings its paper into a citation the search began", { skip }, async () => {
+  const page = await pane();
+  await inventedPdf(page, null);
+  await cite(page, "fen clouds");
+  // After a finished search, the paper cited before is offered for the next one.
+  await page.locator("#query input").fill("vale;");
+  await page.locator("#find-pdf").waitFor();
+  await page.locator("#find-pdf").click();
+  assert.match(await page.locator("#pdf-reference").textContent(), /Clouds/);
+  await page.locator("#pdf-query input").fill("harbour");
+  await page.locator(".passage-actions fluent-button").nth(1).click();
+  await page.waitForTimeout(300);
+  await idle(page);
+  assert.match((await texts(page)).join("\n"), /harbour was charted[^]*Fen, 2023; Vale, 2024/);
+});
+
+test("passages found late stay out of another paper's panel", { skip }, async () => {
+  const page = await pane();
+  let answer;
+  let asked = 0;
+  await inventedPdf(page, "7");
+  await page.route("**/rpc", async (route) => {
+    const { method, params } = route.request().postDataJSON();
+    if (method === "attachments") {
+      const file = { id: JSON.stringify(params.item.value), media_type: "application/pdf", text: "available" };
+      return route.fulfill({ json: { ok: true, data: { attachments: [file] } } });
+    }
+    if (method !== "find") return route.fallback();
+    if (asked++) return;
+    await new Promise((resolve) => { answer = resolve; });
+    await route.fallback();
+  });
+  const open = async (query) => {
+    await search(page, query);
+    await page.locator("#find-pdf").click();
+    await page.locator("#pdf-query input").fill("harbour");
+  };
+  await open("vale lanterns");
+  await page.waitForTimeout(400);
+  await open("fen clouds");
+  answer();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator(".passage").count(), 0);
+});
+
 test("a quotation refused in a Zotero document names Zotero", { skip }, async () => {
   const page = await pane();
   await cite(page, "fen clouds");
