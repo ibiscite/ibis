@@ -21,7 +21,7 @@ use ureq::unversioned::{
 use ureq::{Agent, Body, Proxy, ProxyProtocol, config::Config};
 use url::Url;
 
-const MAX_BODY: u64 = 2 * 1024 * 1024;
+pub(super) const MAX_BODY: u64 = 2 * 1024 * 1024;
 const CONNECT: Duration = Duration::from_secs(5);
 const REQUEST: Duration = Duration::from_secs(15);
 /// One page of zotero.org items: 50 full items, with room for long notes and abstracts.

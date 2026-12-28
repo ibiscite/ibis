@@ -1,5 +1,6 @@
 //! Explicit, opt-in requests. Resolving a batch is local. Only its DOI or URL
 //! strings reach the transport, and a lookup stays in memory until separately added.
+pub mod catalogue_search;
 mod download;
 pub(crate) mod find;
 pub(crate) mod gist;
