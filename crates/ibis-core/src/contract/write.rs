@@ -66,6 +66,8 @@ pub enum WriteProblem {
     NoSafeRename,
     /// The library was not changed, and files renamed for it could not be named back.
     NotPutBack,
+    /// A merge changed some of its files, and they could not be put back yet.
+    MergeHalfway,
 }
 
 impl WriteProblem {
@@ -118,6 +120,7 @@ impl WriteProblem {
             | Self::NotWritten
             | Self::NotDownloaded
             | Self::NotPutBack
+            | Self::MergeHalfway
             | Self::ZoteroWrite
             | Self::LookupUnavailable => R::Retry,
             Self::Decided | Self::Cancelled | Self::FilesReplaced | Self::NoSafeRename => R::Close,
@@ -154,7 +157,7 @@ impl WriteProblem {
         match self {
             Self::TooMany => info = info.argument("count", MAX_PENDING.to_string()),
             Self::TooLarge => info = info.argument("kib", (MAX_PROPOSAL_BYTES / 1024).to_string()),
-            Self::NotPutBack | Self::FilesReplaced => info = info.argument("files", ""),
+            Self::NotPutBack | Self::MergeHalfway | Self::FilesReplaced => info = info.argument("files", ""),
             Self::NotClosed | Self::SameUnread => info = info.argument("line", "none"),
             _ => {}
         }

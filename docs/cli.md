@@ -1987,9 +1987,9 @@ uses them. Each changed file gets a backup and its own `ibis bib undo FILE
 TOKEN` command. Copy them in the order shown, texts first and bibliography
 last. JSON lists each `file` and `token` in `data.undos`.
 
-If a write fails, Ibis lists the files it saved and those it left alone
-(`data.not_written`). After a failure or a stop, run the merge again with
-the same files and a fresh preview. It offers the remaining changes.
+The files change together. If one can’t be written, Ibis puts the others
+back and changes nothing. If Ibis or the computer stops halfway, it does so
+the next time Ibis starts or `ibis bib` runs.
 
 Undoing just the .bib can leave a missing key in their text. Use `ibis check` to find it.
 

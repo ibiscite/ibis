@@ -23,6 +23,7 @@ pub(super) enum Recovered {
     UndoReady,
     UndoChanged,
     Rename,
+    Merge,
     Damaged,
 }
 
@@ -184,6 +185,9 @@ impl Proposals {
         for note in self.notes(super::files::UNFINISHED) {
             messages.extend(super::files::settle(self, &note, Some(language)));
         }
+        for note in self.notes(super::merge_text::UNFINISHED) {
+            messages.extend(super::merge_text::settle(self, &note, Some(language)));
+        }
         for note in self.notes(super::saved::ATTACHMENTS) {
             messages.extend(super::saved::settle(self, &note, language));
         }
@@ -194,6 +198,7 @@ impl Proposals {
                     Recovered::UndoReady => "recovered-undo-ready",
                     Recovered::UndoChanged => "recovered-undo-changed",
                     Recovered::Rename => "recovered-rename",
+                    Recovered::Merge => "recovered-merge",
                     Recovered::Damaged => "recovered-damaged",
                 };
                 messages.push(crate::catalogue::say(language, id, &[("file", &super::place(&path))]));
