@@ -241,6 +241,7 @@ impl Work {
             citations: cited,
             additions_file,
             saved_sets,
+            marks,
         } = self
             .engine
             .check_with_links_against(Path::new(&document.path), set, &self.cancel)
@@ -333,7 +334,8 @@ impl Work {
                     .or_insert(candidate);
             }
         }
-        let mut findings = self.findings(&document, read.findings, additions.as_ref(), snapshot, &quotes);
+        let marks = self.mark_fixes(&document, &marks);
+        let mut findings = self.findings(&document, read.findings, additions.as_ref(), snapshot, &quotes, &marks);
         if let Some(links) = &links {
             for object in links.snapshot.objects() {
                 self.cancel.check().map_err(|error| self.words.error(error))?;
@@ -686,10 +688,21 @@ impl Work {
                 )
             })
             .map_err(|error| self.words.error(error.into()))?;
+        self.written(document, token, |name| {
+            self.words
+                .with("home-fix-renamed", &[("document", name), ("key", &rename.to)])
+        })
+    }
+
+    /// The report after a change to the document, with its one undo.
+    pub(super) fn written(
+        &self,
+        document: HomeDocument,
+        token: Fingerprint,
+        text: impl FnOnce(&str) -> String,
+    ) -> Result<HomeResult, String> {
         super::library::changed_file(&self.last, self.words, Path::new(&document.path), &token, true);
-        let text = self
-            .words
-            .with("home-fix-renamed", &[("document", &document.name), ("key", &rename.to)]);
+        let text = text(&document.name);
         // A failed or cancelled recheck must not lose the receipt for a completed write.
         let mut result = self.check(document.clone(), false).unwrap_or_else(|message| {
             self.targets.take();
@@ -798,7 +811,14 @@ impl Work {
                 };
                 Ok(report(
                     summary,
-                    self.findings(&document, read.findings, None, None, &Default::default()),
+                    self.findings(
+                        &document,
+                        read.findings,
+                        None,
+                        None,
+                        &Default::default(),
+                        &Default::default(),
+                    ),
                     written.then_some(destination),
                 ))
             }
@@ -1257,6 +1277,7 @@ impl Work {
         additions: Option<&(std::path::PathBuf, Vec<CitedAs>)>,
         snapshot: Option<&Snapshot>,
         quotes: &std::collections::BTreeMap<Place, Option<(String, &str)>>,
+        marks: &std::collections::BTreeMap<Place, Target>,
     ) -> Vec<HomeFinding> {
         let mut previews = std::collections::HashMap::new();
         findings
@@ -1318,6 +1339,10 @@ impl Work {
                         quote: (*quote).to_owned(),
                         confirm: None,
                     })
+                });
+                let fix = fix.or_else(|| {
+                    (finding.problem == DocumentProblem::LeftMark).then_some(())?;
+                    marks.get(&finding.place?).cloned()
                 });
                 let mut shown = self.finding(document, text, finding.place, finding_kind(finding.problem));
                 if let Some(target) = fix {
@@ -1388,7 +1413,7 @@ impl Work {
 
 /// The words around the `length` bytes at `at` in `line`, at most about 50
 /// characters either side, with an ellipsis where it was cut.
-fn excerpt(line: &str, at: usize, length: usize) -> String {
+pub(super) fn excerpt(line: &str, at: usize, length: usize) -> String {
     const SIDE: usize = 50;
     let start = line[..at].char_indices().rev().nth(SIDE).map_or(0, |(index, _)| index);
     let end_from = at + length;
@@ -1580,6 +1605,8 @@ impl Words {
             Renamed => "home-check-renamed",
             Changed => "home-check-changed",
             TitleChanged => "home-check-title-changed",
+            LeftMark if current.is_none_or(str::is_empty) => "home-check-mark-empty",
+            LeftMark => "home-check-mark",
             ProjectKeyChanged => "home-check-key-changed",
             NotInSet if key.is_empty() => "home-check-keyless-not-in-set",
             NotInSet => "home-check-not-in-set",

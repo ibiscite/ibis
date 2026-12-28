@@ -1319,6 +1319,10 @@ A year letter, as in `Moss, 2020a`, never decides: it is the document's, and
 both papers of that year are candidates.
 `ibis schema clues` lists both shapes.
 
+`ibis check` lists each `[cite: …]` mark a Markdown, LaTeX or Typst file still
+has. In the window, Check Document offers its matches and writes the chosen
+citation in place of the mark, with Undo.
+
 ### Online actions
 
 Turn on **Online actions** in **Settings › Libraries**, then each service

@@ -1552,6 +1552,41 @@ test("a key a letter away from a library key is offered, written everywhere the 
   assert.match(editor.getValue(), /@taylor2026\.\nAlso @taylr20266\. More\.$/);
 });
 
+test("a mark left for later opens the picker on its words, one reference after another", async () => {
+  const text = "One [cite: Rivera, marsh maps; Vale lanterns].\n`[cite: code]` \\[cite: kept] [cite: @key]\nTwo [cite: ].";
+  const { plugin } = await modal({});
+  const editor = editorWith(text, { line: 1, ch: 0 });
+  editor.getLine = (line) => editor.getValue().split("\n")[line];
+  editor.setCursor = (at) => { editor.selection = at; };
+  const marks = IbisPlugin.openMarks(editor);
+  assert.deepEqual(marks.map(({ words, from }) => [words, from.line]), [["Rivera, marsh maps; Vale lanterns", 0], ["", 2]]);
+
+  let opened;
+  const open = Modal.prototype.open;
+  Modal.prototype.open = function () { opened = this; };
+  const next = () => plugin.commands.find((c) => c.id === "fill-next-mark").editorCallback(editor);
+  next();
+  assert.deepEqual(editor.selection, { line: 2, ch: 4 });
+  // Past the last one it starts again at the top.
+  editor.selection = { line: 2, ch: 9 };
+  next();
+  Modal.prototype.open = open;
+  assert.equal(opened.inputEl.value, "Rivera, marsh maps");
+  const work = (key) => ({ key, id: { library: "l", key }, fingerprint: "f", title: key });
+  opened.selectSuggestion(work("rivera"));
+  assert.equal(opened.inputEl.value, "Vale lanterns");
+  assert.deepEqual(opened.picks.map((pick) => pick.key), ["rivera"]);
+  await opened.write(async () => "[@rivera; @vale]");
+  assert.equal(editor.getValue(), text.replace("[cite: Rivera, marsh maps; Vale lanterns]", "[@rivera; @vale]"));
+  editor.undo();
+  assert.equal(editor.getValue(), text);
+
+  const empty = editorWith("Nothing to fill.");
+  notices.length = 0;
+  plugin.commands.find((c) => c.id === "fill-next-mark").editorCallback(empty);
+  assert.equal(notices[0], "This note has no [cite: …] marks to fill in.");
+});
+
 test("a key is changed only where Ibis reads a citation", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { plugin } = await modal({ file: references });
   const kept = [

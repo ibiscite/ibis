@@ -4990,3 +4990,120 @@ fn an_offline_check_keeps_what_crossref_said_before() {
     assert!(matches!(finding.kind, HomeFindingKind::Retraction));
     assert!(finding.text.contains("retraction"), "{}", finding.text);
 }
+
+fn marked(library: &str, name: &str, text: &str) -> (Fixture, String, HomeReport) {
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.library, library).unwrap();
+    let path = fixture.path(name);
+    fs::write(&path, text).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    (fixture, path, report)
+}
+
+const LANTERNS: &str = "@book{rivera2024, author={Rivera, Ari}, title={Marsh maps}, year={2024}}
+@book{vale2019, author={Vale, Emery}, title={Estuary lanterns}, year={2019}}
+@book{quill2019, author={Quill, Sam}, title={Estuary lanterns}, year={2019}}";
+
+#[test]
+fn a_clear_mark_is_filled_in_one_press_with_undo() {
+    for (name, text, after) in [
+        (
+            "draft.md",
+            "\u{feff}Kept [@vale2019].\r\nIt floods [cite: Rivera, marsh maps, p. 42] often.\r\n",
+            "\u{feff}Kept [@vale2019].\r\nIt floods [@rivera2024, p. 42] often.\r\n",
+        ),
+        (
+            "draft.tex",
+            "A \\parencite{vale2019}.\nIt floods [cite: Rivera marsh maps].\n",
+            "A \\parencite{vale2019}.\nIt floods \\parencite{rivera2024}.\n",
+        ),
+        (
+            "draft.typ",
+            "It floods [cite: Rivera marsh maps; Vale estuary lanterns].\n",
+            "It floods @rivera2024 @vale2019.\n",
+        ),
+    ] {
+        let (mut fixture, path, report) = marked(LANTERNS, name, text);
+        let action = fix(&report);
+        assert_eq!(action.label, "Fill In", "{name}");
+        let line = action.line.as_ref().unwrap();
+        assert!(line.before.contains("[cite: Rivera") && line.after.contains("rivera2024"));
+        let offer = offer(action);
+        let filled = fixture.report(HomeWork::Offered { offer });
+        assert_eq!(fs::read_to_string(&path).unwrap(), after);
+        assert!(!filled.findings.iter().any(|finding| finding.text.contains("fill in")));
+        let undo = filled.undo.unwrap();
+        let undone = fixture.report(HomeWork::UndoRename {
+            path: undo.path,
+            token: undo.token,
+        });
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        assert_eq!(fix(&undone).label, "Fill In");
+    }
+}
+
+#[test]
+fn an_unclear_mark_shows_its_matches_and_a_search() {
+    let text = "One [cite: estuary lanterns; Rivera marsh maps, p. 4].\n";
+    let (mut fixture, path, report) = marked(LANTERNS, "draft.md", text);
+    let choose = fix(&report);
+    assert!(choose.line.is_none());
+    let asked = fixture.report(HomeWork::Offered { offer: offer(choose) });
+    assert_eq!(asked.findings.len(), 2);
+    let form = asked.form.unwrap();
+    assert_eq!(form.fields[0].value, "estuary lanterns; Rivera marsh maps, p. 4");
+    let quill = asked.findings.iter().find(|row| row.text.contains("Quill")).unwrap();
+    // The other reference is clear, so this one press writes both.
+    let line = quill.action.as_ref().unwrap().line.as_ref().unwrap();
+    assert_eq!(line.after, "One [@quill2019; @rivera2024, p. 4].");
+
+    // Other words find another reference for the same mark.
+    let searched = fixture.report(HomeWork::Answered {
+        offer: form.offer,
+        values: vec![RecordValue {
+            id: form.fields[0].id.clone(),
+            value: "Vale".into(),
+        }],
+    });
+    let vale = searched.findings[0].action.as_ref().unwrap();
+    let vale = offer(vale);
+    // The document changed on screen since: nothing is written over it.
+    fs::write(&path, format!("New.\n{text}")).unwrap();
+    let job = fixture.run(HomeWork::Offered { offer: vale });
+    assert!(job.result.is_none());
+    assert_eq!(fs::read_to_string(&path).unwrap(), format!("New.\n{text}"));
+}
+
+#[test]
+fn a_mark_no_reference_matches_can_still_be_searched() {
+    let (mut fixture, _, report) = marked(LANTERNS, "draft.md", "One [cite: bananas] and [cite:].\n");
+    assert_eq!(report.findings.len(), 2);
+    let asked = fixture.report(HomeWork::Offered {
+        offer: offer(fix(&report)),
+    });
+    assert!(asked.findings.is_empty() && asked.form.is_some());
+}
+
+/// A reference only the open library has goes into the document's own file next.
+#[test]
+fn a_mark_can_name_a_reference_the_documents_file_lacks() {
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.library, LANTERNS).unwrap();
+    fs::write(
+        fixture.path("own.bib"),
+        "@book{moss2020, author={Moss, Tern}, title={Mirrors}, year={2020}}",
+    )
+    .unwrap();
+    let path = fixture.path("draft.md");
+    fs::write(
+        &path,
+        "---\nbibliography: own.bib\n---\nOne [cite: Rivera marsh maps].\n",
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let filled = fixture.report(HomeWork::Offered {
+        offer: offer(fix(&report)),
+    });
+    assert!(fs::read_to_string(&path).unwrap().ends_with("One [@rivera2024].\n"));
+    assert!(matches!(fixture.target(fix(&filled)), Target::Add { .. }));
+}

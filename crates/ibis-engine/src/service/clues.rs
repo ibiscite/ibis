@@ -108,7 +108,7 @@ impl Engine {
     }
 }
 
-fn resolve(state: &State, text: &str, cancel: &Cancellation) -> Result<Clue, EngineError> {
+pub(super) fn resolve(state: &State, text: &str, cancel: &Cancellation) -> Result<Clue, EngineError> {
     cancel.check()?;
     let invalid = |error| Ok(Clue::Invalid { error });
     if text.len() > 64 * 1024 {
