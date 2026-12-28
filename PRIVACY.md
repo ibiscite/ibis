@@ -291,10 +291,10 @@ also sends that DOI to Crossref to check for a retraction. Wayback, link
 checks, Unpaywall and ORCID stay off until you switch each on. Turning Online
 actions off stops every request below, and Ibis keeps that choice.
 
-Welcome offers these as **Recommended settings**, one choice you can change
-there or later in Settings:
+Ibis starts with these settings. Welcome shows Open at Login, and Settings has
+them all:
 
-| Recommended, on | Why |
+| On | Why |
 |---|---|
 | Online actions, with the basic lookups | Sends only the identifier or title you add, and a new reference's DOI for a retraction check |
 | Citation history | Brings back what you cited lately; kept on this computer |

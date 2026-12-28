@@ -65,7 +65,7 @@ internal sealed record WinPreviewPlace(uint Page, int Y = 0)
         new(checked((uint)place.Page), checked((int)place.Y));
 }
 
-internal sealed record WinPreviewPage(uint Page, int Width, int Height, int Rotation, string? Label, string? Through, string Short, string Indicator, string Description, string CiteLabel, PickerReaderPage? Reader = null);
+internal sealed record WinPreviewPage(uint Page, int Width, int Height, int Rotation, string? Label, string? Through, string Short, string Indicator, string Description, string CiteLabel, bool Adds, PickerReaderPage? Reader = null);
 internal sealed record WinPreviewDoc(object Connection, ulong Doc, string Identity, string HandleKey, string Title, string? Authors, string? Year,
     uint Pages, WinPreviewPage? First,
     PreviewWirePageChoices? Choose, ItemRef? Reference, PreviewWireAnchor Anchor, string? PeekOpenLabel, bool Zotero,
