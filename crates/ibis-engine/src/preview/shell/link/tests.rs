@@ -1186,7 +1186,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
     for action in [
         Action::LinkReference,
         Action::CiteThrough,
-        Action::Cite,
+        Action::CiteSelection,
         Action::CopyWithCitation,
     ] {
         let mut view = f.view();
@@ -1982,11 +1982,11 @@ fn a_page_answer_resumes_only_the_requested_quotation() {
         "{text}"
     );
     assert!(call(&mut shell, "resume", 1, "12").is_err());
-    assert!(copied(call(&mut shell, "cite", 1, "31").unwrap()).contains("p. 12"));
-    assert!(asks(call(&mut shell, "cite-page", 1, "").unwrap()));
+    assert!(copied(call(&mut shell, "cite-selection", 1, "31").unwrap()).contains("p. 12"));
+    assert!(asks(call(&mut shell, "cite", 1, "").unwrap()));
     let text = copied(call(&mut shell, "resume", 1, "11").unwrap());
     assert!(text.contains("p. 11") && !text.contains("East wind"), "{text}");
-    assert!(copied(call(&mut shell, "cite", 1, "").unwrap()).contains("p. 12"));
+    assert!(copied(call(&mut shell, "cite-selection", 1, "").unwrap()).contains("p. 12"));
 }
 
 #[test]
@@ -2028,7 +2028,7 @@ fn a_missing_selection_id_never_widens_a_passage_action() {
     let f = Fixture::new("");
     let mut shell = selection_shell(&f, f.view());
     let refused = |shell: &mut Shell| {
-        for action in ["share", "copy", "copy-with-citation", "cite", "cite-page"] {
+        for action in ["share", "copy", "copy-with-citation", "cite", "cite-selection"] {
             let params = serde_json::json!({"doc":1,"action":action,"page":1});
             assert!(
                 matches!(

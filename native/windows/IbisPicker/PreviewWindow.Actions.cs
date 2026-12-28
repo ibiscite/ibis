@@ -881,7 +881,8 @@ public sealed partial class PreviewWindow
         foreach (var command in commands)
         {
             bool selects = command.Needs is PreviewWireCommandNeeds.Selection or PreviewWireCommandNeeds.Text;
-            if (command.Needs is PreviewWireCommandNeeds.Zotero && document is not { Zotero: true })
+            if (command.Needs is PreviewWireCommandNeeds.Zotero && document is not { Zotero: true }
+                || command.Needs is PreviewWireCommandNeeds.Picker && page is not { Adds: true })
                 continue;
             if (previousSelects && !selects)
                 menu.Items.Add(new MenuFlyoutSeparator());
@@ -949,7 +950,7 @@ public sealed partial class PreviewWindow
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
             return;
         // Pressed while the passage is read, an action on it waits below.
-        if (selectionRefused && action is ("copy" or "copy-with-citation" or "cite" or "share")
+        if (selectionRefused && action is ("copy" or "copy-with-citation" or "cite" or "add" or "cite-selection" or "share")
             || (selectionBlocked || selectionOrigin is not null) && action is "cite-through")
             return;
         int attempt = ++actionTurn;
@@ -966,14 +967,13 @@ public sealed partial class PreviewWindow
         var token = action == "share" ? passage.ReviewToken : read?.Token ?? lifetime.Token;
         try
         {
-            bool ofSelection = requiresSelection || action is "copy" or "copy-with-citation" or "cite" or "share";
+            bool ofSelection = requiresSelection || action is "copy" or "copy-with-citation" or "cite" or "add" or "cite-selection" or "share";
             int turn = passage.Turn;
             uint physical = place.Page;
             bool onPassage = passage.OnPage(physical);
-            bool primary = action == "cite" && (!requiresSelection || onPassage) && opened.Reference is not null;
+            bool primary = action == "cite" && opened.Reference is not null;
             string? reviewed = citationRevision;
             var field = action == "resume" ? answerField : asShown ? null : PageInput;
-            string request = action;
             ulong? selectionId = action == "resume" ? selection?.Id : null;
             // Without the passage these mean the page or the whole PDF, which is not what was asked.
             if (ofSelection)
@@ -985,12 +985,9 @@ public sealed partial class PreviewWindow
                     return;
                 selectionId = result.Id;
                 if ((requiresSelection || action is "copy" or "copy-with-citation") && selectionId is null) return;
-                if (selectionId is not null && !onPassage)
-                {
-                    // The field now shows this page. Cite Selection and quotations still belong to the passage.
-                    if (action == "cite" && !requiresSelection) request = "cite-page";
-                    else field = null;
-                }
+                // The field now shows this page. Cite Selection and quotations still belong to the passage.
+                if (selectionId is not null && !onPassage && action is not ("cite" or "add"))
+                    field = null;
             }
             if (primary)
             {
@@ -999,7 +996,7 @@ public sealed partial class PreviewWindow
                 if (proposalTurn != citationTurn || citationRevision is null || !opened.SameHandle(document)
                     || physical != place.Page || turn != passage.Turn || selectionBlocked || selectionOrigin is not null
                     || reviewed is not null && reviewed != citationRevision
-                    || request != CitationAction || token.IsCancellationRequested) return;
+                    || token.IsCancellationRequested) return;
                 field = PageInput;
             }
             if (attempt != actionTurn || navigation != navigationTurn) return;
@@ -1009,7 +1006,7 @@ public sealed partial class PreviewWindow
                 return;
             }
             var originatingPicker = refreshPicker;
-            var reply = await engine.ActionReply(opened.Doc, request, physical, field, selectionId, token,
+            var reply = await engine.ActionReply(opened.Doc, action, physical, field, selectionId, token,
                 revision: primary ? citationRevision : null);
             // The engine has already staged this citation. Refresh the picker
             // it belongs to even if the reader has moved on since the request.
@@ -1053,7 +1050,7 @@ public sealed partial class PreviewWindow
                     break;
                 case PreviewWireEffectPage { Problem: var wanted }:
                     if (attempt == actionTurn && navigation == navigationTurn && turn == passage.Turn)
-                        AskPages(wanted, failed: true, forSelection: request != "cite-page" && first.Selected is not null);
+                        AskPages(wanted, failed: true, forSelection: first.Selected is not null);
                     break;
                 case PreviewWireEffectAdded added:
                     RefreshCitation();

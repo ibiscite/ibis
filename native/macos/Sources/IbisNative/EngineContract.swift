@@ -6296,10 +6296,11 @@ enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case open = "open"
     case zotero = "zotero"
     case cite = "cite"
+    case add = "add"
+    case citeSelection = "cite-selection"
     case citeThrough = "cite-through"
     case resume = "resume"
     case clearSelection = "clear-selection"
-    case citePage = "cite-page"
 }
 
 struct PreviewWireAnchor: Codable, Hashable, Sendable {
@@ -6329,6 +6330,7 @@ enum PreviewWireCommandNeeds: String, Codable, Hashable, Sendable {
     case selection = "selection"
     case text = "text"
     case zotero = "zotero"
+    case picker = "picker"
 }
 
 struct PreviewWireDocRequest: Codable, Hashable, Sendable {
@@ -6375,7 +6377,7 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
 
 enum PreviewWireEffect: Codable, Hashable, Sendable {
     case copy(html: String?, notice: String?, rtf: String?, text: String)
-    case added(notice: String?)
+    case added(next: PreviewWireNext, notice: String?)
     case print(lease: UInt64, path: String)
     case pageText(scanned: Bool, text: String)
     case file(name: String, path: String)
@@ -6389,6 +6391,7 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
         case notice = "notice"
         case rtf = "rtf"
         case text = "text"
+        case next = "next"
         case lease = "lease"
         case path = "path"
         case scanned = "scanned"
@@ -6401,7 +6404,7 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
         case "copy": self = .copy(html: try container.decodeIfPresent(String.self, forKey: .html), notice: try container.decodeIfPresent(String.self, forKey: .notice), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
-        case "added": self = .added(notice: try container.decodeIfPresent(String.self, forKey: .notice))
+        case "added": self = .added(next: try container.decode(PreviewWireNext.self, forKey: .next), notice: try container.decodeIfPresent(String.self, forKey: .notice))
         case "print": self = .print(lease: try container.decode(UInt64.self, forKey: .lease), path: try container.decode(String.self, forKey: .path))
         case "page-text": self = .pageText(scanned: try container.decode(Bool.self, forKey: .scanned), text: try container.decode(String.self, forKey: .text))
         case "file": self = .file(name: try container.decode(String.self, forKey: .name), path: try container.decode(String.self, forKey: .path))
@@ -6421,8 +6424,9 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
             try container.encodeIfPresent(notice, forKey: .notice)
             try container.encodeIfPresent(rtf, forKey: .rtf)
             try container.encode(text, forKey: .text)
-        case let .added(notice):
+        case let .added(next, notice):
             try container.encode("added", forKey: .kind)
+            try container.encode(next, forKey: .next)
             try container.encodeIfPresent(notice, forKey: .notice)
         case let .print(lease, path):
             try container.encode("print", forKey: .kind)
@@ -6452,6 +6456,7 @@ struct PreviewWireFindRequest: Codable, Hashable, Sendable {
     let doc: UInt64
     let from: UInt64?
     let query: String
+    let recognize: Bool?
 }
 
 enum PreviewWireGoTo: Codable, Hashable, Sendable {
@@ -6516,7 +6521,9 @@ struct PreviewWireHits: Codable, Hashable, Sendable {
     let hits: [PreviewWireHit]
     let incomplete: String?
     let notice: String?
+    let reading: String?
     let review: Bool
+    let scans: String?
     let searchedPages: UInt64
 
     enum CodingKeys: String, CodingKey {
@@ -6524,7 +6531,9 @@ struct PreviewWireHits: Codable, Hashable, Sendable {
         case hits = "hits"
         case incomplete = "incomplete"
         case notice = "notice"
+        case reading = "reading"
         case review = "review"
+        case scans = "scans"
         case searchedPages = "searched_pages"
     }
 }
@@ -6636,6 +6645,11 @@ struct PreviewWireLinkRow: Codable, Hashable, Sendable {
     let title: String
 }
 
+enum PreviewWireNext: String, Codable, Hashable, Sendable {
+    case deliver = "deliver"
+    case search = "search"
+}
+
 struct PreviewWireOpenRequest: Codable, Hashable, Sendable {
     let handoff: PreviewWireAnchor?
     let libraryFile: String?
@@ -6675,6 +6689,7 @@ struct PreviewWirePageField: Codable, Hashable, Sendable {
 }
 
 struct PreviewWirePageReply: Codable, Hashable, Sendable {
+    let adds: Bool
     let citeLabel: String
     let description: String
     let height: Int64
@@ -6688,6 +6703,7 @@ struct PreviewWirePageReply: Codable, Hashable, Sendable {
     let width: Int64
 
     enum CodingKeys: String, CodingKey {
+        case adds = "adds"
         case citeLabel = "cite_label"
         case description = "description"
         case height = "height"
