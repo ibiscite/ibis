@@ -4049,6 +4049,10 @@ fn shell_replies_are_captured_for_the_shells() {
         ),
     ));
 
+    // Google Docs is off, so its request for the picker is turned away.
+    let docs = json!({"ask":"begin","style":"apa"});
+    transcripts.push(("picker-pick", shell_turn(engine, "picker/pick", docs)));
+
     transcripts.push((
         "write-lookup",
         shell_turn(

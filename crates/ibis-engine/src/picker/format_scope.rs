@@ -17,7 +17,7 @@ pub fn scope_is_current(
     app: Option<&AppId>,
     site: Option<&AppId>,
 ) -> bool {
-    if scope.from == FormatFrom::Editor {
+    if matches!(scope.from, FormatFrom::Editor | FormatFrom::GoogleDocs) {
         return false;
     }
     let defaults = Settings::default();
@@ -27,7 +27,11 @@ pub fn scope_is_current(
 pub(super) fn for_editor(request: &super::editors::Request) -> PickerFormatScope {
     PickerFormatScope {
         format: Some(request.format.id.clone()),
-        from: FormatFrom::Editor,
+        from: if request.docs {
+            FormatFrom::GoogleDocs
+        } else {
+            FormatFrom::Editor
+        },
         kind: format::kind_of(&request.format.output),
         usual_format: Some(request.format.id.clone()),
         usual_suggested: false,

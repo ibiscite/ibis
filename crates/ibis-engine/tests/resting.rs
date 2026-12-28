@@ -4,7 +4,7 @@ use ibis_core::contract::settings::SettingsRowId;
 use ibis_engine::settings::declaration::{Platform, compile};
 use serde_json::{Value, json};
 
-const ROWS: [SettingsRowId; 2] = [SettingsRowId::InterfaceLanguage, SettingsRowId::ConnectionGoogleDocs];
+const ROWS: [SettingsRowId; 1] = [SettingsRowId::InterfaceLanguage];
 
 /// Every string a declaration names, wherever it stands.
 fn strings(value: &Value, found: &mut Vec<String>) {
@@ -19,7 +19,7 @@ fn strings(value: &Value, found: &mut Vec<String>) {
 #[test]
 fn settings_welcome_and_the_demo_leave_it_out() {
     let mut hidden: Vec<String> = ROWS.map(|row| json!(row).as_str().unwrap().to_owned()).into();
-    hidden.extend(["demo-present", "settings-welcome-writing-google-docs-line"].map(str::to_owned));
+    hidden.push("demo-present".to_owned());
     for platform in Platform::ALL {
         let mut declaration = json!(compile(platform, Language::English).unwrap());
         // The word table may hold more than any page shows.

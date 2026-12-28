@@ -174,6 +174,8 @@ pub struct Connection<'a> {
     editors: Arc<Editors>,
     editor: Option<editors::Request>,
     editor_listener: Option<Attached>,
+    /// The citation this connection asked for, for a Google document.
+    asked: Option<editors::Asked>,
     last_delivery: Option<delivery::Granted>,
     /// A copy can be replaced while its confirmation travels back to the picker.
     confirming_copy: Option<(DeliveryId, PickerResume)>,
@@ -249,6 +251,7 @@ impl<'a> Connection<'a> {
             loading: None,
             editor: None,
             editor_listener: None,
+            asked: None,
             last_delivery: None,
             confirming_copy: None,
             ai_files: None,
@@ -517,6 +520,7 @@ impl<'a> Connection<'a> {
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)
             }),
+            ShellMethod::Pick => answer::<shell_methods::Pick>(params, |request| Ok(self.pick(&request))),
             ShellMethod::WriteLookup => answer::<shell_methods::WriteLookup>(params, |request| {
                 delivery::resolve_write(
                     &self.settings,

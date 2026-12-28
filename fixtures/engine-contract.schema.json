@@ -1721,6 +1721,11 @@
           "const": "editor"
         },
         {
+          "description": "The style of the Google document that asked for the citation.",
+          "type": "string",
+          "const": "google-docs"
+        },
+        {
           "description": "The project chosen for this app (its id stays `writing`).",
           "type": "string",
           "const": "writing"
