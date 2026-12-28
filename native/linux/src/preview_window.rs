@@ -1436,7 +1436,7 @@ impl Reader {
             self.highlights.remove(&child);
         }
         for mark in marks {
-            let lines = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            let lines = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
             let title = gtk::Label::builder().label(&mark.title).xalign(0.0).wrap(true).build();
             lines.append(&title);
             if let Some(detail) = &mark.detail {
