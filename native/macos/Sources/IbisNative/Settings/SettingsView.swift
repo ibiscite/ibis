@@ -21,17 +21,23 @@ struct SettingsRoot: View {
     @State private var detailTitle: String?
 
     var body: some View {
-        let sidebarWidth = CGFloat(LayoutTokens.settingsMacSidebar)
+        let breakpoint = CGFloat(LayoutTokens.settingsSidebarBreakpoint)
         NavigationSplitView(columnVisibility: $columns) {
-            sidebar
-                .listStyle(.sidebar)
-                .navigationSplitViewColumnWidth(min: sidebarWidth, ideal: sidebarWidth, max: MacLayout.settingsSidebarMax)
+            ScrollViewReader { reader in
+                sidebar
+                    .listStyle(.sidebar)
+                    .onChange(of: model.highlighted) { _, id in
+                        if let id { reader.scrollTo(SidebarRow.match(id)) }
+                    }
+            }
+            .navigationSplitViewColumnWidth(min: 196, ideal: CGFloat(LayoutTokens.settingsMacSidebar),
+                                            max: MacLayout.settingsSidebarMax)
         } detail: {
             VStack(spacing: 0) {
                 if let target = model.details.last {
                     Form {
                         if let notice = model.notice { Text(notice) }
-                        if let problem = model.problem { Text(problem) }
+                        if let problem = model.problem { SettingsWarning(message: problem) }
                         SettingsDetailContents(
                             target: target, model: model,
                             copyDiagnostics: {
@@ -63,30 +69,27 @@ struct SettingsRoot: View {
                     .onHover { model.holdUndo($0) }
                 }
             }
+            .labeledContentStyle(SettingsFormRow())
             .navigationTitle(detailTitle ?? model.pane.title)
             .onChange(of: model.details.last) { _, _ in detailTitle = nil }
             .toolbar {
                 if !model.details.isEmpty {
                     ToolbarItem(placement: .navigation) {
-                        Button { model.details.removeLast() } label: {
-                            Label(model.pane.title, systemImage: "chevron.backward")
+                        let back = SettingsDeclaration.text(SettingsDeclaration.onboarding.back)
+                        Button { _ = model.details.popLast() } label: {
+                            Label(back, systemImage: "chevron.backward")
                         }
+                        .labelStyle(.iconOnly)
+                        .help(back)
                         .keyboardShortcut("[", modifiers: .command)
                     }
                 }
             }
         }
         .dynamicTypeSize((model.saved?.preferences.textSize ?? .default).dynamicTypeSize)
-        .background {
-            GeometryReader { geometry in
-                let scale = PickerScale(model.saved?.preferences.textSize ?? .default)
-                let breakpoint = CGFloat(LayoutTokens.settingsSidebarBreakpoint) * scale.bodyPoints / PickerScale().bodyPoints
-                Color.clear.onChange(of: geometry.size.width < breakpoint, initial: true) { _, compact in
-                    narrow = compact
-                    columns = compact ? .detailOnly : .all
-                }
-            }
-        }
+        // The form reflows when text grows. Only resizing the window folds navigation.
+        .foldsSidebar($columns, below: breakpoint)
+        .onGeometryChange(for: Bool.self) { $0.size.width < breakpoint } action: { narrow = $0 }
         .searchable(text: $model.query, placement: .sidebar, prompt: Text(PickerWords.text(.settingsSearch)))
         .searchFocused($searchFocus)
         .onPreferenceChange(AnchorFrames.self) { model.reviewSidebar = $0 }
@@ -110,7 +113,8 @@ struct SettingsRoot: View {
             searchingSettings ? model.highlighted.map(SidebarRow.match) : .pane(model.pane)
         } set: { value in
             switch value {
-            case .pane(let pane): if model.pane != pane { model.choose(pane) }
+            case .pane(let pane):
+                if model.pane != pane || !model.details.isEmpty { model.choose(pane) }
             case .match(let id): model.highlighted = id
             case nil: break
             }
@@ -126,7 +130,10 @@ struct SettingsRoot: View {
                     sidebarLabel(.about)
                 }
             } else {
-                Text(SettingsDeclaration.text("settings-matching", model.query)).font(.headline)
+                Text(SettingsDeclaration.text("settings-matching", model.query))
+                    .macTextStyle(.headline)
+                    .lineLimit(2)
+                    .selectionDisabled()
                 if model.searching {
                     ProgressView().controlSize(.small)
                 } else if let problem = model.searchProblem {
@@ -141,14 +148,15 @@ struct SettingsRoot: View {
                     Section {
                         ForEach(group.matches) { match in matchRow(match) }
                     } header: {
-                        // The pane's name on the rows' edge, as the sidebar heads its groups.
-                        Text(group.root.title).foregroundStyle(supportingInk)
+                        Label(group.root.title, systemImage: group.root.symbol)
+                            .foregroundStyle(supportingInk)
                     }
                 }
             }
         }
         .contextMenu(forSelectionType: SidebarRow.self, menu: { _ in }) { _ in
             if searchingSettings { model.revealHighlighted() }
+            else if narrow { columns = .detailOnly }
         }
         .accessibilityLabel(Text(PickerWords.text(searchingSettings ? .settingsSearchResults : .settings)))
     }
@@ -167,14 +175,16 @@ struct SettingsRoot: View {
 
     private func matchRow(_ match: SettingsMatch) -> some View {
         Button { model.reveal(match) } label: {
-            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-                Text(match.title).lineLimit(2)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .anchor(.systemSelection, if: ReviewState.requested != nil && model.highlighted == match.id)
+            Text(match.title)
+                .macTextStyle(.body)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: DesignTokens.control, alignment: .leading)
+                .contentShape(Rectangle())
+                .anchor(.systemSelection, if: ReviewState.requested != nil && model.highlighted == match.id)
         }
         .buttonStyle(.plain)
+        .id(SidebarRow.match(match.id))
         .tag(SidebarRow.match(match.id))
         .accessibilityLabel(Text(match.title))
         .accessibilityValue(Text(match.pane.title))
@@ -183,10 +193,21 @@ struct SettingsRoot: View {
     private func sidebarLabel(_ pane: SettingsPane) -> some View {
         Label {
             Text(pane.title)
+                .macTextStyle(.body)
+                .fontWeight(model.pane == pane ? .semibold : .regular)
+                .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: pane.symbol)
+                .imageScale(.large)
+                .frame(width: DesignTokens.iconLead)
                 .anchor(.sidebarIcon(pane.rawValue), if: ReviewState.requested != nil)
         }
+        .frame(maxWidth: .infinity, minHeight: DesignTokens.control, alignment: .leading)
+        .contentShape(Rectangle())
+        // Arrow keys move the selection without hiding the next destination.
+        .simultaneousGesture(TapGesture().onEnded {
+            if narrow { columns = .detailOnly }
+        })
         .anchor(.systemSelection, if: ReviewState.requested != nil && model.pane == pane)
         .tag(SidebarRow.pane(pane))
     }
@@ -245,7 +266,7 @@ private struct SettingsPaneView: View {
                     LabeledContent {
                         if saved == nil { Button(PickerWords.text(.tryAgain)) { model.read() } }
                     } label: {
-                        Text(problem)
+                        SettingsWarning(message: problem)
                     }
                 }
             } else if model.busy && saved == nil {
@@ -257,30 +278,33 @@ private struct SettingsPaneView: View {
                 if !rows.isEmpty {
                     Section {
                         if group.collapsed {
-                            DisclosureGroup(SettingsDeclaration.text(group.title ?? "settings-more"), isExpanded: Binding(
+                            DisclosureGroup(isExpanded: Binding(
                                 get: { openGroups.contains(group.id) },
                                 set: { open in
                                     if open { openGroups.insert(group.id) } else { openGroups.remove(group.id) }
                                 })) {
                                 settingsRows(rows)
+                            } label: {
+                                Text(SettingsDeclaration.text(group.title ?? "settings-more"))
+                                    .macTextStyle(.headline)
                             }
                         } else {
                             settingsRows(rows)
+                            if group.id == "appearance", let saved {
+                                AppearancePreview(preferences: saved.preferences, row: saved.appearanceSample)
+                            }
                         }
                     } header: {
                         // A lone row that names its group says the title itself.
                         if let title = group.title, !group.collapsed,
                            rows.count > 1 || rows.first.map({ SettingsDeclaration.text($0.label) }) != SettingsDeclaration.text(title) {
-                            Text(SettingsDeclaration.text(title))
+                            groupHeading(group, title: SettingsDeclaration.text(title), rows: rows)
                         }
                     } footer: {
                         if let footer = group.footer {
                             Text(SettingsDeclaration.text(footer)).macTextStyle(.caption).foregroundStyle(supportingInk)
                         }
                     }
-                }
-                if group.id == "appearance", let saved {
-                    Section { AppearancePreview(preferences: saved.preferences, row: saved.appearanceSample) }
                 }
             }
             if pane == .shortcuts, !previewKeys.isEmpty {
@@ -292,8 +316,10 @@ private struct SettingsPaneView: View {
             }
             if pageChanged {
                 Section {
-                    Button(SettingsDeclaration.text(pane.page.reset)) { confirmingPageReset = true }
-                        .disabled(model.busy || shortcuts.saving)
+                    Button { confirmingPageReset = true } label: {
+                        Label(SettingsDeclaration.text(pane.page.reset), systemImage: "arrow.counterclockwise")
+                    }
+                    .disabled(model.busy || shortcuts.saving)
                 }
             }
         }
@@ -342,6 +368,26 @@ private struct SettingsPaneView: View {
         }
     }
 
+    private func groupHeading(_ group: SettingsGroup, title: String, rows: [SettingsRow]) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+            HStack(spacing: DesignTokens.gapRelated) {
+                if let symbol = group.headingSymbol {
+                    Image(systemName: symbol)
+                        .frame(width: DesignTokens.iconControl)
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+            }
+            .macTextStyle(.headline)
+            .foregroundStyle(.primary)
+            if pane == .shortcuts, group.id == pane.page.groups.first?.id, let first = rows.first {
+                Text(SettingsDeclaration.text(first.helpLine))
+                    .macTextStyle(.subheadline)
+                    .foregroundStyle(supportingInk)
+            }
+        }
+    }
+
     /// A row that only works while the switch right above it is on sits indented under it.
     private func follows(_ row: SettingsRow, in rows: [SettingsRow]) -> Bool {
         guard case let .on(key) = row.enabledWhen, let index = rows.firstIndex(where: { $0.id == row.id }), index > 0,
@@ -354,7 +400,6 @@ private struct SettingsPaneView: View {
             let landing = model.revealed.flatMap { $0.row == row.id ? $0 : nil }
             SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
                             libraries: libraries, reloadLibrary: reloadLibrary, focus: $focused)
-                .frame(minHeight: MacLayout.settingsRowHeight)
                 .padding(.leading, follows(row, in: rows) ? DesignTokens.gapSection : 0)
                 .listRowBackground(flashed?.row == row.id ? Color.accentColor.opacity(MacLayout.flashOpacity) : nil)
                 .anchor(.measure("settings-search-reveal"), if: ReviewState.requested == .settingsSearch && flashed?.row == row.id)
@@ -449,7 +494,7 @@ private struct SettingsControlFocus: ViewModifier {
 
 /// One declared row, drawn by its kind of control. Its values come from the engine,
 /// or for a native row from macOS, so a new row of an existing kind needs no Swift.
-/// Each row shows its short help line; the longer help is its tooltip.
+/// A row's longer help and its settings key stay available in its tooltip.
 struct SettingsRowView: View {
     let row: SettingsRow
     @ObservedObject var model: SettingsModel
@@ -463,7 +508,10 @@ struct SettingsRowView: View {
     @State private var confirmingReset = false
 
     private var title: String { SettingsDeclaration.text(row.label) }
-    private var helpLine: String { SettingsDeclaration.text(row.helpLine) }
+    private var helpLine: String {
+        guard offersReset else { return SettingsDeclaration.text(row.helpLine) }
+        return row.inlineHelp.map { SettingsDeclaration.text($0) } ?? ""
+    }
     private var help: String {
         [SettingsDeclaration.text(row.help), row.settingsKey].compactMap { $0 }.joined(separator: "\n")
     }
@@ -513,10 +561,7 @@ struct SettingsRowView: View {
                     }
                 } label: { label }.labelsHidden()
                 resettable {
-                    switch style {
-                    case .segmented: picker.pickerStyle(.segmented)
-                    case .menu: picker.pickerStyle(.menu)
-                    }
+                    picker.settingsChoiceStyle(style)
                 }
             }
         case .shortcut:
@@ -579,7 +624,8 @@ struct SettingsRowView: View {
     @ViewBuilder private func actionRow(_ key: SettingsButtonCommand, button: String) -> some View {
         let activate = { perform(key) }
         LabeledContent {
-            Button(SettingsDeclaration.text(button), action: activate)
+            Button(SettingsDeclaration.text(button), role: key == .removeIbis || key == .resetSettings ? .destructive : nil,
+                   action: activate)
                 .modifier(revealFocus(activate: activate))
         } label: {
             label(row.id == .settingsFile ? model.file?.note ?? helpLine : helpLine)
@@ -612,7 +658,8 @@ struct SettingsRowView: View {
         Text(title).macTextStyle(.body)
         if !line.isEmpty {
             Text(line).macTextStyle(.subheadline)
-                .lineLimit(!offersReset && row.id == .paste ? nil : 2)
+                .lineLimit(offersReset || row.id == .paste ? nil : 2)
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(supportingInk)
         }
     }
@@ -674,15 +721,15 @@ struct SettingsRowView: View {
     }
 
     @ViewBuilder private func library(choose: String) -> some View {
-        LabeledContent {
-            VStack(alignment: .trailing, spacing: DesignTokens.gapRelated) {
+        VStack(alignment: .leading, spacing: 0) {
+            LabeledContent {
                 Button(SettingsDeclaration.text(choose), action: model.chooseLibrary)
                     .focused(focus, equals: row.id)
                     .disabled(model.busy || libraries.isReplacing)
-                if let saved = libraries.saved { SpotlightSettings(library: saved) }
+            } label: {
+                SavedLibrarySummary(libraries: libraries)
             }
-        } label: {
-            SavedLibrarySummary(libraries: libraries)
+            if let saved = libraries.saved { SpotlightSettings(library: saved) }
         }
         if let problem = libraries.replacementMessage { SettingsWarning(message: problem) }
         FoundLibraryRows(model: model, libraries: libraries)
@@ -762,7 +809,10 @@ struct SettingsResetButton: View {
     var body: some View {
         let name = SettingsDeclaration.text("settings-reset-row")
         Button(action: action) {
-            Label(name, systemImage: "arrow.uturn.backward").labelStyle(.iconOnly)
+            Label(name, systemImage: "arrow.uturn.backward")
+                .labelStyle(.iconOnly)
+                .frame(width: DesignTokens.target, height: DesignTokens.target)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .foregroundStyle(supportingInk)
@@ -838,15 +888,10 @@ private struct SettingsUpdatesRow: View {
                         Text(SettingsDeclaration.text(option.label)).tag(option.id)
                     }
                 }
-                Group {
-                    switch style {
-                    case .segmented: picker.pickerStyle(.segmented).fixedSize()
-                    case .menu: picker.pickerStyle(.menu)
-                    }
-                }
-                .labelsHidden()
-                .disabled(updates.updatingPolicy)
-                .focused(focus, equals: row.id)
+                picker.settingsChoiceStyle(style)
+                    .labelsHidden()
+                    .disabled(updates.updatingPolicy)
+                    .focused(focus, equals: row.id)
             } label: {
                 label
             }
@@ -871,7 +916,7 @@ private struct SettingsUpdatesRow: View {
     @ViewBuilder private var label: some View {
         Text(title).macTextStyle(.body)
         if !helpLine.isEmpty {
-            Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk)
+            Text(helpLine).macTextStyle(.subheadline).foregroundStyle(supportingInk)
         }
     }
 
