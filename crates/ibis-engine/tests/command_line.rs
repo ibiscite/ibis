@@ -47,7 +47,7 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         "check",
         "retraction-check find-free-copy dead-link-check document:open-document document:check-document \
-         document:check-document-local document:check-document-for-shortcut document:compare-reply check-library document:check-library home/overview",
+         document:check-document-local document:recheck-document document:check-document-for-shortcut document:compare-reply check-library document:check-library home/overview",
     ),
     ("verify", "verify-citations check-copied-citation"),
     ("new-works", "document:answered"),
@@ -61,7 +61,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "share-references document:export-document document:export-references document:prepare-share \
          document:share home/save-share",
     ),
-    ("call", "archive-link save-archive-link"),
+    ("archive-link", "archive-link save-archive-link"),
     ("word bibliography", "word-bibliography"),
     ("word refresh", "word-refresh word-restyle"),
     (

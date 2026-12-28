@@ -91,7 +91,8 @@ front and can resume a recently dismissed draft.
 ## Check the engine contract
 
 The picker sends and decodes every engine call through `EngineContract.g.cs`,
-which `node scripts/gen.mjs` generates from the engine's method schemas. The
+which each build makes from the engine's method schemas. For an editor, run
+`node scripts/gen.mjs --native`. The
 contract test opens an invented library with the real private picker. It
 checks that the client can call the engine again before the Word write,
 that the write is still unconfirmed then, and that its receipt reaches disk.

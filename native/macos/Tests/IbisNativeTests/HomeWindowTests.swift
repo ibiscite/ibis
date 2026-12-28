@@ -676,7 +676,8 @@ final class HomeWindowTests: XCTestCase {
         let store = HomeStore(engine: engine, libraryFile: library, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in },
                               startHome: { request in
-                                  if request.work == .checkDocument(path: draft.path) { checks += 1 }
+                                  if request.work == .checkDocument(path: draft.path)
+                                      || request.work == .recheckDocument(path: draft.path) { checks += 1 }
                                   return try await engine.startHome(request)
                               }, noteRecentDocument: { _ in })
         store.open(draft, checkOnline: true)
@@ -814,6 +815,7 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { store.library?.undo != nil && !store.busy }
         XCTAssertNil(store.receipt)
         let window = try XCTUnwrap(controller.window)
+        store.shortcuts = try await store.engine.readSettings().homeShortcuts
         let find = try keyEvent("f", key: UInt16(kVK_ANSI_F), flags: .command, to: window)
         XCTAssertTrue(window.performKeyEquivalent(with: find))
         try await eventually { window.firstResponder is NSTextView }

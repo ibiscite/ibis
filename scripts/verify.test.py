@@ -168,6 +168,16 @@ class Selection(unittest.TestCase):
                         self.assertEqual(verify.check(command), 0)
                         run.assert_called_once_with(command, verify.finish)
 
+    def test_a_contract_change_alone_needs_the_mac_build(self):
+        for path in ("crates/ibis-core/src/contract/settings.rs", "crates/ibis-engine/src/settings/declaration.rs",
+                     "scripts/gen-swift.mjs", "native/macos/Package.swift"):
+            self.assertTrue(verify.swift_needs([path], "HEAD"), path)
+        self.assertFalse(verify.swift_needs(["crates/ibis-engine/src/kept.rs"], "HEAD"))
+        for before, needed in (("app-title = Ibis\ngone-word = Gone\n", True), ("app-title = Other words\n", False)):
+            with mock.patch.object(verify, "git", return_value=before), \
+                    mock.patch.object(verify.Path, "read_text", return_value="app-title = Ibis\nnew = New\n"):
+                self.assertEqual(verify.swift_needs(["locales/en-US.ftl"], "HEAD"), needed)
+
     def test_mixed_changes_still_generate_every_output(self):
         for path in ("crates/ibis-core/src/lib.rs", "crates/ibis-engine/src/kept.rs",
                      "locales/en-US.ftl", "scripts/gen.mjs", "docs/cli.md"):

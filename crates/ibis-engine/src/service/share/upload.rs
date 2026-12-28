@@ -3,7 +3,7 @@
 use super::{Content, READING_LIST, write_content, written};
 use crate::home::Words;
 use crate::online::{gist, zenodo};
-use crate::service::accounts::{self, UploadAccount};
+use crate::service::accounts::{self, ServiceAccount};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::home::HomeUploadOffer;
 use ibis_core::contract::settings::SettingsEntryPurpose;
@@ -13,7 +13,7 @@ use ibis_os::secrets::Account;
 #[derive(Default)]
 pub(crate) struct UploadPlan {
     pub(super) files: Vec<(String, Content)>,
-    offers: Vec<(String, UploadAccount, Fingerprint)>,
+    offers: Vec<(String, ServiceAccount, Fingerprint)>,
 }
 
 pub(crate) struct UploadResult {

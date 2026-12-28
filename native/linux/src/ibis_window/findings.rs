@@ -272,7 +272,7 @@ impl Home {
                     let check = button(&primary.label, true);
                     let path = tools.path.clone();
                     self.on_click(&check, move |home| {
-                        home.run(HomeWork::CheckDocument { path: path.clone() })
+                        home.run(HomeWork::RecheckDocument { path: path.clone() })
                     });
                     controls.append(&check);
                 }

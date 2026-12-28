@@ -415,6 +415,31 @@ fn reviewer_reply_offers_only_a_local_copy_of_a_unique_revision() {
     assert_eq!(fs::read_to_string(reply).unwrap(), response);
 }
 
+/// Adding a reference and undoing that check the document again, and must not
+/// send its links and cases when the person had only opened it.
+#[test]
+fn checking_again_goes_online_only_after_a_check_that_did() {
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.settings, r#"{"online_actions":true}"#).unwrap();
+    let path = fixture.path("invented.qmd");
+    fs::write(&path, "Read [@lantern2026].\n").unwrap();
+    let other = fixture.path("other.qmd");
+    fs::write(&other, "Read [@lantern2026].\n").unwrap();
+    let mut offline = |work: HomeWork| {
+        let local = Words(Language::default()).get("home-local-first");
+        fixture.report(work).note.is_some_and(|note| note.contains(&local))
+    };
+    let again = |path: &String| HomeWork::RecheckDocument { path: path.clone() };
+    assert!(offline(again(&path)));
+    assert!(offline(HomeWork::OpenDocument { path: path.clone() }));
+    assert!(offline(again(&path)));
+    assert!(!offline(HomeWork::CheckDocument { path: path.clone() }));
+    assert!(!offline(again(&path)) && !offline(again(&path)));
+    assert!(offline(again(&other)));
+    assert!(offline(HomeWork::OpenDocument { path: path.clone() }));
+    assert!(offline(again(&path)));
+}
+
 #[test]
 fn opening_checks_offline_even_when_online_actions_are_enabled() {
     let mut fixture = Fixture::new();
@@ -1392,6 +1417,29 @@ fn library_copy_keeps_the_numbered_style() {
         panic!("{}", entry.status);
     };
     assert_eq!(text, expected);
+}
+
+#[test]
+fn library_copy_says_which_key_is_missing() {
+    let mut fixture = Fixture::new();
+    let library = fixture.library.with_extension("csljson");
+    fs::write(
+        &library,
+        r#"[{"id":"lantern","type":"book","title":"An Invented Lantern"}]"#,
+    )
+    .unwrap();
+    fixture.library = library;
+    fixture.rows();
+    let loaded = ibis_sources::load_file(&fixture.library).unwrap();
+    let copy = fixture.run(HomeWork::CopyCitation {
+        items: vec![loaded.snapshot.objects()[0].object.id().clone()],
+        app: Some("org.example.writer".into()),
+    });
+    assert!(copy.result.is_none());
+    assert_eq!(
+        copy.status,
+        Words(Language::default()).problem(ibis_core::contract::CitationError::MissingKey.problem())
+    );
 }
 
 /// It counts under the app its list belongs to, or under Ibis.

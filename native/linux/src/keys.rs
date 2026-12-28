@@ -5,8 +5,40 @@ use gtk::{
     gdk, glib,
     prelude::{DisplayExtManual, EventControllerExt, GtkWindowExt, WidgetExt},
 };
+use ibis_core::contract::home::{HomeCommand, HomeShortcut};
 use ibis_core::contract::picker::{KeyModifier, PickerActionId, PickerKeyChord};
+use ibis_core::destination::System;
 use ibis_engine::keys::Binding;
+use std::cell::RefCell;
+
+thread_local! {
+    /// The Ibis window's saved keys, by what they do.
+    static HOME: RefCell<Vec<HomeShortcut>> =
+        RefCell::new(ibis_engine::keys::home_shortcuts(&Default::default(), System::Linux));
+}
+
+pub fn set_home(shortcuts: &[HomeShortcut]) {
+    HOME.replace(shortcuts.to_vec());
+}
+
+pub fn home_keys(command: HomeCommand) -> Vec<PickerKeyChord> {
+    HOME.with_borrow(|shortcuts| {
+        let shortcut = shortcuts.iter().find(|shortcut| shortcut.command == command);
+        shortcut.map(|shortcut| shortcut.keys.clone()).unwrap_or_default()
+    })
+}
+
+/// What a pressed key does in the Ibis window, and which of the command's keys it is.
+pub fn home_command(key: gdk::Key, code: u32, modifiers: gdk::ModifierType) -> Option<(HomeCommand, usize)> {
+    let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+    let pressed = Binding::parse(&binding(latin(key, code, modifiers), modifiers))?;
+    HOME.with_borrow(|shortcuts| {
+        shortcuts.iter().find_map(|shortcut| {
+            let at = shortcut.keys.iter().position(|key| Binding::from(key) == pressed)?;
+            Some((shortcut.command, at))
+        })
+    })
+}
 
 /// Engine commands this picker runs from a key, and the action each runs: the picker window's (`win`) or the application's (`app`).
 pub const ACTIONS: [(PickerActionId, &str); 8] = [
