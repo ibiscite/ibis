@@ -2531,16 +2531,11 @@ impl Reader {
         }
         self.pages_field.submit.set(false);
         self.dismiss_pages();
-        let passage = matches!(
-            params.action,
-            Action::Share
-                | Action::Copy
-                | Action::CopyWithCitation
-                | Action::Cite
-                | Action::Add
-                | Action::CiteSelection
-                | Action::Resume
-        )
+        let passage = (params.action.quotes()
+            || matches!(
+                params.action,
+                Action::Share | Action::Copy | Action::Cite | Action::Add | Action::CiteSelection | Action::Resume
+            ))
         .then(|| self.selection.borrow().turn);
         let proposing =
             (matches!(params.action, Action::LinkReference) || params.action.cites()) && self.link.get_visible();

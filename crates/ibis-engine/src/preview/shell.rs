@@ -315,6 +315,8 @@ fn commands() -> Vec<PreviewCommand> {
             Needs::Text,
             true,
         ),
+        (Action::StartComparison, "preview-start-comparison", Needs::Text, true),
+        (Action::AddToComparison, "preview-add-to-comparison", Needs::Text, true),
         (Action::CiteSelection, "preview-cite-selection", Needs::Selection, true),
         (Action::Add, "key-add-to-citation", Needs::Picker, true),
         (Action::UseOriginal, "preview-use-original", Needs::Text, false),
@@ -690,7 +692,7 @@ impl Shell {
                 {
                     view.new_attempt();
                     // Edits on another page cannot answer a question about this passage.
-                    if matches!(act.action, Action::CiteSelection | Action::CopyWithCitation)
+                    if (act.action == Action::CiteSelection || act.action.quotes())
                         && let (Some(page), Some(selection)) = (act.page, &view.selection)
                         && !(selection.first..=selection.last).contains(&page)
                     {
@@ -1014,7 +1016,7 @@ impl Shell {
     fn start(&mut self, doc: u64, work: PreviewWork, reply: ReplyTo) -> Result<Reply, EngineError> {
         let (view, state) = self.views.get(&doc).ok_or(ErrorCode::NotFound)?;
         let attempt = match &reply {
-            ReplyTo::Cite(Action::CopyWithCitation, _) => Some(state.attempt),
+            ReplyTo::Cite(action, _) if action.quotes() => Some(state.attempt),
             ReplyTo::Act(act) | ReplyTo::Link(act) if act.action.cites() && act.preview != Some(true) => {
                 Some(state.attempt)
             }
@@ -1562,15 +1564,11 @@ impl View {
 
     fn missing_selection(&self, action: Action) -> bool {
         (self.selection.is_some() || self.selection_unresolved)
-            && matches!(
-                action,
-                Action::Copy
-                    | Action::CopyWithCitation
-                    | Action::Cite
-                    | Action::Add
-                    | Action::CiteSelection
-                    | Action::Share
-            )
+            && (action.quotes()
+                || matches!(
+                    action,
+                    Action::Copy | Action::Cite | Action::Add | Action::CiteSelection | Action::Share
+                ))
     }
 
     fn require_selection(&self, id: u64) -> Result<&Selection, EngineError> {
@@ -2053,8 +2051,7 @@ impl View {
             });
         }
         let selected = self.selection.as_ref().filter(|s| {
-            matches!(act.action, Action::CiteSelection | Action::CopyWithCitation)
-                && !(s.first..=s.last).contains(&page)
+            (act.action == Action::CiteSelection || act.action.quotes()) && !(s.first..=s.last).contains(&page)
         });
         Reply::Effect {
             value: Effect::Page {
@@ -2200,11 +2197,17 @@ impl View {
                 };
                 return ready(effect(uri.map_or(Effect::None {}, |uri| Effect::Uri { uri })));
             }
-            Action::Cite | Action::Add | Action::CiteSelection | Action::CiteThrough | Action::CopyWithCitation => {}
+            Action::Cite
+            | Action::Add
+            | Action::CiteSelection
+            | Action::CiteThrough
+            | Action::CopyWithCitation
+            | Action::StartComparison
+            | Action::AddToComparison => {}
         }
         let item = info.source.reference.clone().ok_or(ErrorCode::BadInput)?;
         let (first, last) = selection.map_or((page, page), |selection| (selection.first, selection.last));
-        let quotes = matches!(act.action, Action::CopyWithCitation);
+        let quotes = act.action.quotes();
         let typed = act.pages.as_ref().and_then(PreviewPageField::typed);
         let typed = match typed.filter(|typed| !typed.is_empty()) {
             None => typed.map(|_| None),
@@ -2295,7 +2298,11 @@ impl View {
             strict: false,
             form: CitationForm::Normal,
             keep_order: false,
-            output: cx.output.clone().unwrap_or_else(crate::outputs::usual),
+            output: if comparison::takes(act.action) {
+                comparison::output()
+            } else {
+                cx.output.clone().unwrap_or_else(crate::outputs::usual)
+            },
             items: vec![CitationItem {
                 locator,
                 expected_cite: info.source.cite.clone(),
@@ -2368,7 +2375,20 @@ fn copy_citation(
     if let Some(reply) = proposal(act, request, &cite.text, false)? {
         return Ok(reply);
     }
+    if quote.is_none() && comparison::takes(act.action) {
+        return Err(ErrorCode::BadInput.into());
+    }
     if let Some(quote) = quote {
+        if comparison::takes(act.action) {
+            let (text, copied) = comparison::with(act.action, &quote, &cite.text);
+            let notice = notice.into_iter().chain([copied]).collect::<Vec<_>>().join(" ");
+            return Ok(effect(Effect::Copy {
+                text,
+                html: None,
+                rtf: None,
+                notice: Some(notice),
+            }));
+        }
         let text = format!("{quote} {}", cite.text);
         let html = cite.html.map(|citation| format!("{} {citation}", escape_html(&quote)));
         let rtf = cite.rtf.and_then(|citation| quote_rtf(&quote, &citation));

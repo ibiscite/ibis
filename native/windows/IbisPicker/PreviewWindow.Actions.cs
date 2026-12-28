@@ -950,7 +950,7 @@ public sealed partial class PreviewWindow
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
             return;
         // Pressed while the passage is read, an action on it waits below.
-        if (selectionRefused && action is ("copy" or "copy-with-citation" or "cite" or "add" or "cite-selection" or "share")
+        if (selectionRefused && action is ("copy" or "copy-with-citation" or "start-comparison" or "add-to-comparison" or "cite" or "add" or "cite-selection" or "share")
             || (selectionBlocked || selectionOrigin is not null) && action is "cite-through")
             return;
         int attempt = ++actionTurn;
@@ -967,7 +967,7 @@ public sealed partial class PreviewWindow
         var token = action == "share" ? passage.ReviewToken : read?.Token ?? lifetime.Token;
         try
         {
-            bool ofSelection = requiresSelection || action is "copy" or "copy-with-citation" or "cite" or "add" or "cite-selection" or "share";
+            bool ofSelection = requiresSelection || action is "copy" or "copy-with-citation" or "start-comparison" or "add-to-comparison" or "cite" or "add" or "cite-selection" or "share";
             int turn = passage.Turn;
             uint physical = place.Page;
             bool onPassage = passage.OnPage(physical);
@@ -984,7 +984,7 @@ public sealed partial class PreviewWindow
                 if (turn != passage.Turn || !result.Ready || !opened.SameHandle(document) || token.IsCancellationRequested)
                     return;
                 selectionId = result.Id;
-                if ((requiresSelection || action is "copy" or "copy-with-citation") && selectionId is null) return;
+                if ((requiresSelection || action is "copy" or "copy-with-citation" or "start-comparison" or "add-to-comparison") && selectionId is null) return;
                 // The field now shows this page. Cite Selection and quotations still belong to the passage.
                 if (selectionId is not null && !onPassage && action is not ("cite" or "add"))
                     field = null;
@@ -1022,7 +1022,7 @@ public sealed partial class PreviewWindow
                 RefreshCitation();
                 return;
             }
-            if (action is ("resume" or "copy-with-citation")
+            if (action is ("resume" or "copy-with-citation" or "start-comparison" or "add-to-comparison")
                 && (attempt != actionTurn || navigation != navigationTurn || turn != passage.Turn))
                 return;
             if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)

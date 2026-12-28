@@ -6314,6 +6314,8 @@ enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case citeSelection = "cite-selection"
     case citeThrough = "cite-through"
     case resume = "resume"
+    case startComparison = "start-comparison"
+    case addToComparison = "add-to-comparison"
     case clearSelection = "clear-selection"
 }
 
