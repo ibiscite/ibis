@@ -345,6 +345,11 @@ fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
         })
         .collect();
     let mut page = Page::new("settings-online-services", rows);
+    if let Some(path) = engine.settings_path()
+        && let Ok(settings) = crate::settings::load(path).cites()
+    {
+        page.groups.push(university_group(&settings.device));
+    }
     if !crate::resting::offered(crate::resting::Resting::Uploads) {
         return page;
     }
@@ -388,6 +393,53 @@ fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
         rows,
     });
     page
+}
+
+fn university_group(device: &super::Device) -> Group {
+    let word = |id| crate::catalogue::say(None, id, &[]);
+    let choose = |decision| change(Change::SetUniversityLibrary { decision });
+    let mut rows = Vec::new();
+    if device.university_library.as_deref() == Some("off") {
+        rows.push(Row::new("university-off", word("university-off")).button("university-change", choose(None)));
+    } else if let Some(library) = crate::online::university::Library::offered(device) {
+        let confirmed = library.confirmed(device);
+        let mut row = Row::new("university", library.label())
+            .help(word(if confirmed {
+                "university-confirmed"
+            } else {
+                "university-ask"
+            }))
+            .key("university_library");
+        if !confirmed {
+            row = row.button("university-use", choose(Some(library.token)));
+        }
+        rows.push(row.button("university-skip", choose(Some("off".into()))));
+    } else if device.university_domain.is_some() {
+        rows.push(Row::new("university-unknown", word("university-unknown")));
+    }
+    let mut domain = Row::new("university-domain", word("university-domain"))
+        .help(word("university-help"))
+        .key("university_domain");
+    if let Some(value) = device
+        .university_domain
+        .as_deref()
+        .and_then(crate::online::university::domain)
+    {
+        domain = domain
+            .value(value)
+            .button("university-clear", change(Change::SetUniversityDomain { domain: None }));
+    }
+    rows.push(domain);
+    let mut entry = Row::new("university-entry", word("university-entry"));
+    entry.controls.push(Control::UniversityDomain {
+        label: word("university-suggest"),
+        placeholder: "campus.example".into(),
+    });
+    rows.push(entry);
+    Group {
+        title: Some(word("university-title")),
+        rows,
+    }
 }
 
 fn install_page() -> Result<Page, EngineError> {
@@ -2024,6 +2076,41 @@ mod online_services_tests {
     };
 
     #[test]
+    fn university_library_buttons_apply_the_displayed_choice_and_allow_changing_it() {
+        use ibis_core::contract::settings::SettingsDetailAction;
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let submit = |request| change_settings(request, &owner, None, |_, _| unreachable!()).unwrap();
+        let panel = || super::university_group(&owner.read().cites().unwrap().device);
+        let press = |index: usize| {
+            let group = panel();
+            let Control::Button {
+                action: SettingsDetailAction::Change { request, .. },
+                ..
+            } = &group.rows[0].controls[index]
+            else {
+                panic!("missing choice")
+            };
+            submit(request.clone());
+        };
+        assert!(matches!(
+            panel().rows.last().unwrap().controls[0],
+            Control::UniversityDomain { .. }
+        ));
+        submit(SettingsChangeRequest::SetUniversityDomain {
+            domain: Some("lantern.example".into()),
+        });
+        assert!(panel().rows[0].label.contains("Lantern University"));
+        assert_eq!(panel().rows[0].controls.len(), 2);
+        press(0);
+        assert_eq!(panel().rows[0].controls.len(), 1);
+        press(0);
+        assert_eq!(panel().rows[0].id, "university-off");
+        press(0);
+        assert_eq!(panel().rows[0].controls.len(), 2);
+    }
+
+    #[test]
     fn service_switches_are_dimmed_while_online_actions_is_off() {
         crate::resting::wake();
         let directory = tempfile::tempdir().unwrap();
@@ -2045,7 +2132,10 @@ mod online_services_tests {
             .with_online_settings(owner.path().to_owned());
         let usable = |on| {
             let page = super::online_services(&set(on), &engine);
-            let purposes = page.groups[1]
+            let purposes = page
+                .groups
+                .last()
+                .unwrap()
                 .rows
                 .iter()
                 .flat_map(|row| &row.controls)

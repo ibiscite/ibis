@@ -7091,6 +7091,8 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetAttachmentText), "set-attachment-text")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetOnlineService), "set-online-service")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetUnpaywallEmail), "set-unpaywall-email")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetUniversityDomain), "set-university-domain")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetUniversityLibrary), "set-university-library")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAiQueryLog), "set-ai-query-log")]
 [JsonDerivedType(typeof(SettingsChangeRequestClearAiActivity), "clear-ai-activity")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetPinnedStyle), "set-pinned-style")]
@@ -7185,6 +7187,10 @@ public sealed partial record SettingsChangeRequestSetOnlineService(
     [property: JsonPropertyName("service"), JsonRequired] OnlineService Service) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetUnpaywallEmail(
     [property: JsonPropertyName("email")] string? Email = null) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetUniversityDomain(
+    [property: JsonPropertyName("domain")] string? Domain = null) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetUniversityLibrary(
+    [property: JsonPropertyName("decision")] string? Decision = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetAiQueryLog(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestClearAiActivity(
@@ -7288,6 +7294,7 @@ public sealed partial record SettingsDetailChoice(
 [JsonDerivedType(typeof(SettingsDetailControlButton), "button")]
 [JsonDerivedType(typeof(SettingsDetailControlToggle), "toggle")]
 [JsonDerivedType(typeof(SettingsDetailControlChoice), "choice")]
+[JsonDerivedType(typeof(SettingsDetailControlUniversityDomain), "university-domain")]
 [JsonDerivedType(typeof(SettingsDetailControlSecretEntry), "secret-entry")]
 [JsonDerivedType(typeof(SettingsDetailControlProjectName), "project-name")]
 public abstract partial record SettingsDetailControl;
@@ -7301,6 +7308,9 @@ public sealed partial record SettingsDetailControlToggle(
 public sealed partial record SettingsDetailControlChoice(
     [property: JsonPropertyName("options"), JsonRequired] SettingsDetailChoice[] Options,
     [property: JsonPropertyName("selected"), JsonRequired] string Selected) : SettingsDetailControl;
+public sealed partial record SettingsDetailControlUniversityDomain(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("placeholder"), JsonRequired] string Placeholder) : SettingsDetailControl;
 public sealed partial record SettingsDetailControlSecretEntry(
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("placeholder"), JsonRequired] string Placeholder,

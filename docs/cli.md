@@ -1346,7 +1346,20 @@ no online check, once Ibis has read Zotero while it was closed; a recent
 Crossref answer, which names the notice, takes its place.
 
 `check --online open-access` asks Unpaywall where a free copy is and says which version it
-is; check that its full text is the version you cite. `check --online identifiers`
+is. Check that its full text is the version you cite. If no copy is available, Ibis
+offers links for the DOI at your confirmed university library and then WorldCat.
+Open a link yourself to send the DOI. With Unpaywall off, a single DOI still
+gets these links while Online actions is on.
+
+Run `ibis settings get university_library` to review the name and host from
+Zotero’s local OpenURL preferences. Alternatively, set `ibis settings set
+university_domain DOMAIN` using only the part after the @ sign, then review
+the suggestion. Ibis recognizes a limited set of domains locally. Use the
+printed confirmation command to agree, or `ibis settings set university_library off`
+to decline. Set `university_library` to `null` to ask again or `university_domain`
+to `null` to return to Zotero.
+
+`check --online identifiers`
 checks DOI format and ISBN check digits on this computer, and with Crossref
 on, that each DOI resolves at doi.org and which works without a DOI have one
 with exactly the same title and year. `check --online names` asks ORCID which people

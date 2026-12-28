@@ -512,6 +512,12 @@ ibis_core::preference_table!(portable);
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Device {
+    /// An explicitly supplied domain and the decision for a particular resolver.
+    /// Never infer these from an account or include them in a backup.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub university_domain: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub university_library: Option<String>,
     /// Search destinations stay on the computer where the person enabled them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lab_catalogue: Option<crate::online::catalogue_search::LabCatalogue>,

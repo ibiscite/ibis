@@ -1366,7 +1366,11 @@ fn editor_row() -> Row {
 fn online_services_row() -> Row {
     Row {
         help: "settings-online-services-help",
-        search_words: &["settings-online-services-words"],
+        search_words: &[
+            "settings-online-services-words",
+            "university-title",
+            "university-domain",
+        ],
         ..detail(
             RowId::OnlineServices,
             "settings-online-services",

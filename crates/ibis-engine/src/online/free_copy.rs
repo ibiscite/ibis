@@ -15,6 +15,8 @@ pub const MAX_FREE_QUOTE_CHARS: usize = 1024;
 pub struct FreeCopyCheck {
     pub doi: String,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other_copies: Option<super::CopyOptions>,
     #[serde(flatten)]
     pub outcome: FreeCopyOutcome,
 }
@@ -65,6 +67,7 @@ impl Engine {
                 message: say("free-copy-disclosure", &[("doi", &doi), ("email", &email)]),
                 doi,
                 outcome: Preview { confirm: shown },
+                other_copies: None,
             });
         }
         let reader = self.pdf_reader().ok_or(ErrorCode::SourceUnavailable)?;
@@ -100,6 +103,16 @@ impl Engine {
             Found { pages: None } => say("free-copy-unknown-page", &[]),
             Found { pages: Some(pages) } => say("free-copy-found", &[("pages", pages)]),
         };
-        Ok(FreeCopyCheck { doi, message, outcome })
+        let other_copies = if matches!(outcome, NoCopy | Unchecked) {
+            super::CopyOptions::for_dois(self, language, std::iter::once(doi.as_str()))
+        } else {
+            None
+        };
+        Ok(FreeCopyCheck {
+            doi,
+            message,
+            outcome,
+            other_copies,
+        })
     }
 }

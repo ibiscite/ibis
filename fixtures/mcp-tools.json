@@ -2286,6 +2286,7 @@
             "not_checked": {
               "type": "integer"
             },
+            "other_copies": {},
             "unresolved_citations": {
               "type": "integer"
             }

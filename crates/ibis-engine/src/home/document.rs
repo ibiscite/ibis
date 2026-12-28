@@ -990,6 +990,10 @@ impl Work {
         report
             .actions
             .push(self.action(Target::BackToCheck { path: path.clone() }));
+        if let Some(options) = check.other_copies {
+            report.note = options.note;
+            report.findings = self.copy_links(options.links);
+        }
         if let online::FreeCopyOutcome::Preview { confirm } = check.outcome {
             report.form = Some(Box::new(HomeForm {
                 offer: self.offer(Target::FreeQuote {

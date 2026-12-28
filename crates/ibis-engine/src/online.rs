@@ -19,6 +19,7 @@ mod review;
 pub(crate) mod shared_bib;
 mod software;
 pub(crate) mod status;
+pub(crate) mod university;
 pub(crate) mod zenodo;
 
 include!(concat!(env!("OUT_DIR"), "/catalogues.rs"));
@@ -65,6 +66,7 @@ pub use review::{
     Suggestions, fixes,
 };
 pub(crate) use review::{identifiers, initials_of, names, open_access, open_access_checks, unpaywall_ready};
+pub use university::{CopyLink, CopyOptions};
 
 /// The filename supplies the stable ID. Named software is requested
 /// explicitly. Every other catalogue has its own Settings switch.

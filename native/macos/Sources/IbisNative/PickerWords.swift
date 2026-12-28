@@ -814,6 +814,8 @@ enum PickerWord {
     case shortcutsConfigure
     case shortcutsDescription
     case shortcutsUseDefault
+    case universityDomain
+    case universityTitle
     case verifyCommand
     case verifyCopiedCitation
     case welcomeCiteNext
@@ -1839,6 +1841,8 @@ enum PickerWords {
             .shortcutsConfigure: "إعداد الاختصار…",
             .shortcutsDescription: "انقر الاختصار، ثم اكتب اختصارًا جديدًا. يلغي Esc.",
             .shortcutsUseDefault: "استخدم الافتراضي",
+            .universityDomain: "نطاق البريد الجامعي",
+            .universityTitle: "مكتبة الجامعة",
             .verifyCommand: "تحقّق من الاستشهادات",
             .verifyCopiedCitation: "Check Copied Citation Locally",
             .welcomeCiteNext: "Try an Exact Page",
@@ -2800,6 +2804,8 @@ enum PickerWords {
             .shortcutsConfigure: "Configure Shortcut…",
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
             .shortcutsUseDefault: "Use Default",
+            .universityDomain: "University email domain",
+            .universityTitle: "University library",
             .verifyCommand: "Check Citations",
             .verifyCopiedCitation: "Check Copied Citation Locally",
             .welcomeCiteNext: "Try an Exact Page",
@@ -3761,6 +3767,8 @@ enum PickerWords {
             .shortcutsConfigure: "Configurar atajo…",
             .shortcutsDescription: "Haz clic en el atajo y pulsa la nueva combinación. Pulsa Esc para cancelar.",
             .shortcutsUseDefault: "Usar valor por omisión",
+            .universityDomain: "Dominio del correo universitario",
+            .universityTitle: "Biblioteca universitaria",
             .verifyCommand: "Comprobar citas",
             .verifyCopiedCitation: "Check Copied Citation Locally",
             .welcomeCiteNext: "Try an Exact Page",
@@ -4722,6 +4730,8 @@ enum PickerWords {
             .shortcutsConfigure: "ショートカットを設定…",
             .shortcutsDescription: "ショートカットをクリックして、新しいキーを入力します。Escキーでキャンセルできます。",
             .shortcutsUseDefault: "デフォルトを使用",
+            .universityDomain: "大学のメールドメイン",
+            .universityTitle: "大学図書館",
             .verifyCommand: "引用を確認",
             .verifyCopiedCitation: "Check Copied Citation Locally",
             .welcomeCiteNext: "Try an Exact Page",
@@ -5683,6 +5693,8 @@ enum PickerWords {
             .shortcutsConfigure: "配置快捷键…",
             .shortcutsDescription: "点按快捷键，然后输入新的快捷键。按 Esc 取消。",
             .shortcutsUseDefault: "使用默认",
+            .universityDomain: "大学邮箱域名",
+            .universityTitle: "大学图书馆",
             .verifyCommand: "检查引用",
             .verifyCopiedCitation: "Check Copied Citation Locally",
             .welcomeCiteNext: "Try an Exact Page",

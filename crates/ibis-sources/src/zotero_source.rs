@@ -2632,6 +2632,14 @@ fn roots() -> Result<discovery::DiscoveryRoots, ZoteroError> {
     ))
 }
 
+/// The selected local profile's resolver and optional display name. The caller
+/// must validate these untrusted preferences before displaying or using them.
+pub fn open_url(profile: Option<&str>) -> Option<(String, Option<String>)> {
+    let found = here().ok()?;
+    let path = chosen_directory(&found, profile).ok()?;
+    found.directories.into_iter().find(|dir| dir.path() == path)?.open_url
+}
+
 /// Better BibTeX on this computer, from Zotero's configuration.
 pub fn better_bibtex() -> discovery::BetterBibtex {
     roots()
@@ -2708,6 +2716,34 @@ mod tests {
         let found = discovery::discover(&roots);
         (home, found)
     }
+    #[test]
+    fn university_library_discovery_reads_only_explicit_resolvers_and_redacts_them() {
+        let (home, _) = registry(&[("One", "/invented/home"), ("Two", "/invented/work")]);
+        let roots = discovery::DiscoveryRoots::new(discovery::Platform::Linux, home.path().into(), None);
+        let prefs = home.path().join(".zotero/zotero/p1/prefs.js");
+        std::fs::write(
+            &prefs,
+            r#"
+            user_pref("extensions.zotero.openURL.name", "Lantern University");
+            user_pref("extensions.zotero.openURL.resolver", "https://lantern.example/openurl");
+        "#,
+        )
+        .unwrap();
+        let found = discovery::discover(&roots);
+        assert!(chosen_directory(&found, None).is_err());
+        assert!(found.directories[0].open_url.is_none());
+        assert_eq!(
+            found.directories[1].open_url,
+            Some((
+                "https://lantern.example/openurl".into(),
+                Some("Lantern University".into())
+            ))
+        );
+        assert!(!format!("{found:?}").contains("lantern.example"));
+        std::fs::write(prefs, "user_pref(broken").unwrap();
+        assert!(chosen_directory(&discovery::discover(&roots), Some("Two")).is_err());
+    }
+
     #[test]
     fn a_profiles_ini_with_several_profiles_asks_and_a_choice_reads_that_one() {
         let (_home, found) = registry(&[("Home", "/invented/home"), ("Work", "/invented/work")]);

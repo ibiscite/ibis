@@ -90,6 +90,9 @@ pub struct OpenAccessCheck {
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct OpenAccessResult {
     pub checks: Vec<OpenAccessCheck>,
+    /// Browser links for works without a free copy, offered only to a person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_copies: Option<super::CopyOptions>,
     pub not_checked: usize,
     pub unresolved_citations: usize,
 }
@@ -568,9 +571,32 @@ pub(crate) fn open_access(
     request: CheckOnlineRequest,
     cancel: &Cancellation,
 ) -> Answer<OpenAccessResult> {
-    let ready = unpaywall_ready(engine, cancel)?;
-    let (dois, unresolved_citations) = inputs(engine, request.target, Kind::Doi, cancel)?;
-    let checks = open_access_checks(engine, ready, dois, cancel)?;
+    let (checks, unresolved_citations) = match unpaywall_ready(engine, cancel) {
+        Ok(ready) => {
+            let (dois, unresolved) = inputs(engine, request.target, Kind::Doi, cancel)?;
+            (open_access_checks(engine, ready, dois, cancel)?, unresolved)
+        }
+        // A single explicit DOI can still be opened by hand without enabling
+        // Unpaywall. Keep the master switch and batch/assistant permissions.
+        Err(error)
+            if !engine.for_ai_app
+                && error.reason == Some(ErrorReason::OnlineServiceOff)
+                && matches!(request.target, CheckScope::One { .. }) =>
+        {
+            let (dois, unresolved) = inputs(engine, request.target, Kind::Doi, cancel)?;
+            (
+                dois.into_iter()
+                    .map(|doi| OpenAccessCheck {
+                        doi,
+                        status: OpenAccessStatus::CouldNotCheck,
+                        open_access: None,
+                    })
+                    .collect(),
+                unresolved,
+            )
+        }
+        Err(error) => return Err(error),
+    };
     let mut text = lines(
         checks.iter().map(open_access_line),
         "No DOIs to check.",
@@ -586,9 +612,21 @@ pub(crate) fn open_access(
         text.push('\n');
         text.push_str(&note);
     }
+    let other_copies = super::CopyOptions::for_dois(
+        engine,
+        None,
+        checks
+            .iter()
+            .filter(|check| free_location(check).is_none())
+            .map(|check| check.doi.as_str()),
+    );
+    if let Some(options) = &other_copies {
+        options.append_to(&mut text);
+    }
     answer(
         OpenAccessResult {
             checks,
+            other_copies,
             not_checked,
             unresolved_citations,
         },
@@ -674,13 +712,16 @@ pub(crate) fn open_access_checks(
     Ok(checks)
 }
 
-fn open_access_line(check: &OpenAccessCheck) -> String {
-    let free = check
+fn free_location(check: &OpenAccessCheck) -> Option<(&OpenAccess, &String)> {
+    check
         .open_access
         .as_ref()
         .filter(|found| found.is_oa)
-        .and_then(|found| found.pdf_url.as_ref().or(found.url.as_ref()).map(|url| (found, url)));
-    match (check.status, free) {
+        .and_then(|found| found.pdf_url.as_ref().or(found.url.as_ref()).map(|url| (found, url)))
+}
+
+fn open_access_line(check: &OpenAccessCheck) -> String {
+    match (check.status, free_location(check)) {
         (_, Some((found, url))) => word(
             "online-oa-free",
             &[

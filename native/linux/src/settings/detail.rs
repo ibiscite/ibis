@@ -323,6 +323,28 @@ impl Content {
                     entry = Some(field.upcast());
                     named = true;
                 }
+                Control::UniversityDomain { placeholder, label } => {
+                    let field = adw::EntryRow::builder()
+                        .title(format!("{} · {placeholder}", row.label))
+                        .use_markup(false)
+                        .show_apply_button(true)
+                        .build();
+                    field
+                        .upcast_ref::<gtk::Widget>()
+                        .update_property(&[gtk::accessible::Property::Description(&label)]);
+                    let content = Rc::downgrade(self);
+                    field.connect_apply(move |field| {
+                        let domain = field.text().trim().to_owned();
+                        if let Some(content) = content.upgrade().filter(|_| !domain.is_empty()) {
+                            content.perform(Effect::Change {
+                                request: Change::SetUniversityDomain { domain: Some(domain) },
+                                return_to_parent: false,
+                            });
+                        }
+                    });
+                    entry = Some(field.upcast());
+                    named = true;
+                }
                 Control::SecretEntry {
                     placeholder, purpose, ..
                 } => {
