@@ -1584,6 +1584,14 @@ class LibraryPage:
             assert text, "Return left the clipboard empty"
             return text
 
+    def picker_says(self):
+        """Every text on the picker, which holds invented references only."""
+        try:
+            return " | ".join(plain(node.name) for node in walk(self.frame) if node.getRole() == pyatspi.ROLE_LABEL
+                              and node.name and node.getState().contains(pyatspi.STATE_SHOWING)) or "nothing"
+        except GLib.Error:
+            return "a list that is changing"
+
 
 def library_page(_frame, _citation, reopen, app):
     with tempfile.TemporaryDirectory() as folder, clipboard_writes() as watch:

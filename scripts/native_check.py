@@ -34,7 +34,9 @@ _CATALOGUE = {
 
 
 def say(message, **args):
-    return re.sub(r"\{ \$(\w+) \}", lambda match: args[match[1]], _CATALOGUE[message])
+    # A sentence may name a button by the button's own message.
+    text = re.sub(r"\{ ([a-z][a-z0-9-]*) \}", lambda match: say(match[1], **args), _CATALOGUE[message])
+    return re.sub(r"\{ \$(\w+) \}", lambda match: args[match[1]], text)
 
 
 def say_variant(message, variant):
@@ -180,7 +182,7 @@ def library(app, step):
         app.take(say("choice-library-file"))
         app.choose_library(file)
 
-    with step("library-switch", alone=True) as look:
+    with step("library-switch") as look:  # What the next steps add goes into the library chosen here.
         # A file without references leaves the picker empty. Everything after this is added to it.
         shelf.write_text("", encoding="utf-8")
         undo_switch = say("picker-undo")
@@ -372,7 +374,9 @@ def cites(app, citation, when):
     # The text can be a person's own, from the clipboard. Only what this check itself can cite is said.
     if text and not re.fullmatch(r"\((; |(Taylor, 2026|Vale, 2020|Okoro, 2021|Fen, 2021)(, p\. \d+)?)+\)", text):
         text = "something else"
-    assert text == citation, f"{when} Return cited {text or 'nothing'}, not {citation}"
+    # Without a citation, the picker's own message tells a refused copy from a lost key.
+    said = "" if text or not hasattr(app, "picker_says") else f". The picker shows: {app.picker_says()}"
+    assert text == citation, f"{when} Return cited {text or 'nothing'}, not {citation}{said}"
 
 
 class PasteExpired(AssertionError):

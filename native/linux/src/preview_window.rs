@@ -258,7 +258,7 @@ pub fn peek(
                     }) => (message, recovery, retry),
                     _ => (word("picker-native-request-failed"), None, false),
                 };
-                view.append(&gtk::Label::new(Some(&message)));
+                view.append(&gtk::Label::builder().label(&message).wrap(true).xalign(0.0).build());
                 if retry {
                     let button = gtk::Button::with_label(&word("preview-retry"));
                     let retry_slot = slot.clone();
@@ -368,7 +368,14 @@ pub fn peek(
             return;
         };
         if let Some(text) = proposal.as_ref().map(|(text, _, _)| text).or(correction.as_ref()) {
-            view.append(&gtk::Label::builder().label(text).wrap(true).selectable(true).build());
+            view.append(
+                &gtk::Label::builder()
+                    .label(text)
+                    .wrap(true)
+                    .xalign(0.0)
+                    .selectable(true)
+                    .build(),
+            );
         }
         let controls = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
         let failed = gtk::Label::builder()
