@@ -2365,6 +2365,44 @@ public sealed partial record HomeCloudFolder(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("service"), JsonRequired] CloudService Service);
 
+[JsonConverter(typeof(HomeCommandConverter))]
+public enum HomeCommand { FindReferences, NewReference, ShowDetails, RefreshLibrary, SelectAll, UndoChange, PasteReferences, ShowPage }
+
+internal sealed class HomeCommandConverter : JsonConverter<HomeCommand>
+{
+    internal static HomeCommand? Parse(string? wire) => wire switch
+    {
+        "find-references" => HomeCommand.FindReferences,
+        "new-reference" => HomeCommand.NewReference,
+        "show-details" => HomeCommand.ShowDetails,
+        "refresh-library" => HomeCommand.RefreshLibrary,
+        "select-all" => HomeCommand.SelectAll,
+        "undo-change" => HomeCommand.UndoChange,
+        "paste-references" => HomeCommand.PasteReferences,
+        "show-page" => HomeCommand.ShowPage,
+        _ => null,
+    };
+
+    internal static string Wire(HomeCommand value) => value switch
+    {
+        HomeCommand.FindReferences => "find-references",
+        HomeCommand.NewReference => "new-reference",
+        HomeCommand.ShowDetails => "show-details",
+        HomeCommand.RefreshLibrary => "refresh-library",
+        HomeCommand.SelectAll => "select-all",
+        HomeCommand.UndoChange => "undo-change",
+        HomeCommand.PasteReferences => "paste-references",
+        HomeCommand.ShowPage => "show-page",
+        _ => throw new JsonException($"Unknown HomeCommand {value}"),
+    };
+
+    public override HomeCommand Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown HomeCommand");
+
+    public override void Write(Utf8JsonWriter writer, HomeCommand value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record HomeCorrection(
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("line"), JsonRequired] HomeLineChange Line,
@@ -3119,6 +3157,10 @@ public sealed partial record HomeShareWords(
     [property: JsonPropertyName("share"), JsonRequired] string Share,
     [property: JsonPropertyName("style"), JsonRequired] string Style,
     [property: JsonPropertyName("title"), JsonRequired] string Title);
+
+public sealed partial record HomeShortcut(
+    [property: JsonPropertyName("command"), JsonRequired] HomeCommand Command,
+    [property: JsonPropertyName("keys"), JsonRequired] PickerKeyChord[] Keys);
 
 public sealed partial record HomeStartRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
@@ -7227,7 +7269,7 @@ public sealed partial record SettingsChangeRequestSetShortcut(
 public sealed partial record SettingsChangeRequestSetEditorEndpoint(
     [property: JsonPropertyName("on"), JsonRequired] bool On) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetKey(
-    [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command,
+    [property: JsonPropertyName("row"), JsonRequired] SettingsRowId Row,
     [property: JsonPropertyName("binding")] string? Binding = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetAppDelivery(
     [property: JsonPropertyName("app"), JsonRequired] string App,
@@ -7645,9 +7687,9 @@ public sealed partial record SettingsHit(
     [property: JsonPropertyName("row"), JsonRequired] SettingsRowId Row);
 
 public sealed partial record SettingsKey(
-    [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command,
     [property: JsonPropertyName("custom"), JsonRequired] bool Custom,
-    [property: JsonPropertyName("keys"), JsonRequired] PickerKeyChord[] Keys);
+    [property: JsonPropertyName("keys"), JsonRequired] PickerKeyChord[] Keys,
+    [property: JsonPropertyName("row")] SettingsRowId? Row = null);
 
 public sealed partial record SettingsLibrary(
     [property: JsonPropertyName("missing"), JsonRequired] bool Missing,
@@ -7913,6 +7955,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("editor_endpoint"), JsonRequired] SettingsEditorEndpoint EditorEndpoint,
     [property: JsonPropertyName("file"), JsonRequired] SettingsFile File,
     [property: JsonPropertyName("first_run"), JsonRequired] bool FirstRun,
+    [property: JsonPropertyName("home_shortcuts"), JsonRequired] HomeShortcut[] HomeShortcuts,
     [property: JsonPropertyName("keys"), JsonRequired] SettingsKey[] Keys,
     [property: JsonPropertyName("libraries"), JsonRequired] SettingsLibrary[] Libraries,
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
@@ -7952,7 +7995,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_web")] string[]? ZoteroWeb = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, AlwaysAddPage, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionLibreOffice, ConnectionGoogleDocs, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, RepairIbis, RemoveIbis, WordPane, ObsidianVaults, EditorEndpoint, KeyPage, KeyCitationDetails, KeyAddReference, KeyPeek, KeyQuickLookPdf, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyCopyEntry, KeyReferenceList, KeyClearSearch, KeySuggestClipboard, KeySearchFromScreen, KeyReadPagePhoto, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyCheckCopiedCitation, KeyLocateLibrary, KeyChooseLibrary, KeyChooseManuscript, KeyReload, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle, ZoteroWeb, SharedBib }
+public enum SettingsRowId { Shortcut, GeneralShortcut, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, AlwaysAddPage, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionLibreOffice, ConnectionGoogleDocs, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, RepairIbis, RemoveIbis, WordPane, ObsidianVaults, EditorEndpoint, KeyReaderFind, KeyReaderNextMatch, KeyReaderPreviousMatch, KeyReaderGoToPage, KeyReaderBack, KeyReaderForward, KeyReaderSidebar, KeyReaderZoomIn, KeyReaderZoomOut, KeyReaderZoomReset, KeyReaderPrint, KeyHomeFind, KeyHomeAdd, KeyHomeDetails, KeyHomeRefresh, KeyPage, KeyCitationDetails, KeyAddReference, KeyPeek, KeyQuickLookPdf, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyCopyEntry, KeyReferenceList, KeyClearSearch, KeySuggestClipboard, KeySearchFromScreen, KeyReadPagePhoto, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyCheckCopiedCitation, KeyLocateLibrary, KeyChooseLibrary, KeyChooseManuscript, KeyReload, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle, ZoteroWeb, SharedBib }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -8040,6 +8083,21 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "word-pane" => SettingsRowId.WordPane,
         "obsidian-vaults" => SettingsRowId.ObsidianVaults,
         "editor-endpoint" => SettingsRowId.EditorEndpoint,
+        "key-reader-find" => SettingsRowId.KeyReaderFind,
+        "key-reader-next-match" => SettingsRowId.KeyReaderNextMatch,
+        "key-reader-previous-match" => SettingsRowId.KeyReaderPreviousMatch,
+        "key-reader-go-to-page" => SettingsRowId.KeyReaderGoToPage,
+        "key-reader-back" => SettingsRowId.KeyReaderBack,
+        "key-reader-forward" => SettingsRowId.KeyReaderForward,
+        "key-reader-sidebar" => SettingsRowId.KeyReaderSidebar,
+        "key-reader-zoom-in" => SettingsRowId.KeyReaderZoomIn,
+        "key-reader-zoom-out" => SettingsRowId.KeyReaderZoomOut,
+        "key-reader-zoom-reset" => SettingsRowId.KeyReaderZoomReset,
+        "key-reader-print" => SettingsRowId.KeyReaderPrint,
+        "key-home-find" => SettingsRowId.KeyHomeFind,
+        "key-home-add" => SettingsRowId.KeyHomeAdd,
+        "key-home-details" => SettingsRowId.KeyHomeDetails,
+        "key-home-refresh" => SettingsRowId.KeyHomeRefresh,
         "key-page" => SettingsRowId.KeyPage,
         "key-citation-details" => SettingsRowId.KeyCitationDetails,
         "key-add-reference" => SettingsRowId.KeyAddReference,
@@ -8184,6 +8242,21 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.WordPane => "word-pane",
         SettingsRowId.ObsidianVaults => "obsidian-vaults",
         SettingsRowId.EditorEndpoint => "editor-endpoint",
+        SettingsRowId.KeyReaderFind => "key-reader-find",
+        SettingsRowId.KeyReaderNextMatch => "key-reader-next-match",
+        SettingsRowId.KeyReaderPreviousMatch => "key-reader-previous-match",
+        SettingsRowId.KeyReaderGoToPage => "key-reader-go-to-page",
+        SettingsRowId.KeyReaderBack => "key-reader-back",
+        SettingsRowId.KeyReaderForward => "key-reader-forward",
+        SettingsRowId.KeyReaderSidebar => "key-reader-sidebar",
+        SettingsRowId.KeyReaderZoomIn => "key-reader-zoom-in",
+        SettingsRowId.KeyReaderZoomOut => "key-reader-zoom-out",
+        SettingsRowId.KeyReaderZoomReset => "key-reader-zoom-reset",
+        SettingsRowId.KeyReaderPrint => "key-reader-print",
+        SettingsRowId.KeyHomeFind => "key-home-find",
+        SettingsRowId.KeyHomeAdd => "key-home-add",
+        SettingsRowId.KeyHomeDetails => "key-home-details",
+        SettingsRowId.KeyHomeRefresh => "key-home-refresh",
         SettingsRowId.KeyPage => "key-page",
         SettingsRowId.KeyCitationDetails => "key-citation-details",
         SettingsRowId.KeyAddReference => "key-add-reference",

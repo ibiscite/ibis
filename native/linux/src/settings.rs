@@ -14,7 +14,6 @@ use crate::layout_tokens::design;
 use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use ibis_core::contract::picker::PickerActionId;
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsLibrarySourceId,
     SettingsLibrarySources, SettingsManagerLine, SettingsResult,
@@ -201,7 +200,7 @@ impl Settings {
         declaration: Rc<Declaration>,
         select: impl Fn(LibraryChoice) + 'static,
         select_preference: impl Fn(Preference, PreferenceValue) + 'static,
-        set_key: impl Fn(PickerActionId, Option<String>) + 'static,
+        set_key: impl Fn(RowId, Option<String>) + 'static,
         settings_act: impl Fn(SettingsAct) + 'static,
         allow_paste: impl Fn(&gtk::Window) + 'static,
     ) -> Self {
@@ -310,8 +309,8 @@ impl Settings {
                         _ => None,
                     };
                     let rendered = match row.control {
-                        Control::Shortcut { .. } if let Binding::PickerKey { command } = row.binding => {
-                            let key = KeyRow::new(row, &declaration.words, command);
+                        Control::Shortcut { .. } if matches!(row.binding, Binding::Command) => {
+                            let key = KeyRow::new(row, &declaration.words);
                             let rendered = key.row.clone();
                             keys.push(key);
                             rendered
@@ -543,9 +542,6 @@ impl Settings {
                 for inline in &inline_pages {
                     shown.add(inline);
                 }
-            }
-            if page.id == PageId::Shortcuts {
-                crate::preview_window::append_preferences(&shown);
             }
             pages.add_titled_with_icon(&shown, Some(page.title), text(page.title), page.symbol);
         }
@@ -1289,18 +1285,18 @@ fn show_shortcut(row: &adw::ActionRow, status: Option<&str>) {
 struct KeyRows {
     rows: Vec<KeyRow>,
     /// The command whose button waits for a key.
-    recording: Cell<Option<PickerActionId>>,
+    recording: Cell<Option<RowId>>,
     /// Takes the keys of `window` while a button waits. Put there anew each time, so that it comes
     /// before every other shortcut of Settings.
     pressed: gtk::EventControllerKey,
     window: glib::WeakRef<adw::Window>,
-    /// The command last changed, whose row shows the engine's refusal.
-    asked: Cell<Option<PickerActionId>>,
-    set_key: Box<dyn Fn(PickerActionId, Option<String>)>,
+    /// The row last changed, which shows the engine's refusal.
+    asked: Cell<Option<RowId>>,
+    set_key: Box<dyn Fn(RowId, Option<String>)>,
 }
 
 struct KeyRow {
-    command: PickerActionId,
+    id: RowId,
     row: adw::ActionRow,
     record: gtk::Button,
     reset: gtk::Button,
@@ -1310,7 +1306,7 @@ struct KeyRow {
 }
 
 impl KeyRow {
-    fn new(row: &Row, words: &BTreeMap<&'static str, String>, command: PickerActionId) -> Self {
+    fn new(row: &Row, words: &BTreeMap<&'static str, String>) -> Self {
         let help_line = words[row.help_line].clone();
         let shown = word("shortcuts-not-assigned");
         let record = gtk::Button::builder()
@@ -1334,7 +1330,7 @@ impl KeyRow {
         shown_row.add_suffix(&record);
         shown_row.set_activatable_widget(Some(&record));
         Self {
-            command,
+            id: row.id,
             row: shown_row,
             record,
             reset,
@@ -1348,7 +1344,7 @@ impl KeyRows {
     fn new(
         rows: Vec<KeyRow>,
         window: &adw::Window,
-        set_key: impl Fn(PickerActionId, Option<String>) + 'static,
+        set_key: impl Fn(RowId, Option<String>) + 'static,
     ) -> Rc<Self> {
         let keys = Rc::new(Self {
             rows,
@@ -1359,29 +1355,29 @@ impl KeyRows {
             set_key: Box::new(set_key),
         });
         for row in &keys.rows {
-            let command = row.command;
+            let id = row.id;
             let weak = Rc::downgrade(&keys);
             row.record.connect_clicked(move |_| {
                 if let Some(keys) = weak.upgrade() {
-                    let next = (keys.recording.get() != Some(command)).then_some(command);
+                    let next = (keys.recording.get() != Some(id)).then_some(id);
                     keys.record(next);
                 }
             });
             let weak = Rc::downgrade(&keys);
             row.reset.connect_clicked(move |_| {
                 if let Some(keys) = weak.upgrade() {
-                    keys.change(command, None);
+                    keys.change(id, None);
                 }
             });
         }
-        // The next key pressed while a button waits becomes that command's key.
+        // The next key pressed while a button waits becomes that row's key.
         keys.pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(&keys);
         keys.pressed.connect_key_pressed(move |_, key, code, state| {
             let Some(keys) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
-            let Some(command) = keys.recording.get() else {
+            let Some(id) = keys.recording.get() else {
                 return glib::Propagation::Proceed;
             };
             if crate::keys::is_modifier(key) {
@@ -1392,7 +1388,7 @@ impl KeyRows {
                 keys.record(None);
             } else {
                 let key = crate::keys::latin(key, code, modifiers);
-                keys.change(command, Some(crate::keys::binding(key, modifiers)));
+                keys.change(id, Some(crate::keys::binding(key, modifiers)));
             }
             glib::Propagation::Stop
         });
@@ -1405,17 +1401,17 @@ impl KeyRows {
         keys
     }
 
-    fn record(&self, command: Option<PickerActionId>) {
-        self.recording.set(command);
+    fn record(&self, id: Option<RowId>) {
+        self.recording.set(id);
         if let Some(window) = self.window.upgrade() {
-            match (command, self.pressed.widget()) {
+            match (id, self.pressed.widget()) {
                 (Some(_), None) => window.add_controller(self.pressed.clone()),
                 (None, Some(_)) => window.remove_controller(&self.pressed),
                 _ => {}
             }
         }
         for row in &self.rows {
-            let label = if command == Some(row.command) {
+            let label = if id == Some(row.id) {
                 word("shortcuts-record")
             } else {
                 row.shown.borrow().clone()
@@ -1424,11 +1420,11 @@ impl KeyRows {
         }
     }
 
-    fn change(&self, command: PickerActionId, binding: Option<String>) {
+    fn change(&self, id: RowId, binding: Option<String>) {
         self.record(None);
-        self.asked.set(Some(command));
+        self.asked.set(Some(id));
         self.set_enabled(false);
-        (self.set_key)(command, binding);
+        (self.set_key)(id, binding);
     }
 
     fn set_enabled(&self, enabled: bool) {
@@ -1441,14 +1437,14 @@ impl KeyRows {
     fn saved(&self, state: &SettingsResult) {
         let asked = self.asked.take();
         for row in &self.rows {
-            let saved = state.keys.iter().find(|key| key.command == row.command);
+            let saved = state.keys.iter().find(|key| key.row == Some(row.id));
             row.shown.replace(
                 saved
                     .and_then(|key| key.keys.first())
                     .map_or_else(|| word("shortcuts-not-assigned"), crate::keys::shown),
             );
             row.reset.set_visible(saved.is_some_and(|key| key.custom));
-            let refusal = state.key_refusal.as_deref().filter(|_| asked == Some(row.command));
+            let refusal = state.key_refusal.as_deref().filter(|_| asked == Some(row.id));
             row.row.set_subtitle(refusal.unwrap_or(&row.help_line));
         }
         self.record(self.recording.get());
@@ -1457,7 +1453,7 @@ impl KeyRows {
 
     fn rejected(&self) {
         let asked = self.asked.take();
-        if let Some(row) = self.rows.iter().find(|row| Some(row.command) == asked) {
+        if let Some(row) = self.rows.iter().find(|row| Some(row.id) == asked) {
             row.row.set_subtitle(&word("settings-choice-failed"));
         }
         self.set_enabled(true);
@@ -1989,7 +1985,7 @@ mod tests {
             .keys
             .rows
             .iter()
-            .find(|row| row.command == PickerActionId::ResetTextSize)
+            .find(|row| row.id == RowId::KeyResetTextSize)
             .unwrap()
             .row;
         search.set_text("text size");
