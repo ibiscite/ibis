@@ -690,7 +690,8 @@ impl Engine {
     /// `granted`, for something outside Ibis the person let use no others. Their
     /// ids are found before anything is read, so a library that is off is never
     /// read, synced or searched, and trouble with it stops nothing. Nothing here
-    /// changes the libraries, syncs or index of the engine it came from. It never
+    /// changes the libraries, syncs or index of the engine it came from. A Zotero
+    /// profile nothing tells from another opens none of its libraries. It never
     /// opens another file later either, so nothing it answers, suggests or looks
     /// up online can come from one.
     pub(crate) fn open_granted(
@@ -729,12 +730,15 @@ impl Engine {
             }
         };
         let chosen = chosen.filter(|_| ids.is_subset(granted)).ok_or_else(not_granted)?;
+        let ids = Arc::new(ids);
+        // Zotero may change to another profile once it was asked, so each read
+        // of it asks again before it asks for an item.
+        engine.resources.only(ids.clone());
         let engine = Self {
-            granted: Some(Arc::new(ids)),
+            granted: Some(ids),
             ..engine
         };
         engine.open_chosen(Some(&chosen), profile, cancel)?;
-        // Zotero may have changed to another profile since it was asked.
         for library in engine.state()?.libraries.keys() {
             engine.check_granted(library)?;
         }

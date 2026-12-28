@@ -871,7 +871,11 @@ pub(crate) fn change_spotlight(
     engine: impl FnOnce() -> Result<Engine, EngineError>,
 ) -> Result<SpotlightChangeResult, EngineError> {
     let SpotlightChangeRequest { library, enabled } = request;
-    change_grant(library, enabled, owner, engine, |device| {
+    let open = |engine: Engine, saved: &settings::Settings, _: &LibraryId| {
+        open(&engine, saved, None, &Cancellation::default())?;
+        Ok(engine)
+    };
+    change_grant(library, enabled, owner, engine, open, |device| {
         &mut device.spotlight_libraries
     })?;
     Ok(SpotlightChangeResult { enabled })
@@ -884,7 +888,17 @@ pub(crate) fn change_shortcuts(
     engine: impl FnOnce() -> Result<Engine, EngineError>,
 ) -> Result<ShortcutsChangeResult, EngineError> {
     let ShortcutsChangeRequest { library, enabled } = request;
-    change_grant(library, enabled, owner, engine, |device| {
+    // Opened as a shortcut will, so one no shortcut could open is not turned on.
+    let open = |engine: Engine, saved: &settings::Settings, library: &LibraryId| {
+        let mut saved = saved.clone();
+        saved.device.shortcuts_libraries = BTreeSet::from([library.clone()]);
+        shortcuts_engine(&engine, &saved, &Cancellation::default()).map_err(|error| match error.reason {
+            // Its advice is to turn this on.
+            Some(ErrorReason::ShortcutsPermission) => ErrorCode::NotFound.into(),
+            _ => error,
+        })
+    };
+    change_grant(library, enabled, owner, engine, open, |device| {
         &mut device.shortcuts_libraries
     })?;
     Ok(ShortcutsChangeResult { enabled })
@@ -895,13 +909,13 @@ fn change_grant(
     enabled: bool,
     owner: &settings::Owner,
     engine: impl FnOnce() -> Result<Engine, EngineError>,
+    open: impl FnOnce(Engine, &settings::Settings, &LibraryId) -> Result<Engine, EngineError>,
     grants: fn(&mut settings::Device) -> &mut BTreeSet<LibraryId>,
 ) -> Result<(), EngineError> {
     let loaded = owner.read();
     let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
     if enabled {
-        let engine = engine()?;
-        open(&engine, saved, None, &Cancellation::default())?;
+        let engine = open(engine()?, saved, &library)?;
         if !engine
             .libraries()?
             .libraries
@@ -1670,6 +1684,46 @@ mod tests {
         let shared = settings::LibrarySetting::SharedBib("https://example.org/off.bib".parse().unwrap());
         let opened = whole.open_granted(&shared, &granted, None, &cancel);
         assert_eq!(opened.err().unwrap().reason, refused);
+    }
+
+    #[test]
+    fn shortcuts_are_not_let_in_to_a_zotero_profile_without_an_account() {
+        use crate::service::sources::tests::{invented_profiles, sign_in};
+        let fixture = Library::new(REFERENCES);
+        let home = crate::test_support::scratch().unwrap();
+        let new = invented_profiles(home.path(), 0);
+        let libraries = vec![ibis_core::zotero::Library::User];
+        let chosen = settings::LibrarySetting::Zotero(settings::ZoteroLibraries::new(libraries).unwrap());
+        let changed = fixture.settings.change(|saved| {
+            saved.portable.library = Some(chosen);
+            saved.device.zotero_profile = Some("Invented library".into());
+            Ok::<_, settings::SettingsError>(())
+        });
+        assert!(changed.is_ok());
+        let turn_on = || {
+            let engine = new().unwrap();
+            let loaded = fixture.settings.read();
+            open(&engine, loaded.cites().ok().unwrap(), None, &Cancellation::default()).unwrap();
+            let library = engine.libraries().unwrap().libraries[0].id.clone();
+            let request = ShortcutsChangeRequest { library, enabled: true };
+            let changed = change_shortcuts(request, &fixture.settings, &new);
+            let granted = fixture
+                .settings
+                .read()
+                .cites()
+                .ok()
+                .unwrap()
+                .device
+                .shortcuts_libraries
+                .len();
+            (
+                changed.map(|changed| changed.enabled).map_err(|error| error.code),
+                granted,
+            )
+        };
+        assert_eq!(turn_on(), (Err(ErrorCode::NotFound), 0));
+        sign_in(home.path(), "library", 4242);
+        assert_eq!(turn_on(), (Ok(true), 1));
     }
 
     #[test]

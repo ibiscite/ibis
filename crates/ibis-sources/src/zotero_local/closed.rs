@@ -173,6 +173,22 @@ pub(crate) fn read_selected(
     })
 }
 
+/// [`read_selected`], or nothing unless `permitted` accepts the owner, which is
+/// asked of the same copy of the database before any item is.
+pub(crate) fn read_permitted(
+    data: &Path,
+    selection: Vec<Library>,
+    permitted: impl Fn(u64) -> bool + Send + 'static,
+    cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+) -> Result<Option<ClosedSnapshot>, ClosedError> {
+    query(data, Duration::from_secs(60), cancelled, move |source, control| {
+        if !permitted(database::holder(source, control)?) {
+            return Ok(None);
+        }
+        read(source, Some(&selection), control).map(Some)
+    })
+}
+
 /// Read every library of the database in `data`.
 #[cfg(any(test, feature = "test-fixtures"))]
 pub fn read_all(data: &Path) -> Result<ClosedSnapshot, ClosedError> {

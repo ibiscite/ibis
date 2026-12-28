@@ -31,11 +31,13 @@ enum Membership {
     Invalid,
 }
 
-pub(super) fn read(
-    source: &super::source::Source,
-    control: &Control,
-    selection: Option<&[Library]>,
-) -> Result<ClosedSnapshot, ClosedError> {
+/// Whose personal library the database holds, as [`read`] records it.
+pub(super) fn holder(source: &super::source::Source, control: &Control) -> Result<u64, ClosedError> {
+    owned(source, control).map(|(_, _, owner)| owner)
+}
+
+/// The database once its tables are known to be readable, its version and its owner.
+fn owned(source: &super::source::Source, control: &Control) -> Result<(Connection, i64, u64), ClosedError> {
     let (db, version) = database(source, control)?;
     for &(table, fields) in TABLES {
         validate_table(&db, table.name(), fields).map_err(|error| match error {
@@ -45,6 +47,15 @@ pub(super) fn read(
     }
     let settings = validate_table(&db, "settings", &["setting", "key", "value"]).is_ok();
     let owner = owner(&db, settings)?;
+    Ok((db, version, owner))
+}
+
+pub(super) fn read(
+    source: &super::source::Source,
+    control: &Control,
+    selection: Option<&[Library]>,
+) -> Result<ClosedSnapshot, ClosedError> {
+    let (db, version, owner) = owned(source, control)?;
     let budget = Budget {
         text: Cell::new(MAX_RETAINED_BYTES),
         rows: Cell::new(MAX_ROWS),

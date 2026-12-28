@@ -93,6 +93,10 @@ impl Owners {
             ..Self::default()
         }
     }
+    /// Zotero is read for no other library than these.
+    pub(super) fn only(&self, ids: Arc<BTreeSet<LibraryId>>) {
+        self.zotero.recover_lock().only(ids);
+    }
 }
 #[derive(Default)]
 pub(super) struct Registry {
@@ -1529,6 +1533,16 @@ pub(crate) mod tests {
         }
     }
 
+    /// Signs the Zotero profile in `folder` in to the account `user`.
+    pub(crate) fn sign_in(home: &Path, folder: &str, user: i64) {
+        let db = rusqlite::Connection::open(home.join(folder).join("zotero.sqlite")).unwrap();
+        db.execute_batch(&format!(
+            "CREATE TABLE settings(setting TEXT,key TEXT,value,PRIMARY KEY(setting,key));
+             INSERT INTO settings VALUES('account','userID',{user});"
+        ))
+        .unwrap();
+    }
+
     #[test]
     fn closed_profiles_require_a_choice() {
         let home = crate::test_support::scratch().unwrap();
@@ -1579,6 +1593,7 @@ pub(crate) mod tests {
         let home = crate::test_support::scratch().unwrap();
         // Port zero exercises the unreachable path without contacting a running app.
         let host = invented_profiles(home.path(), 0)().unwrap();
+        sign_in(home.path(), "library", 4242);
         let cancel = Cancellation::default();
         let libraries = [Library::User, Library::Group(4321)];
         let profile = Some("Invented library");
@@ -1609,6 +1624,63 @@ pub(crate) mod tests {
             open(&elsewhere).err().unwrap().reason,
             Some(ErrorReason::ShortcutsPermission)
         );
+    }
+
+    #[test]
+    fn a_grant_in_one_zotero_profile_opens_nothing_in_another() {
+        let home = crate::test_support::scratch().unwrap();
+        let new = invented_profiles(home.path(), 0);
+        let file = |folder: &str| home.path().join(folder).join("zotero.sqlite");
+        std::fs::copy(file("library"), file("other")).unwrap();
+        let cancel = Cancellation::default();
+        let libraries = [Library::User, Library::Group(4321)];
+        let chosen = crate::settings::ZoteroLibraries::new(libraries.to_vec()).unwrap();
+        let chosen = crate::settings::LibrarySetting::Zotero(chosen);
+        let (one, other) = (Some("Invented library"), Some("Invented other"));
+        let refused = Some(ErrorReason::ShortcutsPermission);
+        let host = new().unwrap();
+        let ids = |profile| {
+            let ids = host.zotero_ids(&libraries, profile, &cancel);
+            ids.map(BTreeSet::from_iter).map_err(|error| error.reason)
+        };
+        let open = |granted: &BTreeSet<LibraryId>, profile| {
+            let opened = host.open_granted(&chosen, granted, profile, &cancel);
+            opened.map(|_| ()).map_err(|error| error.reason)
+        };
+        let read = |engine: &Engine, profile| {
+            let read = engine.read_zotero(false, Some(&libraries), profile, &cancel);
+            read.map_err(|error| error.reason)
+        };
+        let listed =
+            |engine: &Engine| -> BTreeSet<LibraryId> { engine.state().unwrap().libraries.keys().cloned().collect() };
+
+        // Without an account the two have the same ids, so a grant opens neither.
+        // Ibis itself still reads both.
+        let (first, second) = (new().unwrap(), new().unwrap());
+        read(&first, one).unwrap();
+        read(&second, other).unwrap();
+        let alike = listed(&first);
+        assert_eq!((alike.len(), &alike), (2, &listed(&second)));
+        for profile in [one, other] {
+            assert_eq!(ids(profile), Err(refused));
+            assert_eq!(open(&alike, profile), Err(refused));
+        }
+
+        sign_in(home.path(), "library", 4242);
+        assert_eq!(ids(other), Err(refused));
+        sign_in(home.path(), "other", 4243);
+        let granted = ids(one).unwrap();
+        assert!(granted.is_disjoint(&ids(other).unwrap()));
+        assert_eq!(open(&granted, one), Ok(()));
+        assert_eq!(open(&granted, other), Err(refused));
+
+        // The other profile is there by the time the libraries are read.
+        let late = new().unwrap();
+        late.resources.only(Arc::new(granted.clone()));
+        assert_eq!(read(&late, other), Err(refused));
+        assert!(listed(&late).is_empty());
+        assert_eq!(read(&late, one), Ok(()));
+        assert_eq!(listed(&late), granted);
     }
 
     #[test]
