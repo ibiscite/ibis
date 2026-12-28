@@ -30,6 +30,7 @@ public sealed partial class PickerWindow : Window
     private NativeCapture? capture;
     private NativeCapture? openedFor;
     private PickerHistoryDocument? openedDocument;
+    private string? openedWriterToken;
     // Counts the times the picker was shown: work begun in one showing never lands in the next.
     private long showing;
     private ulong? reportedSearchHint;
@@ -263,7 +264,7 @@ public sealed partial class PickerWindow : Window
         await OpenLibrary(client, reload: false, summoned: true, reference: search);
     }
 
-    private async Task OpenLibrary(PickerEngine client, bool reload, bool summoned, string? reference = null)
+    private async Task OpenLibrary(PickerEngine client, bool reload, bool summoned, string? reference = null, string? writerToken = null)
     {
         PickerOpenResult? opened = null;
         PickerState? state = null;
@@ -278,6 +279,7 @@ public sealed partial class PickerWindow : Window
             // Keep this showing's identity on a library reload. A new
             // summons must establish its own, even over the same window.
             var continuing = !summoned && openedFor == captured ? openedDocument : null;
+            openedWriterToken = summoned ? writerToken : openedFor == captured ? openedWriterToken : null;
             openedFor = captured;
             openedDocument = null;
             var target = captured?.Target;
@@ -298,7 +300,7 @@ public sealed partial class PickerWindow : Window
             openedDocument = HistoryEnabled() ? document : null;
             opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
                 app: target?.App, identity: target?.Identity, site: target?.Site, resume: reference is null, summoned: summoned, editor: editor,
-                presentation: editor is null ? presentation : null, historyDocument: openedDocument);
+                presentation: editor is null ? presentation : null, historyDocument: openedDocument, writerToken: openedWriterToken);
             if (closing.IsCancellationRequested)
                 return;
             if (source != libraryRevision)
@@ -445,13 +447,13 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>Open for the app now in front and let the engine restore a recently dismissed draft.</summary>
-    private void OpenForTarget(bool summoned = true)
+    private void OpenForTarget(bool summoned = true, string? writerToken = null)
     {
         reopenFor = capture;
         if (summoned)
             highlightCardHidden = false;
         BeginLibraryOpen(keepTyping: summoned);
-        Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned));
+        Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned, writerToken: writerToken));
     }
 
     private void ReloadLibrary()

@@ -270,9 +270,17 @@ fn allowed(frame: &Value) -> bool {
     match frame["method"].as_str().and_then(ShellMethod::parse) {
         Some(ShellMethod::Open) => {
             p["presentation"] == json!({"word_pane":true})
-                && ["file", "editor", "site", "identity", "history_document", "app_run"]
-                    .iter()
-                    .all(|key| p[*key].is_null())
+                && [
+                    "file",
+                    "editor",
+                    "site",
+                    "identity",
+                    "history_document",
+                    "writer_token",
+                    "app_run",
+                ]
+                .iter()
+                .all(|key| p[*key].is_null())
         }
         Some(ShellMethod::Act) => match p["intent"].as_str() {
             Some("presentation") => p["presentation"] == json!({"word_pane":true}),

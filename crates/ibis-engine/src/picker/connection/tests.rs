@@ -2421,6 +2421,64 @@ fn again_over<'a>(
 }
 
 #[test]
+fn writer_repeat_belongs_to_the_launch_and_document_that_requested_it() {
+    let rig = coast_library();
+    let mut picker = rig.picker();
+    let writer = crate::libreoffice::app().id;
+    let offer = |id: &str| {
+        let token = crate::library::identity::random_id().unwrap();
+        let opening: crate::libreoffice::Opening = serde_json::from_value(json!({
+            "token":token, "document":{"name":"Invented.odt","identity":id.repeat(64)}
+        }))
+        .unwrap();
+        opening.offer_beside(&rig.settings)
+    };
+    let open = |app: &str, token: Option<String>, summoned| {
+        json!({
+            "language":"en-US", "resume":true, "summoned":summoned, "app":app, "writer_token":token,
+        })
+    };
+    let first = offer("a").unwrap();
+    picker.open_with(open(&writer, Some(first.clone()), true));
+    assert_eq!(
+        picker.picker.history_document.as_ref().unwrap().identity,
+        "a".repeat(64)
+    );
+    let scope = picker.call(ShellMethod::Format, json!({}))["format_scope"].clone();
+    picker.call(
+        ShellMethod::ChangeFormat,
+        json!({"action":"remember","format":"apa","expected":scope}),
+    );
+    let typed = type_in(&mut picker, "vale 71");
+    let written = deliver(&mut picker, &typed);
+    let again = offer("a").unwrap();
+    let state = picker.open_with(open(&writer, Some(again.clone()), true)).1.state;
+    assert_eq!(listed(&state), [written.as_str()]);
+    let mut reload = open(&writer, Some(again), false);
+    reload["reload"] = json!(true);
+    picker.open_with(reload);
+    assert!(picker.picker.writer_binding.token().is_some());
+    let other = picker.open_with(open(&writer, offer("b"), true)).1.state;
+    assert!(!listed(&other).contains(&written.as_str()));
+    for request in [
+        open(&writer, Some(first), true),
+        open("com.example.invented", offer("a"), true),
+        open("", offer("a"), true),
+    ] {
+        picker.open_with(request);
+        assert!(picker.picker.history_document.is_none());
+        assert!(picker.picker.writer_binding == WriterBinding::Unverified);
+    }
+    for app in [&writer[..], "com.example.invented"] {
+        picker.open_with(open(app, None, true));
+        assert!(picker.picker.history_document.is_none());
+        assert!(picker.picker.writer_binding == WriterBinding::Ordinary);
+    }
+    coast(&rig, json!({"recent_citations":false}));
+    assert!(offer("a").is_none());
+}
+
+#[test]
 fn a_staged_repeat_returns_only_to_its_own_document() {
     for warm in [true, false] {
         let rig = coast_library();

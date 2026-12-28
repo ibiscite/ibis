@@ -25,6 +25,16 @@ impl Receipt {
         Self::create_in(Path::new(NATIVE_ROOT))
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn create_writer(token: &str) -> io::Result<Self> {
+        if !writer_token(token) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let path = Path::new(NATIVE_ROOT).join(format!("{REQUEST_PREFIX}{}-writer-{token}", std::process::id()));
+        crate::atomic_file::create_private(&path)?;
+        Ok(Self(path))
+    }
+
     fn create_in(root: &Path) -> io::Result<Self> {
         Self::create_at(root, SystemTime::now())
     }
@@ -62,6 +72,11 @@ impl Drop for Receipt {
 /// repeated delivery cannot toggle twice or redirect the answer to a new path.
 pub struct PendingReceipt(File);
 
+#[cfg(target_os = "macos")]
+fn writer_token(token: &str) -> bool {
+    token.len() == 32 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 impl PendingReceipt {
     /// Admit only native request files. A document delivered through the same
     /// AppKit event must never trigger a toggle or be written to.
@@ -75,7 +90,7 @@ impl PendingReceipt {
             .ok_or_else(invalid)?;
         let root = Path::new(NATIVE_ROOT);
         if pid.parse::<u32>().is_err()
-            || nonce.parse::<u128>().is_err()
+            || (nonce.parse::<u128>().is_err() && !nonce.strip_prefix("writer-").is_some_and(writer_token))
             || !path.is_absolute()
             || path.parent().ok_or_else(invalid)?.canonicalize()? != root
         {
@@ -241,6 +256,14 @@ mod tests {
         assert!(PendingReceipt::open_native(request.path()).is_err());
         assert_eq!(document.as_file().metadata().unwrap().len(), 0);
         assert_eq!(fs::metadata(outside_request.path()).unwrap().len(), 0);
+
+        let writer = Receipt::create_writer(&"c".repeat(32)).unwrap();
+        PendingReceipt::open_native(writer.path())
+            .unwrap()
+            .acknowledge()
+            .unwrap();
+        assert!(writer.answered());
+        assert!(Receipt::create_writer("../Invented.odt").is_err());
 
         let withdrawn = Receipt::create_native().unwrap();
         let pending = PendingReceipt::open_native(withdrawn.path()).unwrap();

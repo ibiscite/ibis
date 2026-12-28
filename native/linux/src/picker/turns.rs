@@ -288,6 +288,7 @@ impl Picker {
             let mut attempt = None;
             let turn = match input {
                 Input::Open(_) | Input::Reload | Input::ReopenLibrary => Turn::Open {
+                    writer_token: self.writer_token.borrow().clone(),
                     editor: match input {
                         Input::Open(ref editor) => editor.clone(),
                         _ => self.editor.borrow().clone(),
