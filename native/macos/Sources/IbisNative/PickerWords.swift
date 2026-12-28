@@ -35,6 +35,7 @@ enum PickerWord {
     case cancel
     case changed
     case checkDocument
+    case checkDocumentAction
     case checkForUpdates
     case choose
     case chosenReferences
@@ -1028,6 +1029,7 @@ enum PickerWords {
             .cancel: "إلغاء",
             .changed: "تغيّر الاستشهاد. راجعه قبل إعادة المحاولة.",
             .checkDocument: "تحقّق من \u{2068}{IBIS_VALUE}\u{2069}…",
+            .checkDocumentAction: "تحقّق من المستند",
             .checkForUpdates: "ابحث عن تحديثات…",
             .choose: "اختر مكتبة…",
             .chosenReferences: "المراجع المختارة",
@@ -1957,6 +1959,7 @@ enum PickerWords {
             .cancel: "Cancel",
             .changed: "The citation changed. Review it before trying again.",
             .checkDocument: "Check \u{2068}{IBIS_VALUE}\u{2069}…",
+            .checkDocumentAction: "Check Document",
             .checkForUpdates: "Check for Updates…",
             .choose: "Choose Library…",
             .chosenReferences: "Chosen references",
@@ -2886,6 +2889,7 @@ enum PickerWords {
             .cancel: "Cancelar",
             .changed: "La cita ha cambiado. Revísala antes de volver a intentarlo.",
             .checkDocument: "Comprobar \u{2068}{IBIS_VALUE}\u{2069}…",
+            .checkDocumentAction: "Comprobar documento",
             .checkForUpdates: "Buscar actualizaciones…",
             .choose: "Elegir biblioteca…",
             .chosenReferences: "Referencias elegidas",
@@ -3815,6 +3819,7 @@ enum PickerWords {
             .cancel: "キャンセル",
             .changed: "引用が変更されました。内容を確認してから、もう一度お試しください。",
             .checkDocument: "\u{2068}{IBIS_VALUE}\u{2069} を確認…",
+            .checkDocumentAction: "書類を確認",
             .checkForUpdates: "アップデートを確認…",
             .choose: "ライブラリを選択…",
             .chosenReferences: "選択した参考文献",
@@ -4744,6 +4749,7 @@ enum PickerWords {
             .cancel: "取消",
             .changed: "引用已更改。请检查后重试。",
             .checkDocument: "检查“\u{2068}{IBIS_VALUE}\u{2069}”…",
+            .checkDocumentAction: "检查文稿",
             .checkForUpdates: "检查更新…",
             .choose: "选择文献库…",
             .chosenReferences: "已选参考文献",
