@@ -28,7 +28,6 @@ impl Picker {
             .child(&results)
             .min_content_height(layout_tokens::PICKER_ROW_MEDIUM as i32)
             .focusable(false)
-            .propagate_natural_height(true)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .build();
 
@@ -80,7 +79,7 @@ impl Picker {
             .build();
         details_button.set_tooltip_text(Some(&word("picker-citation-details")));
         details_button.update_state(&[gtk::accessible::State::Expanded(Some(false))]);
-        let status = gtk::Label::builder().wrap(true).xalign(0.0).build();
+        let status = gtk::Label::builder().wrap(true).xalign(0.0).visible(false).build();
         let empty_title = gtk::Label::builder()
             .xalign(0.0)
             .wrap(true)
@@ -265,7 +264,10 @@ impl Picker {
             .transition_type(gtk::StackTransitionType::None)
             .build();
         let results_page = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        // The compact breakpoint stacks Peek below the list. Even without
+        // Peek the scroller must then claim the spare height, not just width.
         scrolled.set_hexpand(true);
+        scrolled.set_vexpand(true);
         results_page.append(&scrolled);
         let peek_pane = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -420,11 +422,15 @@ impl Picker {
         // and wrapped actions together are taller than the work area.
         let body = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
-            .propagate_natural_height(true)
             .child(&content)
             .build();
         toolbar.set_content(Some(&body));
+        // The scrolling body has no natural height. Start at the engine's
+        // default until fit_frame applies the saved preset and text scale.
+        let initial = ibis_engine::picker::layout::picker_frame(Platform::Linux, PickerSize::default());
         let window = adw::ApplicationWindow::builder()
+            .default_width(initial.width as i32)
+            .default_height(initial.height as i32)
             .application(app)
             .title(if cfg!(feature = "nightly") {
                 "Ibis Nightly"
@@ -576,7 +582,7 @@ impl Picker {
             format,
             choose_library,
             frame: Cell::default(),
-            automatic_size: Cell::default(),
+            list_layout: Cell::default(),
             fitting: Cell::default(),
             receipt,
             shortcut_status,
@@ -628,39 +634,18 @@ impl Picker {
             shown_item_type: Cell::new(true),
             shown_practice: Cell::new(false),
         });
-        // A changed viewport or font gives GTK new row allocations. Wait
-        // until allocation finishes before asking for a different size.
-        let fit = glib::clone!(
-            #[weak]
-            picker,
-            move |resize: bool| {
-                glib::idle_add_local_once(glib::clone!(
-                    #[weak]
-                    picker,
-                    move || picker.fit_rows(resize)
-                ));
-            }
-        );
+        // Wait for GTK to lay the rows out before measuring their edges. Scroll
+        // and allocation notifications can arrive together in one frame.
         let adjustment = scrolled.vadjustment();
-        let resized = fit.clone();
         adjustment.connect_changed(glib::clone!(
             #[weak]
             picker,
-            move |_| {
-                picker.fitting.set(false);
-                resized(true);
-            }
+            move |_| picker.queue_fit_rows()
         ));
-        adjustment.connect_value_changed(move |_| fit(false));
-        // Reflow moves the selected row even in a manually sized window.
-        adjustment.connect_upper_notify(glib::clone!(
+        adjustment.connect_value_changed(glib::clone!(
             #[weak]
             picker,
-            move |_| {
-                if let Some(row) = picker.results.selected_row() {
-                    picker.reveal_row(&row);
-                }
-            }
+            move |_| picker.queue_fit_rows()
         ));
         picker.bind();
         picker.install_keys(app, &window);
@@ -1468,58 +1453,41 @@ impl Picker {
         }
     }
 
-    fn fit_rows(&self, resize: bool) {
-        let Some(window) = self.search.root().and_downcast::<adw::ApplicationWindow>() else {
-            return;
-        };
+    fn queue_fit_rows(self: &Rc<Self>) {
+        if !self.fitting.replace(true) {
+            glib::idle_add_local_once(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move || {
+                    picker.fitting.set(false);
+                    picker.fit_rows();
+                }
+            ));
+        }
+    }
+
+    fn fit_rows(&self) {
         let Some(view) = self.results.ancestor(gtk::ScrolledWindow::static_type()) else {
             return;
         };
-        // The last size or margin set here is not laid out yet: its layout asks again.
-        if !view.is_mapped() || self.fitting.get() {
+        if !view.is_mapped() {
             return;
         }
         let available = view.height() + view.margin_bottom();
+        // A resize or reflow can hide the selection. Ordinary scrolling
+        // must still be free to take it off screen.
+        let layout = (available, self.results.height());
+        if self.list_layout.replace(layout) != layout
+            && let Some(row) = self.results.selected_row()
+        {
+            self.reveal_row(&row);
+        }
         let offset = self.results.adjustment().map_or(0, |a| a.value().round() as i32);
         // Measured in the list, which scrolling does not move. The offset is ahead of the rows' places in the view.
         let bounds = |i| self.results.row_at_index(i)?.compute_bounds(&self.results);
         // Its own padding stands above the first row.
         let above = self.results.compute_bounds(&self.results).map_or(0., |list| -list.y()) as i32;
         let end = |i| bounds(i).map(|r| (r.y() + r.height()).ceil() as i32);
-        // GTK's default size includes the decorations. A different size is a manual resize.
-        let size = window.default_size();
-        if resize
-            && !self.placement.constrained()
-            && !self
-                .rows
-                .borrow()
-                .iter()
-                .any(|row| row.command == Some(PickerActionId::LookupOnline))
-            && size == self.automatic_size.get()
-            && let Some((_, preset)) = self.frame.get()
-        {
-            // Make room for any four consecutive results, including two-line titles.
-            let needed = (0..)
-                .map_while(|i| {
-                    let top = if i < 4 {
-                        -above
-                    } else {
-                        bounds(i - 3)?.y().floor() as i32
-                    };
-                    Some(end(i)? - top)
-                })
-                .max()
-                .unwrap_or_default();
-            let mut height = preset.max(size.1 + needed - available);
-            if let Some(monitor) = window.surface().and_then(|s| s.display().monitor_at_surface(&s)) {
-                height = height.min(monitor.geometry().height());
-            }
-            if height != size.1 {
-                self.fitting.set(true);
-                self.automatic_size.set((size.0, height));
-                window.set_default_height(height);
-            }
-        }
         let first = self.results.row_at_y(offset).map_or(0, |row| row.index());
         let bottom = (first..)
             .map_while(|i| Some(end(i)? + above - offset))
@@ -1533,12 +1501,12 @@ impl Picker {
             0
         };
         if view.margin_bottom() != margin {
-            self.fitting.set(true);
             view.set_margin_bottom(margin);
         }
     }
 
-    /// Only a change of preset should reset a manual resize.
+    /// The preset and text scale determine the opening size. A longer
+    /// list takes the space between Search and the footer and scrolls.
     pub(super) fn fit_frame(&self) {
         let Some(window) = self.search.root().and_downcast::<adw::ApplicationWindow>() else {
             return;
@@ -1546,12 +1514,22 @@ impl Picker {
         let preset = self.screen_size.get().unwrap_or_else(|| self.picker_size.get());
         let frame =
             ibis_engine::picker::layout::picker_frame(ibis_engine::settings::declaration::Platform::Linux, preset);
-        // A preference is an opening size. Let the compositor constrain it
-        // and preserve a manual resize while the results change.
-        let size = (frame.width as i32, frame.height as i32);
+        // The same em as the row heights, including Ibis and desktop text
+        // preferences. Never shrink the preset for smaller type.
+        let scale = window
+            .pango_context()
+            .font_description()
+            .filter(|font| font.is_size_absolute())
+            .map_or(1., |font| {
+                f64::from(font.size()) / f64::from(pango::SCALE * design::ROW_TITLE_TEXT)
+            });
+        let height = (f64::from(frame.height) * scale.max(1.)).round() as i32;
+        let size = (frame.width as i32, height);
         if self.frame.replace(Some(size)) != Some(size) {
-            self.automatic_size.set(size);
-            window.set_default_size(size.0, size.1);
+            // The compositor can constrain the initial request before mapping.
+            let monitor = window.surface().and_then(|s| s.display().monitor_at_surface(&s));
+            let height = monitor.map_or(height, |monitor| height.min(monitor.geometry().height()));
+            window.set_default_size(size.0, height);
         }
     }
 

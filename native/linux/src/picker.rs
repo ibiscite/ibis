@@ -356,10 +356,11 @@ pub(crate) struct Picker {
     copy: gtk::Button,
     format: Rc<format::Selector>,
     choose_library: gtk::Button,
-    /// The picker's frame, held to the preset's width.
+    /// Last opening request, independent of manual resizing and the query.
     frame: Cell<Option<(i32, i32)>>,
-    automatic_size: Cell<(i32, i32)>,
-    /// A size or margin set for the rows waits for its layout.
+    /// Space for rows and total list height at the last allocation.
+    list_layout: Cell<(i32, i32)>,
+    /// One pass after GTK allocates the rows.
     fitting: Cell<bool>,
     /// A delivery's receipt, in the action row beside Copy for a few seconds.
     receipt: Receipt,
@@ -913,6 +914,9 @@ mod tests {
             .build();
         app.register(gio::Cancellable::NONE).unwrap();
         let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        let settings = window.settings();
+        let dpi = settings.gtk_xft_dpi();
+        settings.set_gtk_xft_dpi(2 * 96 * 1024);
         picker.fit_frame();
         for _ in 0..10 {
             let (row, _) = reference_row(&invented_row("2026"), None, None, false);
@@ -922,16 +926,81 @@ mod tests {
         window.present();
         let until = Instant::now() + Duration::from_secs(2);
         let view = picker.results.ancestor(gtk::ScrolledWindow::static_type()).unwrap();
-        // GTK includes the row margins in its request. Check the actual edges.
+        // Large type gets room for at least four whole rows. The viewport
+        // must still end on a row boundary if it has room for more.
         let fits = || {
-            let row = picker.results.row_at_index(3).unwrap();
-            row.compute_bounds(&view)
-                .is_some_and(|r| r.height() > 0. && r.y() + r.height() == view.height() as f32)
+            let bottom = |i| {
+                let row = picker.results.row_at_index(i).unwrap();
+                row.compute_bounds(&view)
+                    .filter(|r| r.height() > 0.)
+                    .map(|r| r.y() + r.height())
+            };
+            bottom(3).is_some_and(|edge| edge <= view.height() as f32)
+                && (3..10).any(|i| bottom(i) == Some(view.height() as f32))
         };
         while !fits() && Instant::now() < until {
             glib::MainContext::default().iteration(false);
         }
-        assert!(fits(), "viewport {}", view.height());
+        let whole = fits();
+        settings.set_gtk_xft_dpi(dpi);
+        assert!(whole, "viewport {}", view.height());
+        window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn the_list_scrolls_inside_the_same_frame_as_results_change() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.PickerSize")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        picker.fit_frame();
+        window.present();
+        let layout = || {
+            picker.fit_frame();
+            let wait = glib::MainLoop::new(None, false);
+            let done = wait.clone();
+            glib::timeout_add_local_once(Duration::from_millis(150), move || done.quit());
+            wait.run();
+            let footer = picker.footer.compute_bounds(&window).unwrap();
+            (window.width(), window.height(), footer.y(), footer.height())
+        };
+        let empty = layout();
+        picker.search.set_text("lanterns");
+        picker.preview.set_text("(Vale 2026)");
+        picker.details_button.set_visible(true);
+        picker.copy.set_visible(true);
+        let append = || {
+            let (row, _) = reference_row(&invented_row("2026"), None, None, false);
+            row.set_height_request(109);
+            picker.results.append(&row);
+        };
+        append();
+        assert_eq!(layout(), empty);
+        picker.search.set_text("lantern");
+        for _ in 1..12 {
+            append();
+        }
+        assert_eq!(layout(), empty);
+        let last = picker.results.row_at_index(11).unwrap();
+        picker.results.select_row(Some(&last));
+        picker.reveal_row(&last);
+        assert_eq!(layout(), empty);
+        let view = picker.results.ancestor(gtk::ScrolledWindow::static_type()).unwrap();
+        let bounds = last.compute_bounds(&view).unwrap();
+        assert!(bounds.y() >= 0. && bounds.y() + bounds.height() <= view.height() as f32);
+        assert!(picker.results.adjustment().unwrap().value() > 0.);
+        window.set_default_size(empty.0, empty.1 - layout_tokens::PICKER_ROW_MEDIUM as i32);
+        let smaller = layout();
+        assert!(smaller.1 < empty.1 && picker.copy.is_mapped());
+        picker.results.remove_all();
+        picker.search.set_text("");
+        picker.copy.set_visible(false);
+        picker.details_button.set_visible(false);
+        assert_eq!(layout(), smaller);
         window.destroy();
     }
 
