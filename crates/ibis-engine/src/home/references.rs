@@ -5,8 +5,8 @@ use crate::request::ShareRequest;
 use crate::{outputs, settings};
 use ibis_core::contract::home::*;
 use ibis_core::contract::{
-    CitationForm, CitationItem, CitationRequest, CitationResult, ErrorCode, ItemOutcome, ItemRef, LibraryObject,
-    OutputSpec, Snapshot,
+    CitationForm, CitationItem, CitationRequest, CitationResult, ItemOutcome, ItemRef, LibraryObject, OutputSpec,
+    Snapshot,
 };
 use ibis_core::destination::AppId;
 use ibis_os::atomic_file::AtomicFile;
@@ -88,7 +88,7 @@ impl Work {
         )?;
         let copied = citation
             .copy_content(count)
-            .ok_or_else(|| self.words.error(ErrorCode::BadInput.into()))?;
+            .ok_or_else(|| self.refused(&citation, "error-bad-input"))?;
         Ok(HomeResult::Copied {
             text: copied.text.to_owned(),
             html: copied.html.map(str::to_owned),
@@ -115,7 +115,7 @@ impl Work {
         )?;
         let content = citation
             .copy_content(count)
-            .ok_or_else(|| self.words.error(ErrorCode::BadInput.into()))?;
+            .ok_or_else(|| self.refused(&citation, "error-bad-input"))?;
         Ok(HomeResult::Bibliography {
             text: content.text.to_owned(),
             html: content.html.map(str::to_owned),
@@ -163,16 +163,23 @@ impl Work {
         };
         let references = self.cite(items, output, form, saved.portable.citation_locale.clone())?;
         if references.copy_content(count).is_none() {
-            for outcome in &references.outcomes {
-                if let ItemOutcome::Refused { error, .. } = outcome {
-                    return Err(self.words.problem(error.problem()));
-                }
-            }
-            return Err(self.words.get("home-export-empty"));
+            return Err(self.refused(&references, "home-export-empty"));
         }
         self.write_new(&destination, export_text(format, &references).as_bytes())?;
         let summary = super::document::export_summary(self.words, self.words.get("home-exported"), &references);
         Ok(report(summary, Vec::new(), Some(destination)))
+    }
+
+    /// Why a citation could not be made: what the first refused reference lacks, or `otherwise`.
+    fn refused(&self, citation: &CitationResult, otherwise: &str) -> String {
+        let error = citation.outcomes.iter().find_map(|outcome| match outcome {
+            ItemOutcome::Refused { error, .. } => Some(error),
+            _ => None,
+        });
+        match error {
+            Some(error) => self.words.problem(error.problem()),
+            None => self.words.get(otherwise),
+        }
     }
 
     pub(super) fn cite(

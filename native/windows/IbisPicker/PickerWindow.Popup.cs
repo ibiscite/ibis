@@ -698,7 +698,6 @@ public sealed partial class PickerWindow
     {
         var token = closing.Token;
         tray.AiStatus = await client.SystemActionAsync(new SystemActionAiStatus(), token) as SystemActionResultAiStatus;
-        tray.AiConnected = (await client.SettingsAiAsync(new(), token)).Apps.Any(app => app.Connected);
     }
 
     private void RunTrayChange(Func<PickerEngine, Task<string?>> change)

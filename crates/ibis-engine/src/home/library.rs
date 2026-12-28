@@ -607,7 +607,13 @@ impl Browse {
         let mut years: BTreeSet<String> = query.year.iter().cloned().collect();
         years.extend(records.iter().filter_map(|r| year_of(r)).map(|year| year.to_string()));
         let searching = !query.query.trim().is_empty();
-        let sort = query.sort.unwrap_or(if searching {
+        // An order that means nothing here, kept from an earlier search or list, gives way.
+        let fits = |sort: &HomeLibrarySort| match sort {
+            HomeLibrarySort::Relevance => searching,
+            HomeLibrarySort::LastCited => cited,
+            _ => true,
+        };
+        let sort = query.sort.filter(fits).unwrap_or(if searching {
             HomeLibrarySort::Relevance
         } else if cited {
             HomeLibrarySort::LastCited

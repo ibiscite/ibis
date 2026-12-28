@@ -57,7 +57,7 @@ internal sealed partial class NotificationArea
                         ? [new([new(ProjectReferenceDecision.Add, "Add")], undo.Token, "Invented reason", "Invented reference")]
                         : [],
                     PendingAdditions = populated ? "Invented addition" : null,
-                    AiConnected = populated,
+                    AiStatus = new(CanPause: populated, HistoryEnabled: true, Paused: false),
                 };
                 HMENU menu = CreatePopupMenu();
                 if (menu.IsNull)

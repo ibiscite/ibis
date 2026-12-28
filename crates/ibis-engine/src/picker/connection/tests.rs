@@ -628,6 +628,11 @@ fn titles(state: &PickerState) -> Vec<String> {
     cited(state).into_iter().map(|(title, _)| title).collect()
 }
 
+/// The whole citation, with what is only highlighted.
+fn whole(state: &PickerState) -> Vec<&str> {
+    state.citation.iter().map(|entry| entry.row.title.as_str()).collect()
+}
+
 fn return_while_loading(picker: &mut Switcher<'_>, paper: &ItemRef) -> PickerState {
     let request = json!({"language":"en-US","resume":true,"summoned":false,"reload":true});
     let loading: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, request)).unwrap();
@@ -673,6 +678,35 @@ fn return_during_a_reload_cites_the_row_on_screen_once() {
             let fresh = picker.open(false).1.state;
             assert_eq!(fresh.highlight.as_ref(), Some(&fresh.screen.sections[0].rows[0].id));
         }
+    }
+}
+
+#[test]
+fn return_shows_a_paper_that_came_with_a_refresh_before_it_cites_it() {
+    // With one more letter before Return, and with the same words sent again.
+    for query in ["lanterns", "lantern"] {
+        let rig = Switching::new();
+        let book = "@book{lake,title={Lake Lanterns}}";
+        let file = rig.file("lanterns.bib", book);
+        std::fs::write(
+            &rig.settings,
+            json!({"library":{"bibtex":file},"output":"pandoc"}).to_string(),
+        )
+        .unwrap();
+        let mut picker = rig.picker();
+        picker.open(false);
+        let shown = type_in(&mut picker, "lantern");
+        assert_eq!(whole(&shown), ["Lake Lanterns"]);
+        rig.file("lanterns.bib", "@book{new,title={Lanterns}}");
+        let read = (picker.picker.engine)
+            .prepare_file_reload(Path::new(&file), &Cancellation::default())
+            .unwrap();
+        *picker.picker.found.lock().unwrap() = Some((SystemTime::now(), Found::File(read)));
+        picker.act(PickerIntent::Type { query: query.into() });
+        let new = picker.act(press(&shown, None));
+        assert_eq!(whole(&new), ["Lanterns"], "{query}");
+        assert!(new.deliver.is_none(), "{query}: it was never on screen");
+        assert!(picker.act(press(&new, None)).deliver.is_some(), "{query}");
     }
 }
 
@@ -1012,6 +1046,41 @@ fn a_stopped_delivery_leaves_the_citation_and_undo_in_the_picker() {
     picker.act(PickerIntent::Dismiss);
     let reopened = picker.open(false).1.state;
     assert!(reopened.screen.notice.is_none_or(|n| receipt["text"] != n.text));
+}
+
+/// Every app follows `keep_draft` alone, so it must agree with what the picker still holds.
+#[test]
+fn a_receipt_says_whether_the_draft_is_still_in_the_picker() {
+    for (ack, outcome, switched) in [
+        (DeliveryAck::Declined, "write-failed", false),
+        (DeliveryAck::Stopped, "stopped", false),
+        (DeliveryAck::Written, "copied", false),
+        (DeliveryAck::Written, "copied", true),
+    ] {
+        let rig = Switching::new();
+        coast(&rig, json!({}));
+        let river = rig.file("river.bib", "@book{fen,title={Fen Birds},author={Fen, Bo}}");
+        let mut picker = rig.picker();
+        picker.open(false);
+        let state = type_in(&mut picker, "atlas");
+        let request = delivery_request(&state);
+        let until = Instant::now() + crate::Deadline::Delivery.duration();
+        let turn = picker.picker.answer(ShellMethod::Deliver, &request, until, |_| Ok(ack));
+        assert!(matches!(turn, Ok(Turned::Delivered)));
+        if switched {
+            picker.choose(&river);
+            picker.open(true);
+        }
+        let receipt = picker.call(
+            ShellMethod::DeliveryReceipt,
+            json!({"delivery":request["delivery"],"effect":{"outcome":outcome}}),
+        );
+        let kept = matches!(ack, DeliveryAck::Declined | DeliveryAck::Stopped);
+        assert_eq!(receipt["keep_draft"], kept, "{outcome} {switched}");
+        let after = picker.act(PickerIntent::Preview);
+        assert_eq!(after.query.is_empty(), !kept, "{outcome} {switched}");
+        assert_eq!(after.citation.is_empty(), !kept, "{outcome} {switched}");
+    }
 }
 
 #[test]
@@ -3192,6 +3261,36 @@ fn reopen_last_delivers_without_a_history_file() {
     let state = picker.act(PickerIntent::ReopenLast);
     let entered = picker.act(press(&state, None));
     assert_eq!(deliver(&mut picker, &entered), text);
+}
+
+#[test]
+fn paused_ai_access_can_always_be_resumed_from_the_menu() {
+    use ibis_core::contract::system_actions::{SystemActionRequest, SystemActionResult};
+    let rig = Switching::new();
+    let mut desktop = rig.picker();
+    desktop.call(
+        ShellMethod::SettingsChange,
+        json!(SettingsChangeRequest::PauseAi { paused: true }),
+    );
+    crate::settings::agent_access::record(&rig.settings, "codex", "search", None, None, true);
+    let status = desktop.call(
+        ShellMethod::SystemAction,
+        json!(SystemActionRequest {
+            language: Language::default(),
+            file: None,
+            action: SystemAction::AiStatus {},
+        }),
+    );
+    let SystemActionResult::AiStatus {
+        paused,
+        can_pause,
+        last_request_ms,
+        ..
+    } = serde_json::from_value(status).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!((paused, can_pause, last_request_ms), (true, true, None));
 }
 
 #[test]

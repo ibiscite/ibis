@@ -1343,18 +1343,16 @@ mod tests {
         picker.search.set_text("island");
         let submitted = picker.search_revision.get();
         picker.pending.borrow_mut().clear();
-        for restored in [false, true] {
-            picker.search_after_delivery(submitted, false, restored);
-            assert!(matches!(
-                picker.pending.borrow_mut().pop_front(),
-                Some(Input::Ask(Turn::Recover(_)))
-            ));
-            assert!(picker.pending.borrow().is_empty());
-            assert_eq!(picker.search_revision.get(), submitted);
-        }
+        picker.search_after_delivery(submitted, false);
+        assert!(matches!(
+            picker.pending.borrow_mut().pop_front(),
+            Some(Input::Ask(Turn::Recover(_)))
+        ));
+        assert!(picker.pending.borrow().is_empty());
+        assert_eq!(picker.search_revision.get(), submitted);
 
         picker.search.set_text("lantern gardens");
-        picker.search_after_delivery(submitted, false, true);
+        picker.search_after_delivery(submitted, false);
         assert_eq!(picker.pending.borrow().len(), 1);
         assert!(
             matches!(picker.pending.borrow().back(), Some(Input::Edit(PickerIntent::Type { query })) if query == "lantern gardens")
