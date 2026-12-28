@@ -27,6 +27,24 @@ pub(crate) struct RecentGroup {
     pub cited: Vec<Cited>,
 }
 
+/// The app and document whose citations are offered again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DocumentScope {
+    app: String,
+    identity: String,
+}
+
+impl DocumentScope {
+    /// None unless both are known.
+    pub(crate) fn of(app: Option<&str>, document: Option<&PickerHistoryDocument>) -> Option<Self> {
+        Some(Self {
+            app: app.filter(|app| valid(app))?.to_owned(),
+            identity: document.filter(|document| valid_document(document))?.identity.clone(),
+        })
+    }
+}
+
 /// A citation with its pages, to offer again where it was made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -289,12 +307,12 @@ impl List {
     }
 
     /// Whole citations belong to a known document.
-    pub(crate) fn cited(&self, app: Option<&str>, document: Option<&PickerHistoryDocument>) -> Vec<Cited> {
-        let Some(document) = document.filter(|doc| valid_document(doc)) else {
+    pub(crate) fn cited(&self, document: Option<&DocumentScope>) -> Vec<Cited> {
+        let Some(document) = document else {
             return Vec::new();
         };
-        let scope = app.map(|app| (app, Some(document.identity.as_str())));
-        let group = self.entries.iter().find(|group| Some(group.scope()) == scope);
+        let scope = (document.app.as_str(), Some(document.identity.as_str()));
+        let group = self.entries.iter().find(|group| group.scope() == scope);
         group.map(|group| group.cited.clone()).unwrap_or_default()
     }
 

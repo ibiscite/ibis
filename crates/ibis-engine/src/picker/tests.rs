@@ -5449,6 +5449,14 @@ fn filter_chips_remove_the_exact_token_and_sort_keeps_the_citation_choice() {
     assert!(added.screen.sections[0].rows[0].title.ends_with("Old"));
     assert_eq!(added.highlight, chosen.highlight);
     assert!(added.citation_decided);
+
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"sort","sort":"year"}));
+    let year = typed(&mut picker, &engine, "lantern, p. 23");
+    let added = act(&mut picker, &engine, json!({"intent":"sort","sort":"date-added"}));
+    assert_ne!(year.highlight, added.highlight);
+    assert_eq!(added.highlight.as_ref(), Some(&added.screen.sections[0].rows[0].id));
+    assert_eq!(added.citation[0].details.locator.as_ref().unwrap().value, "23");
 }
 
 #[test]
@@ -5625,6 +5633,98 @@ fn open_reference_resolves_a_pasted_identifier_without_a_library_hit_or_online_l
             );
         }
     }
+}
+
+#[test]
+fn copy_ai_question_uses_only_the_selected_works_bibliographic_fields() {
+    let (dir, engine) = library(vec![json!({
+        "id":"private-id", "type":"article-journal", "citation-key":"vale2024",
+        "title":"Lanterns and \"light\"", "author":[{"family":"Vale","given":"Mira"}],
+        "issued":{"date-parts":[[2024]]}, "DOI":"10.5555/lanterns",
+        "container-title":"Invented Journal", "URL":"https://example.org/private-locator",
+        "note":"private-note", "annote":"private-annotation", "abstract":"private-abstract"
+    })]);
+    let mut picker = session(&engine, "pandoc");
+    let shown = typed(&mut picker, &engine, "lanterns");
+    let menu = &shown.screen.row_menus[0];
+    let copy = menu
+        .groups
+        .iter()
+        .find(|group| group.commands.iter().any(|c| c.id == PickerRowAction::CopyEntry))
+        .unwrap();
+    assert!(
+        copy.commands
+            .iter()
+            .any(|c| c.id == PickerRowAction::CopyAiQuestion && c.label == "Copy AI Question")
+    );
+    let intent = || PickerIntent::RowAction {
+        item: menu.items[0].clone(),
+        action: PickerRowAction::CopyAiQuestion,
+    };
+    let result = picker.act(&engine, intent()).unwrap();
+    assert!(result.deliver.is_none());
+    let Some(PickerEffect::Copy { text }) = result.effect else {
+        panic!("expected plain text")
+    };
+    assert!(text.contains('?') && text.contains("Ibis") && !text.contains("private"));
+    let data = text.lines().find(|line| line.starts_with('{')).unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(data).unwrap(),
+        json!({
+            "title":"Lanterns and \"light\"", "authors":["Mira Vale"], "year":"2024",
+            "venue":"Invented Journal", "doi":"10.5555/lanterns", "citekey":"vale2024"
+        })
+    );
+
+    // The same source id now names a different work, before the picker refreshes.
+    let path = dir.path().join("invented.csljson");
+    std::fs::write(&path, r#"[{"id":"private-id","type":"book","title":"Other lanterns"}]"#).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    assert!(picker.act(&engine, intent()).is_err());
+}
+
+#[test]
+fn ai_question_requires_one_current_reference_with_a_shareable_identity() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"one","type":"book","title":"Imaginary lanterns"}),
+        json!({"id":"two","type":"book","title":"Imaginary bridges"}),
+        json!({"id":"secret","type":"book","title":"/Users/Invented/Private.pdf","author":[{"family":"Vale"}]}),
+        json!({"id":"hidden","type":"book","citation-key":"C:\\Private\\Book.pdf","DOI":"10.5555/harbours",
+            "author":[{"family":"Reed"}]}),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let offers = |state: &PickerState| {
+        state
+            .screen
+            .row_menus
+            .iter()
+            .flat_map(|menu| &menu.groups)
+            .flat_map(|group| &group.commands)
+            .any(|command| command.id == PickerRowAction::CopyAiQuestion)
+    };
+    let found = typed(&mut picker, &engine, "imaginary");
+    let first = choose(&mut picker, &engine, &found, "Imaginary lanterns");
+    assert!(offers(&first));
+    let intent = |state: &PickerState| PickerIntent::RowAction {
+        item: state.highlight.clone().unwrap(),
+        action: PickerRowAction::CopyAiQuestion,
+    };
+    let second = choose(&mut picker, &engine, &first, "Imaginary bridges");
+    assert!(offers(&second));
+    assert!(picker.act(&engine, intent(&first)).is_err());
+    let both = typed(&mut picker, &engine, "lanterns; bridges");
+    assert_eq!(both.citation.len(), 2);
+    assert!(!offers(&both));
+    assert!(picker.act(&engine, intent(&second)).is_err());
+    let private = typed(&mut picker, &engine, "vale");
+    assert!(!offers(&private));
+    assert!(picker.act(&engine, intent(&private)).is_err());
+    let doi = typed(&mut picker, &engine, "reed");
+    assert!(offers(&doi));
+    assert!(matches!(
+        picker.act(&engine, intent(&doi)).unwrap().effect,
+        Some(PickerEffect::Copy { text }) if text.contains("10.5555/harbours") && !text.contains("Private")
+    ));
 }
 
 #[test]
@@ -7847,6 +7947,17 @@ fn unavailable_style_stays_visible_and_cannot_be_copied() {
         assert!(!state.screen.preview_pending && state.screen.shown_preview.is_none());
         assert!(state.screen.preview.is_none());
     }
+}
+
+#[test]
+fn a_page_does_not_decide_a_tie_at_a_semicolon() {
+    let (_dir, engine) = ambiguous_books();
+    let mut picker = session(&engine, "apa");
+    let page = typed(&mut picker, &engine, "imaginary, p. 23");
+    assert!(!page.citation_decided);
+    let next = typed(&mut picker, &engine, "imaginary, p. 23;");
+    assert!(next.citation.is_empty());
+    assert!(press_return(&mut picker, &engine, &next).deliver.is_none());
 }
 
 #[test]

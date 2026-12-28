@@ -293,6 +293,8 @@ fn open_result(
         &format_scope,
         PickerOpening {
             editor_form,
+            document_format: None,
+            explicit_library: false,
             library: library.clone(),
             problem: problem.clone(),
             problem_detail,
@@ -300,6 +302,7 @@ fn open_result(
             reference_list: None,
             history_document: None,
             cited: Vec::new(),
+            cited_in: None,
             history_epoch: Default::default(),
             paste_refusal: None,
             writer_ready: false,
@@ -352,6 +355,11 @@ fn open_result(
             })
             .collect(),
         paste_enabled: editor_form.is_none() && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
+        manuscript_extensions: TextKind::ALL
+            .into_iter()
+            .flat_map(TextKind::extensions)
+            .map(|ext| (*ext).into())
+            .collect(),
         document_extensions: crate::home::document::EXTENSIONS
             .iter()
             .map(|ext| (*ext).into())
@@ -486,6 +494,8 @@ pub struct PickerOpening {
     pub(crate) history_document: Option<PickerHistoryDocument>,
     /// What was cited before in that document, newest first.
     pub(crate) cited: Vec<crate::recents::Cited>,
+    /// Where `cited` was cited. None when the app or its document is unknown.
+    pub(crate) cited_in: Option<crate::recents::DocumentScope>,
     pub(crate) history_epoch: std::sync::Arc<u64>,
     pub(crate) paste_refusal: Option<CopyReason>,
     /// Writer is in front and its Ibis add-on can insert without a paste.
@@ -494,6 +504,8 @@ pub struct PickerOpening {
     pub(crate) corrects: bool,
     pub(crate) presentation: PickerPresentation,
     editor_form: Option<CitationForm>,
+    document_format: Option<&'static str>,
+    explicit_library: bool,
 }
 
 /// What settings choose for the picker, read at each opening and after each
@@ -1294,6 +1306,22 @@ fn held_twice(result: &crate::service::SearchResult, language: Language) -> Opti
     Some(crate::catalogue::say(language, "home-twice", &[("title", &title)]))
 }
 
+fn locator_labels(language: Language) -> Vec<(String, LocatorTerm)> {
+    if language == Language::English {
+        Vec::new()
+    } else {
+        LocatorTerm::ALL
+            .into_iter()
+            .map(|term| {
+                (
+                    crate::catalogue::say(language, &catalogue::id("locator", term), &[]),
+                    term,
+                )
+            })
+            .collect()
+    }
+}
+
 /// One search as typed: `;` separates references, and each reads its own
 /// signal and locator (`see vale 417; okafor`). Only the last is listed.
 pub(crate) fn search(
@@ -1321,19 +1349,7 @@ pub(crate) fn search(
     let query = pieces.pop().unwrap_or_default();
     let mut segments = Vec::new();
     let mut status = Vec::new();
-    let labels: Vec<_> = if language == Language::English {
-        Vec::new()
-    } else {
-        LocatorTerm::ALL
-            .into_iter()
-            .map(|term| {
-                (
-                    crate::catalogue::say(language, &catalogue::id("locator", term), &[]),
-                    term,
-                )
-            })
-            .collect()
-    };
+    let labels = locator_labels(language);
     let search = |query: &str, sort, only| {
         engine.search_with_sort(
             &crate::request::SearchRequest {
@@ -1444,27 +1460,31 @@ pub(crate) fn search(
         // A row the person moved to is what they cite, not the best match for its words.
         // A pasted list cites every reference it names.
         if finished.list.is_none()
-            && let Some(picked) = chosen.get(index).and_then(|typed| typed.picked.as_ref())
+            && let Some(picked) = chosen.get(index).and_then(session::Typed::selected_item)
         {
             let among = |hits: &[crate::service::SearchHit]| {
-                let hit = hits.iter().find(|hit| hit.item.object.id() == &picked.item)?;
+                let hit = hits.iter().find(|hit| hit.item.object.id() == picked)?;
                 Some((row(&hit.item, language, details)?, highlight_page(hit)))
             };
             // A list sorted another way can offer a row far down this one.
             let row = match among(&found.hits) {
-                None if found.hits.len() == 50 => {
-                    among(&search(piece, PickerSort::Relevance, Some(&picked.item))?.0.hits)
-                }
+                None if found.hits.len() == 50 => among(&search(piece, PickerSort::Relevance, Some(picked))?.0.hits),
                 row => row,
             };
             // One that left the library is asked for again: no other match may take its place unseen.
-            let gone = row.is_none() && engine.snapshot()?.get(&picked.item).is_none();
+            let gone = row.is_none() && engine.snapshot()?.get(picked).is_none();
             if row.is_some() || gone {
                 finished.unresolved = row.is_none();
                 let (selected, page) = row.unzip();
                 finished.row = selected;
                 finished.proposed = page.flatten();
             }
+        }
+        if let Some(typing) = chosen.get(index)
+            && finished.row.as_ref().is_some_and(|row| !typing.accepts_row(row))
+        {
+            finished.row = None;
+            finished.unresolved = true;
         }
         if finished.unresolved && status.is_empty() {
             status.push(blocking(&unmatched(piece, &found), &found));

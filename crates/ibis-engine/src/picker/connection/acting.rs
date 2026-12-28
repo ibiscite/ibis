@@ -25,6 +25,11 @@ impl<'a> Connection<'a> {
     }
 
     fn apply_intent(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
+        // A search queued while the bibliography was being read can arrive
+        // before the shell reopens. Dismissal and other edits still cancel it.
+        if !intent.is_passive() && !matches!(intent, PickerIntent::Type { .. }) {
+            self.pending_document = None;
+        }
         if self.session.app_reference_list().is_some() {
             self.history().enabled(&self.settings);
         }
@@ -43,6 +48,8 @@ impl<'a> Connection<'a> {
                 .map_err(|error| error.code())?;
         }
         let intent = match intent {
+            PickerIntent::SuggestDocument { path } => return Ok(self.offer_document(Path::new(&path))),
+            PickerIntent::UseDocumentLibrary { shown } => return Ok(self.use_document_library(shown)),
             PickerIntent::AssistantOutput { id, decision, file } => {
                 return self.decide_assistant_output(id, decision, file);
             }
@@ -316,6 +323,10 @@ impl<'a> Connection<'a> {
         }
         let owner = self.owner();
         let scope = crate::picker::read_format(&owner, self.target.as_ref(), self.site.as_ref())?;
+        // Reading back the same settings makes no choice for the manuscript.
+        if self.active_document.is_some() && self.session.scope() == Some(&scope) {
+            return Ok(self.session.refresh(&self.engine));
+        }
         Ok(self.set_scope(scope))
     }
 
@@ -381,7 +392,7 @@ impl<'a> Connection<'a> {
         if self.session.app_reference_list().is_some() {
             self.history().enabled(&self.settings);
         }
-        if self.session.scope() != Some(&scope) {
+        if self.active_document.is_some() || self.session.scope() != Some(&scope) {
             self.engine.citations().invalidate(SessionId::PICKER);
         }
         let state = self.session.set_scope(&self.engine, scope);
