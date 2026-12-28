@@ -632,6 +632,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `FILE` | The bibliography or text file the write changed |
 | `TOKEN` | The token the write printed |
+| `--keep-files` | End a merge that stopped halfway, and leave every file as it is |
 
 **`ibis authorities`**: A brief's table of authorities: its cases, statutes, rules and other authorities, with the lines that cite them
 
