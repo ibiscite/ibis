@@ -2063,6 +2063,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 [JsonDerivedType(typeof(EventLibrary), "library")]
 [JsonDerivedType(typeof(EventSettings), "settings")]
 [JsonDerivedType(typeof(EventOpened), "opened")]
+[JsonDerivedType(typeof(EventQuoteOffer), "quote-offer")]
 [JsonDerivedType(typeof(EventEditor), "editor")]
 [JsonDerivedType(typeof(EventAiAdditions), "ai-additions")]
 [JsonDerivedType(typeof(EventUpdate), "update")]
@@ -2085,6 +2086,9 @@ public sealed partial record EventSettings(
     [property: JsonPropertyName("readable"), JsonRequired] bool Readable) : Event;
 public sealed partial record EventOpened(
     [property: JsonPropertyName("opening"), JsonRequired] PickerOpenResult Opening) : Event;
+public sealed partial record EventQuoteOffer(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("offer")] string? Offer = null) : Event;
 public sealed partial record EventEditor(
     [property: JsonPropertyName("request")] string? Request = null) : Event;
 public sealed partial record EventAiAdditions(
@@ -3695,7 +3699,7 @@ internal sealed class NoticeFeedbackConverter : JsonConverter<NoticeFeedback>
 }
 
 [JsonConverter(typeof(NoticePromptConverter))]
-public enum NoticePrompt { OpenAtLogin, RestartToUpdate, ShorthandTip, PageTip, AddTip, ActionsTip, CommandsTip, PeekTip, LookupTip, DragTip, DetailsTip, BibliographyTip, VerifyTip, FieldTip, CrashReport, ProjectReference }
+public enum NoticePrompt { OpenAtLogin, RestartToUpdate, FirstKeysTip, ShorthandTip, PageTip, AddTip, ActionsTip, CommandsTip, PeekTip, LookupTip, DragTip, DetailsTip, BibliographyTip, VerifyTip, FieldTip, CrashReport, ProjectReference }
 
 internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
 {
@@ -3703,6 +3707,7 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
     {
         "open-at-login" => NoticePrompt.OpenAtLogin,
         "restart-to-update" => NoticePrompt.RestartToUpdate,
+        "first-keys-tip" => NoticePrompt.FirstKeysTip,
         "shorthand-tip" => NoticePrompt.ShorthandTip,
         "page-tip" => NoticePrompt.PageTip,
         "add-tip" => NoticePrompt.AddTip,
@@ -3724,6 +3729,7 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
     {
         NoticePrompt.OpenAtLogin => "open-at-login",
         NoticePrompt.RestartToUpdate => "restart-to-update",
+        NoticePrompt.FirstKeysTip => "first-keys-tip",
         NoticePrompt.ShorthandTip => "shorthand-tip",
         NoticePrompt.PageTip => "page-tip",
         NoticePrompt.AddTip => "add-tip",
@@ -5445,7 +5451,7 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("chosen_label")] string? ChosenLabel = null,
     [property: JsonPropertyName("disclosure")] string? Disclosure = null,
     [property: JsonPropertyName("empty")] PickerEmpty? Empty = null,
-    [property: JsonPropertyName("empty_search_hint")] string? EmptySearchHint = null,
+    [property: JsonPropertyName("empty_search_hint")] PickerSearchHint? EmptySearchHint = null,
     [property: JsonPropertyName("enter_action")] PickerEnterAction? EnterAction = null,
     [property: JsonPropertyName("format_context")] string? FormatContext = null,
     [property: JsonPropertyName("format_owner")] string? FormatOwner = null,
@@ -5464,6 +5470,10 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("search_prompt")] string? SearchPrompt = null,
     [property: JsonPropertyName("shelf")] PickerShelf? Shelf = null,
     [property: JsonPropertyName("shown_preview")] PickerShownPreview? ShownPreview = null);
+
+public sealed partial record PickerSearchHint(
+    [property: JsonPropertyName("opening"), JsonRequired] ulong Opening,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 public sealed partial record PickerSection(
     [property: JsonPropertyName("kind"), JsonRequired] PickerSectionKind Kind,
@@ -6301,6 +6311,7 @@ public sealed partial record PreviewWireShortcut(
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(PreviewWireTargetRequestItem), "item")]
 [JsonDerivedType(typeof(PreviewWireTargetRequestKey), "key")]
+[JsonDerivedType(typeof(PreviewWireTargetRequestQuote), "quote")]
 [JsonDerivedType(typeof(PreviewWireTargetRequestFile), "file")]
 public abstract partial record PreviewWireTargetRequest;
 public sealed partial record PreviewWireTargetRequestItem(
@@ -6308,6 +6319,8 @@ public sealed partial record PreviewWireTargetRequestItem(
     [property: JsonPropertyName("attachment")] string? Attachment = null) : PreviewWireTargetRequest;
 public sealed partial record PreviewWireTargetRequestKey(
     [property: JsonPropertyName("key"), JsonRequired] string Key) : PreviewWireTargetRequest;
+public sealed partial record PreviewWireTargetRequestQuote(
+    [property: JsonPropertyName("offer"), JsonRequired] string Offer) : PreviewWireTargetRequest;
 public sealed partial record PreviewWireTargetRequestFile(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PreviewWireTargetRequest;
 

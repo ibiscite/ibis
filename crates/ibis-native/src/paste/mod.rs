@@ -243,8 +243,8 @@ impl LastTarget {
         }
         #[cfg(target_os = "windows")]
         {
-            let window = last.target.as_ref()?.window.as_ref()?.0.lock().ok()?;
-            Some(crate::site::CapturedWindow::Windows(window.ptr() as usize))
+            let window = last.target.as_ref()?.window.as_ref()?;
+            Some(crate::site::CapturedWindow::Windows(window.focus.active))
         }
     }
 

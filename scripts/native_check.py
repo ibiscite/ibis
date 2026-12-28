@@ -388,7 +388,7 @@ def paste_guard(path):
     except (OSError, ValueError):
         return ""
     if stage not in ("prepare", "readiness", "readiness.timeout", "post.queue") or guard not in (
-        "generation", "picker", "capture", "window", "app", "foreground", "keys", "clipboard-busy", "process",
+        "generation", "picker", "capture", "window", "focus", "app", "foreground", "keys", "clipboard-busy", "process",
     ):
         return ""
     return f", stage={stage}, guard={guard}"

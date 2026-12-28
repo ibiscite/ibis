@@ -245,6 +245,7 @@ pub fn change_settings(
                 return Err(ErrorCode::BadInput.into());
             }
             let saved = save(owner, |settings| {
+                settings.device.edit_ai_access();
                 if enabled {
                     settings.device.ai_search_denied.remove(&app);
                     settings.device.ai_grants.entry(app).or_default().search =
@@ -327,6 +328,7 @@ pub fn change_settings(
         }
         SettingsChangeRequest::PauseAi { paused } => {
             let saved = save(owner, |settings| {
+                settings.device.edit_ai_access();
                 settings.device.pause_ai = paused;
             })?;
             return result(&saved, owner.path(), opened);
@@ -391,12 +393,12 @@ pub fn change_settings(
                     return;
                 }
                 memory.welcome_practiced = Some(practiced);
-                memory.openings = 0;
                 if let Some(format) = declaration::key_format(place) {
                     settings.portable.key_output = Some(format.into());
                     // Show the key unless the person chose otherwise.
                     settings.portable.row_citekey.get_or_insert(true);
                 }
+                settings.device.documents_for_unlisted_apps = place == WritingPlace::Anywhere;
             })?;
             return result(&saved, owner.path(), opened);
         }
@@ -466,6 +468,7 @@ pub fn change_settings(
         }
         SettingsChangeRequest::SetOutsideFiles { enabled } => {
             let saved = save(owner, |settings| {
+                settings.device.edit_ai_access();
                 settings.device.attachment_text_outside_library = enabled;
             })?;
             return result(&saved, owner.path(), opened);
@@ -1559,6 +1562,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
                 }
                 return change_device(owner, |settings| {
                     let device = &mut settings.device;
+                    device.edit_ai_access();
                     let (selected, other) = if key == "attachment_text" {
                         (&mut device.attachment_text, &mut device.attachment_text_once)
                     } else {
@@ -1936,6 +1940,7 @@ mod tests {
     fn welcome_saves_the_place_and_practice_once_even_without_a_library() {
         for (place, output, practiced) in [
             (WritingPlace::Word, None, true),
+            (WritingPlace::Anywhere, None, false),
             (WritingPlace::Latex, Some("cite"), false),
             (WritingPlace::Markdown, Some("pandoc"), true),
         ] {
@@ -1953,6 +1958,10 @@ mod tests {
             assert!(!finish(place, practiced).first_run);
             let saved = owner.read().settings;
             assert_eq!(saved.device.picker_notices.welcome_practiced, Some(practiced));
+            assert_eq!(
+                saved.device.documents_for_unlisted_apps,
+                place == WritingPlace::Anywhere
+            );
             assert_eq!(saved.portable.key_output.as_deref(), output);
             assert_eq!(saved.portable.output, None);
             assert_eq!(saved.portable.row_citekey(), output.is_some());
@@ -1964,8 +1973,35 @@ mod tests {
                 output.is_some()
             );
             finish(WritingPlace::Latex, !practiced);
+            finish(WritingPlace::Anywhere, !practiced);
             assert_eq!(owner.read().settings, saved);
         }
+    }
+
+    #[test]
+    fn anywhere_uses_the_document_style_in_gnome_text_editor() {
+        use ibis_core::destination::{AppId, FormatKind, System};
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let editor = AppId {
+            system: System::Linux,
+            id: "gnome-text-editor".into(),
+        };
+        let scope = || crate::picker::read_format(&owner, Some(&editor), None).unwrap();
+        assert_eq!(scope().format.as_deref(), Some("pandoc"));
+        let change = |request| change_settings(request, &owner, None, |_, _| unreachable!()).unwrap();
+        change(SettingsChangeRequest::FinishWelcome {
+            place: WritingPlace::Anywhere,
+            practiced: true,
+        });
+        assert_eq!(scope().format.as_deref(), Some("apa"));
+        change(SettingsChangeRequest::SetDefaultFormat {
+            format: Some("ieee".into()),
+        });
+        let chosen = scope();
+        assert_eq!(chosen.kind, FormatKind::Documents);
+        assert_eq!(chosen.format.as_deref(), Some("ieee"));
+        assert_eq!(chosen.usual_format, chosen.format);
     }
 
     #[test]

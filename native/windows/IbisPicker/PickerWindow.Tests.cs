@@ -125,9 +125,8 @@ public sealed partial class PickerWindow
             picker.SetSearchText("");
             var first = new PickerResultGroup(new(PickerSectionKind.Best, []), first: true);
             var later = new PickerResultGroup(new(PickerSectionKind.CitedHere, [], Heading: true));
-            picker.resultGroups = [first, later];
             picker.screen = new([], new(DeliveryAction.Copy, "", ""), [], [], "", "", false, [], [], [],
-                true, PickerSize.Standard, default, [], [], [], EmptySearchHint: "First hint");
+                true, PickerSize.Standard, default, [], [], [], EmptySearchHint: new(1, "First hint"));
             picker.CitationPreviewButton.Visibility = Visibility.Visible;
             picker.ShowFooter();
             picker.ShowPreviewStrip();
@@ -146,8 +145,16 @@ public sealed partial class PickerWindow
             picker.CitationPreviewButton.Visibility = Visibility.Collapsed;
             picker.ShowPreviewStrip();
             picker.ShowEmptySearchHint(picker.screen.EmptySearchHint);
-            if (first.HeadingVisibility != Visibility.Collapsed || first.HintVisibility != Visibility.Visible ||
-                first.SearchHint != "First hint" || later.HintVisibility != Visibility.Collapsed ||
+            if (picker.EmptySearchKeys.Visibility != Visibility.Visible || picker.EmptySearchKeys.Text != "First hint")
+                throw new InvalidOperationException("An empty picker needs visible keys even without a result group.");
+            picker.SetNoticeBar("Copied");
+            if (picker.EmptySearchKeys.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("The receipt takes the reminder's place.");
+            picker.SetNoticeBar(null);
+            picker.resultGroups = [first, later];
+            picker.ShowEmptySearchHint(picker.screen.EmptySearchHint);
+            if (picker.EmptySearchKeys.Visibility != Visibility.Collapsed || first.HeadingVisibility != Visibility.Collapsed ||
+                first.HintVisibility != Visibility.Visible || first.SearchHint != "First hint" || later.HintVisibility != Visibility.Collapsed ||
                 ToolTipService.GetToolTip(picker.Search) is not "First hint")
                 throw new InvalidOperationException("Show the keys on the first group alone, even without a heading.");
             picker.SetMode(PickerMode.Formats);
@@ -163,6 +170,16 @@ public sealed partial class PickerWindow
             picker.palette = null;
             picker.ShowEmptySearchHint(picker.screen.EmptySearchHint);
             picker.screen = null;
+            // Hold TextChanged back as if Ctrl+K beat it to the dispatcher.
+            picker.composing = true;
+            picker.Search.Text = "lamp";
+            picker.composing = false;
+            long beforeCommands = picker.inputRevision;
+            picker.OpenCommands();
+            if (picker.lastTyped != beforeCommands + 1 || picker.inputRevision != picker.lastTyped + 1 ||
+                picker.Search.Text.Length != 0 || picker.inputQuery.Length != 0)
+                throw new InvalidOperationException("Commands must save the visible search before clearing it.");
+
             long undo = picker.BeginInput();
             picker.Search.Text = "vale";
             picker.QueryChanged(picker.Search, null);

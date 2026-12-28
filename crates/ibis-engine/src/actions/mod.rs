@@ -23,7 +23,6 @@ pub enum AgentAccess {
     /// The person's own marks and comments, on top of `Attachments`.
     Highlights,
     Online,
-    IndexStatus,
 }
 
 #[derive(Debug, Clone, Copy)]

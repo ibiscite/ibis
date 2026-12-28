@@ -159,6 +159,12 @@ pub struct Subscription {
 }
 
 impl Subscription {
+    pub(crate) fn wake(&self) {
+        if let Some(listener) = self.state.recover_lock().listeners.get(&self.id) {
+            (listener.wake)();
+        }
+    }
+
     pub fn snapshot(&self) -> ChangeSnapshot {
         let mut state = self.state.recover_lock();
         let mut changes = state.current.clone();

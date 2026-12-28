@@ -213,12 +213,6 @@ impl Notices {
     }
 }
 
-impl NoticeOpening {
-    pub fn can_teach(&self, memory: &NoticeMemory) -> bool {
-        memory.openings > 0 && self.selected_tip.is_none()
-    }
-}
-
 pub(super) fn shortcut_tip(action: PickerActionId) -> Option<NoticePrompt> {
     match action {
         PickerActionId::Page => Some(NoticePrompt::PageTip),
@@ -528,9 +522,7 @@ pub(super) fn copy_notice(text: String, fix: Option<PickerFix>) -> PickerNotice 
 pub struct NoticeMemory {
     pub previous_opening_offered: bool,
     pub retired: BTreeSet<String>,
-    #[serde(skip_serializing_if = "is_zero")]
-    pub openings: u8,
-    /// Absent until Done. The first few openings after a skip teach both keys.
+    /// Absent until Done. After a skip the first three visible reminders teach both keys.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub welcome_practiced: Option<bool>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -551,12 +543,12 @@ fn prompt_id(prompt: NoticePrompt) -> String {
     }
 }
 
-fn is_zero(count: &u8) -> bool {
-    *count == 0
-}
-
 #[derive(Debug, Default)]
 pub(super) struct NoticeOpening {
+    active: bool,
+    // The reminder can give way to a notice before its acknowledgement arrives.
+    keys_offered: bool,
+    keys_shown: bool,
     can_offer: bool,
     selected_offer: Option<NoticePrompt>,
     offer_shown: bool,
@@ -621,13 +613,31 @@ impl NoticeOpening {
 
     pub fn begin(memory: &mut NoticeMemory) -> Self {
         Self {
+            active: true,
             can_offer: !std::mem::take(&mut memory.previous_opening_offered),
             ..Self::default()
         }
     }
 
+    pub fn can_teach(&self) -> bool {
+        self.active && self.selected_tip.is_none()
+    }
+
+    pub fn teach_keys(&self, memory: &NoticeMemory) -> bool {
+        self.active
+            && memory.welcome_practiced == Some(false)
+            // The third acknowledgement retires the next opening, never this one.
+            && (self.keys_shown || !memory.is_retired(NoticePrompt::FirstKeysTip))
+    }
+
+    pub fn offer_keys(&mut self) {
+        self.keys_offered = true;
+    }
+
     pub fn accepts_shown(&self, prompt: NoticePrompt) -> bool {
-        if is_tip(prompt) {
+        if prompt == NoticePrompt::FirstKeysTip {
+            self.keys_offered && !self.keys_shown
+        } else if is_tip(prompt) {
             self.selected_tip == Some(prompt) && !self.tip_shown
         } else {
             self.selected_offer == Some(prompt) && !self.offer_shown
@@ -635,7 +645,9 @@ impl NoticeOpening {
     }
 
     pub fn shown(&mut self, prompt: NoticePrompt) {
-        if is_tip(prompt) {
+        if prompt == NoticePrompt::FirstKeysTip {
+            self.keys_shown = true;
+        } else if is_tip(prompt) {
             self.tip_shown = true;
         } else {
             self.offer_shown = true;
@@ -671,7 +683,7 @@ impl NoticeOpening {
         let teach = |tip: Option<(NoticePrompt, T)>, this: &mut Self| {
             let (prompt, notice) = tip?;
             ((contextual(prompt) || query.trim().is_empty())
-                && (this.selected_tip == Some(prompt) || this.can_teach(memory) && !memory.is_retired(prompt)))
+                && (this.selected_tip == Some(prompt) || this.can_teach() && !memory.is_retired(prompt)))
             .then(|| {
                 this.selected_tip = Some(prompt);
                 notice
@@ -700,7 +712,6 @@ impl NoticeMemory {
     pub fn is_empty(&self) -> bool {
         !self.previous_opening_offered
             && self.retired.is_empty()
-            && self.openings == 0
             && self.welcome_practiced.is_none()
             && self.tips_shown.is_empty()
             && self.daily_tip.is_none()
@@ -966,10 +977,7 @@ mod tests {
 
     #[test]
     fn skips_retired_prompts_and_tips_during_search() {
-        let mut memory = NoticeMemory {
-            openings: 4,
-            ..NoticeMemory::default()
-        };
+        let mut memory = NoticeMemory::default();
         memory.retire(OpenAtLogin);
         let mut opening = NoticeOpening::begin(&mut memory);
         let candidates = || NoticeCandidates {

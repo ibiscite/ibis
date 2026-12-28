@@ -24,7 +24,7 @@ pub(crate) use owner::{Because, Said};
 pub(crate) use preview::pdf_changed;
 pub(crate) use staged_files::{stage_export, stage_share};
 mod quote;
-pub use quote::QuoteResult;
+pub use quote::{QuoteLocation, QuoteResult};
 mod image;
 pub use image::PageImageResult;
 mod file;

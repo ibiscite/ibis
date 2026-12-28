@@ -88,6 +88,7 @@ AREAS = {
 DEPENDENCIES = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/")
 NEXTEST = ["cargo", "nextest", "run", "--cargo-quiet", "--locked", "--workspace"]
 GENERATE = ["node", "scripts/gen.mjs"]
+GENERATE_NATIVE = [*GENERATE, "--native"]
 GENERATOR_INPUTS = ("scripts/gen", "locales/", "crates/ibis-core/", "crates/ibis-engine/src/", "crates/ibis-cli/src/",
                     "docs/cli.md", "plugins/obsidian/main.js", "native/", "fixtures/engine-contract", "fixtures/cli-", "fixtures/mcp-")
 
@@ -208,7 +209,10 @@ def plan(paths, system, quick=False):
             fixes.append((f"{manifest.removesuffix('.toml')}.lock",
                           ["cargo", "metadata", "--quiet", "--format-version", "1", "--manifest-path", manifest]))
     if under(*GENERATOR_INPUTS):
-        fixes.append(("generated files", GENERATE))
+        # The native writer covers every shell binding and catalogue lookup.
+        # A mixed edit can also change schemas, CLI help or assistant tools.
+        native_only = all(path.startswith("native/") for path in paths)
+        fixes.append(("generated files", GENERATE_NATIVE if native_only else GENERATE))
     # Always the whole workspace: naming one crate gives Cargo another set of
     # features, and it compiles every outside package again.
     if under("crates/", *DEPENDENCIES):
@@ -307,7 +311,7 @@ def finish(command, limit=None, **options):
 
 
 def check(command, **options):
-    if command == GENERATE or command[:2] in (["cargo", "clippy"], ["cargo", "nextest"]):
+    if command in (GENERATE, GENERATE_NATIVE) or command[:2] in (["cargo", "clippy"], ["cargo", "nextest"]):
         return build_turn.run(command, finish, **options)
     return finish(command, **options)
 

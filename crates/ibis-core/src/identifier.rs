@@ -234,6 +234,13 @@ pub fn public_doi(text: &str) -> Option<String> {
     parse_query(text).filter(|id| id.kind == "doi").map(|id| id.value)
 }
 
+/// A canonical Wikidata item id, as returned by Wikibase and stored on a work.
+pub fn wikidata_qid(id: &str) -> Option<&str> {
+    let digits = id.strip_prefix('Q')?;
+    (!digits.starts_with('0') && digits.parse::<u64>().is_ok() && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then_some(id)
+}
+
 /// The identifiers accepted by an explicit online lookup, as the library knows
 /// them. In this context an unprefixed number can name a PMID.
 pub fn parse_lookup(text: &str) -> Option<Identifier> {

@@ -126,6 +126,7 @@ pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableField
         ("ISSN", "issn"),
         ("PMID", "pmid"),
         ("PMCID", "pmcid"),
+        ("wikidata", "wikidata"),
     ] {
         if let Some(value) = identifiers.get(csl) {
             // Only biblatex's `doi` and `url` are verbatim fields; an ISBN or

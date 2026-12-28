@@ -523,6 +523,9 @@ pub struct Device {
     pub attachment_text_once: Vec<ibis_core::contract::LibraryId>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub ai_grants: BTreeMap<String, agent_access::AppGrants>,
+    /// Shared by local processes. A revision of access settings, never a grant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ai_access_revision: Option<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub attachment_text_grants:
         BTreeMap<ibis_core::contract::LibraryId, ibis_core::contract::settings::SettingsGrantAttribution>,
@@ -538,6 +541,9 @@ pub struct Device {
     /// Normalized system/app identifiers mapped to writing names.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub writing_apps: BTreeMap<String, String>,
+    /// Choosing Anywhere in Welcome makes unlisted desktop apps use the document style.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub documents_for_unlisted_apps: bool,
     /// The format chosen for each app, the most recently chosen last, at most
     /// [`MAX_APP_OUTPUTS`]. It stays on this computer.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "site_names_only")]
@@ -1858,7 +1864,8 @@ mod tests {
                 assert!(loaded.from_backup);
                 // Explicit Restore repairs the primary even when values match the backup.
                 assert!(!restore_backup(&path).unwrap_or_else(|e| panic!("recovery save failed: {e}")));
-                let repaired = load(&path);
+                let mut repaired = load(&path);
+                assert!(repaired.settings.device.ai_access_revision.take().is_some());
                 assert!(repaired.problem.is_none());
                 assert_eq!(repaired.settings, loaded.settings);
                 assert_eq!(fs::read_to_string(backup_path(&path)).unwrap_or_default(), backup);
@@ -1991,7 +1998,8 @@ mod tests {
 
             assert!(update(&path, |_| {}).is_err());
             assert!(!restore_backup(&path).unwrap_or_else(|e| panic!("{e}")));
-            let repaired = load(&path);
+            let mut repaired = load(&path);
+            assert!(repaired.settings.device.ai_access_revision.take().is_some());
             assert_eq!(repaired.settings, loaded.settings);
             assert!(repaired.problem.is_none());
             assert_eq!(fs::read_to_string(backup_path(&path)).unwrap_or_default(), backup);

@@ -2,6 +2,10 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using IbisPicker;
 
+CheckDesktopQuotes();
+if (args is ["--quote-offer"])
+    return;
+
 var menuQuery = new HomeLibraryQuery(0, "");
 if (menuQuery.IsCurrent(menuQuery with { }) || !menuQuery.IsCurrent(menuQuery))
     throw new Exception("A refreshed list invalidates the open Library menu.");
@@ -83,6 +87,9 @@ try
             catch (OperationCanceledException) { }
             await settings;
             if (!picker.Running || watcher.Running) throw new Exception("Cancellation crossed channels.");
+            picker.Quotes.Update(new(Label: "Show quote", Offer: "invented"));
+            picker.Dispose();
+            if (picker.Quotes.Current is not null) throw new Exception("A quote survived a disconnected channel.");
         }
         finally
         {
@@ -763,6 +770,35 @@ static async Task CheckPickerReplies()
         catch (IOException) { continue; }
         throw new Exception("Accepted an invalid or truncated response.");
     }
+}
+
+static void CheckDesktopQuotes()
+{
+    const string frame = """
+        {"epoch":1,"session":"desktop","sequence":7,"revision":0,
+         "event":{"kind":"quote-offer","label":"Show quote","offer":"invented"}}
+        """;
+    if (JsonSerializer.Deserialize(frame, EngineContractJson.Default.Change)?.Event is not EventQuoteOffer offered)
+        throw new Exception("Expected a desktop quote offer.");
+    var quotes = new DesktopQuotes();
+    quotes.Update(offered);
+    var first = quotes.Current ?? throw new Exception("The quote action is missing.");
+    quotes.Update(offered with { Offer = null });
+    if (quotes.Current is not null || quotes.Take(first) is not null)
+        throw new Exception("A withdrawn quote was still available.");
+    quotes.Update(offered);
+    var shown = quotes.Current ?? throw new Exception("The new quote is missing.");
+    if (shown.Label != "Show quote" || quotes.Take(first) is not null ||
+        quotes.Take(shown) is not { } claim || quotes.Current is not null || quotes.Take(shown) is not null)
+        throw new Exception("Only the current quote can be claimed, once.");
+    var request = claim.TakeRequest() ?? throw new Exception("The quote was lost before Reader opened.");
+    using var json = JsonDocument.Parse(PickerEngine.Request(EngineMethods.PreviewOpen, 1, request));
+    var parameters = json.RootElement.GetProperty("params");
+    var target = parameters.GetProperty("target");
+    if (parameters.EnumerateObject().Count() != 1 || target.EnumerateObject().Count() != 2 ||
+        target.GetProperty("kind").GetString() != "quote" || target.GetProperty("offer").GetString() != "invented" ||
+        claim.TakeRequest() is not null)
+        throw new Exception("Reader must send only the quote target and cannot replay it.");
 }
 
 static void CheckTaggedReplies()

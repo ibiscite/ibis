@@ -143,7 +143,10 @@ impl PreviewSession {
         let current = self.views.get_mut(&view).ok_or(PreviewError::Stale)?;
         let opening = matches!(
             work,
-            PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } | PreviewWork::OpenQuote { .. }
+            PreviewWork::Open(_)
+                | PreviewWork::OpenConfigured { .. }
+                | PreviewWork::OpenQuote { .. }
+                | PreviewWork::OpenLocation(_)
         );
         if opening {
             if generation <= current.generation {
@@ -226,6 +229,16 @@ impl PreviewSession {
                     send(Err(RenderError::Timeout.into()));
                     return None;
                 }
+                let work = match work {
+                    PreviewWork::OpenLocation(location) => match location.reader_work(&engine, &cancel) {
+                        Ok(work) => work,
+                        Err(error) => {
+                            send(Err(error.into()));
+                            return None;
+                        }
+                    },
+                    work => work,
+                };
                 let inside = match work {
                     PreviewWork::Inspect {
                         start,

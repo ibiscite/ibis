@@ -1895,6 +1895,7 @@ enum Event: Codable, Hashable, Sendable {
     case library(libraries: UInt64, objects: UInt64)
     case settings(pauseAi: Bool, preferences: SettingsPreferences, readable: Bool)
     case opened(opening: PickerOpenResult)
+    case quoteOffer(label: String, offer: String?)
     case editor(request: String?)
     case aiAdditions(state: AiAdditionState)
     case update(result: UpdatesResult)
@@ -1916,6 +1917,8 @@ enum Event: Codable, Hashable, Sendable {
         case preferences = "preferences"
         case readable = "readable"
         case opening = "opening"
+        case label = "label"
+        case offer = "offer"
         case request = "request"
         case state = "state"
         case result = "result"
@@ -1938,6 +1941,7 @@ enum Event: Codable, Hashable, Sendable {
         case "library": self = .library(libraries: try container.decode(UInt64.self, forKey: .libraries), objects: try container.decode(UInt64.self, forKey: .objects))
         case "settings": self = .settings(pauseAi: try container.decode(Bool.self, forKey: .pauseAi), preferences: try container.decode(SettingsPreferences.self, forKey: .preferences), readable: try container.decode(Bool.self, forKey: .readable))
         case "opened": self = .opened(opening: try container.decode(PickerOpenResult.self, forKey: .opening))
+        case "quote-offer": self = .quoteOffer(label: try container.decode(String.self, forKey: .label), offer: try container.decodeIfPresent(String.self, forKey: .offer))
         case "editor": self = .editor(request: try container.decodeIfPresent(String.self, forKey: .request))
         case "ai-additions": self = .aiAdditions(state: try container.decode(AiAdditionState.self, forKey: .state))
         case "update": self = .update(result: try container.decode(UpdatesResult.self, forKey: .result))
@@ -1969,6 +1973,10 @@ enum Event: Codable, Hashable, Sendable {
         case let .opened(opening):
             try container.encode("opened", forKey: .kind)
             try container.encode(opening, forKey: .opening)
+        case let .quoteOffer(label, offer):
+            try container.encode("quote-offer", forKey: .kind)
+            try container.encode(label, forKey: .label)
+            try container.encodeIfPresent(offer, forKey: .offer)
         case let .editor(request):
             try container.encode("editor", forKey: .kind)
             try container.encodeIfPresent(request, forKey: .request)
@@ -3857,6 +3865,7 @@ enum NoticeFeedback: String, Codable, Hashable, Sendable {
 enum NoticePrompt: String, Codable, Hashable, Sendable {
     case openAtLogin = "open-at-login"
     case restartToUpdate = "restart-to-update"
+    case firstKeysTip = "first-keys-tip"
     case shorthandTip = "shorthand-tip"
     case pageTip = "page-tip"
     case addTip = "add-tip"
@@ -5553,7 +5562,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let deliveryPlan: DeliveryPlan
     let disclosure: String?
     let empty: PickerEmpty?
-    let emptySearchHint: String?
+    let emptySearchHint: PickerSearchHint?
     let enterAction: PickerEnterAction?
     let escapeSteps: [PickerEscapeStep]
     let filters: [PickerFilter]
@@ -5631,6 +5640,11 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case stayRules = "stay_rules"
         case tokens = "tokens"
     }
+}
+
+struct PickerSearchHint: Codable, Hashable, Sendable {
+    let opening: UInt64
+    let text: String
 }
 
 struct PickerSection: Codable, Hashable, Sendable {
@@ -6578,6 +6592,7 @@ struct PreviewWireShortcut: Codable, Hashable, Sendable {
 enum PreviewWireTargetRequest: Codable, Hashable, Sendable {
     case item(attachment: Fingerprint?, item: ItemSelector)
     case key(key: String)
+    case quote(offer: String)
     case file(path: String)
 
     private enum CodingKeys: String, CodingKey {
@@ -6585,6 +6600,7 @@ enum PreviewWireTargetRequest: Codable, Hashable, Sendable {
         case attachment = "attachment"
         case item = "item"
         case key = "key"
+        case offer = "offer"
         case path = "path"
     }
 
@@ -6593,6 +6609,7 @@ enum PreviewWireTargetRequest: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .kind) {
         case "item": self = .item(attachment: try container.decodeIfPresent(Fingerprint.self, forKey: .attachment), item: try container.decode(ItemSelector.self, forKey: .item))
         case "key": self = .key(key: try container.decode(String.self, forKey: .key))
+        case "quote": self = .quote(offer: try container.decode(String.self, forKey: .offer))
         case "file": self = .file(path: try container.decode(String.self, forKey: .path))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown PreviewWireTargetRequest")
         }
@@ -6608,6 +6625,9 @@ enum PreviewWireTargetRequest: Codable, Hashable, Sendable {
         case let .key(key):
             try container.encode("key", forKey: .kind)
             try container.encode(key, forKey: .key)
+        case let .quote(offer):
+            try container.encode("quote", forKey: .kind)
+            try container.encode(offer, forKey: .offer)
         case let .file(path):
             try container.encode("file", forKey: .kind)
             try container.encode(path, forKey: .path)
