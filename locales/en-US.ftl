@@ -2316,6 +2316,20 @@ new-works-unresolved = { $count ->
     [one] One citation isn’t in the library, so it wasn’t compared.
    *[other] { $count } citations aren’t in the library, so they weren’t compared.
 }
+home-check-free-copy = Check Against Free Copy…
+home-check-free-copy-help = Review what goes to Unpaywall before checking this quotation.
+home-free-copy-submit = Send DOI and Email
+home-back-to-check = Back to Document Check
+home-back-to-check-help = Check the document again on this computer.
+free-copy-disclosure = Ibis will send the DOI { $doi } and your email { $email } to Unpaywall. If a free PDF is available, Ibis will request it from its host, check the quotation on this computer and discard the PDF. Your quotation stays on this computer.
+free-copy-unchecked = Quotation not checked. Ibis couldn’t retrieve or read enough of the free copy.
+free-copy-unavailable = Quotation not checked. Unpaywall has no free PDF for this DOI.
+free-copy-inconclusive = Ibis found similar wording in the free copy but couldn’t verify the whole quotation. Compare it with the version you cite.
+free-copy-not-found = Ibis didn’t find this wording in the free copy. Check the version you cite.
+free-copy-multiple = The quotation appears on several pages in the free copy. Check which passage and version you cite.
+free-copy-unknown-page = Ibis found the quotation in the free copy but couldn’t verify the printed page. Check the version you cite.
+free-copy-found = Ibis found the quotation in the free copy (p. { $pages }). Check the page numbers in the version you cite.
+cli-free-copy-confirm = To agree, repeat the command with the same quotation and add --confirm-free-copy { $token }
 home-new-works = Find New Related Works…
 home-new-works-help = Choose a date and a label, and see what goes to OpenAlex before anything is sent.
 home-new-works-search = Send DOIs and Find Works

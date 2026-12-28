@@ -39,6 +39,16 @@ pub(crate) enum Target {
         path: String,
         set: PathBuf,
     },
+    /// The words stay behind an opaque offer. Only an answered preview can go online.
+    FreeQuote {
+        path: String,
+        doi: String,
+        quote: String,
+        confirm: Option<Fingerprint>,
+    },
+    BackToCheck {
+        path: String,
+    },
     Archive {
         url: String,
     },
@@ -99,6 +109,8 @@ impl Target {
             Self::CheckLibrary => HomeTarget::CheckLibrary {},
             Self::ZoteroCollection { .. }
             | Self::CompareSet { .. }
+            | Self::FreeQuote { .. }
+            | Self::BackToCheck { .. }
             | Self::Archive { .. }
             | Self::NewWorks { .. }
             | Self::Rename(_) => HomeTarget::Run {
