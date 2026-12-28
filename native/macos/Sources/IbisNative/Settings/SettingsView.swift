@@ -560,7 +560,7 @@ struct SettingsRowView: View {
                 }
             }
         case .shortcut:
-            if case .key = row.binding { keyRecorder } else { shortcutRecorder }
+            if case .command = row.binding { keyRecorder } else { shortcutRecorder }
         case let .library(choose):
             library(choose: choose)
         case .editorEndpoint:
