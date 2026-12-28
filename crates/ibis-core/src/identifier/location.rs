@@ -72,7 +72,8 @@ impl BrowserPage {
         let mut url = public_source(raw)?;
         let physical = match url.fragment() {
             None => None,
-            Some(fragment) => Some(Self::page_number(fragment)?),
+            Some(fragment) if pdf(&url) => Some(Self::page_number(fragment)?),
+            Some(_) => return None,
         };
         url.set_fragment(None);
         let work = super::parse_lookup(url.as_str())
@@ -96,6 +97,9 @@ impl BrowserPage {
                 // fragment may differ between the library and the open tab.
                 let base = match id.value.split_once('#') {
                     Some((base, fragment)) => {
+                        if !pdf(&Url::parse(base).ok()?) {
+                            return None;
+                        }
                         Self::page_number(fragment)?;
                         base
                     }
@@ -178,6 +182,7 @@ mod tests {
             "https://doi.org/10.1234/tides?token=private",
             "https://example.org/token%3Dsecret/tides.pdf",
             "https://vimeo.com/42/private",
+            "https://example.org/reader.html#page=17",
             "https://example.org/tides.pdf#page=0",
             "https://example.org/tides.pdf#page=+8",
             "https://example.org/tides.pdf#page=4294967296",

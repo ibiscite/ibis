@@ -4865,9 +4865,7 @@ public sealed partial record PickerIntentSuggest(
     [property: JsonPropertyName("source"), JsonRequired] PickerSuggestionKind Source,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
 public sealed partial record PickerIntentSuggestReaderPage(
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("page"), JsonRequired] ulong Page,
-    [property: JsonPropertyName("printed")] string? Printed = null) : PickerIntent;
+    [property: JsonPropertyName("reader"), JsonRequired] PickerReaderPage Reader) : PickerIntent;
 public sealed partial record PickerIntentSuggestDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PickerIntent;
 public sealed partial record PickerIntentUseDocumentLibrary(
@@ -5438,6 +5436,13 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
 public sealed partial record PickerRange(
     [property: JsonPropertyName("end"), JsonRequired] ulong End,
     [property: JsonPropertyName("start"), JsonRequired] ulong Start);
+
+public sealed partial record PickerReaderPage(
+    [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("page"), JsonRequired] ulong Page,
+    [property: JsonPropertyName("snapshot"), JsonRequired] string Snapshot,
+    [property: JsonPropertyName("printed")] string? Printed = null);
 
 public sealed partial record PickerReading(
     [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
@@ -6352,6 +6357,7 @@ public sealed partial record PreviewWirePageReply(
     [property: JsonPropertyName("short"), JsonRequired] string Short,
     [property: JsonPropertyName("width"), JsonRequired] long Width,
     [property: JsonPropertyName("label")] string? Label = null,
+    [property: JsonPropertyName("reader")] PickerReaderPage? Reader = null,
     [property: JsonPropertyName("through")] string? Through = null);
 
 public sealed partial record PreviewWirePageRequest(

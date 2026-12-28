@@ -6616,25 +6616,49 @@ fn local_suggestions_are_unique_dismissible_and_leave_the_draft_intact() {
     assert!(state.deliver.is_none());
 }
 
+pub(super) fn reader_library() -> (tempfile::TempDir, Engine, crate::preview::PreviewSource, Fingerprint) {
+    let dir = crate::test_support::scratch().unwrap();
+    let bib = dir.path().join("references.bib");
+    std::fs::write(&bib, "@book{vale,title={Imaginary lanterns},file={:first.pdf:PDF}}").unwrap();
+    std::fs::write(dir.path().join("first.pdf"), b"%PDF-1.7\nfirst").unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    let cancel = Cancellation::default();
+    engine.open_file_id(&bib, &cancel).unwrap();
+    let target = crate::preview::PreviewTarget::Item {
+        item: crate::request::ItemSelector::Key("vale".into()),
+        attachment: None,
+    };
+    let (source, revision, _) = engine.preview_snapshot(target, &cancel).unwrap();
+    (dir, engine, source, revision)
+}
+
+pub(super) fn reader_suggestion(
+    picker: &mut PickerSession,
+    engine: &Engine,
+    reader: &PickerReaderPage,
+) -> Option<PickerSuggestion> {
+    let (send, received) = std::sync::mpsc::channel();
+    picker.wake = Some(Arc::new(move || {
+        let _ = send.send(());
+    }));
+    let offered = act(picker, engine, json!({"intent":"suggest-reader-page", "reader":reader}));
+    assert!(offered.suggestion_pending && offered.suggestion.is_none());
+    assert!(offered.citation.is_empty() && offered.deliver.is_none());
+    received.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    picker.take_suggestion().unwrap().1
+}
+
 #[test]
 fn reader_page_needs_a_link_and_only_cites_the_printed_label() {
-    let (_dir, engine) = ambiguous_books();
-    let item = engine.snapshot().unwrap().objects()[0].object.id().clone();
+    let (_dir, engine, source, revision) = reader_library();
     let mut picker = session(&engine, "pandoc");
     let by_title = json!({"intent":"suggest","source":"pdf","text":"Imaginary lanterns.pdf"});
     assert!(act(&mut picker, &engine, by_title).suggestion.is_none());
     for printed in [Some("ix"), None, Some("bad label")] {
         let mut picker = session(&engine, "pandoc");
-        let offered = act(
-            &mut picker,
-            &engine,
-            json!({
-                "intent":"suggest-reader-page", "item":item, "page":17, "printed":printed,
-            }),
-        );
-        assert!(offered.citation.is_empty() && offered.deliver.is_none());
-        let card = offered.suggestion.unwrap();
-        assert_eq!(card.item.as_ref(), Some(&item));
+        let reader = source.reader_page(&revision, 17, printed).unwrap();
+        let card = reader_suggestion(&mut picker, &engine, &reader).unwrap();
+        assert_eq!(card.item, source.reference);
         assert!(card.page.as_deref().unwrap().contains("17"));
         let added = picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
         assert!(added.citation[0].added && added.deliver.is_none());
@@ -6644,7 +6668,73 @@ fn reader_page_needs_a_link_and_only_cites_the_printed_label() {
             printed.filter(|label| *label == "ix")
         );
         assert_eq!(card.citation.unwrap(), added.screen.preview.unwrap().text);
+        let next = source.reader_page(&revision, 18, Some("x")).unwrap();
+        let staged = picker
+            .act(&engine, PickerIntent::SuggestReaderPage { reader: next })
+            .unwrap();
+        assert!(!staged.suggestion_pending && staged.suggestion.is_none());
+        assert_eq!(staged.citation[0].details.locator.as_ref(), locator);
     }
+}
+
+#[test]
+fn reader_page_refuses_a_changed_pdf_before_offer_or_acceptance() {
+    let (_dir, engine, source, revision) = reader_library();
+    let reader = source.reader_page(&revision, 3, Some("42")).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    assert!(reader_suggestion(&mut picker, &engine, &reader).is_some());
+    std::fs::write(&source.path, b"%PDF-1.7\nother").unwrap();
+    assert!(
+        picker
+            .act(&engine, PickerIntent::CiteSuggestion)
+            .unwrap()
+            .citation
+            .is_empty()
+    );
+    assert!(reader_suggestion(&mut picker, &engine, &reader).is_none());
+}
+
+#[test]
+fn reader_page_refuses_a_different_attachment_even_with_the_same_bytes() {
+    let (dir, engine, source, revision) = reader_library();
+    let reader = source.reader_page(&revision, 3, Some("42")).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    std::fs::copy(&source.path, dir.path().join("second.pdf")).unwrap();
+    let bib = dir.path().join("references.bib");
+    std::fs::write(&bib, "@book{vale,title={Imaginary lanterns},file={:second.pdf:PDF}}").unwrap();
+    engine.open_file_id(&bib, &Cancellation::default()).unwrap();
+    assert!(engine.snapshot().unwrap().get(&reader.item).is_some());
+    assert!(reader_suggestion(&mut picker, &engine, &reader).is_none());
+}
+
+#[test]
+fn reader_page_keeps_its_label_and_library_together() {
+    let (_dir, engine, source, revision) = reader_library();
+    let mut reader = source.reader_page(&revision, 3, Some("42")).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    reader.printed = Some("43".into());
+    assert!(reader_suggestion(&mut picker, &engine, &reader).is_none());
+    reader.printed = Some("42".into());
+    reader.item.library = LibraryId::new("other").unwrap();
+    assert!(reader_suggestion(&mut picker, &engine, &reader).is_none());
+}
+
+#[test]
+fn a_staged_work_cannot_offer_a_different_clipboard_page() {
+    let (_dir, engine) = library(vec![json!({
+        "id":"vale","citation-key":"vale2024","title":"Lanterns","type":"book",
+        "URL":"https://example.org/lantern.pdf"
+    })]);
+    let mut picker = session(&engine, "pandoc");
+    let suggest = |page: u32| {
+        json!({"intent":"suggest", "source":"clipboard",
+        "text":format!("https://example.org/lantern.pdf, p. {page}")})
+    };
+    assert!(act(&mut picker, &engine, suggest(9)).suggestion.is_some());
+    picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+    let staged = act(&mut picker, &engine, suggest(10));
+    assert!(staged.suggestion.is_none());
+    assert_eq!(staged.citation[0].details.locator.as_ref().unwrap().value, "9");
 }
 
 #[test]
@@ -6718,6 +6808,11 @@ fn browser_page_refuses_ambiguous_identity_and_private_address_bar_selections() 
     for address in [
         "https://doi.org/10.1234/lantern?token=invented",
         "doi.org/10.1234/lantern?token=invented",
+        "example.org/private/path",
+        "example.org?token=invented",
+        "example.org#private",
+        "intranet.local/notes",
+        "localhost:8080/private",
     ] {
         let state = act(&mut picker, &engine, json!({"intent":"selected","text":address}));
         assert!(state.suggestion.is_none() && state.query.is_empty());
@@ -6728,6 +6823,41 @@ fn browser_page_refuses_ambiguous_identity_and_private_address_bar_selections() 
         );
         assert!(state.suggestion.is_none() && state.query.is_empty());
     }
+}
+
+#[test]
+fn browser_page_keeps_titles_dois_and_pdf_filenames_as_local_text() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"a","title":"HIV/AIDS: what next?","type":"book"}),
+        json!({"id":"b","title":"Paper #2","type":"book"}),
+        json!({"id":"c","title":"One","type":"book","DOI":"10.1234/lantern;2-#"}),
+    ]);
+    let mut picker = session(&engine, "pandoc");
+    for (text, expected) in [
+        ("HIV/AIDS: what next?", "HIV/AIDS: what next?"),
+        ("/home/invented/Paper #2.pdf", "Paper #2"),
+        ("10.1234/lantern;2-#", "One"),
+    ] {
+        let state = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"suggest","source":"clipboard","text":text}),
+        );
+        assert_eq!(
+            state.suggestion.as_ref().map(|card| card.title.as_str()),
+            Some(expected),
+            "{text}"
+        );
+    }
+    let mut opening = ready_library();
+    opening.target_app = Some(ibis_core::destination::AppId {
+        system: System::Windows,
+        id: "msedge.exe".into(),
+    });
+    picker.open(&engine, opening, scope("pandoc"), vec![], Language::English, None);
+    let text = "Is HIV/AIDS curable?";
+    let state = act(&mut picker, &engine, json!({"intent":"selected","text":text}));
+    assert_eq!(state.query, text);
 }
 
 /// Two references that tie on their last word, and one that `lantern, p` finds too.

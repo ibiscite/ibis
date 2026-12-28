@@ -96,6 +96,7 @@ struct PreviewDocumentInfo {
 
 struct PreviewPageInfo: Equatable {
     let citeLabel: String
+    let reader: PickerReaderPage?
     let page: Int
     let width: Int
     let height: Int
@@ -108,6 +109,7 @@ struct PreviewPageInfo: Equatable {
 
     init(_ page: PreviewWirePageReply) {
         citeLabel = page.citeLabel
+        reader = page.reader
         self.page = Int(page.page)
         width = Int(page.width)
         height = Int(page.height)

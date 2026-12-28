@@ -493,8 +493,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             let linkLength = ibis_native_take_text(1, &bytes, bytes.count)
             let clue: PickerIntent?
             if NSApp.isActive, let reader = (NSApp.keyWindow as? PreviewNativeWindow)?.reader,
-               let item = reader.document?.reference, let page = reader.pageInfo[reader.current.page] {
-                clue = .suggestReaderPage(item: item, page: UInt64(page.page), printed: page.label)
+               let page = reader.pageInfo[reader.current.page]?.reader, reader.document?.reference == page.item {
+                clue = .suggestReaderPage(reader: page)
             } else if choice?.enabled == true, linkLength > 0 {
                 clue = .suggest(source: .browser, text: String(decoding: bytes.prefix(linkLength), as: UTF8.self))
             } else {

@@ -1248,6 +1248,7 @@ impl PickerSession {
         let card = self.suggestion_read.as_ref()?.take()?;
         self.suggestion_read = None;
         self.suggestion_card = card;
+        self.expire_suggestion();
         self.note_suggestion();
         Some((
             self.revision,
@@ -1628,7 +1629,7 @@ impl PickerSession {
             }
             Selected { text } => self.search_selected(engine, &text)?,
             Suggest { source, text } => self.suggest(engine, source, &text),
-            SuggestReaderPage { item, page, printed } => self.suggest_reader(engine, item, page, printed),
+            SuggestReaderPage { reader } => self.suggest_reader(engine, reader),
             DismissSuggestion => self.clear_suggestion(),
             ZoteroRows { titles } => self.zotero_selected_rows(engine, titles),
             Type { query } => {
@@ -1815,7 +1816,12 @@ impl PickerSession {
                         card.shown.kind,
                         PickerSuggestionKind::Pdf | PickerSuggestionKind::Clipboard | PickerSuggestionKind::Browser
                     ) {
-                        if self.added_index(item, None).is_none() {
+                        if self.added_index(item, None).is_none()
+                            && card
+                                .reader
+                                .as_ref()
+                                .is_none_or(|reader| engine.matches_reader_page(reader, &Cancellation::default()))
+                        {
                             self.save_undo();
                             for (row, details) in card.entries {
                                 self.stage_proposed(row, details);
@@ -2059,6 +2065,11 @@ impl PickerSession {
     /// Search again and redraw, as after opening or a changed scope.
     pub fn refresh(&mut self, engine: &Engine) -> PickerState {
         self.suggestion_card = None;
+        // A pending reader check belongs to the library we just replaced.
+        // Zotero reads have their own format and follow the opening.
+        if self.suggestion_format.is_none() {
+            self.suggestion_read = None;
+        }
         if self.search(engine).is_err() {
             self.found = None;
             self.passage_locations.clear();

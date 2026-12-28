@@ -17,7 +17,7 @@ use crate::picker::session::palette::Links;
 use crate::{ShellMethod, catalogue, chosen};
 use ibis_core::contract::{
     CitationForm, CitationItem, CitationRequest, ErrorCode, ErrorReason, Locator, LocatorTerm, OutputSpec,
-    picker::{PickerPdfPlaceRequest, PickerPrintedPage},
+    picker::{PickerPdfPlaceRequest, PickerPrintedPage, PickerReaderPage},
 };
 use ibis_core::locator::read_field;
 use ibis_core::search::{PageWords, Said};
@@ -1386,7 +1386,44 @@ impl Shell {
     }
 }
 
+impl Engine {
+    /// Resolve the exact attachment in the picker's library. A cached window
+    /// can outlive both a replacement PDF and a reassignment of its reference.
+    pub(crate) fn matches_reader_page(&self, reader: &PickerReaderPage, cancel: &Cancellation) -> bool {
+        let target = PreviewTarget::Item {
+            item: ItemSelector::Id(reader.item.clone()),
+            attachment: Some(reader.attachment.clone()),
+        };
+        self.preview_snapshot(target, &cancel.within(Duration::from_secs(3)))
+            .is_ok_and(|(source, revision, _)| {
+                source
+                    .reader_page(&revision, reader.page, reader.printed.as_deref())
+                    .as_ref()
+                    == Some(reader)
+            })
+    }
+}
+
 impl PreviewSource {
+    pub(crate) fn reader_page(
+        &self,
+        revision: &Fingerprint,
+        page: u32,
+        printed: Option<&str>,
+    ) -> Option<PickerReaderPage> {
+        let attachment = self.selected.clone()?;
+        // Use the actual document key even for a search that opened a fresh window.
+        let key = self.handle_key(revision, None);
+        let binding = serde_json::to_vec(&(key, page, printed)).ok()?;
+        Some(PickerReaderPage {
+            item: self.reference.clone()?,
+            attachment,
+            page,
+            printed: printed.map(str::to_owned),
+            snapshot: Fingerprint::of_bytes(&binding),
+        })
+    }
+
     fn handle_key(&self, revision: &Fingerprint, link_source: Option<&Fingerprint>) -> Fingerprint {
         // The apps keep an open window whose key is the same. So the key holds all a citation from
         // it depends on: the PDF, its reference, and what the reference says. The rest of the
@@ -1735,6 +1772,10 @@ impl View {
         };
         PreviewPageReply {
             cite_label: cite_label(self.adds_to_picker),
+            reader: self
+                .info
+                .as_ref()
+                .and_then(|doc| doc.source.reader_page(&doc.revision, info.page, label.as_deref())),
             page: info.page,
             width: info.width,
             height: info.height,
@@ -2851,6 +2892,12 @@ mod tests {
         let mut view = View::default();
         view.confirmed.insert(3, "iv".into());
         assert_eq!(view.page(&info, 9).short, "iv");
+        let (_root, attached, _) = reader_with_printed_pages();
+        let page = attached.page(&info, 3);
+        let reader = page.reader.unwrap();
+        assert_eq!(reader.page, info.page);
+        assert_eq!(reader.printed, page.label);
+        assert_eq!(reader.printed.as_deref(), Some("43"));
     }
 
     #[test]
@@ -2872,6 +2919,8 @@ mod tests {
             library: LibraryId::digest(b"invented"),
             key: "atlas".into(),
         });
+        // A link from a loose file cannot be re-resolved as a library attachment.
+        assert!(source.reader_page(&revision, 1, Some("iv")).is_none());
         source.selected = Some(Fingerprint::of_bytes(b"attachment"));
         source.library_revision = Some(Fingerprint::of_bytes(b"first"));
         let key = source.handle_key(&revision, None);

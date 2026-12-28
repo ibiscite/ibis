@@ -1722,9 +1722,7 @@ pub enum PickerIntent {
     /// The linked work in the active Ibis reader. Only the label returned
     /// for this particular physical page is eligible for citation.
     SuggestReaderPage {
-        item: ItemRef,
-        page: u32,
-        printed: Option<String>,
+        reader: PickerReaderPage,
     },
     /// A manuscript chosen in the native file dialog.
     SuggestDocument {
@@ -2026,6 +2024,18 @@ passive_picker_inputs! {
 pub struct PickerEnterPage {
     pub item: ItemRef,
     pub locator: Locator,
+}
+
+/// A page issued by Preview. The picker can resolve the same attachment
+/// in its own library without accepting a file path from the window.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerReaderPage {
+    pub item: ItemRef,
+    pub attachment: Fingerprint,
+    pub page: u32,
+    pub printed: Option<String>,
+    pub snapshot: Fingerprint,
 }
 
 /// Where the picker's one suggestion row came from.

@@ -593,13 +593,8 @@ pub fn picker_changed() {
 pub fn active_page() -> Option<PickerIntent> {
     let reader = find_reader(|reader| reader.window.upgrade().is_some_and(|window| window.is_active()))?;
     reader.doc.get()?;
-    let item = reader.reference.borrow().clone()?;
-    let page = reader.page_meta()?;
-    Some(PickerIntent::SuggestReaderPage {
-        item,
-        page: page.page,
-        printed: page.label,
-    })
+    let page = reader.page_meta()?.reader?;
+    (reader.reference.borrow().as_ref() == Some(&page.item)).then_some(PickerIntent::SuggestReaderPage { reader: page })
 }
 
 fn find_reader(matches: impl Fn(&Rc<Reader>) -> bool) -> Option<Rc<Reader>> {

@@ -26,41 +26,49 @@ impl SuggestionRead {
         let language = session.language;
         let details = session.choices.details;
         let selection_titles = (!session.word_pane()).then_some(titles);
+        let engine = engine.clone();
+        Self::spawn(session, change, move |worker| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            let (reading, port) = engine.zotero_reading().ok()?;
+            let stopped = worker.clone();
+            let zotero = LocalZotero::on_port(port).with_deadline(Duration::from_secs(1));
+            let highlight = reading
+                .newest_highlight(
+                    zotero,
+                    Arc::new(move || stopped.is_cancelled() || Instant::now() >= deadline),
+                )
+                .ok()
+                .flatten();
+            worker.check().ok()?;
+            let now = SystemTime::now();
+            if let Some(card) = highlight.and_then(|highlight| {
+                SuggestionCard::highlight(&engine, highlight, now, format.clone(), language, details, worker)
+            }) {
+                return Some(card);
+            }
+            let titles = selection_titles?;
+            // Without Better BibTeX, the titles the shell read name the selection.
+            let selected = reading
+                .selected_items(port, Duration::from_secs(1))
+                .or_else(|| titled(&engine, &reading, &titles))?;
+            worker.check().ok()?;
+            SuggestionCard::selection(&engine, selected, format, language, details, worker)
+        })
+    }
+
+    fn spawn(
+        session: &PickerSession,
+        change: Option<Completion>,
+        read: impl FnOnce(&Cancellation) -> Option<SuggestionCard> + Send + 'static,
+    ) -> Option<Self> {
         let wake = session.wake.clone();
         let (send, received) = mpsc::sync_channel(1);
-        let engine = engine.clone();
         let cancel = Cancellation::default();
         let worker = cancel.clone();
         std::thread::Builder::new()
             .name("ibis-picker-suggestion".into())
             .spawn(crate::catalogue::carried(move || {
-                let deadline = Instant::now() + Duration::from_secs(3);
-                let found = (|| {
-                    let (reading, port) = engine.zotero_reading().ok()?;
-                    let stopped = worker.clone();
-                    let zotero = LocalZotero::on_port(port).with_deadline(Duration::from_secs(1));
-                    let highlight = reading
-                        .newest_highlight(
-                            zotero,
-                            Arc::new(move || stopped.is_cancelled() || Instant::now() >= deadline),
-                        )
-                        .ok()
-                        .flatten();
-                    worker.check().ok()?;
-                    let now = SystemTime::now();
-                    if let Some(card) = highlight.and_then(|highlight| {
-                        SuggestionCard::highlight(&engine, highlight, now, format.clone(), language, details, &worker)
-                    }) {
-                        return Some(card);
-                    }
-                    let titles = selection_titles?;
-                    // Without Better BibTeX, the titles the shell read name the selection.
-                    let selected = reading
-                        .selected_items(port, Duration::from_secs(1))
-                        .or_else(|| titled(&engine, &reading, &titles))?;
-                    worker.check().ok()?;
-                    SuggestionCard::selection(&engine, selected, format, language, details, &worker)
-                })();
+                let found = read(&worker);
                 if send.send(found).is_ok() && !worker.is_cancelled() {
                     if let Some(wake) = wake {
                         wake();
@@ -144,6 +152,7 @@ fn titled(
 pub(super) struct SuggestionCard {
     pub(super) shown: PickerSuggestion,
     document: Option<ManuscriptOffer>,
+    pub(super) reader: Option<PickerReaderPage>,
     pub(super) expires: Option<Instant>,
     /// What citing the suggestion puts in the citation, in order.
     pub(super) entries: Vec<(PickerRow, PickerDetails)>,
@@ -188,17 +197,34 @@ pub(super) enum LocalClue {
         page: BrowserPage,
         locator: Option<Locator>,
     },
-    Reader {
-        item: ItemRef,
-        page: u32,
-        printed: Option<String>,
-    },
+    Reader(PickerReaderPage),
 }
 
 // Also guard scheme-less resolver links: parsing a bare DOI first would
 // silently discard a signed query or an unrecognized fragment.
 pub(super) fn looks_like_link(text: &str) -> bool {
-    text.contains("://") || text.contains('/') && text.contains(['?', '#'])
+    if text.contains("://") || text.starts_with("//") {
+        return true;
+    }
+    let Some((host, _)) = text.split_once(['/', '?', '#']) else {
+        return false;
+    };
+    // An address bar may omit the scheme. Slashes in a title, an absolute
+    // filename or a DOI (whose suffix may include ? and #) are ordinary text.
+    if host.is_empty() || text.chars().any(char::is_whitespace) || host.contains('\\') {
+        return false;
+    }
+    if (host.starts_with("10.") || host.to_ascii_lowercase().starts_with("doi:10."))
+        && ibis_core::identifier::public_doi(text).is_some()
+    {
+        return false;
+    }
+    host.contains('.')
+        || host.starts_with('[')
+        || host
+            .split(':')
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case("localhost"))
 }
 
 impl LocalClue {
@@ -245,14 +271,25 @@ impl LocalClue {
         match self {
             Self::Clipboard(_) => PickerSuggestionKind::Clipboard,
             Self::Web { source, .. } => *source,
-            Self::Reader { .. } => PickerSuggestionKind::Pdf,
+            Self::Reader(_) => PickerSuggestionKind::Pdf,
         }
     }
 }
 
 impl PickerSession {
     pub(super) fn expire_suggestion(&mut self) -> bool {
-        let expired = self.suggestion_deadline().is_some_and(|end| Instant::now() >= end);
+        // A local suggestion adds a reference. If it is already staged,
+        // accepting a different page would silently retain the old one.
+        let expired = self.suggestion_card.as_ref().is_some_and(|card| {
+            card.expires.is_some_and(|end| {
+                Instant::now() >= end
+                    || card
+                        .shown
+                        .item
+                        .as_ref()
+                        .is_some_and(|id| self.added_index(id, None).is_some())
+            })
+        });
         if expired {
             self.clear_suggestion();
         }
@@ -272,12 +309,11 @@ impl PickerSession {
         }
     }
 
-    pub(super) fn suggest_reader(&mut self, engine: &Engine, item: ItemRef, page: u32, printed: Option<String>) {
-        if page > 0 {
-            let printed = printed.and_then(|label| ibis_sources::pdf::citable_label(&label));
+    pub(super) fn suggest_reader(&mut self, engine: &Engine, reader: PickerReaderPage) {
+        if reader.page > 0 {
             self.offer_clue(
                 engine,
-                LocalClue::Reader { item, page, printed },
+                LocalClue::Reader(reader),
                 Instant::now() + Duration::from_secs(60),
             );
         }
@@ -319,6 +355,7 @@ impl PickerSession {
         self.suggestion_card = Some(SuggestionCard {
             shown,
             document: Some(document),
+            reader: None,
             expires: None,
             entries: Vec::new(),
             format: None,
@@ -345,9 +382,16 @@ impl PickerSession {
             self.pending_clue = Some((clue, expires));
             return;
         }
-        let source = clue.source();
+        let language = self.language;
+        let details = self.choices.details;
+        let offer = LocalOffer {
+            source: clue.source(),
+            language,
+            format: self.format(),
+            expires,
+        };
         let mut unread = None;
-        let row = |object: &SnapshotObject| super::super::row(object, self.language, self.choices.details);
+        let row = move |object: &SnapshotObject| super::super::row(object, language, details);
         let (matched, physical, locator) = match clue {
             LocalClue::Clipboard(text) => (self.local_match(engine, &text, &mut unread), None, None),
             LocalClue::Web { page, locator, .. } => (
@@ -355,53 +399,38 @@ impl PickerSession {
                 page.physical.map(|n| n.get()),
                 locator,
             ),
-            LocalClue::Reader { item, page, printed } => (
-                engine
-                    .snapshot()
-                    .ok()
-                    .and_then(|snapshot| snapshot.get(&item).and_then(row)),
-                Some(page),
-                printed.as_deref().and_then(super::super::page_locator),
-            ),
+            LocalClue::Reader(reader) => {
+                if self.added_index(&reader.item, None).is_some() {
+                    return;
+                }
+                let engine = engine.clone();
+                self.suggestion_read = SuggestionRead::spawn(self, None, move |cancel| {
+                    if !engine.matches_reader_page(&reader, cancel) {
+                        return None;
+                    }
+                    let row = row(engine.snapshot().ok()?.get(&reader.item)?)?;
+                    let locator = reader
+                        .printed
+                        .as_deref()
+                        .and_then(ibis_sources::pdf::citable_label)
+                        .as_deref()
+                        .and_then(super::super::page_locator);
+                    let mut card = offer.card(&engine, row, Some(reader.page), locator, cancel);
+                    card.reader = Some(reader);
+                    Some(card)
+                });
+                return;
+            }
         };
         let Some(row) = matched else {
-            if source == PickerSuggestionKind::Clipboard {
+            if offer.source == PickerSuggestionKind::Clipboard {
                 self.set_remark(unread.unwrap_or_else(|| catalogue::say(self.language, "picker-no-matches", &[])));
             }
             return;
         };
-        let physical = physical.map(|n| catalogue::say(self.language, "preview-pdf-page", &[("page", &n.to_string())]));
-        let page = locator.as_ref().map(|place| {
-            let short = catalogue::say(self.language, "locator-short-page", &[]);
-            format!("{short} {}", place.value)
-        });
-        let page = match (page, physical) {
-            (Some(page), Some(physical)) => Some(format!("{page} · {physical}")),
-            (page, physical) => page.or(physical),
-        };
-        let entries = vec![(
-            row,
-            PickerDetails {
-                locator,
-                ..PickerDetails::default()
-            },
-        )];
-        let row = &entries[0].0;
-        self.suggestion_card = Some(SuggestionCard {
-            expires: Some(expires),
-            document: None,
-            shown: PickerSuggestion {
-                kind: source,
-                item: Some(row.id.clone()),
-                title: row.title.clone(),
-                excerpt: row.title.clone(),
-                citation: citation(engine, &entries, self.format().as_ref(), &Cancellation::default()),
-                page,
-                action_label: catalogue::say(self.language, "picker-details-add", &[]),
-            },
-            entries,
-            format: None,
-        });
+        if self.added_index(&row.id, None).is_none() {
+            self.suggestion_card = Some(offer.card(engine, row, physical, locator, &Cancellation::default()));
+        }
     }
 
     fn local_match(&self, engine: &Engine, text: &str, unread: &mut Option<String>) -> Option<PickerRow> {
@@ -417,11 +446,18 @@ impl PickerSession {
             return None;
         }
         let id = identifier::parse_lookup(query).or_else(|| identifier::parse_query(query));
+        // A copied title or filename can contain search operators such as
+        // "#2". Match it as a phrase and still require exact identity below.
+        let search = match &id {
+            Some(id) => id.value.clone(),
+            None if query.contains(char::is_whitespace) && !query.contains('"') => format!(r#""{query}""#),
+            None => query.to_owned(),
+        };
         // Use the local index. Reject partial lists and ambiguous exact matches.
         let (found, _) = engine
             .search_with_total(
                 &crate::request::SearchRequest {
-                    query: id.as_ref().map_or_else(|| query.to_owned(), |id| id.value.clone()),
+                    query: search,
                     display: None,
                     context: None,
                     limit: 50,
@@ -453,6 +489,58 @@ impl PickerSession {
         });
         let only = rows.next()?;
         rows.next().is_none().then_some(only)
+    }
+}
+
+struct LocalOffer {
+    source: PickerSuggestionKind,
+    language: Language,
+    format: Option<String>,
+    expires: Instant,
+}
+
+impl LocalOffer {
+    fn card(
+        self,
+        engine: &Engine,
+        row: PickerRow,
+        physical: Option<u32>,
+        locator: Option<Locator>,
+        cancel: &Cancellation,
+    ) -> SuggestionCard {
+        let physical = physical.map(|n| catalogue::say(self.language, "preview-pdf-page", &[("page", &n.to_string())]));
+        let page = locator.as_ref().map(|place| {
+            let short = catalogue::say(self.language, "locator-short-page", &[]);
+            format!("{short} {}", place.value)
+        });
+        let page = match (page, physical) {
+            (Some(page), Some(physical)) => Some(format!("{page} · {physical}")),
+            (page, physical) => page.or(physical),
+        };
+        let entries = vec![(
+            row,
+            PickerDetails {
+                locator,
+                ..PickerDetails::default()
+            },
+        )];
+        let row = &entries[0].0;
+        SuggestionCard {
+            expires: Some(self.expires),
+            document: None,
+            reader: None,
+            shown: PickerSuggestion {
+                kind: self.source,
+                item: Some(row.id.clone()),
+                title: row.title.clone(),
+                excerpt: row.title.clone(),
+                citation: citation(engine, &entries, self.format.as_ref(), cancel),
+                page,
+                action_label: catalogue::say(self.language, "picker-details-add", &[]),
+            },
+            entries,
+            format: None,
+        }
     }
 }
 
@@ -491,6 +579,7 @@ impl SuggestionCard {
         Some(Self {
             expires: None,
             document: None,
+            reader: None,
             shown: PickerSuggestion {
                 kind: PickerSuggestionKind::ZoteroHighlight,
                 item: Some(item),
@@ -536,6 +625,7 @@ impl SuggestionCard {
         Some(Self {
             expires: None,
             document: None,
+            reader: None,
             shown: PickerSuggestion {
                 kind: PickerSuggestionKind::ZoteroSelection,
                 item: Some(first.id.clone()),
@@ -552,15 +642,10 @@ impl SuggestionCard {
 }
 
 #[cfg(test)]
-fn show_reader_page(session: &mut PickerSession, engine: &Engine) {
-    let item = engine.snapshot().unwrap().objects()[0].object.id().clone();
-    session.suggest_reader(engine, item, 17, Some("ix".into()));
-}
-
-#[cfg(test)]
 #[test]
 fn loading_keeps_the_clue_only_until_input_or_dismissal() {
-    let (_dir, engine) = crate::picker::tests::two_books();
+    let (_dir, engine, source, revision) = crate::picker::tests::reader_library();
+    let reader = source.reader_page(&revision, 17, Some("ix")).unwrap();
     for intent in [
         None,
         Some(PickerIntent::DismissSuggestion),
@@ -568,23 +653,29 @@ fn loading_keeps_the_clue_only_until_input_or_dismissal() {
     ] {
         let mut session = crate::picker::tests::session(&engine, "pandoc");
         session.opening.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
-        show_reader_page(&mut session, &engine);
+        session.wake = Some(Arc::new(|| {}));
+        session.suggest_reader(&engine, reader.clone());
         let expected = intent.is_none();
         if let Some(intent) = intent {
             session.act(&engine, intent).unwrap();
         }
         let state = session.complete_library(&engine, crate::picker::tests::ready_library(), None);
-        assert_eq!(state.suggestion.is_some(), expected);
+        assert_eq!(state.suggestion_pending, expected);
+        if expected {
+            session.act(&engine, PickerIntent::DismissSuggestion).unwrap();
+            assert!(session.suggestion_read.is_none());
+        }
     }
 }
 
 #[cfg(test)]
 #[test]
 fn stale_context_cannot_be_added() {
-    let (_dir, engine) = crate::picker::tests::two_books();
+    let (_dir, engine, source, revision) = crate::picker::tests::reader_library();
+    let reader = source.reader_page(&revision, 17, Some("ix")).unwrap();
     let mut session = crate::picker::tests::session(&engine, "pandoc");
     for expire in [true, false] {
-        show_reader_page(&mut session, &engine);
+        assert!(crate::picker::tests::reader_suggestion(&mut session, &engine, &reader).is_some());
         if expire {
             session.suggestion_card.as_mut().unwrap().expires = Some(Instant::now());
         } else {
@@ -599,9 +690,10 @@ fn stale_context_cannot_be_added() {
 #[cfg(test)]
 #[test]
 fn expired_context_is_withdrawn_once_without_picker_input() {
-    let (_dir, engine) = crate::picker::tests::two_books();
+    let (_dir, engine, source, revision) = crate::picker::tests::reader_library();
+    let reader = source.reader_page(&revision, 17, Some("ix")).unwrap();
     let mut session = crate::picker::tests::session(&engine, "pandoc");
-    show_reader_page(&mut session, &engine);
+    assert!(crate::picker::tests::reader_suggestion(&mut session, &engine, &reader).is_some());
     assert!(session.take_suggestion().is_none());
     session.suggestion_card.as_mut().unwrap().expires = Some(Instant::now());
 
