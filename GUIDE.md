@@ -55,8 +55,9 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
 `scripts/dev.sh verify` puts formatting, lock files and generated files right,
 then runs only the tests the change can break. It prints a line for each check
 and only the failure when one fails. A push only puts formatting and lock files
-right and refuses commits with a private email address, once any `scripts/dev.sh` command
-has run in the checkout. GitHub runs
+right. Once any `scripts/dev.sh` command has run, the Ibis push hook checks
+author, committer and credit addresses, including the maintainer's GitHub
+noreply ID. Check other IDs against the source yourself. See [Giving credit](CONTRIBUTING.md#giving-credit). GitHub runs
 every test.
 `scripts/dev.sh check tests -E 'test(NAME)'` runs one test
 and stops it if it hangs, which `cargo test` never does. Don't name a crate

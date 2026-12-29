@@ -75,17 +75,10 @@ pub(crate) enum Target {
     Archive {
         url: String,
     },
-    /// Until every DOI has been `shown`, only show them, with a form for the label and the date.
-    NewWorks {
-        path: String,
-        dois: Vec<String>,
-        unresolved: usize,
-        shown: bool,
-    },
     /// Run an ability on the document a report is about. Its form can be answered once it was `shown`.
     Ability {
         request: AbilityRequest,
-        shown: bool,
+        shown: Option<Fingerprint>,
     },
     /// Ask which document a paragraph was copied from, show what its citations
     /// need here, or do what was shown.
@@ -186,7 +179,6 @@ impl Target {
             | Self::FreeQuote { .. }
             | Self::BackToCheck { .. }
             | Self::Archive { .. }
-            | Self::NewWorks { .. }
             | Self::Ability { .. }
             | Self::Carry { .. }
             | Self::ChooseMark(_)

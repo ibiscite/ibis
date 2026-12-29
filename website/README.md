@@ -1,5 +1,8 @@
 # Ibis website
 
+Follow [Giving credit](../CONTRIBUTING.md#giving-credit) for the site, including copy,
+designs, images, fonts and demo code. Keep required credits in the published output.
+
 ## Build
 
 From the repository root, with Node 22.13 or newer:

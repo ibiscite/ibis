@@ -827,7 +827,7 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
         Method::ImportPreflight => &["file"],
         Method::Format | Method::CorrectPages => &["document", "output"],
         Method::Authorities => &["document", "output"],
-        Method::Trials | Method::NewWorks => &["document"],
+        Method::Trials => &["document"],
         Method::Carry => &["document", "from"],
         Method::ReferenceSet => {
             if let Some(edit) = params.get_mut("edit") {

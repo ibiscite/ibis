@@ -46,12 +46,12 @@ FEN = reference("Fen, Rowan", "Clouds over Hills", 2023)
 
 
 def load_tests(loader, tests, pattern):
-    """Give each half its own Writer and its own deadline. A direct run still gets every case."""
+    """Give each group its own Writer and its own deadline. A direct run still gets every case."""
     group = os.environ.get("IBIS_WRITER_TEST_GROUP")
     if group is None:
         return tests
     cases = [case for suite in tests for case in suite]
-    selected = cases[("1", "2").index(group)::2]
+    selected = cases[("1", "2", "3").index(group)::3]
     if not selected:
         raise RuntimeError("Empty Writer test group")
     return unittest.TestSuite(selected)

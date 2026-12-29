@@ -407,7 +407,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `retraction-check` | `retraction_check` |
 | `dead-link-check` | `dead_link_check` |
 | `archive-link` | `archive_link` |
-| `new-works` | — |
 | `carry` | — |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
@@ -548,14 +547,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `URL` | The link to find or save a snapshot of |
 | `--save` | Explicitly allow Wayback to take a public snapshot if none exists. |
-
-**`ibis new-works`**: Works published since a date that share references with a draft, the largest overlap first
-
-| Option | Does |
-| --- | --- |
-| `MANUSCRIPT` | The draft in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
-| `--since DATE` | The first day of publication to include, as YYYY-MM-DD. |
-| `--label NAME` | Your name for this draft in the result. The file's name without one. Never sent. |
 
 **`ibis carry`**: Bring along the papers a paragraph copied from another text cites, and settle keys that mean two papers
 
@@ -847,6 +838,14 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `DOCUMENT` | A document in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
 | `--grant NUMBER` | The award number, with ` funder:10.13039/ID` after it to require that funder |
+
+**`ibis new-works`**: Works published since a date that share references with a draft, the largest overlap first.
+
+| Option | Does |
+| --- | --- |
+| `DOCUMENT` | A document in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
+| `--label NAME` | Your name for this draft in the result. The file's name without one. Never sent. |
+| `--since DATE` | The first day of publication to include, as YYYY-MM-DD. |
 
 **`ibis reading-week`**: Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark.
 
@@ -1165,6 +1164,22 @@ Ibis couldn’t read all of the report’s references. In Word and OpenDocument
 files, footnotes, endnotes and text boxes are read too, but not headers and
 comments. In the window, choose **Compare
 with a Grant…** after checking a document.
+
+#### About `ibis new-works`
+
+`ibis new-works chapter.docx --since 2026-01-31 --label "Chapter 2"` lists works
+published since that day that cite at least one reference of the draft. The most
+shared references come first, then the newest, and each work names the
+references it shares. OpenAlex gets the DOIs of up to 100 references and the
+dates; the draft, its path and the label stay on this computer. The date is the
+day of publication OpenAlex lists, so a work it added late can be missed. With
+`--json`, `complete` is false when OpenAlex had more works than Ibis read or
+stopped answering, `not_checked` counts the DOIs left out and `unknown` names
+those OpenAlex doesn't have. In the window, choose **Find New Related Works…**
+after checking a document. It lists the DOIs and asks for a label and a date
+before anything is sent. If the list changes, Ibis shows it again for you to
+review. The date can’t be later than today, and works dated later than today
+are never listed.
 
 #### About `ibis reading-week`
 
@@ -1576,19 +1591,6 @@ only initials. Both return `changes` (each a proposal-shaped change, its
 `item`, and the changed fields `before` and `after`), a unified `diff`, and
 `not_checked`, the works not checked online; they write nothing. Use
 `--library` for the open libraries or `--bib FILE` for a file.
-
-`ibis new-works chapter.docx --since 2026-01-31 --label "Chapter 2"` lists works
-published since that day that cite at least one reference of the draft. The most
-shared references come first, then the newest, and each work names the
-references it shares. OpenAlex gets the DOIs of up to 100 references and the
-dates; the draft, its path and the label stay on this computer. The date is the
-day of publication OpenAlex lists, so a work it added late can be missed. With
-`--json`, `complete` is false when OpenAlex had more works than Ibis read or
-stopped answering, `not_checked` counts the DOIs left out and `unknown` names
-those OpenAlex doesn't have. In the window, choose **Find New Related Works…**
-after checking a document. It lists the DOIs and asks for a label and a date
-before anything is sent. The date can’t be later than today, and works dated
-later than today are never listed.
 
 `verify --online` reads the text on this computer and sends only what it finds
 there of references your library lacks, each to a service you have on:

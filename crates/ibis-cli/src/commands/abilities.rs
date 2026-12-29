@@ -46,11 +46,20 @@ pub(crate) fn declare(ability: &'static Ability) -> Command {
         );
     }
     let asks = ability.asks.iter().map(|asked| {
-        Arg::new(asked.name)
+        let option = Arg::new(asked.name)
             .long(asked.name)
             .value_name(asked.value)
-            .required(true)
-            .help(asked.help)
+            .required(asked.required)
+            .help(asked.help);
+        if asked.control == ibis_core::contract::home::RecordControl::Date {
+            option.value_parser(|text: &str| {
+                ibis_engine::abilities::past_date(text)
+                    .map(|date| date.to_string())
+                    .ok_or("give a date that has passed, like 2026-01-31")
+            })
+        } else {
+            option
+        }
     });
     command.args(asks)
 }
@@ -78,7 +87,9 @@ pub(super) fn run<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         params["document"] = json!(chosen(run.args, "document")?);
     }
     for asked in ability.asks {
-        params["answers"][asked.name] = json!(run.args.get_one::<String>(asked.name));
+        if let Some(value) = run.args.get_one::<String>(asked.name) {
+            params["answers"][asked.name] = json!(value);
+        }
     }
     // Said before it goes, and never among a program's lines.
     if !json && ability.sends().is_none() && matches!(ability.online, Online::Asks(_)) {

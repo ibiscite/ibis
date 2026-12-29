@@ -12,8 +12,6 @@ mod later_citations;
 pub(crate) mod legal;
 pub(crate) mod lookup_input;
 mod medical;
-mod new_works;
-pub(crate) use new_works::today;
 mod place;
 mod providers;
 mod review;
@@ -56,9 +54,9 @@ pub(crate) use legal::identity as legal_identity;
 pub(crate) use lookup_input::sent;
 pub(crate) use lookup_input::{Disclosure, accepts_text, outgoing, say_sent, say_sent_identifier, shows_first};
 pub(crate) use lookup_input::{local_pdf_reference, pdf_draft, pdf_identifier};
+#[allow(unused_imports, reason = "abilities stand on it, and any of them can go")]
+pub(crate) use lookup_openalex::overlap;
 pub(crate) use lookup_wayback::archive;
-pub use new_works::{NewWork, NewWorksRequest, NewWorksResult, SharedReference, baseline};
-pub(crate) use new_works::{asked, document_dois, months_ago, new_works, new_works_label, search as search_new_works};
 pub(crate) use place::may_leave;
 pub(crate) use providers::person;
 pub(crate) use providers::search_works;
@@ -70,6 +68,13 @@ pub(crate) use review::{
     identifiers, initials_of, names, open_access, open_access_checks, picker_copies, unpaywall_ready,
 };
 pub use university::CopyOptions;
+
+/// Today where the person is.
+pub(crate) fn today() -> jiff::civil::Date {
+    jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .date()
+}
 
 /// The filename supplies the stable ID. Named software is requested
 /// explicitly. Every other catalogue has its own Settings switch.
