@@ -747,20 +747,22 @@ impl Work {
         use crate::write::change;
         let store = self.engine.project_store().ok()?;
         let real = std::fs::canonicalize(document).ok()?;
-        let (change, key) = change::offers(&store)
+        let offer = change::offers(&store)
             .into_iter()
-            .rev()
-            .find_map(|offer| match &offer.step {
-                change::Step::Repair { key } if offer.file == real => Some((offer.change, key.clone())),
-                _ => None,
-            })?;
-        change::can_undo(&store, document, &change).then(|| {
-            let name = document.file_name().unwrap_or_default().to_string_lossy();
-            let label = self
-                .words
-                .with("home-fix-renamed", &[("document", &name), ("key", &key)]);
-            Box::new(UndoOffer { change, label })
-        })
+            .rfind(|offer| offer.file == real && offer.cited.is_some())?;
+        let change = offer.change;
+        let key = offer.cited?;
+        let record = store.logbook().record(&change)?;
+        let step = record.change.steps.first()?;
+        let seen = step.document.carrier().look(step).ok()?;
+        if !seen.now.contains(&crate::logbook::Now::After) {
+            return None;
+        }
+        let name = document.file_name().unwrap_or_default().to_string_lossy();
+        let label = self
+            .words
+            .with("home-fix-renamed", &[("document", &name), ("key", &key)]);
+        Some(Box::new(UndoOffer { change, label }))
     }
 
     pub(super) fn undo_rename(&self, change: &ibis_core::contract::Fingerprint) -> Result<HomeResult, String> {
@@ -770,19 +772,27 @@ impl Work {
             return Ok(report(self.words.get("collection-undone"), Vec::new(), None));
         }
         let undo = |store: crate::write::Proposals| {
-            let offer = change::offer(&store, change).ok_or(WriteProblem::Changed)?;
-            change::undo(&store, &offer.file, change, &self.cancel).map(|_| offer.file)
+            let offer = change::offer(&store, change)
+                .filter(|offer| offer.cited.is_some())
+                .ok_or(WriteProblem::Changed)?;
+            change::undo(&store, &offer.file, change, &self.cancel).map(|left| (offer.file, left.stay))
         };
-        let path = self
+        let (path, stay) = self
             .engine
             .project_store()
             .and_then(undo)
             .map_err(|error| self.words.error(error.into()))?;
         let document = self.known(Chosen::saved(&ibis_sources::plain_path(&path)))?;
         // The undo is written, whatever stops the new check.
-        Ok(self
+        let mut result = self
             .check(document, false)
-            .unwrap_or_else(|message| report(message, Vec::new(), None)))
+            .unwrap_or_else(|message| report(message, Vec::new(), None));
+        if let HomeResult::Report { report } = &mut result
+            && let Some(left) = self.words.left(&[], &stay)
+        {
+            report.message = format!("{left} {}", report.message);
+        }
+        Ok(result)
     }
 
     /// The references of the `.bib` files the document names, or `None` where it names none.
