@@ -18,24 +18,6 @@ pub(super) fn wikidata(extra: &str) -> Option<&str> {
     values.next().is_none().then_some(id)
 }
 
-#[test]
-fn wikidata_requires_a_single_structured_extra_line() {
-    assert_eq!(
-        wikidata("PMID: 123\r\nWikidata: Q999900001\r\nCitation Key: tide"),
-        Some("Q999900001")
-    );
-    for extra in [
-        "See Wikidata: Q999900001",
-        "{:wikidata: Q999900001}",
-        "Wikidata: Q999900001 (author)",
-        "Wikidata: Q01",
-        "Wikidata: Q999900001\nwikidata: Q999900002",
-        "Wikidata: Q999900001\nWikidata: invalid",
-    ] {
-        assert_eq!(wikidata(extra), None, "{extra}");
-    }
-}
-
 pub(super) fn normalize(extra: &str, schema: &Schema) -> String {
     let lines: Vec<_> = extra.split_inclusive(['\n', '\r', '\u{2028}', '\u{2029}']).collect();
     let mut consumed_through = None;

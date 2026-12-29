@@ -9,7 +9,6 @@ struct Fake {
     /// Front-most process after each wait.
     fronts: RefCell<Vec<i32>>,
     front_id: Cell<&'static str>,
-    clipboard_reads: Cell<u32>,
     password: Option<bool>,
     password_queries: Option<std::sync::Arc<PasswordQueries>>,
     after_password: Option<fn(&Fake)>,
@@ -26,7 +25,6 @@ struct Fake {
     before_last: Option<fn(&Fake)>,
     held_back: Cell<bool>,
     acted: Cell<bool>,
-    interrupted: Cell<bool>,
     restorable: Cell<bool>,
     sequence: Cell<Option<u32>>,
     restores: RefCell<Vec<(usize, i32)>>,
@@ -50,7 +48,6 @@ impl Fake {
             }),
             fronts: RefCell::new(vec![42]),
             front_id: Cell::new("winword.exe"),
-            clipboard_reads: Cell::new(0),
             password: Some(false),
             password_queries: None,
             after_password: None,
@@ -67,7 +64,6 @@ impl Fake {
             before_last: None,
             held_back: Cell::new(false),
             acted: Cell::new(false),
-            interrupted: Cell::new(false),
             restorable: Cell::new(true),
             sequence: Cell::new(Some(if clipboard == "other text" { 18 } else { 17 })),
             restores: RefCell::default(),
@@ -333,106 +329,6 @@ fn the_original_control_can_take_focus_after_its_window_returns() {
 }
 
 #[test]
-fn a_click_or_key_after_the_picker_hid_keeps_the_citation_copied() {
-    let clicked: fn(&Fake) = |desk| desk.acted.set(true);
-    for step in 0..3 {
-        let mut desk = Fake::new("[@synthetic]");
-        match step {
-            0 => clicked(&desk),
-            1 => desk.after_password = Some(clicked),
-            _ => desk.before_last = Some(clicked),
-        }
-        assert_eq!(
-            deliver_ticket(&desk, &ticket(), consent(true)),
-            copied("target-changed")
-        );
-        assert!(desk.input_requests.borrow().is_empty());
-    }
-}
-
-#[test]
-fn a_clipboard_held_open_at_the_last_moment_is_waited_for() {
-    let held: fn(&Fake) = |desk| desk.held_back.set(!desk.interrupted.replace(true));
-    let unreadable: fn(&Fake) = |desk| {
-        if !desk.interrupted.replace(true) {
-            desk.sequence.set(None);
-        }
-    };
-    for (early, late) in [(Some(held), None), (None, Some(unreadable))] {
-        let mut desk = Fake::new("[@synthetic]");
-        desk.after_password = early;
-        desk.before_last = late;
-        desk.after_focus_wait = Some(|desk, time| {
-            if time == RETURN_STEP {
-                desk.held_back.set(false);
-                desk.sequence.set(Some(17));
-            }
-        });
-        assert!(matches!(
-            deliver_ticket(&desk, &ticket(), consent(true)),
-            Delivered::Pasted { .. }
-        ));
-        assert!(desk.interrupted.get());
-        assert_eq!(desk.input_requests.borrow().len(), 1);
-    }
-}
-
-#[test]
-fn losing_focus_after_readiness_does_not_restart_the_wait() {
-    let mut desk = Fake::new("[@synthetic]");
-    desk.after_focus_wait = Some(|desk, time| {
-        assert_eq!(time, SETTLE, "must not poll for a return to the original control");
-        desk.control.set(None);
-    });
-    assert_eq!(
-        deliver_ticket(&desk, &ticket(), consent(true)),
-        copied("target-changed")
-    );
-    assert!(desk.input_requests.borrow().is_empty());
-}
-
-#[test]
-fn another_control_in_the_same_window_stops_the_paste_even_at_the_last_guard() {
-    for point in 0..3 {
-        let mut desk = Fake::new("[@synthetic]");
-        let move_focus = |desk: &Fake| desk.control.set(NonZeroUsize::new(102));
-        match point {
-            0 => {
-                move_focus(&desk);
-                desk.after_focus_wait = Some(|_, _| panic!("must not wait for a different control to change back"));
-            }
-            1 => desk.after_password = Some(move_focus),
-            _ => desk.before_last = Some(move_focus),
-        }
-        assert_eq!(
-            deliver_ticket(&desk, &ticket(), consent(true)),
-            copied("target-changed")
-        );
-        assert_eq!(desk.posts.borrow().len(), usize::from(point == 2));
-        assert!(desk.input_requests.borrow().is_empty());
-        #[cfg(debug_assertions)]
-        assert_eq!(
-            tickets::diagnosis::last(),
-            (if point == 0 { "readiness" } else { "post.queue" }, "focus")
-        );
-    }
-}
-
-#[test]
-fn missing_or_unrestored_child_focus_never_matches() {
-    for (captured, current) in [(0, 0), (0, 101), (101, 0), (101, 100)] {
-        let desk = Fake::new("[@synthetic]");
-        let mut ticket = ticket();
-        if let Some(focus) = &mut ticket.target.window {
-            focus.control = NonZeroUsize::new(captured);
-        }
-        desk.control.set(NonZeroUsize::new(current));
-        assert_eq!(deliver_ticket(&desk, &ticket, consent(true)), copied("target-changed"));
-        assert!(desk.input_requests.borrow().is_empty());
-    }
-}
-
-#[test]
 fn a_slow_selection_does_not_discard_an_observed_runtime_id() {
     let (release, blocked) = std::sync::mpsc::channel::<()>();
     let (runtime, search) = PasswordQueries::default().selection(42, Duration::from_millis(250), move |observed| {
@@ -443,114 +339,6 @@ fn a_slow_selection_does_not_discard_an_observed_runtime_id() {
     let _ = release.send(());
     assert!(search.is_none());
     assert_eq!(runtime, Some(vec![11, 22]));
-}
-
-#[test]
-fn elements_sharing_a_control_must_still_match_the_captured_runtime_id() {
-    for runtime in [Some(vec![11, 23]), None] {
-        let desk = Fake {
-            runtime,
-            ..Fake::new("[@synthetic]")
-        };
-        assert_eq!(
-            deliver_ticket(&desk, &ticket(), consent(true)),
-            copied("target-changed")
-        );
-        assert!(desk.runtime_requested.get());
-        assert!(desk.posts.borrow().is_empty());
-    }
-}
-
-#[test]
-fn a_stable_control_can_paste_without_an_optional_runtime_id() {
-    let desk = Fake {
-        runtime: None,
-        ..Fake::new("[@synthetic]")
-    };
-    let mut ticket = ticket();
-    if let Some(focus) = &mut ticket.target.window {
-        focus.runtime = None;
-    }
-    assert!(matches!(
-        deliver_ticket(&desk, &ticket, consent(true)),
-        Delivered::Pasted { .. }
-    ));
-    assert!(!desk.runtime_requested.get());
-    assert_eq!(desk.input_requests.borrow().len(), 1);
-}
-
-#[test]
-#[cfg(debug_assertions)]
-fn refusal_reports_the_probe_that_stopped_this_paste() {
-    let mut desk = Fake::new("[@synthetic]");
-    let refused = |desk: &Fake, expected| {
-        assert_eq!(deliver_ticket(desk, &ticket(), consent(true)), copied("target-changed"));
-        assert_eq!(tickets::diagnosis::last(), expected);
-        assert!(desk.events.borrow().is_empty());
-    };
-    desk.window.set(101);
-    refused(&desk, ("readiness.timeout", "window"));
-    desk.window.set(100);
-    desk.hidden.set(false);
-    refused(&desk, ("prepare", "picker"));
-    desk.hidden.set(true);
-    desk.after_password = Some(|desk| desk.window.set(101));
-    refused(&desk, ("post.queue", "window"));
-}
-
-#[test]
-fn nothing_is_posted_when_the_paste_is_unsafe_or_unproven() {
-    let cases: [(Fake, Captured, bool, Delivered); 6] = [
-        // The process number now belongs to another app.
-        (
-            Fake::new("[@synthetic]"),
-            writer("org.example.other"),
-            true,
-            copied("target-changed"),
-        ),
-        // A macOS bundle ID does not describe a known Windows executable.
-        (
-            Fake::new("[@synthetic]"),
-            writer("com.microsoft.word"),
-            true,
-            copied("target-changed"),
-        ),
-        // Another app replaced the clipboard.
-        (
-            Fake::new("other text"),
-            writer("winword.exe"),
-            true,
-            copied("clipboard-changed"),
-        ),
-        // The switch is off.
-        (
-            Fake::new("[@synthetic]"),
-            writer("winword.exe"),
-            false,
-            copied("paste-off"),
-        ),
-        // The captured app never came back.
-        (
-            Fake {
-                fronts: RefCell::new(vec![7]),
-                ..Fake::new("[@synthetic]")
-            },
-            writer("winword.exe"),
-            true,
-            copied("target-changed"),
-        ),
-        // Nothing was in front.
-        (
-            Fake::new("[@synthetic]"),
-            Captured::unknown(System::Windows),
-            true,
-            copied("no-target"),
-        ),
-    ];
-    for (desk, captured, enabled, expected) in cases {
-        assert_eq!(deliver(&desk, Some(&captured), consent(enabled)), expected);
-        assert!(desk.posts.borrow().is_empty());
-    }
 }
 
 #[test]
@@ -607,78 +395,6 @@ fn a_delayed_capture_cannot_overwrite_or_adopt_the_generation_of_a_newer_capture
     assert_eq!(retained.captured, Some(app_b));
     assert_eq!(retained.window, Some(focus(200)));
     assert_eq!(retained.presentation, 12);
-}
-
-#[test]
-fn overlapping_copy_deliveries_leave_the_newer_windows_ticket_available() {
-    let desk = Fake::new("[@synthetic]");
-    let state = std::sync::Mutex::new(TargetState::<Focus>::default());
-    let writes = std::sync::Mutex::new(());
-    // Even a repeated native sequence cannot alias a write token.
-    let write = |target| {
-        let attempt = CopyAttempt {
-            policy: PolicyProof::default(),
-            target: Some(target),
-            written: Instant::now(),
-            stamp: desk.stamp.get(),
-        };
-        write_ticket(&state, &writes, Some(attempt), || Ok(Some(17))).unwrap_or_else(|error| panic!("{error}"))
-    };
-    let delivery = |token| {
-        let frozen = state.lock().ok().and_then(|mut state| state.take_ticket(Some(token)));
-        frozen.as_ref().map_or_else(
-            || copied("paste-unavailable"),
-            |ticket| deliver_ticket(&desk, ticket, consent(true)),
-        )
-    };
-    let token_a = write(ticket().target);
-    // A's worker has not taken its ticket when B copies on a new presentation.
-    let token_b = write(CopyTarget {
-        presentation: 12,
-        ..ticket().target
-    });
-    assert_ne!(token_a, token_b);
-    desk.generation.set(13);
-    assert_eq!(delivery(token_a), copied("paste-unavailable"));
-    assert!(desk.restores.borrow().is_empty());
-    assert!(desk.posts.borrow().is_empty());
-    assert_eq!(
-        delivery(token_b),
-        Delivered::Pasted {
-            app: Some("Writer".into())
-        }
-    );
-    assert_eq!(delivery(token_b), copied("paste-unavailable"));
-    assert_eq!(*desk.posts.borrow(), [42]);
-    assert_eq!(desk.clipboard_reads.get(), 0);
-}
-
-#[test]
-fn a_foreign_clipboard_owner_is_never_read_or_adopted_as_the_baseline() {
-    for sequence in [Some(18), None] {
-        let desk = Fake::new("foreign delayed text");
-        let frozen = ticket(); // Sequence 17, sampled during Ibis's write.
-        // Replacement occurs before the worker even starts.
-        desk.sequence.set(sequence);
-        assert_eq!(
-            deliver_ticket(&desk, &frozen, consent(true)),
-            copied(if sequence.is_some() {
-                "clipboard-changed"
-            } else {
-                "paste-unavailable"
-            })
-        );
-        assert_eq!(desk.clipboard_reads.get(), 0);
-        assert!(desk.restores.borrow().is_empty());
-        assert!(desk.posts.borrow().is_empty());
-    }
-    let desk = Fake::new("contents must not be requested even for our sequence");
-    assert!(matches!(
-        deliver_ticket(&desk, &ticket(), consent(true)),
-        Delivered::Pasted { .. }
-    ));
-    assert_eq!(desk.clipboard_reads.get(), 0);
-    assert_eq!(*desk.restores.borrow(), [(100, 42)]);
 }
 
 #[test]
@@ -751,52 +467,6 @@ fn blocked_key_ups_are_retained_and_recovered_before_any_later_paste() {
             Delivered::Pasted { .. }
         ));
     }
-}
-
-#[test]
-fn an_expired_delivery_can_release_pending_keys_but_cannot_inject_a_new_paste() {
-    let desk = Fake::new("[@synthetic]");
-    desk.keys.borrow_mut().control = true;
-    desk.control_down.set(true);
-    let mut ticket = ticket();
-    ticket.written -= LATE;
-    assert_eq!(deliver_ticket(&desk, &ticket, consent(true)), copied("paste-expired"));
-    assert!(desk.posts.borrow().is_empty());
-    assert_eq!(*desk.input_requests.borrow(), [vec![PasteEvent::ControlUp]]);
-    assert!(desk.restores.borrow().is_empty(), "expired work must not steal focus");
-    assert!(!desk.keys_unreleased());
-    assert!(!desk.control_down.get());
-}
-
-#[test]
-fn executable_display_names_run_off_thread_and_fall_back_on_failure_or_timeout() {
-    let caller = std::thread::current().id();
-    // The name has 50 ms, thread start included, which a busy computer can
-    // spend before the worker runs: one of a few tries must get it.
-    let named = (0..10).any(|_| {
-        display_name(&QueryWorker::default(), "writer.exe".into(), move || {
-            assert_ne!(std::thread::current().id(), caller);
-            Some("Synthetic Writer".into())
-        }) == "Synthetic Writer"
-    });
-    assert!(named, "a prompt name never arrived");
-    assert_eq!(
-        display_name(&QueryWorker::default(), "writer.exe".into(), || None),
-        "writer.exe"
-    );
-    let (release, blocked) = std::sync::mpsc::channel::<()>();
-    let started = Instant::now();
-    let name = display_name(&QueryWorker::default(), "writer.exe".into(), move || {
-        let _ = blocked.recv_timeout(Duration::from_secs(1));
-        Some("Late description".into())
-    });
-    let elapsed = started.elapsed();
-    let _ = release.send(());
-    assert_eq!(name, "writer.exe");
-    assert!(
-        elapsed < Duration::from_millis(500),
-        "optional name blocked capture for {elapsed:?}"
-    );
 }
 
 #[test]

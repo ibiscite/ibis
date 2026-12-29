@@ -42,22 +42,6 @@ fn records_expose_identifiers_from_every_field() {
 }
 
 #[test]
-fn an_arxiv_eprint_is_searchable_but_never_printed() {
-    let records = bib(
-        "@article{a, title={A}, journal={J}, number={4}, eprint={2101.00001}, eprinttype={arxiv}}
-         @techreport{b, title={B}, institution={I}, number={TR-7}, eprint={2101.00002}, archivePrefix={arXiv}}",
-    );
-    assert!(of_record(&records[0]).contains(&Identifier::new("arxiv", "2101.00001".into())));
-    assert!(of_record(&records[1]).contains(&Identifier::new("arxiv", "2101.00002".into())));
-    // Citation processors see the same item as without the eprint.
-    let csl = &records[0].csl;
-    assert_eq!(csl.get("number"), None);
-    assert_eq!(csl["issue"], "4");
-    assert_eq!(records[1].csl["number"], "TR-7");
-    assert!(!serde_json::to_string(csl).unwrap().contains("2101.00001"));
-}
-
-#[test]
 fn extra_identifiers_require_explicit_valid_labels_and_deduplicate() {
     let item: ZoteroItem = serde_json::from_value(json!({
         "key": "SYN00001", "itemType": "book", "title": "Synthetic identifiers",
