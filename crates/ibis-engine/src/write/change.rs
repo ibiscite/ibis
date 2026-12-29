@@ -1304,6 +1304,7 @@ pub(super) fn still_undoes(store: &Proposals, path: &Path, named: &Fingerprint) 
 pub(super) mod tests {
     use super::*;
     use crate::chosen::Chosen;
+    use crate::write::project;
 
     /// Leave `plan` as a stop does just before the first file changes.
     pub(in crate::write) fn stopped(store: &Locked, plan: Plan) {
@@ -1584,6 +1585,34 @@ pub(super) mod tests {
         let store = merge.store.lock().unwrap();
         assert!(may_write(&store, &merge.path(TEXTS[1])).is_err());
         may_write(&store, &merge.path("ours.bib")).unwrap();
+        assert_eq!(merge.read(), before);
+    }
+
+    #[test]
+    fn the_logbook_leaves_a_list_that_a_halfway_merge_holds() {
+        let merge = Stopped::after(2);
+        std::fs::write(merge.path(TEXTS[1]), b"\xff[@fen]").unwrap();
+        let source = merge.path("away").join("source.bib");
+        std::fs::create_dir(source.parent().unwrap()).unwrap();
+        std::fs::write(&source, "@book{cedar,title={Invented Cedar}}\n").unwrap();
+        let cedar = project::keys(&source, None).record("cedar").unwrap().clone();
+        let add = || {
+            let file = project::fresh(&merge.path("ours.bib"), None)?;
+            project::append(&merge.store, &file, &[&cedar], &|| true, &Cancellation::default())
+        };
+        let before = merge.read();
+        assert_eq!(add().err().unwrap().kind(), WriteProblem::MergeHalfway);
+        assert_eq!(merge.read(), before);
+        let_go(&merge.store, &merge.path("ours.bib")).unwrap();
+        let added = add().unwrap().unwrap();
+        // Its Undo waits too when another merge stops on the list.
+        merge.write("other.md", "[@fen]");
+        let mut plan = merge.plan(&["other.md"]);
+        plan.edits[0].after = format!("{}% a merge\n", plan.edits[0].before.as_ref().unwrap());
+        stopped(&merge.store.lock().unwrap(), plan);
+        std::fs::write(merge.path("other.md"), b"\xff").unwrap();
+        let before = merge.read();
+        assert_eq!(merge.undo(&added.undo).unwrap_err().kind(), WriteProblem::MergeHalfway);
         assert_eq!(merge.read(), before);
     }
 
