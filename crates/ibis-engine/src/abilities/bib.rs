@@ -66,13 +66,6 @@ pub(crate) fn missing(file: Option<&Path>, document: &str, findings: &[crate::Fi
         .unwrap_or_default()
 }
 
-pub fn cited(pair: &str) -> Option<CitedAs> {
-    ALL.iter().find_map(|ability| match ability.run {
-        Run::Project { entry, .. } => entry(pair),
-        _ => None,
-    })
-}
-
 /// Where the same command is available in the window.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Offer {
@@ -148,4 +141,51 @@ pub(crate) fn offer(at: Offer, path: &Path, set: Vec<EntryFields>) -> Option<Tar
     fixes()
         .find(|(_, fix)| fix.offer == at)
         .map(|(_, fix)| fix.review(path.into(), set))
+}
+
+/// Nested commands share the review, exact confirmation and Undo of `bib`.
+pub struct Command {
+    pub verb: &'static str,
+    pub about: Option<&'static str>,
+    pub after: Option<&'static str>,
+    pub arguments: &'static [Argument],
+}
+
+pub struct Argument {
+    pub name: &'static str,
+    pub field: &'static str,
+    pub value: &'static str,
+    pub help: &'static str,
+    pub kind: Kind,
+}
+
+pub enum Kind {
+    Text,
+    Repeated,
+    Entries(fn(&str) -> Option<CitedAs>),
+    Choice(&'static [&'static str]),
+    Files,
+    Source,
+}
+
+pub fn command(verb: &str) -> Option<(&'static Ability, &'static Command)> {
+    ALL.iter().find_map(|&ability| match ability.run {
+        Run::Bib(command) | Run::Project { command, .. } if command.verb == verb => Some((ability, command)),
+        _ => None,
+    })
+}
+
+pub type Keep = fn(
+    &crate::Engine,
+    &crate::write::Proposals,
+    &Path,
+    &std::collections::BTreeSet<String>,
+    &crate::Cancellation,
+) -> Result<crate::write::Kept, crate::write::WriteError>;
+
+pub fn folder() -> Option<(&'static Ability, Keep)> {
+    ALL.iter().find_map(|&ability| match ability.run {
+        Run::Folder(keep) => Some((ability, keep)),
+        _ => None,
+    })
 }

@@ -123,12 +123,16 @@ pub(crate) enum Run {
     Project {
         plan: fn(&Known) -> Result<Checked<Answer>, EngineError>,
         missing: fn(&Path, &str, &[crate::Finding]) -> Option<bib::Missing>,
-        entry: fn(&str) -> Option<crate::request::CitedAs>,
+        command: &'static bib::Command,
     },
     /// A typed library form, file selection or drop. Undo belongs to the logbook.
     Library(window::Library),
     /// Adds buttons to the checked document or to particular findings.
     Document(fn(&mut window::Checked) -> Result<(), String>),
+    /// Options that take values in a bibliography command.
+    Bib(&'static bib::Command),
+    /// Read a batch of PDFs into the folder's own bibliography.
+    Folder(bib::Keep),
     /// One or more options of the combined bibliography command.
     Fix(&'static bib::Fix),
     /// An option of an existing check. The window keeps its files with the offer.

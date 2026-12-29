@@ -19,7 +19,29 @@ pub(super) static ABILITY: Ability = Ability {
         name: "add_to_project",
         description: "Propose references from search for the .bib file of a saved project. Use the exact project name from libraries. The user sees every entry and confirms in Ibis; nothing is added before.",
     }),
-    run: Run::Project { plan, missing, entry },
+    run: Run::Project {
+        plan,
+        missing,
+        command: &Command {
+            verb: "add",
+            about: Some("Add library references under the keys a manuscript already cites"),
+            after: Some(
+                "Each CITED=SOURCE writes the open libraries' reference SOURCE (its citation key) as a\n\
+                 new entry under CITED, the key the manuscript uses, so the citation resolves without\n\
+                 editing the manuscript. Existing entries are never changed; a key the file has is refused.\n\
+                 ibis check suggests SOURCE for each missing key.\n\n\
+                 Example:\n  \
+                 ibis bib add refs.bib lin2021lantern=lin-lanterns",
+            ),
+            arguments: &[Argument {
+                name: "entries",
+                field: "entries",
+                value: "CITED=SOURCE",
+                help: "The key the manuscript cites, = and the library reference's citation key",
+                kind: Kind::Entries(entry),
+            }],
+        },
+    },
 };
 
 fn plan(known: &Known) -> Result<Checked<Answer>, EngineError> {
@@ -39,7 +61,7 @@ fn plan(known: &Known) -> Result<Checked<Answer>, EngineError> {
     }))
 }
 
-use super::bib::{Missing, Review};
+use super::bib::{Argument, Command, Kind, Missing, Review};
 use crate::{
     DocumentProblem, Finding,
     chosen::Chosen,

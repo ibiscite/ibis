@@ -410,9 +410,15 @@ fn keep_folder(
     skip: &BTreeSet<String>,
     cancel: &Cancellation,
 ) -> Result<ibis_engine::write::Kept, Problem> {
-    engine
-        .keep_folder(&ibis_engine::write::Proposals::beside(settings), folder, skip, cancel)
-        .map_err(|error| error.problem().clone())
+    let (_, keep) = ibis_engine::abilities::bib::folder().ok_or(EngineError::new(ErrorCode::Usage))?;
+    keep(
+        engine,
+        &ibis_engine::write::Proposals::beside(settings),
+        folder,
+        skip,
+        cancel,
+    )
+    .map_err(|error| error.problem().clone())
 }
 
 fn encode(value: impl Serialize) -> Result<Value, EngineError> {
