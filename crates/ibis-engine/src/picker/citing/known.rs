@@ -408,7 +408,7 @@ pub(in crate::picker) fn answer(
 
 fn write(engine: &Engine, drawn: &mut Entries, asked: &CitationAsked) -> Result<Citation, PickerStatus> {
     let entry = |(index, Asked(cite)): (usize, &Asked)| PickerEntry {
-        locator_kind: crate::picker::session::locator_kind(&cite.row, &cite.details),
+        locator_kind: crate::picker::details::locator_kind(&cite.row, &cite.details),
         row: cite.row.clone(),
         details: cite.details.clone(),
         added: cite.occurrence().is_some(),
@@ -431,7 +431,7 @@ fn write(engine: &Engine, drawn: &mut Entries, asked: &CitationAsked) -> Result<
         .ok();
     let left_out = |live| {
         let prepared = prepared.as_deref()?;
-        crate::picker::session::left_out(asked.language, prepared, live)
+        crate::picker::details::left_out(asked.language, prepared, live)
     };
     let add_page = crate::picker::add_page::find(
         engine,

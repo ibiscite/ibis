@@ -13,7 +13,7 @@ use super::contract::{
     PreviewTileRequest as TileRequest, PreviewWords,
 };
 use super::*;
-use crate::picker::session::palette::Links;
+use crate::picker::links::Links;
 use crate::{ShellMethod, catalogue, chosen};
 use ibis_core::contract::{
     CitationForm, CitationItem, CitationRequest, ErrorCode, ErrorReason, Locator, LocatorTerm, OutputSpec,
@@ -280,7 +280,7 @@ impl IssuedAnchor {
 pub(crate) struct Context<'a> {
     pub settings: &'a std::path::Path,
     pub engine: &'a Engine,
-    pub picker: Option<&'a mut crate::picker::PickerSession>,
+    pub picker: Option<&'a mut crate::picker::citing::Session>,
     pub places: Option<crate::picker::PdfPlaces>,
     /// The library Settings choose.
     pub library: Option<crate::settings::LibrarySetting>,
@@ -892,8 +892,8 @@ impl Shell {
                     (None, None, None, Some(peek.handoff(&mut target, revision, &anchor)?))
                 } else {
                     let picker = cx.picker.as_ref().ok_or(ErrorCode::BadInput)?;
-                    let at = picker.peek_location(revision, id)?;
-                    (at.printed, at.quote, at.words, None)
+                    picker.check_row(revision, id)?;
+                    (open.printed, None, open.words, None)
                 }
             }
             (None, Some(_)) => return Err(ErrorCode::BadInput.into()),
@@ -901,7 +901,7 @@ impl Shell {
         };
         let (passage, similar) = match (&item, words) {
             (Some(ItemSelector::Id(id)), Some(words)) => {
-                let shown = cx.picker.as_ref().and_then(|picker| picker.shown_passage(id, &words));
+                let shown = None;
                 target.locate_passage(shown, || cx.engine.passage(&words, id))
             }
             _ => (None, false),
@@ -1196,7 +1196,7 @@ impl Shell {
                         .reference
                         .as_ref()
                         .zip(cx.picker.as_ref())
-                        .is_some_and(|(item, picker)| picker.peek_location(revision, item).is_ok())
+                        .is_some_and(|(item, picker)| picker.check_row(revision, item).is_ok())
                 })
             {
                 self.close(pending.doc);
@@ -1931,13 +1931,7 @@ impl View {
             .and_then(citable_label)
             .is_some();
         let current = self.place.unwrap_or(PreviewPlace { page, y: 0 });
-        if places
-            .remember_reader(&request, labeled, &info.revision, current)
-            .is_ok()
-            && let Some(picker) = cx.picker.as_mut()
-        {
-            picker.forget_file_pages();
-        }
+        let _ = places.remember_reader(&request, labeled, &info.revision, current);
     }
 
     /// The number a citation of `page` gives it. The PDF's own number stays.
@@ -3302,7 +3296,7 @@ mod tests {
         view: &mut View,
         engine: &Engine,
         settings: &std::path::Path,
-        picker: Option<&mut crate::picker::PickerSession>,
+        picker: Option<&mut crate::picker::citing::Session>,
         act: Value,
     ) -> Result<Reply, EngineError> {
         let mut cx = Context {
@@ -3363,7 +3357,7 @@ mod tests {
         let settings = root.path().join("settings.json");
         let mut picker = session(&engine, "pandoc");
         act(&mut picker, &engine, json!({"intent":"type","query":"wind"}));
-        let mut press = |picker: &mut crate::picker::PickerSession, action: &str, page: u32| {
+        let mut press = |picker: &mut crate::picker::citing::Session, action: &str, page: u32| {
             let act = json!({"doc":1,"action":action,"page":page});
             match press_in(&mut view, &engine, &settings, Some(picker), act).unwrap() {
                 Reply::Effect {
@@ -3380,7 +3374,7 @@ mod tests {
         assert!(!act(&mut picker, &engine, json!({"intent":"preview"})).query_set);
         // Through starts at the page that was added, and Return in the picker delivers it.
         assert_eq!(press(&mut picker, "cite-through", 2), Next::Deliver);
-        let cited = |picker: &mut crate::picker::PickerSession| {
+        let cited = |picker: &mut crate::picker::citing::Session| {
             let shown = act(picker, &engine, json!({"intent":"preview"})).revision;
             let state = act(
                 picker,

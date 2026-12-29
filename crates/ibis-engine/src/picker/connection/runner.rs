@@ -14,8 +14,8 @@ use ibis_core::contract::picking::*;
 use std::{collections::VecDeque, sync::mpsc};
 
 pub(super) struct Runner {
-    session: citing::Session,
-    scope: PickerFormatScope,
+    pub(super) session: citing::Session,
+    pub(super) scope: PickerFormatScope,
     jobs: BTreeMap<u64, Cancellation>,
     answers: mpsc::Receiver<(u64, Answer)>,
     send: mpsc::Sender<(u64, Answer)>,
@@ -95,7 +95,7 @@ impl Runner {
         std::thread::spawn(work);
     }
 
-    fn draw(&mut self) {
+    pub(super) fn draw(&mut self) {
         let scene = self
             .session
             .scene(self.set.clone(), self.double_click, &self.format, &self.status);
@@ -111,8 +111,56 @@ impl Runner {
                         cancel.cancel();
                     }
                 }
+                Out::Task(task) => {
+                    if let Ok(id) = task_id() {
+                        self.task(id, task);
+                    }
+                }
+                Out::Formats(query) => {
+                    let owner = cx.owner();
+                    let loaded = owner.read();
+                    if let Ok(saved) = loaded.cites() {
+                        let current = self.session.current_style();
+                        let menu = crate::picker::format_scope::menu(
+                            cx.language,
+                            &PickerFormatMenuRequest {
+                                revision: self.session.opening,
+                                query,
+                                selection: None,
+                            },
+                            cx.format_choices(saved),
+                            &self.scope,
+                            current,
+                            saved,
+                            false,
+                        );
+                        self.session.show_formats(menu);
+                    }
+                }
+                Out::Remember(format) => {
+                    let change = PickerChangeFormatRequest::Remember {
+                        expected: self.scope.clone(),
+                        format: format.clone(),
+                    };
+                    match crate::picker::change_format(change, &cx.owner(), cx.target.as_ref(), cx.site.as_ref()) {
+                        Ok(scope) => {
+                            self.scope = scope;
+                            let mut front = self.session.known.front.clone();
+                            front.format = Some(format.clone());
+                            self.format = crate::outputs::find(&format)
+                                .map(|f| crate::picker::output_name(&f, cx.language))
+                                .unwrap_or(format);
+                            self.step(cx, Input::Front(front));
+                        }
+                        Err(_) => {
+                            self.session.notice =
+                                Some(crate::catalogue::say(cx.language, "picker-format-save-failed", &[]))
+                        }
+                    }
+                }
                 Out::Save(draft) => {
-                    if !cx.memory_only_draft && cx.history().enabled(&cx.settings) {
+                    if !cx.sample && cx.choose.is_none() && !cx.memory_only_draft && cx.history().enabled(&cx.settings)
+                    {
                         let _ = cx.drafts.save(cx.citing.as_ref(), &draft);
                     }
                 }
@@ -135,7 +183,7 @@ impl Runner {
     }
 
     fn stopped(&self, id: &'static str) -> Outcome {
-        Outcome::NotWritten(crate::picker::session::not_taken(&crate::catalogue::say(
+        Outcome::NotWritten(crate::picker::details::not_taken(&crate::catalogue::say(
             self.session.language(),
             id,
             &[],
@@ -145,6 +193,27 @@ impl Runner {
     fn hand_over(&mut self, cx: &Connection<'_>, order: Order) -> Option<()> {
         if self.deadline().is_some() {
             return None;
+        }
+        if cx.sample || cx.choose.is_some() {
+            if !self.session.still_offered(&order) {
+                return None;
+            }
+            let draft = self.session.delivery_draft();
+            let task = if cx.sample {
+                PickerTask::PracticeComplete {
+                    citation: self.session.known.citation_now()?.shown.text.clone(),
+                    items: draft.items.into_iter().map(|i| i.item).collect(),
+                }
+            } else {
+                let works = self.session.picked();
+                if works.is_empty() || cx.choose == Some(PickerChoose::One) && works.len() != 1 {
+                    return None;
+                }
+                PickerTask::Chosen { works }
+            };
+            self.task(task_id().ok()?, task);
+            self.receipt(cx, order.id, Outcome::Arrived);
+            return Some(());
         }
         let _turn = match &cx.access {
             Access::Warm { turn, draining, .. } => {
@@ -208,7 +277,7 @@ impl Runner {
                 bibliography: citation.bibliography.as_ref(),
                 project: self.scope.project.as_deref(),
                 word_pane: front.pane,
-                keep_open: false,
+                keep_open: self.session.stays,
             },
             |saved| crate::picker::scope_is_current(&self.scope, saved, cx.target.as_ref(), cx.site.as_ref()),
             |grant| {
@@ -220,15 +289,15 @@ impl Runner {
                 if grant.authorize_send {
                     return Ok(
                         if order.action == DeliveryAction::Paste && (lyx || front.writer && order.live) {
-                            DeliveryAck::Held
+                            delivery::Dispatch::Held
                         } else {
-                            DeliveryAck::Stopped
+                            delivery::Dispatch::Stopped
                         },
                     );
                 }
                 if let Some(sent) = grant.destination_send {
                     direct = Some(sent);
-                    return Ok(DeliveryAck::Declined);
+                    return Ok(delivery::Dispatch::Declined);
                 }
                 if action != order.action
                     || grant.word.is_some() != order.live
@@ -237,9 +306,10 @@ impl Runner {
                         DeliveryIntent::Return { shown_reason, .. } | DeliveryIntent::ReturnBibliography { shown_reason, .. }
                         if grant.plan.reason != shown_reason))
                 {
-                    return Ok(DeliveryAck::Stopped);
+                    return Ok(delivery::Dispatch::Stopped);
                 }
                 task = Some(PickerHandOver {
+                    before: None,
                     action,
                     text: grant.text,
                     html: grant.html,
@@ -249,7 +319,7 @@ impl Runner {
                     word: grant.word,
                     over: grant.over,
                 });
-                Ok(DeliveryAck::Held)
+                Ok(delivery::Dispatch::Held)
             },
         );
         if let Some(sent) = direct {
@@ -317,12 +387,24 @@ fn task_id() -> Result<DeliveryId, EngineError> {
 }
 
 impl Connection<'_> {
+    pub(super) fn reader_changed(&mut self) {
+        if let Some(mut r) = self.runner.take() {
+            r.step(self, Input::Reader);
+            r.draw();
+            self.runner = Some(r);
+        }
+    }
+
     pub(super) fn start_picker(&mut self, opening: &Opening, result: &PickerOpenResult) {
         let (send, answers) = mpsc::channel();
         let history = self.history();
         history.picked.library(self.citing.as_ref());
         let app = self.target.as_ref().map(AppId::normalized);
-        let recent = history.refs.lock().ids(app.as_deref());
+        let recent = if self.sample {
+            vec![]
+        } else {
+            history.refs.lock().ids(app.as_deref())
+        };
         let saved = settings::load(&self.settings);
         let choices = saved.cites().map(|s| s.portable.picker_choices()).unwrap_or_default();
         let presentation = opening.presentation.clone().unwrap_or_default();
@@ -331,12 +413,7 @@ impl Connection<'_> {
             .copy
             .or_else(|| self.opening_paste_refusal(result.paste_enabled))
             .or_else(|| (!presentation.paste_ready).then_some(CopyReason::PasteUnavailable));
-        let format = self
-            .active_document
-            .as_ref()
-            .map(|doc| doc.format.to_owned())
-            .or_else(|| self.writer_style.clone())
-            .or_else(|| result.format_scope.format.clone());
+        let format = self.writer_style.clone().or_else(|| result.format_scope.format.clone());
         let name = result
             .formats
             .iter()
@@ -356,10 +433,12 @@ impl Connection<'_> {
                     .cites()
                     .is_ok_and(|s| delivery::writer_ready(self.target.as_ref(), s.portable.paste)),
             format,
-            locale: choices.citation_locale,
+            locale: choices.citation_locale.clone(),
             ..Default::default()
         };
         let mut session = citing::Session::new(result.revision, opening.language, recent);
+        session.controls = choices;
+        session.fixed_style = pane || self.writer_style.is_some();
         session.step(Input::Front(front));
         let status = result.status.clone();
         let mut sent = None;
@@ -391,7 +470,9 @@ impl Connection<'_> {
                     selected: false,
                 });
             }
-        } else if !self.memory_only_draft
+        } else if !self.sample
+            && self.choose.is_none()
+            && !self.memory_only_draft
             && opening.restore
             && history.enabled(&self.settings)
             && let Some((draft, _, unknown)) = self.drafts.unsent(

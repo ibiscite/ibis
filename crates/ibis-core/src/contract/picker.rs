@@ -22,6 +22,10 @@ pub struct PickerCapturePolicyRequest {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerOpenRequest {
+    /// Return checked works to this window instead of delivering a citation.
+    pub choose: Option<super::picking::PickerChoose>,
+    /// A sample sheet has no access to the person's library.
+    pub practice: Option<PickerPracticeOpenRequest>,
     /// An editor's request, received on the separate editor wait connection.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor: Option<String>,
@@ -347,7 +351,7 @@ pub enum PickerDetailControl {
     ShowAs,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerLocator {
     pub term: LocatorTerm,
     pub name: String,
@@ -935,18 +939,6 @@ pub enum PasteUncertainty {
     NoAnswer,
 }
 
-/// Ends the grant turn. Held releases the RPC connection while the
-/// delivery fence stays with the shell through the matching receipt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum DeliveryAck {
-    Written,
-    Declined,
-    // The picker changed before the shell could write.
-    Stopped,
-    Held,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum DestinationSend {
@@ -1094,101 +1086,6 @@ pub struct PickerSearchHint {
     pub text: String,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerScreen {
-    pub actions: Vec<PickerAction>,
-    pub escape_steps: Vec<PickerEscapeStep>,
-    pub stay_rules: Vec<PickerStayRule>,
-    pub keep_open: bool,
-    pub size: PickerSize,
-    /// The work Peek tracks, even when Commands replaces its result row.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub peek_target: Option<PickerRow>,
-    /// Where the citation shelf opens.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shelf: Option<PickerShelf>,
-    pub disclosure: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reference_list: Option<PickerReferenceList>,
-    /// The body is an empty state or these ordered sections.
-    pub empty: Option<PickerEmpty>,
-    pub sections: Vec<PickerSection>,
-    pub search_prompt: Option<String>,
-    pub empty_search_hint: Option<PickerSearchHint>,
-    pub chosen_label: Option<String>,
-    /// Label for the Repeat action on an added citation occurrence, when offered.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub repeat_reference: Option<String>,
-    pub filters: Vec<PickerFilter>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scope_suggestions: Option<Vec<PickerScopeSuggestion>>,
-    pub sort: PickerSort,
-    /// The citation that Return replaces, as it stands in the document, for the line
-    /// above the preview: "(Vale, 2021) becomes".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub replaces: Option<String>,
-    /// What the finished citation leaves out, beside the preview.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub left_out: Option<String>,
-    /// The full disclosure beside Look Online while its row is marked.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lookup_line: Option<String>,
-    /// The words disclosed on the card, message or marked lookup row.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lookup_sends: Option<String>,
-    pub preview: Option<PickerPreviewResult>,
-    /// The highlighted citation is not formatted yet, so `preview` is empty.
-    /// Return waits for it.
-    #[serde(default)]
-    pub preview_pending: bool,
-    /// A citation to show that can't be delivered as it stands: the one from
-    /// before while `preview_pending`, or one whose key exists once the
-    /// reviewed addition is saved.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shown_preview: Option<PickerShownPreview>,
-    /// The previewed reference has no page yet: draw these parts in place of the preview's display.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub add_page: Option<PickerAddPage>,
-    pub addition: Option<PickerAddition>,
-    pub tokens: Vec<PickerCitationToken>,
-    pub row_menus: Vec<PickerRowMenu>,
-    /// The work for the keyboard and Commands reference menu.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub row_menu_target: Option<ItemRef>,
-    pub notice: Option<PickerNotice>,
-    /// Return's action determines the picker's only accented button. Show the
-    /// footer's Paste or Copy button only for `Deliver`. Accent `empty.primary`
-    /// for `Recovery` and the review's own button for `ConfirmAddition`. `RunPalette`
-    /// runs the highlighted row. Only the row with `lookup_line` has an
-    /// accented button, using the lookup action's short label.
-    pub enter_action: Option<PickerEnterAction>,
-    /// The key that adds what was found and clears the search. It never
-    /// removes. Queue Add after Type, never by row id: the reply decides what
-    /// it adds. Absent in Commands and before a library opens.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub add_key: Option<PickerKeyChord>,
-    /// Whether Add would add something to this screen's citation.
-    #[serde(default)]
-    pub can_add: bool,
-    pub show_action_row: bool,
-    pub keys: Vec<PickerKey>,
-    pub format_context: Option<String>,
-    pub format_owner: Option<String>,
-    pub remembered_format_owner: Option<String>,
-    pub format_name: String,
-    pub format_accessibility_label: String,
-    pub delivery_plan: DeliveryPlan,
-}
-
-impl PickerScreen {
-    pub fn references(&self) -> impl Iterator<Item = &PickerRow> {
-        self.sections
-            .iter()
-            .flat_map(|section| &section.rows)
-            .filter(|row| row.is_reference())
-    }
-}
-
 /// A place on screen in the shell's own units, from its top left corner down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1277,18 +1174,6 @@ pub enum PickerStayRule {
     ReadingScreen,
     ChooserOpen,
     OwnWindowActive,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerAddition {
-    pub citation: String,
-    pub open_pdf: Option<String>,
-    pub open_pdf_label: String,
-    pub choose_bibtex_label: String,
-    pub destinations: Vec<PickerAction>,
-    pub review: Option<PickerAdditionReview>,
-    pub existing: Option<ItemRef>,
-    pub cite_existing_label: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -1625,33 +1510,6 @@ macro_rules! action_ids {
 }
 picker_commands!(action_ids);
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerAction {
-    pub id: PickerActionId,
-    pub symbol: String,
-    pub checked: Option<bool>,
-    pub may_repeat: bool,
-    pub citation_menu: bool,
-    /// The bound engine edit, when the command does not need native handling.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub intent: Option<Box<PickerIntent>>,
-    /// What the command delivers: the shell sends `enter` with it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub deliver: Option<DeliveryVariant>,
-    /// The same bound edit as the corresponding citation row.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub edit_target: Option<PickerEditTarget>,
-    pub short_label: String,
-    pub description: String,
-    pub accessible_name: String,
-    pub label: String,
-    pub group: Option<String>,
-    pub enabled: bool,
-    pub refusal: Option<PickerStatus>,
-    /// Every key for this command on the running system, the one to show first.
-    pub keys: Vec<PickerKeyChord>,
-}
-
 /// A modifier held with a key. Chords list them in this order. `Alt` is the
 /// Option key on a Mac and `Command` is the Mac's ⌘; Windows and Linux bind
 /// no Super or Windows key.
@@ -1689,15 +1547,6 @@ pub enum PickerEmptyKind {
     Unreadable,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerEmpty {
-    pub kind: PickerEmptyKind,
-    pub title: String,
-    pub detail: Option<String>,
-    pub primary: Option<PickerAction>,
-    pub secondary: Option<PickerAction>,
-}
-
 /// What the person may change about one reference in the citation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1733,361 +1582,9 @@ pub struct PickerEntry {
     pub locator_kind: LocatorTerm,
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "intent", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum PickerIntent {
-    /// The search field changed.
-    Type {
-        query: String,
-    },
-    OpenPalette {
-        /// The focused citation row, when Commands opens from the shelf.
-        target: Option<PickerEditTarget>,
-    },
-    ClosePalette,
-    CompleteScope {
-        shown: u64,
-        index: usize,
-    },
-    RemoveFilter {
-        query: String,
-        start: usize,
-    },
-    Sort {
-        sort: PickerSort,
-    },
-    /// What was selected in the app, read once as the picker opens. It becomes the search, and
-    /// leaves with the picker when nobody touched it.
-    Selected {
-        text: String,
-    },
-    /// The citation at the cursor, as `ibis word insert --offer-citation` gave it. It
-    /// opens in the picker unless a citation is already being made there.
-    CitationHere {
-        /// `revision` of the opening it was read for. One for an earlier opening is dropped.
-        opening: u64,
-        citation: String,
-    },
-    /// The line the cursor is in, on either side of it, from an app that can also select
-    /// in it. A citation the cursor stands in opens in the picker, unless one is already
-    /// being made there. Read for this alone: Ibis keeps no more than that citation.
-    TextHere {
-        /// `revision` of the opening it was read for. One for an earlier opening is dropped.
-        opening: u64,
-        before: String,
-        after: String,
-    },
-    /// A single local clue, never an online lookup or a replacement search.
-    Suggest {
-        source: PickerSuggestionKind,
-        text: String,
-    },
-    /// The linked work in the active Ibis reader. Only the label returned
-    /// for this particular physical page is eligible for citation.
-    SuggestReaderPage {
-        reader: PickerReaderPage,
-    },
-    /// A manuscript chosen in the native file dialog.
-    SuggestDocument {
-        path: String,
-    },
-    /// Confirm only the bibliography actually shown on this screen.
-    UseDocumentLibrary {
-        shown: u64,
-    },
-    DismissSuggestion,
-    /// Lines recognized on the device, in top-to-bottom reading order.
-    ScreenText {
-        lines: Vec<String>,
-    },
-    /// The titles of the rows selected in Zotero's items list, as the
-    /// shell's accessibility reads them, for when Better BibTeX cannot name
-    /// the selection. A title names a reference only when exactly one
-    /// reference Ibis reads from Zotero has it.
-    ZoteroRows {
-        titles: Vec<String>,
-    },
-    Highlight {
-        item: ItemRef,
-    },
-    Move {
-        step: i32,
-        /// The revision on screen when the arrow was pressed.
-        #[serde(default)]
-        shown: Option<u64>,
-    },
-    /// Read the screen again, with the highlighted citation formatted.
-    Preview,
-    /// Return, or a click or Peek page that delivers. The reply formats the
-    /// citation and sets `deliver` when Return may deliver it now; otherwise
-    /// the settled results stay up for the person to choose. Shells send it in
-    /// order with their other intents, so it acts on the query it was pressed on.
-    Enter {
-        /// How many inputs the shell had seen when this was pressed. `deliver` returns it.
-        #[serde(default)]
-        press: Option<u64>,
-        /// The revision on screen when Return was pressed. Only the citation that
-        /// screen had is delivered, and a Copy it showed never turns into Paste.
-        #[serde(default)]
-        shown: Option<u64>,
-        #[serde(default)]
-        variant: DeliveryVariant,
-        /// The keys that make Return copy were down, for a key or a click alike.
-        #[serde(default)]
-        copy: bool,
-        /// A clicked row delivers, and a clicked command runs, only while it is there.
-        #[serde(default)]
-        clicked: Option<ItemRef>,
-        /// A Peek page delivers only while its reference carries this locator.
-        #[serde(default)]
-        page: Option<PickerEnterPage>,
-        /// True for Return, which follows `PickerScreen.enter_action`. Explicit
-        /// delivery requests such as clicking a row leave this false.
-        run_action: bool,
-    },
-    /// Stage all pending references and clear the search. Never removes one.
-    Add {
-        shown: Option<u64>,
-        /// The reference whose details were open.
-        details: Option<ItemRef>,
-    },
-    /// A fresh press in an empty search.
-    Backspace {
-        shown: u64,
-    },
-    /// Open a reference: its PDF, else its link. Without `item`, the one
-    /// highlighted once earlier input is answered.
-    OpenReference {
-        #[serde(default)]
-        item: Option<ItemRef>,
-    },
-    ReopenLast,
-    RowAction {
-        item: ItemRef,
-        action: PickerRowAction,
-    },
-    /// Cite what the suggestion row offers, using the row's format.
-    CiteSuggestion {
-        offer: u64,
-    },
-    /// Add a listed reference, or remove it if it is already in the citation.
-    Toggle {
-        item: ItemRef,
-        target: Option<PickerEditTarget>,
-    },
-    /// Add another occurrence of a staged reference with its own details.
-    Repeat {
-        occurrence: u64,
-    },
-    Remove {
-        item: ItemRef,
-        /// Omit for a work-level search action, which targets its first occurrence.
-        occurrence: Option<u64>,
-    },
-    /// Move a reference within the citation; the style then keeps this order.
-    Reorder {
-        item: ItemRef,
-        occurrence: Option<u64>,
-        step: i32,
-    },
-    Details {
-        target: PickerEditTarget,
-        details: PickerDetails,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        keep_search: Option<bool>,
-    },
-    KeepOrder {
-        on: bool,
-    },
-    /// Use a format for this citation only; `None` returns to the remembered one.
-    UseFormat {
-        id: Option<String>,
-    },
-    Undo,
-    Redo,
-    /// Run an explicitly selected online action on the current query or reference.
-    Online {
-        command: PickerActionId,
-        /// What a lookup sends, as the pressed screen had it. Other text sends nothing yet.
-        #[serde(default)]
-        sends: Option<String>,
-    },
-    /// Save the citation keys the shown message offers. The command carries this
-    /// edit already bound: a press on an older offer saves nothing.
-    SaveCitationKeys {
-        offer: super::Fingerprint,
-    },
-    /// Read a dropped PDF locally, then look up its identifier with consent.
-    LookupPdf {
-        path: String,
-    },
-    /// Text from outside can only offer a lookup.
-    LookupText {
-        text: String,
-    },
-    /// A press on Add Reference in the picker.
-    AddReference {
-        text: String,
-        #[serde(default)]
-        sends: Option<String>,
-    },
-    LookupBibtex {
-        path: String,
-    },
-    ConfirmLookup {
-        confirm: super::Fingerprint,
-    },
-    CancelLookupPreview,
-    DismissOnlineResult,
-    /// Escape with text: the field clears, the citation stays.
-    ClearSearch,
-    SetKeepOpen {
-        on: bool,
-    },
-    ToggleKeepOpen {},
-    ToggleKeepOrder {},
-    ToggleLargerPicker {},
-    /// Project the currently eligible notice after its advertised lifetime.
-    RefreshNotice {},
-    /// Native hover, focus or press changed on the notice still on screen.
-    NoticeInteraction {
-        id: u64,
-        paused: bool,
-    },
-    /// Notice offers and delivery history supplied by the shell.
-    NoticeContext {
-        offers: Vec<NoticePrompt>,
-        /// Real deliveries observed by this shell. The engine decides when to offer.
-        #[serde(default)]
-        completed_deliveries: u64,
-        /// When the newest crash report the shell found was written, in
-        /// seconds since 1970. The engine offers it until that report is
-        /// answered or dismissed, and the next crash's report after it.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        crash_report: Option<u64>,
-    },
-    /// A native control or a picker key was used. No action means the search field.
-    InputUsed {
-        action: Option<PickerActionId>,
-        mouse: bool,
-    },
-    Presentation {
-        presentation: PickerPresentation,
-    },
-    NoticeFeedback {
-        opening: u64,
-        prompt: NoticePrompt,
-        feedback: NoticeFeedback,
-    },
-    /// Review a proposed insert, save a proposed export, or dismiss either.
-    AssistantOutput {
-        id: super::Fingerprint,
-        decision: PickerOutputDecision,
-        file: Option<String>,
-    },
-    /// The exact file selected from [`PickerEffect::Attachments`].
-    OpenAttachment {
-        item: ItemRef,
-        attachment: String,
-    },
-    /// Show the words of a file whose `can_read` is true.
-    ReadAttachment {
-        item: ItemRef,
-        attachment: String,
-        /// Absent from the chooser. A part, counted from 1, when turning in the view.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        part: Option<u32>,
-    },
-    /// The reading view closed, so its words can be forgotten.
-    CloseReading {},
-    SaveAttachment {
-        item: ItemRef,
-        attachment: String,
-        destination: String,
-        replace: bool,
-    },
-    /// Save a copy of the row's PDF at `destination`, a path the person
-    /// chose in a save dialog after [`PickerEffect::SaveCopy`].
-    SavePdfCopy {
-        item: ItemRef,
-        destination: String,
-        /// A file was there when the dialog closed, so it asked about replacing it.
-        replace: bool,
-    },
-    /// The window hid without delivering. The warm session can resume it.
-    Dismiss,
-    /// Discard the whole citation and return to a fresh search. Undo brings the citation back.
-    StartOver,
-}
-
 // The fields listed for each variant must agree before the newest queued
 // intent can replace the previous one. Commands, deliveries, relative moves
 // and highlights (which can be refused by the current rows) stay in order.
-macro_rules! adjacent_picker_inputs {
-    ($($variant:ident as $wire:literal [$($field:ident => $previous:ident),*]),+ $(,)?) => {
-        impl PickerIntent {
-            pub const ADJACENT_REPLACEMENTS: &[(&str, &[&str])] = &[
-                $(($wire, &[$(stringify!($field)),*])),+
-            ];
-
-            pub fn replaces_adjacent(&self, earlier: &Self) -> bool {
-                match (self, earlier) {
-                    $((Self::$variant { $($field,)* .. }, Self::$variant { $($field: $previous,)* .. }) =>
-                        adjacent_picker_inputs!(@same $($field, $previous);*),)+
-                    _ => false,
-                }
-            }
-        }
-    };
-    (@same) => { true };
-    (@same $field:ident, $previous:ident $(; $other:ident, $prior:ident)*) => {
-        $field == $previous $(&& $other == $prior)*
-    };
-}
-
-adjacent_picker_inputs! {
-    Type as "type" [],
-    Details as "details" [target => prior_target, keep_search => prior_keep_search],
-    NoticeContext as "notice-context" [],
-    Presentation as "presentation" [],
-}
-
-// Native queues must also distinguish edits from background replies while
-// a Return is in flight. Generate their match from the same Rust patterns.
-macro_rules! passive_picker_inputs {
-    ($($variant:ident $( { $field:ident : $kind:ident :: $value:ident } )?),+ $(,)?) => {
-        impl PickerIntent {
-            pub const PASSIVE_INPUTS: &[(&str, &[(&str, &str)])] = &[
-                $((stringify!($variant), &[$((stringify!($field), stringify!($value)))?])),+
-            ];
-
-            pub fn is_passive(&self) -> bool {
-                matches!(self, $(Self::$variant { $($field: $kind::$value,)? .. })|+)
-            }
-        }
-    };
-}
-
-passive_picker_inputs! {
-    Preview,
-    NoticeContext,
-    Presentation,
-    InputUsed,
-    NoticeInteraction,
-    RefreshNotice,
-    CloseReading,
-    NoticeFeedback { feedback: NoticeFeedback::Shown },
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerEnterPage {
-    pub item: ItemRef,
-    pub locator: Locator,
-}
-
-/// A page issued by Preview. The picker can resolve the same attachment
-/// in its own library without accepting a file path from the window.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerReaderPage {
@@ -2146,56 +1643,6 @@ pub struct PickerResultAnnouncement {
     /// A move during a search keeps its pending count and search delay.
     pub keep_count: bool,
     pub delay_ms: u32,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerState {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub announcement: Option<PickerAnnouncement>,
-    /// Rises with every reply, so a shell can drop one that arrives late.
-    pub revision: u64,
-    pub query: String,
-    /// This reply sets the search unless the person has typed since.
-    pub query_set: bool,
-    /// The next key replaces this search: it came back with the picker, or from the selection.
-    pub query_selected: bool,
-    /// After `Dismiss`: how long the unfinished work stays, only in this engine. No update
-    /// restarts Ibis until then.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub kept_seconds: Option<u64>,
-    pub screen: PickerScreen,
-    pub palette: Option<PickerPalette>,
-    /// What the shell does once, after applying this reply.
-    pub effect: Option<PickerEffect>,
-    pub resumed: Option<String>,
-    pub count_label: Option<String>,
-    /// How many references the citation holds, in words, once it holds more
-    /// than one: worded by the engine, which knows each language's plurals.
-    pub added_label: Option<String>,
-    /// A visible result or command. A shelf-only selection leaves this empty.
-    pub highlight: Option<ItemRef>,
-    pub suggestion: Option<PickerSuggestion>,
-    /// The opening started a suggestion read that can appear in a later state.
-    pub suggestion_pending: bool,
-    /// A search hint or the words for the command that just ran.
-    pub reads_as: Option<String>,
-    /// The citation Return delivers, in order.
-    pub citation: Vec<PickerEntry>,
-    /// The answer to `enter`: deliver this now. A press made while the library
-    /// was still opening is answered when it has.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub deliver: Option<PickerDelivery>,
-    pub keep_order: bool,
-    pub can_keep_order: bool,
-    pub can_undo: bool,
-    pub can_redo: bool,
-    pub format_scope: Option<PickerFormatScope>,
-    /// The format the citation is rendered in, and whether it is used once.
-    pub format: Option<String>,
-    pub format_held: bool,
-    /// The forms the chosen format offers.
-    pub forms: Vec<CitationForm>,
-    pub status: Vec<PickerStatus>,
 }
 
 /// The open command panel. Its commands are the screen's sections; the papers it
@@ -2365,30 +1812,6 @@ pub struct PickerPracticeOpenRequest {
     pub output: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum PickerPracticeRequest {
-    Type { query: String },
-    Move { step: i32 },
-    Highlight { item: ItemRef },
-    Command { item: ItemRef },
-    Add,
-    Complete,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerPracticeResult {
-    pub state: PickerState,
-    pub preview: Option<PickerPracticePreview>,
-    /// The introduction can go on to Return: what was typed finds a paper and
-    /// is not just the beginning of the words it asked for.
-    pub typed: bool,
-    /// Text for the in-app practice line after Return.
-    pub completed: Option<String>,
-    /// What that line cites, to show it again in another style.
-    pub cited: Vec<CitationItem>,
-}
-
 /// The practice sheet in one output, as a document would have it.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -2404,12 +1827,6 @@ pub struct PickerPracticePaper {
     pub citations: Vec<String>,
     /// Empty for keys: the editor builds the list itself.
     pub references: Vec<DocumentEntry>,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerPracticePreview {
-    pub text: String,
-    pub display: DisplayTree,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

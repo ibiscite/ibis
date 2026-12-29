@@ -253,13 +253,6 @@ impl<'a> Connection<'a> {
     pub(super) fn check_history(&mut self) -> bool {
         let history = self.history();
         let enabled = history.enabled(&self.settings);
-        let epoch = history.refs.lock().epoch();
-        if !Arc::ptr_eq(&self.session.opening.history_epoch, &epoch) {
-            self.session.opening.history_epoch = epoch;
-            if let Some(state) = self.session.forget_cited(&self.engine) {
-                self.pushed = self.changes.is_some().then_some(state);
-            }
-        }
         enabled
     }
 

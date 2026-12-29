@@ -20,12 +20,13 @@ fn next_offer() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-mod actions;
 mod add_page;
-mod announcements;
+pub(crate) mod details;
+pub(crate) mod links;
+
 pub mod assistant;
-#[allow(dead_code, reason = "the picker moves to it now")]
-mod citing;
+
+pub(crate) mod citing;
 pub(crate) mod commands;
 pub mod connection;
 pub(crate) mod correction;
@@ -40,19 +41,27 @@ pub mod layout;
 mod near;
 pub(crate) mod pdf_places;
 mod practice;
-mod reference_list;
-mod screen_text;
-pub(crate) mod session;
+
 pub(crate) mod watches;
 mod words;
-mod written;
-pub(crate) use actions::library_display_name;
-pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, KeptItem, PickerDraft, PickerResume};
+
+pub(crate) fn library_display_name(kind: LibraryKind, name: &str) -> String {
+    if !matches!(kind, LibraryKind::File | LibraryKind::Endnote) {
+        return name.to_owned();
+    }
+    let path = std::path::Path::new(name);
+    match path.file_stem() {
+        Some(stem) if crate::names_a_library(path) => stem.to_string_lossy().into_owned(),
+        _ => name.to_owned(),
+    }
+}
+
+pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, KeptItem, PickerDraft};
 pub use format_scope::{change_format, read_format, scope_is_current};
 pub(crate) use format_scope::{is_picker_format, set_format_pin};
 pub use pdf_places::PdfPlaces;
-pub use practice::PickerPractice;
-pub use session::{NoticeMemory, PickerSession};
+
+pub use details::NoticeMemory;
 pub use words::{
     PluginWord, WordPaneWords, google_docs_words, obsidian_words, shell_words, system_words, word_pane_words,
 };
@@ -271,7 +280,7 @@ fn open_result(
                 language,
                 cause,
                 message,
-                Some(("name", &actions::library_display_name(library.kind, &library.name))),
+                Some(("name", &library_display_name(library.kind, &library.name))),
                 Some(fix),
                 None,
             ))
@@ -473,32 +482,6 @@ impl WriterBinding {
     }
 }
 
-/// Facts captured when opening a library. The session keeps them for later replies.
-#[derive(Default)]
-pub struct PickerOpening {
-    pub library: Option<PickerLibrary>,
-    pub problem: Option<PickerStatus>,
-    pub problem_detail: Option<String>,
-    pub target_app: Option<AppId>,
-    pub(crate) reference_list: Option<reference_list::AppReferenceList>,
-    pub(crate) history_document: Option<PickerHistoryDocument>,
-    /// What was cited before in that document, newest first.
-    pub(crate) cited: Vec<crate::recents::Cited>,
-    /// Where `cited` was cited. None when the app or its document is unknown.
-    pub(crate) cited_in: Option<crate::recents::DocumentScope>,
-    pub(crate) history_epoch: std::sync::Arc<u64>,
-    pub(crate) paste_refusal: Option<CopyReason>,
-    /// Writer is in front and its Ibis add-on can insert without a paste.
-    pub(crate) writer_ready: bool,
-    writer_binding: WriterBinding,
-    /// It opens on a citation of the document, which is never the ordinary draft.
-    pub(crate) corrects: bool,
-    pub(crate) presentation: PickerPresentation,
-    editor_form: Option<CitationForm>,
-    document_format: Option<String>,
-    explicit_library: bool,
-}
-
 /// What settings choose for the picker, read at each opening and after each
 /// settings change.
 #[derive(Clone, Debug, PartialEq)]
@@ -568,25 +551,6 @@ impl Default for RowDetails {
     }
 }
 
-impl PickerOpening {
-    fn searchable(&self) -> bool {
-        self.ready() || self.loading()
-    }
-
-    fn loading(&self) -> bool {
-        self.library
-            .as_ref()
-            .is_some_and(|library| library.condition == PickerLibraryCondition::Loading)
-    }
-
-    pub fn ready(&self) -> bool {
-        self.library
-            .as_ref()
-            .is_some_and(|library| library.condition == PickerLibraryCondition::Ready)
-    }
-}
-
-/// Keep the last read citable and offer the recovery for this source.
 fn refresh_failed(language: Language, reason: Option<ErrorReason>) -> PickerStatus {
     let (cause, message, fix) = match reason {
         Some(ErrorReason::MissingFile) => (
@@ -1308,8 +1272,6 @@ pub(crate) struct SearchPresentation<'a> {
     details: RowDetails,
     sort: PickerSort,
     context: recents::learning::Context<'a>,
-    /// The search's references, with the rows the person moved to.
-    typed: &'a [session::Typed],
 }
 
 impl From<RowDetails> for SearchPresentation<'_> {
@@ -1401,7 +1363,6 @@ pub(crate) fn search(
         details,
         sort,
         context,
-        typed: chosen,
     } = presentation;
     if typed.len() > 64 * 1024 {
         return Err(ErrorCode::BadInput.into());
@@ -1515,41 +1476,12 @@ pub(crate) fn search(
         }
         status
     };
-    for (index, piece) in pieces.into_iter().map(str::trim).enumerate() {
+    for piece in pieces.into_iter().map(str::trim) {
         if piece.is_empty() {
             continue;
         }
         let (found, _) = search_one(piece, PickerSort::Relevance)?;
-        let mut finished = segment(true, &found);
-        // A row the person moved to is what they cite, not the best match for its words.
-        // A pasted list cites every reference it names.
-        if finished.list.is_none()
-            && let Some(picked) = chosen.get(index).and_then(session::Typed::selected_item)
-        {
-            let among = |hits: &[crate::service::SearchHit]| {
-                let hit = hits.iter().find(|hit| hit.item.object.id() == picked)?;
-                Some((row(&hit.item, language, details)?, highlight_page(hit)))
-            };
-            // A list sorted another way can offer a row far down this one.
-            let row = match among(&found.hits) {
-                None if found.hits.len() == 50 => among(&search(piece, PickerSort::Relevance, Some(picked))?.0.hits),
-                row => row,
-            };
-            // One that left the library is asked for again: no other match may take its place unseen.
-            let gone = row.is_none() && engine.snapshot()?.get(picked).is_none();
-            if row.is_some() || gone {
-                finished.unresolved = row.is_none();
-                let (selected, page) = row.unzip();
-                finished.row = selected;
-                finished.proposed = page.flatten();
-            }
-        }
-        if let Some(typing) = chosen.get(index)
-            && finished.row.as_ref().is_some_and(|row| !typing.accepts_row(row))
-        {
-            finished.row = None;
-            finished.unresolved = true;
-        }
+        let finished = segment(true, &found);
         if finished.unresolved && status.is_empty() {
             status.push(blocking(&unmatched(piece, &found), &found));
         }
@@ -1664,7 +1596,7 @@ pub(crate) fn search(
             && result.hits.iter().all(|hit| hit.partial || hit.typo);
         // A paper with two of the words is likelier meant than one with either alone.
         let together = near && result.hits.first().is_some_and(near::together);
-        let picked = chosen.last().and_then(|typed| typed.picked.as_ref());
+        let picked = None;
         if near && !together && result.hits.first().is_none_or(|hit| hit.partial) {
             sample = near::request(&words, &result, picked);
         }

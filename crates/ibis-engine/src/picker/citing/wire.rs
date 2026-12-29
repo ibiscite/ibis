@@ -7,7 +7,7 @@ use ibis_core::contract::{
 };
 
 #[derive(Clone)]
-pub(super) struct Binding(String, Option<PickerSpot>, Press);
+pub(super) struct Binding(pub(super) String, pub(super) Option<PickerSpot>, pub(super) Press);
 
 fn key(key: &str, modifiers: Vec<KeyModifier>) -> Vec<PickerKeyChord> {
     vec![PickerKeyChord {
@@ -23,6 +23,7 @@ impl Session {
 
     pub(in crate::picker) fn closes(&self, press: &Press) -> bool {
         matches!(press, Press::Escape)
+            && self.menu.is_none()
             && self.held.is_none()
             && self.sent().is_none()
             && self.person.field.is_empty()
@@ -40,6 +41,8 @@ impl Session {
                 .find(|b| b.0 == id && b.1 == on)
                 .map(|b| b.2.clone())
                 .unwrap_or(Press::Cancel),
+            PickerTouch::Filter { text } if text.len() <= 4096 => Press::Filter(text),
+            PickerTouch::Mark { id } if s.bindings.iter().any(|b| b.0 == id) => Press::Mark(id),
             PickerTouch::Move { steps } if s.panel.is_none() => Press::Move(steps),
             PickerTouch::Row { row } if s.panel.is_none() => s
                 .rows
@@ -79,7 +82,7 @@ impl Session {
         let screen = self.view();
         let s = &screen.shown;
         let language = self.language;
-        let say = |id| crate::catalogue::say(language, id, &[]);
+        let say = |id: &str| crate::catalogue::say(language, id, &[]);
         let mut buttons = Vec::<PickerButton>::new();
         let mut bindings = Vec::new();
         let mut button = |id: &str, label: String, keys: Vec<PickerKeyChord>, on: Option<PickerSpot>, press: Press| {
@@ -116,6 +119,7 @@ impl Session {
                 .bytes()
                 .fold(0u64, |n, c| n.wrapping_mul(31).wrapping_add(c.into()));
             says.push(PickerSay {
+                outside: None,
                 id,
                 text,
                 buttons,
@@ -164,6 +168,7 @@ impl Session {
         }
         if let Some(text) = &self.confirmation {
             says.push(PickerSay {
+                outside: None,
                 id: self.known.spent,
                 text: text.clone(),
                 buttons: vec![],
@@ -173,9 +178,8 @@ impl Session {
         }
         let front = &self.known.front;
         let written = self.known.citation_now();
-        let shares = front
-            .format
-            .as_deref()
+        let style = self.person.draft.style.as_deref().or(front.format.as_deref());
+        let shares = style
             .and_then(crate::outputs::find)
             .is_some_and(|output| output.exports_records);
         let (plan, _) = front.plan(language, written.is_some_and(|w| w.editable), shares);
@@ -299,18 +303,28 @@ impl Session {
                 ),
             ];
             let mut problem = None;
-            let mut locator_kind = crate::picker::session::locator_kind(&cite.row, &cite.details);
+            let mut locator_kind = crate::picker::details::locator_kind(&cite.row, &cite.details);
             let id = if let Some(id) = cite.occurrence() {
                 if self.panel == Some(id) {
                     locator_kind = self.kind.unwrap_or(locator_kind);
                     panel = Some(PickerPanel::Details {
                         reference,
-                        forms: front
-                            .format
-                            .as_deref()
+                        forms: style
                             .and_then(crate::outputs::find)
                             .map(|f| f.forms.clone())
                             .unwrap_or_default(),
+                        locators: ibis_core::contract::LocatorTerm::ALL
+                            .into_iter()
+                            .map(|term| ibis_core::contract::picker::PickerLocator {
+                                term,
+                                name: say(&crate::catalogue::id("locator", term)),
+                                short_name: say(&crate::catalogue::id("locator-short", term)),
+                            })
+                            .collect(),
+                        tab_order: {
+                            use ibis_core::contract::picker::PickerDetailControl::*;
+                            vec![LocatorKind, LocatorValue, Prefix, Suffix, ShowAs]
+                        },
                         examples: None,
                         close: escape.clone(),
                     });
@@ -449,8 +463,7 @@ impl Session {
                 plan.recovery
             };
         }
-        self.screens.back_mut().unwrap().bindings = bindings;
-        PickerScene {
+        let mut scene = PickerScene {
             opening: self.opening,
             number: s.number,
             field: PickerFieldText {
@@ -468,7 +481,14 @@ impl Session {
             filters: vec![],
             clue: None,
             citation,
-            format: format.into(),
+            format: self
+                .person
+                .draft
+                .style
+                .as_deref()
+                .and_then(crate::outputs::find)
+                .map(|f| crate::picker::output_name(&f, language))
+                .unwrap_or_else(|| format.into()),
             format_button: None,
             search_tools: vec![],
             says,
@@ -476,8 +496,15 @@ impl Session {
             buttons,
             main,
             footer,
-            stays: false,
+            stays: self.stays,
+            size: self.controls.picker_size,
+            tour_step: None,
             announcement: None,
+        };
+        if self.panel.is_none() {
+            self.commands(&screen, &mut scene, &mut bindings);
         }
+        self.screens.back_mut().unwrap().bindings = bindings;
+        scene
     }
 }

@@ -78,6 +78,7 @@ impl Desk {
             match out {
                 Out::Start(job, question) => self.jobs.push((job, question)),
                 Out::Stop(job) => self.jobs.retain(|(running, _)| *running != job),
+                Out::Formats(_) | Out::Remember(_) | Out::Task(_) => panic!("unexpected external action"),
                 Out::Save(kept) => self.saved = Some(kept),
                 Out::Deliver(order) => self.orders.push(order),
                 Out::SetField { text, replaces } => assert!(text.is_empty() && replaces == self.typed),

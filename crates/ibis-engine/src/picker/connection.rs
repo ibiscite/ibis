@@ -3,17 +3,16 @@
 mod acting;
 mod citation;
 mod delivering;
-mod document;
+
 mod history;
 mod library;
 mod opening;
 mod runner;
 
 use super::LibraryRead as Library;
-use super::announcements::Change;
 use super::editors::{self, Attached, Editors};
 use super::watches;
-use super::{Drafts, PdfPlaces, PickerDraft, PickerPractice, PickerResume, PickerSession, WriterBinding, delivery};
+use super::{Drafts, PdfPlaces, PickerDraft, PickerResume, PickerSession, WriterBinding, delivery};
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
@@ -21,7 +20,7 @@ use crate::recents::{CitationCapture, List, RecentGroup, SessionReferences};
 use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine, PreparedFileReload};
 use delivering::Delivered;
-pub(in crate::picker) use document::DocumentLibrary;
+
 pub use history::Histories;
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::events::{Event, Subscribed};
@@ -116,14 +115,10 @@ pub struct Connection<'a> {
     writer_binding: WriterBinding,
     /// The style of the Writer document the picker was opened from.
     writer_style: Option<String>,
-    pending_document: Option<(DocumentLibrary, library::Loaded)>,
-    active_document: Option<DocumentLibrary>,
     _history_files: Option<watches::Files>,
     site: Option<AppId>,
     runner: Option<runner::Runner>,
     pub delivery_fence: Option<&'a (dyn Fn() -> io::Result<Option<std::fs::File>> + Sync)>,
-    session: PickerSession,
-    pushed: Option<PickerState>,
     home: crate::home::Session,
     /// Whose last known references the Library window shows.
     last_known: Option<Selection>,
@@ -134,7 +129,8 @@ pub struct Connection<'a> {
     preview: crate::preview::shell::Shell,
     preview_picker_open: bool,
     spotlight: crate::system_actions::Spotlight,
-    practice: Option<PickerPractice>,
+    sample: bool,
+    choose: Option<ibis_core::contract::picking::PickerChoose>,
     /// The sample references, kept while the practice sheet changes style.
     samples: Option<Engine>,
     /// The language the shell speaks: the one it named in `picker/hello`, else
@@ -146,14 +142,8 @@ pub struct Connection<'a> {
     drafts: Drafts,
     /// The library the session's citation belongs to: the one last asked for, also when it could not be read.
     citing: Option<settings::LibrarySetting>,
-    /// Citations that wait for the library they were collected in, and since when.
-    waiting: Vec<(Option<settings::LibrarySetting>, PickerResume, SystemTime)>,
     /// The Word pane keeps its citation on this connection only.
     memory_only_draft: bool,
-    /// The citation last saved to `picker-draft.json`, and when, so typing
-    /// alone writes nothing until the saved copy nears its expiry. None
-    /// writes at the next turn.
-    saved: Option<(PickerDraft, Instant)>,
     /// The check an opening started on the open library, still running or done.
     check: Option<(Cancellation, JoinHandle<()>)>,
     /// When a check may next read this whole Zotero selection again.
@@ -179,7 +169,6 @@ impl Drop for Connection<'_> {
         self.stop_check();
         self.stop_loading();
         self.leave_editor();
-        self.keep_editor_citation();
     }
 }
 
@@ -200,7 +189,6 @@ impl<'a> Connection<'a> {
             access,
             drafts: Drafts::beside(&settings),
             citing: None,
-            waiting: Vec::new(),
             memory_only_draft: false,
             settings,
             selection: None,
@@ -213,14 +201,10 @@ impl<'a> Connection<'a> {
             history_document: None,
             writer_binding: WriterBinding::Ordinary,
             writer_style: None,
-            pending_document: None,
-            active_document: None,
             _history_files: None,
             site: None,
             runner: None,
             delivery_fence: None,
-            session: PickerSession::default(),
-            pushed: None,
             home: crate::home::Session::default(),
             last_known: None,
             rows_changed: false,
@@ -228,11 +212,11 @@ impl<'a> Connection<'a> {
             preview: Default::default(),
             preview_picker_open: false,
             spotlight: crate::system_actions::Spotlight::default(),
-            practice: None,
+            sample: false,
+            choose: None,
             samples: None,
             language: Language::default(),
             greeted: false,
-            saved: None,
             check: None,
             next_full: None,
             found: Arc::default(),
@@ -256,11 +240,8 @@ impl<'a> Connection<'a> {
         let quote = self
             .quote_desktop()
             .and_then(|(changes, owner)| owner.quotes.recover_lock().deadline(changes));
-        self.session
-            .suggestion_deadline()
+        quote
             .into_iter()
-            .chain(self.session.passage_deadline())
-            .chain(quote)
             .chain(self.runner.as_ref().and_then(runner::Runner::deadline))
             .min()
     }
@@ -273,33 +254,10 @@ impl<'a> Connection<'a> {
         let _speaking = crate::catalogue::speak(self.language);
         self.check_history();
         let mut events = Vec::new();
-        if let Some(mut state) = self.session.search_late(&self.engine) {
-            self.session
-                .announcements
-                .update(&mut state, Change::Edit, self.language);
-            self.pushed = Some(state);
-        }
-        if let Some(state) = self.pushed.take() {
-            events.push(Event::Picker { state: Arc::new(state) });
-        }
-        if let Some((revision, suggestion)) = self.session.take_suggestion() {
-            events.push(Event::Suggestion { revision, suggestion });
-        }
         if let Some(changes) = &self.changes
             && let Some(path) = self.home.outdated(changes)
         {
             events.push(Event::Document { path });
-        }
-        for include_pdf in [false, true] {
-            if let Some((revision, item, mut peek)) = self.session.take_peek(include_pdf) {
-                self.show_peek_history(&item, &mut peek);
-                events.push(Event::Peek {
-                    revision,
-                    item,
-                    include_pdf,
-                    peek: Arc::new(peek),
-                });
-            }
         }
         for job in self.preview.ready() {
             let reply = self
@@ -377,7 +335,7 @@ impl<'a> Connection<'a> {
             links: self.services.checks.session(link_source),
             settings: &self.settings,
             engine: &self.engine,
-            picker: self.preview_picker_open.then_some(&mut self.session),
+            picker: self.runner.as_mut().map(|r| &mut r.session),
             places,
             library,
             loaded,
@@ -394,7 +352,7 @@ impl<'a> Connection<'a> {
                 ..
             })
         ) {
-            self.keep();
+            self.reader_changed();
         }
         result
     }
@@ -408,22 +366,7 @@ impl<'a> Connection<'a> {
         // Every word in this turn is in the shell's language, whatever the
         // process's: Settings, notices and refusals included.
         let _speaking = crate::catalogue::speak(self.language);
-        // Practice holds the session apart from any library until an opening.
-        if self.practice.is_some()
-            && !matches!(
-                method,
-                ShellMethod::Hello
-                    | ShellMethod::Open
-                    | ShellMethod::PracticeOpen
-                    | ShellMethod::Practice
-                    | ShellMethod::PracticePaper
-                    | ShellMethod::WelcomeStep
-            )
-        {
-            return Ok(Turned::Reply(Err(self.refusal(ErrorCode::Usage.into()))));
-        }
-        let places = self.check_history().then(|| PdfPlaces::beside(&self.settings));
-        self.session.set_pdf_places(places);
+        self.check_history();
         // A refusal is kept for diagnostics once, where it is made.
         let mut noted = false;
         #[deny(unreachable_patterns)]
@@ -465,7 +408,7 @@ impl<'a> Connection<'a> {
                     files.bind([crate::recents::file(&self.settings)], false);
                     self._history_files = Some(files);
                 }
-                self.session.wake = Some(self.services.wake_changes.clone());
+
                 if matches!(self.access, Access::Warm { .. }) {
                     self.preview.quote_owner = Some(owner);
                 }
@@ -553,12 +496,6 @@ impl<'a> Connection<'a> {
             ShellMethod::WelcomeStep => {
                 answer::<shell_methods::WelcomeStep>(params, |request| Ok(settings::welcome::step(request)))
             }
-            ShellMethod::PracticeOpen => {
-                answer::<shell_methods::PracticeOpen>(params, |request| self.open_practice(request))
-            }
-            ShellMethod::Practice => answer::<shell_methods::Practice>(params, |request| {
-                self.practice.as_mut().ok_or(ErrorCode::BadInput)?.act(request)
-            }),
             ShellMethod::PracticePaper => answer::<shell_methods::PracticePaper>(params, |request| {
                 let samples = match &self.samples {
                     Some(samples) => samples,
@@ -569,36 +506,7 @@ impl<'a> Connection<'a> {
             ShellMethod::Type => answer::<shell_methods::Type>(params, |typed| self.typed(typed)),
             ShellMethod::Press => answer::<shell_methods::Press>(params, |press| self.pressed(press)),
             ShellMethod::Done => answer::<shell_methods::Done>(params, |done| self.done(done)),
-            ShellMethod::Format => answer::<shell_methods::Format>(params, |_| {
-                let mut state = self.read_format()?;
-                // The shell now shows what is really there. What is pressed on that means it.
-                if self.session.refused.take().is_some() {
-                    self.session.retire_presses(&state);
-                }
-                self.session
-                    .announcements
-                    .update(&mut state, Change::Refresh, self.language);
-                Ok(state)
-            }),
-            ShellMethod::FormatMenu => answer::<shell_methods::FormatMenu>(params, |request| self.format_menu(request)),
-            ShellMethod::FormatPreview => answer::<shell_methods::FormatPreview>(params, |request| {
-                self.session.format_preview(&self.engine, request)
-            }),
-            ShellMethod::WhyFormat => {
-                answer::<shell_methods::WhyFormat>(params, |request| self.session.why_format(&self.engine, request))
-            }
-            ShellMethod::Peek => answer::<shell_methods::Peek>(params, |request| {
-                let item = request.item.clone();
-                let mut reply = self.session.peek(&self.engine, request)?;
-                if !reply.pending {
-                    self.show_peek_history(&item, &mut reply);
-                }
-                Ok(reply)
-            }),
             ShellMethod::Place => answer::<shell_methods::Place>(params, |request| Ok(super::layout::place(&request))),
-            ShellMethod::Drag => {
-                answer::<shell_methods::Drag>(params, |request| self.session.drag(&self.engine, request))
-            }
             ShellMethod::PreviewOpen
             | ShellMethod::PreviewPage
             | ShellMethod::PreviewOutline
@@ -621,20 +529,6 @@ impl<'a> Connection<'a> {
                     |shell, cx| shell.call(method, params.clone(), cx),
                 )
                 .map(|reply| serde_json::json!(reply)),
-            ShellMethod::ChangeFormat => answer::<shell_methods::ChangeFormat>(params, |request| {
-                let mut state = self.change_format(request)?;
-                self.session
-                    .announcements
-                    .update(&mut state, Change::Refresh, self.language);
-                Ok(state)
-            }),
-            ShellMethod::Forms => answer::<shell_methods::Forms>(params, |request| {
-                super::forms(&self.engine, request, Cancellation::default()).map_err(|error| {
-                    self.services.problems.note(method.as_str(), error.problem());
-                    noted = true;
-                    ErrorCode::Cancelled.into()
-                })
-            }),
             ShellMethod::SettingsRead => {
                 answer::<shell_methods::SettingsRead>(params, |request| self.read_settings(request))
             }
@@ -755,18 +649,12 @@ impl<'a> Connection<'a> {
                 // A changed format does not: the shown preview stops delivering, as for any
                 // format chosen in Settings while the picker is open.
                 if let Ok(settings) = self.owner().read().cites() {
-                    self.session
-                        .set_choices(&self.engine, settings.portable.picker_choices());
-                    // GTK checks focus and consent at delivery. Other shells
-                    // capture their paste policy when opening the picker.
-                    if crate::SYSTEM == System::Linux {
-                        let refusal = self.opening_paste_refusal(settings.portable.paste());
-                        let writer = delivery::writer_ready(self.target.as_ref(), settings.portable.paste);
-                        self.session.set_paste_refusal(refusal, writer);
+                    if let Some(runner) = &mut self.runner {
+                        runner.session.controls = settings.portable.picker_choices();
+                        runner.draw();
                     }
                 }
                 saved.recent_copies = history.recent_copies(&self.settings);
-                self.session.has_last_citation = !saved.recent_copies.is_empty();
                 Ok(saved)
             }),
             ShellMethod::SettingsSearch => {
@@ -1001,6 +889,41 @@ impl<'a> Connection<'a> {
         mut request: PickerOpenRequest,
         asked: Option<crate::Asked>,
     ) -> Result<PickerOpenResult, EngineError> {
+        if let Some(practice) = request.practice.take() {
+            let samples = super::practice::samples()?;
+            let _speaking = self.speak_as(request.language)?;
+            self.stop_loading();
+            self.stop_check();
+            self.home.clear();
+            self.engine = samples;
+            self.selection = None;
+            self.sample = true;
+            self.choose = None;
+            self.citing = None;
+            self.target = None;
+            self.site = None;
+            self.writer_style = None;
+            self.runner = None;
+            let mut result = super::open_result(
+                &self.settings,
+                super::Destination::App { app: None, site: None },
+                None,
+                Library::Read(None),
+                request.language,
+                super::next_offer(),
+            );
+            result.status.clear();
+            result.format_scope.format = Some(practice.output.unwrap_or_else(|| "apa".into()));
+            self.start_picker(
+                &Opening {
+                    language: request.language,
+                    ..Default::default()
+                },
+                &result,
+            );
+            self.library_for_picker(true);
+            return Ok(result);
+        }
         // Refuse unsupported openings before touching the current target or its orders.
         let elsewhere = |app: &AppId| !delivery::is_writer(app) && ibis_core::destination::lookup(app).is_some();
         if request.editor.is_some()
@@ -1049,25 +972,19 @@ impl<'a> Connection<'a> {
                 WriterBinding::Unverified
             }
         });
-        let document = self.reopen_document(&request, choice, false);
-        let selection = if let Some((offer, _)) = &document {
-            Some(Selection::file(offer.file.clone()))
-        } else {
-            super::open_library_setting(&request, choice)?.map(|source| {
-                let mut selection = Selection::new(source, choice);
-                selection.explicit = request.file.is_some();
-                selection
-            })
-        };
+        let selection = super::open_library_setting(&request, choice)?.map(|source| {
+            let mut selection = Selection::new(source, choice);
+            selection.explicit = request.file.is_some();
+            selection
+        });
         let join = self
             .loading
             .as_ref()
             .is_some_and(|loading| loading.can_join(selection.as_ref(), request.reload));
         self.leave_editor();
-        self.keep_editor_citation();
-        self.session.clear_suggestion();
+
         let _speaking = self.speak_as(request.language)?;
-        self.practice = None;
+
         self.engine.citations().invalidate(SessionId::PICKER);
         (self.site, self.target, self.target_identity) = (
             super::open_site(&request),
@@ -1075,10 +992,12 @@ impl<'a> Connection<'a> {
             request.identity,
         );
         self.writer_style = writer_style.filter(|_| writer_binding.token().is_some());
+        self.sample = false;
+        self.choose = request.choose;
         self.writer_binding = writer_binding;
         self.history_document = request.history_document;
 
-        self.memory_only_draft |= request
+        self.memory_only_draft = request
             .presentation
             .as_ref()
             .is_some_and(|presentation| presentation.word_pane);
@@ -1088,12 +1007,7 @@ impl<'a> Connection<'a> {
         let library = selection.as_ref().map(|selection| selection.source.clone());
         let continuing = library == self.citing && (request.resume || request.reload);
         self.citing = library;
-        let (active, prepared) = document.unzip();
-        self.active_document = active;
-        let library = if let (Some(read), Some(selection)) = (prepared.flatten(), selection.as_ref()) {
-            self.stop_check();
-            self.take_up(selection.clone(), Ok(read))
-        } else if join {
+        let library = if join {
             Library::Loading
         } else {
             self.read_library(selection.as_ref(), request.reload)?

@@ -75,19 +75,7 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
 fn picker(s: &mut Session<'_>, file: &str) -> Value {
     use shell_methods::*;
     let language = Language::English;
-    let exercise = s.request::<PracticeOpen>(json!({"language":language})).unwrap();
-    assert!(exercise["state"]["query"].as_str().unwrap().is_empty());
-    let practice = s
-        .request::<Practice>(json!({"action":"type","query":"shannon"}))
-        .unwrap();
-    assert_eq!(practice["preview"]["text"], "(Shannon, 1948)");
-    let landed = s.run(ShellMethod::Practice, json!({"action":"complete"}));
-    assert_eq!(landed["completed"], practice["preview"]["text"]);
-    let sheet = s
-        .request::<PracticePaper>(json!({"citations":[landed["cited"]],"output":"ieee"}))
-        .unwrap();
-    assert_eq!(sheet["citations"], json!(["[1]"]));
-
+    s.case::<PracticePaper>();
     let opened = s
         .request::<Open>(json!({"language":language,"app":"com.apple.TextEdit","file":file,
         "history_document":{"name":"Invented Draft.md","identity":"a".repeat(64)}}))
@@ -102,15 +90,6 @@ fn picker(s: &mut Session<'_>, file: &str) -> Value {
         .unwrap();
     assert_eq!(result.revision, opened["revision"].as_u64().unwrap());
     assert_eq!(result.libraries[0].file.as_deref(), Some(file));
-    // These panels still have their own method rows until their scenes land.
-    s.case::<Format>();
-    s.case::<ChangeFormat>();
-    s.case::<FormatMenu>();
-    s.case::<FormatPreview>();
-    s.case::<WhyFormat>();
-    s.case::<Peek>();
-    s.case::<Drag>();
-    s.case::<Forms>();
     s.case::<SystemAction>();
     s.request::<SettingsRead>(json!({"operation":"read"})).unwrap();
     s.run(ShellMethod::ChangesSubscribe, json!({}));

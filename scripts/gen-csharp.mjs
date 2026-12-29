@@ -265,19 +265,6 @@ export function csharpBindings(schemas, adjacent, actionIds, publicDeadlines = {
     "",
     declarations.join("\n\n"),
     "",
-    "public abstract partial record PickerIntent",
-    "{",
-    "    internal bool ReplacesAdjacent(PickerIntent earlier) => (this, earlier) switch",
-    "    {",
-    ...adjacent.map(({ wire, keys }) => {
-      const name = "PickerIntent" + pascal(wire);
-      const condition = keys.length ? " next, " + name + " prior) => " + keys.map((key) =>
-        `next.${pascal(key)} == prior.${pascal(key)}`).join(" && ") : `, ${name}) => true`;
-      return `        (${name}${condition},`;
-    }),
-    "        _ => false,",
-    "    };",
-    "}",
     "",
   ].join("\n");
 }
