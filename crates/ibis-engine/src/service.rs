@@ -432,7 +432,6 @@ pub enum Reply {
     Ability(health::Checked<ibis_core::contract::ability::AbilityAnswer>),
     PageImage(health::Checked<PageImageResult>),
     Share(Box<health::Checked<ShareResult>>),
-    Upload(Box<health::Checked<UploadResult>>),
     ExportBib(health::Checked<ExportBibResult>),
     Fields(FieldsResult),
     Placement(PlacementResult),

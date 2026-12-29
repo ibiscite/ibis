@@ -334,14 +334,16 @@ fn text(entry: SettingsEntry, label: String, placeholder: impl Into<String>) -> 
     }
 }
 
-fn secret_entry(account: SettingsAccount, saved: Result<bool, EngineError>) -> Control {
+fn secret_entry(account: &str, saved: Result<bool, EngineError>) -> Control {
     let label = if saved == Ok(true) {
         "settings-zotero-web-key-replace"
     } else {
         "settings-zotero-web-key-add"
     };
     text(
-        SettingsEntry::Account { account },
+        SettingsEntry::Account {
+            account: account.to_owned(),
+        },
         crate::catalogue::say(None, label, &[]),
         crate::catalogue::say(None, "settings-zotero-web-key-placeholder", &[]),
     )
@@ -405,8 +407,7 @@ fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
     for account in accounts::offered() {
         let key = accounts::read(account.store);
         let saved = key.as_ref().map(Option::is_some).map_err(|e| *e);
-        // Zenodo's test site is for trying uploads: shown once a token is saved with `ibis accounts`.
-        if account.purpose == SettingsAccount::ZenodoSandboxToken && saved == Ok(false) {
+        if account.quiet && saved == Ok(false) {
             continue;
         }
         let status = match key {
@@ -420,11 +421,10 @@ fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
             ),
             _ => say(accounts::status(saved)),
         };
-        let account_id = account.purpose;
         let mut row = Row::new(account.label, say(account.label))
             .help(say(account.help))
             .value(status);
-        row.controls.push(secret_entry(account_id, saved));
+        row.controls.push(secret_entry(account.name, saved));
         row = row.button(
             "account-manage",
             Effect::OpenLink {
@@ -434,7 +434,9 @@ fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
         if saved != Ok(false) {
             row = row.button(
                 "settings-zotero-web-forget-button",
-                clear(SettingsEntry::Account { account: account_id }),
+                clear(SettingsEntry::Account {
+                    account: account.name.to_owned(),
+                }),
             );
         }
         rows.push(row);
@@ -794,8 +796,7 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
     let mut key = Row::new("key", say("settings-zotero-web-key"))
         .help(say("settings-zotero-web-key-line"))
         .value(say(accounts::status(saved_key)));
-    key.controls
-        .push(secret_entry(SettingsAccount::ZoteroWebKey, saved_key));
+    key.controls.push(secret_entry(accounts::ZOTERO.name, saved_key));
     let mut rows = vec![
         key,
         Row::new("get-key", say("settings-zotero-web-get-key")).button(
@@ -813,7 +814,7 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
                 .button(
                     "settings-zotero-web-forget-button",
                     clear(SettingsEntry::Account {
-                        account: SettingsAccount::ZoteroWebKey,
+                        account: accounts::ZOTERO.name.to_owned(),
                     }),
                 ),
         );
@@ -2237,16 +2238,13 @@ mod online_services_tests {
                         ..
                     } = control
                     {
-                        Some(*account)
+                        Some(account.as_str())
                     } else {
                         None
                     }
                 });
-            assert!(accounts.eq([
-                super::SettingsAccount::CourtListenerToken,
-                super::SettingsAccount::ZenodoToken,
-                super::SettingsAccount::GistToken
-            ]));
+            let offered = crate::service::accounts::offered().filter(|account| !account.quiet);
+            assert!(accounts.eq(offered.map(|account| account.name)));
             let rows = &page.groups[0].rows;
             let lab = rows.iter().find(|row| row.id == "lab").unwrap();
             assert!(lab.value.is_some());

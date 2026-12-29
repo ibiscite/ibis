@@ -25,6 +25,7 @@ pub enum WriteProblem {
     UnknownLibrary,
     UnknownReference,
     LibraryKind,
+    CollectionNeedsZotero,
     AlreadyInLibrary,
     NotOpen,
     Changed,
@@ -210,6 +211,7 @@ impl WriteProblem {
             Self::NoTarget
             | Self::UnknownLibrary
             | Self::LibraryKind
+            | Self::CollectionNeedsZotero
             | Self::NotOpen
             | Self::ZoteroReadOnly
             | Self::LinkMoved
@@ -258,6 +260,7 @@ impl WriteProblem {
             | Self::Invalid
             | Self::NoTarget
             | Self::LibraryKind
+            | Self::CollectionNeedsZotero
             | Self::AlreadyInLibrary
             | Self::LinkMoved
             | Self::HardLink

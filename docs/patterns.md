@@ -544,6 +544,10 @@ The build finds it; no list names it, and deleting the folder takes it out again
 - `words/en-US.ftl` holds its words, `help.md` its page in the guide, `tests.rs` its tests.
 - It never writes. A change is a plan; the engine shows it, waits for a yes, writes it, keeps it
   in the logbook and undoes it.
+- One that sends a pack to a service declares the services and their accounts, and how to hand over
+  the files. The engine shows what goes to whom, takes one yes from a person, and gives it exactly
+  the files that were shown. Settings, `ibis accounts` and the Share sheet list what is declared.
+  Give each service its row in [PRIVACY.md](../PRIVACY.md).
 
 The command, the menu entries, the window's view or card and the AI tool are made from the
 declaration on every system. Copy the ability there that is nearest to yours.

@@ -95,6 +95,7 @@ pub fn scan(source: Source, text: &str, stop: &dyn Fn() -> bool) -> Manuscript {
                     narrative: false,
                     cites: m.cites,
                     quote: super::citation_quote(&body, m.start, m.end, TextKind::Markdown),
+                    quote_unclear: false,
                 }),
                 Found::Problem(p) => out.problems.push(ScanFinding {
                     place: places.at(start + p.start),

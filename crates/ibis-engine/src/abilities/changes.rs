@@ -154,7 +154,8 @@ impl Engine {
             return Ok(Asked {
                 addition: None,
                 status: AskedStatus::Nothing,
-                title: plan.notices.join(" "),
+                // The notices tell what stands in the document.
+                title,
             });
         }
         let mut change = Change::by_person(plan.steps)?;
@@ -200,7 +201,8 @@ impl Engine {
                 };
                 let check = || {
                     not_cancelled(cancel)?;
-                    may(settings, &change)
+                    may(settings, &change)?;
+                    project::still_new(&change)
                 };
                 check()?;
                 let change = project::make(&store, change.clone(), &check)?;
@@ -332,8 +334,8 @@ fn status(waiting: &Waiting, states: Option<Vec<Vec<State>>>) -> AskedStatus {
                 AskedStatus::Unknown
             }
         }
-        // So old that the logbook let go of it.
-        (Became::Made { .. }, None) => AskedStatus::Applied,
+        // So old that the logbook let go of it, and of what became of it since.
+        (Became::Made { .. }, None) => AskedStatus::Unknown,
     }
 }
 

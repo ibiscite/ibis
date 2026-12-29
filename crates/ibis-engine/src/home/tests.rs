@@ -609,16 +609,16 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
         ["Reading list.html", "Reading list.md", "Reading list.txt"]
     );
     assert!(light.exclusions.is_empty());
-    let [blocked] = light.handoff.as_ref().unwrap().uploads.as_slice() else {
-        panic!("expected one recovery for all destinations")
-    };
-    assert!(blocked.confirmation.is_none());
-    assert_eq!(blocked.destination, Words(Language::default()).get("account-uploads"));
-    let denied = fixture.run(HomeWork::Upload {
+    // One line for each ability that sends a pack, while none has an account.
+    let blocked = &light.handoff.as_ref().unwrap().sends;
+    assert!(blocked.iter().all(|offer| offer.confirmation.is_none()));
+    let titles = crate::abilities::sends().map(|sends| Words(Language::default()).get(sends.title));
+    assert!(blocked.iter().map(|offer| offer.destination.clone()).eq(titles));
+    let denied = fixture.run(HomeWork::Send {
         confirmation: "invented".into(),
     });
     assert!(denied.result.is_none());
-    assert_eq!(denied.status, Words(Language::default()).get("home-upload-changed"));
+    assert_eq!(denied.status, Words(Language::default()).get("send-changed"));
     assert!(
         light
             .handoff

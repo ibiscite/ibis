@@ -104,7 +104,6 @@ fn row<R: BufRead>(method: Method) -> (Option<Declare>, Take<R>) {
         Method::Quote => command(reading::declare_quote, reading::quote),
         Method::PageImage => command(reading::declare_page_image, reading::page_image),
         Method::Share => command(share::declare_share, share::share),
-        Method::Upload => command(share::declare_upload, share::upload),
         Method::Lookup => command(online::declare_lookup, online::lookup),
         Method::ArchiveLink => command(online::declare_archive_link, online::archive_link),
         Method::AddLookup => command(online::declare_add_lookup, online::add_lookup),

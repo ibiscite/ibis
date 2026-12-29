@@ -30,11 +30,17 @@ pub(crate) fn declare(ability: &'static Ability) -> Command {
                     .help("Make the change without asking"),
             );
     }
+    if let Some(sends) = ability.sends() {
+        command = command.args(share::send_options(sends));
+    }
     command
 }
 
 pub(super) fn run<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let ability = ibis_engine::abilities::find(run.command).ok_or(EngineError::new(ErrorCode::Usage))?;
+    if ability.sends().is_some() {
+        return share::send(run);
+    }
     let json = run.matches.get_flag("json");
     let mut params = json!({"id": ability.id});
     if ability.takes.contains(&Takes::Project)
