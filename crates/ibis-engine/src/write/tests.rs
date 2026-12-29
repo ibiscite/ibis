@@ -1579,6 +1579,48 @@ fn proposed_edits_stay_with_their_library_and_recovery_never_replays_them() {
     assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
 }
 
+/// Someone saved right before the files traded places, and Ibis stopped before
+/// it looked at what came out.
+#[test]
+fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
+    let fixture = Fixture::new();
+    let path = fixture.bib.canonicalize().unwrap();
+    let store = Proposals::beside(&fixture.settings);
+    let before = fs::read_to_string(&path).unwrap();
+    let after = format!("{before}\n@book{{ours,title={{Invented}}}}\n");
+    let theirs = format!("{before}\n@book{{theirs,title={{A Quiet Save}}}}\n");
+    let aside = {
+        let print = |text: &str| Fingerprint::of_bytes(text.as_bytes());
+        change::aside(&path, &print(&before), &print(&after)).unwrap()
+    };
+    for (came_out, kept) in [(&before, false), (&theirs, true)] {
+        fs::write(&path, &before).unwrap();
+        let file = bib::target(crate::chosen::Chosen::saved(&path)).unwrap();
+        let plan = change::Plan::edit(&file, &before, &after);
+        let locked = store.lock().unwrap();
+        change::write(&locked, plan, |_| Ok(()), || Ok(()), &Cancellation::default()).unwrap();
+        drop(locked);
+        // As it stood when Ibis stopped.
+        fs::write(&aside, came_out).unwrap();
+        let folder = fs::read_dir(store.dir()).unwrap();
+        for note in folder.flatten().map(|note| note.path()) {
+            let name = note
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .replace("changed-", "changing-");
+            fs::rename(&note, note.with_file_name(name)).unwrap();
+        }
+        let told = store.interrupted(Language::default()).unwrap_or_default();
+        let other = path.with_file_name("lanterns (other save 1).bib");
+        assert_eq!(told.contains("other save 1"), kept, "{told}");
+        assert_eq!(fs::read_to_string(other).ok(), kept.then(|| theirs.clone()));
+        assert_eq!(fs::read_to_string(&path).unwrap(), after);
+        assert!(!aside.exists());
+    }
+}
+
 #[test]
 fn interrupted_edit_undo_recovers_on_either_side_of_publication() {
     let work = Fixture::edits();
