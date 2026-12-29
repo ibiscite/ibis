@@ -1,9 +1,13 @@
 //! How a file that a person's other programs write too gets a new text: on the
 //! disk first, traded in one go, and never over a save that isn't the one read.
-use crate::write::{self, Locked, WriteError, WriteProblem};
+use crate::write::{self, FileIdentity, Locked, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
-use ibis_os::atomic_file::{AtomicFile, OLD, Replaced, StoredFile, settle_aside};
+use ibis_os::atomic_file::{AtomicFile, OLD, Replaced, StoredFile, settle_aside, sync_directory};
 use std::path::{Path, PathBuf};
+
+pub(crate) fn identity(path: &Path) -> Option<Fingerprint> {
+    FileIdentity::of(path, false).map(|file| file.named())
+}
 
 /// `text`, on the disk already, to [`replace`] the file at `path`. A stop
 /// before that leaves a record for [`settle_beside`].
@@ -30,9 +34,6 @@ pub(crate) fn replace(
         return Err(WriteProblem::HardLink.into());
     }
     let aside = aside(path, before, after).ok_or(WriteProblem::NotWritten)?;
-    let holds = |file: &Path, text: &Fingerprint| {
-        write::bib::read(file).is_ok_and(|now| Fingerprint::of_bytes(now.as_bytes()) == *text)
-    };
     let (seen, ours) = (|file: &Path| holds(file, before), |file: &Path| holds(file, after));
     // A disk that failed can have kept an earlier try there.
     match settle_aside(&aside, path, seen, ours) {
@@ -85,6 +86,29 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
         else {
             continue;
         };
+        #[cfg(not(windows))]
+        if before == "remove" {
+            let print = |s: &str| serde_json::from_value::<Fingerprint>(s.into()).ok();
+            let Some((id, text)) = after
+                .split_once('-')
+                .and_then(|(id, text)| Some((print(id)?, print(text)?)))
+            else {
+                continue;
+            };
+            let kept = folder.join(name);
+            if let Err(error) = finish_removal(path, &kept, &id, &text) {
+                match error.kind() {
+                    WriteProblem::Changed => {}
+                    WriteProblem::OtherSave => {
+                        let args =
+                            [("file", path), ("kept", &kept)].map(|(name, path)| (name.into(), write::place(path)));
+                        store.report(&[("recovered-other-save".into(), args.into())])?;
+                    }
+                    _ => return Err(error),
+                }
+            }
+            continue;
+        }
         let holds = |file: &Path, text: &str| {
             write::bib::read(file).is_ok_and(|now| short(&Fingerprint::of_bytes(now.as_bytes())) == text)
         };
@@ -112,4 +136,73 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
         }
     }
     Ok(())
+}
+
+/// Publish only the object whose identity reached the record.
+pub(super) fn create(
+    path: &Path,
+    text: &str,
+    check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+) -> Result<(), WriteError> {
+    let after = Fingerprint::of_bytes(text.as_bytes());
+    let staged = staged(path, text.as_bytes(), &absent(), &after)?;
+    let id = identity(staged.staged_path()).ok_or(WriteProblem::NotWritten)?;
+    check(Some(id.clone()))?;
+    write::bib::ours(path)?;
+    staged.create_original().map_err(|error| match error.kind() {
+        std::io::ErrorKind::AlreadyExists => WriteProblem::Changed,
+        _ => WriteProblem::NotWritten,
+    })?;
+    if identity(path) != Some(id) || !holds(path, &after) {
+        return Err(WriteProblem::NotWritten.into());
+    }
+    Ok(())
+}
+
+/// A mark no UTF-8 file can have, even an empty one.
+pub(super) fn absent() -> Fingerprint {
+    Fingerprint::of_bytes(&[0xff])
+}
+
+fn holds(path: &Path, print: &Fingerprint) -> bool {
+    write::bib::read(path).is_ok_and(|text| Fingerprint::of_bytes(text.as_bytes()) == *print)
+}
+
+/// Remove a file the change created, only while it is that very file.
+pub(crate) fn remove(path: &Path, after: &Fingerprint, file: Option<&Fingerprint>) -> Result<(), WriteError> {
+    let id = file.ok_or(WriteProblem::Changed)?;
+    #[cfg(windows)]
+    {
+        let opened = ibis_os::checked_file::windows_file(path, true).map_err(|_| WriteProblem::NotWritten)?;
+        let same = FileIdentity::opened(&opened).is_some_and(|file| file.named() == *id)
+            && write::bib::read_file(&opened).is_ok_and(|text| Fingerprint::of_bytes(text.as_bytes()) == *after);
+        if !same {
+            return Err(WriteProblem::Changed.into());
+        }
+        ibis_os::checked_file::remove_opened(opened).map_err(|_| WriteProblem::NotWritten)?;
+    }
+    #[cfg(not(windows))]
+    {
+        write::bib::check_same(&write::Target::real(path), after, &Default::default())?;
+        if identity(path).as_ref() != Some(id) {
+            return Err(WriteProblem::Changed.into());
+        }
+        let name = asides(path).ok_or(WriteProblem::NotWritten)?;
+        let aside = path.with_file_name(format!("{name}remove-{}-{}", id.as_str(), after.as_str()));
+        ibis_os::atomic_file::rename_free(path, &aside).map_err(|_| WriteProblem::NotWritten)?;
+        finish_removal(path, &aside, id, after)?;
+    }
+    sync_directory(path);
+    Ok(())
+}
+
+/// Check the object that actually lost the name. A competing save goes back.
+#[cfg(not(windows))]
+fn finish_removal(path: &Path, aside: &Path, id: &Fingerprint, after: &Fingerprint) -> Result<(), WriteError> {
+    if identity(aside).as_ref() == Some(id) && holds(aside, after) {
+        std::fs::remove_file(aside).map_err(|_| WriteProblem::NotWritten)?;
+        return Ok(());
+    }
+    ibis_os::atomic_file::rename_free(aside, path).map_err(|_| WriteProblem::OtherSave)?;
+    Err(WriteProblem::Changed.into())
 }
