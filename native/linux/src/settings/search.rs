@@ -18,7 +18,7 @@ pub fn layout(
     let label = word("settings-search");
     let entry = gtk::SearchEntry::builder()
         .placeholder_text(&label)
-        .width_chars(24)
+        .width_chars(12)
         .build();
     entry.update_property(&[gtk::accessible::Property::Label(&label)]);
     entry.set_key_capture_widget(Some(window));
@@ -154,6 +154,7 @@ pub fn layout(
     results.update_property(&[gtk::accessible::Property::Label(&word("settings-results"))]);
     let empty = gtk::Label::builder().wrap(true).build();
     let clear = gtk::Button::with_label(&word("settings-clear-query"));
+    clear.set_halign(gtk::Align::Center);
     clear.connect_clicked(glib::clone!(
         #[weak]
         entry,
@@ -162,7 +163,14 @@ pub fn layout(
             entry.grab_focus();
         }
     ));
-    let placeholder = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+    let placeholder = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(design::GAP_GROUP)
+        .margin_top(design::GAP_SECTION)
+        .margin_bottom(design::GAP_SECTION)
+        .margin_start(design::GAP_GROUP)
+        .margin_end(design::GAP_GROUP)
+        .build();
     placeholder.append(&empty);
     placeholder.append(&clear);
     results.set_placeholder(Some(&placeholder));

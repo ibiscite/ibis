@@ -412,6 +412,7 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-page-pdf-label",
         "preview-page-confirmed-label",
         "preview-error-no-pdf",
+        "preview-error-no-reference",
         "preview-error-missing",
         "preview-error-cloud",
         "preview-error-password",
@@ -467,6 +468,9 @@ fn failure(error: PreviewError) -> &'static str {
         PreviewError::Scan => "preview-error-scan",
         PreviewError::NoPdf | PreviewError::File(F::NoFile) => "preview-error-no-pdf",
         PreviewError::File(F::Missing) => "preview-error-missing",
+        PreviewError::Source(error) if error.code == ErrorCode::NotFound && error.reason.is_none() => {
+            "preview-error-no-reference"
+        }
         PreviewError::File(F::CloudOnly | F::NotDownloaded | F::NotLocal) => "preview-error-cloud",
         PreviewError::File(F::Locked) | PreviewError::Renderer(R::Password) => "preview-error-password",
         PreviewError::File(F::Damaged | F::NotPdf) | PreviewError::Renderer(R::Damaged) => "preview-error-damaged",
@@ -2645,6 +2649,12 @@ fn sentence(raw: &str, found: &[std::ops::Range<usize>], mentions: &[std::ops::R
     words
 }
 
+/// The sentence a match is in, so that two matches of one word can be told apart.
+fn around(raw: &str, found: std::ops::Range<usize>) -> String {
+    let words = sentence(raw, &[found], &[]);
+    words.into_iter().map(|part| part.text).collect()
+}
+
 /// The sentence that a search found a reference by.
 pub(crate) fn said(said: &Said) -> Vec<PreviewWords> {
     sentence(&said.text, &said.place.found, &said.mentions)
@@ -2794,7 +2804,7 @@ fn find_page(query: &str, page: u32, words: &PageText, hits: &mut Vec<PreviewHit
             hits.push(PreviewHit {
                 place: before(page, &rects),
                 rects,
-                snippet: hit.quote,
+                snippet: around(&words.text, hit.chars),
                 sentence: None,
             });
         }
@@ -3277,6 +3287,15 @@ mod tests {
         let last = view.find_batch("low".into(), 2, 4, 4, false, vec![sheet(3, ""), sheet(4, "Moon")]);
         assert!(last.scans.is_none());
         assert_eq!(last.notice.as_deref(), Some("Couldn’t search PDF page 3"));
+    }
+
+    #[test]
+    fn each_match_shows_the_sentence_around_it() {
+        let mut hits = vec![];
+        let page = printed("The foghorn failed.\nNobody heard the foghorn\nin March.");
+        find_page("foghorn", 1, &page, &mut hits);
+        let shown: Vec<_> = hits.iter().map(|hit| hit.snippet.trim()).collect();
+        assert_eq!(shown, ["The foghorn failed.", "Nobody heard the foghorn in March."]);
     }
 
     fn press_in(

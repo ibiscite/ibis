@@ -887,16 +887,22 @@ fn source_values<T: Clone + Eq + Send + Sync + 'static>(matches: &ArgMatches, id
     values
 }
 
-fn preview_library(matches: &ArgMatches) -> Result<Option<String>, EngineError> {
-    source_values::<PathBuf>(matches, "file")
-        .first()
-        .map(|path| {
-            std::path::absolute(path)
-                .ok()
-                .and_then(|file| file.into_os_string().into_string().ok())
-                .ok_or_else(|| EngineError::new(ErrorCode::BadInput))
-        })
-        .transpose()
+fn preview_library(matches: &ArgMatches) -> Result<Option<String>, Failure> {
+    let files = source_values::<PathBuf>(matches, "file");
+    let Some(path) = files.first() else {
+        // The app opens the reference, and it is told a file or nothing.
+        if word::names_source(matches) {
+            return Err(Failure::explained(
+                EngineError::new(ErrorCode::Usage),
+                cli("cli-preview-library", &[]),
+            ));
+        }
+        return Ok(None);
+    };
+    let file = std::path::absolute(path)
+        .ok()
+        .and_then(|file| file.into_os_string().into_string().ok());
+    Ok(Some(file.ok_or(EngineError::new(ErrorCode::BadInput))?))
 }
 
 /// Hands a row of a saved evidence table to the desktop app, which checks it
