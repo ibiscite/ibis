@@ -19,11 +19,12 @@ struct HomeSharing: Identifiable {
     /// Something else was chosen while this was prepared: it is asked when that job ends.
     fileprivate(set) var again = false
     fileprivate(set) var problem: String?
-    fileprivate(set) var uploaded = false
-    fileprivate(set) var uploadReport: HomeReport?
+    /// What was sent, once. Its confirmation is spent.
+    fileprivate(set) var sent: HomeSendOffer?
+    fileprivate(set) var sendReport: HomeReport?
 
-    /// An upload cannot be stopped, so its sheet stays to say how it ended.
-    var uploading = false
+    /// Sending cannot be stopped, so its sheet stays to say how it ended.
+    var sending = false
     var ready: HomeShareHandoff? { current ? share?.handoff : nil }
     /// What is chosen now has no answer: the last preview would be about something else.
     var refused: String? { current ? nil : problem }
@@ -69,14 +70,14 @@ extension HomeStore {
 
     /// Every choice asks again, and stops the one still being prepared.
     func chooseShare(_ change: (inout HomeSharing) -> Void) {
-        guard var next = sharing, !next.uploading else { return }
+        guard var next = sharing, !next.sending else { return }
         change(&next)
         guard next.choice != sharing?.choice else { return }
         next.current = false
         next.problem = nil
-        // What was uploaded was another file.
-        next.uploaded = false
-        next.uploadReport = nil
+        // What was sent was another file.
+        next.sent = nil
+        next.sendReport = nil
         next.again = busy
         sharing = next
         if busy { cancel() } else { prepareShare() }
@@ -106,7 +107,7 @@ extension HomeStore {
     struct SharingProblem: Error { let text: String }
 
     func copyShare() {
-        guard sharing?.uploading == false, let handoff = sharing?.ready, let text = handoff.text, let words = model?.share.words else { return }
+        guard sharing?.sending == false, let handoff = sharing?.ready, let text = handoff.text, let words = model?.share.words else { return }
         guard write(text, html: handoff.html, rtf: handoff.rtf, token: ibis_native_begin(false)) else {
             sharing?.problem = PickerWords.text(.requestFailed)
             return
@@ -164,7 +165,7 @@ extension HomeStore {
                         guard await self.checkShareFile(file, sheet: sheet) else { return }
                         try FileManager.default.copyItem(at: source, to: destination)
                     }
-                    guard self.sharing?.id == sheet, self.sharing?.uploading == false else { return }
+                    guard self.sharing?.id == sheet, self.sharing?.sending == false else { return }
                     self.sharing = nil
                     self.reveal(destination.path)
                 } catch where self.sharing?.id == sheet {
@@ -253,13 +254,13 @@ extension HomeStore {
         return provider
     }
 
-    /// One confirmation is one upload. The file stays for Save As and Share.
-    func upload(_ offer: HomeUploadOffer) {
-        guard !busy, let sharing, !sharing.uploaded, let confirmation = offer.confirmation,
-              sharing.ready?.uploads.contains(offer) == true else { return }
-        self.sharing?.uploaded = true
-        self.sharing?.uploading = true
-        run(.upload(confirmation: confirmation))
+    /// One confirmation is sent once. The file stays for Save As and Share.
+    func send(_ offer: HomeSendOffer) {
+        guard !busy, let sharing, sharing.sent == nil, let confirmation = offer.confirmation,
+              sharing.ready?.sends.contains(offer) == true else { return }
+        self.sharing?.sent = offer
+        self.sharing?.sending = true
+        run(.send(confirmation: confirmation))
     }
 
     func shareFailed(_ sheet: UUID?) {
@@ -267,10 +268,10 @@ extension HomeStore {
         sharing?.problem = PickerWords.text(.requestFailed)
     }
 
-    func uploadEnded(_ report: HomeReport?, problem: String?) {
-        sharing?.uploading = false
-        sharing?.uploadReport = report
-        sharing?.problem = problem
+    func sendEnded(_ report: HomeReport?, problem: String? = nil) {
+        sharing?.sending = false
+        sharing?.sendReport = report
+        sharing?.problem = report == nil ? problem ?? sharing?.sent?.unknown : nil
     }
 }
 
@@ -287,9 +288,9 @@ struct HomeShareSheet: View {
             VStack(spacing: 0) {
                 if let share = sharing.share {
                     Form {
-                        options(sharing, share).disabled(sharing.uploading)
+                        options(sharing, share).disabled(sharing.sending)
                         preview(sharing, share)
-                        uploads(sharing)
+                        offers(sharing)
                     }
                     .formStyle(.grouped)
                     .scrollBounceBehavior(.basedOnSize)
@@ -305,7 +306,7 @@ struct HomeShareSheet: View {
             }
             // One size for every choice, so the main button never moves.
             .frame(width: MacLayout.shareSize.width, height: MacLayout.shareSize.height)
-            .interactiveDismissDisabled(sharing.uploading)
+            .interactiveDismissDisabled(sharing.sending)
             .task(id: sharing.current || sharing.problem != nil) {
                 slow = false
                 guard !sharing.current, sharing.problem == nil else { return }
@@ -394,7 +395,7 @@ struct HomeShareSheet: View {
                             }
                             .menuStyle(.borderlessButton)
                             .fixedSize()
-                            .disabled(sharing.ready == nil || sharing.uploading)
+                            .disabled(sharing.ready == nil || sharing.sending)
                         }
                         if let file = sharing.ready?.files.first {
                             ShareFile(url: URL(fileURLWithPath: file.path)) {
@@ -421,24 +422,24 @@ struct HomeShareSheet: View {
     }
 
     @ViewBuilder
-    private func uploads(_ sharing: HomeSharing) -> some View {
-        if let offers = sharing.ready?.uploads, !offers.isEmpty {
+    private func offers(_ sharing: HomeSharing) -> some View {
+        if let offers = sharing.ready?.sends, !offers.isEmpty {
             Section {
                 ForEach(offers, id: \.self) { offer in
                     DisclosureGroup(offer.destination) {
                         Text(offer.review).textSelection(.enabled)
-                        if offer.confirmation != nil, !sharing.uploaded {
-                            Button(offer.label) { store.upload(offer) }.disabled(store.busy)
+                        if offer.confirmation != nil, sharing.sent == nil {
+                            Button(offer.label) { store.send(offer) }.disabled(store.busy)
                         }
                     }
                 }
             }
         }
-        if let report = sharing.uploadReport {
+        if let report = sharing.sendReport {
             Section {
                 Text(report.message).textSelection(.enabled)
                 if let link = report.link, let url = URL(string: link), url.scheme == "https" {
-                    Link(model.words.openUpload, destination: url)
+                    Link(model.words.openSent, destination: url)
                 }
             }
         }
@@ -486,11 +487,11 @@ struct HomeShareSheet: View {
                     Button(words.copy, action: store.copyShare).disabled(sharing.ready == nil)
                 }
             }
-            if slow || sharing.uploading { ProgressView().controlSize(.small) }
+            if slow || sharing.sending { ProgressView().controlSize(.small) }
             Spacer()
             Button(words.cancel) { store.sharing = nil }
                 .keyboardShortcut(.cancelAction)
-                .disabled(sharing.uploading)
+                .disabled(sharing.sending)
             if asks {
                 // Return must not agree to something that was not read.
                 Button(words.continueWithout, action: store.acknowledgeShare)
@@ -500,7 +501,7 @@ struct HomeShareSheet: View {
                 Button(saves ? words.saveAs : words.copy, action: saves ? store.saveShare : store.copyShare)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(sharing.ready == nil || sharing.uploading)
+                    .disabled(sharing.ready == nil || sharing.sending)
             }
         }
         .padding(DesignTokens.gapSection)

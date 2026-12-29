@@ -72,6 +72,8 @@ impl Work {
         let change = match ran.map_err(|error| self.words.error(error))?.value {
             AbilityAnswer::Rows(rows) => return Ok(HomeResult::Rows { rows }),
             AbilityAnswer::Change(change) => change,
+            // The Share sheet offers those, with a pack.
+            AbilityAnswer::Send(_) => return Err(self.card_ended()),
         };
         if agreed {
             *self.card.recover_lock() = None;

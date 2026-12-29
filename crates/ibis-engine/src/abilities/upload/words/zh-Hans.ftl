@@ -1,0 +1,13 @@
+upload-unknown = Ibis 无法确认上传结果。再次上传前请检查草稿或 Gist。Ibis 不会自动重试。
+upload-zenodo = Zenodo（正式环境）
+upload-zenodo-sandbox = Zenodo 沙盒
+upload-gist = GitHub Gist
+upload-zenodo-help = 创建仅具有 deposit:write 权限的 Zenodo 令牌
+upload-sandbox-help = 请使用仅有 deposit:write 权限的沙盒令牌。正式环境令牌单独保存。
+upload-gist-help = 请使用仅有 gist 权限的 GitHub 令牌。任何持有链接的人都能阅读秘密 Gist。
+upload-draft = 在 { $account } 上创建草稿
+upload-gist-make = 创建秘密 Gist
+upload-review-gist = 以下文本文件将发送到 { $account }。Gist 不能包含 PDF。此 Gist 不会公开列出，任何持有链接的人都能阅读。
+upload-made-draft = 已在 Zenodo 创建包含 { $files } 个文件的草稿，仅你可见。请打开草稿并添加作者，准备就绪后在 Zenodo 上点按“发布”。
+upload-made-gist = 已创建包含 { $files } 个文件的秘密 Gist。它不会公开列出，但任何获得链接的人都能阅读。
+upload-partial = Zenodo 已创建草稿，但 Ibis 无法确认所有文件。请打开草稿检查内容后再继续。

@@ -827,22 +827,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 **`ibis outputs`**: List the outputs cite writes: key syntaxes, templates and common styles
 
-**`ibis upload`**: Upload a pack of references to Zenodo, as a draft only you can publish, or to a secret GitHub Gist
-
-| Option | Does |
-| --- | --- |
-| `KEY…` | Citation keys of the references, in order |
-| `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
-| `--document MANUSCRIPT` | Share the references cited in this manuscript |
-| `--to SERVICE` | Where the pack goes; zenodo-sandbox is Zenodo's test site, with accounts of its own |
-| `--pdfs` | Add attached files, PDFs and any other type, from the library folder or Zotero's folders. They are copied as they are, including anything inside them. |
-| `--numbered` | Number the reading list and start each attached file's name with its number |
-| `--sources` | Make a source pack: add Sources.csv with the last online checks, Wayback snapshots and access dates kept on this computer |
-| `--style STYLE_ID` | The CSL style of the reading list, default apa; list them with: ibis styles |
-| `--locale LOCALE` | Language of the reading list, such as de-DE; default the style's own |
-| `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
-| `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
-
 **`ibis schema`**: Print the JSON Schema of each method
 
 | Option | Does |
@@ -858,6 +842,22 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--stdin` | Read method parameters from stdin |
 
 **`ibis reading-week`**: Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark.
+
+**`ibis upload`**: Upload a pack of references to Zenodo, as a draft only you can publish, or to a secret GitHub Gist.
+
+| Option | Does |
+| --- | --- |
+| `KEY…` | Citation keys of the references, in order |
+| `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
+| `--document MANUSCRIPT` | Share the references cited in this manuscript |
+| `--to SERVICE` | Where the pack goes |
+| `--pdfs` | Add attached files, PDFs and any other type, from the library folder or Zotero's folders. They are copied as they are, including anything inside them. |
+| `--numbered` | Number the reading list and start each attached file's name with its number |
+| `--sources` | Make a source pack: add Sources.csv with the last online checks, Wayback snapshots and access dates kept on this computer |
+| `--style STYLE_ID` | The CSL style of the reading list, default apa; list them with: ibis styles |
+| `--locale LOCALE` | Language of the reading list, such as de-DE; default the style's own |
+| `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
+| `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
 
 **`ibis serve`**: Serve JSON-RPC to other programs over stdio
 
@@ -1028,7 +1028,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `URL` | The public https address of the .bib file |
 
-**`ibis accounts`**: Save, list or forget the tokens for CourtListener, Zenodo and GitHub Gist
+**`ibis accounts`**: Save, list or forget the tokens of the online services that need one
 
 | Option | Does |
 | --- | --- |
@@ -1141,6 +1141,40 @@ inventory, skips missing or invalid creation times and ignores later edits
 when dating a mark. It shows the newest 100 entries that fit. In `--json`,
 `notice` says that marks were left out, `item` identifies the library and paper,
 and `facts` holds the kind, page and UTC time.
+
+#### About `ibis upload`
+
+In the app, **Share as Link** offers these beside your synced folders. Add a
+token for Zenodo or GitHub in Settings › Libraries › Online services, or with
+`ibis accounts save`. Ibis first lists who receives which files, with the names
+they have on your computer, and which links could give others access. It sends
+nothing until you say yes to that list, and each yes counts once. If a file or
+the account changes after that, it asks again.
+
+```sh
+ibis accounts save zenodo
+ibis upload vale2024lanterns fen2023clouds --to gist
+ibis upload --document paper.qmd --file library.bib --to zenodo --pdfs
+```
+
+Only a person at a terminal can say yes. Without one, or with `--json`,
+`ibis upload` shows the list and sends nothing. AI apps have no upload.
+Exit code 7 means that something may be online that Ibis couldn't confirm:
+open the printed page before you try again. `--to zenodo-sandbox` tries an
+upload on Zenodo's test site, which has accounts of its own.
+
+**Create draft on Zenodo** makes a Zenodo draft from the pack with your own
+personal access token, which needs only the `deposit:write` scope. Ibis keeps
+the token in the system's secret store and reads it for one upload. Ibis uploads
+the files one by one (at most 100), puts the reading list in the description,
+and opens the draft: only you see it until you add the authors and press
+Publish on Zenodo, which gives it a DOI. It needs Online actions on. Leave
+PDFs out unless you may publish them.
+
+**Create secret Gist** posts the pack's text files (the reading lists and
+reference files, never attached files) as a secret GitHub Gist with your own
+token, which needs only the `gist` scope. A secret Gist is unlisted, not private:
+anyone with its link can read it. It also needs Online actions on.
 <!-- End of generated options. -->
 
 ## Output for scripts and agents
@@ -2317,7 +2351,7 @@ are, since PDFs are already compressed, and a pack holds at most 2 GiB.
 The reading lists, BibTeX and RIS metadata, and filenames omit library notes, annotations,
 links to files on this computer and file locations, including paths into named home
 directories. Web links go along as they are, also one whose address gives access to a page
-that isn't public; an upload names every link with such extra parts before you say yes.
+that isn't public; before Ibis sends a pack for you, it names every link with such extra parts.
 BibTeX preserves valid citation keys exactly as stored. Attached files are copied
 as they are, including anything inside them. They come only from inside the
 `.bib` library's folder, Zotero's storage or Zotero's base folder, or from
@@ -2337,42 +2371,11 @@ sends chosen references to the picker, where the person confirms the file.
 
 #### Sharing a pack as a link
 
-Ibis runs no upload service of its own. In the app, **Share as Link** lists
+Ibis runs no sharing service of its own. In the app, **Share as Link** lists
 the synced folders on this computer (iCloud Drive, Dropbox, Google Drive,
 OneDrive, Box and other File Provider folders), saves the pack there and opens
 the system share menu, where that service makes the link. Anyone with such a
 link can open the pack, PDFs included.
-
-Add a token for Zenodo or GitHub in Settings › Libraries › Online services, or
-with `ibis accounts save`. The pack can then go there too. Ibis first lists who
-receives which files, with the names they have on your computer, and which links
-could give others access. It sends nothing until you say yes to that list, and
-each yes counts once. If a file or the account changes after that, it asks again.
-
-```sh
-ibis accounts save zenodo
-ibis upload vale2024lanterns fen2023clouds --to gist
-ibis upload --document paper.qmd --to zenodo --pdfs
-```
-
-Only a person at a terminal can say yes. Without one, or with `--json`,
-`ibis upload` shows the list and sends nothing. `ibis call` and MCP have no
-upload. Exit code 7 means that something may be online that Ibis
-couldn't confirm: open the printed page before you try again. `--to zenodo-sandbox` tries an upload on Zenodo's test site,
-which has accounts of its own.
-
-**Create draft on Zenodo** makes a Zenodo draft from the pack with your own personal
-access token, which needs only the `deposit:write` scope. Ibis keeps the
-token in the system's secret store and reads it for one upload. Ibis uploads
-the files one by one (at most 100), puts the reading list in the description,
-and opens the draft: only you see it until you add the authors and press
-Publish on Zenodo, which gives it a DOI. It needs Online actions on. Leave
-PDFs out unless you may publish them.
-
-**Create secret Gist** posts the pack's text files (the reading lists and reference
-files, never attached files) as a secret GitHub Gist with your own token,
-which needs only the `gist` scope. A secret Gist is unlisted, not private:
-anyone with its link can read it. It also needs Online actions on.
 
 ### Projects
 

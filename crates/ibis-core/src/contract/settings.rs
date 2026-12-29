@@ -922,7 +922,8 @@ pub enum SettingsDetailControl {
 pub enum SettingsEntry {
     /// A token: kept in this computer's password store, never in the settings file.
     Account {
-        account: SettingsAccount,
+        /// The name `ibis accounts` takes, or `zotero.org`, whose key is checked there before it is kept.
+        account: String,
     },
     /// The web address of a shared `.bib`: fetched once, then saved in the
     /// settings file as the chosen library.
@@ -973,18 +974,6 @@ pub enum SettingsTextKind {
     Address,
     /// Covered as it is typed, always blank at first, and cleared before it is sent.
     Secret,
-}
-
-/// The accounts whose tokens the password store keeps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum SettingsAccount {
-    /// A zotero.org API key: checked with zotero.org before it is kept.
-    ZoteroWebKey,
-    ZenodoToken,
-    ZenodoSandboxToken,
-    GistToken,
-    CourtListenerToken,
 }
 
 /// The system's own file chooser, with everything it needs to be opened.

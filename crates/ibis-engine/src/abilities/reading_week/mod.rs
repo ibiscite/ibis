@@ -1,5 +1,5 @@
 //! The PDF highlights and underlines of the last seven days, newest first.
-use super::{Ability, Answer, Known, Reads};
+use super::{Ability, Answer, Known, Reads, Run};
 use crate::health::Checked;
 use crate::service::reading::Marked;
 use ibis_core::contract::ability::{ShownFact, ShownRow, ShownRows};
@@ -16,7 +16,7 @@ pub(super) static ABILITY: Ability = Ability {
     reads: Reads::LocalZotero,
     takes: &[],
     for_apps: None,
-    run: |known| Ok(week(known, jiff::Timestamp::now().as_second())?.map(Answer::Rows)),
+    run: Run::Plan(|known| Ok(week(known, jiff::Timestamp::now().as_second())?.map(Answer::Rows))),
 };
 
 const WEEK: i64 = 7 * 24 * 60 * 60;
