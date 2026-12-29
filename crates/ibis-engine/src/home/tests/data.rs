@@ -38,7 +38,7 @@ proptest! {
         let path = fixture.path("draft.md");
         fs::write(&path, "See [@atlas].\n").unwrap();
         let destination = fixture.path("atlas.csv");
-        let engine = Fixture::engine().unwrap();
+        let engine = Fixture::engine().unwrap().with_online_settings(fixture.path("settings.json").into());
         let cancel = Cancellation::default();
         engine.open_file(&fixture.library, &cancel).unwrap();
         engine.export_document(

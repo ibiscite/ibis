@@ -177,27 +177,23 @@ impl Engine {
             }
             let mut writing = row.clone();
             writing.status = Status::Writing;
-            let key = edit.key.clone();
-            settings::with_delivery_settings(settings, |saved| {
+            writing.receipt = Some(Receipt::Bibtex {
+                key: edit.key.clone(),
+                pdf: None,
+                change: None,
+            });
+            let step = crate::logbook::bib::step(&file.resolved, Some(&before), &after)?;
+            let mut plan = bib::plan(("edit-field", "home-review-changes"), vec![step])?;
+            writing.answer(&mut plan);
+            let made = settings::with_delivery_settings(settings, |saved| {
                 permitted(saved, &source.app, file)?;
-                let noted = |change: &Fingerprint| {
-                    writing.receipt = Some(Receipt::Bibtex {
-                        key,
-                        pdf: None,
-                        change: Some(change.clone()),
-                    });
-                    store.save(&writing)
-                };
-                let plan = change::Plan::edit(file, &before, &after);
-                change::write(store, plan, noted, || Ok(()), cancel).inspect_err(|_| {
-                    // A failed replacement left the file untouched. Make the
-                    // request immediately available for review or rejection.
-                    if store.get(id).is_ok_and(|now| now.status == Status::Writing) {
-                        let _ = store.save(&row);
-                    }
+                store.save(&writing)?;
+                bib::publish(store, file, &before, plan, cancel, || Ok(())).inspect_err(|_| {
+                    let _ = store.save(&row);
                 })
             })
             .map_err(|_| WriteProblem::EditsDisabled)??;
+            writing.changed(&made);
             row = writing;
             Status::Applied
         } else {
@@ -210,7 +206,11 @@ impl Engine {
                 if saved.and_then(agent_access::edit_library).as_ref() != Some(&file.library) {
                     return Err(WriteProblem::NotOpen.into());
                 }
-                change::undo_locked(store, &file.path, change, cancel)
+                let undone = undo::undo_locked(store, &file.path, change, cancel)?;
+                if undone.refused() {
+                    return Err(WriteProblem::Changed.into());
+                }
+                Ok::<_, WriteError>(())
             })
             .map_err(|_| WriteProblem::NotOpen)??;
             Status::Undone

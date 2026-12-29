@@ -1,4 +1,5 @@
 use super::*;
+use crate::write::undo;
 
 const FEN: &str = "@article{fen2023,title={Cloud ladders of the invented coast},author={Fen, Mira},year={2023}}\n";
 const VALE: &str = "@article{vale2024,title={Harbour lanterns},author={Vale, Ada},year={2024}}\n";
@@ -52,7 +53,7 @@ impl Two {
 }
 
 #[test]
-fn three_citations_of_a_copied_paragraph_stay_right_and_one_undo_takes_all_back() {
+fn undo_of_a_copied_paragraph_keeps_the_papers_still_cited() {
     for (kind, copied, now) in [
         (
             "md",
@@ -102,8 +103,36 @@ fn three_citations_of_a_copied_paragraph_stay_right_and_one_undo_takes_all_back(
         assert!(two.ask(None).unwrap().confirm.is_none());
         let store = two.engine.project_store().unwrap();
         let document = two.path(&format!("second.{kind}"));
-        super::super::change::undo(&store, &document, &done.undo.unwrap(), &Cancellation::default()).unwrap();
-        assert_eq!(two.files(), before, "{kind}");
+        let id = done.undo.unwrap();
+        let offer = super::super::undo::offer(&store, &id).unwrap();
+        assert!(matches!(offer.step, undo::Step::Named { document: Some(path), .. } if path == document));
+        let left = undo::undo(&store, &document, &id, &Cancellation::default()).unwrap();
+        use ibis_core::contract::write::Became;
+        let (text, list) = two.files();
+        assert_eq!(text, before.0, "{kind}");
+        assert!(!list.contains("{vale2024a,"), "{list}");
+        for key in ["fen2023", "moss2020", "songs"] {
+            // In two drafts “songs” also stands as ordinary prose.
+            let reason = if key == "songs" && kind != "tex" {
+                Became::CantTell
+            } else {
+                Became::Used
+            };
+            assert!(
+                left.claims
+                    .iter()
+                    .any(|claim| claim.spot == key && claim.is == reason && claim.by.is_some()),
+                "{left:?}"
+            );
+            assert!(list.contains(&format!("{{{key},")));
+        }
+        // When neither draft needs the papers any more the same Undo
+        // can finish, without losing a word written since.
+        for name in ["first", "second"] {
+            std::fs::write(two.path(&format!("{name}.{kind}")), "New words.").unwrap();
+        }
+        undo::undo(&store, &document, &id, &Cancellation::default()).unwrap();
+        assert_eq!(two.files(), ("New words.".into(), before.1), "{kind}");
     }
 }
 

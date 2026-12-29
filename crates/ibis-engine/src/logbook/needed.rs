@@ -2,7 +2,7 @@
 //! document of the project that Ibis knows, read now. What nobody can tell
 //! counts as needed.
 use super::{Document, Why, file};
-use crate::write::{self, Proposals, change};
+use crate::write::{self, Proposals};
 use ibis_core::contract::{Fingerprint, MAX_TEXT_BYTES, TextKind};
 use ibis_core::syntax::manuscript;
 use ibis_sources::bibtex_edit::{BibFile, Name, Need};
@@ -43,17 +43,36 @@ pub(super) fn listed(entries: impl Iterator<Item = std::io::Result<PathBuf>>) ->
 }
 
 fn neighbours(folder: &Path) -> std::io::Result<BTreeSet<PathBuf>> {
-    listed(std::fs::read_dir(folder)?.map(|entry| entry.map(|e| e.path())))
+    let mut paths = listed(std::fs::read_dir(folder)?.map(|entry| entry.map(|e| e.path())))?;
+    // A second name for a sibling that we already check.
+    let links: Vec<_> = paths
+        .iter()
+        .filter(|path| {
+            path.is_symlink()
+                && path
+                    .canonicalize()
+                    .is_ok_and(|real| paths.contains(&real) && path.extension() == real.extension())
+        })
+        .cloned()
+        .collect();
+    for link in links {
+        paths.remove(&link);
+    }
+    Ok(paths)
 }
 
 impl Drafts {
-    pub fn unchanged(&self, path: &Path) -> bool {
+    pub fn unchanged(&self, path: &Path, staged: Option<&PathBuf>) -> bool {
         let Some(folder) = path.parent() else { return false };
-        neighbours(folder).is_ok_and(|now| now == self.neighbours)
-            && self
-                .read
-                .iter()
-                .all(|(path, before)| stamp(path).as_ref() == Some(before))
+        neighbours(folder).is_ok_and(|mut now| {
+            if let Some(staged) = staged {
+                now.remove(staged);
+            }
+            now == self.neighbours
+        }) && self
+            .read
+            .iter()
+            .all(|(path, before)| stamp(path).as_ref() == Some(before))
     }
 }
 
@@ -159,7 +178,7 @@ fn added_by_a_mac(path: &Path) -> bool {
 impl Cited {
     /// By the documents of the `.bib` at `path`: those that an earlier change
     /// names, those in its folder, and what they include.
-    pub fn around(files: &Proposals, path: &Path, keys: impl IntoIterator<Item = String>) -> Self {
+    pub fn around(files: &Proposals, path: &Path, keys: impl IntoIterator<Item = String>, skip: &[&Path]) -> Self {
         let keys: BTreeSet<String> = keys.into_iter().map(|key| key.to_lowercase()).collect();
         let mut cited = Self {
             said: BTreeMap::new(),
@@ -178,17 +197,21 @@ impl Cited {
             neighbours,
             ..Default::default()
         };
+        for path in skip {
+            if matches!(Kind::of(path), Some(Kind::Other)) {
+                drafts.neighbours.remove(*path);
+            }
+        }
         // The include of a LaTeX file is found from the folder of the first one.
         let mut pending: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut add = |path: PathBuf| {
             let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
             pending.push((path, folder));
         };
-        let named = change::documents_of(files, path).into_iter();
         let noted = files.logbook().documents_with(&Document::Bib { path: path.into() });
-        let cites = |path: &PathBuf| path.extension().is_none_or(|kind| !kind.eq_ignore_ascii_case("bib"));
+        let list = path;
         // One that isn't there can be on a drive that is away.
-        named.chain(noted).filter(cites).for_each(&mut add);
+        noted.into_iter().filter(|path| !bib(path)).for_each(&mut add);
         drafts.neighbours.iter().cloned().for_each(add);
         let until = Instant::now() + LIMIT;
         let stop = move || Instant::now() > until;
@@ -207,8 +230,15 @@ impl Cited {
             };
             drafts.read.insert(path.clone(), before);
             let read = match Kind::of(&path) {
+                None if bib(&path) => {
+                    if path == list || crate::service::same_file(&path, list) {
+                        continue;
+                    }
+                    links(&path, &keys)
+                }
                 Some(Kind::Text(kind)) => text(kind, &path, &root, &mut pending, &stop),
                 Some(Kind::Office) => office(&path, &stop),
+                Some(Kind::Other) if skip.contains(&path.as_path()) => continue,
                 Some(Kind::Other) => other(&path, &stop),
                 None => None,
             };
@@ -218,6 +248,9 @@ impl Cited {
             };
             if !whole {
                 cited.unread = Some(place.clone());
+            }
+            if skip.contains(&path.as_path()) {
+                continue;
             }
             for key in &keys {
                 if cites.contains(key) {
@@ -242,6 +275,28 @@ impl Cited {
 /// both in small letters, and whether it was read whole.
 type Said = (HashSet<String>, String, bool);
 
+fn bib(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
+}
+
+fn links(path: &Path, keys: &BTreeSet<String>) -> Option<Said> {
+    let text = write::bib::read(path).ok()?;
+    let file = BibFile::read(&text).ok()?;
+    let mut used = HashSet::new();
+    let mut whole = true;
+    // A chapter with its own parent does not need the copy in this list.
+    for key in keys.iter().filter(|key| !file.defines(key)) {
+        match file.needs(&Name::Key(key.clone())) {
+            Some(Need::By(_)) => {
+                used.insert(key.clone());
+            }
+            Some(Need::CantTell) => whole = false,
+            None => {}
+        }
+    }
+    Some((used, String::new(), whole))
+}
+
 fn text(
     kind: TextKind,
     path: &Path,
@@ -251,13 +306,26 @@ fn text(
 ) -> Option<Said> {
     let bytes = document::read(path, MAX_TEXT_BYTES as u64, Arc::new(stop.clone())).ok()?;
     let text = words(&bytes)?;
-    let scan = manuscript::scan(kind, &text, stop);
-    let whole = scan.complete() && scan.problems.is_empty() && !scan.unresolved_includes;
+    let text = document::without_bom(&text);
+    let scan = manuscript::scan(kind, text, stop);
+    let mut whole = scan.complete() && scan.problems.is_empty() && !scan.unresolved_includes;
+    let folder = if kind == TextKind::Typst {
+        path.parent().unwrap_or(root)
+    } else {
+        root
+    };
+    for name in crate::service::document::bibliography_names(kind, text, folder, root) {
+        match name {
+            Ok(file) if bib(&file) => pending.push((file, root.into())),
+            Err(_) => whole = false,
+            _ => {}
+        }
+    }
     for name in scan.unread_files {
-        let folder = match kind {
-            TextKind::Typst if name.starts_with('/') => root,
-            TextKind::Typst => path.parent().unwrap_or(root),
-            _ => root,
+        let folder = if kind == TextKind::Typst && name.starts_with('/') {
+            root
+        } else {
+            folder
         };
         let name = match kind {
             TextKind::Typst => name.trim_start_matches('/'),
@@ -271,7 +339,7 @@ fn text(
     }
     let cites = scan.citations.into_iter().flat_map(|cited| cited.cites);
     let keys = cites.map(|cite| cite.key.to_lowercase()).collect();
-    Some((keys, manuscript::uncommented(kind, &text, stop)?.to_lowercase(), whole))
+    Some((keys, manuscript::uncommented(kind, text, stop)?.to_lowercase(), whole))
 }
 
 fn words(bytes: &[u8]) -> Option<String> {

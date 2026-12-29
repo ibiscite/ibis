@@ -751,53 +751,57 @@ impl Work {
     /// The repaired or filled citation in this document that Undo can still take back,
     /// whichever window made it.
     fn undo_offer(&self, document: &Path) -> Option<Box<UndoOffer>> {
-        use crate::write::change;
+        use crate::write::undo;
         let store = self.engine.project_store().ok()?;
         let real = std::fs::canonicalize(document).ok()?;
-        let name = document.file_name().unwrap_or_default().to_string_lossy();
-        let (offer, label) = change::offers(&store)
+        let offer = undo::offers(&store)
             .into_iter()
             .rev()
-            .find_map(|offer| match &offer.step {
-                change::Step::Repair { key } if offer.file == real => {
-                    let args = [("document", &*name), ("key", key.as_str())];
-                    let label = self.words.with("home-fix-renamed", &args);
-                    Some((offer, label))
-                }
-                change::Step::Carry { document } if *document == real => {
-                    let label = self.words.with("home-carry-done", &[("document", &name)]);
-                    Some((offer, label))
-                }
-                _ => None,
-            })?;
+            .find(|offer| matches!(&offer.step, undo::Step::Named { document: Some(path), .. } if path == &real))?;
+        if !undo::still_undoes(&store, &offer.file, &offer.change) {
+            return None;
+        }
+        let undo::Step::Named { title: label, .. } = offer.step else {
+            return None;
+        };
         let change = offer.change;
-        change::can_undo(&store, &offer.file, &change).then(|| Box::new(UndoOffer { change, label }))
+        Some(Box::new(UndoOffer { change, label }))
     }
 
     pub(super) fn undo_rename(&self, change: &ibis_core::contract::Fingerprint) -> Result<HomeResult, String> {
-        use crate::write::{WriteProblem, change};
+        use crate::write::{WriteProblem, undo};
         let collection = self.engine.undo_collection(change);
         if collection.map_err(|error| self.words.error(error.into()))?.is_some() {
             return Ok(report(self.words.get("collection-undone"), Vec::new(), None));
         }
         let undo = |store: crate::write::Proposals| {
-            let offer = change::offer(&store, change).ok_or(WriteProblem::Changed)?;
-            change::undo(&store, &offer.file, change, &self.cancel)?;
-            Ok(match offer.step {
-                change::Step::Carry { document } => document,
+            let offer = undo::offer(&store, change).ok_or(WriteProblem::Changed)?;
+            let left = undo::undo(&store, &offer.file, change, &self.cancel)?;
+            let document = match offer.step {
+                undo::Step::Named {
+                    document: Some(document),
+                    ..
+                } => document,
                 _ => offer.file,
-            })
+            };
+            Ok((document, left.claims))
         };
-        let path = self
+        let (path, claims) = self
             .engine
             .project_store()
             .and_then(undo)
             .map_err(|error| self.words.error(error.into()))?;
         let document = self.known(Chosen::saved(&ibis_sources::plain_path(&path)))?;
         // The undo is written, whatever stops the new check.
-        Ok(self
+        let mut result = self
             .check(document, false)
-            .unwrap_or_else(|message| report(message, Vec::new(), None)))
+            .unwrap_or_else(|message| report(message, Vec::new(), None));
+        if let HomeResult::Report { report } = &mut result
+            && let Some(left) = self.words.left(&[], &claims)
+        {
+            report.message = format!("{left} {}", report.message);
+        }
+        Ok(result)
     }
 
     /// The references of the `.bib` files the document names, or `None` where it names none.

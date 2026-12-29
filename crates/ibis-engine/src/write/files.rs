@@ -114,9 +114,9 @@ fn differences(before: &str, after: &str) -> Vec<RenamedFile> {
 }
 
 /// What a rename leaves as it is, to know a file by.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Traits {
+pub(crate) struct Traits {
     length: u64,
     modified_ns: u64,
     /// None for a file a sync service has not downloaded.
@@ -174,7 +174,7 @@ pub(super) fn noted(
 }
 
 /// Refuse an Undo when one of the files a change `renamed` is another by now.
-pub(super) fn check_named(
+pub(crate) fn check_named(
     bib: &Path,
     renamed: &[(RenamedFile, Traits)],
     cancel: &Cancellation,
@@ -198,12 +198,29 @@ pub(super) fn check_named(
 
 /// Give each file its new name, or its old one `back`, until one can't: it
 /// moved, or the name is taken by now. Returns how many have it.
-pub(super) fn rename(bib: &Path, renamed: &[(RenamedFile, Traits)], back: bool) -> (usize, Result<(), WriteError>) {
+pub(crate) fn rename(bib: &Path, renamed: &[(RenamedFile, Traits)], back: bool) -> (usize, Result<(), WriteError>) {
     if renamed.is_empty() {
         return (0, Ok(()));
     }
     let Some(base) = folder(bib) else {
         return (0, Err(WriteProblem::Changed.into()));
+    };
+    let users = if back {
+        let Ok(text) = super::bib::read(bib) else {
+            return (0, Err(WriteProblem::Changed.into()));
+        };
+        let Ok(file) = BibFile::read(&text) else {
+            return (0, Err(WriteProblem::Changed.into()));
+        };
+        if tools::attached_paths(&file).is_none() {
+            return (0, Err(WriteProblem::Changed.into()));
+        }
+        let Some(owners) = owners(&base, &file, true) else {
+            return (0, Err(WriteProblem::Changed.into()));
+        };
+        owners
+    } else {
+        BTreeMap::new()
     };
     let mut done = 0;
     let moved = renamed.iter().try_for_each(|(file, traits)| {
@@ -216,6 +233,15 @@ pub(super) fn rename(bib: &Path, renamed: &[(RenamedFile, Traits)], back: bool) 
             .zip(target(&base, to))
             .filter(|(from, _)| traits.still(from))
             .ok_or(WriteProblem::Changed)?;
+        if users
+            .get(&from)
+            .is_some_and(|keys| keys.iter().any(|key| key != &file.key))
+        {
+            let content = traits.content.as_ref().ok_or(WriteProblem::Changed)?;
+            keep_both(&base, file, content).map_err(|_| WriteProblem::Changed)?;
+            done += 1;
+            return Ok(());
+        }
         rename_free(&from, &to).map_err(|error| match error.kind() {
             std::io::ErrorKind::AlreadyExists => WriteProblem::Changed,
             std::io::ErrorKind::Unsupported => WriteProblem::NoSafeRename,
@@ -229,7 +255,7 @@ pub(super) fn rename(bib: &Path, renamed: &[(RenamedFile, Traits)], back: bool) 
 }
 
 /// A file without the name the library has for it.
-pub(super) struct Left<'a> {
+pub(crate) struct Left<'a> {
     pub name: &'a str,
     /// The library still needs both names.
     pub conflict: Option<&'a str>,
@@ -242,11 +268,27 @@ pub(super) struct Left<'a> {
 /// file that is not the one noted. One the library no longer names is
 /// left alone, and a name another reference uses by now stays: then the
 /// file is copied.
-pub(super) fn follow<'a>(bib: &Path, files: &'a [(RenamedFile, Traits)]) -> Vec<Left<'a>> {
+pub(crate) fn follow<'a>(bib: &Path, files: &'a [(RenamedFile, Traits)]) -> Vec<Left<'a>> {
     if files.is_empty() {
         return Vec::new();
     }
     follow_with(bib, files, rename_free)
+}
+
+fn owners(base: &Path, file: &BibFile<'_>, resolve: bool) -> Option<BTreeMap<PathBuf, BTreeSet<String>>> {
+    let mut owners = BTreeMap::<PathBuf, BTreeSet<String>>::new();
+    for (key, value) in tools::field_values(file, "file") {
+        for path in file_tokens(value).into_iter().filter_map(|token| token.path) {
+            let full = if resolve {
+                found(base, &path)?
+            } else {
+                let name = Path::new(&path);
+                base.join(name.strip_prefix(ibis_sources::plain_path(base)).unwrap_or(name))
+            };
+            owners.entry(full).or_default().insert(key.to_owned());
+        }
+    }
+    Some(owners)
 }
 
 fn follow_with<'a>(
@@ -260,17 +302,7 @@ fn follow_with<'a>(
         let paths = tools::attached_paths(&file)?;
         let all: BTreeSet<_> = paths.iter().filter_map(|path| found(base, path)).collect();
         let spellings: BTreeSet<_> = all.iter().map(|path| name_key(&path.to_string_lossy())).collect();
-        // Keep direct names separate from aliases. An entry added during
-        // recovery may spell the same name in full, even while it is missing.
-        let root = ibis_sources::plain_path(base);
-        let mut direct = BTreeMap::<PathBuf, BTreeSet<String>>::new();
-        for (key, value) in tools::field_values(&file, "file") {
-            for path in file_tokens(value).into_iter().filter_map(|token| token.path) {
-                let path = Path::new(&path);
-                let name = path.strip_prefix(&root).unwrap_or(path);
-                direct.entry(name.to_owned()).or_default().insert(key.to_owned());
-            }
-        }
+        let direct = owners(base, &file, false)?;
         Some((all, spellings, direct))
     });
     files
@@ -303,7 +335,7 @@ fn follow_with<'a>(
                 return conflict(true);
             }
             let any = paths.map(|path| path.is_some_and(|path| all.contains(&path)));
-            let owners = names.map(|name| direct.get(Path::new(name)));
+            let owners = names.map(|name| joined(base, name).and_then(|path| direct.get(&path)));
             // A direct name may now lead elsewhere or be unavailable.
             if owners.iter().zip(any).any(|(keys, found)| keys.is_some() && !found) {
                 return conflict(false);
@@ -316,6 +348,13 @@ fn follow_with<'a>(
                     // The original entry must still use exactly one of the
                     // two names and another entry must need the other.
                     let [Some(old), Some(new)] = owners else {
+                        // Live Undo may already have kept both for an alias.
+                        if let Some(content) = &traits.content
+                            && names.iter().all(|name| inside(base, name).is_some())
+                            && keep_both(base, file, content).is_ok()
+                        {
+                            return None;
+                        }
                         return conflict(true);
                     };
                     if old.contains(&file.key) == new.contains(&file.key) {
@@ -548,9 +587,18 @@ pub(super) fn free_name(
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use super::super::change::{OPEN, tests::open};
     use super::*;
+    use crate::logbook;
     use crate::write::Proposals;
+
+    fn open(store: &Proposals, bib: &Path, names: &[(RenamedFile, Traits)]) {
+        let step = logbook::bib::step(bib, Some(LEE), &LEE.replace("scan.pdf", &names[0].0.to)).unwrap();
+        let mut change = logbook::Change::by_person("rename-pdfs", "Rename".into(), vec![step]).unwrap();
+        change.renamed = names.to_vec();
+        let book = store.logbook();
+        let id = book.begin(change).unwrap();
+        book.start(&id, 0).unwrap();
+    }
 
     const LEE: &str = "@article{lee2026,\n  title = {An Invented Atlas},\n  author = {Lee, Ana},\n  year = 2026,\n  file = {scan.pdf},\n}\n";
 
@@ -590,7 +638,7 @@ mod tests {
         for (text, linked, missing) in [(LEE, &named, &scan), (&after, &scan, &named)] {
             std::fs::write(&bib, text).unwrap();
             let lock = store.lock().unwrap();
-            open(&store, &bib, &files, []);
+            open(&store, &bib, &files);
             std::fs::rename(missing, linked).unwrap();
             drop(lock);
             let text = with_full_path(text, linked);
@@ -599,7 +647,7 @@ mod tests {
             assert_eq!(std::fs::read(linked).unwrap(), b"atlas");
             assert_eq!(std::fs::read(missing).unwrap(), b"atlas");
             assert_eq!(std::fs::read_to_string(&bib).unwrap(), text);
-            assert!(store.notes(OPEN).is_empty());
+            assert!(!store.logbook().is_open());
             assert!(follow(&bib, &files).is_empty());
             // The full path may itself be the missing name.
             std::fs::remove_file(linked).unwrap();
@@ -687,7 +735,7 @@ mod tests {
             std::fs::write(&bib, &text).unwrap();
             let store = Proposals::beside(&base.join("settings.json"));
             let lock = store.lock().unwrap();
-            open(&store, &bib, &files, []);
+            open(&store, &bib, &files);
             drop(lock);
             let message = store.interrupted(ibis_core::contract::Language::English).unwrap();
             if direct {
@@ -749,13 +797,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Proposals::beside(&dir.path().join("settings.json"));
         let lock = store.lock().unwrap();
-        store.put_note(OPEN, "0123456789abcdef", &()).unwrap();
-        std::fs::write(store.dir().join("changing-0123456789abcdef.json"), "{").unwrap();
+        let path = store
+            .logbook()
+            .dir()
+            .join(format!("open-{}", Fingerprint::of_bytes(b"broken").as_str()));
+        store
+            .logbook()
+            .begin(logbook::Change::by_person("test", "Test".into(), vec![]).unwrap())
+            .unwrap();
+        std::fs::write(path, "{").unwrap();
         drop(lock);
         store.settle();
         let restart = || store.interrupted(ibis_core::contract::Language::English);
         assert!(restart().is_some());
-        assert!(store.notes(OPEN).is_empty());
+        assert!(!store.logbook().is_open());
         assert!(restart().is_none());
     }
 
@@ -774,7 +829,7 @@ mod tests {
         };
         let files = vec![(file, Traits::read(&new).unwrap())];
         let lock = store.lock().unwrap();
-        open(&store, &bib, &files, []);
+        open(&store, &bib, &files);
         drop(lock);
         let restart = || store.interrupted(ibis_core::contract::Language::English);
         assert!(restart().unwrap().contains("maps.bib"));
@@ -852,6 +907,30 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn undo_keeps_the_name_another_entry_uses_through_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let bib = base.join("library.bib");
+        std::fs::write(&bib, LEE).unwrap();
+        std::fs::write(base.join("scan.pdf"), "atlas").unwrap();
+        let (after, names) = plan(&bib, LEE);
+        let names = noted(&bib, names, &Default::default()).unwrap();
+        let store = Proposals::beside(&base.join("settings.json"));
+        let files = store.lock().unwrap();
+        let step = crate::logbook::bib::step(&bib, Some(LEE), &after).unwrap();
+        let mut change = crate::logbook::Change::by_person("rename-pdfs", "Rename".into(), vec![step]).unwrap();
+        change.renamed = names.clone();
+        let id = files.logbook().make(&files, change, &|| Ok(())).unwrap().change;
+        std::os::unix::fs::symlink(&base, base.join("also")).unwrap();
+        let alias = format!("also/{}", names[0].0.to);
+        std::fs::write(&bib, format!("{after}\n@book{{other,file={{{alias}}}}}\n")).unwrap();
+        files.logbook().undo(&files, &id, &Default::default()).unwrap();
+        assert_eq!(std::fs::read(base.join(alias)).unwrap(), b"atlas");
+        assert_eq!(std::fs::read(base.join("scan.pdf")).unwrap(), b"atlas");
+    }
+
+    #[test]
     fn a_different_pdf_at_the_expected_name_is_reported() {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().canonicalize().unwrap();
@@ -863,7 +942,7 @@ mod tests {
         let files = noted(&bib, files, &Cancellation::default()).unwrap();
         let store = Proposals::beside(&base.join("settings.json"));
         let lock = store.lock().unwrap();
-        open(&store, &bib, &files, []);
+        open(&store, &bib, &files);
         drop(lock);
         std::fs::write(&scan, "other").unwrap();
         let message = store.interrupted(ibis_core::contract::Language::English).unwrap();

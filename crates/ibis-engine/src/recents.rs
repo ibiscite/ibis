@@ -569,7 +569,7 @@ fn save(
     Ok(Some(saved))
 }
 
-fn disabled(settings: &std::path::Path) -> bool {
+pub(crate) fn disabled(settings: &std::path::Path) -> bool {
     crate::settings::load(settings)
         .cites()
         .is_ok_and(|settings| !settings.portable.recent_citations())
@@ -594,7 +594,12 @@ pub fn clear_disabled(settings: &std::path::Path) -> io::Result<()> {
     if disabled(settings) {
         cleanup = crate::picker::Drafts::beside(settings)
             .clear()
-            .and(crate::picker::PdfPlaces::beside(settings).forget());
+            .and(crate::picker::PdfPlaces::beside(settings).forget())
+            .and(
+                crate::write::Proposals::beside(settings)
+                    .forget_history()
+                    .map_err(|_| io::Error::other("logbook")),
+            );
     }
     let _writer = crate::settings::writer_lock(settings).map_err(io::Error::other)?;
     let loaded = crate::settings::load(settings);

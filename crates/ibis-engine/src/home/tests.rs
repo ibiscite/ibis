@@ -1796,9 +1796,19 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
         words.with("home-bib-damaged-at", &[("line", &line.to_string())])
     );
     fs::write(&refs, whole).unwrap();
-    assert!(matches!(change(undo), HomeChangeResult::Undone { message: None }));
-    assert_eq!(fs::read_to_string(&refs).unwrap(), existing);
+    let HomeChangeResult::Undone { message: Some(left) } = change(undo.clone()) else {
+        panic!("name the citation")
+    };
+    assert!(left.contains("vale2026lantern") && left.contains("draft.tex"), "{left}");
+    assert_eq!(fs::read_to_string(&refs).unwrap(), after);
     assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
+    let edited = manuscript.replace(r"\cite{vale2026lantern}, ", "");
+    fs::write(&path, &edited).unwrap();
+    assert!(
+        matches!(change(undo), HomeChangeResult::Undone { message: Some(message) } if message.contains("vale2026lantern"))
+    );
+    assert_eq!(fs::read_to_string(&refs).unwrap(), existing);
+    assert_eq!(fs::read_to_string(&path).unwrap(), edited);
     assert_eq!(fs::read_to_string(&fixture.library).unwrap(), edited_library);
 
     turn(
@@ -1950,7 +1960,7 @@ fn undo_of_a_corrected_key_outlives_the_window() {
     assert_eq!(crate::catalogue::unmarked(&label), "Undo Change to test.bib");
     assert!(matches!(
         bib(&mut second, undo),
-        HomeChangeResult::Undone { message: None }
+        HomeChangeResult::Undone { message: Some(message) } if message.contains("tide")
     ));
     assert_eq!(fs::read_to_string(&fixture.library).unwrap(), tidy);
     assert!(offered(&mut second).is_none());
@@ -2290,13 +2300,24 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
         assert!(written.contains(&entry.key));
     }
     assert!(matches!(run(confirmed), BibResult::Refused { .. }));
-    assert!(matches!(
-        run(BibRequest::Undo {
-            path: refs.clone().into(),
-            token: applied.undo.unwrap()
-        }),
-        BibResult::Undone { .. }
-    ));
+    let undo = BibRequest::Undo {
+        path: refs.clone().into(),
+        token: applied.undo.unwrap(),
+    };
+    let BibResult::Undone { claims, .. } = run(undo.clone()) else {
+        panic!("name both citations")
+    };
+    assert_eq!(claims.len(), 2);
+    for entry in &entries {
+        assert!(
+            claims
+                .iter()
+                .any(|claim| claim.spot == entry.key && claim.is == ibis_core::contract::write::Became::Used)
+        );
+    }
+    assert_eq!(fs::read_to_string(&refs).unwrap(), written);
+    fs::write(fixture.path("draft.tex"), "No longer cited.").unwrap();
+    assert!(matches!(run(undo), BibResult::Undone { .. }));
     assert_eq!(fs::read_to_string(&refs).unwrap(), "");
 
     // Even a failed read of a new selection must retire the old report's fixes.
@@ -4171,7 +4192,8 @@ mod merge {
         assert!(merged.starts_with(ours) && merged.contains("@book{fena,"));
         let written = fs::read_to_string(&text).unwrap();
         assert_eq!(written, "% \\cite{fen}\n\\cite{fena}\n\\cite{fena}\nMore");
-        fs::write(&text, format!("{written}!")).unwrap();
+        let changed = written.replace("fena", "someone");
+        fs::write(&text, &changed).unwrap();
         assert!(
             f.run(HomeWork::LibraryChange {
                 change: Undo {
@@ -4182,7 +4204,7 @@ mod merge {
             .is_none()
         );
         assert_eq!(fs::read_to_string(&f.library).unwrap(), merged);
-        assert_eq!(fs::read_to_string(&text).unwrap(), format!("{written}!"));
+        assert_eq!(fs::read_to_string(&text).unwrap(), changed);
         // The text may come back, so the way to take it back stays.
         assert!(f.rows().undo.is_some());
 
@@ -4192,8 +4214,9 @@ mod merge {
         let proposal = f.compare(preview(view.revision));
         let undo = f.apply_list(proposal.revision);
         assert_eq!(fs::read_to_string(&text).unwrap(), written);
+        fs::write(&text, format!("{written}!")).unwrap();
         f.undo_list(undo);
-        assert_eq!(fs::read_to_string(&text).unwrap(), edited);
+        assert_eq!(fs::read_to_string(&text).unwrap(), format!("{edited}!"));
         assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
         assert_eq!(fs::read_to_string(path).unwrap(), theirs);
     }

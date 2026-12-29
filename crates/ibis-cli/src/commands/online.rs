@@ -306,13 +306,13 @@ pub(super) fn declare_undo_lookup(_: Method, subcommand: Command) -> Command {
             Arg::new("addition")
                 .value_name("ADDITION")
                 .required(true)
-                .help("The addition to undo, as ibis add printed it"),
+                .help("The change to undo, as Ibis printed it"),
         )
         .arg(
             Arg::new("yes")
                 .long("yes")
                 .action(ArgAction::SetTrue)
-                .help("Remove the addition without asking"),
+                .help("Undo the change without asking"),
         )
 }
 

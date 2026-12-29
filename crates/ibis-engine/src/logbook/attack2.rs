@@ -2,7 +2,7 @@
 //! Keep its isolated HOME here too, including for Better BibTeX discovery.
 use super::*;
 use crate::test_support::TestHome;
-use crate::write::{change, project};
+use crate::write::{project, undo};
 use ibis_core::contract::{Language, Record as Work};
 use std::fs;
 use std::process::Command;
@@ -97,8 +97,8 @@ impl Paper {
         self.attempt(keys).unwrap().unwrap().undo
     }
 
-    fn undo(&self, id: &Fingerprint) -> Result<change::Undone, WriteError> {
-        change::undo(&self.store, &self.path, id, &Cancellation::default())
+    fn undo(&self, id: &Fingerprint) -> Result<undo::Undone, WriteError> {
+        undo::undo(&self.store, &self.path, id, &Cancellation::default())
     }
 
     fn news(&self) -> Option<String> {
@@ -125,6 +125,7 @@ fn plan(steps: Vec<Step>) -> Change {
         proposed_by: None,
         answers: None,
         yes: Fingerprint::of_bytes(b"shown"),
+        renamed: vec![],
         steps,
     }
 }
@@ -151,6 +152,7 @@ impl Paper {
         let open = self.book.dir.join(format!("{OPEN}{}", id.as_str()));
         disk::rename(&self.book.place(id), &open).unwrap();
         let undo = Line::Undo {
+            originals: vec![],
             states: vec![vec![State::TakingBack]],
             marks: vec![Some(Fingerprint::of_bytes(b""))],
             at: now(),
@@ -237,16 +239,84 @@ probe!(recovery_rewinds_a_save_made_after_a_good_swap, p, {
     assert_eq!(p.read(), latest, "report: {:?}", p.news());
 });
 
+probe!(open_links_reserve_keys_during_a_rename, p, {
+    use crate::request::BibRequest;
+    use crate::write::{KeyStyle, bibtools::BibResult};
+    let engine = p.engine();
+    let fix = |apply| {
+        engine
+            .bib(
+                &BibRequest::Fix {
+                    path: p.path.clone(),
+                    keys: Some(KeyStyle::AuthorYear),
+                    documents: vec![],
+                    journals: false,
+                    capitals: false,
+                    sort: false,
+                    files: false,
+                    pdfs: false,
+                    missing_keys: false,
+                    set: vec![],
+                    apply,
+                },
+                &Cancellation::default(),
+            )
+            .unwrap()
+    };
+    for link in ["crossref", "xref", "xdata", "related", "entryset"] {
+        let leaf = format!("@inbook{{leaf,{link}={{Vale2024}}}}\n");
+        p.save(&(leaf.clone() + "@book{other,author={Vale, Ada},year=2024,title={Rocks}}\n"));
+        let BibResult::Preview(plan) = fix(None) else {
+            panic!("{link}")
+        };
+        assert!(matches!(fix(Some(plan.changes.confirm)), BibResult::Applied(_)));
+        let saved = p.read();
+        assert!(
+            saved.starts_with(&leaf) && saved.contains("@book{vale2024a,"),
+            "{saved}"
+        );
+    }
+});
+
+probe!(open_links_follow_the_string_in_force_at_the_entry, p, {
+    let text = "@string{s={o}}\n@inbook{leaf,title={Leaves},crossref=s # {ak}}\n@string{s={x}}\n";
+    p.save(text);
+    assert!(p.attempt(&["oak"]).is_err());
+    assert_eq!(p.read(), text);
+    p.add(&["xak"]);
+    let unread = "@inbook{leaf,title={Leaves},crossref=unknown # {ak}}\n";
+    p.save(unread);
+    let Err(error) = p.attempt(&["oak"]) else {
+        panic!("unread link")
+    };
+    assert_eq!(error.kind(), WriteProblem::Damaged);
+    assert_eq!(p.read(), unread);
+});
+
+probe!(open_links_in_another_list_keep_a_parent_on_undo, p, {
+    let id = p.add(&["cedar"]);
+    p.draft("parts.bib", LEAF);
+    p.draft("paper.tex", "\\cite{leaf}\n\\bibliography{parts,refs}\n");
+    let before = p.read();
+    let undo = p.undo(&id).unwrap();
+    assert_eq!(p.read(), before);
+    assert_eq!(undo.claims[0].is, Became::Used);
+    assert!(undo.claims[0].by.as_ref().unwrap().contains("parts.bib"));
+    p.draft("paper.tex", "\\bibliography{refs}\n");
+    p.undo(&id).unwrap();
+    assert_eq!(p.read(), "");
+});
+
 probe!(undo_rechecks_a_new_crossref_before_removing_its_parent, p, {
     let id = p.add(&["cedar"]);
     let record = p.book.record(&id).unwrap();
     let step = &record.change.steps[0];
-    let carrier = step.document.carrier();
+    let carrier = step.document.carrier().unwrap();
     let moves = [Move {
         edit: &step.edits[0],
         back: true,
     }];
-    let review = carrier.review(&p.store, &moves).unwrap();
+    let review = carrier.review(&p.store, &moves, &[]).unwrap();
     assert!(review.needed.is_empty());
     let files = p.store.lock().unwrap();
     let record = p.start_undo(&files, &id);
@@ -267,7 +337,7 @@ probe!(an_older_success_does_not_turn_a_cancelled_retry_into_a_write, p, {
     p.draft("draft.md", "");
     let cancel = Cancellation::default();
     cancel.cancel();
-    if let Ok(result) = change::undo(&p.store, &p.path, &id, &cancel) {
+    if let Ok(result) = undo::undo(&p.store, &p.path, &id, &cancel) {
         let words = crate::catalogue::left(Some(Language::English), &[], &result.claims);
         assert!(
             !result
@@ -301,7 +371,7 @@ probe!(a_known_draft_that_is_away_is_not_a_clean_negative, p, {
     let known = p.book.documents_with(&Document::Bib { path: list });
     assert_eq!(known, [away]);
     drop((files, other));
-    let cited = needed::Cited::around(&p.store, &p.path.canonicalize().unwrap(), ["cedar".into()]);
+    let cited = needed::Cited::around(&p.store, &p.path.canonicalize().unwrap(), ["cedar".into()], &[]);
     assert!(
         cited.need("cedar").is_some(),
         "a draft that is away counts as one that doesn't cite"
@@ -495,7 +565,7 @@ probe!(two_temporary_refusals_do_not_hide_an_undo_forever, p, {
         assert_eq!(result.claims[0].is, Became::CantTell);
     }
     p.draft("missing.tex", "% Located again");
-    let offered = change::offer(&p.store, &id).is_some();
+    let offered = undo::offer(&p.store, &id).is_some();
     p.undo(&id).unwrap();
     assert!(offered && p.read().is_empty());
 });
@@ -641,7 +711,11 @@ probe!(an_unknown_dependent_can_still_need_its_parent, p, {
     for (at, step) in change.steps.iter().enumerate() {
         let permit = p.book.start(&id, at).unwrap();
         let order = step.order(&permit, &[State::Started]);
-        step.document.carrier().carry_out(&order, &|_| permit.check()).unwrap();
+        step.document
+            .carrier()
+            .unwrap()
+            .carry_out(&order, &|_| permit.check())
+            .unwrap();
         // The second document took the write but its answer was lost.
         p.book
             .ended(&permit, if at == 0 { State::Done } else { State::Unknown })
@@ -691,6 +765,13 @@ probe!(a_permit_for_one_step_cannot_write_another_in_the_same_file, p, {
     let id = p.book.begin(plan(vec![first])).unwrap();
     let permit = p.book.start(&id, 0).unwrap();
     let order = other.order(&permit, &[State::Started]);
-    assert!(other.document.carrier().carry_out(&order, &|_| permit.check()).is_err());
+    assert!(
+        other
+            .document
+            .carrier()
+            .unwrap()
+            .carry_out(&order, &|_| permit.check())
+            .is_err()
+    );
     assert_eq!(p.read(), "");
 });

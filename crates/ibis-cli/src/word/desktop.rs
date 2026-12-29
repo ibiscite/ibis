@@ -53,8 +53,8 @@ impl Selection {
         let field = self.field.as_ref().filter(|_| self.enclosing == 1)?;
         let last = field.after - 1;
         let within = self.start == self.end && self.start > field.first && self.end < last;
-        let whole = (self.start == field.before || self.start == field.first)
-            && (self.end == last || self.end == field.after);
+        let whole =
+            (self.start == field.before || self.start == field.first) && (self.end == last || self.end == field.after);
         (within || whole && self.start < self.end).then_some(field.before)
     }
 }

@@ -1,16 +1,182 @@
 //! How a file that a person's other programs write too gets a new text: on the
 //! disk first, traded in one go, and never over a save that isn't the one read.
-use crate::write::{self, FileIdentity, Locked, WriteError, WriteProblem};
+use crate::write::{self, Locked, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::{AtomicFile, OLD, Replaced, StoredFile, settle_aside, sync_directory};
 use std::path::{Path, PathBuf};
+
+/// The object at a name, never a symlink. Check a staged file before
+/// creating it, or a directory before keeping the PDFs it contains.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct FileIdentity(pub u64, pub u128, pub u128);
+impl FileIdentity {
+    pub(crate) fn named(&self) -> Fingerprint {
+        Fingerprint::of_bytes(format!("{self:?}").as_bytes())
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn opened(file: &std::fs::File) -> Option<Self> {
+        let (volume, index) = ibis_os::checked_file::windows_identity(file)?;
+        // NTFS may give the staged file its predecessor's creation time on rename.
+        Some(Self(volume, index, file.metadata().ok()?.len().into()))
+    }
+
+    pub(crate) fn of(path: &Path, directory: bool) -> Option<Self> {
+        #[cfg(windows)]
+        if !directory {
+            return Self::opened(&ibis_os::checked_file::windows_file(path, false).ok()?);
+        }
+        let metadata = std::fs::symlink_metadata(path).ok()?;
+        if metadata.is_dir() != directory || (!directory && !metadata.is_file()) {
+            return None;
+        }
+        // Inodes can be reused after deletion. Include birth time where available.
+        let birth = metadata
+            .created()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |time| time.as_nanos());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Some(Self(metadata.dev(), metadata.ino().into(), birth))
+        }
+        #[cfg(windows)]
+        {
+            use winsafe::{HFILE, co};
+
+            // The safe binding takes UTF-8; never open a truncated or lossy path.
+            let path = path.to_str().filter(|path| !path.contains('\0'))?;
+            let (handle, _) = HFILE::CreateFile(
+                path,
+                co::GENERIC::default(),
+                Some(co::FILE_SHARE::READ | co::FILE_SHARE::WRITE | co::FILE_SHARE::DELETE),
+                None,
+                co::DISPOSITION::OPEN_EXISTING,
+                co::FILE_ATTRIBUTE::NORMAL,
+                Some(co::FILE_FLAG::BACKUP_SEMANTICS | co::FILE_FLAG::OPEN_REPARSE_POINT),
+                None,
+                None,
+            )
+            .ok()?;
+            let info = handle.GetFileInformationByHandle().ok()?;
+            // Check the opened object too: the name could have changed since
+            // symlink_metadata. A zero index cannot prove a folder's identity.
+            if info.dwFileAttributes.has(co::FILE_ATTRIBUTE::DIRECTORY) != directory
+                || info.dwFileAttributes.has(co::FILE_ATTRIBUTE::REPARSE_POINT)
+                || info.nFileIndex() == 0
+            {
+                return None;
+            }
+            Some(Self(
+                u64::from(info.dwVolumeSerialNumber),
+                info.nFileIndex().into(),
+                birth,
+            ))
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            None
+        }
+    }
+}
 
 pub(crate) fn identity(path: &Path) -> Option<Fingerprint> {
     FileIdentity::of(path, false).map(|file| file.named())
 }
 
-/// `text`, on the disk already, to [`replace`] the file at `path`. A stop
-/// before that leaves a record for [`settle_beside`].
+/// Compare binary copies too, without holding a whole PDF in memory.
+pub(super) fn fingerprint(path: &Path) -> Option<Fingerprint> {
+    use std::io::Read;
+    let path = path.to_owned();
+    ibis_sources::inspect_io(move || {
+        let meta = path.symlink_metadata().ok()?;
+        if !meta.is_file() {
+            return None;
+        }
+        let file = std::fs::File::open(&path).ok()?;
+        Fingerprint::of_reader(file.take(meta.len().saturating_add(1)), &|| false).ok()
+    })
+    .flatten()
+}
+
+pub(super) fn publication(path: &Path, staged: &StoredFile, replaces: bool) -> Result<super::Staged, WriteError> {
+    Ok(super::Staged {
+        file: identity(staged.staged_path()).ok_or(WriteProblem::NotWritten)?,
+        replaces: if replaces {
+            Some(identity(path).ok_or(WriteProblem::Changed)?)
+        } else {
+            None
+        },
+    })
+}
+
+/// Stage every destination of a change before publishing the first.
+pub(super) fn prepare(step: &super::Step) -> Result<Option<StoredFile>, WriteError> {
+    use super::Document;
+    let path = match &step.document {
+        Document::Bib { path } | Document::Text { path } => path,
+        Document::Output { path } => {
+            super::output::prepare(path, step)?;
+            return Ok(None);
+        }
+        _ => return Ok(None),
+    };
+    let moves: Vec<_> = step
+        .edits
+        .iter()
+        .map(|edit| super::Move { edit, back: false })
+        .collect();
+    if let [one] = moves.as_slice()
+        && one.edit.spot.is_empty()
+        && one.edit.before.is_none()
+    {
+        let text = one
+            .edit
+            .after
+            .as_ref()
+            .and_then(|a| a.text.as_ref())
+            .ok_or(WriteProblem::Invalid)?;
+        return staged(path, text.as_bytes(), &absent(), &step.mark).map(Some);
+    }
+    if ibis_os::atomic_file::has_other_name(path).map_err(|_| WriteProblem::Unreadable)? {
+        return Err(WriteProblem::HardLink.into());
+    }
+    let before = write::bib::read(path)?;
+    let input = Fingerprint::of_bytes(before.as_bytes());
+    let after = if matches!(step.document, Document::Bib { .. }) {
+        super::bib::moved(&before, &moves)?
+    } else {
+        super::text::moved(path, &before, &input, &moves)?
+    };
+    if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
+        return Err(WriteProblem::TooLarge.into());
+    }
+    if Fingerprint::of_bytes(after.as_bytes()) != step.mark {
+        return Err(WriteProblem::Changed.into());
+    }
+    staged(path, after.as_bytes(), &input, &step.mark).map(Some)
+}
+
+impl super::Order<'_> {
+    pub(super) fn stage(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        before: &Fingerprint,
+        after: &Fingerprint,
+    ) -> Result<StoredFile, WriteError> {
+        let Some(file) = self.staged.take() else {
+            return staged(path, bytes, before, after);
+        };
+        if after != self.mark || fingerprint(file.staged_path()).as_ref() != Some(after) {
+            return Err(WriteProblem::Changed.into());
+        }
+        Ok(file)
+    }
+}
+
+/// The file is on disk. A stop before the swap leaves a record for [`settle_beside`].
 pub(crate) fn staged(
     path: &Path,
     text: &[u8],
@@ -46,6 +212,7 @@ pub(super) fn replace_if(
         return Err(WriteProblem::HardLink.into());
     }
     let aside = aside(path, before, after).ok_or(WriteProblem::NotWritten)?;
+    let holds = |file: &Path, text: &Fingerprint| fingerprint(file).as_ref() == Some(text);
     let (seen, ours) = (|file: &Path| holds(file, before), |file: &Path| holds(file, after));
     // A disk that failed can have kept an earlier try there.
     match settle_aside(&aside, path, seen, ours) {
@@ -120,9 +287,7 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
             }
             continue;
         }
-        let holds = |file: &Path, text: &str| {
-            write::bib::read(file).is_ok_and(|now| short(&Fingerprint::of_bytes(now.as_bytes())) == text)
-        };
+        let holds = |file: &Path, text: &str| fingerprint(file).is_some_and(|now| short(&now) == text);
         let writing = after.split_once(WRITING);
         let after = writing.map_or(after, |(text, _)| text);
         if ![before, after]
@@ -149,44 +314,94 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
     Ok(())
 }
 
+pub(crate) type Rename = (write::files::RenamedFile, write::files::Traits);
+
+/// A PDF takes its new name only after the list is staged. The list on
+/// disk decides which names survive a failed swap or an interrupted Undo.
+pub(super) fn carry(
+    carrier: &dyn super::Carrier,
+    order: &super::Order<'_>,
+    renamed: &[Rename],
+    check: &dyn Fn(Option<super::Staged>) -> Result<(), WriteError>,
+) -> Result<(), WriteError> {
+    if renamed.is_empty() {
+        return carrier.carry_out(order, check);
+    }
+    let super::Document::Bib { path } = &order.permit.document else {
+        return Err(WriteProblem::Invalid.into());
+    };
+    let moves = order.moves(&order.permit.document)?;
+    let names: Vec<_> = renamed
+        .iter()
+        .filter(|(file, _)| {
+            moves
+                .iter()
+                .any(|one| one.edit.spot.is_empty() || one.edit.spot == file.key)
+        })
+        .cloned()
+        .collect();
+    let moved = std::cell::Cell::new(false);
+    let result = carrier.carry_out(order, &|created| {
+        check(created)?;
+        let (count, result) = write::files::rename(path, &names, order.permit.back);
+        moved.set(count > 0);
+        result?;
+        order.permit.check()
+    });
+    if moved.get() && (result.is_err() || order.permit.back) {
+        let left = write::files::follow(path, &names);
+        if !left.is_empty() {
+            return Err(WriteError::naming(
+                WriteProblem::NotPutBack,
+                left.iter().map(|one| one.name),
+            ));
+        }
+    }
+    result
+}
+
+pub(super) fn recover_names(files: &Locked, path: &Path, renamed: &[Rename], warned: bool) -> Result<bool, WriteError> {
+    let left = write::files::follow(path, renamed);
+    let waiting = left.iter().any(|one| !one.taken);
+    if !waiting || !warned {
+        let places = left
+            .iter()
+            .flat_map(|one| [Some(one.name), one.conflict])
+            .flatten()
+            .collect::<Vec<_>>();
+        let message = if places.is_empty() {
+            "recovered-rename"
+        } else {
+            "rename-interrupted"
+        };
+        files.report(&[(
+            message.into(),
+            vec![("file".into(), write::place(path)), ("files".into(), places.join(", "))],
+        )])?;
+    }
+    Ok(!waiting)
+}
+
 /// Publish only the object whose identity reached the record.
 pub(super) fn create(
+    order: &super::Order<'_>,
     path: &Path,
     text: &str,
     check: &dyn Fn(Option<super::Staged>) -> Result<(), WriteError>,
 ) -> Result<(), WriteError> {
     let after = Fingerprint::of_bytes(text.as_bytes());
-    let (staged, id) = stage_creation(path, text, &after)?;
+    let staged = order.stage(path, text.as_bytes(), &absent(), &after)?;
+    let id = identity(staged.staged_path()).ok_or(WriteProblem::NotWritten)?;
     check(Some(super::Staged {
         file: id.clone(),
         replaces: None,
     }))?;
-    publish_creation(path, staged, &after, &id)
-}
-
-/// Record this identity before the new file can get its name.
-pub(crate) fn stage_creation(
-    path: &Path,
-    text: &str,
-    after: &Fingerprint,
-) -> Result<(StoredFile, Fingerprint), WriteError> {
-    let staged = staged(path, text.as_bytes(), &absent(), after)?;
-    let id = identity(staged.staged_path()).ok_or(WriteProblem::NotWritten)?;
-    Ok((staged, id))
-}
-
-pub(crate) fn publish_creation(
-    path: &Path,
-    staged: StoredFile,
-    after: &Fingerprint,
-    id: &Fingerprint,
-) -> Result<(), WriteError> {
     write::bib::ours(path)?;
     staged.create_original().map_err(|error| match error.kind() {
         std::io::ErrorKind::AlreadyExists => WriteProblem::Changed,
         _ => WriteProblem::NotWritten,
     })?;
-    if identity(path).as_ref() != Some(id) || !holds(path, after) {
+    if identity(path) != Some(id) || !holds(path, &after) {
         return Err(WriteProblem::NotWritten.into());
     }
     Ok(())

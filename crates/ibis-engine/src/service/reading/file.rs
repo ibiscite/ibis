@@ -69,8 +69,6 @@ impl Engine {
     }
 }
 
-impl Engine {}
-
 /// A plain name for the file, from its title and type, with no path in it.
 fn file_name(title: &str, media_type: &str) -> String {
     let stem: String = title

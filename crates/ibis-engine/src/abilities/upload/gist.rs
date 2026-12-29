@@ -21,6 +21,7 @@ pub(super) const MAX_FILE_BYTES: usize = 1024 * 1024;
 pub(super) fn create(sending: &Sending, files: Files) -> Result<Sent, EngineError> {
     let &Sending {
         engine,
+        permit,
         token,
         title,
         cancel,
@@ -43,6 +44,7 @@ pub(super) fn create(sending: &Sending, files: Files) -> Result<Sent, EngineErro
         .collect();
     let body = json!({"description": title, "public": false, "files": contents});
     cancel.check()?;
+    permit.check().map_err(|_| refused())?;
     let api = Url::parse(API).map_err(|_| refused())?;
     let response = engine
         .online_http(cancel)?

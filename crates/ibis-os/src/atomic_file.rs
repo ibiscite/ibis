@@ -104,6 +104,16 @@ impl AtomicFile {
         })
     }
 
+    /// Stage a private copy even when this save will also create its folder.
+    pub fn private_copy(path: &Path, bytes: &[u8]) -> io::Result<Self> {
+        let beside = path.parent().filter(|parent| !parent.exists()).unwrap_or(path);
+        let mut staged = Self::sibling(beside, None)?;
+        staged.path = path.to_owned();
+        staged.temporary.file.write_all(bytes)?;
+        staged.temporary.expected = Some(contents(bytes));
+        Ok(staged)
+    }
+
     /// A complete file at a destination chosen by the person.
     pub fn export(path: &Path, bytes: &[u8]) -> io::Result<Self> {
         let mut staged = Self::shared(path)?;
@@ -187,6 +197,19 @@ impl AtomicFile {
 pub struct StoredFile(AtomicFile);
 
 impl StoredFile {
+    /// Open the staged bytes for the logbook while they still have this name.
+    pub fn reader(&self, destination: &Path) -> io::Result<File> {
+        let stage = &self.0.temporary;
+        if self.0.path != destination || !stage.named(&stage.path) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let file = File::open(&stage.path)?;
+        if identity(&file).is_none() || identity(&file) != identity(&stage.file) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(file)
+    }
+
     /// Like [`AtomicFile::replace`], without waiting for the disk again.
     pub fn replace(self) -> io::Result<()> {
         let path = self.0.path.clone();

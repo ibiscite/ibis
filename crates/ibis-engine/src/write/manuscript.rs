@@ -1,12 +1,11 @@
-//! One key renamed where a plain-text manuscript cites it, or one citation
-//! written where a `[cite: …]` mark stands, kept and undone
-//! like a `.bib` change: the earlier bytes go to the library backups first,
-//! and the one undo puts them back only while the file is as the change left it.
-use super::store::Locked;
-use super::{Proposals, Target, WriteError, WriteProblem, bib, change};
+//! One key renamed where a manuscript cites it, or one citation
+//! written where a `[cite: …]` mark stands.
+use super::Locked;
+use super::{Proposals, Target, WriteError, WriteProblem, bib};
 use crate::Cancellation;
 use crate::chosen::Chosen;
-use ibis_core::contract::{Cited, Fingerprint, MAX_TEXT_BYTES, Manuscript, Place, TextKind};
+use crate::logbook::{self, text};
+use ibis_core::contract::{Fingerprint, MAX_TEXT_BYTES, Place, TextKind};
 use ibis_core::syntax::manuscript;
 use ibis_sources::document::without_bom;
 use std::collections::BTreeMap;
@@ -92,11 +91,11 @@ impl Keys {
     }
 
     /// The keys `change` replaces, one for each citation.
-    pub(super) fn replaced<'a>(&'a self, change: &'a Renamed) -> impl Iterator<Item = &'a str> {
+    pub(super) fn replaced<'a>(&'a self, change: &'a Renamed) -> impl Iterator<Item = (usize, &'a str)> {
         change
             .changed
             .iter()
-            .map(|&index| self.read.cited[index].value.as_str())
+            .map(|&index| (index, self.read.cited[index].value.as_str()))
     }
 
     /// Whether `after` cites what the manuscript cited, in the same order, with
@@ -184,8 +183,7 @@ pub(crate) fn renamed<'a>(
     })
 }
 
-/// Write `from` as `to` on `line` of the manuscript, keeping the earlier
-/// bytes for the one undo the returned token names.
+/// Write `from` as `to` on `line` of the manuscript.
 pub(crate) fn rename_key(
     store: &Proposals,
     path: &Path,
@@ -208,17 +206,9 @@ pub(crate) fn rename_key(
     .ok_or(WriteProblem::Changed)?;
     let mut after = before.clone();
     after.replace_range(change.line, &change.after);
-    let named = |index, key| {
-        if change.changed.binary_search(&index).is_ok() {
-            to
-        } else {
-            key
-        }
-    };
-    if !keys.cited_as(&after, named, cancel) {
-        return Err(WriteProblem::Changed.into());
-    }
-    write(&store, &target, to, &before, &after, cancel)
+    let places: Vec<_> = change.changed.into_iter().map(|i| (i, to)).collect();
+    let step = text::step(&target.resolved, &before, &after, text::Change::Keys(&places))?;
+    make(&store, &target, "rename-key", to, step, cancel)
 }
 
 /// The mark at `place` of `text`, with its line and what the line becomes.
@@ -257,9 +247,7 @@ pub(crate) struct Fill<'a> {
     pub keys: &'a [String],
 }
 
-/// Write a citation where its mark stands, keeping the earlier bytes for the
-/// one undo the returned token names. The text must then cite those keys
-/// there, and otherwise what it cited before.
+/// Write a citation where its mark stands.
 pub(crate) fn fill(
     store: &Proposals,
     path: &Path,
@@ -268,7 +256,6 @@ pub(crate) fn fill(
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     let target = target(path)?;
-    let kind = TextKind::of(path).ok_or(WriteProblem::Invalid)?;
     let store = store.lock()?;
     let before = bib::read(path)?;
     if Fingerprint::of_bytes(before.as_bytes()) != *original {
@@ -276,52 +263,35 @@ pub(crate) fn fill(
     }
     let change = filled(&before, fill.place, fill.words, fill.citation).ok_or(WriteProblem::Changed)?;
     let mut after = before.clone();
-    after.replace_range(change.range, fill.citation);
-    let read = |text: &str| {
-        let read = manuscript::scan(kind, without_bom(text), &|| cancel.is_cancelled());
-        read.complete().then_some(read)
-    };
-    let (Some(old), Some(new)) = (read(&before), read(&after)) else {
-        return Err(WriteProblem::Changed.into());
-    };
-    let earlier = |cited: &&Cited| (cited.place.line, cited.place.column) < (fill.place.line, fill.place.column);
-    let first: usize = old
-        .citations
-        .iter()
-        .take_while(earlier)
-        .map(|cited| cited.cites.len())
-        .sum();
-    let mut expected = cited_keys(&old);
-    expected.splice(first..first, fill.keys.iter().map(String::as_str));
-    if cited_keys(&new) != expected
-        || new.marks.len() + 1 != old.marks.len()
-        || new.problems.len() != old.problems.len()
-    {
-        return Err(WriteProblem::Changed.into());
-    }
-    write(&store, &target, &fill.keys.join(", "), &before, &after, cancel)
+    after.replace_range(change.range.clone(), fill.citation);
+    let mark = text::Change::Mark(change.range, fill.keys);
+    let step = text::step(&target.resolved, &before, &after, mark)?;
+    make(&store, &target, "fill-mark", &fill.keys.join(", "), step, cancel)
 }
 
-fn cited_keys(read: &Manuscript) -> Vec<&str> {
-    (read.citations.iter())
-        .flat_map(|cited| cited.cites.iter().map(|cite| cite.key.as_str()))
-        .collect()
-}
-
-/// Write a document that cites `key` now, with its one undo.
-fn write(
+fn make(
     store: &Locked,
     target: &Target,
+    action: &str,
     key: &str,
-    before: &str,
-    after: &str,
+    step: logbook::Step,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
-    let plan = change::Plan {
-        step: change::Step::Repair { key: key.into() },
-        ..change::Plan::edit(target, before, after)
+    let name = target.path.file_name().unwrap_or_default().to_string_lossy();
+    let title = crate::catalogue::say(
+        crate::catalogue::language(),
+        "home-fix-renamed",
+        &[("document", &name), ("key", key)],
+    );
+    let change = logbook::Change::by_person(action, title, vec![step])?;
+    let check = || {
+        super::cancelled(cancel)?;
+        if std::fs::canonicalize(&target.path).ok().as_ref() != Some(&target.resolved) {
+            return Err(WriteProblem::LinkMoved.into());
+        }
+        Ok(())
     };
-    change::write(store, plan, |_| Ok(()), || Ok(()), cancel)
+    Ok(store.logbook().make(store, change, &check)?.change)
 }
 
 #[cfg(test)]

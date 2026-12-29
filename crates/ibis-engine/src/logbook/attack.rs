@@ -2,7 +2,7 @@
 //! consults Better BibTeX discovery. Red assertions are the promises under test.
 use super::*;
 use crate::test_support::TestHome;
-use crate::write::{change, project};
+use crate::write::{project, undo};
 use ibis_core::contract::{Language, Record as Work};
 use std::fs;
 use std::process::Command;
@@ -97,8 +97,8 @@ impl Paper {
         self.attempt(keys, || true).unwrap().unwrap().undo
     }
 
-    fn undo(&self, id: &Fingerprint) -> Result<change::Undone, WriteError> {
-        change::undo(&self.store, &self.path, id, &Cancellation::default())
+    fn undo(&self, id: &Fingerprint) -> Result<undo::Undone, WriteError> {
+        undo::undo(&self.store, &self.path, id, &Cancellation::default())
     }
 
     fn news(&self) -> Option<String> {
@@ -273,7 +273,7 @@ probe!(offer, p, {
     p.save(&(original + "@inbook{chapter,crossref={cedar}}\n"));
     assert!(!p.undo(&id).unwrap().refused());
     p.save(&p.read().replace("@inbook{chapter,crossref={cedar}}\n", ""));
-    let offered = change::offer(&p.store, &id).is_some();
+    let offered = undo::offer(&p.store, &id).is_some();
     // The record still works when addressed directly.
     p.undo(&id).unwrap();
     assert!(!p.read().contains("cedar"));
@@ -602,6 +602,7 @@ probe!(stopped_undo, p, {
         let open = p.book.dir.join(format!("{OPEN}{}", id.as_str()));
         disk::rename(&p.book.place(&id), &open).unwrap();
         let line = Line::Undo {
+            originals: vec![],
             states: vec![vec![State::TakingBack]],
             marks: vec![None],
             at: now(),

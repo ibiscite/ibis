@@ -674,8 +674,11 @@ pub(super) fn checked_project(
             match read.check(key, Some(record)) {
                 crate::KeyCheck::In { .. } | crate::KeyCheck::Missing => {}
                 crate::KeyCheck::MayNameAnother {
-                    doubt: crate::Doubt::Fields, ..
-                } if read.record(key).is_some_and(|held| !ibis_sources::project::another_work(held, record)) => {}
+                    doubt: crate::Doubt::Fields,
+                    ..
+                } if read
+                    .record(key)
+                    .is_some_and(|held| !ibis_sources::project::another_work(held, record)) => {}
                 _ => return Err(ibis_core::contract::CitationError::ConflictingKey.into()),
             }
         }
