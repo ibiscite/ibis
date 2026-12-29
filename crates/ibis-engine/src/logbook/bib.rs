@@ -273,19 +273,27 @@ impl Carrier for Bib<'_> {
         let all = |why: Why| Ok((0..going.len()).map(|place| (place, why.clone())).collect());
         // A later change can count on the list as it is.
         if write::change::relied_on(files, "", &[self.0]) {
-            return all(Why::CantTell);
+            return all(Why::CantTell(None));
         }
         let moves: Vec<_> = going.iter().map(|edit| Move { edit, back: true }).collect();
         let text = write::bib::read(self.0)?;
         // Without them a name can still stand somewhere, for someone else.
         let without = moved(&text, &moves).ok();
         let rest = BibFile::for_adding(without.as_deref().unwrap_or(&text)).map_err(write::bib::problem)?;
-        let cited = needed::Cited::around(files, self.0);
-        let mut needed = Vec::new();
-        for (place, edit) in going.iter().enumerate() {
+        let gone = going.iter().map(|edit| {
             let [before, mut names] = [&edit.before, &edit.after].map(names);
             names.retain(|name| !before.contains(name));
-            let why = needed::why(&names, &rest, &cited).or(without.is_none().then_some(Why::CantTell));
+            names
+        });
+        let gone: Vec<_> = gone.collect();
+        let keys = gone.iter().flatten().filter_map(|name| match name {
+            Name::Key(key) => Some(key.clone()),
+            _ => None,
+        });
+        let cited = needed::Cited::around(files, self.0, keys);
+        let mut needed = Vec::new();
+        for (place, names) in gone.iter().enumerate() {
+            let why = needed::why(names, &rest, &cited).or(without.is_none().then_some(Why::CantTell(None)));
             needed.extend(why.map(|why| (place, why)));
         }
         Ok(needed)
@@ -298,7 +306,8 @@ impl Carrier for Bib<'_> {
 
     fn carry_out(&self, order: &Order<'_>, check: &dyn Fn() -> Result<(), WriteError>) -> Result<(), WriteError> {
         let before = write::bib::read(self.0)?;
-        let after = moved(&before, order.moves(&Document::Bib { path: self.0.into() })?)?;
+        let moves = order.moves(&Document::Bib { path: self.0.into() })?;
+        let after = moved(&before, moves)?;
         if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
             return Err(WriteProblem::TooLarge.into());
         }
@@ -307,6 +316,10 @@ impl Carrier for Bib<'_> {
         }
         let print = Fingerprint::of_bytes(before.as_bytes());
         let next = Fingerprint::of_bytes(after.as_bytes());
+        // Who needs what goes was asked of this very text.
+        if moves.iter().any(|edit| edit.back) && next != *order.mark {
+            return Err(WriteProblem::Changed.into());
+        }
         let staged = write::change::staged(self.0, after.as_bytes(), &print, &next)?;
         check()?;
         write::bib::check_same(&Target::real(self.0), &print, &Default::default())?;
