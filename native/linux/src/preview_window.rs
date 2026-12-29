@@ -304,7 +304,7 @@ pub fn active_page() -> Option<PickerReaderPage> {
     let reader = find_reader(|reader| reader.window.upgrade().is_some_and(|window| window.is_active()))?;
     reader.doc.get()?;
     let mut page = reader.page_meta()?.reader?;
-    page.typed = reader.pages_field.edited.get().then(||reader.page_field().text);
+    page.typed = reader.pages_field.edited.get().then(|| reader.page_field().text);
     (reader.reference.borrow().as_ref() == Some(&page.item)).then_some(*page)
 }
 

@@ -10,13 +10,24 @@ pub(super) fn same_source(old: &PickerScene, next: &PickerScene) -> bool {
         && old.field.typed == next.field.typed
         && old.field.set == next.field.set
         && old.format == next.format
-        && old.panel.is_none() && next.panel.is_none()
+        && old.panel.is_none()
+        && next.panel.is_none()
         && !next.searching
-        && old.sections.iter().flat_map(|s| &s.rows).eq(next.sections.iter().flat_map(|s| &s.rows))
+        && old
+            .sections
+            .iter()
+            .flat_map(|s| &s.rows)
+            .eq(next.sections.iter().flat_map(|s| &s.rows))
         && match (&old.citation, &next.citation) {
             (None, None) => true,
-            (Some(a), Some(b)) => !b.writing && a.text == b.text && a.references.iter()
-                .map(|r| (&r.id, &r.item, &r.details)).eq(b.references.iter().map(|r| (&r.id, &r.item, &r.details))),
+            (Some(a), Some(b)) => {
+                !b.writing
+                    && a.text == b.text
+                    && a.references
+                        .iter()
+                        .map(|r| (&r.id, &r.item, &r.details))
+                        .eq(b.references.iter().map(|r| (&r.id, &r.item, &r.details)))
+            }
             _ => false,
         }
 }
@@ -62,7 +73,11 @@ impl Picker {
                 && let Some((at, row)) = start.take()
                 && let Some(picker) = weak.upgrade()
                 && picker.drawn() == Some(at)
-                && picker.scene.borrow().as_ref().is_some_and(|s| s.field.typed == picker.typed.get())
+                && picker
+                    .scene
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|s| s.field.typed == picker.typed.get())
             {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
                 let provider = glib::uuid_string_random().to_string();

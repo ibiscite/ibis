@@ -92,7 +92,11 @@ impl Picker {
                     let Some(picker) = weak.upgrade() else { return };
                     let current = picker.scene.borrow().clone();
                     if let Some(scene) = current.as_deref()
-                        && scene.citation.as_ref().and_then(|c| c.references.get(reference)).is_some_and(|r| r.id == id)
+                        && scene
+                            .citation
+                            .as_ref()
+                            .and_then(|c| c.references.get(reference))
+                            .is_some_and(|r| r.id == id)
                     {
                         picker.press(
                             Drawn::new(scene, picker.clipboard_changes.get()),

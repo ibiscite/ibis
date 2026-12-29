@@ -174,7 +174,9 @@ impl Picker {
                 self.delivery.available()
             }
             PickerTask::Drag { provider, content } => self.start_drag(provider, content),
-            PickerTask::Capture { source: PickerCapture::Clipboard } => {
+            PickerTask::Capture {
+                source: PickerCapture::Clipboard,
+            } => {
                 if count == Some(self.clipboard_changes.get())
                     && let Ok(Some(text)) = self.search.clipboard().read_text_future().await
                     && count == Some(self.clipboard_changes.get())
@@ -186,12 +188,18 @@ impl Picker {
             PickerTask::CheckDocument {} => {
                 let _outside = Outside::new(self);
                 match chosen(gtk::FileDialog::new().open_future(Some(&window)).await) {
-                    PickerOutcome::Chosen { path: Some(path) } => self.search.activate_action("app.open-document", Some(&path.to_variant())).is_ok(),
+                    PickerOutcome::Chosen { path: Some(path) } => self
+                        .search
+                        .activate_action("app.open-document", Some(&path.to_variant()))
+                        .is_ok(),
                     PickerOutcome::Chosen { path: None } => true,
                     _ => false,
                 }
             }
-            PickerTask::Word { .. } | PickerTask::Permission { .. } | PickerTask::Capture { .. } | PickerTask::Chosen { .. } => false,
+            PickerTask::Word { .. }
+            | PickerTask::Permission { .. }
+            | PickerTask::Capture { .. }
+            | PickerTask::Chosen { .. } => false,
         };
         if ok {
             PickerOutcome::Done {}

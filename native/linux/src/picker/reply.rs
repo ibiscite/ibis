@@ -447,7 +447,13 @@ impl Picker {
                     let next = (hover.unwrap_or(over), focus.unwrap_or(inside));
                     state.set(next);
                     if let Some(picker) = weak.upgrade() {
-                        picker.press(at, PickerTouch::PauseNotice { say, paused: next.0 || next.1 });
+                        picker.press(
+                            at,
+                            PickerTouch::PauseNotice {
+                                say,
+                                paused: next.0 || next.1,
+                            },
+                        );
                     }
                 });
                 let motion = gtk::EventControllerMotion::new();
