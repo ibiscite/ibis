@@ -385,6 +385,7 @@ impl<'a> Connection<'a> {
         ) -> Result<ibis_core::contract::preview::PreviewReply, EngineError>,
     ) -> Result<ibis_core::contract::preview::PreviewReply, EngineError> {
         use ibis_core::contract::preview::{PreviewEffect, PreviewReply};
+        self.lend_files();
         let places = self.check_history().then(|| PdfPlaces::beside(&self.settings));
         let saved = settings.then(|| self.owner().view());
         let chosen = saved.as_ref().and_then(|s| s.cites().ok());

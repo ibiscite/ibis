@@ -184,11 +184,15 @@ impl Work {
                 Some(item.clone()),
                 self.words.with("home-pdf-detached", &[("file", pdf)]),
             ),
-            _ => {
-                let said = [
-                    Some(self.words.get("picker-online-undone")),
-                    self.words.pdfs_stay(&pdfs),
-                ];
+            step => {
+                let done = match step {
+                    change::Step::Change | change::Step::Repair { .. } | change::Step::Merge => {
+                        let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
+                        self.words.with("home-change-undone", &[("file", &file)])
+                    }
+                    _ => self.words.get("picker-online-undone"),
+                };
+                let said = [Some(done), self.words.pdfs_stay(&pdfs)];
                 (None, said.into_iter().flatten().collect::<Vec<_>>().join(" "))
             }
         };

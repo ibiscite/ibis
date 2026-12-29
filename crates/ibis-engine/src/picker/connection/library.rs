@@ -379,6 +379,16 @@ impl<'a> Connection<'a> {
         }
     }
 
+    /// A PDF opens before the first search takes up what the check found.
+    pub(super) fn lend_files(&self) {
+        let found = self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, Found::Zotero(check, _))) = &*found
+            && let Some(read) = &check.read
+        {
+            self.engine.lend_files(read);
+        }
+    }
+
     /// Accept staged results only at a search or opening boundary. The
     /// prepared reads also check the exact publication they started from.
     pub(super) fn take_found(&mut self) -> bool {
