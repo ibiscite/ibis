@@ -467,9 +467,19 @@ fn mode(path: &Path, bits: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap();
 }
 
+/// No permission holds the root user of a container back.
+#[cfg(unix)]
+fn as_root(p: &Paper) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    p.path.metadata().unwrap().uid() == 0
+}
+
 #[cfg(unix)]
 probe!(permissions, p, {
     use std::os::unix::fs::{PermissionsExt, symlink};
+    if as_root(&p) {
+        return;
+    }
     mode(&p.path, 0o444);
     assert!(p.attempt(&["cedar"], || true).is_err());
     mode(&p.path, 0o640);
@@ -618,6 +628,9 @@ os.execv(sys.argv[2],sys.argv[2:])",
 
 #[cfg(unix)]
 probe!(cleanup, p, {
+    if as_root(&p) {
+        return;
+    }
     // Make the close rename fail, then give the directory back to recovery.
     let result = p.attempt(&["cedar"], || {
         mode(&p.book.dir, 0o500);
