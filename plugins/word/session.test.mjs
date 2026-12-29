@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { leftToSettle } from "./client.mjs";
-import { sceneKey, watchQuery, paneRequest, pickerSession } from "./session.mjs";
+import { numberedRows, sceneKey, watchQuery, paneRequest, pickerSession } from "./session.mjs";
 
 test("a finished write says everything it left, in one order", () => {
   const say = { edited: count => `edited ${count}`, held: count => `held ${count}`, list: () => "list", library: () => "library" };
@@ -165,8 +165,22 @@ test("an expired Word write cannot start late and a write already begun stays un
 });
 
 
+test("only fully visible references in a settled drawing take numbered keys", () => {
+  const keys = [{key:"1"}, {key:"2"}];
+  const scene = {field:{typed:4}, buttons:[{id:"cite-row",keys}], row_menus:[{rows:[0,2,3,4]}]};
+  const rows = [-1,1,2,3,4].map(top => ({getBoundingClientRect:()=>({top,bottom:top+1})}));
+  const read = typed => numberedRows(scene,typed,{top:0,bottom:4.5},rows).map(n => [n.row,n.chord.key]);
+  assert.deepEqual(read(4), [[2,"1"],[3,"2"]]);
+  assert.deepEqual(read(5), []);
+  scene.searching = true;
+  assert.deepEqual(read(4), []);
+});
+
 test("a missing handler cannot report that a task succeeded", async () => {
-  for (const item of [{task:"chosen", works:[]}, {task:"close"}, {task:"save-file"}]) {
+  for (const item of [{task:"chosen", works:[]}, {task:"close"}, {task:"save-file"},
+    {task:"share",works:[]}, {task:"quick-look"}, {task:"copy-file"}, {task:"share-file"}, {task:"restart"},
+    {task:"enable-login"}, {task:"restart-update"}, {task:"copy-crash-report"}, {task:"locate-library"}, {task:"use-own-library"},
+    {task:"capture",source:"clipboard-match"}, {task:"capture",source:"screenshot"}]) {
     const {pane, task, receipts} = paneSession(assert.fail);
     await pane.open();
     task(item);

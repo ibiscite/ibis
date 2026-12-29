@@ -609,13 +609,18 @@ static async Task CheckPickerMessages()
         },
         Copy: (_, guard) => Task.FromResult(guard.Value == 33 && Called()),
         Drag: drag => Called() && drag is { Provider: "test", Content.Text: "Vale" },
-        Capture: (_, _) => Task.FromResult<string?>(Called() ? "Vale" : null),
-        Open: _ => Try(), Reveal: _ => Called(), Read: _ => Called(),
+        Capture: (_, _) => { Run(); return Task.FromResult<PickerOutcome>(new PickerOutcomeText("Vale")); },
+        QuickLook: preview => preview.Files is [{ Attachment.Length: 64 }] ? Try() : Task.FromResult(false),
+        Share: works => works.Length == 1 && Called(),
+        Open: _ => Try(), Reveal: _ => Called(), Read: read => read.Attachment?.Length == 64 && Called(),
         ChooseFile: _ => { Run(); return Task.FromResult<string?>(null); },
         SaveFile: _ => Task.FromResult<string?>(Called() ? "test.pdf" : null),
         Settings: _ => Called(), Permission: _ => Try(), Home: _ => Called(), Chosen: _ => Called(),
-        ChooseLibrary: Try, CheckDocument: Try, Word: _ => Try(), PracticeComplete: _ => Called(),
-        Reload: Try, ResetPosition: Run, Help: Run, Close: Run);
+        ChooseLibrary: Try, CheckDocument: Try, Word: _ => Try(), PracticeComplete: practice => practice.Items is [{ SuppressAuthor: true }] && Called(),
+        EnableLogin: Try, RestartUpdate: version => version == "1.2.3" ? Try() : Task.FromResult(false),
+        CopyCrashReport: (written, guard) => written == 7 && guard.Value == 33 ? Try() : Task.FromResult(false),
+        LocateLibrary: Called, UseOwnLibrary: Called,
+        Reload: Try, ResetPosition: Run, Help: Try, Close: Run);
 
     foreach (var mode in new[] { "success", "failure", "retired" })
     {
@@ -625,6 +630,13 @@ static async Task CheckPickerMessages()
         {
             calls = 0;
             var reply = await consumer.Answer(news, mode != "retired", actions);
+            if (news.Task is PickerTaskRestart or PickerTaskCopyFile or PickerTaskShareFile)
+            {
+                if (calls != 0 || reply?.Outcome is not PickerOutcomeFailed || reply.Id != news.Id ||
+                    await consumer.Answer(news, true, actions) is not null)
+                    throw new Exception("A Mac-only task was accepted or retried.");
+                continue;
+            }
             if (reply?.Id != news.Id || await consumer.Answer(news, true, actions) is not null ||
                 calls != (mode == "retired" ? 0 : 1))
                 throw new Exception($"Expected one answer to {news.Task.GetType().Name} in {mode}.");
@@ -648,6 +660,9 @@ static async Task CheckPickerMessages()
     }
     fail = false;
     calls = 0;
+    if (await actions.Perform(new PickerTaskNews("clipboard", 7, new PickerTaskCapture(PickerCapture.ClipboardMatch))) is not PickerOutcomeFailed ||
+        await actions.Perform(new PickerTaskNews("image", 7, new PickerTaskCapture(PickerCapture.Screenshot))) is not PickerOutcomeFailed || calls != 0)
+        throw new Exception("An unguarded clipboard read reached the app.");
     var refused = actions with { Word = _ => Task.FromResult(false), Reload = () => Task.FromResult(false) };
     foreach (var request in tasks.Where(t => t.Task is PickerTaskWord or PickerTaskReload))
         if (await refused.Perform(request) is not PickerOutcomeFailed)
@@ -668,7 +683,7 @@ static async Task CheckPickerMessages()
     waiting.SetResult(false);
     if (await pending is not { Outcome: PickerOutcomeFailed })
         throw new Exception("A declined copy needs an answer.");
-    foreach (var news in tasks.Where(t => t.Task is PickerTaskDeliver or PickerTaskCopy))
+    foreach (var news in tasks.Where(t => t.Task is PickerTaskDeliver or PickerTaskCopy or PickerTaskCopyCrashReport))
         if (await actions.Perform(news with { ClipboardGuard = null }) is not
             (PickerOutcomeDelivered { Effect: DeliveryEffectStopped } or PickerOutcomeFailed) || calls != 0)
             throw new Exception("A missing clipboard count authorized a write.");

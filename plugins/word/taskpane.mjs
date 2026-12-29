@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { bibliographyEditor, engineCall, leftToSettle, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, typedWords, typedReview, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { afterRepair, zoomPage, excelSelection, sameItem, NothingAdded, citationValues, copyText, reviewCitations, watchQuery, paneRequest, sceneKey, pickerSession as engineSession } from "./session.mjs";
+import { afterRepair, zoomPage, excelSelection, sameItem, NothingAdded, citationValues, copyText, reviewCitations, watchQuery, paneRequest, sceneKey, numberedRows, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -541,7 +541,8 @@ export function mountPane(page, office, word, host, platform) {
     const notice = element("div", "picker-notes");
     const speech = element("div", "picker-speech");
     speech.setAttribute("role", "status");
-    list.before(speech, notice, context);
+    // A no-match card can offer recovery above the closest results.
+    list.before(speech, notice, context, empty);
     function announce(change) {
       if (!change) return;
       const speak = lines => speech.replaceChildren(lines.filter(Boolean).join(" "));
@@ -665,7 +666,7 @@ export function mountPane(page, office, word, host, platform) {
           } else line(citation);
           line(panel.preview?.entry?.text);
         } else if (panel.panel === "ask") {
-          panel.text.forEach(line);
+          for (const paragraph of panel.text) context.append(element("div", "review-text", paragraph));
           line(panel.changes?.summary);
           for (const text of [panel.sends, panel.changes?.diff])
             if (text) context.append(element("pre", null, text));
@@ -675,8 +676,8 @@ export function mountPane(page, office, word, host, platform) {
           [paper.heading,...paper.publication,paper.citation?.text,paper.entry?.text,paper.note,...paper.history??[]].forEach(line);
           actions(panel.buttons);
         }
-        actions([panel.close ?? "escape"]);
-        if (panel.close && panel.close !== "escape") actions(["escape"]);
+        if (panel.close && panel.close !== "escape") actions([panel.close]);
+        if (!panel.buttons?.includes("escape")) actions(["escape"]);
       } else {
         if (scene.searching || catalog.libraries.some(l => l.condition === "loading")) context.append(element("progress"));
         line(scene.hint);
@@ -752,7 +753,27 @@ export function mountPane(page, office, word, host, platform) {
         empty.append(...buttons.flatMap(id => control(next,id)));
       }
       shown?.(scene,rows()[scene.marked], catalog);
+      if (numbering) drawNumbers();
+
     }
+    const viewport = list.closest(".scroller") ?? list;
+    let numbering = false;
+    function numbers() {
+      const rect = viewport.getBoundingClientRect();
+      return numberedRows(scene, session.typed(), {top:Math.max(0, rect.top), bottom:Math.min(innerHeight, rect.bottom)},
+        [...list.querySelectorAll(".choice")]);
+    }
+    function drawNumbers() {
+      for (const cap of list.querySelectorAll(".number-key")) cap.remove();
+      if (numbering) for (const {node,chord} of numbers())
+        node.append(element("kbd","number-key",chord.key));
+    }
+    function clearNumbers() {
+      if (numbering) { numbering = false; drawNumbers(); }
+    }
+    viewport.addEventListener("scroll", () => { if (numbering) drawNumbers(); });
+    input.addEventListener("keyup", event => { if (["Alt","Meta"].includes(event.key)) clearNumbers(); });
+    input.addEventListener("blur", clearNumbers);
     session.watch({
       draw, write, written, query: () => input.value, close, failed:showError,
       opened: result => {
@@ -785,10 +806,19 @@ export function mountPane(page, office, word, host, platform) {
     input.addEventListener("keydown", event => {
       if (busy || !scene || composing() || event.isComposing || event.keyCode===229) return;
       const plain = !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
+      if (!event.repeat && ["Alt","Meta"].includes(event.key)) {
+        numbering = true;
+        drawNumbers();
+      }
       const spec = sceneKey(event, scene.buttons);
       if (event.key === "Enter" || spec) event.preventDefault();
       if (spec) {
-        if (!(choose && spec.id === "add")) void click(spec.id);
+        if (spec.id === "cite-row") {
+          const target = numbers().find(({chord}) => chord.key === event.key);
+          if (target && !event.repeat) void click(spec.id, {at:"row",row:target.row});
+        } else if (spec.id === "focus-footer") {
+          (choose ? context.querySelector("fluent-button:not([disabled])") : insert)?.focus();
+        } else if (!(choose && spec.id === "add")) void click(spec.id);
       } else if (plain && !scene.panel) {
         const steps = {ArrowDown:1, ArrowUp:-1, PageDown:10, PageUp:-10}[event.key];
         if (steps || (event.key === "Backspace" && !input.value)) {
@@ -1103,7 +1133,7 @@ export function mountPane(page, office, word, host, platform) {
     const scene = library.state();
     if (scene?.panel?.panel !== "details" || event.target === form) return;
     const spec = sceneKey(event, scene.buttons);
-    if (spec) { event.preventDefault(); void library.click(spec.id); }
+    if (spec && spec.id !== "focus-footer" && spec.id !== "cite-row") { event.preventDefault(); void library.click(spec.id); }
   });
   for(const [field,control,event] of [[citeLocator.term,"locator-kind","change"],[citeLocator.value,"locator-value","input"],
     [get("prefix"),"prefix","input"],[get("suffix"),"suffix","input"],[form,"show-as","change"]]){

@@ -5,6 +5,8 @@ struct SceneBody: View {
     @FocusState private var focusedNotice: String?
     @State private var hoveredNotice: UInt64?
     @FocusState private var focusedReference: String?
+    @FocusState private var footer: String?
+    @State private var rows: [UInt64] = []
     private var scale: PickerScale { PickerScale(driver.textSize) }
 
     var body: some View {
@@ -35,9 +37,13 @@ struct SceneBody: View {
                         HStack {
                             if let id = scene.formatButton { button(id, in: scene, title: scene.format) }
                             else { Text(verbatim: scene.format) }
-                            buttons(scene.footer, in: scene)
+                            ForEach(scene.footer, id: \.self) { id in
+                                button(id, in: scene).focused($footer, equals: id)
+                            }
                             Spacer()
-                            if let main = scene.main { button(main, in: scene).buttonStyle(.borderedProminent) }
+                            if let main = scene.main { button(main, in: scene).buttonStyle(.borderedProminent).focused($footer, equals: main) }
+                        }.onChange(of: driver.focusFooter) {
+                            footer = scene.main ?? scene.footer.last
                         }
                     }
                 }
@@ -70,6 +76,7 @@ struct SceneBody: View {
         if let spec = scene.buttons.first(where: { $0.id == id }) {
             Button {
                 driver.press(.button(id: id, on: on), on: scene)
+                driver.press(.used(button: id, mouse: true), on: scene)
             } label: {
                 HStack {
                     if spec.checked == true { Image(systemName: "checkmark") }
@@ -148,6 +155,12 @@ struct SceneBody: View {
                         }
                     }
                 }
+            }.onPreferenceChange(VisibleRows.self) { indices in
+                let ordered = indices.sorted()
+                MainActor.assumeIsolated {
+                    rows = ordered
+                    driver.visibleRows = ordered
+                }
             }.onChange(of: scene.marked) { _, mark in if let mark { proxy.scrollTo(mark) } }
         }
     }
@@ -156,6 +169,11 @@ struct SceneBody: View {
         let place = scene.rowMenus.first { $0.rows.contains(index) }
         let ref = scene.citation?.references.first { $0.item == row.id && $0.added }
         return HStack {
+            if driver.numbering, driver.settled, let number = rows.firstIndex(of: index),
+               let command = scene.buttons.first(where: { $0.id == "cite-row" && $0.off == nil }),
+               command.keys.indices.contains(number) {
+                PickerKeycap(glyph: command.keys[number].key)
+            }
             ResultRow(row: row, highlighted: scene.marked == index, emphasized: false,
                       added: ref != nil, note: ref?.note, size: driver.catalog?.density ?? .medium,
                       showItemType: driver.catalog?.showItemType ?? true)
@@ -173,6 +191,13 @@ struct SceneBody: View {
             scene.marked == index ? Color.accentColor.opacity(0.16) : .clear,
             in: RoundedRectangle(cornerRadius: DesignTokens.radiusControl)
         )
+            .background {
+                GeometryReader { proxy in
+                    let bounds = proxy.bounds(of: .scrollView)
+                    let visible = bounds.map { $0.minY <= 0 && $0.maxY >= proxy.size.height } ?? false
+                    Color.clear.preference(key: VisibleRows.self, value: visible && place != nil ? [index] : [])
+                }
+            }
             .onDrag { driver.citationDrag(scene, row: index) }
             .contextMenu {
                 if let place {
@@ -215,6 +240,12 @@ struct SceneBody: View {
                         .focused($focusedReference, equals: ref.id)
                         .onTapGesture { focusedReference = ref.id }
                         .onMoveCommand { direction in
+                            if direction == .left || direction == .right {
+                                let next = index + (direction == .left ? -1 : 1)
+                                if line.references.indices.contains(next) { focusedReference = line.references[next].id }
+                                else if direction == .right { driver.window?.focusSearch() }
+                                return
+                            }
                             guard ref.added, direction == .up || direction == .down else { return }
                             driver.press(.reorder(reference: UInt64(index), steps: direction == .up ? -1 : 1), on: scene)
                         }
@@ -224,13 +255,21 @@ struct SceneBody: View {
                             }
                         }
                         Spacer()
-                        let choices = ref.menu.flatMap(\.buttons)
+                        let choices = ref.menu.first?.buttons ?? []
                         buttons(choices.filter { $0 != "repeat" }, in: scene, on: .reference(reference: UInt64(index)))
                     }.contextMenu {
-                        buttons(ref.menu.flatMap(\.buttons), in: scene, on: .reference(reference: UInt64(index)))
+                        ForEach(ref.menu.indices, id: \.self) { at in
+                            let group = ref.menu[at]
+                            Section {
+                                buttons(group.buttons, in: scene, on: .reference(reference: UInt64(index)))
+                            } header: {
+                                if let label = group.label { Text(verbatim: label) }
+                            }
+                        }
                     }
                 }
             }.frame(maxHeight: min(130, CGFloat(line.references.count) * 50))
+                .onChange(of: driver.moveToken) { focusedReference = line.references.last(where: { $0.added })?.id }
         }
     }
 
@@ -279,7 +318,7 @@ struct SceneBody: View {
                         Text(verbatim: changes.diff).monospaced()
                     }
                 }.textSelection(.enabled)
-            }
+            }.id(text)
             HStack {
                 if let first = ids.first { button(first, in: scene).buttonStyle(.borderedProminent) }
                 buttons(Array(ids.dropFirst()), in: scene)
@@ -368,5 +407,39 @@ private extension PickerSectionKind {
         case .recentlyAdded: .recentlyAdded
         case .pasted: .pasted
         }
+    }
+}
+
+private struct VisibleRows: PreferenceKey {
+    static let defaultValue: [UInt64] = []
+    static func reduce(value: inout [UInt64], nextValue: () -> [UInt64]) { value += nextValue() }
+}
+
+struct PickerHelp: View {
+    let groups: [PickerShortcutGroup]
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                    ForEach(groups.indices, id: \.self) { index in
+                        let group = groups[index]
+                        Text(verbatim: group.title).font(.headline)
+                        ForEach(group.items.indices, id: \.self) { position in
+                            let item = group.items[position]
+                            HStack {
+                                Text(verbatim: item.label)
+                                Spacer()
+                                ForEach(item.keys, id: \.self) { key in
+                                    PickerKeycap(glyph: PickerActionKey(key)?.glyph ?? key.key)
+                                }
+                            }.accessibilityValue(item.keys.map(\.words).joined(separator: ", "))
+                        }
+                    }
+                }
+            }
+            Button(PickerWords.text(.done)) { close() }.keyboardShortcut(.cancelAction)
+        }.padding(DesignTokens.gapPage).frame(width: 480, height: 420)
     }
 }

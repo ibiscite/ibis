@@ -13,6 +13,10 @@ Ibis has no account or telemetry. Optional online actions send the identifier
 or link you ask Ibis to look up, check, or archive.
 [Privacy](PRIVACY.md) explains each data flow.
 
+We want the complete local app, engine and Ibis integrations to stay free
+without an Ibis account or subscription. Other apps and services may have
+their own terms.
+
 ## Install
 
 ### Mac
@@ -138,20 +142,31 @@ adding permission in the same settings pane. For setup details, follow the
 Set up Ibis for me: https://ibiscite.org/setup
 ```
 
+## Citing Ibis
+
+If you used Ibis in your research, choose **Cite this repository** on
+[GitHub](https://github.com/ibiscite/ibis) or use [CITATION.cff](CITATION.cff).
+Credit **Ibis contributors** and include the version you used. For a Nightly
+build, link to its commit so readers can find the code after the download changes.
+
 ## Help and feedback
 
-Bug reports and feature requests are welcome through the [GitHub issue forms](https://github.com/ibiscite/ibis/issues/new/choose).
-The maintainer triages reports. Use invented examples and omit private library records and document text.
-For questions, use [Discussions](https://github.com/ibiscite/ibis/discussions) or
-email [diyanko@ibiscite.org](mailto:diyanko@ibiscite.org).
-Report vulnerabilities through the [private channels in the security policy](SECURITY.md).
+[Ask a question](https://github.com/ibiscite/ibis/discussions/categories/q-a),
+[share an idea](https://github.com/ibiscite/ibis/discussions/categories/ideas)
+or [report a problem](https://github.com/ibiscite/ibis/issues/new?template=bug_report.yml).
+Without a GitHub account, email [diyanko@ibiscite.org](mailto:diyanko@ibiscite.org).
+Use made-up examples and leave out private data.
+[Report security problems privately](SECURITY.md).
 
-Ibis is a solo project. The maintainer and their AI agents write it.
-Report public bugs through [GitHub Issues](https://github.com/ibiscite/ibis/issues). For development, see [GUIDE.md](GUIDE.md).
-Open work is in [one issue](https://github.com/ibiscite/ibis/issues/3373).
+You can [help shape Ibis](CONTRIBUTING.md) by trying a workflow, checking a
+translation or describing a citation that looks wrong. Small fixes, tests
+and documentation are welcome too. See [open work](https://github.com/ibiscite/ibis/issues/3373)
+and the [development guide](GUIDE.md).
 
 ## License
 
-[AGPL-3.0-or-later](LICENSE). See [notices](NOTICE.md),
+The app and engine use [AGPL-3.0-or-later](LICENSE). Several integrations,
+including [Obsidian](plugins/obsidian/LICENSE) and the [AI plugin](plugins/ibis/LICENSE),
+use MIT. Check the licence in the component you want to reuse. See [notices](NOTICE.md),
 [name and logo policy](TRADEMARKS.md), [security](SECURITY.md) and
 [plugin notice](docs/plugin-terms.md).

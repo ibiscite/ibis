@@ -9,6 +9,40 @@ public sealed partial class PickerWindow
 {
     private readonly Queue<(PickerEngine Client, PickerTaskNews News)> tasks = new();
     private bool carrying;
+    private readonly PanicReport? crashReport = PanicReport.Latest();
+
+    // The daemon writes small, title-free local reports. Only enumerate
+    // metadata until the matching copy button is pressed.
+    private sealed record PanicReport(string Path, DateTime Modified)
+    {
+        internal ulong Written => (ulong)new DateTimeOffset(Modified).ToUnixTimeSeconds();
+
+        internal static PanicReport? Latest()
+        {
+            if (WindowsLoginItem.TestProfile || !NativeLanguage.MayTouchOwn) return null;
+            string? root = Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR") ?? Environment.GetEnvironmentVariable("APPDATA");
+            if (string.IsNullOrEmpty(root) || !System.IO.Path.IsPathFullyQualified(root)) return null;
+            try
+            {
+                var folder = new DirectoryInfo(System.IO.Path.Combine(root, "com.ibiscite.ibis", "crash"));
+                if (!folder.Exists || folder.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+                var file = folder.EnumerateFiles("panic-*.txt").Where(f => !f.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    .MaxBy(f => f.LastWriteTimeUtc);
+                return file is null ? null : new PanicReport(file.FullName, file.LastWriteTimeUtc);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        }
+
+        internal string? Read()
+        {
+            var file = new FileInfo(Path);
+            if (!file.Exists || file.Attributes.HasFlag(FileAttributes.ReparsePoint) ||
+                file.LastWriteTimeUtc != Modified || file.Length is 0 or > 65536) return null;
+            using var reader = file.OpenText();
+            string text = reader.ReadToEnd();
+            return text.StartsWith("Ibis daemon panic\n", StringComparison.Ordinal) ? text : null;
+        }
+    }
 
     // The activation pipe and the paste worker can check a delivery without touching the window. Each cancellation
     // starts a new turn, and a delivery holds only in the turn of the press that asked for it.
@@ -67,14 +101,21 @@ public sealed partial class PickerWindow
             Drag: drag => Current() && dragSource?.Supply(drag) is true,
             Capture: async (source, mark) =>
             {
-                string? text = await CaptureText(source, mark);
-                return Current() ? text : null;
+                var answer = await CaptureText(source, mark, Current);
+                return Current() ? answer : new PickerOutcomeFailed();
             },
             Open: open => Uri.TryCreate(open.Uri, UriKind.Absolute, out var link) &&
                 link.Scheme is "https" or "http" or "file" or "zotero"
                 ? LaunchAsync(open.Uri, open.Page) : Task.FromResult(false),
             Reveal: Reveal,
-            Read: read => OpenPreviewWindow(WinPreviewTarget.Reference(read.Item), read.Printed,
+            QuickLook: QuickLookPdfAsync,
+            Share: works =>
+            {
+                if (works.Length == 0 || OpenIbisWindow() is not { } home) return false;
+                home.ShareDraft(works.Select(work => work.Item).ToArray());
+                return true;
+            },
+            Read: read => OpenPreviewWindow(WinPreviewTarget.Reference(read.Item) with { Attachment = read.Attachment }, read.Printed,
                 libraryFile: openedLibrary?.File, fromPicker: AppWindow.IsVisible, words: read.Words),
             ChooseFile: choose => AskForFile(() => LibraryFilePicker.Pick(this,
                 choose.Extensions.Select(ext => ext.TrimStart('.')).ToArray(), null, title: choose.Title)),
@@ -141,10 +182,35 @@ public sealed partial class PickerWindow
                 notificationArea?.Notify(report);
                 return ok;
             },
-            PracticeComplete: EndPractice,
+            PracticeComplete: task => EndPractice(task),
+            UseOwnLibrary: () => EndPractice(ownLibrary: true),
+            LocateLibrary: () =>
+            {
+                if (!CanChooseLibraryFile || savedSettings is not { LibraryExtensions.Length: > 0 } ||
+                    openedLibrary is not { Condition: PickerLibraryCondition.Missing, File: { } missing }) return false;
+                ChooseLibraryFile(this, missing: missing);
+                return true;
+            },
+            EnableLogin: async () => Current() && AppWindow.IsVisible &&
+                await WindowsLoginItem.UpdateAsync(true) is { IsOn: true },
+            RestartUpdate: async version =>
+            {
+                var update = await client.AppUpdatesAsync(new UpdatesRequestRead(), closing.Token);
+                if (!Current() || !AppWindow.IsVisible || update.State != UpdatesState.Ready || update.ManagedBy is not null ||
+                    update.Version != version || SettingsUpdates.ReadyVersion != version || Search.Text.Length > 0 ||
+                    composing || scene?.Citation is not null || handingOff) return false;
+                return SettingsUpdates.Relaunch();
+            },
+            CopyCrashReport: async (written, guard) =>
+            {
+                bool Active() => Current() && AppWindow.IsVisible && GetForegroundWindow() == Handle;
+                if (!Active() || !Matches(guard) || crashReport is not { } report || report.Written != written ||
+                    report.Read() is not { } text) return false;
+                return await WriteCopy(text, null, null, guard, Active) is DeliveryEffectCopied { Reason: null };
+            },
             Reload: TryReloadLibrary,
             ResetPosition: () => PlacePopup(Handle, reset: true),
-            Help: () => ShowSettingsPage(SettingsPageId.Shortcuts),
+            Help: ShowKeyHelp,
             Close: () => DismissPopup(returnFocus: true));
     }
 
@@ -220,43 +286,58 @@ public sealed partial class PickerWindow
         }
     }
 
-    private async Task<string?> CaptureText(PickerCapture source, PickerGuard? guard)
+    private async Task<PickerOutcome> CaptureText(PickerCapture source, PickerGuard? guard, Func<bool> current)
     {
-        switch (source)
+        if (!AppWindow.IsVisible) return new PickerOutcomeFailed();
+        try
         {
-            case PickerCapture.Selection:
-                return !captureSuperseded && openedFor == capture ? capture?.Selection : null;
-            case PickerCapture.Clipboard when guard is { } start && Matches(start):
-                var data = Clipboard.GetContent();
-                if (!data.Contains(StandardDataFormats.Text)) return null;
-                string text = await data.GetTextAsync().AsTask(closing.Token);
-                return Matches(start) ? text : null;
-            case PickerCapture.Photo when guard is { } photo && Matches(photo):
-                var lines = await ScreenSnip.ReadCopiedAsync(closing.Token);
-                return Matches(photo) ? string.Join('\n', lines) : null;
-            case PickerCapture.Screen:
-                using (var request = CancellationTokenSource.CreateLinkedTokenSource(closing.Token))
-                {
-                    if (screenSearch is not null) return null;
-                    screenSearch = request;
-                    try
+            switch (source)
+            {
+                case PickerCapture.Selection when !captureSuperseded && openedFor == capture && capture?.Selection is { Length: > 0 } selected:
+                    return new PickerOutcomeText(selected);
+                case PickerCapture.Clipboard or PickerCapture.ClipboardMatch when guard is { } start && Matches(start):
+                    var data = Clipboard.GetContent();
+                    if (!data.Contains(StandardDataFormats.Text)) break;
+                    string text = await data.GetTextAsync().AsTask(closing.Token);
+                    if (Matches(start) && text.Length > 0) return new PickerOutcomeText(text);
+                    break;
+                case PickerCapture.Screenshot when guard is { } photo && Matches(photo):
+                    var lines = await ScreenSnip.ReadCopiedAsync(closing.Token);
+                    if (Matches(photo)) return new PickerOutcomeText(string.Join('\n', lines));
+                    break;
+                case PickerCapture.Photo:
+                    return await ReadPagePhotoAsync(current);
+                case PickerCapture.Screen when screenSearch is null:
+                    using (var request = CancellationTokenSource.CreateLinkedTokenSource(closing.Token))
                     {
-                        AppWindow.Hide();
-                        var result = await ScreenSnip.ReadAsync(Handle, request.Token);
-                        return result is null ? null : string.Join('\n', result);
-                    }
-                    finally
-                    {
-                        if (screenSearch == request)
+                        screenSearch = request;
+                        try
                         {
-                            screenSearch = null;
-                            if (!request.IsCancellationRequested) Activate();
+                            AppWindow.Hide();
+                            var result = await ScreenSnip.ReadAsync(Handle, request.Token);
+                            return result is null ? new PickerOutcomeDone() : new PickerOutcomeText(string.Join('\n', result));
+                        }
+                        finally
+                        {
+                            if (screenSearch == request)
+                            {
+                                screenSearch = null;
+                                if (current() && !request.IsCancellationRequested)
+                                {
+                                    AppWindow.Show();
+                                    ActivateScreenResult(targetWindow);
+                                    FocusPicker();
+                                }
+                            }
                         }
                     }
-                }
-            default:
-                return null;
+            }
         }
+        catch (ScreenSnip.UnavailableException error) when (error.Word == "ocrLanguage")
+        {
+            return new PickerOutcomeNoReader();
+        }
+        return new PickerOutcomeFailed();
     }
 
     private async Task<string?> AskForFile(Func<string?> ask)

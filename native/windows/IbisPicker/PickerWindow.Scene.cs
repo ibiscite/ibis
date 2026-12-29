@@ -55,7 +55,19 @@ public sealed partial class PickerWindow
         SetField(next.Field);
         ShowScene(next);
         Announce(next);
-        if (openingFact is { } fact)
+        if (AppWindow.IsVisible && next.Says.FirstOrDefault() is { Kind: PickerSayKind.Offer } offer)
+            Press(new PickerTouchShown(offer.Id));
+        if (searchScreenOnOpen)
+        {
+            openingFact = null;
+            if (!next.Searching)
+            {
+                searchScreenOnOpen = false;
+                if (typed == 0 && !composing && AppWindow.IsVisible && Named("cmd-SearchFromScreen") is { Off: null } command)
+                    PressButton(command.Id);
+            }
+        }
+        else if (openingFact is { } fact)
         {
             openingFact = null;
             if (typed == 0 && !composing && AppWindow.IsVisible && pendingDrop is null)
@@ -162,7 +174,11 @@ public sealed partial class PickerWindow
         {
             var (at, action) = down ?? Start();
             down = null;
-            if (action is not null) Press(at, new PickerTouchButton(action, on));
+            if (action is not null)
+            {
+                Press(at, new PickerTouchButton(action, on));
+                Press(at, new PickerTouchUsed(Mouse: true, Button: action));
+            }
         };
     }
 
@@ -275,8 +291,6 @@ public sealed partial class PickerWindow
         MainIcon.Visibility = Shown(MainIcon.Glyph.Length > 0);
         MainCap.Visibility = Shown(main.Keys.Any(key => PickerKeys.Written(key) == "Return"));
         Describe(MainButton, main, main.Keys.FirstOrDefault() is { } key ? PickerKeys.Shown(key) : "");
-        if (main.Id == "cite" && Named("copy") is { Off: null, Keys: [var copyKey, ..] } copy)
-            ToolTipService.SetToolTip(MainButton, $"{ToolTipService.GetToolTip(MainButton)}\n{copy.Label} ({PickerKeys.Shown(copyKey)})");
     }
 
     // The bands, from the search down
@@ -380,7 +394,7 @@ public sealed partial class PickerWindow
         bool empty = scene?.Empty is not null;
         bool covered = PanelArea.Visibility == Visibility.Visible || MenuArea.Visibility == Visibility.Visible;
         EmptyLibrary.Visibility = Shown(empty && !covered);
-        Results.Visibility = Shown(!empty && !covered);
+        Results.Visibility = Shown(!covered && (!empty || scene?.Sections.Any(s => s.Rows.Length > 0) == true));
         SuggestionArea.Visibility = ClueArea.Visibility = Shown(!covered);
         CitationFooter.Visibility = Shown(scene is not null &&
             (FooterButtons.Children.Count > 0 || FormatLabel.Text.Length > 0 || MainButton.Visibility == Visibility.Visible));

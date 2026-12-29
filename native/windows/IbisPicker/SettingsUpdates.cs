@@ -32,6 +32,7 @@ internal sealed class SettingsUpdates
     private string? problem;
     private static event Action<UpdatesResult>? BackgroundResult;
     private static string? notifiedVersion;
+    internal static string? ReadyVersion { get; private set; }
     internal static bool CanNotify(AppNotificationSetting setting) => setting == AppNotificationSetting.Enabled;
 
     private static string Text(string id) => SettingsDeclaration.Text(id);
@@ -206,6 +207,7 @@ internal sealed class SettingsUpdates
 
     private void Show(UpdatesResult result)
     {
+        RememberUpdate(result);
         shown = result;
         applying = true;
         if (checks is not null)
@@ -234,17 +236,22 @@ internal sealed class SettingsUpdates
     }
 
     /// <summary>Start the new version once this one has quit: it waits for this process, then takes over.</summary>
-    internal static void Relaunch()
+    internal static bool Relaunch()
     {
-        Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "ibis.exe"))
+        using var replacement = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "ibis.exe"))
         {
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = Path.GetTempPath(),
             ArgumentList = { "__apply_update", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) },
         });
+        if (replacement is null) return false;
         ((App)Application.Current).Quit();
+        return true;
     }
+
+    private static void RememberUpdate(UpdatesResult result) =>
+        ReadyVersion = result.State == UpdatesState.Ready && result.ManagedBy is null ? result.Version : null;
 
     internal static void Changed(UpdatesResult result, bool idle, Action<string?> offer)
     {
@@ -253,6 +260,7 @@ internal sealed class SettingsUpdates
             offer(null);
             return;
         }
+        RememberUpdate(result);
         offer(result.MenuLabel);
         if (result.Restart && idle)
         {

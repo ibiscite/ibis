@@ -212,15 +212,15 @@ public sealed partial class PickerWindow
         });
     }
 
-    private bool EndPractice(PickerTaskPracticeComplete? completed = null)
+    private bool EndPractice(PickerTaskPracticeComplete? completed = null, bool ownLibrary = false)
     {
         if (practice is null || welcomeWindow is not { } welcome) return false;
         practice = null;
         HidePopup(forDelivery: true);
         ResetScene();
         welcome.Content.IsHitTestVisible = true;
-        welcome.Progress(completed is null ? new WelcomeActionCancelPractice() :
-            new WelcomeActionLand(completed.Items.Select(item => new CitationItem(Item: item)).ToArray(), completed.Citation));
+        welcome.Progress(ownLibrary ? new WelcomeActionSkip() : completed is null ? new WelcomeActionCancelPractice() :
+            new WelcomeActionLand(completed.Items, completed.Citation));
         BringForward(welcome, true);
         return true;
     }

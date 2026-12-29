@@ -118,12 +118,17 @@ public sealed partial class PickerWindow
             return;
         }
         shownAsk = ask;
+        PanelArea.ChangeView(null, 0, null, true);
         PanelContent.Children.Clear();
         var title = PanelText(ask.Title, "SubtitleTextBlockStyle");
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
         PanelContent.Children.Add(title);
         foreach (string paragraph in ask.Text)
-            PanelContent.Children.Add(PanelText(paragraph));
+        {
+            var words = PanelText(paragraph);
+            words.IsTextSelectionEnabled = true;
+            PanelContent.Children.Add(words);
+        }
         if (ask.Sends is { } sends)
             PanelContent.Children.Add(WordForWord(sends));
         if (ask.Changes is { } changes)

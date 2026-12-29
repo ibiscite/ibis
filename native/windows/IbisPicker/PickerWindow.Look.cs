@@ -77,7 +77,7 @@ public sealed partial class PickerWindow
         };
         ReferencesBadge.SizeChanged += (_, args) =>
             ReferencesBadge.CornerRadius = Themed.FullRadius(args.NewSize.Height);
-        foreach (var body in new FrameworkElement[] { Results, EmptyLibrary, PanelArea, MenuArea })
+        foreach (var body in new FrameworkElement[] { Results, PanelArea, MenuArea })
             Grid.SetRow(body, 1);
         Grid.SetRow(ClueArea, FooterRow(PickerFooterBand.Notice));
         Grid.SetRow(PreviewStrip, FooterRow(PickerFooterBand.Citation));

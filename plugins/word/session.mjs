@@ -50,6 +50,23 @@ export function sceneKey(event, buttons) {
     key === k.key && modifiers.length === k.modifiers.length && modifiers.every(m => k.modifiers.includes(m))));
 }
 
+// A number belongs to a fully visible reference in this drawing. Command
+// rows and references clipped by either edge never take a number.
+export function numberedRows(scene, typed, bounds, rows) {
+  if (!scene || scene.searching || scene.panel || scene.field.typed !== typed) return [];
+  const keys = scene.buttons.find(b => b.id === "cite-row" && !b.off)?.keys ?? [];
+  const references = new Set(scene.row_menus.flatMap(menu => menu.rows));
+  const numbers = [];
+  for (const [row, node] of rows.entries()) {
+    if (numbers.length === keys.length) break;
+    if (!references.has(row)) continue;
+    const {top, bottom} = node.getBoundingClientRect();
+    if (bottom > top && top >= bounds.top && bottom <= bounds.bottom)
+      numbers.push({row, node, chord:keys[numbers.length]});
+  }
+  return numbers;
+}
+
 // WebViews disagree on whether the last input precedes or follows compositionend.
 export function watchQuery(input, search) {
   let committed, composing = false;
@@ -272,7 +289,7 @@ export function pickerSession(opening, call, unavailable, { follow }) {
   return {
     open, watch: handlers => {view=handlers;},
     close: () => {connection?.controller.abort();connection=null;},
-    type,
+    type, typed: () => connection?.typed,
     press, act,
   };
 }
