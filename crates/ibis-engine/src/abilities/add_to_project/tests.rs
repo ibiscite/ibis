@@ -328,6 +328,15 @@ fn a_logbook_of_a_newer_ibis_stops_a_yes() {
 }
 
 #[test]
+fn a_new_work_never_becomes_the_missing_parent_of_a_chapter() {
+    let desk = Desk::new();
+    let text = "@inbook{leaf,title={Leaves},crossref={bridge}}\n";
+    desk.write(text);
+    assert!(desk.run(&["bridge"], None).is_err());
+    assert_eq!(desk.text(), text);
+}
+
+#[test]
 fn a_different_book_without_a_doi_is_a_clash() {
     let desk = Desk::new();
     desk.write("@book{bridge,title={Winter Maps},author={Vale, Ada},year={1980}}\n");
