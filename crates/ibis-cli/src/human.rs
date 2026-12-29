@@ -1125,6 +1125,7 @@ fn check_finding(finding: &Finding, show_revision: bool) -> String {
         | DocumentProblem::QuotePageRange
         | DocumentProblem::QuotePageUnknown
         | DocumentProblem::QuoteBeginning
+        | DocumentProblem::QuoteUnclear
         | DocumentProblem::QuoteUnchecked => finding
             .quote_message(field, cli)
             .unwrap_or_else(|| cli("cli-check-quote-unchecked", &[])),

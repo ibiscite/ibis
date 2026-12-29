@@ -6,8 +6,8 @@ use super::files::{self, Left, RenamedFile, Traits};
 use super::store::Locked;
 use super::{Proposals, Target, WriteError, WriteProblem, bib, saved};
 use crate::Cancellation;
-use crate::logbook::Document;
 use crate::logbook::file::{identity, remove, replace, settle_beside, staged};
+use crate::logbook::{self, Document};
 use ibis_core::contract::write::{Became, Claim};
 use ibis_core::contract::{Fingerprint, ItemRef, Language, LibraryId};
 use ibis_os::atomic_file::{AtomicFile, StoredFile};
@@ -942,15 +942,7 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
         (head.texts.len() > 1 || head.version != VERSION).then_some((u64::MAX, offer))
     });
     let written = store.logbook().undoable().into_iter().filter_map(|(change, record)| {
-        let path = record.change.steps.first()?.document.file()?;
-        let offer = Offer {
-            change,
-            file: path.to_owned(),
-            step: Step::Named {
-                title: record.change.title.clone(),
-            },
-            stuck: false,
-        };
+        let offer = written(change, &record)?;
         (record.refused < 2).then_some((record.at, offer))
     });
     let mut offers: Vec<_> = done.chain(written).chain(stuck).collect();
@@ -958,9 +950,24 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
     offers.into_iter().map(|(_, offer)| offer).collect()
 }
 
-/// The change `named`, as offered.
+fn written(change: Fingerprint, record: &logbook::Record) -> Option<Offer> {
+    Some(Offer {
+        change,
+        file: record.change.steps.first()?.document.file()?.to_owned(),
+        step: Step::Named {
+            title: record.change.title.clone(),
+        },
+        stuck: false,
+    })
+}
+
+/// The change `named`, as offered. Who names one can try as often as they like.
 pub(crate) fn offer(store: &Proposals, named: &Fingerprint) -> Option<Offer> {
-    offers(store).into_iter().find(|offer| offer.change == *named)
+    let record = store.logbook().record(named).filter(logbook::Record::undoable);
+    match record {
+        Some(record) => written(named.clone(), &record),
+        None => offers(store).into_iter().find(|offer| offer.change == *named),
+    }
 }
 
 /// Undo of `named` was refused for what someone changed since.

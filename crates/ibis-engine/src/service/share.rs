@@ -28,7 +28,7 @@ pub use ibis_core::contract::ability::PackFile;
 /// The HTML reading list's place in the pack.
 pub const READING_LIST: &str = "Reading list.html";
 const MARKDOWN_LIST: &str = "Reading list.md";
-const TEXT_LIST: &str = "Reading list.txt";
+pub(crate) const TEXT_LIST: &str = "Reading list.txt";
 /// The BibTeX file's place in the pack.
 pub const BIBTEX_FILE: &str = "References.bib";
 const RIS_FILE: &str = "References.ris";
@@ -850,6 +850,14 @@ impl Engine {
             }
             review.sending.files = files;
             review.sending.links = fields.iter().flat_map(open_links).collect();
+            // Only the reference files hold more of a note than the reading list shows.
+            if data {
+                let noted = picks.iter().filter_map(|(index, pick)| match &pick.object {
+                    LibraryObject::Record(record) => Some((&titles[index], record.csl.to_map())),
+                    _ => None,
+                });
+                review.sending.noted = noted.flat_map(|(title, csl)| from_note(title, &csl)).collect();
+            }
         }
         Ok(health::Checked {
             source_health,
@@ -1090,6 +1098,21 @@ fn links_in(word: &str) -> impl Iterator<Item = url::Url> {
         .then(|| url::Url::parse(&format!("https://{word}")).ok())
         .flatten();
     named.into_iter().chain(bare)
+}
+
+/// Each field a note fills, as `name: value (title)`.
+fn from_note(title: &str, csl: &serde_json::Map<String, Value>) -> Vec<String> {
+    fn say(value: &Value) -> String {
+        match value {
+            Value::String(text) => text.clone(),
+            Value::Array(values) => values.iter().map(say).collect::<Vec<_>>().join(" "),
+            Value::Object(fields) => fields.values().map(say).collect::<Vec<_>>().join(" "),
+            other => other.to_string(),
+        }
+    }
+    let fields = CitableFields::shared_from_note(csl);
+    let line = |(name, value): (&String, &Value)| format!("{name}: {} ({title})", say(value));
+    fields.iter().map(line).collect()
 }
 
 /// The links in one record that carry a query, a fragment with a value or a

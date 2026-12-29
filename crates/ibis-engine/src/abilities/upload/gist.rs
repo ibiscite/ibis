@@ -10,6 +10,8 @@ use serde_json::{Map, Value, json};
 use std::io::Read;
 use url::Url;
 
+/// The page that lists a person's own Gists.
+pub(super) const GISTS: &str = "https://gist.github.com/";
 const API: &str = "https://api.github.com/gists";
 /// GitHub truncates a Gist file past this through its API.
 pub(super) const MAX_FILES: usize = 300;
@@ -35,6 +37,10 @@ pub(super) fn create(sending: &Sending, files: Files) -> Result<Sent, EngineErro
         }
         contents.insert(name, json!({ "content": text }));
     }
+    let sizes: Vec<(String, usize)> = contents
+        .iter()
+        .map(|(name, file)| (name.clone(), file["content"].as_str().map_or(0, str::len)))
+        .collect();
     let body = json!({"description": title, "public": false, "files": contents});
     cancel.check()?;
     let api = Url::parse(API).map_err(|_| refused())?;
@@ -54,9 +60,7 @@ pub(super) fn create(sending: &Sending, files: Files) -> Result<Sent, EngineErro
         }
         _ => return Err(refused()),
     };
-    if created.get("public") != Some(&Value::Bool(false)) {
-        return Err(refused());
-    }
+    let public = created.get("public").and_then(Value::as_bool).ok_or_else(refused)?;
     let page = created
         .get("html_url")
         .and_then(Value::as_str)
@@ -81,11 +85,32 @@ pub(super) fn create(sending: &Sending, files: Files) -> Result<Sent, EngineErro
                             && id.bytes().all(|b| b.is_ascii_hexdigit())
                     })
         })
-        .ok_or_else(refused)?;
+        .map(String::from);
+    if public {
+        // Said even without a page to open: every minute counts.
+        return Ok(Sent {
+            complete: false,
+            unconfirmed: Vec::new(),
+            message: "upload-gist-public",
+            link: page.unwrap_or_else(|| GISTS.to_owned()),
+        });
+    }
+    let confirmed = |(name, size): &(String, usize)| created["files"][name]["size"] == *size;
+    let unconfirmed: Vec<String> = sizes
+        .into_iter()
+        .filter(|file| !confirmed(file))
+        .map(|(name, _)| name)
+        .collect();
+    let complete = unconfirmed.is_empty();
     Ok(Sent {
-        complete: true,
-        message: "upload-made-gist",
-        link: page.into(),
+        complete,
+        message: if complete {
+            "upload-made-gist"
+        } else {
+            "upload-gist-partial"
+        },
+        unconfirmed,
+        link: page.ok_or_else(refused)?,
     })
 }
 

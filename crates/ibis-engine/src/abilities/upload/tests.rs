@@ -8,33 +8,65 @@ use crate::{Cancellation, Engine, Method};
 use ibis_core::contract::{ErrorReason, Language};
 use serde_json::{Value, json};
 
-fn answers(path: &str, headers: &str) -> Option<Option<(&'static str, &'static str)>> {
+/// The receipt GitHub gives: each file it was sent, by name and size.
+fn gist_of(body: &[u8]) -> Value {
+    let sent: Value = serde_json::from_slice(body).unwrap();
+    let files = sent["files"].as_object().unwrap().iter().map(|(name, file)| {
+        let size = file["content"].as_str().unwrap().len();
+        (name.clone(), json!({"filename": name, "size": size}))
+    });
+    json!({
+        "html_url": "https://gist.github.com/invented/abc",
+        "public": false,
+        "files": files.collect::<serde_json::Map<_, _>>(),
+    })
+}
+
+fn answers(path: &str, headers: &str, body: &[u8]) -> Option<Option<(&'static str, String)>> {
+    let by = |token: &str| headers.contains(&format!("authorization: bearer {token}"));
+    let created = |answer: Value| ("201 Created", answer.to_string());
+    let bucket = |host: &str, id: u32| format!("https://{host}/api/files/bucket-{id}");
     Some(Some(match path {
-        "/gists" if headers.contains("authorization: bearer lost-gist") => return Some(None),
-        "/api/deposit/depositions" if headers.contains("authorization: bearer partial-token") => (
-            "201 Created",
-            r#"{"id":78,"links":{"bucket":"https://sandbox.zenodo.org/api/files/bucket-78"}}"#,
-        ),
-        _ if path.starts_with("/api/files/bucket-78/") => ("403 Forbidden", "{}"),
-        "/api/deposit/depositions" if headers.contains("authorization: bearer invented-token") => (
-            "201 Created",
-            r#"{"id":77,"links":{"html":"https://zenodo.org/deposit/77","bucket":"https://zenodo.org/api/files/bucket-77"}}"#,
-        ),
-        "/api/deposit/depositions" => ("403 Forbidden", r#"{"status":403}"#),
-        "/gists" if headers.contains("authorization: bearer wrong-audience") => (
-            "201 Created",
-            r#"{"html_url":"https://gist.github.com/invented/abc","public":true}"#,
-        ),
-        "/gists" if headers.contains("authorization: bearer leaked") => (
-            "201 Created",
-            r#"{"html_url":"https://leaked@gist.github.com/invented/abc?token=leaked","public":false}"#,
-        ),
-        "/gists" if headers.contains("authorization: bearer invented-gist-token") => (
-            "201 Created",
-            r#"{"id":"abc","html_url":"https://gist.github.com/invented/abc","public":false}"#,
-        ),
-        "/gists" => ("401 Unauthorized", r#"{"message":"Bad credentials"}"#),
-        _ if path.starts_with("/api/files/bucket-77/") => ("201 Created", r#"{"size":1}"#),
+        "/api/deposit/depositions" if by("partial-token") => {
+            created(json!({"id": 78, "links": {"bucket": bucket("sandbox.zenodo.org", 78)}}))
+        }
+        "/api/deposit/depositions" if by("quiet-token") => {
+            created(json!({"id": 79, "links": {"bucket": bucket("zenodo.org", 79)}}))
+        }
+        "/api/deposit/depositions" if by("invented-token") => {
+            created(json!({"id": 77, "links": {"bucket": bucket("zenodo.org", 77)}}))
+        }
+        "/api/deposit/depositions" => ("403 Forbidden", r#"{"status":403}"#.into()),
+        _ if path.starts_with("/api/files/bucket-78/") => ("403 Forbidden", "{}".into()),
+        // Taken in, but not a word on what arrived.
+        "/api/files/bucket-79/References.bib" => ("202 Accepted", String::new()),
+        _ if path.starts_with("/api/files/") => {
+            let name = path.rsplit('/').next().unwrap().replace("%20", " ");
+            created(json!({"key": name, "size": body.len()}))
+        }
+        "/gists" if by("lost-gist") => return Some(None),
+        "/gists" => {
+            let mut gist = if by("invented-gist-token")
+                || by("wrong-audience")
+                || by("wrong-page")
+                || by("leaked")
+                || by("short-gist")
+            {
+                gist_of(body)
+            } else {
+                return Some(Some(("401 Unauthorized", r#"{"message":"Bad credentials"}"#.into())));
+            };
+            if by("wrong-audience") || by("wrong-page") {
+                gist["public"] = json!(true);
+            }
+            if by("leaked") || by("wrong-page") {
+                gist["html_url"] = json!("https://leaked@gist.github.com/invented/abc?token=leaked");
+            }
+            if by("short-gist") {
+                gist["files"]["References.bib"]["size"] = json!(1);
+            }
+            created(gist)
+        }
         _ => return None,
     }))
 }
@@ -137,7 +169,8 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
     assert_eq!(draft.link, "https://zenodo.org/uploads/77");
     let partial = send(1, "partial-token").unwrap();
     assert_eq!(partial.link, "https://sandbox.zenodo.org/uploads/78");
-    assert_eq!(partial.message, Words(Language::Spanish).get("upload-partial"));
+    // Nothing was confirmed, so nothing counts as sent.
+    assert!(partial.files.is_empty() && partial.message.contains("References.bib"));
     let unknown = send(2, "lost-gist").unwrap();
     assert_eq!(unknown.link, "https://gist.github.com/");
     assert_eq!(unknown.message, Words(Language::Spanish).get("upload-unknown"));
@@ -383,22 +416,89 @@ fn no_answer_about_an_upload_holds_its_token() {
     );
 }
 
+/// What a person says yes to holds every word of theirs that goes out: the whole
+/// reading list, which becomes a draft's description, and what a note adds.
 #[test]
-fn a_public_or_credential_bearing_gist_is_never_confirmed() {
+fn an_upload_shows_the_description_and_what_notes_add() {
+    let (_server, engine, _folder) = noted_library();
+    for to in ["zenodo", "gist"] {
+        let shown = review(&engine, to, "invented-token").preview.message;
+        assert!(shown.contains("keyword: Project Willow (Invented lanterns)"), "{shown}");
+        assert!(shown.contains("Fen, R. (2026). Invented lanterns"), "{shown}");
+    }
+}
+
+/// Only a file the service names, with its size, counts as sent.
+#[test]
+fn a_file_without_a_receipt_is_not_counted_as_sent() {
+    let (_server, engine, _folder) = noted_library();
+    for (to, token, link) in [
+        ("zenodo", "quiet-token", "https://zenodo.org/uploads/79"),
+        ("gist", "short-gist", "https://gist.github.com/invented/abc"),
+    ] {
+        let asked = review(&engine, to, token);
+        let all = asked.preview.files.len();
+        let done = send(&engine, asked, token);
+        assert_eq!(done.state, SendState::Partial);
+        assert_eq!(done.link, link);
+        assert_eq!(done.files.len(), all - 1);
+        assert!(!done.files.contains(&"References.bib".to_owned()));
+        assert!(done.message.contains("References.bib"), "{}", done.message);
+    }
+}
+
+/// A Gist that turns out public is said at once, with a way to delete it, and
+/// a page that isn't GitHub's own is never handed on.
+#[test]
+fn a_public_gist_is_a_warning_of_its_own() {
+    let (_server, engine, _folder) = noted_library();
+    for (token, link) in [
+        ("wrong-audience", "https://gist.github.com/invented/abc"),
+        ("wrong-page", "https://gist.github.com/"),
+    ] {
+        let done = send(&engine, review(&engine, "gist", token), token);
+        assert_ne!(done.state, SendState::Complete);
+        assert_eq!(done.link, link);
+        assert_eq!(done.message, Words(Language::English).get("upload-gist-public"));
+    }
+    let leaked = send(&engine, review(&engine, "gist", "leaked"), "leaked");
+    assert_eq!(leaked.state, SendState::Unknown);
+    assert_eq!(leaked.link, "https://gist.github.com/");
+    assert!(leaked.files.is_empty());
+}
+
+fn noted_library() -> (Server, Engine, tempfile::TempDir) {
     let server = Server::answering(answers);
     let folder = tempfile::tempdir().unwrap();
+    let library = folder.path().join("refs.bib");
+    std::fs::write(
+        &library,
+        "@article{fen2026lanterns, author={Fen, Rui}, title={Invented lanterns}, year={2026}, \
+         note={keyword: Project Willow}}",
+    )
+    .unwrap();
     let engine = server.engine(folder.path(), true);
-    for token in ["wrong-audience", "leaked"] {
-        let mut file = tempfile::tempfile().unwrap();
-        std::io::Write::write_all(&mut file, b"Fen").unwrap();
-        std::io::Seek::rewind(&mut file).unwrap();
-        let sending = crate::abilities::sending::Sending {
-            engine: &engine,
-            token,
-            title: "Lantern",
-            cancel: &Cancellation::default(),
-        };
-        assert!(gist::create(&sending, vec![("list.txt".into(), file)]).is_err());
-    }
-    assert_eq!(server.requests.lock().unwrap().len(), 2);
+    dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
+    (server, engine, folder)
+}
+
+fn review(engine: &Engine, to: &str, token: &str) -> crate::abilities::sending::SendReview {
+    let request = serde_json::from_value(json!({
+        "id": "upload",
+        "send": {"pack": {"items": [{"by": "key", "value": "fen2026lanterns"}], "pdfs": true}, "to": to},
+    }))
+    .unwrap();
+    engine
+        .review_send_with(&request, &Cancellation::default(), |_| Ok(Some(token.to_owned())))
+        .unwrap()
+}
+
+fn send(
+    engine: &Engine,
+    review: crate::abilities::sending::SendReview,
+    token: &str,
+) -> crate::abilities::sending::SendDone {
+    review
+        .send_with(engine, &Cancellation::default(), |_| Ok(Some(token.to_owned())))
+        .unwrap()
 }
