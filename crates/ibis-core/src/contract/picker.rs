@@ -195,6 +195,9 @@ pub struct PickerFormatOption {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerDragResult {
+    /// A staged PDF instead of citation data. Text then labels the drag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_uri: Option<String>,
     pub text: String,
     pub html: Option<String>,
     pub rtf: Option<String>,

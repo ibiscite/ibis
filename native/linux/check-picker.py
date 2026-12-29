@@ -371,6 +371,10 @@ def single_result(frame, citation, _reopen, _app):
     assert query(frame) == title and search_field(frame).queryText().getNSelections() == 0, "results changed Search"
     _, row = next(result_rows(frame, (title,)))
     assert not any(node.getRole() == pyatspi.ROLE_LABEL for node in walk(row)), "the row repeats its name"
+    for action in ("picker-add-named", "picker-peek-named"):
+        wait(lambda: any(named(item, say(action, name=title), pyatspi.ROLE_PUSH_BUTTON)
+                         for _, item in result_rows(frame, (title,))),
+             f"the {action} button did not name {title}")
 
     key("ctrl+a")
     type_text("zznosuchwork")

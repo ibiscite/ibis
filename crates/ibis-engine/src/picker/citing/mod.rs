@@ -1046,7 +1046,11 @@ impl Session {
                 return;
             }
         }
-        if self.paper.take().is_some() {
+        if let Some((row, _)) = &self.paper
+            && !matches!(&press, Press::One(request) if request.kind == copies::Kind::Key
+                && request.item == row.id && request.cite == row.cite)
+        {
+            self.paper = None;
             return;
         }
         if let Press::ChooseBib(token) = &press {
