@@ -2,6 +2,7 @@
 use super::*;
 use crate::write::{self, WriteProblem, change};
 use ibis_core::contract::Fingerprint;
+use ibis_core::contract::write::Became;
 
 /// What Undo takes back, and the words for it, as the open library shows it.
 pub(super) fn offered(settings: &Path, engine: Option<&crate::Engine>, words: Words) -> Option<UndoOffer> {
@@ -186,14 +187,14 @@ impl Work {
             ),
             _ => {
                 let said = [
-                    Some(self.words.get("picker-online-undone")),
-                    self.words.left(&left.pdfs, &left.stay),
+                    left.claims.is_empty().then(|| self.words.get("picker-online-undone")),
+                    self.words.left(&left.pdfs, &left.claims),
                 ];
                 (None, said.into_iter().flatten().collect::<Vec<_>>().join(" "))
             }
         };
         Ok(HomeResult::LibraryChanged {
-            problem: !left.pdfs.is_empty() || !left.stay.is_empty(),
+            problem: !left.pdfs.is_empty() || !left.claims.iter().all(|claim| claim.is == Became::TakenBack),
             message,
             items: item.into_iter().collect(),
             undo: None,

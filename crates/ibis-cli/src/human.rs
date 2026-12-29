@@ -681,8 +681,9 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
             let files: Vec<_> = files.iter().map(|file| field(file)).collect();
             cli("cli-bib-halfway-kept", &[("files", &files.join(", "))])
         }
-        BibResult::Undone { pdfs, stay } => {
-            let said = [Some(cli("cli-bib-undone", &[])), catalogue::left(None, pdfs, stay)];
+        BibResult::Undone { pdfs, claims } => {
+            let whole = claims.is_empty().then(|| cli("cli-bib-undone", &[]));
+            let said = [whole, catalogue::left(None, pdfs, claims)];
             said.into_iter().flatten().collect::<Vec<_>>().join(" ")
         }
         BibResult::Refused {
@@ -738,9 +739,8 @@ pub(super) fn project_report(result: &ProjectResult) -> String {
                 ("undo", undo.as_str()),
             ],
         )),
-        Some(ibis_engine::ProjectMutation::Undone { stay }) => {
-            report.push(cli("cli-project-undone", &[("name", &name)]));
-            report.extend(ibis_engine::catalogue::left(None, &[], stay));
+        Some(ibis_engine::ProjectMutation::Undone { claims }) => {
+            report.extend(ibis_engine::catalogue::left(None, &[], claims));
         }
         Some(ibis_engine::ProjectMutation::Refused { problem }) => report.push(ibis_engine::catalogue::problem(
             problem,

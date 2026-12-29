@@ -85,6 +85,21 @@ impl KeyScan {
             .flatten()
             .map(|(_, owner)| owner.as_str())
     }
+    /// Whether an entry with another key, or one in a comment, uses `key` too, in
+    /// any letter case.
+    pub fn shared(&self, key: &str) -> bool {
+        let lower = key.to_lowercase();
+        let same = |used: &str| used.to_lowercase() == lower;
+        let aliases = self.aliases.iter().filter(|(alias, _)| same(alias));
+        aliases.flat_map(|(_, owners)| owners).any(|(_, owner)| owner != key)
+            || self.commented.keys().any(|used| same(used))
+    }
+    /// The `ids` aliases of the entry `key`.
+    pub fn aliases_of(&self, key: &str) -> impl Iterator<Item = &str> {
+        let own = move |owners: &Vec<(usize, String)>| owners.iter().any(|(_, owner)| owner == key);
+        let aliases = self.aliases.iter().filter(move |(_, owners)| own(owners));
+        aliases.map(|(alias, _)| alias.as_str())
+    }
     pub fn commented_line(&self, key: &str) -> Option<usize> {
         self.commented.get(key).copied()
     }
@@ -259,7 +274,7 @@ fn record(scan: &mut KeyScan, entry: &RawEntry<'_>) {
 }
 
 /// Months BibTeX styles define themselves, so no `@string` is needed.
-fn built_in(name: &str) -> bool {
+pub(super) fn built_in(name: &str) -> bool {
     matches!(
         name,
         "jan" | "feb" | "mar" | "apr" | "may" | "jun" | "jul" | "aug" | "sep" | "oct" | "nov" | "dec"

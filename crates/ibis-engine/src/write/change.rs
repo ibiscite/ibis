@@ -8,6 +8,7 @@ use super::store::Locked;
 use super::{Proposals, Target, WriteError, WriteProblem, bib, saved};
 use crate::Cancellation;
 use crate::logbook::Document;
+use ibis_core::contract::write::{Became, Claim};
 use ibis_core::contract::{Fingerprint, ItemRef, Language, LibraryId};
 use ibis_os::atomic_file::{AtomicFile, OLD, Replaced, StoredFile, settle_aside, sync_directory};
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
@@ -581,6 +582,7 @@ fn holding(store: &Locked, path: &Path) -> Result<Option<(String, Vec<PathBuf>)>
 
 /// Leave to write to the file at `path`, which only the lock gives.
 pub(crate) fn may_write(store: &Locked, path: &Path) -> Result<(), WriteError> {
+    store.logbook().known()?;
     let Some((id, files)) = holding(store, path)? else {
         return Ok(());
     };
@@ -1101,8 +1103,15 @@ pub(super) fn forget(store: &Locked, named: &Fingerprint) {
 pub(crate) struct Undone {
     /// PDFs the change attached, from the list's folder.
     pub pdfs: Vec<String>,
-    /// Entries that someone changed since.
-    pub stay: Vec<String>,
+    /// What became of each spot. Empty when the change is taken back whole.
+    pub claims: Vec<Claim>,
+}
+
+impl Undone {
+    /// Whether nothing was taken back, although something still stands.
+    pub fn refused(&self) -> bool {
+        self.claims.iter().any(|claim| claim.is != Became::Gone) && Claim::none_back(&self.claims)
+    }
 }
 
 /// The one Undo: put back what the change `named` replaced, or remove the file
@@ -1134,12 +1143,9 @@ pub(super) fn undo_locked(
         {
             return Err(WriteProblem::Changed.into());
         }
-        if relied_on(store, "", &[&real]) {
-            return Err(WriteProblem::Changed.into());
-        }
-        let stay = logbook.undo(store, named, cancel)?;
+        let claims = logbook.undo(store, named, cancel)?;
         return Ok(Undone {
-            stay,
+            claims,
             ..Undone::default()
         });
     }
@@ -1195,9 +1201,21 @@ pub(super) fn undo_locked(
     }
 }
 
+/// The documents that a change of the list at `path` wrote to or read.
+pub(crate) fn documents_of(store: &Proposals, path: &Path) -> Vec<PathBuf> {
+    let changes = store.notes(DONE).into_iter().filter_map(|id| read(store, DONE, &id));
+    let documents = changes.filter(|change| change.list == path).flat_map(|change| {
+        let texts = change.texts.into_iter().map(|text| text.path);
+        texts
+            .chain(change.relies.into_iter().map(|(path, _)| path))
+            .collect::<Vec<_>>()
+    });
+    documents.filter(|document| document != path).collect()
+}
+
 /// Whether a change made since counts on what the change `id` wrote. That one is
 /// undone first, while it can be.
-fn relied_on(store: &Proposals, id: &str, written: &[&Path]) -> bool {
+pub(crate) fn relied_on(store: &Proposals, id: &str, written: &[&Path]) -> bool {
     store.notes(DONE).iter().filter(|other| *other != id).any(|other| {
         let other = read(store, DONE, other);
         other.is_some_and(|other| {
