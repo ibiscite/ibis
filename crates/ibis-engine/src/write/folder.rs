@@ -208,20 +208,20 @@ fn state(path: &Path) -> Result<Option<String>, WriteError> {
 /// The object at a name, never a symlink. Check a staged file before
 /// creating it, or a directory before keeping the PDFs it contains.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct FileIdentity(pub u64, pub u128, pub u128);
+pub(crate) struct FileIdentity(pub u64, pub u128, pub u128);
 impl FileIdentity {
-    pub(super) fn named(&self) -> Fingerprint {
+    pub(crate) fn named(&self) -> Fingerprint {
         Fingerprint::of_bytes(format!("{self:?}").as_bytes())
     }
 
     #[cfg(windows)]
-    pub(super) fn opened(file: &std::fs::File) -> Option<Self> {
+    pub(crate) fn opened(file: &std::fs::File) -> Option<Self> {
         let (volume, index) = ibis_os::checked_file::windows_identity(file)?;
         // NTFS may give the staged file its predecessor's creation time on rename.
         Some(Self(volume, index, file.metadata().ok()?.len().into()))
     }
 
-    pub(super) fn of(path: &Path, directory: bool) -> Option<Self> {
+    pub(crate) fn of(path: &Path, directory: bool) -> Option<Self> {
         #[cfg(windows)]
         if !directory {
             return Self::opened(&ibis_os::checked_file::windows_file(path, false).ok()?);
