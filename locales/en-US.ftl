@@ -1992,6 +1992,8 @@ drop-unsupported = Ibis can’t use this file. Drop a document, a PDF or a libra
 drop-on-library = To add these references, open the Library and drop the file there.
 home-report-changed = This report is out of date. Check the document again.
 home-bib-damaged-at = The entry at line { $line } can’t be read, so Ibis leaves the file alone. Fix it, then try again.
+home-bib-keyless-at = The entry at line { $line } has no citation key, so it is left out of your library.
+home-give-keys = Give It a Key…
 home-check-document-help = Check citations in a document or in Python and Rust comments.
 home-reveal-file-help = Select the document in its folder.
 home-open-link-help = Open the link in your browser.
@@ -2106,7 +2108,10 @@ home-library-checked = { $changes ->
     [one] 1 change to review
    *[other] { $changes } changes to review
 }, { $findings ->
-    [0] nothing else found.
+    [0] { $part ->
+        [0] nothing else found.
+       *[other] nothing else found in what was checked.
+    }
     [one] 1 other finding.
    *[other] { $findings } other findings.
 }
@@ -2384,6 +2389,48 @@ home-new-works-ask = { $count ->
    *[other] Find newer works that cite the same references as “{ $label }”? OpenAlex gets the { $count } DOIs below and the dates to search, never the document, its name or your label.
 }
 home-new-works-searching = Looking for new related works…
+# Citations that came along with a copied paragraph. $file is a .bib file, $title and $here are titles, $key and $now citation keys.
+carry-none = No line with a citation stands in both documents. Copy the paragraph first, and leave it as it was.
+carry-right = { $count ->
+    [one] The copied line cites the right papers in { $file }.
+   *[other] All { $count } copied lines cite the right papers in { $file }.
+}
+carry-add = { $count ->
+    [one] Add 1 paper to { $file }.
+   *[other] Add { $count } papers to { $file }.
+}
+carry-change = { $count ->
+    [one] Change keys on 1 copied line.
+   *[other] Change keys on { $count } copied lines.
+}
+carry-added = { $count ->
+    [one] Added 1 paper to { $file }.
+   *[other] Added { $count } papers to { $file }.
+}
+carry-changed = { $count ->
+    [one] Changed keys on 1 copied line.
+   *[other] Changed keys on { $count } copied lines.
+}
+carry-clash = “{ $key }” is “{ $here }” here. The copied lines mean “{ $title }”, so they cite it as “{ $now }”.
+carry-other-key = “{ $title }” is “{ $now }” here, not “{ $key }”.
+carry-unknown = The other document’s bibliography doesn’t have { $keys } either.
+cli-carry-confirm = To do this, add --confirm { $token }
+cli-carry-undo = To take it back: ibis bib undo { $file } { $token }
+home-carry = Bring Citations from Another Text…
+home-carry-help = After you paste a paragraph from another text, add the papers it cites and fix keys that name another paper here.
+home-carry-ask = Which text did you copy from? Ibis looks for lines with citations that stand in both.
+home-carry-found = { $count ->
+    [one] { $document }: 1 copied line
+   *[other] { $document }: { $count } copied lines
+}
+home-carry-file = The other text
+home-carry-no-file = Enter the full path of a LaTeX, Markdown or Typst file.
+home-carry-show = Show What Changes
+home-carry-show-help = See which papers and keys change. Nothing is written yet.
+home-carry-do = Bring Citations Along
+home-carry-do-help = Write both files as shown. One Undo takes everything back.
+home-carry-done = The copied lines in { $document } cite the right papers.
+home-carry-line = Line { $line }: { $after }
 # A report on a grant, compared with the papers Crossref lists for the award number.
 home-grant-report = Compare with a Grant…
 home-grant-report-help = See which papers that name a grant are missing from this document.
@@ -2629,6 +2676,11 @@ claim-cant-tell =
     { $count ->
         [one] { $spots } stays, because Ibis can’t tell whether something still uses it.
        *[other] These stay, because Ibis can’t tell whether something still uses them: { $spots }.
+    }
+claim-cant-tell-in =
+    { $count ->
+        [one] { $spots } stays, because Ibis can’t tell whether { $by } still uses it.
+       *[other] These stay, because Ibis can’t tell whether { $by } still uses them: { $spots }.
     }
 claim-gone =
     { $count ->
@@ -2979,6 +3031,7 @@ cli-file-name-invalid = can’t open { $path }: its name isn’t valid text; ren
 -cli-name-library = name one with --file PATH, --zotero or --zotero-group ID
 cli-app-settings-timeout = the Ibis app’s settings couldn’t be read in time; try again, or { -cli-name-library }.
 cli-chosen-library-unopened = can’t open the library chosen in { $app }: { $reason } Choose it again there, or { -cli-name-library }.
+cli-preview-library = the app looks for this reference in its own libraries. Name a file with --file, or choose the library in Ibis.
 cli-app-settings-missing = no library is named and the Ibis app has no settings here; { -cli-name-library }.
 cli-app-formats-unreadable = can’t read the formats chosen in { $app }: { $reason }. Open { $app } to repair its settings.
 cli-app-libraries-unreadable = can’t read the libraries chosen in { $app }: { $reason }. { $fix }, or { -cli-name-library }.
@@ -3203,6 +3256,7 @@ cli-destination-remote = note: Ibis copies for { $name }, because keystrokes rea
 cli-destination-shortcut = note: Ibis copies for { $name }, because its paste key does something else.
 cli-destination-copy = note: Ibis copies for { $name }.
 cli-doctor-all-good = All good.
+cli-doctor-rest-good = No problems found. Not checked: { $checks }.
 cli-doctor-one-finding = 1 thing to look at.
 cli-doctor-findings = { $count } things to look at.
 cli-doctor-last-read = Last good read: { $age }.
@@ -3940,6 +3994,9 @@ libreoffice-addon-kept-edited = You changed a citation or the bibliography by ha
 libreoffice-addon-restore-edited = You changed a citation or the bibliography by hand, so Ibis left it as it is. Replace your changes with what Ibis writes?
 libreoffice-addon-kept-held = Ibis left a citation or the bibliography as it is, because its text holds a change to accept or reject, a note or a picture. Deal with that first, then choose Update Citations.
 libreoffice-addon-copied = Some text looks like a citation but isn’t live, so Ibis left it as it is. LibreOffice pastes a copied citation as plain text. Where you want a live one, cite the reference again.
+libreoffice-addon-typed-none = No citations with author and year, and no placeholders like [cite: Rivera, marsh maps], found in the main text. Footnotes and endnotes aren’t searched.
+libreoffice-addon-mark-sure = The one clear match in your library
+libreoffice-addon-mark-doubt = Is this the work you meant?
 libreoffice-addon-typed-protected = This citation is in a protected part of the document, so it stays as text.
 libreoffice-addon-file-kept = Ibis couldn’t make the citations in this file live in Writer. Choose Update Citations before you save it in another format.
 libreoffice-addon-word-plain = The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it. If that doesn’t help, save it as .odt, which keeps them live.
@@ -4732,10 +4789,19 @@ home-library-unread = { $count ->
    *[other] { $count } entries can’t be read
 }
 home-library-checked-never = Not checked yet
-home-library-checked-today = Checked today
-home-library-checked-days = { $count ->
-    [one] Checked yesterday
-   *[other] Checked { $count } days ago
+home-library-checked-today = { $part ->
+    [0] Checked today
+   *[other] Partly checked today
+}
+home-library-checked-days = { $part ->
+    [0] { $count ->
+        [one] Checked yesterday
+       *[other] Checked { $count } days ago
+    }
+   *[other] { $count ->
+        [one] Partly checked yesterday
+       *[other] Partly checked { $count } days ago
+    }
 }
 
 ## PDF previews
@@ -4863,6 +4929,7 @@ preview-page-duplicate = { " · " }also PDF page { $page }
 preview-page-pdf-label = From the PDF’s page labels
 preview-page-confirmed-label = From a printed page you confirmed
 preview-error-no-pdf = No PDF for this reference
+preview-error-no-reference = This reference isn’t in your library
 preview-error-missing = Can’t find this PDF
 preview-error-cloud = This PDF isn’t on this computer
 preview-error-password = This PDF is password-protected
@@ -4898,6 +4965,7 @@ home-pdf-detached = { $file } is no longer attached.
 home-pdf-attached-already = { $file } is attached already.
 home-local-undo = Undo { $action }
 home-local-undo-file = Undo Change to { $file }
+home-change-undone = Change to { $file } undone.
 # A merge stopped halfway and can't be put back. This ends it and changes nothing.
 home-let-go = Keep Files as They Are for { $file }
 home-let-go-done = Ibis left the files as they are. Check that the citations in your text match your list.

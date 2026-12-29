@@ -200,6 +200,11 @@ pub(super) mod disk {
     }
 }
 
+/// Do `act` at the document at `path` each time a carrier comes to `event`.
+pub(super) fn when(path: &Path, event: &'static str, act: fn(&Path)) {
+    HOOK.set(Some((path.into(), event, act)));
+}
+
 struct Watch<'a>(&'a Path, Box<dyn Carrier + 'a>);
 pub(super) fn carrier(path: &Path) -> Box<dyn Carrier + '_> {
     watched(path, Box::new(Memory(path)))
@@ -568,7 +573,7 @@ fn an_unreadable_user_leaves_the_whole_step() {
     let r = t.book.record(&id).unwrap();
     assert_eq!(
         r.states[1],
-        [Left(Why::CantTell), Left(Why::CantTell)],
+        [Left(Why::CantTell(None)), Left(Why::CantTell(None))],
         "a1 and b1 still in use"
     );
     assert!(r.change.steps[1].edits.iter().all(Edit::has_way_back), "{r:?}");

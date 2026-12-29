@@ -91,6 +91,7 @@ fn row<R: BufRead>(method: Method) -> (Option<Declare>, Take<R>) {
         Method::Trials => command(documents::declare_trials, documents::trials),
         Method::NewWorks => command(online::declare_new_works, online::new_works),
         Method::GrantReport => command(online::declare_grant_report, online::grant_report),
+        Method::Carry => command(documents::declare_carry, documents::carry),
         Method::Format => command(documents::declare_format, documents::format),
         Method::CorrectPages => command(documents::declare_correct_pages, documents::correct_pages),
         Method::ReferenceSet => command(documents::declare_reference_set, documents::reference_set),

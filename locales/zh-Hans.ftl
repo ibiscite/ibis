@@ -2667,15 +2667,23 @@ home-library-kind-zotero = Zotero 文献库
 home-library = 文献库
 home-library-kind-file = 文献库文件
 home-library-checked-never = 尚未检查
-home-library-checked-today = 今天已检查
+home-library-checked-today = { $part ->
+    [0] 今天已检查
+   *[other] 今天已检查一部分
+}
 home-library-references = { $count ->
    *[other] { $count } 条参考文献
 }
 home-library-unread = { $count ->
    *[other] { $count } 个条目无法读取
 }
-home-library-checked-days = { $count ->
-   *[other] { $count } 天前已检查
+home-library-checked-days = { $part ->
+    [0] { $count ->
+       *[other] { $count } 天前已检查
+    }
+   *[other] { $count ->
+       *[other] { $count } 天前已检查一部分
+    }
 }
 maintenance-repair-title = 修复 Ibis？
 maintenance-repair-line = Ibis 将执行以下操作：
@@ -2769,7 +2777,10 @@ home-library-checked = { $changes ->
     [0] 没有建议的更改
    *[other] 有 { $changes } 项更改待检查
 }，{ $findings ->
-    [0] 未发现其他问题。
+    [0] { $part ->
+        [0] 未发现其他问题。
+       *[other] 在已检查的部分中未发现其他问题。
+    }
    *[other] 另有 { $findings } 个问题。
 }
 

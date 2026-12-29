@@ -20,7 +20,7 @@ from com.sun.star.lang import DisposedException
 from com.sun.star.ui.dialogs.TemplateDescription import FILESAVE_AUTOEXTENSION
 from ibis_build import WORDS
 from ibis_session import Lent, Step, hidden, ibis_command, message_box, once, run, watch_front
-from ibis_writer import Writer, WriterError, from_word, has_marks, property_value, remember
+from ibis_writer import Writer, WriterError, from_word, has_marks, property_value, read_prefs, remember
 
 
 def say(text):
@@ -625,7 +625,8 @@ def add_citation(*_):
         token = secrets.token_hex(16)
         front.document = document.RuntimeUID
         front.opening = (token, front.document, saved)
-        open_picker({"token": token, "document": saved})
+        properties = read_prefs(document.getDocumentProperties().getUserDefinedProperties())
+        open_picker({"token": token, "document": saved, "properties": properties})
     else:
         open_picker()
 

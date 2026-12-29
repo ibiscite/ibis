@@ -1388,7 +1388,7 @@ mod tests {
             picker.pending.borrow().back(),
             Some(Input::Edit(PickerIntent::OpenPalette { target: None }))
         ));
-        picker.run_command(PickerActionId::Library);
+        picker.run_command(PickerActionId::ChooseLibrary);
         assert!(matches!(
             picker.pending.borrow().back(),
             Some(Input::Ask(Turn::Discover))

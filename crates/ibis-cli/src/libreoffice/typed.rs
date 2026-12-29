@@ -121,6 +121,7 @@ pub(super) fn repair<R: BufRead, W: Write>(
         paragraphs,
         prefs: snapshot.prefs.clone(),
         style: Some(style.clone()),
+        marks: true,
     };
     let found = libraries
         .call(&json!({"method": "typed-citations", "params": request}))
@@ -140,6 +141,10 @@ pub(super) fn repair<R: BufRead, W: Write>(
         .collect();
     if rows.is_empty() {
         return Err(refused("typed-none"));
+    }
+    let unknown = |reference: &TypedReference| reference.doubt == Some(TypedDoubt::NotInLibrary);
+    if rows.iter().all(|row| row.citation.references.iter().all(unknown)) && libraries.none_open() {
+        return Err(refused("typed-no-library"));
     }
     let mut ask = |snapshot: &Snapshot, sets: BTreeMap<String, FieldSet>, order: Option<Vec<Field>>, adopt| {
         let mut all = order.unwrap_or_else(|| snapshot.fields().collect());
@@ -183,6 +188,10 @@ pub(super) fn repair<R: BufRead, W: Write>(
                 row.place.kind = Kind::Formatted;
             } else if !same_words(&words(edit), &row.says) {
                 row.says = words(edit);
+                // A mark always gets other words, and the first list already shows them.
+                if row.citation.mark {
+                    continue;
+                }
             } else {
                 continue;
             }
@@ -295,7 +304,8 @@ pub(super) fn repair<R: BufRead, W: Write>(
     let outcome = document::store(writer, &marked, &answer, None)?;
     // With a list of its own the document has no old one to speak of.
     let listed = marked.fields.iter().any(|field| field.code.contains("ZOTERO_BIBL "));
-    writer.told = (!listed).then(|| counted("word-pane-typed-repaired", picked.len()));
+    let typed = picked.iter().filter(|(_, row)| !row.citation.mark).count();
+    writer.told = (!listed && typed > 0).then(|| counted("word-pane-typed-repaired", typed));
     Ok(outcome)
 }
 
@@ -576,16 +586,25 @@ impl Row {
                 let mut notes: Vec<String> = Vec::new();
                 for doubt in doubts {
                     let name = serde_json::to_value(doubt).unwrap_or_default();
-                    let note = say(
-                        &format!("word-pane-typed-doubt-{}", name.as_str().unwrap_or("unread")),
-                        &[],
-                    );
+                    let note = if self.citation.mark && doubt == TypedDoubt::Several {
+                        say("libreoffice-addon-mark-doubt", &[])
+                    } else {
+                        say(
+                            &format!("word-pane-typed-doubt-{}", name.as_str().unwrap_or("unread")),
+                            &[],
+                        )
+                    };
                     if !(several && doubt == TypedDoubt::NoList || notes.contains(&note)) {
                         notes.push(note);
                     }
                 }
                 if self.sure {
-                    notes.push(say("word-pane-typed-sure", &[]));
+                    let settled = if self.citation.mark {
+                        "libreoffice-addon-mark-sure"
+                    } else {
+                        "word-pane-typed-sure"
+                    };
+                    notes.push(say(settled, &[]));
                 }
                 return notes;
             }

@@ -1982,7 +1982,9 @@ fn checking_the_library_keeps_the_live_draft_and_its_undo_history() {
         .iter()
         .find(|entry| entry.row.id == original.row.id)
         .unwrap();
-    assert_eq!(restored.details, original.details);
+    // Undo takes back what the step did. What was written by hand since then stays.
+    assert_eq!(restored.details, continued);
+    assert_ne!(undone.keep_order, returned.keep_order);
 }
 
 /// Opens the picker over a document of an invented app, or over none.
@@ -3074,6 +3076,38 @@ fn writer_repeat_belongs_to_the_launch_and_document_that_requested_it() {
     }
     coast(&rig, json!({"recent_citations":false}));
     assert!(offer("a").is_none());
+}
+
+#[test]
+fn opened_from_writer_the_picker_shows_the_papers_own_style() {
+    let rig = coast_library();
+    let mut picker = rig.picker();
+    let writer = crate::libreoffice::app().id;
+    let mut open = |style: Option<&str>| {
+        let prefs = |style| format!(r#"<data data-version="3"><style id="{style}"/><prefs/></data>"#);
+        // Writer keeps long preferences in pieces, in no set order.
+        let properties = style.map_or(json!([]), |style| {
+            let text = prefs(style);
+            json!([["ZOTERO_PREF_2", &text[30..]], ["ZOTERO_PREF_1", &text[..30]]])
+        });
+        let opening: crate::libreoffice::Opening = serde_json::from_value(json!({
+            "token":crate::library::identity::random_id().unwrap(), "properties":properties,
+            "document":{"name":"Invented.odt","identity":"a".repeat(64)}
+        }))
+        .unwrap();
+        let token = opening.offer_beside(&rig.settings).unwrap();
+        picker.open_with(json!({"language":"en-US","summoned":true,"app":writer,"writer_token":token}));
+        let typed = type_in(&mut picker, "vale 71");
+        (typed.format.unwrap(), typed.screen.preview.unwrap().text)
+    };
+    let usual = open(None);
+    let own = open(Some("http://www.zotero.org/styles/ieee"));
+    assert_eq!(
+        (own.0.as_str(), own.1.as_str()),
+        ("ieee", "A. Vale, Island Atlas. 2022.")
+    );
+    assert_eq!(open(None), usual, "the next paper has its own style");
+    assert_ne!(usual, own);
 }
 
 #[test]

@@ -183,30 +183,39 @@ pub struct PreviewRecovery {
 }
 
 /// One row of the Reader's command menu, in the order every system shows it.
+/// The engine lists only what this PDF offers now, and the newest list counts.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[schemars(rename = "PreviewWireCommand")]
 pub struct PreviewCommand {
     pub action: PreviewAction,
     pub title: String,
-    pub needs: PreviewCommandNeeds,
-    /// Only for a PDF that belongs to a reference.
-    pub cites: bool,
+    /// It can be pressed while one of these is selected. A row that never works
+    /// without a passage stands apart from those for the whole PDF.
+    pub with: Vec<PreviewPassage>,
 }
 
+impl PreviewCommand {
+    pub fn allows(&self, passage: PreviewPassage) -> bool {
+        self.with.contains(&passage)
+    }
+
+    /// Whether it acts on the passage, not on the page or the PDF.
+    pub fn for_passage(&self) -> bool {
+        !self.allows(PreviewPassage::None)
+    }
+}
+
+/// What is selected in the page. A selection still being made or read counts as made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
-#[schemars(rename = "PreviewWireCommandNeeds")]
-pub enum PreviewCommandNeeds {
-    /// Always there.
-    Page,
-    /// Words or an area.
-    Selection,
-    /// Selected words.
+#[schemars(rename = "PreviewWirePassage")]
+pub enum PreviewPassage {
+    None,
+    /// Part of a page without words.
+    Area,
     Text,
-    /// A reference that came from Zotero.
-    Zotero,
-    /// A picker that takes the citation, as `adds` says on each page.
-    Picker,
+    /// Marked, but Ibis could not read it.
+    Refused,
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -214,8 +223,7 @@ pub enum PreviewCommandNeeds {
 pub struct PreviewPageReply {
     /// The main action for this document and the current picker session.
     pub cite_label: String,
-    /// Whether a citation goes to an open picker, so that Add has somewhere to go.
-    pub adds: bool,
+    pub menu: Vec<PreviewCommand>,
     /// Only attached PDFs can be resolved again in the picker's library.
     pub reader: Option<Box<super::picker::PickerReaderPage>>,
     pub page: u32,
@@ -279,7 +287,6 @@ pub struct PreviewDocument {
     pub year: Option<String>,
     pub reference: Option<ItemRef>,
     pub link_label: Option<String>,
-    pub cite_enabled: bool,
     pub pages: u32,
     pub first: Option<PreviewPageReply>,
     /// What to show when the requested printed page is not one page.
@@ -288,7 +295,7 @@ pub struct PreviewDocument {
     pub passage: Option<String>,
     pub anchor: PreviewAnchor,
     pub peek_open_label: Option<String>,
-    pub zotero: bool,
+    pub menu: Vec<PreviewCommand>,
 }
 
 /// Where the number printed on a page leads.
@@ -507,7 +514,7 @@ pub enum PreviewReply {
         title: String,
         authors: Option<String>,
         year: Option<String>,
-        zotero: bool,
+        menu: Vec<PreviewCommand>,
         /// A citation waited for this link. `resume` goes on with it.
         resume: bool,
     },
@@ -553,10 +560,11 @@ pub enum PreviewReply {
         relabeled: Vec<PreviewPageReply>,
         /// The printed pages of the selection, when they changed.
         selected: Option<String>,
+        /// The menu, when the answer changed it.
+        menu: Option<Vec<PreviewCommand>>,
     },
     Keys {
         shortcuts: Vec<PreviewShortcut>,
-        commands: Vec<PreviewCommand>,
     },
     Words {
         words: Vec<PreviewCatalogueWord>,

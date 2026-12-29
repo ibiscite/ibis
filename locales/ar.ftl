@@ -2997,7 +2997,10 @@ home-library-kind-zotero = مكتبة Zotero
 home-library = المكتبة
 home-library-kind-file = ملف المكتبة
 home-library-checked-never = لم يُفحص بعد
-home-library-checked-today = فُحص اليوم
+home-library-checked-today = { $part ->
+    [0] فُحص اليوم
+   *[other] فُحص جزء منها اليوم
+}
 home-library-references = { $count ->
     [zero] لا مراجع
     [one] مرجع واحد
@@ -3014,13 +3017,23 @@ home-library-unread = { $count ->
     [many] تعذّرت قراءة { $count } مدخلًا
    *[other] تعذّرت قراءة { $count } مدخل
 }
-home-library-checked-days = { $count ->
-    [zero] فُحص اليوم
-    [one] فُحص أمس
-    [two] فُحص قبل يومين
-    [few] فُحص قبل { $count } أيام
-    [many] فُحص قبل { $count } يومًا
-   *[other] فُحص قبل { $count } يوم
+home-library-checked-days = { $part ->
+    [0] { $count ->
+        [zero] فُحص اليوم
+        [one] فُحص أمس
+        [two] فُحص قبل يومين
+        [few] فُحص قبل { $count } أيام
+        [many] فُحص قبل { $count } يومًا
+       *[other] فُحص قبل { $count } يوم
+    }
+   *[other] { $count ->
+        [zero] فُحص جزء منها اليوم
+        [one] فُحص جزء منها أمس
+        [two] فُحص جزء منها قبل يومين
+        [few] فُحص جزء منها قبل { $count } أيام
+        [many] فُحص جزء منها قبل { $count } يومًا
+       *[other] فُحص جزء منها قبل { $count } يوم
+    }
 }
 maintenance-repair-title = هل تريد إصلاح Ibis؟
 maintenance-repair-line = سينفّذ Ibis ما يلي:
@@ -3134,7 +3147,10 @@ home-library-checked = { $changes ->
     [many] { $changes } تغييرًا للمراجعة
    *[other] { $changes } تغيير للمراجعة
 }، { $findings ->
-    [0] لم يُعثر على شيء آخر.
+    [0] { $part ->
+        [0] لم يُعثر على شيء آخر.
+       *[other] لا نتائج أخرى فيما فُحص.
+    }
     [zero] لم يُعثر على شيء آخر.
     [one] نتيجة أخرى واحدة.
     [two] نتيجتان أخريان.

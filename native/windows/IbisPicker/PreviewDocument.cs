@@ -17,8 +17,14 @@ internal sealed class ReaderSelection
 
     internal bool OnPage(uint page) => Reading is not null && first <= page && page <= last;
 
-    internal bool Allows(bool text) => Reading is { } read && (!text || !region)
-        && (!read.IsCompleted || read.IsCompletedSuccessfully && read.Result is not null);
+    internal PreviewWirePassage Kind => Reading switch
+    {
+        null => PreviewWirePassage.None,
+        { IsCompleted: true } read when !read.IsCompletedSuccessfully || read.Result is null => PreviewWirePassage.Refused,
+        { IsCompleted: true } read when string.IsNullOrWhiteSpace(read.Result!.Text) => PreviewWirePassage.Area,
+        { IsCompleted: false } when region => PreviewWirePassage.Area,
+        _ => PreviewWirePassage.Text,
+    };
 
     internal void Clear()
     {
@@ -65,13 +71,15 @@ internal sealed record WinPreviewPlace(uint Page, int Y = 0)
         new(checked((uint)place.Page), checked((int)place.Y));
 }
 
-internal sealed record WinPreviewPage(uint Page, int Width, int Height, int Rotation, string? Label, string? Through, string Short, string Indicator, string Description, string CiteLabel, bool Adds, PickerReaderPage? Reader = null);
+internal sealed record WinPreviewPage(uint Page, int Width, int Height, int Rotation, string? Label, string? Through, string Short, string Indicator, string Description, string CiteLabel, PreviewWireCommand[] Menu, PickerReaderPage? Reader = null);
 internal sealed record WinPreviewDoc(object Connection, ulong Doc, string Identity, string HandleKey, string Title, string? Authors, string? Year,
     uint Pages, WinPreviewPage? First,
-    PreviewWirePageChoices? Choose, ItemRef? Reference, PreviewWireAnchor Anchor, string? PeekOpenLabel, bool Zotero,
-    string? LinkLabel, bool CiteEnabled, string? Passage = null)
+    PreviewWirePageChoices? Choose, ItemRef? Reference, PreviewWireAnchor Anchor, string? PeekOpenLabel, PreviewWireCommand[] Menu,
+    string? LinkLabel, string? Passage = null)
 {
     internal WinPreviewPlace OpenAt => WinPreviewPlace.From(Anchor.Place);
+
+    internal bool Offers(PreviewWireAction action) => Menu.Any(command => command.Action == action);
 
     // Handles are scoped to a connection and survive reference metadata updates.
     internal bool SameHandle(WinPreviewDoc? other) =>
@@ -80,7 +88,7 @@ internal sealed record WinPreviewDoc(object Connection, ulong Doc, string Identi
     internal WinPreviewDoc Linked(PreviewWireReplyLinked result) => this with
     {
         Title = result.Title, Authors = result.Authors, Year = result.Year,
-        Reference = result.Reference, Zotero = result.Zotero,
+        Reference = result.Reference, Menu = result.Menu,
         LinkLabel = null,
     };
 }

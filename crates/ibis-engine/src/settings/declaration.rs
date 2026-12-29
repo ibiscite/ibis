@@ -1399,6 +1399,24 @@ fn online_services_row() -> Row {
         help: "settings-online-services-help",
         search_words: &[
             "settings-online-services-words",
+            "settings-online-service-crossref",
+            "settings-online-service-pubmed",
+            "settings-online-service-arxiv",
+            "settings-online-service-open-library",
+            "settings-online-service-dnb",
+            "settings-online-service-bnf",
+            "settings-online-service-swisscovery",
+            "settings-online-service-canada",
+            "settings-online-service-lab",
+            "settings-online-service-openalex",
+            "settings-online-service-wikidata",
+            "settings-online-service-clinical-trials",
+            "settings-online-service-federal-register",
+            "settings-online-service-court-listener",
+            "settings-online-service-wayback",
+            "settings-online-service-websites",
+            "settings-online-service-unpaywall",
+            "settings-online-service-orcid",
             "university-title",
             "university-domain",
         ],
@@ -2615,6 +2633,16 @@ mod tests {
         assert_eq!(first("COMPÁCT"), Some(RowId::Density), "{platform:?}");
         assert!(declaration.search("  ").is_empty());
         assert!(declaration.search("zzzz").is_empty());
+        // Every service in the list is found by its own name.
+        for (_, service) in crate::online::services() {
+            let id = format!("settings-online-service-{service}");
+            let name = crate::catalogue::say(Language::English, &id, &[]);
+            let hits = declaration.search(&name);
+            assert!(
+                hits.iter().any(|hit| hit.row == RowId::OnlineServices),
+                "{name}: {hits:?}"
+            );
+        }
         // A row on a page behind another row leads to that row.
         for (words, row) in [
             ("adding to zotero", RowId::LibraryDetails),

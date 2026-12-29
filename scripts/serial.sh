@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build when no other checkout is building. Cargo tests and nextest give up
-# the turn before running, so a hung test cannot keep other builds waiting.
+# Build when no other checkout is building. A whole test suite
+# keeps the turn, for a limited time. Tests chosen by name give it up before running.
 set -euo pipefail
 
 if [[ $# -eq 0 ]]; then

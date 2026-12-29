@@ -1,4 +1,4 @@
-"""One build at a time on a computer, and never while its tests run."""
+"""One build at a time on a computer, and whole test suites too, but not chosen tests."""
 
 import contextlib
 import io
@@ -21,7 +21,8 @@ class Builds(unittest.TestCase):
         self.addCleanup(home.cleanup)
         for patch in (mock.patch.dict(os.environ, HOME=home.name),
                       mock.patch.multiple(build_turn, QUEUE=Path(home.name) / ".cache/ibis-build",
-                                          available=lambda: 8 * build_turn.GIB)):
+                                          available=lambda: 8 * build_turn.GIB,
+                                          quiet=lambda: True, disk=lambda: 99 * build_turn.GIB)):
             patch.start()
             self.addCleanup(patch.stop)
         for name in ("CI", "IBIS_BUILD_TURN", "CARGO_BUILD_JOBS"):
@@ -30,6 +31,8 @@ class Builds(unittest.TestCase):
     def test_another_process_has_to_wait_and_a_crash_frees_the_turn(self):
         crash = """import os, build_turn
 build_turn.available = lambda: 8 * build_turn.GIB
+build_turn.quiet = lambda: True
+build_turn.disk = lambda: 99 * build_turn.GIB
 build_turn.TURN_WAIT = 0
 with build_turn.turn():
     os._exit(17)
@@ -43,33 +46,57 @@ with build_turn.turn():
         self.assertIn("60 minutes for a turn", blocked.stderr)
         self.assertEqual([attempt().returncode, attempt().returncode], [17, 17])
 
-    def test_only_the_build_holds_the_turn_and_the_test_exit_code_survives(self):
+    def test_the_build_and_a_whole_suite_hold_the_turn_and_the_test_exit_code_survives(self):
         nextest = ["cargo", "nextest", "run", "--locked"]
         gtk = ["cargo", "test", "--locked", "--bin", "ibis-gtk"]
         contracts = ["dotnet", "run", "--project", "native/windows/ContractTests"]
-        for command, build in (
-            (nextest + ["--no-fail-fast", "--max-fail", "5", "-E", "test(one)"], nextest + ["-E", "test(one)", "--no-run"]),
-            (gtk + ["--", "--skip", "one"], gtk + ["--no-run"]),
-            (contracts, ["dotnet", "build", contracts[-1]]),
+        for command, build, whole in (
+            (nextest + ["--no-fail-fast", "--max-fail", "5", "-E", "test(one)"], nextest + ["-E", "test(one)", "--no-run"], False),
+            (nextest + ["one"], nextest + ["one", "--no-run"], False),
+            (nextest + ["--max-fail", "5", "--workspace"], nextest + ["--workspace", "--no-run"], True),
+            (gtk + ["--", "--skip", "one"], gtk + ["--no-run"], True),
+            (gtk + ["one", "--", "--exact"], gtk + ["one", "--no-run"], False),
+            (contracts, ["dotnet", "build", contracts[-1]], False),
         ):
             with self.subTest(command=command):
                 calls = []
 
                 def finish(words, env=None):
                     calls.append((words, env is not None and "IBIS_BUILD_TURN" in env))
-                    return 0 if env else 13
+                    return 0 if words == build else 13
 
                 self.assertEqual(build_turn.run(command, finish), 13)
-                self.assertEqual(calls, [(build, True), (command, False)])
+                self.assertEqual(calls, [(build, True), (command, whole)])
                 calls.clear()
                 with mock.patch.dict(os.environ, CI="true"):
                     self.assertEqual(build_turn.run(command, finish), 13)
                 self.assertEqual(calls, [(command, False)])
 
+    def test_a_hung_suite_lets_go_of_the_turn(self):
+        def free():
+            with (build_turn.QUEUE / "turn.lock").open("a") as lock:
+                return build_turn.take(lock)
+
+        with build_turn.turn(limit=.2):
+            self.assertFalse(free())
+            self.assertTrue(build_turn.wait_until(free, 5, "Waiting"))
+
     def test_too_little_memory_stops_the_build(self):
-        with mock.patch.multiple(build_turn, available=lambda: build_turn.GIB, MEMORY_WAIT=0), \
+        with mock.patch.multiple(build_turn, available=lambda: build_turn.GIB), \
                 contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(SystemExit, "2 GiB"), build_turn.turn():
             self.fail("started without enough memory")
+
+    def test_too_little_disk_starts_no_build_and_ends_one(self):
+        with mock.patch.object(build_turn, "disk", lambda: 19 * build_turn.GIB), \
+                self.assertRaisesRegex(SystemExit, "20 GiB of disk"), build_turn.turn():
+            self.fail("started without enough disk")
+        wait = subprocess.Popen.wait
+        with mock.patch.object(build_turn, "disk", lambda: 14 * build_turn.GIB), \
+                mock.patch.object(subprocess.Popen, "wait", lambda self, limit=None: wait(self, limit and .1)), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            code = build_turn.execute([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.assertNotEqual(code, 0)
+        self.assertIn("15 GiB", said.getvalue())
 
 
 if __name__ == "__main__":

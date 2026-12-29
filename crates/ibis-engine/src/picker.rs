@@ -542,7 +542,7 @@ pub struct PickerOpening {
     pub(crate) corrects: bool,
     pub(crate) presentation: PickerPresentation,
     editor_form: Option<CitationForm>,
-    document_format: Option<&'static str>,
+    document_format: Option<String>,
     explicit_library: bool,
 }
 

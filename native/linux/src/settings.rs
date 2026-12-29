@@ -721,7 +721,7 @@ impl Settings {
         self.sample.append(&view);
         crate::picker::rows::apply_result_style(
             &self.sample,
-            &self.sample,
+            &self.window,
             state.preferences.density,
             state.preferences.text_size,
         );
@@ -820,7 +820,10 @@ impl TextRow {
         act: Rc<dyn Fn(SettingsAct)>,
     ) -> Rc<Self> {
         let shown = action_row(row, words);
-        let entry = gtk::Entry::builder().valign(gtk::Align::Center).build();
+        let entry = gtk::Entry::builder()
+            .valign(gtk::Align::Center)
+            .width_chars(20)
+            .build();
         entry.set_placeholder_text(placeholder.map(|id| words[id].as_str()));
         entry.update_property(&[gtk::accessible::Property::Label(&words[row.label])]);
         let apply = gtk::Button::builder()

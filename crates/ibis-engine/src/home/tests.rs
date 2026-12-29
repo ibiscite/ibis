@@ -1420,7 +1420,7 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     );
     let offer = report.fixes.unwrap();
     // Reading the overview again must not end the review the check opened.
-    fixture.overview();
+    assert_eq!(fixture.overview().checked, "Partly checked today");
     let change = fixture.jobs.change(HomeChange::Offered { offer, apply: None }).unwrap();
     let BibRequest::Fix { path, set, .. } = change.request else {
         panic!("expected corrections")
@@ -1435,6 +1435,18 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     );
     let words = Words(Language::default());
     assert_eq!(report.note.unwrap(), words.get("review-offline"));
+
+    fs::write(
+        &fixture.library,
+        "@article{fen, author={Fen, Rui}, title={Invented Bridges}, year={2025}, doi={10.5555/bridges}}\n",
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckLibrary {});
+    assert_eq!(report.note.unwrap(), words.get("review-offline"));
+    assert_eq!(
+        report.message,
+        "No changes to suggest, nothing else found in what was checked."
+    );
 }
 
 #[test]
@@ -2677,6 +2689,83 @@ fn a_document_is_compared_with_a_grant_after_the_window_says_what_goes_out() {
         &report.findings[0].action.as_ref().unwrap().target,
         HomeTarget::OpenLink { url } if url == "https://doi.org/10.5555/quay"
     ));
+}
+
+#[test]
+fn an_entry_without_a_key_is_named_and_offered_one() {
+    let mut fixture = Fixture::new();
+    let kept = fs::read_to_string(&fixture.library).unwrap();
+    fs::write(
+        &fixture.library,
+        format!("{kept}\n@book{{, title={{Tide songs}}, author={{Moss, Lee}}, year={{2020}}}}\n"),
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckLibrary {});
+    let finding = (report.findings.iter())
+        .find(|finding| finding.text.contains("has no citation key"))
+        .unwrap();
+    let action = finding.action.as_ref().unwrap();
+    assert_eq!(action.label_id, "home-give-keys");
+    assert!(matches!(fixture.target(action), Target::GiveKeys { .. }));
+}
+
+#[test]
+fn a_copied_paragraph_brings_its_paper_along_from_a_text_checked_before() {
+    let mut fixture = Fixture::new();
+    let line = "Lanterns stood along the invented harbour [@vale2024].\n";
+    for (name, entry) in [
+        ("one", "title={Harbour lanterns}"),
+        ("two", "title={Quiet orchards},year={1990}"),
+    ] {
+        let text = format!("---\nbibliography: {name}.bib\n---\n{line}");
+        fs::write(fixture.path(&format!("{name}.md")), text).unwrap();
+        fs::write(
+            fixture.path(&format!("{name}.bib")),
+            format!("@book{{vale2024,{entry}}}\n"),
+        )
+        .unwrap();
+    }
+    fixture.report(HomeWork::CheckDocumentLocal {
+        path: fixture.path("one.md"),
+    });
+    let two = fixture.path("two.md");
+    let before = fs::read_to_string(&two).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: two.clone() });
+    let press = |fixture: &mut Fixture, report: &HomeReport, id: &str| {
+        let found = report.findings.iter().filter_map(|finding| finding.action.as_ref());
+        let action = found.chain(&report.actions).find(|action| action.label_id == id);
+        let offer = offer(action.unwrap_or_else(|| panic!("no {id}")));
+        fixture.report(HomeWork::Offered { offer })
+    };
+    let ask = press(&mut fixture, &report, "home-carry");
+    let typed = |value: String| {
+        [RecordValue {
+            id: "from".into(),
+            value,
+        }]
+        .to_vec()
+    };
+    let again = fixture.report(HomeWork::Answered {
+        offer: ask.form.as_ref().unwrap().offer,
+        values: typed("one.md".into()),
+    });
+    assert!(again.form.as_ref().unwrap().fields[0].problem.is_some());
+    let shown = fixture.report(HomeWork::Answered {
+        offer: again.form.unwrap().offer,
+        values: typed(fixture.path("one.md")),
+    });
+    assert!(
+        shown
+            .findings
+            .iter()
+            .any(|finding| finding.text.contains("Quiet orchards"))
+    );
+    let done = press(&mut fixture, &shown, "home-carry-do");
+    assert!(fs::read_to_string(&two).unwrap().contains("[@vale2024a]"));
+    let undo = done.undo.unwrap();
+    let undone = fixture.report(HomeWork::UndoRename { change: undo.change });
+    assert!(undone.undo.is_none());
+    assert_eq!(fs::read_to_string(&two).unwrap(), before);
 }
 
 #[test]

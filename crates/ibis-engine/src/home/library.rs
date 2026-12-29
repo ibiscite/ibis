@@ -16,7 +16,8 @@ use ibis_core::same_paper::{self, Description};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-/// When Check Library last finished, per library, beside the settings.
+/// When Check Library last finished, and whether it left something out, per library,
+/// beside the settings.
 const CHECKS: &str = "library-checks.json";
 const DAY: u64 = 24 * 60 * 60;
 
@@ -37,18 +38,19 @@ fn now() -> u64 {
 }
 
 impl Work {
-    fn checks(&self) -> BTreeMap<String, u64> {
+    fn checks(&self) -> BTreeMap<String, (u64, bool)> {
         std::fs::read(self.settings.with_file_name(CHECKS))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default()
     }
 
-    /// Remember that Check Library just finished for this library.
-    pub(super) fn checked_now(&self, source: Option<&LibrarySetting>) {
+    /// Remember that Check Library just finished for this library, with this result.
+    pub(super) fn checked_now(&self, source: Option<&LibrarySetting>, result: &HomeResult) {
+        let part = matches!(result, HomeResult::Report { report } if report.note.is_some());
         let key = check_key(source);
         let mut checks = self.checks();
-        checks.insert(key, now());
+        checks.insert(key, (now(), part));
         if let Ok(bytes) = serde_json::to_vec_pretty(&checks) {
             // Only a hint on the start page: a failed write leaves "Not checked yet".
             let _ = std::fs::write(self.settings.with_file_name(CHECKS), bytes);
@@ -103,11 +105,14 @@ impl Work {
         };
         let checked = match self.checks().get(&check_key(source)).copied() {
             None => self.words.get("home-library-checked-never"),
-            Some(when) => match now().saturating_sub(when) / DAY {
-                0 => self.words.get("home-library-checked-today"),
-                days => self
+            Some((when, part)) => match now().saturating_sub(when) / DAY {
+                0 => self
                     .words
-                    .counted("home-library-checked-days", &[("count", days as usize)]),
+                    .counted("home-library-checked-today", &[("part", usize::from(part))]),
+                days => self.words.counted(
+                    "home-library-checked-days",
+                    &[("count", days as usize), ("part", usize::from(part))],
+                ),
             },
         };
         HomeLibraryOverview {
@@ -165,9 +170,18 @@ impl Work {
                 if warning.code == ibis_sources::WarningCode::Syntax
                     && let Some(line) = warning.line
                 {
-                    let text = self.words.with("home-bib-damaged-at", &[("line", &line.to_string())]);
+                    let keyless = bib.filter(|_| warning.cause == Some(ibis_sources::WarningCause::NoKey));
+                    let keyless = keyless.and_then(|bib| Chosen::file(bib).ok());
+                    let id = match keyless {
+                        Some(_) => "home-bib-keyless-at",
+                        None => "home-bib-damaged-at",
+                    };
+                    let text = self.words.with(id, &[("line", &line.to_string())]);
                     let mut finding = self.library_finding(HomeFindingKind::Document, text, None);
-                    finding.action = open.clone();
+                    finding.action = match keyless {
+                        Some(path) => Some(self.action(Target::GiveKeys { path: path.into() })),
+                        None => open.clone(),
+                    };
                     findings.push(finding);
                 }
             }
@@ -339,7 +353,12 @@ impl Work {
         });
         let message = self.words.counted(
             "home-library-checked",
-            &[("changes", fixes.len()), ("findings", findings.len() - unread)],
+            &[
+                ("changes", fixes.len()),
+                ("findings", findings.len() - unread),
+                // What the notes name was left out, so nobody knows about it.
+                ("part", usize::from(!notes.is_empty())),
+            ],
         );
         let mut result = report(message, findings, None);
         if let HomeResult::Report { report } = &mut result {
