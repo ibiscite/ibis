@@ -2,6 +2,7 @@ use super::Problem;
 use crate::{CitationPlace, Field, FieldEdit, FieldIndent, FieldsAnswer, FieldsApp, MoveStep};
 use ibis_core::contract::{DisplayRun, Script};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 /// The code of a citation field before the engine fills it in.
 pub const PLACEHOLDER: &str = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
@@ -61,6 +62,63 @@ fn endnote(id: &str) -> bool {
 }
 
 impl Snapshot {
+    /// The citation of the text that starts here, for the picker to open on.
+    pub fn citation_at(&self, start: i64) -> Option<crate::Asked> {
+        let here = |field: &&DocField| field.note == 0 && field.at == start && !field.code.contains("ZOTERO_BIBL ");
+        self.asked(FieldsApp::Word, self.fields.iter().find(here)?)
+    }
+
+    /// This citation, as [`Snapshot::find_asked`] finds it again.
+    pub fn asked(&self, app: FieldsApp, field: &DocField) -> Option<crate::Asked> {
+        if !self.fields.contains(field) {
+            return None;
+        }
+        let codes = self.fields.iter().map(|field| field.code.as_str());
+        let alone = self.like(&field.code).count() == 1;
+        Some(crate::Asked {
+            document: self.name.clone(),
+            id: field.id.clone(),
+            code: field.code.clone(),
+            text: field.text.clone(),
+            style: Field::document_style(app, self.prefs.as_deref(), codes),
+            among: (!alone).then(|| self.citations()),
+        })
+    }
+
+    /// The citation the picker was opened on, where the document has it now.
+    ///
+    /// Its number is only its place in the list, which any citation added before it
+    /// moves. So of several alike it counts only while the whole list is the same.
+    pub(super) fn find_asked(&self, asked: &crate::Asked) -> Option<DocField> {
+        if self.name != asked.document {
+            return None;
+        }
+        if let Some(among) = &asked.among {
+            let same = |field: &&DocField| field.id == asked.id && field.code == asked.code;
+            let field = self.fields.iter().find(same)?;
+            return (self.citations() == *among).then(|| field.clone());
+        }
+        let mut like = self.like(&asked.code);
+        let only = like.next()?;
+        like.next().is_none().then(|| only.clone())
+    }
+
+    /// Those that cite the same. A refresh writes a citation's own numbers again.
+    fn like<'a>(&'a self, code: &'a str) -> impl Iterator<Item = &'a DocField> {
+        let like = move |field: &&DocField| field.code == code || Field::same_citation(&field.code, code);
+        self.fields.iter().filter(like)
+    }
+
+    /// The citations in their order, as one short value.
+    fn citations(&self) -> String {
+        let mut all = Sha256::new();
+        for field in &self.fields {
+            all.update((field.code.len() as u64).to_le_bytes());
+            all.update(&field.code);
+        }
+        all.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
     /// Orders fields as the document does and joins the preference pieces.
     pub fn new(name: String, mut pieces: Vec<(String, String)>, mut fields: Vec<DocField>) -> Self {
         // Fields in one note share its position and arrive in Word's order.

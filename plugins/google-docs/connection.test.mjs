@@ -27,7 +27,7 @@ async function openDesktop(ibis, env) {
     for (const look of [...waiting]) look();
   });
   const next = wanted => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error(`no such frame: ${wanted} in ${JSON.stringify(frames.map(f => [f.id, f.method, f.params?.event]))}`.slice(0, 900))), 20000);
+    const timer = setTimeout(() => reject(Error(`no such frame: ${wanted} in ${JSON.stringify(frames.map(f => [f.id, f.method, f.params?.kind]))}`.slice(0, 900))), 20000);
     const look = () => {
       const at = frames.findIndex(wanted);
       if (at < 0) return;
@@ -53,10 +53,10 @@ async function openDesktop(ibis, env) {
   await call("changes/subscribe", { desktop: true });
   return {
     async pick(query) {
-      const { params } = await next(({ params }) => params?.event?.kind === "editor" && params.event.request);
-      const opened = await call("library/open", { language: "en-US", editor: params.event.request });
+      const { params } = await next(({ params }) => params?.kind === "editor" && params.request);
+      const opened = await call("library/open", { language: "en-US", editor: params.request });
       if (query === null) { await call("picker/act", { intent: "dismiss" }); return; }
-      if (opened.libraries?.[0]?.condition === "loading") await next(frame => frame.params?.event?.kind === "opened");
+      if (opened.libraries?.[0]?.condition === "loading") await next(frame => frame.params?.kind === "opened");
       const { screen } = await call("picker/act", { intent: "type", query });
       assert.ok(screen.preview, JSON.stringify(screen).slice(0, 600));
       const grant = await call("picker/deliver", {

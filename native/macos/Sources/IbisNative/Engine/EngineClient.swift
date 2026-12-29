@@ -44,7 +44,8 @@ final class EngineClient: @unchecked Sendable {
     private var socket: EngineChannel?
     private var lastOpening: PickerOpenRequest?
     private var linkGeneration: UInt64 = 0
-    private var changeCursor: EngineChangeCursor?
+    /// Whether this link was asked for its changes. A link is asked once.
+    private var subscribed = false
     private typealias SettingsChanges = AsyncThrowingStream<Void, Error>
     private var settingsListener: SettingsChanges.Continuation?
     private typealias Changes = AsyncThrowingStream<PickerOpenResult, Error>
@@ -68,7 +69,7 @@ final class EngineClient: @unchecked Sendable {
     private var previews: [UInt64: Pending<PreviewWireReply>] = [:]
     private var peeks: [PickerPeekRequest: [UUID: Pending<PickerPeek>]] = [:]
     /// What the engine adds to the open picker without being asked: a suggestion or a citation.
-    let pickerChanges = AsyncStream<Change>.makeStream()
+    let pickerChanges = AsyncStream<Event>.makeStream()
 
     typealias HomeJobs = AsyncThrowingStream<HomeJobState, Error>
     private var home: (id: UInt64, continuation: HomeJobs.Continuation)?
@@ -85,7 +86,7 @@ final class EngineClient: @unchecked Sendable {
     private let frontApp: @MainActor @Sendable () -> String?
     private let insertWord: (@Sendable (PickerWordCitation, String?) -> WordInsertion)?
 
-    init(binary: URL, configuration: URL? = nil, nativePaste: @escaping NativePaste = ibis_native_paste,
+    init(binary: URL, configuration: URL? = nil, nativePaste: @escaping NativePaste = NativeDelivery.paste,
          frontApp: @escaping @MainActor @Sendable () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier },
          insertWord: (@Sendable (PickerWordCitation, String?) -> WordInsertion)? = nil,
          beforeGrant: @escaping @Sendable () -> Void = {}, relay: EngineRelay? = nil) {
@@ -136,7 +137,7 @@ final class EngineClient: @unchecked Sendable {
     func startHome(_ request: HomeStartRequest) async throws -> HomeJobs {
         try await onQueue {
             let link = try self.connect(restoring: false)
-            if self.changeCursor == nil { try self.subscribe(on: link) }
+            try self.subscribe(on: link)
             let job = try self.exchange(HomeStartMethod.self, request, on: link)
             // Notifications run on this same queue, including an immediate completion.
             self.endHome()
@@ -182,25 +183,23 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private var desktop: AsyncThrowingStream<Event, Error>.Continuation?
+    private typealias DesktopChanges = AsyncThrowingStream<Event, Error>
+    private var desktop: (stream: DesktopChanges, continuation: DesktopChanges.Continuation)?
 
     func desktopChanges() async throws -> AsyncThrowingStream<Event, Error> {
         try await onQueue {
+            if let desktop = self.desktop { return desktop.stream }
             let link = try self.connect(restoring: false)
-            let snapshot = try self.exchange(ChangesSubscribeMethod.self, Subscribe(desktop: true, resume: nil), on: link)
-            self.changeCursor = EngineChangeCursor(snapshot)
-            let (stream, continuation) = AsyncThrowingStream<Event, Error>.makeStream(bufferingPolicy: .bufferingOldest(16))
-            self.desktop = continuation
-            for change in snapshot.changes where self.changeCursor?.contains(change) == true {
-                continuation.yield(change.event)
-            }
-            return stream
+            try self.subscribe(on: link, desktop: true)
+            let desktop = DesktopChanges.makeStream(bufferingPolicy: .bufferingOldest(16))
+            self.desktop = desktop
+            return desktop.stream
         }
     }
 
     func closeDesktop() async {
         try? await onQueue(cancellable: false) {
-            self.desktop?.finish()
+            self.desktop?.continuation.finish()
             self.desktop = nil
             self.socket = nil
         }
@@ -228,8 +227,8 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private func libraryChanged(_ opened: PickerOpenResult, revision: UInt64) {
-        guard let loading, revision == loading.revision, opened.revision == revision else { return }
+    private func libraryChanged(_ opened: PickerOpenResult) {
+        guard let loading, opened.revision == loading.revision else { return }
         loading.continuation.yield(opened)
         loading.continuation.finish()
     }
@@ -251,74 +250,45 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private func subscribe(on link: EngineChannel, resume: String? = nil) throws {
-        let snapshot = try exchange(ChangesSubscribeMethod.self, Subscribe(desktop: nil, resume: resume), on: link)
-        let cursor = EngineChangeCursor(snapshot)
-        changeCursor = cursor
-        for change in snapshot.changes where cursor.contains(change) {
-            apply(change)
-        }
+    /// What stands now and every later change follow the reply, on this queue.
+    private func subscribe(on link: EngineChannel, desktop: Bool? = nil) throws {
+        guard !subscribed else { return }
+        _ = try exchange(ChangesSubscribeMethod.self, Subscribe(desktop: desktop), on: link)
+        subscribed = true
     }
 
-    private func apply(_ change: Change) {
-        switch change.event {
-        case let .opened(opened): libraryChanged(opened, revision: change.revision)
+    private func apply(_ change: Event) {
+        switch change {
+        case let .opened(opened): libraryChanged(opened)
         case let .job(job):
-            guard let home, job.id == home.id, change.revision == job.id else { return }
+            guard let home, job.id == home.id else { return }
             home.continuation.yield(job)
             if !job.running {
                 home.continuation.finish()
                 self.home = nil
             }
-        case .settings, .library: settingsListener?.yield(())
-        case .preview(let job, let reply) where change.session == changeCursor?.session && change.revision == job:
-            previews[job]?.complete(reply)
-        case .peek(let includePdf, let item, let peek) where change.session == changeCursor?.session:
-            let request = PickerPeekRequest(includePdf: includePdf ? true : nil, item: item, revision: change.revision)
+        case .settings: settingsListener?.yield(())
+        case let .preview(job, reply): previews[job]?.complete(reply)
+        case let .peek(includePdf, item, peek, revision):
+            let request = PickerPeekRequest(includePdf: includePdf ? true : nil, item: item, revision: revision)
             if let waiters = peeks.removeValue(forKey: request) {
                 for waiter in waiters.values { waiter.complete(peek) }
             }
-        case .suggestion where change.session == changeCursor?.session,
-             .picker where change.session == changeCursor?.session:
-            pickerChanges.continuation.yield(change)
+        case .suggestion, .picker: pickerChanges.continuation.yield(change)
         default: break
         }
     }
 
     private func receiveChange(_ frame: Result<Data, Error>, generation: UInt64) {
-        struct Notification<Payload: Decodable>: Decodable { let method: String; let params: Payload }
+        struct Notification: Decodable { let method: String; let params: Event }
         guard generation == linkGeneration else { return }
         do {
-            let frame = try frame.get()
-            if let desktop, var cursor = changeCursor {
-                let notice = try decoder.decode(Notification<Change>.self, from: frame)
-                guard notice.method == "ibis/changed", notice.params.epoch == cursor.epoch else { throw LinkError.changed }
-                if cursor.accept(notice.params) {
-                    changeCursor = cursor
-                    if case .resync = notice.params.event { throw LinkError.changed }
-                    if case .dropped = desktop.yield(notice.params.event) { throw LinkError.changed }
-                }
-                return
-            }
-            if changeCursor != nil {
-                guard let socket else { return }
-                let notice = try decoder.decode(Notification<Change>.self, from: frame)
-                guard notice.method == "ibis/changed", var cursor = changeCursor else { throw LinkError.invalidFrame }
-                let change = notice.params
-                if change.epoch != cursor.epoch {
-                    try subscribe(on: socket)
-                } else if cursor.accept(change) {
-                    changeCursor = cursor
-                    if case .resync = change.event {
-                        resetChanges(LinkError.changed)
-                        try subscribe(on: socket)
-                    }
-                    else { apply(change) }
-                }
+            let notice = try decoder.decode(Notification.self, from: frame.get())
+            guard notice.method == "ibis/changed" else { throw LinkError.invalidFrame }
+            if let desktop {
+                if case .dropped = desktop.continuation.yield(notice.params) { throw LinkError.changed }
             } else {
-                let notice = try decoder.decode(Notification<PickerOpenResult>.self, from: frame)
-                guard notice.method == "ibis/libraryChanged" else { throw LinkError.invalidFrame }
-                libraryChanged(notice.params, revision: notice.params.revision)
+                apply(notice.params)
             }
         } catch {
             socket = nil
@@ -326,7 +296,7 @@ final class EngineClient: @unchecked Sendable {
             resetChanges(error)
             settingsListener?.finish(throwing: error)
             settingsListener = nil
-            desktop?.finish(throwing: error)
+            desktop?.continuation.finish(throwing: error)
             desktop = nil
         }
     }
@@ -577,7 +547,7 @@ final class EngineClient: @unchecked Sendable {
         } else {
             throw LinkError.changed
         }
-        if changeCursor == nil { try subscribe(on: socket) }
+        try subscribe(on: socket)
         return try exchange(method, params, on: socket)
     }
 
@@ -725,7 +695,7 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }
             let app = self.lastOpening?.app
-            let lookup = WriteLookup(operation: request.delivery, session: self.changeCursor?.session)
+            let lookup = WriteLookup(operation: request.delivery)
             do {
                 var heldUntil: ContinuousClock.Instant?
                 var effectAt: ContinuousClock.Instant?
@@ -751,12 +721,14 @@ final class EngineClient: @unchecked Sendable {
                     let pasting = grant.plan.action == .paste
                     let held = receipt == WordPane.held
                     var word: WordInsertion?
-                    var result: IbisDelivery? = receipt == 0 || held ? nil
-                        : (pasting ? Self.paste(receipt, on: socket, native: self.nativePaste, current: pasteCurrent) : IbisCopied)
+                    let written = receipt != 0 && !held
+                    var effect: DeliveryEffect = !written ? .writeFailed
+                        : pasting ? Self.paste(receipt, on: socket, native: self.nativePaste, current: pasteCurrent)
+                        : .copied(reason: nil)
                     // A refused paste may have republished the citation as an ordinary copy.
-                    let replaced = result != nil && result != IbisPasted && grant.editor == nil
-                        && (result == IbisClipboardChanged || !DispatchQueue.main.sync { copyCurrent(receipt) })
-                    if replaced { result = IbisClipboardChanged }
+                    let replaced = written && effect != .pasteSent && grant.editor == nil
+                        && (effect.copyReason == .clipboardChanged || !DispatchQueue.main.sync { copyCurrent(receipt) })
+                    if replaced { effect = .copied(reason: .clipboardChanged) }
                     if !held { effectAt = Diagnostics.timingStart() }
                     do {
                         let ack: DeliveryAck = stopped ? .stopped : held ? .held : (receipt == 0 || replaced) ? .declined : .written
@@ -799,36 +771,26 @@ final class EngineClient: @unchecked Sendable {
                         if let insertion {
                             word = insertion
                             switch insertion {
-                            case .written, .writtenWithWarning: result = IbisPasted
-                            case .refused, .damaged, .unconfirmed, .trackingOff: break
+                            case .written, .writtenWithWarning: effect = .wordInserted
+                            case .unconfirmed, .trackingOff: effect = .unknown(uncertainty: .wordField)
+                            case .refused, .damaged: break
                             }
                         } else {
                             stopped = true
                         }
                     }
-                    if !stopped { self.deliveries.record(app: app, result: result) }
-                    let effect: DeliveryEffect
                     if let sent = grant.destinationSend {
                         effect = .destinationSent(copied: receipt != 0 && !replaced, send: sent)
-                    } else if replaced {
-                        effect = .copied(reason: .clipboardChanged)
                     } else if stopped {
                         effect = .stopped
-                    } else {
-                        switch result {
-                        case nil where word == .unconfirmed || word == .trackingOff: effect = .unknown(uncertainty: .wordField)
-                        case nil: effect = .writeFailed
-                        case IbisPasted: effect = held ? .wordInserted : .pasteSent
-                        case let result?:
-                            effect = .copied(reason: pasting ? result.copyReason ?? .pasteUnavailable : nil)
-                        }
                     }
+                    if !stopped { self.deliveries.record(app: app, effect: effect) }
                     return PickerDeliveryReceiptRequest(delivery: request.delivery, effect: effect,
                                                         word: word)
                 }()
                 guard let facts else {
                     guard heldUntil != nil else { return nil } // Editor completion.
-                    self.deliveries.record(app: app, result: nil)
+                    self.deliveries.record(app: app, effect: .writeFailed)
                     return DeliveryReceipt.disconnected(.writeFailed, held: true)
                 }
                 // Only this connection owns the fence. Never repeat a native
@@ -843,13 +805,13 @@ final class EngineClient: @unchecked Sendable {
                     return DeliveryReceipt.disconnected(facts.effect, held: heldUntil != nil)
                 }
             } catch let error as Rejected {
-                self.deliveries.record(app: app, result: nil)
+                self.deliveries.record(app: app, effect: .writeFailed)
                 if error.data.code == .timedOut, let receipt = self.recordedReceipt(lookup) { return receipt }
                 if error.data.code == .alreadyDelivered || error.data.code == .timedOut
                     || error.data.reason == .notTaken { throw error }
                 throw LinkError.changed
             } catch {
-                self.deliveries.record(app: app, result: nil)
+                self.deliveries.record(app: app, effect: .writeFailed)
                 self.socket = nil
                 // No grant came, but the engine may already have sent the citation into an app.
                 if let receipt = self.recordedReceipt(lookup) { return receipt }
@@ -877,7 +839,7 @@ final class EngineClient: @unchecked Sendable {
         return reply.receipt
     }
 
-    typealias NativePaste = (UInt32, UnsafeMutableRawPointer?, (@convention(c) (UnsafeMutableRawPointer?) -> Bool)?) -> IbisDelivery
+    typealias NativePaste = (UInt32, UnsafeMutableRawPointer?, (@convention(c) (UnsafeMutableRawPointer?) -> Bool)?) -> DeliveryEffect
 
     private final class PastePermission {
         let socket: any EngineLink
@@ -891,8 +853,8 @@ final class EngineClient: @unchecked Sendable {
 
     /// Every paste receipt reaches native, so a paste that becomes a copy
     /// leaves an ordinary copy that clipboard managers record.
-    static func paste(_ receipt: UInt32, on socket: any EngineLink, native: NativePaste = ibis_native_paste,
-                      current: @escaping @Sendable () -> Bool = { true }) -> IbisDelivery {
+    static func paste(_ receipt: UInt32, on socket: any EngineLink, native: NativePaste = NativeDelivery.paste,
+                      current: @escaping @Sendable () -> Bool = { true }) -> DeliveryEffect {
         // Without a live engine native only copies.
         guard socket.peerIsOpen else { return native(receipt, nil, nil) }
         let permission = PastePermission(socket, current)
@@ -953,7 +915,7 @@ final class EngineClient: @unchecked Sendable {
         let generation = linkGeneration
         endHome()
         resetChanges(LinkError.changed)
-        if !subscribes { changeCursor = nil }
+        subscribed = false
         return try relay.channel(queue: queue) { [weak self] frame in
             self?.receiveChange(frame, generation: generation)
         }
@@ -967,13 +929,7 @@ final class EngineClient: @unchecked Sendable {
         if PickerWords.language != .enUS {
             _ = try exchange(PickerHelloMethod.self, PickerHelloRequest(language: PickerWords.language), on: connected)
         }
-        if subscribes {
-            do {
-                try subscribe(on: connected, resume: changeCursor?.session)
-            } catch let error as Rejected where error.data.code == .badInput && changeCursor?.session != nil {
-                try subscribe(on: connected)
-            }
-        }
+        if subscribes { try subscribe(on: connected) }
         if restoring, let opening = lastOpening, opening.editor == nil {
             // The same opening continues, so the new engine takes back the saved citation.
             let continued = PickerOpenRequest(app: opening.app, appRun: opening.appRun, editor: nil, file: opening.file,

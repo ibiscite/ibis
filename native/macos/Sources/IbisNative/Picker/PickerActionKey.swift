@@ -118,6 +118,11 @@ extension PickerKeyChord {
 }
 
 extension NSEvent {
+    /// The number printed on the pressed key of the number row, where a layout such as French types a symbol there.
+    var numberKey: Int? {
+        [18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9][keyCode]
+    }
+
     /// The character a shortcut is read from. A Russian, Greek or Arabic layout
     /// types no Latin letter, so its key is read as the layout types it with
     /// Command held, as the system reads menu shortcuts.
