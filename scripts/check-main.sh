@@ -51,6 +51,7 @@ cd "$checkout"
 unset CARGO_TARGET_DIR
 
 # "Test Mac core" on GitHub runs the same tests. Main's own time tells whether it saw this main.
+# With IBIS_CHECK_CORE=1 they run here anyway.
 core_passed() {
   local since main=$commit
   if [[ $pull ]]; then main=$commit^1; fi
@@ -62,7 +63,7 @@ core_passed() {
 steps() {
   echo "$(date +%T) Mac app tests" && bash scripts/dev.sh check native && sleep 2 &&
   echo "$(date +%T) app" && bash scripts/dev.sh build && sleep 2 || return
-  if core_passed; then echo "$(date +%T) GitHub has run the core tests on a Mac"; return; fi
+  if [[ ! ${IBIS_CHECK_CORE:-} ]] && core_passed; then echo "$(date +%T) GitHub has run the core tests on a Mac"; return; fi
   # The bridge's own tests ran with the app's. Leaving ibis out saves compiling its tests, which run on Linux.
   echo "$(date +%T) core tests" && bash scripts/dev.sh check tests --workspace --exclude ibis --exclude ibis-native-ffi &&
   echo "$(date +%T) done"
