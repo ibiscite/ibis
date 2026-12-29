@@ -64,11 +64,13 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     assert_eq!(updates["state"], "never");
     let licence = s.request::<SettingsLicences>(json!({"operation":"project"})).unwrap();
     assert!(!licence["text"].as_str().unwrap().is_empty());
-    let backup = json!({"file":root.join("backup.json")});
-    let exported = s.request::<SettingsExport>(backup.clone()).unwrap();
-    snapshot(&exported, json!({"message":"Settings exported."}));
-    let imported = s.request::<SettingsImport>(backup).unwrap();
-    snapshot(&imported, json!({"message":"Settings imported."}));
+    for (entry, notice) in [
+        ("export-settings", "Settings exported."),
+        ("import-settings", "Settings imported."),
+    ] {
+        let request = json!({"operation":"enter","entry":{"kind":entry},"text":root.join("backup.json")});
+        assert_eq!(s.run(ShellMethod::SettingsChange, request)["notice"], notice);
+    }
     let lookup = s.request::<WelcomeLookup>(json!({"doi":"10.1234/invented"}));
     assert_eq!(lookup.unwrap_err().reason, Some(ErrorReason::OnlineActionsOff));
 }
@@ -402,7 +404,8 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
     job(s, file, json!({"action":"check-library"}));
     assert_eq!(
         s.run(ShellMethod::HomeOverview, overview.clone())["checked"],
-        "Checked today"
+        "Partly checked today",
+        "without the network, the lookups are left out"
     );
     document(s, root);
     let library = std::fs::read(file).unwrap();

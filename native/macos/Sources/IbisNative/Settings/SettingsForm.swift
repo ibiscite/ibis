@@ -62,13 +62,7 @@ extension SettingsRow {
     /// still have their full help and the key in the contextual menu.
     var inlineHelp: String? {
         if case .command = binding { return nil }
-        switch id {
-        case .appearance, .accent, .pickerSize, .monochromeMenuBar,
-             .rowAuthors, .rowYear, .rowVenue, .showItemType, .rowCitekey, .rowDoi, .rowTags:
-            return nil
-        default:
-            return helpLine
-        }
+        return quiet ? nil : helpLine
     }
 }
 

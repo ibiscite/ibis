@@ -539,7 +539,7 @@ a declaration before copying it.
 - Help has the same items, order and words everywhere: Welcome to Ibis,
   Keyboard Shortcuts, What's New, then Report a Problem…, Suggest an Idea…,
   Copy Diagnostics, then About where the system has no About of its own
-  (the Mac keeps it in the app menu). The Mac adds the Demo.
+  (the Mac keeps it in the app menu). Every system has the Demo.
 - Keyboard Shortcuts opens the system's own place for keys: GNOME's shortcuts
   window, Settings > Shortcuts on the Mac and Windows, where each key can
   also be changed.

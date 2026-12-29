@@ -19,6 +19,8 @@ mod app_libraries;
 mod commands;
 mod completions;
 pub mod daemon;
+/// `ibis __demo_profile` and `ibis __demo_render`, for the desktop apps' Demo.
+pub mod demo;
 mod doctor;
 #[cfg(test)]
 mod generated;
@@ -128,7 +130,8 @@ fn public_actions() -> impl Iterator<Item = Method> {
 
 // Schema describes the protocol too. Only product actions are call targets.
 fn cli_methods() -> impl Iterator<Item = Method> {
-    public_actions().chain([Method::Schema, Method::Call])
+    // A program can only preview an upload, with the command itself. A person at a terminal says yes.
+    public_actions().chain([Method::Upload, Method::Schema, Method::Call])
 }
 
 #[derive(Clone)]
@@ -887,16 +890,22 @@ fn source_values<T: Clone + Eq + Send + Sync + 'static>(matches: &ArgMatches, id
     values
 }
 
-fn preview_library(matches: &ArgMatches) -> Result<Option<String>, EngineError> {
-    source_values::<PathBuf>(matches, "file")
-        .first()
-        .map(|path| {
-            std::path::absolute(path)
-                .ok()
-                .and_then(|file| file.into_os_string().into_string().ok())
-                .ok_or_else(|| EngineError::new(ErrorCode::BadInput))
-        })
-        .transpose()
+fn preview_library(matches: &ArgMatches) -> Result<Option<String>, Failure> {
+    let files = source_values::<PathBuf>(matches, "file");
+    let Some(path) = files.first() else {
+        // The app opens the reference, and it is told a file or nothing.
+        if word::names_source(matches) {
+            return Err(Failure::explained(
+                EngineError::new(ErrorCode::Usage),
+                cli("cli-preview-library", &[]),
+            ));
+        }
+        return Ok(None);
+    };
+    let file = std::path::absolute(path)
+        .ok()
+        .and_then(|file| file.into_os_string().into_string().ok());
+    Ok(Some(file.ok_or(EngineError::new(ErrorCode::BadInput))?))
 }
 
 /// Hands a row of a saved evidence table to the desktop app, which checks it
@@ -1238,7 +1247,8 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         return libreoffice::run(engine, matches, args, defaults, input, output).map(Execution::Stdio);
     }
     let keep_folder = name == "sources" && args.get_one::<String>("action").map(String::as_str) == Some("keep");
-    let shared = command_method(name).is_ok()
+    // An upload's yes belongs to this process, never to the engine others share.
+    let shared = command_method(name).is_ok_and(|method| method != Method::Upload)
         || name == "mcp"
         || keep_folder
         || name == "settings"
@@ -1594,7 +1604,7 @@ fn open_libraries_using(
     // with part of it; the others can't, or they would leave papers out or cite the wrong one.
     if !named
         && !matches.get_flag("app-libraries")
-        && let Some((verb @ ("check" | "pack" | "new-works" | "grant-report" | "correct-pages"), args)) = matches.subcommand()
+        && let Some((verb @ ("check" | "pack" | "upload" | "new-works" | "grant-report" | "correct-pages"), args)) = matches.subcommand()
         // Beside the real manuscript, wherever the person's link to it is.
         && let Some(document) = commands::chosen(args, "document")?
     {

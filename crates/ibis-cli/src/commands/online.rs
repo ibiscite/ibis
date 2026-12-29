@@ -110,7 +110,7 @@ pub(super) fn archive_link<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure>
     ))
 }
 
-pub(super) fn declare_add_lookup(subcommand: Command) -> Command {
+pub(super) fn declare_add_lookup(_: Method, subcommand: Command) -> Command {
     subcommand
         .after_help(
             "Without a REFERENCE, send a CSL-JSON record on stdin. With --choice, send the full ibis lookup --json result instead.\n\n\
@@ -300,7 +300,7 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     Ok(Step::Done(Box::new(Execution::Result(result, None))))
 }
 
-pub(super) fn declare_undo_lookup(subcommand: Command) -> Command {
+pub(super) fn declare_undo_lookup(_: Method, subcommand: Command) -> Command {
     subcommand
         .arg(
             Arg::new("addition")
@@ -317,7 +317,7 @@ pub(super) fn declare_undo_lookup(subcommand: Command) -> Command {
 }
 
 /// Asks on the terminal, and takes only a clear yes.
-fn agreed(input: &mut impl BufRead, question: &str) -> bool {
+pub(super) fn agreed(input: &mut impl BufRead, question: &str) -> bool {
     eprint!("{question} ");
     let _ = std::io::Write::flush(&mut std::io::stderr());
     let mut answer = String::new();

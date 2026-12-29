@@ -331,7 +331,7 @@ fn names_library(matches: &ArgMatches) -> bool {
     matches.get_flag("app-libraries") || names_source(matches)
 }
 
-fn names_source(matches: &ArgMatches) -> bool {
+pub(crate) fn names_source(matches: &ArgMatches) -> bool {
     !crate::source_arguments(matches).is_empty()
         || !crate::source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web").is_empty()
 }
@@ -394,7 +394,14 @@ fn edit(
                 #[cfg(target_os = "macos")]
                 let here = word.as_mut().ok().and_then(desktop::Word::citation_at_cursor);
                 #[cfg(windows)]
-                let here: Option<ibis_engine::Asked> = None;
+                let here = action
+                    .get_one::<i32>("window-handle")
+                    .copied()
+                    .filter(|window| *window != 0)
+                    .and_then(|window| {
+                        let digest = action.get_one::<String>("document-digest").cloned();
+                        desktop::Word::front(Some(window), digest).ok()?.citation_at_cursor()
+                    });
                 offer(here.as_ref(), output)?;
             }
             // The app starts this when the picker opens, and says what to cite
@@ -821,6 +828,16 @@ impl<'a> Libraries<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Whether the last answer came without any library: none is chosen, or it can't be read.
+    pub(crate) fn none_open(&self) -> bool {
+        let open = self.lock();
+        let Some(opened) = open.as_ref() else { return false };
+        opened
+            .backend
+            .libraries()
+            .is_ok_and(|result| result.libraries.is_empty())
     }
 
     /// Let the warm engine go after a quiet spell. Libraries opened in this

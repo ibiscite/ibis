@@ -65,7 +65,17 @@ pub(super) fn run(
         }
         Some(("setup", _)) => {
             libreoffice::setup().map_err(|(code, message)| Failure::new(code, message))?;
-            report(&status(), json, output)?;
+            let status = status();
+            if !json && status.state != State::Ready {
+                // LibreOffice installs it once the person agrees there.
+                writeln!(
+                    output,
+                    "LibreOffice asks before it adds Ibis. Answer there, then restart Writer."
+                )
+                .map_err(|_| Failure::from(EngineError::new(ErrorCode::Internal)))?;
+                return Ok(ExitCode::Ok);
+            }
+            report(&status, json, output)?;
             Ok(ExitCode::Ok)
         }
         Some(("edit", edit)) => {
@@ -473,6 +483,7 @@ fn refusal(problem: &Problem) -> Value {
                     | "kept-edited"
                     | "kept-held"
                     | "typed-none"
+                    | "typed-no-library"
                     | "typed-notes"
                     | "typed-changed"
                     | "typed-work-changed"

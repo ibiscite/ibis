@@ -347,7 +347,7 @@ impl PickerSession {
             && !self.opening.explicit_library
             && (self.opening.ready() || self.opening.library.is_none())
             && !self.has_citation()
-            && self.held.is_none()
+            && self.draft.held.is_none()
             && self.scope().is_some_and(|scope| scope.project.is_none())
     }
 
@@ -355,8 +355,8 @@ impl PickerSession {
         self.local_picker() && self.revision > self.closed_at
     }
 
-    pub(in crate::picker) fn document_format(&self) -> Option<&'static str> {
-        self.opening.document_format
+    pub(in crate::picker) fn document_format(&self) -> Option<String> {
+        self.opening.document_format.clone()
     }
 
     pub(in crate::picker) fn can_offer_document(&self) -> bool {

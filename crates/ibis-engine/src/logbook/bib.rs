@@ -3,7 +3,6 @@
 use super::{Carrier, Document, Edit, Move, Now, Order, Seen, Step, Text, Why, needed};
 use crate::write::{self, Locked, Proposals, Target, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
-use ibis_os::atomic_file::AtomicFile;
 use ibis_sources::bibtex_edit::{BibFile, EditProblem, Name, Piece};
 use std::ops::Range;
 use std::path::Path;
@@ -28,6 +27,11 @@ fn names(text: &Option<Text>) -> Vec<Name> {
 
 const WHOLE: &str = "";
 const STRING: &str = "@string{";
+
+/// Whether `edit` brings a whole entry, which a text can cite.
+pub(super) fn adds_entry(edit: &Edit) -> bool {
+    edit.before.is_none() && edit.spot != WHOLE && string(&edit.spot).is_none()
+}
 
 /// The step that puts `entries`, each with its key, at the end of `file`.
 pub(crate) fn adding(path: &Path, file: &BibFile<'_>, entries: &[(String, String)]) -> Result<Step, WriteError> {
@@ -298,12 +302,14 @@ impl Carrier for Bib<'_> {
         if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
             return Err(WriteProblem::TooLarge.into());
         }
-        let staged = AtomicFile::new(self.0, after.as_bytes())
-            .and_then(AtomicFile::stored)
-            .map_err(|_| WriteProblem::NotWritten)?;
-        check()?;
+        if ibis_os::atomic_file::has_other_name(self.0).map_err(|_| WriteProblem::Unreadable)? {
+            return Err(WriteProblem::HardLink.into());
+        }
         let print = Fingerprint::of_bytes(before.as_bytes());
+        let next = Fingerprint::of_bytes(after.as_bytes());
+        let staged = write::change::staged(self.0, after.as_bytes(), &print, &next)?;
+        check()?;
         write::bib::check_same(&Target::real(self.0), &print, &Default::default())?;
-        write::change::replace(self.0, staged, &print, &Fingerprint::of_bytes(after.as_bytes()))
+        write::change::replace(self.0, staged, &print, &next)
     }
 }

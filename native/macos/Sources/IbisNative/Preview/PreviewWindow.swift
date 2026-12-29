@@ -133,7 +133,6 @@ final class PreviewReader: ObservableObject {
     private var actTask: (task: Task<Void, Never>, usesSelection: Bool)?
     private var readTask: Task<Void, Never>?
     @Published private var keys: [PreviewClient.Shortcut] = []
-    @Published private var catalogue: [PreviewWireCommand] = []
     private var nextJump = 0
     private var compactOpening = false
     var didOpen: ((PreviewDocumentInfo) -> Void)?
@@ -167,7 +166,7 @@ final class PreviewReader: ObservableObject {
     var isReady: Bool { document != nil }
     var canCite: Bool {
         if case .refused = passage { return false }
-        return document?.citeEnabled == true
+        return document != nil
     }
     var canSubmit: Bool { canCite && (revision != nil || document?.reference == nil) }
     var canRetry: Bool { request != nil && openFailure?.retry == true }
@@ -255,9 +254,8 @@ final class PreviewReader: ObservableObject {
 
     func readKeys() {
         Task { [weak self, client] in
-            guard let known = try? await client.keys(), let self else { return }
-            self.keys = known.shortcuts
-            self.catalogue = known.commands
+            guard let keys = try? await client.keys(), let self else { return }
+            self.keys = keys
         }
     }
 
@@ -370,6 +368,7 @@ final class PreviewReader: ObservableObject {
         if document?.doc == doc {
             if revision == nil, citeLabel != value.citeLabel { citeLabel = value.citeLabel }
             if pageInfo[number] != value { pageInfo[number] = value }
+            if document?.menu != value.menu { document?.menu = value.menu }
         }
         return value.canvas
     }
@@ -655,7 +654,7 @@ final class PreviewReader: ObservableObject {
             }, finish: { [weak self] reply in
                 guard let self, self.document?.doc == doc else { return }
                 if let reply { self.document?.applyLink(reply, in: doc) }
-                if case .linked(_, _, _, let resume, _, _, _) = reply { self.resumesAfterLink = resume }
+                if case .linked(_, _, _, _, let resume, _, _) = reply { self.resumesAfterLink = resume }
                 self.linking = nil
             })
         }
@@ -672,10 +671,8 @@ final class PreviewReader: ObservableObject {
 
     /// The core's command list for this PDF, in two groups: the selection, then the document.
     var commands: [[PreviewWireCommand]] {
-        let shown = catalogue.filter { ($0.needs != .zotero || document?.zotero == true)
-            && ($0.needs != .picker || pageInfo[current.page]?.adds == true) }
-        return [shown.filter { $0.needs == .selection || $0.needs == .text },
-                shown.filter { $0.needs != .selection && $0.needs != .text }]
+        let shown = document?.menu ?? []
+        return [shown.filter { !$0.with.contains(.none) }, shown.filter { $0.with.contains(.none) }]
     }
 
     private var selecting: Bool {
@@ -690,17 +687,19 @@ final class PreviewReader: ObservableObject {
         return selecting
     }
 
-    private var canCopy: Bool {
-        if case .reading(let drag) = passage, drag.mode == .region { return false }
-        return selecting || selection?.text.isEmpty == false
-    }
+    private var canCopy: Bool { selected == .text }
 
     func allows(_ command: PreviewWireCommand) -> Bool {
-        guard isReady, !command.cites || canCite else { return false }
-        return switch command.needs {
-        case .page, .zotero, .picker: true
-        case .selection: selecting || selection != nil
-        case .text: canCopy
+        isReady && command.with.contains(selected)
+    }
+
+    private var selected: PreviewWirePassage {
+        switch passage {
+        case .cleared: .none
+        case .reading(let drag) where drag.mode == .region: .area
+        case .selected(let value, _) where value.text.allSatisfy(\.isWhitespace): .area
+        case .dragging, .reading, .selected: .text
+        case .refused: .refused
         }
     }
 
@@ -773,7 +772,7 @@ final class PreviewReader: ObservableObject {
                 let reply = try await client.act(action, page: page, field: input, selection: selected,
                                                  preview: true, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
-                if case .effect(_, _, .page(let problem)) = reply {
+                if case .effect(_, _, _, .page(let problem)) = reply {
                     self.citation = nil
                     self.correction = problem
                     if self.pagePrompt == nil, let input, input.text != input.filled { self.askPages(problem) }
@@ -919,7 +918,7 @@ final class PreviewReader: ObservableObject {
                 let reply = try await client.act(action, page: page, field: input, selection: selectionID,
                                                  revision: primary ? shown.revision : nil, in: document.doc)
                 // A committed citation belongs to the picker even after this window closes.
-                if case .effect(_, _, .added(let next, _)) = reply, connectedPicker() { citeAdded(next) }
+                if case .effect(_, _, _, .added(let next, _)) = reply, connectedPicker() { citeAdded(next) }
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 if action == .readPage {
                     self.readTask = nil
@@ -933,7 +932,8 @@ final class PreviewReader: ObservableObject {
                 }
                 if (action == .resume || action.quotes) && asked != self.pageTurn { return }
                 if self.handleLink(reply, in: document.doc) { return }
-                guard case .effect(let relabeled, let selected, let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
+                guard case .effect(let menu, let relabeled, let selected, let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
+                if let menu { self.document?.menu = menu }
                 if let page = relabeled.first { self.citeLabel = page.citeLabel }
                 for page in relabeled.map(PreviewPageInfo.init) { self.pageInfo[page.page] = page }
                 if let selected, case .selected(var selection, let drag) = self.passage {
@@ -942,7 +942,6 @@ final class PreviewReader: ObservableObject {
                     self.fillPages()
                 }
                 if case .none = effect, action == .zotero {
-                    self.document?.zotero = false
                     self.status = self.word("error-unavailable")
                 } else if case .page(let problem) = effect {
                     guard asked == self.pageTurn else { return }
@@ -1047,13 +1046,15 @@ final class PreviewReader: ObservableObject {
     }
 
     /// The page's words, to read and copy.
-    private func showPageText(_ text: String, scanned: Bool) {
+    private func showPageText(_ text: String, scanned: Bool) async {
         let alert = NSAlert()
         alert.messageText = word(scanned ? "review-scan" : "page-text")
         let (scroll, editor) = textView(text, title: alert.messageText)
         alert.accessoryView = scroll
         alert.window.initialFirstResponder = editor
-        alert.runModal()
+        guard let window else { return }
+        // On its own window, as every other question of the reader.
+        await alert.beginSheetModal(for: window)
     }
 
     var writeCopy: (String, String?, String?) -> Bool = { text, html, rtf in
@@ -1070,7 +1071,7 @@ final class PreviewReader: ObservableObject {
             printPDF(at: URL(fileURLWithPath: path))
             await client.release(lease, in: doc)
         case .pageText(let scanned, let text):
-            showPageText(text, scanned: scanned)
+            await showPageText(text, scanned: scanned)
         case .copy(let html, let notice, let rtf, let text):
             if writeCopy(text, html, rtf) {
                 status = notice
@@ -1193,7 +1194,7 @@ final class PreviewReader: ObservableObject {
         // A field keeps its own Return, and one held press cites once.
         case "cite-page" where window?.firstResponder === pagesView && canCite:
             if !repeating { cite() }
-        case "add-page" where window?.firstResponder === pagesView && canCite && pageInfo[current.page]?.adds == true:
+        case "add-page" where window?.firstResponder === pagesView && canCite && document?.offers(.add) == true:
             if !repeating { act(.add) }
         case "cite-through-page" where canCite:
             if !repeating { act(.citeThrough) }

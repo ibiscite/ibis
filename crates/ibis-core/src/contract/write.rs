@@ -76,6 +76,8 @@ pub enum WriteProblem {
     NewerIbis,
     /// Two others saved the file while Ibis wrote. Both versions are there.
     OtherSave,
+    /// Replacing one hard link would leave the other names behind.
+    HardLink,
 }
 
 /// What became of one part of a change. Everything a person is told of a change
@@ -88,6 +90,9 @@ pub struct Claim {
     /// For [`Became::Used`], the document or entry that uses it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// Ibis read the texts in the file's folder first, and none of them cites it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folder_asked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
@@ -208,6 +213,7 @@ impl WriteProblem {
             | Self::NotOpen
             | Self::ZoteroReadOnly
             | Self::LinkMoved
+            | Self::HardLink
             | Self::KeptByBetterBibtex => R::ChooseLibrary,
             Self::UnknownReference | Self::AlreadyInLibrary => R::SearchReferences,
             Self::Damaged
@@ -254,6 +260,7 @@ impl WriteProblem {
             | Self::LibraryKind
             | Self::AlreadyInLibrary
             | Self::LinkMoved
+            | Self::HardLink
             | Self::NoSafeRename
             | Self::KeptByBetterBibtex => ErrorCode::BadInput,
             _ => ErrorCode::SourceUnavailable,

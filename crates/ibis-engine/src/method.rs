@@ -15,7 +15,8 @@ use crate::service::{
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest,
     PlacementResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply,
-    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, answers, parameters,
+    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, UploadResult, ZoteroLinkResult, answers,
+    parameters,
 };
 use ibis_core::contract::ability::ShownRows;
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
@@ -900,6 +901,17 @@ rows! {
             palette: [Reference, References],
             facts: [ReadsApp],
         }
+        /// Preview a pack as Zenodo or GitHub would receive it. It sends nothing: `ibis upload` asks a person at a terminal first.
+        Upload "upload": UploadRequest => Checked<UploadResult> {
+            deadline: Document,
+            answer: answers::upload,
+            reply: |result| Reply::Upload(Box::new(result)),
+            needs: Records,
+            network: Offline,
+            palette: [],
+            facts: [ReadsApp],
+            rests: Uploads,
+        }
         /// One `.bib` kept in step with chosen references, for Overleaf's Git or Dropbox sync: sorted by key, the same bytes every run, replaced atomically only when it changes.
         ExportBib "export-bib": ExportBibRequest => Checked<ExportBibResult> {
             action: ExportBib,
@@ -1124,10 +1136,6 @@ rows! {
         SettingsCatalogue "settings/catalogue": SettingsCatalogueRequest => SettingsCatalogueResult { turn: Read, deadline: Read }
         /// The bundled project licence and individual third-party licences.
         SettingsLicences "settings/licences": SettingsLicencesRequest => SettingsLicencesResult { action: SettingsLicences, turn: Read, deadline: Read }
-        /// Import portable settings from a file chosen by the person.
-        SettingsImport "settings/import": SettingsBackupRequest => SettingsBackupResult { action: SettingsImport, turn: Change, deadline: Change }
-        /// Export portable settings to a file chosen by the person.
-        SettingsExport "settings/export": SettingsBackupRequest => SettingsBackupResult { action: SettingsExport, turn: Change, deadline: Change }
         /// Advance the introduction without changing any settings.
         WelcomeStep "welcome/step": WelcomeRequest => WelcomeResult { turn: Read, deadline: Read }
         /// Cite a public DOI from Welcome using the person's online setting.

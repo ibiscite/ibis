@@ -266,12 +266,14 @@ pub struct BodyParagraph {
     pub text: String,
 }
 
-/// An office document's body as plain text, in order.
+/// An office document's own words as plain text, in order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OfficeText {
     pub kind: Kind,
     pub paragraphs: Vec<BodyParagraph>,
+    /// Those of footnotes, endnotes and text boxes.
+    pub aside: Vec<String>,
     /// Word table of authorities fields are already in the body.
     pub marked: bool,
 }

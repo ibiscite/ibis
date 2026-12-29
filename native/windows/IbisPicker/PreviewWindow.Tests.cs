@@ -20,7 +20,7 @@ public sealed partial class PreviewWindow
                 return Task.FromResult<PreviewWireReply>(new PreviewWireReplyCitation("Cite", "one", "Vale, 2020"));
             Sent.Add(action);
             if (action.Action is PreviewWireAction.CopyWithCitation or PreviewWireAction.Cite)
-                return Task.FromResult<PreviewWireReply>(new PreviewWireReplyEffect([], new PreviewWireEffectPage("Page?"), ""));
+                return Task.FromResult<PreviewWireReply>(new PreviewWireReplyEffect([], new PreviewWireEffectPage("Page?"), Selected: ""));
             if (action.Action != PreviewWireAction.Resume)
                 throw new InvalidOperationException("The page answer started another command.");
             BeforeReply?.Invoke();
@@ -37,8 +37,8 @@ public sealed partial class PreviewWindow
             engine = replies,
             writeCopy = (text, _, _) => { copies.Add(text); return true; },
             document = new(replies, 1, "tides", "one", "Tides", null, null, 2, null, null,
-                new("tides", "fixture"), new(new(1, 0), "one"), null, false, null, true),
-            page = new(1, 600000, 800000, 0, "41", null, "41", "41", "41", "41", true),
+                new("tides", "fixture"), new(new(1, 0), "one"), null, [], null),
+            page = new(1, 600000, 800000, 0, "41", null, "41", "41", "41", "41", []),
         };
         try
         {

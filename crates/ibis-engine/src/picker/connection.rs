@@ -123,6 +123,8 @@ pub struct Connection<'a> {
     target_identity: Option<String>,
     history_document: Option<PickerHistoryDocument>,
     writer_binding: WriterBinding,
+    /// The style of the Writer document the picker was opened from.
+    writer_style: Option<String>,
     pending_document: Option<(DocumentLibrary, library::Loaded)>,
     active_document: Option<DocumentLibrary>,
     _history_files: Option<watches::Files>,
@@ -228,6 +230,7 @@ impl<'a> Connection<'a> {
             target_identity: None,
             history_document: None,
             writer_binding: WriterBinding::Ordinary,
+            writer_style: None,
             pending_document: None,
             active_document: None,
             _history_files: None,
@@ -385,6 +388,7 @@ impl<'a> Connection<'a> {
         ) -> Result<ibis_core::contract::preview::PreviewReply, EngineError>,
     ) -> Result<ibis_core::contract::preview::PreviewReply, EngineError> {
         use ibis_core::contract::preview::{PreviewEffect, PreviewReply};
+        self.lend_files();
         let places = self.check_history().then(|| PdfPlaces::beside(&self.settings));
         let saved = settings.then(|| self.owner().view());
         let chosen = saved.as_ref().and_then(|s| s.cites().ok());
@@ -734,20 +738,14 @@ impl<'a> Connection<'a> {
                 answer::<shell_methods::SettingsRead>(params, |request| self.read_settings(request))
             }
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
-                use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntryPurpose};
+                use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntry};
                 // Secret entry and removal never reach the settings owner or its history.
-                let account = match &request {
-                    // An address is a library choice, saved with Undo like any other.
-                    SettingsChangeRequest::Enter {
-                        purpose: SettingsEntryPurpose::SharedBib,
-                        ..
-                    } => None,
-                    SettingsChangeRequest::Enter { purpose, text } => Some((*purpose, Some(text.as_str()))),
-                    SettingsChangeRequest::ForgetAccount { purpose } => Some((*purpose, None)),
-                    _ => None,
-                };
-                if let Some((purpose, value)) = account {
-                    self.engine.change_account(purpose, value)?;
+                if let SettingsChangeRequest::Enter {
+                    entry: SettingsEntry::Account { account },
+                    text,
+                } = &request
+                {
+                    self.engine.change_account(*account, text.as_deref())?;
                     return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
                 }
                 if let SettingsChangeRequest::AskZotero {} = &request {
@@ -949,12 +947,6 @@ impl<'a> Connection<'a> {
                 answer::<shell_methods::SettingsCatalogue>(params, settings::native::settings_catalogue)
             }
             ShellMethod::SettingsLicences => answer::<shell_methods::SettingsLicences>(params, crate::about::licences),
-            ShellMethod::SettingsImport => answer::<shell_methods::SettingsImport>(params, |request| {
-                settings::native::settings_backup(request, &self.owner(), true)
-            }),
-            ShellMethod::SettingsExport => answer::<shell_methods::SettingsExport>(params, |request| {
-                settings::native::settings_backup(request, &self.owner(), false)
-            }),
             ShellMethod::WelcomeLookup => answer::<shell_methods::WelcomeLookup>(params, |request| {
                 if !self
                     .owner()
@@ -1031,7 +1023,7 @@ impl<'a> Connection<'a> {
             && !noted
         {
             self.services.problems.note(method.as_str(), *error);
-            if matches!(method, ShellMethod::SettingsChange | ShellMethod::SettingsImport) {
+            if matches!(method, ShellMethod::SettingsChange) {
                 let enabled = self.check_history();
                 if self.history().refs.lock().forget_failed {
                     return Ok(Turned::Reply(Err(ShellError {
@@ -1100,13 +1092,18 @@ impl<'a> Connection<'a> {
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
         let foreground = document::foreground_document(&mut request, choice);
+        let mut writer_style = None;
         let writer_binding = request.writer_token.take().map_or(WriterBinding::Ordinary, |token| {
             let fresh = request.summoned.unwrap_or(!request.resume);
             // Only the launch bearing this token can take the add-on's document.
             // A reload may continue it on this connection, never another summon.
             let document = if fresh {
-                crate::libreoffice::opened(&self.settings, &token)
+                crate::libreoffice::opened(&self.settings, &token).map(|opening| {
+                    writer_style = opening.style();
+                    opening.document
+                })
             } else if self.writer_binding.token() == Some(token.as_str()) {
+                writer_style = self.writer_style.take();
                 self.history_document.clone()
             } else {
                 None
@@ -1182,6 +1179,7 @@ impl<'a> Connection<'a> {
                 request.identity,
             )
         };
+        self.writer_style = writer_style.filter(|_| writer_binding.token().is_some());
         self.writer_binding = writer_binding;
         self.history_document = request.history_document;
         self.rows_first = request.rows_first;

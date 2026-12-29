@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn declare_bib(subcommand: Command) -> Command {
+pub(super) fn declare_bib(_: Method, subcommand: Command) -> Command {
     let yes = || {
         Arg::new("yes")
             .long("yes")

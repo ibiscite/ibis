@@ -18,8 +18,8 @@ struct DemoSceneView: View {
         if case let .report(report)? = session.sceneResults[tab.id]?.result { report } else { nil }
     }
 
-    private var pack: HomePack? {
-        if case let .pack(pack)? = session.sceneResults[tab.id]?.result { pack } else { nil }
+    private var pack: HomeShare? {
+        if case let .share(pack)? = session.sceneResults[tab.id]?.result { pack } else { nil }
     }
 
     /// A check names each citation's works itself; a pack is read beforehand.
@@ -70,7 +70,7 @@ struct DemoSceneView: View {
         .onChange(of: session.sceneResults[tab.id]) { _, job in
             let message: String? = switch job?.result {
             case let .report(report)?: report.message
-            case let .pack(pack)?: pack.summary
+            case let .share(pack)?: pack.scope
             default: nil
             }
             if let message {
@@ -171,13 +171,15 @@ struct DemoSceneView: View {
                     result(report).transition(.opacity)
                 } else if let pack {
                     VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
-                        Text(pack.summary).macTextStyle(.title3).fontWeight(.semibold)
+                        Text(pack.scope).macTextStyle(.title3).fontWeight(.semibold)
                             .accessibilityAddTraits(.isHeader)
-                        ForEach(pack.titles.indices, id: \.self) { index in
-                            row(pack.titles[index], symbol: "text.book.closed.fill", tint: MacLayout.welcomeInk)
+                        ForEach(pack.preview.indices, id: \.self) { index in
+                            row(pack.preview[index], symbol: "text.book.closed.fill", tint: MacLayout.welcomeInk)
                         }
-                        Divider()
-                        files(pack.files)
+                        if let detail = pack.detail {
+                            Divider()
+                            Text(detail).foregroundStyle(supportingInk)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity)
@@ -220,27 +222,6 @@ struct DemoSceneView: View {
             Text(text).fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: symbol).symbolRenderingMode(.hierarchical).foregroundStyle(tint)
-        }
-    }
-
-    /// The pack's files, each a document with its name, as a folder shows them.
-    private func files(_ names: [String]) -> some View {
-        let icon = MacLayout.iconWidth * 1.5 * scale
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: icon * 2.25), alignment: .top)],
-                         spacing: DesignTokens.gapRelated) {
-            ForEach(names, id: \.self) { name in
-                VStack(spacing: DesignTokens.gapTight) {
-                    DemoSymbol(name: "doc.text.fill")
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: icon, height: icon)
-                        .accessibilityHidden(true)
-                    Text(name).macTextStyle(.callout)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
-            }
         }
     }
 }

@@ -347,16 +347,19 @@ fn pdfs_stay(language: Option<Language>, pdfs: &[String]) -> Option<String> {
 /// What became of a change, spot by spot, and the PDFs it leaves. The one place
 /// that puts this in words.
 pub fn left(language: Option<Language>, pdfs: &[String], claims: &[Claim]) -> Option<String> {
-    let mut groups: BTreeMap<(Became, Option<&str>), Vec<String>> = BTreeMap::new();
+    let mut groups: BTreeMap<(Became, Option<&str>, bool), Vec<String>> = BTreeMap::new();
     for claim in claims {
         let spot = match (claim.spot.as_str(), language) {
             ("", Some(language)) => say(language, "claim-whole-file", &[]),
             ("", None) => counted("claim-whole-file", &[], &[]).unwrap_or_default(),
             (spot, _) => spot.to_owned(),
         };
-        groups.entry((claim.is, claim.by.as_deref())).or_default().push(spot);
+        groups
+            .entry((claim.is, claim.by.as_deref(), claim.folder_asked))
+            .or_default()
+            .push(spot);
     }
-    let claims = groups.into_iter().filter_map(|((is, by), spots)| {
+    let claims = groups.into_iter().flat_map(|((is, by, folder_asked), spots)| {
         let id = match is {
             Became::Done => "claim-done",
             Became::NotDone => "claim-not-done",
@@ -369,12 +372,13 @@ pub fn left(language: Option<Language>, pdfs: &[String], claims: &[Claim]) -> Op
         };
         let args = [("spots", &*spots.join(", ")), ("by", by.unwrap_or_default())];
         let counts = [("count", spots.len())];
-        match language {
+        let say = |id| match language {
             Some(language) => counted_in(language, id, &args, &counts),
             None => counted(id, &args, &counts),
-        }
+        };
+        [say(id), folder_asked.then(|| say("claim-folder-asked")).flatten()]
     });
-    let said: Vec<_> = claims.chain(pdfs_stay(language, pdfs)).collect();
+    let said: Vec<_> = claims.flatten().chain(pdfs_stay(language, pdfs)).collect();
     (!said.is_empty()).then(|| said.join(" "))
 }
 
@@ -543,7 +547,8 @@ pub fn citation(error: ibis_core::contract::CitationError, audience: Audience, a
     render(error.message_id(), audience, None, &arguments)
 }
 
-fn render(
+/// A message by its id, then what this audience can do about it.
+pub fn render(
     id: &str,
     audience: Audience,
     context: Option<ibis_core::contract::CitationSurface>,

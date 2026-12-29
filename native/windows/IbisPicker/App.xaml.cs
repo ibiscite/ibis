@@ -201,6 +201,18 @@ public partial class App : Application
             Environment.ExitCode = 1;
             return;
         }
+        // The Demo is a second Ibis on its own settings folder, so it never answers for the running one.
+        if (args is [DemoHost.Argument, var shortcut])
+        {
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+            Start(_ =>
+            {
+                var dispatcher = DispatcherQueue.GetForCurrentThread();
+                SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
+                new App(false) { DemoShortcut = shortcut };
+            });
+            return;
+        }
         bool startup = args.Contains(WindowsLoginItem.StartupArgument, StringComparer.OrdinalIgnoreCase);
         int after = Array.FindIndex(args, argument => argument == AfterArgument);
         if (after >= 0 && after + 1 < args.Length && int.TryParse(args[after + 1], out int previous))
@@ -280,6 +292,8 @@ public partial class App : Application
         CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern int MessageBoxW(nint owner, string text, string caption, uint type);
 
+    private string? DemoShortcut { get; init; }
+
 #if DEBUG
     internal bool CheckingPickerCommands { get; private init; }
 #endif
@@ -306,6 +320,11 @@ public partial class App : Application
         }
 #endif
         UseAccent(Accent.System);
+        if (DemoShortcut is not null)
+        {
+            new DemoWindow(DemoShortcut).Activate();
+            return;
+        }
         picker = new PickerWindow();
         WordPane.StartServer();  // Where Word was never set up, it says so and ends.
         _ = GoogleDocs.ServeAsync();

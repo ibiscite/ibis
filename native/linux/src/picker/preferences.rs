@@ -37,8 +37,8 @@ impl Picker {
                             Input::Ask(Turn::ChangeSettings(Change::ClearHistory {})),
                         settings::SettingsAct::SetEditorEndpoint(on) =>
                             Input::Ask(Turn::ChangeSettings(Change::SetEditorEndpoint { on })),
-                        settings::SettingsAct::SetUnpaywallEmail(email) =>
-                            Input::Ask(Turn::ChangeSettings(Change::SetUnpaywallEmail { email })),
+                        settings::SettingsAct::Enter(entry, text) =>
+                            Input::Ask(Turn::ChangeSettings(Change::Enter { entry, text })),
                         settings::SettingsAct::Read => Input::Ask(Turn::ReadSettings),
                         settings::SettingsAct::ReloadLibrary => Input::Reload,
                         settings::SettingsAct::Diagnostics => Input::Diagnostics(shortcut_registered),
@@ -261,6 +261,6 @@ impl Picker {
     }
 
     pub(super) fn paste_ready(&self) -> bool {
-        self.delivery.available() && self.delivery.focus.captured()
+        crate::demo_window::current().is_some() || self.delivery.available() && self.delivery.focus.captured()
     }
 }

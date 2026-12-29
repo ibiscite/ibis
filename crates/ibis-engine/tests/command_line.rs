@@ -52,8 +52,9 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         "pack",
         "share-references document:export-document document:export-references document:prepare-share \
-         document:share home/save-share",
+         home/save-share",
     ),
+    ("upload", "document:upload"),
     ("archive-link", "archive-link save-archive-link"),
     ("word bibliography", "word-bibliography"),
     ("word refresh", "word-refresh word-restyle"),
@@ -65,8 +66,6 @@ const COMMANDS: &[(&str, &str)] = &[
         "settings set",
         "enable-online-lookup settings/change picker/change-format",
     ),
-    ("settings import", "settings/import"),
-    ("settings export", "settings/export"),
     ("agents", "settings/ai settings/ai-change"),
     ("obsidian", "system/integration"),
     ("repair", "system/maintenance"),
@@ -97,7 +96,6 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
         "library:attach-pdf preview/link",
     ),
     ("Change a key in a manuscript, and undo it.", "document:undo-rename"),
-    ("Send a pack to an online service.", "document:upload"),
     // On purpose: a person says yes, not a program.
     (
         "Accept what an AI app wants to add.",
@@ -114,7 +112,7 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
 const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo start-over row-menu clear-search suggest-clipboard \
     read-page-photo respond-to-notice dismiss-notice open-ibis-window reload cited-since-opening larger-text smaller-text \
     reset-text-size larger-picker keep-open reset-position actions practice allow-paste allow-file-access library \
-    document:choose-document document:card document:acknowledge-pack document:acknowledge-share document:library-change document:ability \
+    document:choose-document document:card document:acknowledge-share document:library-change document:ability \
     picker/hello changes/subscribe picker/capture-policy picker/place library/open picker/practice-open \
     picker/practice picker/practice-paper welcome/step picker/act picker/format picker/why-format picker/drag picker/delivery-receipt picker/pick write/lookup \
     preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close \

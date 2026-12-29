@@ -70,6 +70,8 @@ final class EngineClient: @unchecked Sendable {
     private var peeks: [PickerPeekRequest: [UUID: Pending<PickerPeek>]] = [:]
     /// What the engine adds to the open picker without being asked: a suggestion or a citation.
     let pickerChanges = AsyncStream<Event>.makeStream()
+    /// The checked document, each time it or a bibliography behind it was saved again.
+    let savedDocuments = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingNewest(1))
 
     typealias HomeJobs = AsyncThrowingStream<HomeJobState, Error>
     private var home: (id: UInt64, continuation: HomeJobs.Continuation)?
@@ -275,6 +277,7 @@ final class EngineClient: @unchecked Sendable {
                 for waiter in waiters.values { waiter.complete(peek) }
             }
         case .suggestion, .picker: pickerChanges.continuation.yield(change)
+        case let .document(path): savedDocuments.continuation.yield(path)
         default: break
         }
     }
@@ -582,17 +585,6 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
     }
 
-    func backupSettings(_ file: URL, importing: Bool) async throws -> String {
-        try await onQueue {
-            let link = try self.connect(restoring: false)
-            let request = SettingsBackupRequest(file: file.path)
-            if importing {
-                return try self.exchange(SettingsImportMethod.self, request, on: link).message
-            }
-            return try self.exchange(SettingsExportMethod.self, request, on: link).message
-        }
-    }
-
     func searchSettings(_ query: String) async throws -> [SettingsHit] {
         try await requestSettingsSearch(.init(query: query)).hits
     }
@@ -642,9 +634,6 @@ final class EngineClient: @unchecked Sendable {
     func resetSettings() async throws -> SettingsResult { try await changeSettings(.resetAll) }
     func setEditorEndpoint(_ on: Bool) async throws -> SettingsResult {
         try await changeSettings(.setEditorEndpoint(on: on), confirming: { $0.editorEndpoint.on == on })
-    }
-    func setUnpaywallEmail(_ email: String?) async throws -> SettingsResult {
-        try await changeSettings(.setUnpaywallEmail(email: email), confirming: { $0.unpaywallEmail == email })
     }
     func undoSettingsReset(_ token: UInt64) async throws -> SettingsResult {
         try await changeSettings(.undoReset(token: token))

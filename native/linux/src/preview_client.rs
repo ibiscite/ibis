@@ -396,6 +396,7 @@ mod tests {
                                         value: value.clone(),
                                         relabeled: Vec::new(),
                                         selected: None,
+                                        menu: None,
                                     };
                                     if buffered {
                                         assert!(tx.send(Some((1, Arc::new(reply)))).is_ok());

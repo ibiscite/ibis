@@ -15,6 +15,7 @@ pub(crate) mod legal;
 pub(crate) mod lookup_input;
 mod medical;
 mod new_works;
+pub(crate) use new_works::today;
 mod place;
 mod providers;
 mod review;
@@ -258,6 +259,8 @@ pub enum ArchiveStatus {
     NoSnapshot,
     Saved,
     Requested,
+    /// The request went out, and no usable answer came back. The page may be public.
+    Unknown,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -660,18 +663,18 @@ pub(crate) fn retraction(
     let settings = engine.online_permission(cancel)?;
     let http = &engine.online_http(cancel)?;
     http.require(OnlineService::Crossref)?;
-    let (inputs, unresolved_citations, every_doi) = match request.target {
+    let (inputs, left, every_doi) = match request.target {
         CheckScope::Manuscript { document } => {
             let document = engine.online_manuscript(&document, cancel)?;
             (
                 manuscript_inputs(&document, Kind::Doi, cancel)?,
-                document.unresolved,
+                Left::of(&document),
                 Some(later_citations::knows_every_doi(&document)),
             )
         }
         target => {
-            let (inputs, unresolved) = inputs(engine, target, Kind::Doi, cancel)?;
-            (inputs, unresolved, None)
+            let (inputs, left) = inputs(engine, target, Kind::Doi, cancel)?;
+            (inputs, left, None)
         }
     };
     let checks = retraction_checks(http, inputs, cancel)?;
@@ -684,16 +687,16 @@ pub(crate) fn retraction(
             .map(retraction_line)
             .chain(later_citations.iter().map(|later| later.message(say))),
         "No DOIs to check.",
-        unresolved_citations,
+        left,
     );
     let findings = checks
         .iter()
         .any(|check| check.status != RetractionStatus::NoUpdatesListed);
-    let findings = findings || !later_citations.is_empty() || unresolved_citations > 0;
+    let findings = findings || !later_citations.is_empty() || left.any();
     answer(
         RetractionResult {
             checks,
-            unresolved_citations,
+            unresolved_citations: left.unresolved,
             later_citations,
         },
         text,
@@ -829,7 +832,7 @@ pub(crate) fn dead_link(engine: &Engine, request: CheckOnlineRequest, cancel: &C
     let http = &engine.online_http(cancel)?;
     http.require(OnlineService::Websites)?;
     let settings = engine.online_permission(cancel)?;
-    let (inputs, unresolved_citations) = inputs(engine, request.target, Kind::Url, cancel)?;
+    let (inputs, left) = inputs(engine, request.target, Kind::Url, cancel)?;
     let mut checks = link_checks(http, &inputs, cancel)?;
     if http.allows(OnlineService::Wayback) {
         for check in checks.iter_mut().filter(|check| check.status == LinkStatus::Dead) {
@@ -843,17 +846,17 @@ pub(crate) fn dead_link(engine: &Engine, request: CheckOnlineRequest, cancel: &C
         }
     }
     remember_links(settings, &checks);
-    let text = lines(checks.iter().map(link_line), "No links to check.", unresolved_citations);
+    let text = lines(checks.iter().map(link_line), "No links to check.", left);
     let findings = checks
         .iter()
         .any(|check| !matches!(check.status, LinkStatus::Alive | LinkStatus::Redirected));
     answer(
         LinkResult {
             checks,
-            unresolved_citations,
+            unresolved_citations: left.unresolved,
         },
         text,
-        findings || unresolved_citations > 0,
+        findings || left.any(),
     )
 }
 
@@ -989,16 +992,39 @@ enum Kind {
     Url,
 }
 
+/// What a document cites that a check couldn't look at.
+#[derive(Clone, Copy, Default)]
+struct Left {
+    unresolved: usize,
+    /// Works cited only by `\nocite{*}`, with no bibliography that says which.
+    unnamed: bool,
+}
+
+impl Left {
+    fn of(document: &crate::OnlineDocument) -> Self {
+        Self {
+            unresolved: document.unresolved,
+            unnamed: document.cites_more,
+        }
+    }
+
+    fn any(self) -> bool {
+        self.unresolved > 0 || self.unnamed
+    }
+}
+
 fn inputs(
     engine: &Engine,
     target: CheckScope,
     kind: Kind,
     cancel: &Cancellation,
-) -> Result<(Vec<String>, usize), EngineError> {
+) -> Result<(Vec<String>, Left), EngineError> {
     match target {
         CheckScope::One { value } => match kind {
-            Kind::Doi => public_doi(&value).map(|doi| (vec![doi], 0)).ok_or_else(input),
-            Kind::Url => Ok((vec![http::link(&value)?.into()], 0)),
+            Kind::Doi => public_doi(&value)
+                .map(|doi| (vec![doi], Left::default()))
+                .ok_or_else(input),
+            Kind::Url => Ok((vec![http::link(&value)?.into()], Left::default())),
         },
         CheckScope::Library { library: selected } => {
             if engine
@@ -1012,12 +1038,12 @@ fn inputs(
             let snapshot = engine.snapshot()?;
             Ok((
                 record_inputs(&snapshot, selected.as_ref(), None, kind, BTreeSet::new(), cancel)?,
-                0,
+                Left::default(),
             ))
         }
         CheckScope::Manuscript { document } => {
             let document = engine.online_manuscript(&document, cancel)?;
-            Ok((manuscript_inputs(&document, kind, cancel)?, document.unresolved))
+            Ok((manuscript_inputs(&document, kind, cancel)?, Left::of(&document)))
         }
         CheckScope::Bib { path } => Ok((
             record_inputs(
@@ -1028,7 +1054,7 @@ fn inputs(
                 BTreeSet::new(),
                 cancel,
             )?,
-            0,
+            Left::default(),
         )),
     }
 }
@@ -1133,6 +1159,8 @@ fn case_checks(
     let asked: BTreeSet<_> = cited
         .iter()
         .map(|(_, case)| case.citation.as_str())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
         .take(cases::MAX_CASES)
         .collect();
     let reply = cases::ask(http, asked, cancel);
@@ -1214,15 +1242,20 @@ pub(crate) fn public_link(value: &str) -> Option<String> {
     http::link(value).ok().map(String::from)
 }
 
-fn lines(lines: impl Iterator<Item = String>, empty: &str, unresolved: usize) -> String {
+fn lines(lines: impl Iterator<Item = String>, empty: &str, left: Left) -> String {
     let mut text = lines.collect::<Vec<_>>().join("\n");
     if text.is_empty() {
         text.push_str(empty);
     }
-    if unresolved > 0 {
+    if left.unresolved > 0 {
         text.push_str(&format!(
-            "\nCould not resolve {unresolved} cited reference(s) from the open libraries."
+            "\nCould not resolve {} cited reference(s) from the open libraries.",
+            left.unresolved
         ));
+    }
+    if left.unnamed {
+        text.push('\n');
+        text.push_str(&crate::catalogue::say(None, "check-nocite-left", &[]));
     }
     text
 }

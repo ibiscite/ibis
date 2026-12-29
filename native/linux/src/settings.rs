@@ -15,8 +15,8 @@ use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsLibrarySourceId,
-    SettingsLibrarySources, SettingsManagerLine, SettingsResult,
+    Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsEntry, SettingsFile,
+    SettingsLibrarySourceId, SettingsLibrarySources, SettingsManagerLine, SettingsResult, SettingsTextKind,
 };
 use ibis_core::contract::system_actions::{
     IntegrationAction, IntegrationButton, IntegrationResult, MaintenanceAction, MaintenanceOutcome, MaintenanceRequest,
@@ -24,7 +24,7 @@ use ibis_core::contract::system_actions::{
 };
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{
-    Action, Binding, ChoiceStyle, Condition, Control, Declaration, Hit, Native, PageId, Row, RowId, WritingApp,
+    Action, Binding, Capability, ChoiceStyle, Condition, Control, Declaration, Hit, Native, PageId, Row, RowId, WritingApp,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -46,7 +46,7 @@ pub struct Settings {
     /// The settings file row, whose line names settings Ibis leaves alone.
     file: Option<(adw::ActionRow, String)>,
     editor: Option<Rc<EditorRow>>,
-    unpaywall_email: Option<Rc<UnpaywallEmailRow>>,
+    texts: Vec<Rc<TextRow>>,
     updates: Rc<updates::Updates>,
     /// The dim state words beside rows that open a page of their own.
     states: Vec<(RowId, gtk::Label)>,
@@ -63,7 +63,7 @@ pub enum SettingsAct {
     Reset,
     ClearHistory,
     SetEditorEndpoint(bool),
-    SetUnpaywallEmail(Option<String>),
+    Enter(SettingsEntry, Option<String>),
     Read,
     ChooseLibrary,
     ReloadLibrary,
@@ -242,7 +242,7 @@ impl Settings {
         let mut keys = Vec::new();
         let mut file = None;
         let mut editor = None;
-        let mut unpaywall_email = None;
+        let mut texts = Vec::new();
         let mut states = Vec::new();
         let mut portal = None;
         let updates = updates::Updates::new();
@@ -297,7 +297,7 @@ impl Settings {
                 // One renderer per kind; the engine declares here only the kinds this window draws.
                 let mut previous = None;
                 for row in &group.rows {
-                    if row.id == RowId::GiveBackClipboard
+                    if row.capability == Capability::ClipboardRestore
                         && !crate::give_back::supported(&gtk::prelude::WidgetExt::display(&window))
                     {
                         continue;
@@ -342,6 +342,7 @@ impl Settings {
                         Control::Detail {
                             button: None,
                             ref target,
+                            ..
                         } if matches!(row.binding, Binding::DetailLink) => {
                             let shown = action_row(row, &declaration.words);
                             let state = link_suffix(&shown);
@@ -361,7 +362,7 @@ impl Settings {
                             ));
                             shown
                         }
-                        Control::Detail { button, ref target } => {
+                        Control::Detail { button, ref target, .. } => {
                             let header = action_row(row, &declaration.words);
                             if let Some(button) = button {
                                 let press = gtk::Button::with_label(text(button));
@@ -468,8 +469,12 @@ impl Settings {
                             shown
                         }
                         Control::Status { .. }
-                            if row.id == ibis_engine::settings::declaration::RowId::PasteAccess
-                                && row.target.is_none() =>
+                            if matches!(
+                                row.binding,
+                                Binding::Native {
+                                    key: Native::PasteAccess
+                                }
+                            ) && row.target.is_none() =>
                         {
                             let access = PasteAccess::new(row, &declaration.words, &window, allow_paste.clone());
                             let shown = access.row.clone();
@@ -504,11 +509,16 @@ impl Settings {
                             }
                             shown
                         }
-                        Control::Text { placeholder } => {
-                            let email =
-                                UnpaywallEmailRow::new(row, &declaration.words, placeholder, settings_act.clone());
-                            let shown = email.row.clone();
-                            unpaywall_email = Some(email);
+                        Control::Text {
+                            placeholder,
+                            typed,
+                            ref entry,
+                        } => {
+                            let field =
+                                TextRow::new(row, &declaration.words, placeholder, entry.clone(), settings_act.clone());
+                            let shown = field.row.clone();
+                            field.entry.set_input_purpose(input_purpose(typed));
+                            texts.push(field);
                             shown
                         }
                     };
@@ -590,7 +600,7 @@ impl Settings {
             toast,
             file,
             editor,
-            unpaywall_email,
+            texts,
             updates,
             states,
             portal,
@@ -645,8 +655,8 @@ impl Settings {
             preference.set_enabled(false);
         }
         self.keys.set_enabled(false);
-        if let Some(email) = &self.unpaywall_email {
-            email.row.set_sensitive(false);
+        for text in &self.texts {
+            text.row.set_sensitive(false);
         }
         self.updates.read();
         self.window.present();
@@ -711,22 +721,21 @@ impl Settings {
         self.sample.append(&view);
         crate::picker::rows::apply_result_style(
             &self.sample,
-            &self.sample,
+            &self.window,
             state.preferences.density,
             state.preferences.text_size,
         );
         self.keys.saved(state);
         for (row, label) in &self.states {
-            let text = state.row_states.iter().find(|shown| shown.row == *row);
-            let value = text.map(|shown| shown.text.as_str());
+            let value = state.row_state(*row);
             label.set_label(value.unwrap_or_default());
             label.set_tooltip_text(value);
         }
         if let Some(editor) = &self.editor {
             editor.saved(&state.editor_endpoint);
         }
-        if let Some(email) = &self.unpaywall_email {
-            email.saved(state);
+        for text in &self.texts {
+            text.saved(state);
         }
         if let Some((row, line)) = &self.file {
             row.set_subtitle(state.file.note.as_deref().unwrap_or(line));
@@ -749,12 +758,11 @@ impl Settings {
         }
     }
 
-    pub fn unpaywall_email_finished(&self, saved: bool) {
-        if let Some(email) = &self.unpaywall_email {
-            email.applying.set(false);
-            if !saved {
-                email.row.set_subtitle(&word("settings-choice-failed"));
-                email.row.set_sensitive(true);
+    pub fn text_finished(&self, saved: bool) {
+        for text in &self.texts {
+            if text.applying.replace(false) && !saved {
+                text.row.set_subtitle(&word("settings-choice-failed"));
+                text.row.set_sensitive(true);
             }
         }
     }
@@ -768,9 +776,9 @@ impl Settings {
             editor.toggle.set_sensitive(false);
             editor.copy.set_visible(false);
         }
-        if let Some(email) = &self.unpaywall_email {
-            email.row.set_sensitive(false);
-            email.applying.set(false);
+        for text in &self.texts {
+            text.row.set_sensitive(false);
+            text.applying.set(false);
         }
         self.library.unavailable();
     }
@@ -782,25 +790,39 @@ impl Settings {
     }
 }
 
-struct UnpaywallEmailRow {
+/// The keys an on-screen keyboard offers.
+fn input_purpose(typed: SettingsTextKind) -> gtk::InputPurpose {
+    match typed {
+        SettingsTextKind::Plain => gtk::InputPurpose::FreeForm,
+        SettingsTextKind::Email => gtk::InputPurpose::Email,
+        SettingsTextKind::Address => gtk::InputPurpose::Url,
+        SettingsTextKind::Secret => gtk::InputPurpose::Password,
+    }
+}
+
+/// A line of text kept as it is declared, saved with Return or Apply.
+struct TextRow {
+    id: RowId,
     row: adw::ActionRow,
     entry: gtk::Entry,
     help: String,
+    needs: Option<Preference>,
     saved: RefCell<Option<String>>,
     applying: Cell<bool>,
 }
 
-impl UnpaywallEmailRow {
+impl TextRow {
     fn new(
         row: &Row,
         words: &BTreeMap<&'static str, String>,
         placeholder: Option<&str>,
+        of: SettingsEntry,
         act: Rc<dyn Fn(SettingsAct)>,
     ) -> Rc<Self> {
         let shown = action_row(row, words);
         let entry = gtk::Entry::builder()
             .valign(gtk::Align::Center)
-            .input_purpose(gtk::InputPurpose::Email)
+            .width_chars(20)
             .build();
         entry.set_placeholder_text(placeholder.map(|id| words[id].as_str()));
         entry.update_property(&[gtk::accessible::Property::Label(&words[row.label])]);
@@ -812,43 +834,49 @@ impl UnpaywallEmailRow {
         shown.add_suffix(&apply);
         shown.set_activatable_widget(Some(&entry));
         shown.set_sensitive(false);
-        let email = Rc::new(Self {
+        let field = Rc::new(Self {
+            id: row.id,
             row: shown,
             entry,
             help: words[row.help_line].clone(),
+            needs: row.enabled_when.as_ref().map(|Condition::On { key }| *key),
             saved: RefCell::default(),
             applying: Cell::new(false),
         });
         let submit = Rc::new(glib::clone!(
             #[weak]
-            email,
+            field,
             move || {
-                let text = email.entry.text();
+                let text = field.entry.text();
                 let value = (!text.trim().is_empty()).then(|| text.trim().to_owned());
-                if email.row.is_sensitive() && value != *email.saved.borrow() && !email.applying.replace(true) {
-                    email.row.set_sensitive(false);
-                    act(SettingsAct::SetUnpaywallEmail(value));
+                if field.row.is_sensitive() && value != *field.saved.borrow() && !field.applying.replace(true) {
+                    field.row.set_sensitive(false);
+                    act(SettingsAct::Enter(of.clone(), value));
                 }
             }
         ));
-        email.entry.connect_activate({
+        field.entry.connect_activate({
             let submit = submit.clone();
             move |_| submit()
         });
         apply.connect_clicked(move |_| submit());
-        email
+        field
     }
 
     fn saved(&self, state: &SettingsResult) {
         if self.applying.get() {
             return;
         }
-        if *self.saved.borrow() != state.unpaywall_email {
-            self.entry.set_text(state.unpaywall_email.as_deref().unwrap_or(""));
-            self.saved.replace(state.unpaywall_email.clone());
+        let saved = state.row_state(self.id);
+        if self.saved.borrow().as_deref() != saved {
+            self.entry.set_text(saved.unwrap_or_default());
+            self.saved.replace(saved.map(str::to_owned));
             self.row.set_subtitle(&self.help);
         }
-        self.row.set_sensitive(state.preferences.online_actions);
+        let ready = self
+            .needs
+            .is_none_or(|key| state.preferences.value(key) == PreferenceValue::Switch(true));
+        self.row.set_sensitive(ready);
     }
 }
 
@@ -1806,12 +1834,12 @@ mod tests {
             |_, _| panic!("opening Settings saved a key"),
             move |action| match action {
                 SettingsAct::Diagnostics => copied.set(copied.get() + 1),
-                SettingsAct::SetUnpaywallEmail(value) => recorded.borrow_mut().push(value),
+                SettingsAct::Enter(_, value) => recorded.borrow_mut().push(value),
                 _ => panic!("opening Settings acted on the settings file"),
             },
             |_| panic!("opening Settings asked for paste access"),
         );
-        let email = settings.unpaywall_email.as_ref().unwrap();
+        let email = &settings.texts[0];
         email.entry.set_text("reader@example.org");
         email.entry.emit_by_name::<()>("activate", &[]);
         assert!(changes.borrow().is_empty());
@@ -1821,7 +1849,7 @@ mod tests {
         email.entry.emit_by_name::<()>("activate", &[]);
         email.entry.emit_by_name::<()>("activate", &[]);
         assert_eq!(changes.borrow().as_slice(), [Some("reader@example.org".to_owned())]);
-        settings.unpaywall_email_finished(false);
+        settings.text_finished(false);
         assert!(email.entry.is_sensitive());
         assert_eq!(
             email.row.subtitle().as_deref(),
@@ -2053,6 +2081,7 @@ mod tests {
             help_line: "settings-row-authors-line",
             help: "settings-row-authors-line",
             search_words: &[],
+            quiet: false,
             control: Control::Toggle { default: true },
             binding: Binding::Preference {
                 key: Preference::RowAuthors,

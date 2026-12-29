@@ -82,7 +82,6 @@ reason-duplicate-record = لسجلّين مرسلين مع الطلب المعر
 reason-rejected-record = سجل مرسل مع الطلب ليس CSL-JSON صالحًا، لذا لا يستشهد Ibis بأي سجل بدلًا من إسقاطه.
 reason-no-attachment-text = لا يستطيع Ibis قراءة نص هذا المرفق: لم يفهرسه Zotero، أو أنه رابط، أو أن ملفه مفقود أو تالف أو لا يستطيع Ibis قراءته.
 reason-no-pdf-text = لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.
-reason-pdf-indexing = يجهّز Ibis نص ملف PDF هذا. تحقّق من حالة فهرسة PDF، ثم افتح المرفق مجددًا.
 reason-import-format = اختر ملف BibTeX أو RIS أو EndNote XML.
 reason-no-such-pages = لا نص في هذا المرفق لتلك الصفحات، أو أن بداية صفحاته غير معروفة.
 reason-quote-not-found = لم يُعثر على هذه الكلمات معًا في صفحة PDF. تحقّق من الصياغة أو ابحث في PDF عن عبارة أقصر.
@@ -2011,7 +2010,6 @@ home-save-bibliography = احفظ قائمة المراجع
 home-citation-style = نمط الاستشهاد
 home-change-selection = غيّر التحديد
 home-open-with = افتح باستخدام…
-home-pack-total = { $summary } · عدد الملفات { $files } · { $bytes } بايت
 home-pack-unresolved = استُبعد استشهاد لم يُعثر عليه — { $key }
 pack-withheld = استبعد Ibis { $what } من { $reference } لتجنّب إدراج مسار خاص في الحزمة.
 home-pack-excluded = استُبعد من { $file } — { $title }
@@ -2887,7 +2885,6 @@ settings-zotero-web-key-line = يحفظ Ibis المفتاح في مخزن كلم
 settings-zotero-web-key-saved = محفوظ على هذا الحاسوب
 settings-zotero-web-key-none = غير مضاف
 account-identity = { $name } · معرّف المفتاح { $id }
-account-uploads = حسابات الرفع
 account-zenodo = Zenodo (الإنتاج)
 account-zenodo-sandbox = بيئة Zenodo التجريبية
 account-gist = GitHub Gist
@@ -2993,8 +2990,6 @@ home-uploaded-gist = أُنشئ Gist سرّي يضم { $files } من الملف�
 home-upload-draft = إنشاء مسودة على { $account }
 home-upload-gist = إنشاء Gist سرّي
 home-review-gist = سيتلقى { $account } الملفات النصية أدناه. لا يمكن تضمين ملفات PDF في Gist. يمكن لأي شخص لديه الرابط قراءة هذا الـ Gist غير المدرج.
-home-review-draft = سيتلقى { $account } مسودة غير منشورة. لن يراها سواك حتى تنشرها. أدرج فقط الملفات المسموح لك بمشاركتها.
-home-upload-setup = أضف رمز وصول في الإعدادات › المكتبات › الخدمات عبر الإنترنت.
 home-upload-open = فتح في الخدمة
 home-upload-unknown = تعذر على Ibis تأكيد الرفع. راجع مسوداتك أو ملفات Gist قبل بدء رفع آخر. لن يعيد Ibis المحاولة تلقائيًا.
 home-upload-partial = أنشأ Zenodo المسودة، لكن تعذر على Ibis تأكيد كل الملفات. افتح المسودة وراجع محتواها قبل المتابعة.
@@ -3015,7 +3010,10 @@ home-library-kind-zotero = مكتبة Zotero
 home-library = المكتبة
 home-library-kind-file = ملف المكتبة
 home-library-checked-never = لم يُفحص بعد
-home-library-checked-today = فُحص اليوم
+home-library-checked-today = { $part ->
+    [0] فُحص اليوم
+   *[other] فُحص جزء منها اليوم
+}
 home-library-references = { $count ->
     [zero] لا مراجع
     [one] مرجع واحد
@@ -3032,13 +3030,23 @@ home-library-unread = { $count ->
     [many] تعذّرت قراءة { $count } مدخلًا
    *[other] تعذّرت قراءة { $count } مدخل
 }
-home-library-checked-days = { $count ->
-    [zero] فُحص اليوم
-    [one] فُحص أمس
-    [two] فُحص قبل يومين
-    [few] فُحص قبل { $count } أيام
-    [many] فُحص قبل { $count } يومًا
-   *[other] فُحص قبل { $count } يوم
+home-library-checked-days = { $part ->
+    [0] { $count ->
+        [zero] فُحص اليوم
+        [one] فُحص أمس
+        [two] فُحص قبل يومين
+        [few] فُحص قبل { $count } أيام
+        [many] فُحص قبل { $count } يومًا
+       *[other] فُحص قبل { $count } يوم
+    }
+   *[other] { $count ->
+        [zero] فُحص جزء منها اليوم
+        [one] فُحص جزء منها أمس
+        [two] فُحص جزء منها قبل يومين
+        [few] فُحص جزء منها قبل { $count } أيام
+        [many] فُحص جزء منها قبل { $count } يومًا
+       *[other] فُحص جزء منها قبل { $count } يوم
+    }
 }
 maintenance-repair-title = هل تريد إصلاح Ibis؟
 maintenance-repair-line = سينفّذ Ibis ما يلي:
@@ -3152,7 +3160,10 @@ home-library-checked = { $changes ->
     [many] { $changes } تغييرًا للمراجعة
    *[other] { $changes } تغيير للمراجعة
 }، { $findings ->
-    [0] لم يُعثر على شيء آخر.
+    [0] { $part ->
+        [0] لم يُعثر على شيء آخر.
+       *[other] لا نتائج أخرى فيما فُحص.
+    }
     [zero] لم يُعثر على شيء آخر.
     [one] نتيجة أخرى واحدة.
     [two] نتيجتان أخريان.
@@ -3335,7 +3346,6 @@ demo-slide-markdown-line = اضغط الاختصار واكتب اسم المؤ�
 demo-slide-word = استشهادات قابلة للتحرير في Word
 demo-slide-word-line = يدرج Ibis حقل استشهاد يمكن لـ Word تحديثه ومدخله في قائمة المراجع.
 demo-slide-check = اكتشف المصادر المفقودة قبل الإرسال
-demo-slide-check-line = يقارن Ibis كل استشهاد في المسودة بمكتبتك على جهاز Mac.
 demo-slide-share = شارك ما تستشهد به
 demo-slide-share-line = قائمة قراءة وملفات مكتبة يفتحها المتعاون بأدواته.
 demo-slide-ai = تطبيق الذكاء الاصطناعي يسأل مكتبتك
@@ -3345,7 +3355,6 @@ demo-explain-how-line = يقرأ Ibis مكتبتك في مكانها ويكتب 
 demo-explain-library = مكتبتك
 demo-explain-library-line = Zotero أو ملف BibTeX أو CSL JSON
 demo-explain-ibis = Ibis
-demo-explain-ibis-line = البحث والتنسيق على جهاز Mac
 demo-explain-editors = حيث تكتب
 demo-explain-editors-line = LaTeX وMarkdown وWord وغيرها
 demo-explain-ai = كيف يستعلم تطبيق الذكاء الاصطناعي من مكتبتك
@@ -3355,7 +3364,6 @@ demo-explain-ai-app-line = أي تطبيق يتصل بأدوات MCP
 demo-explain-ibis-tools = Ibis
 demo-explain-ibis-tools-line = البحث والاستشهاد والتحقق
 demo-explain-library-local = مكتبتك
-demo-explain-library-local-line = تُقرأ على جهاز Mac ولا يصل إلى التطبيق إلا الجواب
 demo-explain-word = طريقتان للاستشهاد في Word
 demo-explain-word-line = يمكنك إدراج استشهادات قابلة للتحرير من المنتقي أو اللوحة الاختيارية.
 demo-explain-word-shortcut = الاختصار
@@ -3366,7 +3374,6 @@ demo-explain-fit = ما يفعله Ibis وما لا يفعله
 demo-explain-fit-line = يستشهد Ibis من مكتبتك الحالية دون إنشاء مستودع جديد للمراجع.
 demo-explain-fit-library = مكتبتك تبقى لك
 demo-explain-fit-library-line = يقرأ Ibis بيانات Zotero أو BibTeX أو CSL JSON في مكانها
-demo-explain-fit-offline = دون إنترنت على جهاز Mac
 demo-explain-fit-offline-line = يعمل البحث والتنسيق دون إنترنت أو حساب أو جمع بيانات الاستخدام
 demo-explain-fit-online = اتصال بالإنترنت عند طلبك فقط
 demo-explain-fit-online-line = لا يرسل البحث أو الفحص أو الأرشفة إلا المعرّف أو الرابط الذي تطلبه
@@ -3586,8 +3593,6 @@ cli-outline-too-large = لا نص: يتجاوز حد القراءة في Ibis
 cli-outline-not-yet = لا نص: لا يستطيع Ibis قراءة الملف بعد
 cli-outline-missing = لا نص: لا ملف في الموضع المحدّد في المكتبة
 cli-outline-not-local = لا نص: ليس ملفًا محليًا عاديًا، فقد يكون رابطًا أو ملفًا على الإنترنت فقط
-cli-outline-cloud-only = لا نص: الملف متاح عبر الإنترنت فقط. نزّله هنا ثم حاول مجددًا
-cli-outline-not-downloaded = لا نص: لم ينزّل Zotero الملف. افتحه مرة في Zotero ثم حاول مجددًا
 cli-outline-not-pdf = لا نص: الملف ليس PDF
 cli-outline-damaged = لا نص: ملف PDF تالف
 cli-outline-locked = لا نص: يتطلب فتح PDF كلمة سر

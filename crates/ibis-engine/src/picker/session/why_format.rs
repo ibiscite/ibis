@@ -18,9 +18,10 @@ impl PickerSession {
         }
         let base = scope.format.as_deref().and_then(outputs::find);
         let held = self
+            .draft
             .held
             .as_deref()
-            .or(self.opening.document_format)
+            .or(self.opening.document_format.as_deref())
             .and_then(outputs::find);
         let current = held.as_deref().or(base.as_deref()).ok_or(ErrorCode::BadInput)?;
         let usual = scope.usual_format.as_deref().and_then(outputs::find);
@@ -73,7 +74,7 @@ impl PickerSession {
             ),
             FormatFrom::Editor | FormatFrom::GoogleDocs => return Err(ErrorCode::Usage.into()),
         };
-        if self.opening.document_format.is_some() && self.held.is_none() {
+        if self.opening.document_format.is_some() && self.draft.held.is_none() {
             reason = w("picker-why-manuscript", &[("format", &name(current))]);
         } else if held.is_some() {
             reason = w("picker-why-held", &[("format", &name(current)), ("reason", &reason)]);
@@ -83,7 +84,11 @@ impl PickerSession {
         // Even with no override, offer a distinct example of the same kind.
         let different = |output: &&OutputInfo| output.id != current.id;
         let alternative = if let Some(base) = base.as_deref().filter(different) {
-            Some((base, base_label, self.opening.document_format.map(|_| base.id.clone())))
+            Some((
+                base,
+                base_label,
+                self.opening.document_format.as_ref().map(|_| base.id.clone()),
+            ))
         } else if let Some(usual) = usual.as_deref().filter(different) {
             let label = if scope.usual_suggested {
                 w("picker-why-suggested-label", &[])

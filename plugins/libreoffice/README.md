@@ -37,6 +37,9 @@ In Writer:
   those live, and one Undo takes them all back. What has a comment, bookmark,
   tracked change or formatting of its own stays as text. The old reference list
   stays as it is.
+  The same list has every placeholder you left while writing, such as
+  `[cite: Rivera, marsh maps, p. 42]`, with the citation it becomes. One with a
+  single clear match in your library is ticked.
 - **Ibis › Unlink Citations** asks before turning every Ibis and Zotero citation
   and the bibliography into plain text. The words and formatting stay as they
   are. Track Changes won’t show this step to a reviewer. One Undo brings back
