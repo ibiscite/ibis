@@ -162,12 +162,17 @@ pub struct HomeSaveShareRequest {
     pub path: String,
     /// Without a destination, check the review before a native handoff.
     pub destination: Option<String>,
+    /// Choose a free name in this folder instead of specifying a destination.
+    pub folder: Option<String>,
     /// The system asked, and the person chose to replace the file there.
     pub replace: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeSaveShareResult {
+    /// The name chosen in the requested folder, only on success.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filename: Option<String>,
     /// Why nothing was saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
