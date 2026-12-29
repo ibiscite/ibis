@@ -69,6 +69,7 @@ impl Process {
         let mut stream = Stream {
             channel: process.0.clone(),
             changes: picker.then(|| process.0.changes()).transpose()?,
+            saved: None,
             subscribed: !picker,
             grant_until: None,
             id: 0,
@@ -102,6 +103,8 @@ pub struct Stream {
     subscribed: bool,
     grant_until: Option<Instant>,
     pub changes: Option<relay::Changes>,
+    /// Taken once by the window that listens.
+    pub saved: Option<tokio::sync::broadcast::Receiver<String>>,
     id: u64,
     editor: Option<String>,
     writer_token: Option<String>,
@@ -471,6 +474,7 @@ impl Stream {
     pub fn home_start(&mut self, library_file: Option<String>, work: HomeWork) -> io::Result<HomeJobState> {
         if self.changes.is_none() {
             let changes = self.channel.changes()?;
+            self.saved = Some(self.channel.saved_documents()?);
             self.subscribe()?;
             self.changes = Some(changes);
         }
