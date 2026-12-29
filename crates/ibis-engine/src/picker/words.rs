@@ -58,7 +58,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("panel", "picker-native-panel"),
         ("open", "picker-native-open"),
         ("commands", "picker-commands"),
-        ("peekKey", "picker-peek-key"),
         ("copied", "picker-copied"),
         ("shortcuts", "settings-shortcuts"),
         ("recordShortcut", "shortcuts-record"),
@@ -201,7 +200,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("unsupportedManuscript", "verify-unsupported-file"),
         ("bibliographyCopied", "picker-native-bibliography-copied"),
         ("bibliographySaved", "picker-native-bibliography-saved"),
-        ("dragFile", "picker-row-drag-file"),
     ];
     let with_args = with_args();
     let login_item = [
@@ -518,9 +516,6 @@ const WITH_TWO: [(&str, &str, &str, &str); 1] = [("readerPageOf", "reader-page-o
 fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
     vec![
         ("citedHere", "picker-recent-heading", "state", "cited"),
-        ("addNamed", "picker-add-named", "name", VALUE),
-        ("removeNamed", "picker-remove-named", "name", VALUE),
-        ("peekNamed", "picker-peek-named", "name", VALUE),
         ("checkDocument", "picker-native-check-document", "name", VALUE),
         ("lastAiRequest", "picker-tray-last-ai-request", "time", VALUE),
         ("spotlightNamedLibrary", "picker-spotlight-named-library", "name", VALUE),

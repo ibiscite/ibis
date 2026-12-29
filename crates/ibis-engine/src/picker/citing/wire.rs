@@ -1630,7 +1630,11 @@ impl Session {
             };
             actions.push(escape.clone());
             panel = Some(PickerPanel::Ask {
-                title: title.clone(),
+                title: if self.read_file.is_some() {
+                    say("picker-reading-title")
+                } else {
+                    title.clone()
+                },
                 text,
                 changes: None,
                 sends: None,
