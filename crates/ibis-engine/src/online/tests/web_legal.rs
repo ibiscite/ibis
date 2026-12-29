@@ -263,6 +263,20 @@ fn media_uses_its_providers_oembed_and_keeps_richer_page_metadata() {
 const CASE: &str = "Vale v. Northwind, 123 F.3d 456 (9th Cir. 1999)";
 
 #[test]
+fn a_case_named_after_one_party_is_a_case() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    for name in ["In re Vale Lantern Co.", "Ex parte Vale"] {
+        let cited = format!("{name}, 123 F.3d 456 (9th Cir. 2020)");
+        let reply = dispatch(&engine, Method::Lookup, json!({"identifier":cited}));
+        assert_eq!(reply["record"]["type"], "legal_case");
+        assert_eq!(reply["record"]["title"], name);
+    }
+    assert!(server.requests.lock().unwrap().is_empty());
+}
+
+#[test]
 fn web_and_legal_additions_preserve_their_types_detect_duplicates_and_undo() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();

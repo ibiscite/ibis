@@ -824,7 +824,7 @@ enum ReviewState: String, CaseIterable {
             await waitFor("the local PDF in Peek", timeout: .seconds(20)) { panel.peekHasPDF }
             guard let reader = panel.peek.engineReader else { exit(1) }
             await waitFor("the displayed PDF page and steady search") {
-                reader.pageInfo[reader.current.page] != nil && store.settled
+                reader.pageInfo[reader.current.page] != nil && reader.citation != nil && store.settled
                     && store.query == query && abs(panel.frame.maxY - top) <= 1
             }
             if self == .peekPdfFind {
@@ -834,6 +834,7 @@ enum ReviewState: String, CaseIterable {
                 }
                 guard let full = NSApp.windows.compactMap({ ($0 as? PreviewNativeWindow)?.reader }).first(where: \.isReady)
                 else { exit(1) }
+                await waitFor("the Reader on screen") { full.window?.isVisible == true }
                 full.showFind = true
                 full.query = "harbour"
                 full.find("harbour", moveToFirst: true)
@@ -1028,7 +1029,9 @@ enum ReviewState: String, CaseIterable {
         let frame = windows.map(\.frame).reduce(CGRect.null) { $0.union($1) }
             .insetBy(dx: -Self.capturePadding, dy: -Self.capturePadding)
         guard let display = (Self.backdropWindow?.screen ?? windows.first?.screen)?.visibleFrame else { return frame }
-        return frame.intersection(display)
+        let shown = frame.intersection(display)
+        // A window that opened on another display has no part here.
+        return shown.isNull ? frame : shown
     }
 
     private func area(_ frame: CGRect) -> String {

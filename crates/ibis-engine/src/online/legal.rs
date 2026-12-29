@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 
 /// A recognized legal input stays local even when its citation is incomplete.
 pub(crate) fn parse(text: &str) -> Option<Result<Value, EngineError>> {
-    let parse = if text.contains(" v. ") {
+    let named = is_case_name(text.trim_start());
+    let parse = if named {
         case
     } else if text.contains('§') || text.contains("Pub. L. No.") {
         statute
@@ -16,7 +17,7 @@ pub(crate) fn parse(text: &str) -> Option<Result<Value, EngineError>> {
     };
     let parsed = parse(text);
     // A case name or section sign can also be part of an article title.
-    if parsed.is_none() && (text.contains(" v. ") || text.contains('§')) {
+    if parsed.is_none() && (named || text.contains('§')) {
         let incomplete = text.rsplit_once(',').is_some_and(|(_, cite)| reporter(cite).is_some())
             || text.starts_with('§')
             || text.contains("U.S.C.")
@@ -60,11 +61,19 @@ pub(crate) fn identity(csl: &Csl) -> Option<String> {
     serde_json::to_string(&parts).ok()
 }
 
+/// Two parties, or one that a case is about.
+fn is_case_name(text: &str) -> bool {
+    text.split_once(" v. ")
+        .is_some_and(|(left, right)| !left.trim().is_empty() && !right.trim().is_empty())
+        || ["In re ", "Ex parte "]
+            .iter()
+            .any(|start| text.strip_prefix(start).is_some_and(|name| !name.trim().is_empty()))
+}
+
 fn case(text: &str) -> Option<Value> {
     let (body, court, year) = parenthetical(text)?;
     let (title, citation) = body.rsplit_once(',')?;
-    let (plaintiff, defendant) = title.split_once(" v. ")?;
-    if plaintiff.trim().is_empty() || defendant.trim().is_empty() {
+    if !is_case_name(title.trim_start()) {
         return None;
     }
     let (volume, reporter, page) = reporter(citation)?;
@@ -220,7 +229,7 @@ pub(super) fn is_bare(text: &str) -> bool {
 pub(crate) fn reported_case(text: &str) -> Option<(String, Option<&str>, Option<u16>)> {
     let (body, year) = parenthetical(text).map_or((text, None), |(body, _, year)| (body, Some(year)));
     let (name, citation) = match body.rsplit_once(',') {
-        Some((name, cite)) if name.contains(" v. ") => (Some(name.trim()), cite),
+        Some((name, cite)) if is_case_name(name.trim_start()) => (Some(name.trim()), cite),
         Some(_) => return None,
         None => (None, body),
     };
@@ -260,11 +269,8 @@ pub(crate) fn case_link(text: &str) -> Option<String> {
     if text.contains("://") || super::may_leave(text).is_err() {
         return None;
     }
-    if let Some(name) = name {
-        let (left, right) = name.split_once(" v. ")?;
-        if left.trim().is_empty() || right.trim().is_empty() || right.contains(" v. ") {
-            return None;
-        }
+    if name.is_some_and(|name| name.matches(" v. ").count() > 1) {
+        return None;
     }
     opinion_search(&citation)
 }

@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 
 namespace IbisPicker;
 
@@ -160,8 +161,38 @@ public sealed partial class IbisWindow
         Citations.Children.Add(save);
     }
 
+    private HomeReport? shownReport;
+    private int? shownFinding;
+
+    /// <summary>The same document's newer list. The chosen line stays while it is still there.</summary>
+    private void RefreshReport(HomeReport report)
+    {
+        var earlier = shownReport;
+        var chosen = shownFinding is { } index ? earlier?.Findings.ElementAtOrDefault(index) : null;
+        DocumentStyle.Visibility = Visibility.Collapsed;
+        DocumentActions.SecondaryCommands.Clear();
+        DrawReport(new HomeResultReport(report));
+        int at = chosen is null ? -1
+            : Array.FindIndex(report.Findings, finding => finding.Text == chosen.Text && finding.Kind == chosen.Kind);
+        if (at >= 0) ShowEvidence(report, at);
+        if (report.Message != earlier?.Message)
+            FrameworkElementAutomationPeer.CreatePeerForElement(ReportMessage)
+                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    private static ScrollViewer? FindScroll(DependencyObject part)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(part); i++)
+        {
+            var child = VisualTreeHelper.GetChild(part, i);
+            if ((child as ScrollViewer ?? FindScroll(child)) is { } found) return found;
+        }
+        return null;
+    }
+
     private void ShowEvidence(HomeReport report, int? index)
     {
+        shownFinding = index;
         ClearPreview();
         ReviewControls.Children.Clear();
         AttentionTitle.Text = report.Findings.Any(finding => finding.Kind != HomeFindingKind.NewWork) ? model!.Words.NeedsAttention : "";

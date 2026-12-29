@@ -48,6 +48,14 @@ picker stream relayed to the warm daemon. The engine owns the library,
 results, highlighted item, citation draft, preview and delivery ticket. GTK
 owns windows, focus, clipboard and desktop integration.
 
+## Present Ibis
+
+Open **Help › Ibis Demo**, then choose **Present**. The window fills the
+screen it is on and its text grows with it. Use the arrow keys or the scene
+menu to move, and **Presenter Notes** for a cue in a window of its own. The
+Demo has its own sample library and settings, and takes only the language and
+appearance from yours.
+
 ## Build and verify
 
 The app targets GNOME 50. Install GTK 4.22 or later and libadwaita 1.9 or later

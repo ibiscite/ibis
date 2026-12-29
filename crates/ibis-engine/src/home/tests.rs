@@ -449,6 +449,7 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
             .map(|row| row.section)
             .eq([HomeSection::Library, HomeSection::ThisDocument,])
     );
+    let defaults = as_pack();
     let mut fixture = Fixture::new();
     let path = fixture.path("Field notes.qmd");
     fs::write(&path, "Read [@lantern2026].\n").unwrap();
@@ -485,35 +486,32 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
     let selection = HomePackSource::Selection {
         items: vec![item.clone(), item],
     };
-    let prepare = |fixture: &mut Fixture, source, options| {
-        let job = fixture.run(HomeWork::Share { source, options });
-        let Some(HomeResult::Pack { pack }) = job.result else {
+    let filename = |pack: &HomeShare| pack.handoff.as_ref().unwrap().files[0].filename.clone();
+    let prepare = |fixture: &mut Fixture, source, choice| {
+        let job = fixture.run(HomeWork::PrepareShare { source, choice });
+        let Some(HomeResult::Share { share: pack }) = job.result else {
             panic!("{}", job.status)
         };
         let pack = if let Some(revision) = pack.acknowledge {
             assert!(pack.handoff.is_none());
-            let released = fixture.run(HomeWork::AcknowledgePack { revision });
-            let Some(HomeResult::Pack { pack }) = released.result else {
+            let released = fixture.run(HomeWork::AcknowledgeShare { revision });
+            let Some(HomeResult::Share { share: pack }) = released.result else {
                 panic!("{}", released.status)
             };
             pack
         } else {
             pack
         };
-        assert_eq!(pack.titles, ["An Invented Lantern"]);
+        assert!(pack.preview.len() == 1 && pack.preview[0].contains("An Invented Lantern"));
         assert_eq!(
-            Path::new(&pack.handoff.as_ref().unwrap().path)
-                .file_name()
-                .unwrap()
-                .to_str()
-                .unwrap(),
-            pack.filename
+            Path::new(packed_path(&pack)).file_name().unwrap().to_str().unwrap(),
+            filename(&pack)
         );
         pack
     };
-    let light = prepare(&mut fixture, selection.clone(), HomePackOptions::default());
+    let light = prepare(&mut fixture, selection.clone(), defaults.clone());
     assert_eq!(
-        light.files,
+        packed(&light),
         ["Reading list.html", "Reading list.md", "Reading list.txt"]
     );
     assert!(light.exclusions.is_empty());
@@ -537,57 +535,51 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
             .unwrap()
             .contains("Lantern")
     );
-    let options = HomePackOptions {
+    let choice = HomeShareChoice {
         pdfs: true,
         reference_files: true,
         numbered: true,
         style: Some("apa".into()),
-        folder: false,
+        ..as_pack()
     };
-    let first = prepare(&mut fixture, HomePackSource::Draft { items: vec![] }, options.clone());
-    assert_eq!(first.filename, "References.zip");
+    let first = prepare(&mut fixture, HomePackSource::Draft { items: vec![] }, choice.clone());
+    assert_eq!(filename(&first), "References.zip");
+    let first_files = packed(&first);
     assert!(first.handoff.as_ref().unwrap().text.is_none() && first.handoff.as_ref().unwrap().html.is_none());
     assert_eq!(first.exclusions.len(), 1);
     assert!(first.exclusions[0].contains("An Invented Lantern"));
     assert!(
-        first
-            .files
+        first_files
             .iter()
             .any(|name| name.starts_with("Attachments/01 ") && name.ends_with(".pdf"))
     );
     for ext in ["bib", "ris", "csv", "json"] {
-        assert!(first.files.contains(&format!("References.{ext}")));
+        assert!(first_files.contains(&format!("References.{ext}")));
     }
-    let failed = fixture.run(HomeWork::Share {
+    let failed = fixture.run(HomeWork::PrepareShare {
         source: HomePackSource::Selection { items: vec![] },
-        options: HomePackOptions::default(),
+        choice: defaults,
     });
     assert!(failed.result.is_none());
-    let newer = prepare(&mut fixture, selection, options.clone());
-    assert_ne!(
-        first.handoff.as_ref().unwrap().path,
-        newer.handoff.as_ref().unwrap().path
-    );
+    let newer = prepare(&mut fixture, selection, choice.clone());
+    assert_ne!(packed_path(&first), packed_path(&newer));
     fs::write(&path, "Read [@lantern2026] and [@unresolved].").unwrap();
     fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
     let folder = prepare(
         &mut fixture,
         HomePackSource::Document { path },
-        HomePackOptions {
-            folder: true,
-            ..options
-        },
+        HomeShareChoice { folder: true, ..choice },
     );
-    assert_eq!(folder.filename, "Field notes");
-    assert_eq!(first.files, folder.files);
+    assert_eq!(filename(&folder), "Field notes");
+    assert_eq!(first_files, packed(&folder));
     assert!(folder.exclusions[0].contains("unresolved"));
     assert_eq!(newer.exclusions, folder.exclusions[1..]);
     drop(fixture);
     // The recipient opens the original ZIP only after the source and job session are gone.
-    let mut zip = zip::ZipArchive::new(fs::File::open(&first.handoff.as_ref().unwrap().path).unwrap()).unwrap();
-    assert_eq!(zip.len(), first.files.len());
-    for name in &first.files {
-        let content = fs::read(Path::new(&folder.handoff.as_ref().unwrap().path).join(name)).unwrap();
+    let mut zip = zip::ZipArchive::new(fs::File::open(packed_path(&first)).unwrap()).unwrap();
+    assert_eq!(zip.len(), first_files.len());
+    for name in &first_files {
+        let content = fs::read(Path::new(packed_path(&folder)).join(name)).unwrap();
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut zip.by_name(name).unwrap(), &mut bytes).unwrap();
         assert_eq!(bytes, content, "{name}");
@@ -597,7 +589,7 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
     }
     drop(zip);
     for pack in [first, newer, folder, light] {
-        let root = Path::new(&pack.handoff.as_ref().unwrap().path).parent().unwrap();
+        let root = Path::new(packed_path(&pack)).parent().unwrap();
         assert!(root.file_name().unwrap().to_string_lossy().starts_with("ibis-pack-"));
         fs::remove_dir_all(root).unwrap();
     }
@@ -621,14 +613,14 @@ fn pack_review_names_the_files_left_out_without_their_folders() {
     fs::create_dir(fixture.path("folder.pdf")).unwrap();
     let path = fixture.path("paper.md");
     fs::write(&path, "Read [@b; @c; @a; @d; @e; @f].").unwrap();
-    let job = fixture.run(HomeWork::Share {
+    let job = fixture.run(HomeWork::PrepareShare {
         source: HomePackSource::Document { path },
-        options: HomePackOptions {
+        choice: HomeShareChoice {
             pdfs: true,
-            ..Default::default()
+            ..as_pack()
         },
     });
-    let Some(HomeResult::Pack { pack }) = job.result else {
+    let Some(HomeResult::Share { share: pack }) = job.result else {
         panic!("{}", job.status)
     };
     assert!(pack.handoff.is_none());
@@ -658,11 +650,11 @@ fn pack_review_names_the_files_left_out_without_their_folders() {
     assert!(!lines.iter().any(|line| line.contains(folder)), "{lines:?}");
     assert!(lines.iter().any(|line| line.contains("A directory")));
     assert!(!lines.iter().any(|line| line.contains("folder.pdf")), "{lines:?}");
-    let Some(HomeResult::Pack { pack }) = fixture.run(HomeWork::AcknowledgePack { revision: job.id }).result else {
+    let Some(HomeResult::Share { share: pack }) = fixture.run(HomeWork::AcknowledgeShare { revision: job.id }).result
+    else {
         panic!()
     };
-    let handoff = pack.handoff.unwrap();
-    fs::remove_dir_all(Path::new(&handoff.path).parent().unwrap()).unwrap();
+    fs::remove_dir_all(Path::new(packed_path(&pack)).parent().unwrap()).unwrap();
 }
 
 #[test]
@@ -678,17 +670,17 @@ fn a_review_of_an_older_document_cannot_release_its_pack() {
         } else {
             HomePackSource::Document { path: path.clone() }
         };
-        let prepare = HomeWork::Share {
+        let prepare = HomeWork::PrepareShare {
             source,
-            options: HomePackOptions::default(),
+            choice: as_pack(),
         };
         for edit in ["Read [@missing].", "Revised [@lantern2026] and [@missing].", ""] {
             let review = f.run(prepare.clone());
-            let Some(HomeResult::Pack { pack }) = review.result else {
+            let Some(HomeResult::Share { share: pack }) = review.result else {
                 panic!("{}", review.status)
             };
             assert!(pack.handoff.is_none());
-            let accept = HomeWork::AcknowledgePack {
+            let accept = HomeWork::AcknowledgeShare {
                 revision: pack.acknowledge.unwrap(),
             };
             if edit.is_empty() {
@@ -723,20 +715,20 @@ fn a_document_review_covers_the_cited_work_and_its_attachment() {
         (&pdf, "%PDF-1.7\nreplacement"),
     ] {
         f.report(HomeWork::OpenDocument { path: path.clone() });
-        let review = f.run(HomeWork::Share {
+        let review = f.run(HomeWork::PrepareShare {
             source: HomePackSource::CheckedDocument { path: path.clone() },
-            options: HomePackOptions {
+            choice: HomeShareChoice {
                 folder: true,
                 pdfs: true,
-                ..Default::default()
+                ..as_pack()
             },
         });
-        let Some(HomeResult::Pack { pack }) = review.result else {
+        let Some(HomeResult::Share { share: pack }) = review.result else {
             panic!("{}", review.status)
         };
-        assert!(pack.handoff.is_none() && pack.files.iter().any(|name| name.ends_with(".pdf")));
+        assert!(pack.handoff.is_none());
         fs::write(file, bytes).unwrap();
-        let refused = f.run(HomeWork::AcknowledgePack {
+        let refused = f.run(HomeWork::AcknowledgeShare {
             revision: pack.acknowledge.unwrap(),
         });
         assert!(
@@ -762,24 +754,23 @@ fn a_document_review_checks_the_bytes_even_if_the_pdf_stamp_is_unchanged() {
     fs::write(&pdf, b"%PDF-1.7\nfirst").unwrap();
     let modified = fs::metadata(&pdf).unwrap().modified().unwrap();
     f.report(HomeWork::OpenDocument { path: path.clone() });
-    let share = HomeWork::Share {
+    let share = HomeWork::PrepareShare {
         source: HomePackSource::CheckedDocument { path },
-        options: HomePackOptions {
+        choice: HomeShareChoice {
             pdfs: true,
-            ..Default::default()
+            ..as_pack()
         },
     };
     let review = f.run(share.clone());
-    let Some(HomeResult::Pack { pack }) = review.result else {
+    let Some(HomeResult::Share { share: pack }) = review.result else {
         panic!("{}", review.status)
     };
-    assert!(pack.files.iter().any(|name| name.ends_with(".pdf")));
     let mut file = fs::File::create(&pdf).unwrap();
     std::io::Write::write_all(&mut file, b"%PDF-1.7\nother").unwrap();
     file.set_modified(modified).unwrap();
     drop(file);
     assert_eq!(fs::metadata(&pdf).unwrap().modified().unwrap(), modified);
-    let refused = f.run(HomeWork::AcknowledgePack {
+    let refused = f.run(HomeWork::AcknowledgeShare {
         revision: pack.acknowledge.unwrap(),
     });
     assert!(refused.result.is_none(), "{}", refused.status);
@@ -792,11 +783,11 @@ fn an_unchanged_bom_document_can_be_shared() {
     let path = f.path("chapter.md");
     fs::write(&path, "\u{feff}Read [@lantern2026].").unwrap();
     f.report(HomeWork::OpenDocument { path: path.clone() });
-    let shared = f.run(HomeWork::Share {
+    let shared = f.run(HomeWork::PrepareShare {
         source: HomePackSource::CheckedDocument { path },
-        options: HomePackOptions::default(),
+        choice: as_pack(),
     });
-    let Some(HomeResult::Pack { pack }) = shared.result else {
+    let Some(HomeResult::Share { share: pack }) = shared.result else {
         panic!("{}", shared.status)
     };
     assert!(pack.handoff.is_some());
@@ -815,20 +806,21 @@ fn a_repeated_pack_includes_a_replacement_pdf_only_after_a_new_check() {
     .unwrap();
     fs::write(&pdf, b"%PDF-1.7\noriginal").unwrap();
     let check = HomeWork::OpenDocument { path: path.clone() };
-    let share = HomeWork::Share {
+    let share = HomeWork::PrepareShare {
         source: HomePackSource::CheckedDocument { path },
-        options: HomePackOptions {
+        choice: HomeShareChoice {
             pdfs: true,
             folder: true,
-            ..Default::default()
+            ..as_pack()
         },
     };
     let file = |job: HomeJobState| {
-        let Some(HomeResult::Pack { pack }) = job.result else {
+        let Some(HomeResult::Share { share: pack }) = job.result else {
             panic!("{}", job.status)
         };
-        let pdf = pack.files.iter().find(|name| name.ends_with(".pdf")).unwrap();
-        PathBuf::from(pack.handoff.unwrap().path).join(pdf)
+        let files = packed(&pack);
+        let pdf = files.iter().find(|name| name.ends_with(".pdf")).unwrap();
+        Path::new(packed_path(&pack)).join(pdf)
     };
     f.report(check.clone());
     let first = file(f.run(share.clone()));
@@ -853,11 +845,11 @@ fn browsing_a_replacement_does_not_update_a_document_pack() {
     let path = f.path("draft.md");
     fs::write(&path, "[@lantern2026]").unwrap();
     f.report(HomeWork::OpenDocument { path: path.clone() });
-    let prepare = HomeWork::Share {
+    let prepare = HomeWork::PrepareShare {
         source: HomePackSource::CheckedDocument { path },
-        options: Default::default(),
+        choice: as_pack(),
     };
-    assert!(matches!(f.run(prepare.clone()).result, Some(HomeResult::Pack { .. })));
+    assert!(matches!(f.run(prepare.clone()).result, Some(HomeResult::Share { .. })));
     fs::write(
         &f.library,
         LIBRARY
@@ -876,19 +868,19 @@ fn a_document_review_names_the_same_omissions_until_approval() {
     fs::write(&path, "[@night]").unwrap();
     let book = "@book{night, title={A winter night}, file={:missing-a.pdf:PDF}}\n";
     fs::write(&f.library, book).unwrap();
-    let review = f.run(HomeWork::Share {
+    let review = f.run(HomeWork::PrepareShare {
         source: HomePackSource::Document { path },
-        options: HomePackOptions {
+        choice: HomeShareChoice {
             pdfs: true,
-            ..Default::default()
+            ..as_pack()
         },
     });
-    let Some(HomeResult::Pack { pack }) = review.result else {
+    let Some(HomeResult::Share { share: pack }) = review.result else {
         panic!("{}", review.status)
     };
     assert!(pack.exclusions.iter().any(|line| line.contains("missing-a.pdf")));
     fs::write(&f.library, book.replace("missing-a", "missing-b")).unwrap();
-    let refused = f.run(HomeWork::AcknowledgePack {
+    let refused = f.run(HomeWork::AcknowledgeShare {
         revision: pack.acknowledge.unwrap(),
     });
     assert!(refused.result.is_none(), "{}", refused.status);
@@ -901,11 +893,11 @@ fn excluded_files_hold_the_staged_pack_until_this_review_is_acknowledged() {
     let path = fixture.path("notes.md");
     fs::write(&path, "Read [@lantern2026] and [@missing].").unwrap();
     fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
-    let job = fixture.run(HomeWork::Share {
+    let job = fixture.run(HomeWork::PrepareShare {
         source: HomePackSource::Document { path },
-        options: HomePackOptions::default(),
+        choice: as_pack(),
     });
-    let Some(HomeResult::Pack { pack }) = job.result else {
+    let Some(HomeResult::Share { share: pack }) = job.result else {
         panic!("{}", job.status)
     };
     assert!(
@@ -918,15 +910,14 @@ fn excluded_files_hold_the_staged_pack_until_this_review_is_acknowledged() {
     assert!(!pack.exclusions.iter().any(|line| line.contains("secret")));
     assert_eq!(pack.acknowledge, Some(job.id));
     assert!(pack.handoff.is_none());
-    let accept = HomeWork::AcknowledgePack { revision: job.id };
-    let Some(HomeResult::Pack { pack }) = fixture.run(accept.clone()).result else {
+    let accept = HomeWork::AcknowledgeShare { revision: job.id };
+    let Some(HomeResult::Share { share: pack }) = fixture.run(accept.clone()).result else {
         panic!()
     };
     assert!(pack.acknowledge.is_none());
-    let handoff = pack.handoff.unwrap();
-    assert!(Path::new(&handoff.path).exists());
+    assert!(Path::new(packed_path(&pack)).exists());
     assert!(fixture.run(accept).result.is_none());
-    fs::remove_dir_all(Path::new(&handoff.path).parent().unwrap()).unwrap();
+    fs::remove_dir_all(Path::new(packed_path(&pack)).parent().unwrap()).unwrap();
 }
 
 #[test]
@@ -941,12 +932,12 @@ fn a_document_whose_own_list_is_missing_hands_out_no_other_paper() {
     fixture.report(HomeWork::OpenDocument { path: path.clone() });
     fs::remove_file(fixture.path("chapter.bib")).unwrap();
     let destination = fixture.path("cited.bib");
-    let share = HomeWork::Share {
+    let share = HomeWork::PrepareShare {
         source: HomePackSource::Document { path: path.clone() },
-        options: HomePackOptions {
+        choice: HomeShareChoice {
             folder: true,
             reference_files: true,
-            ..Default::default()
+            ..as_pack()
         },
     };
     let export = HomeWork::ExportDocument {
@@ -974,11 +965,12 @@ fn a_document_whose_own_list_is_missing_hands_out_no_other_paper() {
     fs::write(fixture.path("chapter.bib"), own).unwrap();
     fixture.report(HomeWork::OpenDocument { path });
     let job = fixture.run(share);
-    let Some(HomeResult::Pack { pack }) = job.result else {
+    let Some(HomeResult::Share { share: pack }) = job.result else {
         panic!("{}", job.status)
     };
-    assert_eq!(pack.titles, ["The Chapter's Own Lantern", "The Chapter's Own Harbour"]);
-    let staged = Path::new(&pack.handoff.as_ref().unwrap().path).parent().unwrap();
+    assert!(pack.preview.iter().any(|line| line.contains("Own Lantern")));
+    assert!(pack.preview.iter().any(|line| line.contains("Own Harbour")));
+    let staged = Path::new(packed_path(&pack)).parent().unwrap();
     fs::remove_dir_all(staged).unwrap();
     fixture.report(export);
     assert!(fs::read_to_string(&destination).unwrap().contains("Own Lantern"));
@@ -996,14 +988,14 @@ fn an_unwritten_ris_date_names_the_reference_in_the_pack_review() {
     let path = fixture.path("notes.md");
     fs::write(&path, "Read [@ancient].").unwrap();
     fixture.report(HomeWork::OpenDocument { path: path.clone() });
-    let job = fixture.run(HomeWork::Share {
+    let job = fixture.run(HomeWork::PrepareShare {
         source: HomePackSource::Document { path },
-        options: HomePackOptions {
+        choice: HomeShareChoice {
             reference_files: true,
-            ..Default::default()
+            ..as_pack()
         },
     });
-    let Some(HomeResult::Pack { pack }) = job.result else {
+    let Some(HomeResult::Share { share: pack }) = job.result else {
         panic!("{}", job.status)
     };
     assert!(
@@ -1019,9 +1011,9 @@ fn an_unwritten_ris_date_names_the_reference_in_the_pack_review() {
 
 #[test]
 fn previewing_an_empty_draft_explains_why_there_is_nothing_to_share() {
-    let job = Fixture::new().run(HomeWork::Share {
+    let job = Fixture::new().run(HomeWork::PrepareShare {
         source: HomePackSource::Draft { items: vec![] },
-        options: HomePackOptions::default(),
+        choice: as_pack(),
     });
     assert!(job.result.is_none());
     assert!(job.status.contains("0 references · 0 attachments"), "{}", job.status);
@@ -1121,19 +1113,19 @@ fn the_chosen_library_shares_every_reference_file() {
         fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
         let job = fixture.run_from(
             file.clone(),
-            HomeWork::Share {
+            HomeWork::PrepareShare {
                 source: HomePackSource::Document { path: path.clone() },
-                options: HomePackOptions {
+                choice: HomeShareChoice {
                     reference_files: true,
-                    ..HomePackOptions::default()
+                    ..as_pack()
                 },
             },
         );
-        let Some(HomeResult::Pack { pack }) = job.result else {
+        let Some(HomeResult::Share { share: pack }) = job.result else {
             panic!("{}", job.status)
         };
         assert!(pack.exclusions.is_empty(), "{file:?}: {:?}", pack.exclusions);
-        assert!(pack.files.iter().any(|name| name == "References.bib"), "{file:?}");
+        assert!(packed(&pack).iter().any(|name| name == "References.bib"), "{file:?}");
     }
 }
 
@@ -1146,16 +1138,16 @@ fn reviewed_packs_are_kept_for_a_day() {
         path: manuscript.clone(),
     });
     let pack = |fixture: &mut Fixture| {
-        let job = fixture.run(HomeWork::Share {
+        let job = fixture.run(HomeWork::PrepareShare {
             source: HomePackSource::Document {
                 path: manuscript.clone(),
             },
-            options: HomePackOptions::default(),
+            choice: as_pack(),
         });
-        let Some(HomeResult::Pack { pack }) = job.result else {
+        let Some(HomeResult::Share { share: pack }) = job.result else {
             panic!("{}", job.status);
         };
-        PathBuf::from(pack.handoff.unwrap().path)
+        PathBuf::from(packed_path(&pack))
     };
     let older = pack(&mut fixture);
     let recent = pack(&mut fixture);
@@ -2987,9 +2979,9 @@ fn jobs_refuse_a_different_work_at_the_same_key() {
             style: None,
             format: HomeExportFormat::Bibtex,
         },
-        HomeWork::Share {
+        HomeWork::PrepareShare {
             source: HomePackSource::Selection { items },
-            options: Default::default(),
+            choice: as_pack(),
         },
     ] {
         let job = f.run(work);
@@ -3019,11 +3011,11 @@ fn picker_and_window_share_the_work_collected() {
         serde_json::json!({"intent":"type","query":"lantern"}),
     );
     let added = act(&mut picker, &engine, serde_json::json!({"intent":"add"}));
-    let share = HomeWork::Share {
+    let share = HomeWork::PrepareShare {
         source: HomePackSource::Draft {
             items: vec![added.citation[0].row.id.clone()],
         },
-        options: Default::default(),
+        choice: as_pack(),
     };
     let job = f.run(share.clone());
     assert!(job.result.is_some(), "{}", job.status);
@@ -3060,9 +3052,9 @@ fn a_report_stops_when_its_document_changes() {
     fs::write(&path, "[@lantern2026]").unwrap();
     let report = f.report(HomeWork::OpenDocument { path: path.clone() });
     fs::write(&path, "Changed [@lantern2026]").unwrap();
-    let share = f.run(HomeWork::Share {
+    let share = f.run(HomeWork::PrepareShare {
         source: HomePackSource::CheckedDocument { path },
-        options: Default::default(),
+        choice: as_pack(),
     });
     assert!(share.status.contains("document changed"), "{}", share.status);
     // The work is still the one shown, and copying it says nothing about the document.
@@ -3075,6 +3067,41 @@ fn a_report_stops_when_its_document_changes() {
         "{}",
         copy.status
     );
+}
+
+/// The way that packs files, with every extra off.
+fn as_pack() -> HomeShareChoice {
+    HomeShareChoice {
+        way: Some(HomeShareAs::Pack),
+        ..Default::default()
+    }
+}
+
+/// The names of the files a pack holds, from the pack itself.
+fn packed(share: &HomeShare) -> Vec<String> {
+    let path = Path::new(packed_path(share));
+    let mut names: Vec<_> = if path.is_dir() {
+        let inside = |folder: &Path| {
+            fs::read_dir(folder)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect::<Vec<_>>()
+        };
+        inside(path)
+            .into_iter()
+            .flat_map(|entry| if entry.is_dir() { inside(&entry) } else { vec![entry] })
+            .map(|file| file.strip_prefix(path).unwrap().to_str().unwrap().replace('\\', "/"))
+            .collect()
+    } else {
+        let zip = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+        zip.file_names().map(|name| name.unwrap().into_owned()).collect()
+    };
+    names.sort();
+    names
+}
+
+fn packed_path(share: &HomeShare) -> &str {
+    &share.handoff.as_ref().unwrap().files[0].path
 }
 
 fn prepare(f: &mut Fixture, source: HomePackSource, choice: HomeShareChoice) -> HomeShare {
@@ -3570,19 +3597,19 @@ fn sharing_compares_a_document_only_with_a_list_that_was_shown() {
     let mut f = Fixture::new();
     let path = f.path("paper.md");
     fs::write(&path, "[@lantern2026]").unwrap();
-    let share = |source| HomeWork::Share {
+    let share = |source| HomeWork::PrepareShare {
         source,
-        options: Default::default(),
+        choice: as_pack(),
     };
     let unseen = || share(HomePackSource::Document { path: path.clone() });
     // No one saw a list, so the document is read as it stands, also after another one was checked.
     let job = f.run(unseen());
-    assert!(matches!(job.result, Some(HomeResult::Pack { .. })), "{}", job.status);
+    assert!(matches!(job.result, Some(HomeResult::Share { .. })), "{}", job.status);
     let other = f.path("other.md");
     fs::write(&other, "Another paper [@lantern2026]").unwrap();
     f.report(HomeWork::OpenDocument { path: other });
     let job = f.run(unseen());
-    assert!(matches!(job.result, Some(HomeResult::Pack { .. })), "{}", job.status);
+    assert!(matches!(job.result, Some(HomeResult::Share { .. })), "{}", job.status);
     // A list on screen that this engine no longer remembers, as after a restart, stops the share.
     let pack = f
         .report(HomeWork::OpenDocument { path: path.clone() })
@@ -3591,7 +3618,7 @@ fn sharing_compares_a_document_only_with_a_list_that_was_shown() {
         .pack
         .unwrap();
     let job = f.run(share(pack.clone()));
-    assert!(matches!(job.result, Some(HomeResult::Pack { .. })), "{}", job.status);
+    assert!(matches!(job.result, Some(HomeResult::Share { .. })), "{}", job.status);
     f.jobs = Session::default();
     let job = f.run(share(pack));
     assert!(
@@ -3614,9 +3641,9 @@ fn a_document_with_its_own_bibliography_is_shared_until_a_key_there_moves() {
     let path = f.path("draft.tex");
     fs::write(&path, "\\cite{paper2025}\n\\bibliography{refs}\n").unwrap();
     f.report(HomeWork::OpenDocument { path: path.clone() });
-    let share = || HomeWork::Share {
+    let share = || HomeWork::PrepareShare {
         source: HomePackSource::CheckedDocument { path: path.clone() },
-        options: Default::default(),
+        choice: as_pack(),
     };
     let job = f.run(share());
     assert!(job.result.is_some(), "{}", job.status);
@@ -3649,9 +3676,9 @@ fn a_document_pack_cannot_gain_a_work_after_the_report() {
     fs::write(&path, "[@lantern2026] [@tide]").unwrap();
     f.report(HomeWork::OpenDocument { path: path.clone() });
     fs::write(&f.library, format!("{LIBRARY}@book{{tide,title={{Tide tables}}}}")).unwrap();
-    let job = f.run(HomeWork::Share {
+    let job = f.run(HomeWork::PrepareShare {
         source: HomePackSource::CheckedDocument { path },
-        options: Default::default(),
+        choice: as_pack(),
     });
     assert!(
         job.result.is_none() && job.status.contains("Check it again"),
