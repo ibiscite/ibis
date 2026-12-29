@@ -15,6 +15,9 @@ fn word_pane() {
     node_tests("word", "taskpane.browser.mjs", &[], false);
 }
 
+#[path = "../../../plugins/google-docs/desktop.rs"]
+mod desktop;
+
 #[test]
 fn google_docs() {
     node_tests("google-docs", "*.test.mjs", &[], false);
@@ -193,6 +196,7 @@ fn run_node_tests(node: &mut Command, plugin: &str, files: &str, only: &[&str], 
     let out = node
         .current_dir(folder)
         .env("IBIS", env!("CARGO_BIN_EXE_ibis"))
+        .env("IBIS_LINK_TEST", std::env::current_exe().unwrap())
         .args(["--test", "--test-isolation=none", "--test-reporter=tap"])
         .args(only)
         .arg(files)

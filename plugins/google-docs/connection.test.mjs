@@ -12,18 +12,13 @@ import { setTimeout as pause } from "node:timers/promises";
 import { FakeDoc, mountSidebar } from "./fake.mjs";
 
 /** The part of the desktop app that shows the picker when a document asks. */
-async function openDesktop(ibis, env) {
-  const child = spawn(ibis, ["__picker_daemon"], { env, stdio: ["pipe", "pipe", "inherit"] });
+async function openDesktop(env) {
+  const child = spawn(process.env.IBIS_LINK_TEST, ["--ignored", "--exact", "plugins::desktop::link", "--nocapture"],
+    { env, stdio: ["pipe", "pipe", "inherit"] });
   const waiting = [], frames = [];
-  let bytes = Buffer.alloc(0);
-  child.stdout.on("data", chunk => {
-    bytes = Buffer.concat([bytes, chunk]);
-    for (let head; (head = bytes.indexOf("\r\n\r\n")) >= 0;) {
-      const from = head + 4, to = from + Number(/Content-Length: (\d+)/i.exec(bytes.subarray(0, head))[1]);
-      if (bytes.length < to) break;
-      frames.push(JSON.parse(bytes.subarray(from, to)));
-      bytes = bytes.subarray(to);
-    }
+  createInterface({ input: child.stdout }).on("line", line => {
+    if (!line.startsWith("{")) return;
+    frames.push(JSON.parse(line));
     for (const look of [...waiting]) look();
   });
   const next = wanted => new Promise((resolve, reject) => {
@@ -39,13 +34,9 @@ async function openDesktop(ibis, env) {
     look();
   });
   let last = 0;
-  const send = value => {
-    const body = JSON.stringify(value);
-    child.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
-  };
   const call = async (method, params) => {
     const id = ++last;
-    send({ jsonrpc: "2.0", id, method, params });
+    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
     const reply = await next(frame => frame.id === id);
     assert.ok(reply.result, JSON.stringify(reply));
     return reply.result;
@@ -192,7 +183,7 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   const quiet = traffic.length;
   await pause(325);
   assert.equal(traffic.length, quiet, "idle sidebar sends no refresh requests");
-  const desktop = await openDesktop(ibis, env);
+  const desktop = await openDesktop(env);
   t.after(() => desktop.close());
   assert.equal(doc.line.value, "");
   events.length = 0;

@@ -75,7 +75,7 @@ struct WriteRequest {
 }
 
 #[derive(Clone)]
-pub(super) struct Pipes {
+struct Pipes {
     writes: mpsc::SyncSender<WriteRequest>,
 }
 
@@ -96,7 +96,7 @@ impl Pipes {
         Self::writer(writer)
     }
 
-    pub(super) fn writer(mut writer: impl Write + Send + 'static) -> Self {
+    fn writer(mut writer: impl Write + Send + 'static) -> Self {
         let (writes, messages) = mpsc::sync_channel::<WriteRequest>(super::MAX_CONNECTIONS);
         std::thread::spawn(move || {
             for WriteRequest { message, until, done } in messages {
@@ -108,7 +108,7 @@ impl Pipes {
         Self { writes }
     }
 
-    pub(super) fn send(&self, message: &Value, until: Instant) -> io::Result<()> {
+    fn send(&self, message: &Value, until: Instant) -> io::Result<()> {
         remaining(until)?;
         let message = message.clone();
         let (done, written) = mpsc::sync_channel(1);
