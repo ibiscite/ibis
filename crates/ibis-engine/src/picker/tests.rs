@@ -3841,7 +3841,7 @@ fn every_action_carries_this_systems_keys_and_a_custom_key_comes_first() {
     if cfg!(windows) {
         assert_eq!(keys(&state, PickerActionId::Copy), ["Control+c"]);
     }
-    let custom = std::collections::BTreeMap::from([(Peek, "F8".to_owned())]);
+    let custom = std::collections::BTreeMap::from([(Peek.into(), "F8".to_owned())]);
     picker.set_choices(
         &engine,
         PickerChoices {
@@ -5472,6 +5472,24 @@ fn a_collection_filter_keeps_the_paper_of_the_row_chosen() {
             ..Default::default()
         },
     );
+    // A row found by its collection names it, and its place where two share a name.
+    for (typed, reason) in [
+        ("thesis", "Matched in the collection \u{2068}Thesis\u{2069}"),
+        (
+            "field work",
+            "Matched in the collection \u{2068}Café: Field work\u{2069}",
+        ),
+    ] {
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":typed}));
+        let reasons: Vec<_> = state
+            .screen
+            .sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .flat_map(|row| &row.match_reasons)
+            .collect();
+        assert!(reasons.iter().any(|said| *said == reason), "{typed}: {reasons:?}");
+    }
     for (typed, label, value, key) in [
         ("in:abcd", "ABCD1234 (Library)", "Mine/BOOK0002", "B"),
         ("in:th", "Thesis", "Mine/ABCD1234", "A"),
@@ -6587,8 +6605,9 @@ fn zoteros_retraction_mark_flags_a_row_offline_and_crossref_wins() {
 fn a_term_that_also_names_the_type_is_explained_by_the_other_field() {
     use ibis_core::search::MatchField::{Container, ItemType};
     let english = Language::default();
-    let said =
-        |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, None, false, None, false, english);
+    let said = |matched: &[ibis_core::search::MatchField]| {
+        super::match_reasons(matched, None, false, None, false, None, english)
+    };
     assert_eq!(said(&[ItemType, Container]), ["Matched in the journal or book"]);
     assert_eq!(said(&[ItemType]), ["Matched in the reference type"]);
 }

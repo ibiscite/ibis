@@ -58,6 +58,9 @@ impl Stream {
     pub fn request_picker_forms(&mut self, params: &<Forms as ShellRow>::Params) -> io::Result<<Forms as ShellRow>::Result> {
         self.call::<Forms>(params)
     }
+    pub fn request_picker_pick(&mut self, params: &<Pick as ShellRow>::Params) -> io::Result<<Pick as ShellRow>::Result> {
+        self.call::<Pick>(params)
+    }
     pub fn request_write_lookup(&mut self, params: &<WriteLookup as ShellRow>::Params) -> io::Result<<WriteLookup as ShellRow>::Result> {
         self.call::<WriteLookup>(params)
     }

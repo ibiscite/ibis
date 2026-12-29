@@ -1817,7 +1817,7 @@ fn a_dropped_pdf_gets_a_name_of_its_own_and_undo_leaves_it() {
 /// Another save may name the PDF by the time this one fails, so it stays, and
 /// the yes in the preview is for the PDF shown there.
 #[test]
-fn a_failed_save_leaves_the_pdf_and_another_pdf_is_asked_about_again() {
+fn a_save_without_a_backup_leaves_nothing_and_another_pdf_is_asked_about_again() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), false);
@@ -1837,19 +1837,18 @@ fn a_failed_save_leaves_the_pdf_and_another_pdf_is_asked_about_again() {
     assert_eq!(asked["destination"], "preview");
     assert!(!folder.path().join("PDFs").exists());
 
-    // No backup can be written, which only shows once the PDF is in place.
+    // No backup can be written, which shows before anything is saved.
     add["confirm"] = asked["preview"]["changes"]["confirm"].clone();
     std::fs::write(folder.path().join("library-backups"), "").unwrap();
     let refused = save(&add).unwrap_err();
     assert_eq!(refused.refusal, Some(crate::write::WriteProblem::BackupFailed));
-    assert!(refused.detail.unwrap().pdfs_stay);
+    assert!(refused.detail.is_none());
     let said = crate::catalogue::message(&refused.recovery_info().message, crate::catalogue::Audience::App);
-    assert!(said.contains("backup") && said.contains("The new PDF stays"), "{said}");
+    assert!(said.contains("backup"), "{said}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
     let files = || std::fs::read_dir(folder.path().join("PDFs")).unwrap().count();
-    assert_eq!(files(), 1);
+    assert!(!folder.path().join("PDFs").exists());
 
-    // The next try names the PDF that stayed.
     std::fs::remove_file(folder.path().join("library-backups")).unwrap();
     assert_eq!(save(&add).unwrap().data["attachment_saved"], true);
     assert_eq!(files(), 1);
@@ -3434,6 +3433,45 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
     );
     assert_eq!(files.len(), gist.files.len());
     assert!(files.keys().all(|n| !n.ends_with(".pdf")));
+}
+
+/// `\nocite{*}` means the bibliography the document names, never the rest of
+/// what happens to be open.
+#[test]
+fn citing_everything_sends_only_the_documents_own_bibliography() {
+    let server = Server::new();
+    let folder = crate::test_support::scratch().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let open = |name: &str, key: &str| {
+        let path = folder.path().join(name);
+        std::fs::write(
+            &path,
+            format!(
+                "@misc{{{key}, title={{Invented {key}}}, url={{https://{key}.example.org/}}}}\n\
+                 @misc{{{key}too, title={{Invented {key} too}}, url={{https://{key}too.example.org/}}}}"
+            ),
+        )
+        .unwrap();
+        dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":path}));
+    };
+    open("private.bib", "private");
+    open("paper.bib", "paper");
+    let cited = |text: &str| {
+        let draft = folder.path().join("draft.tex");
+        std::fs::write(&draft, text).unwrap();
+        let document = engine.online_manuscript(&draft, &Cancellation::default()).unwrap();
+        let mut keys: Vec<_> = document.items.iter().map(|item| item.key.clone()).collect();
+        keys.sort();
+        (keys, document.cites_more)
+    };
+    assert_eq!(
+        cited(r"\cite{private}\nocite{*}"),
+        (vec!["record:private".to_owned()], true)
+    );
+    assert_eq!(
+        cited(r"\cite{paper}\nocite{*}\bibliography{paper}"),
+        (vec!["record:paper".to_owned(), "record:papertoo".to_owned()], false)
+    );
 }
 
 #[test]

@@ -1,0 +1,20 @@
+//! Citing in a document that is open in another app: what a document holds,
+//! what to write into it, in which order, and what a stop means.
+//!
+//! [`run`] is the only order of steps. Desktop Word and Writer carry the steps
+//! out as a [`Document`]. An app that Ibis can't call, such as Word's pane or
+//! Google Docs, is asked for them one by one through an [`Exchange`].
+
+mod exchange;
+mod problem;
+pub mod restore;
+mod snapshot;
+mod steps;
+
+pub use exchange::{Answer, Exchange, Exchanges, Failure, Message, Refusal, Said, Start, Step, Stopped, Turn};
+pub use problem::Problem;
+pub use snapshot::{BIBLIOGRAPHY, DocField, Edit, PLACEHOLDER, PREF, Snapshot, pref_pieces};
+pub use steps::{Command, Document, Entry, Fields, Left, Look, Options, Outcome, answered, carry, entries, run, store};
+
+#[cfg(test)]
+mod tests;

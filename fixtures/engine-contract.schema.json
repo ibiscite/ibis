@@ -1721,6 +1721,11 @@
           "const": "editor"
         },
         {
+          "description": "The style of the Google document that asked for the citation.",
+          "type": "string",
+          "const": "google-docs"
+        },
+        {
           "description": "The project chosen for this app (its id stays `writing`).",
           "type": "string",
           "const": "writing"
@@ -3005,6 +3010,11 @@
           "description": "The library was not changed, and files renamed for it could not be named back.",
           "type": "string",
           "const": "not-put-back"
+        },
+        {
+          "description": "A merge changed some of its files, and they could not be put back yet.",
+          "type": "string",
+          "const": "merge-halfway"
         }
       ]
     },

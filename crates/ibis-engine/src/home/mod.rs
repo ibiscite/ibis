@@ -5,6 +5,7 @@ mod checked_documents;
 mod cloud;
 pub(crate) mod document;
 mod library;
+mod live;
 mod offers;
 mod pack_scope;
 mod references;
@@ -16,8 +17,8 @@ mod shown;
 pub(crate) use shown::Shown;
 
 pub(crate) use checked_documents::CheckedDocuments;
+pub(crate) use library::Beside;
 pub use library::record_form;
-pub(crate) use library::{Beside, Last};
 use offers::{Change, Memory, Offers};
 pub(crate) use offers::{Rename, Target};
 
@@ -26,7 +27,6 @@ pub(crate) use references::clear_old_packs;
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::recents::SessionReferences;
-use crate::request::BibRequest;
 use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteProblem, bibtools::BibResult};
 use crate::{Cancellation, Engine, settings};
@@ -229,6 +229,7 @@ pub(crate) struct Session {
     merge: library::merge::Pending,
     next: u64,
     state: Arc<Mutex<State>>,
+    watch: live::Watch,
 }
 
 #[derive(Default)]
@@ -287,6 +288,7 @@ fn writes(work: &HomeWork) -> bool {
         | OpenDocument { .. }
         | CheckDocument { .. }
         | CheckDocumentLocal { .. }
+        | RecheckDocument { .. }
         | CompareReply { .. }
         | CheckDocumentForShortcut { .. }
         | CopyCitation { .. }
@@ -414,32 +416,29 @@ impl Session {
         self.state.recover_lock().memory.change(request)
     }
 
-    /// Answer the window, and keep the change that Undo takes back.
+    /// Answer the window.
     pub(crate) fn changed(&self, change: Change, result: BibResult) -> HomeChangeResult {
-        let (words, last) = (Words(crate::catalogue::language()), &self.browse.last);
-        if let (BibResult::Undone { .. }, BibRequest::Undo { token, .. }) = (&result, &change.request) {
-            library::taken_back(last, token);
-        }
-        let reply = change.reply(words, result);
-        if let HomeChangeResult::Applied {
-            undo: Some(HomeChange::Undo { path, token }),
-            ..
-        } = &reply
-        {
-            library::changed_file(last, words, Path::new(path), token, false);
-        }
-        reply
+        change.reply(Words(crate::catalogue::language()), result)
     }
 
     pub(crate) fn start(
         &mut self,
-        request: HomeStartRequest,
+        mut request: HomeStartRequest,
         engine: impl FnOnce() -> Result<Engine, EngineError>,
         settings: PathBuf,
         changes: Arc<Subscription>,
     ) -> Result<HomeJobState, EngineError> {
         // A new document can supersede a read, never an in-flight write.
         use HomeWork::*;
+        let mut state = self.state.recover_lock();
+        if let RecheckDocument { path } = &request.work {
+            let path = path.clone();
+            request.work = if state.memory.online.as_ref() == Some(&path) {
+                CheckDocument { path }
+            } else {
+                CheckDocumentLocal { path }
+            };
+        }
         let read = matches!(
             request.work,
             CheckDocument { .. }
@@ -452,7 +451,6 @@ impl Session {
         let share = matches!(request.work, PrepareShare { .. });
         let checks_document = read || matches!(request.work, UndoRename { .. } | Offered { .. } | Answered { .. });
         let checks_library = matches!(request.work, CheckLibrary {});
-        let mut state = self.state.recover_lock();
         if state
             .last
             .as_ref()
@@ -461,6 +459,11 @@ impl Session {
             return Err(ErrorCode::BadInput.into());
         }
         let id = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
+        match &request.work {
+            CheckDocument { path } => state.memory.online = Some(path.clone()),
+            CheckDocumentLocal { .. } | OpenDocument { .. } => state.memory.online = None,
+            _ => {}
+        }
         let words = Words(request.language);
         let target = match &request.work {
             Offered { offer } | Answered { offer, .. } | SaveRevision { offer, .. } | SaveCorrections { offer, .. } => {
@@ -546,11 +549,11 @@ impl Session {
             works: Default::default(),
             intake: self.intake.clone(),
             merge: self.merge.clone(),
-            last: self.browse.last.clone(),
             revision: id,
             offers: offers::revision()?,
             targets: Default::default(),
             checked_path: Default::default(),
+            sources: Default::default(),
             manuscript: Default::default(),
             // Verification and output must read one publication.
             engine: engine.without_file_watches(),
@@ -586,6 +589,7 @@ impl Session {
             .spawn(crate::catalogue::carried(move || {
                 let mut checked_path = None;
                 let mut offers = None;
+                let mut sources = None;
                 let keep_format = share::keeps_format(&work);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if let Some(doc) = reviewed {
@@ -609,6 +613,7 @@ impl Session {
                             checked_path = Some(path);
                         }
                         if let HomeResult::Report { report } = result {
+                            sources = work.sources.take();
                             offers = Some(work.bind(report, checks_library));
                         }
                     })
@@ -627,6 +632,7 @@ impl Session {
                         memory.library = offers;
                     } else if checks_document && offers.is_some() {
                         memory.document = offers;
+                        memory.sources = sources;
                     }
                     if let HomeResult::Report { report } = result
                         && let Some(path) = checked_path
@@ -642,10 +648,37 @@ impl Session {
         self.next = id;
         if clears_document {
             state.memory.document = None;
+            state.memory.sources = None;
         }
         let job = state.last.insert(job);
         job.publish();
         Ok((*job.state).clone())
+    }
+
+    /// The document whose report is out of date, because it or a bibliography
+    /// behind it was saved again. While a job runs this waits: the job may be
+    /// the very check that is needed.
+    pub(crate) fn outdated(&mut self, changes: &Arc<Subscription>) -> Option<String> {
+        let sources = {
+            let state = self.state.recover_lock();
+            if state.last.as_ref().is_some_and(|job| job.state.running) {
+                return None;
+            }
+            state.memory.sources.clone()
+        };
+        let changes = Arc::downgrade(changes);
+        // Outside the lock: a watcher may finish its last call before it ends.
+        let wake = move || {
+            if let Some(changes) = changes.upgrade() {
+                changes.wake();
+            }
+        };
+        if !self.watch.stirred(sources.as_ref(), wake) {
+            return None;
+        }
+        let mut state = self.state.recover_lock();
+        let sources = state.memory.sources.as_mut()?;
+        sources.saved_again().then(|| sources.document.clone())
     }
 
     pub(crate) fn cancel(&mut self, id: u64) -> Result<HomeJobState, EngineError> {
@@ -694,8 +727,8 @@ struct Work {
     works: std::cell::RefCell<Vec<(ItemRef, ConfirmedWork)>>,
     intake: library::intake::Pending,
     merge: library::merge::Pending,
-    last: Last,
     checked_path: std::cell::Cell<Option<String>>,
+    sources: std::cell::Cell<Option<live::Sources>>,
     // All rename previews use the same bytes. Only the fingerprint survives the job.
     manuscript: std::cell::OnceCell<Option<Manuscript>>,
     revision: u64,
@@ -722,11 +755,11 @@ impl Work {
             works: Default::default(),
             intake: Default::default(),
             merge: Default::default(),
-            last: Default::default(),
             revision: 0,
             offers: 0,
             targets: Default::default(),
             checked_path: Default::default(),
+            sources: Default::default(),
             manuscript: Default::default(),
             engine: engine.with_online_settings(settings.to_owned()),
             settings: settings.to_owned(),
@@ -867,7 +900,6 @@ impl Work {
                 | CheckDocumentLocal { path }
                 | OpenDocument { path }
                 | ExportDocument { path, .. }
-                | UndoRename { path, .. }
                 | PrepareShare {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
@@ -885,6 +917,7 @@ impl Work {
                             | Target::PageCorrections { path }
                     ) if names_own(path)
                 ),
+                UndoRename { .. } => true,
                 _ => false,
             };
             if let Err(error) = self.engine.open_chosen(source.as_ref(), profile, &self.cancel)
@@ -954,11 +987,11 @@ impl Work {
             },
             CompareReply { path, reply } => self.compare_reply(&path, &reply),
             CheckDocument { path } => self.check(self.document(path)?, true),
-            CheckDocumentForShortcut { .. } => Err(self.words.error(ErrorCode::Usage.into())),
+            CheckDocumentForShortcut { .. } | RecheckDocument { .. } => Err(self.words.error(ErrorCode::Usage.into())),
             CheckDocumentLocal { path } | OpenDocument { path } => {
                 self.check(opened.map_or_else(|| self.document(path), Ok)?, false)
             }
-            UndoRename { path, token } => self.undo_rename(path, &token),
+            UndoRename { change } => self.undo_rename(&change),
             ExportDocument {
                 path,
                 format,

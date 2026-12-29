@@ -1,8 +1,14 @@
-//! The Docs sidebar runs in Chrome. Only the app's private stdin can
+//! The Docs sidebar runs in the browser. Only the app's private stdin can
 //! approve a pairing. The browser gets neither the notice id nor a vote.
+//!
+//! A browser may refuse to let Google's page reach this computer. The bridge
+//! is a small window of our own that the sidebar opens then: it repeats the
+//! sidebar's requests, and says which address each came from. It holds no key
+//! and gets no right that the sidebar lacks.
 use super::*;
-use ibis_core::contract::picker::DeliveryAck;
-use ibis_engine::{ShellMethod, google_docs};
+mod addon;
+use ibis_core::contract::picker::{PickerPickRequest, PickerPickResult};
+use ibis_engine::{FieldsRequest, FieldsResult, google_docs};
 
 const HTTP_PORT: u16 = 37478;
 
@@ -12,27 +18,33 @@ pub(crate) fn command(libraries: [&Arg; 4]) -> Command {
         .about(help.clone())
         .subcommand_required(true)
         .subcommand(
-            Command::new("words").hide(true).arg(
-                Arg::new("language")
-                    .long("language")
-                    .help(crate::cli("google-docs-language-help", &[])),
-            ),
+            Command::new("files")
+                .about(crate::cli("google-docs-files", &[]))
+                .arg(
+                    Arg::new("folder")
+                        .required(true)
+                        .value_parser(clap::value_parser!(PathBuf))
+                        .help(crate::cli("google-docs-folder-help", &[])),
+                )
+                .arg(
+                    Arg::new("language")
+                        .long("language")
+                        .help(crate::cli("google-docs-language-help", &[])),
+                ),
         )
         .subcommand(
             Command::new("serve")
                 .about(help)
                 .args(libraries.map(Arg::clone))
-                .arg(
-                    Arg::new("origin")
-                        .long("origin")
-                        .value_name("HTTPS_ORIGIN")
-                        .help(crate::cli("google-docs-origin-help", &[])),
-                )
                 .arg(Arg::new("language").long("language").hide(true)),
         )
 }
 
-use google_docs::{Pairing, deployment};
+use google_docs::{Pairing, sidebar};
+
+const BRIDGE: &str = "http://127.0.0.1:37478";
+const BRIDGE_SCRIPT: &str = include_str!("gdocs/bridge.js");
+const INSTALL_SCRIPT: &str = include_str!("gdocs/install.js");
 
 pub(crate) fn run(
     engine: &Engine,
@@ -52,33 +64,48 @@ pub(crate) fn run(
             crate::cli("google-docs-start-failed", &[]),
         )
     };
-    if name == "words" {
-        let pane = ibis_engine::picker::google_docs_words(ibis_engine::catalogue::language());
-        serde_json::to_writer(output, &pane).map_err(|_| fail())?;
+    if name == "files" {
+        let folder = action
+            .get_one::<PathBuf>("folder")
+            .ok_or(EngineError::new(ErrorCode::Usage))?;
+        let write = |_| {
+            Failure::new(
+                ErrorCode::SourceUnavailable,
+                crate::cli("google-docs-files-failed", &[]),
+            )
+        };
+        std::fs::create_dir_all(folder).map_err(write)?;
+        for (name, text) in addon::files(ibis_engine::catalogue::language()) {
+            std::fs::write(folder.join(name), text).map_err(write)?;
+            writeln!(output, "{}", folder.join(name).display()).map_err(write)?;
+        }
         return Ok(ExitCode::Ok);
     }
-    let origin = action
-        .get_one::<String>("origin")
-        .cloned()
-        .or_else(|| std::env::var("IBIS_GOOGLE_DOCS_ORIGIN").ok())
-        .filter(|s| deployment(s))
-        .ok_or_else(fail)?;
+    let pairing = Pairing::new(super::settings_file().ok_or_else(fail)?);
+    // Nothing listens for a person who does not use Google Docs.
+    if !pairing.turned_on() {
+        return Ok(ExitCode::Ok);
+    }
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, HTTP_PORT)).map_err(|_| fail())?;
     let libraries = Libraries::new(engine, matches, defaults);
-    let pairing = Pairing::new(super::settings_file().ok_or_else(fail)?);
+    let picks = picker::Picks::new(std::env::current_exe().unwrap_or_default());
     let output = Mutex::new(output);
     std::thread::scope(|scope| {
         // Keep the engine warm only while a sidebar is using it.
         scope.spawn(|| {
             loop {
                 std::thread::sleep(Duration::from_secs(15));
+                if !pairing.turned_on() {
+                    std::process::exit(0);
+                }
                 libraries.release_idle();
+                picks.release_abandoned();
             }
         });
-        for _ in 0..(4 + picker::MOST) {
+        for _ in 0..8 {
             scope.spawn(|| {
                 loop {
-                    let _ = connection(super::accept(&listener), &origin, &pairing, &output, &libraries);
+                    let _ = connection(super::accept(&listener), &pairing, &output, &libraries, &picks);
                 }
             });
         }
@@ -87,7 +114,9 @@ pub(crate) fn run(
                 pairing.answer(answer);
             }
         }
-        // The app holds the pipe open for exactly its own lifetime.
+        // The app holds the pipe open for exactly its own lifetime. Turned on
+        // and never connected, Google Docs is off again after it.
+        pairing.leave();
         std::process::exit(0)
     })
 }
@@ -102,64 +131,175 @@ fn denied() -> Refusal {
     refuse(FORBIDDEN, "pairing")
 }
 
-// A picker is itself a protocol. Only let this sidebar open the app's
-// library and use its citation controls. No file, editor, or project target.
-fn picker_turn(params: &Value) -> bool {
-    if params.as_object().is_none_or(|p| {
-        p.keys()
-            .any(|k| !matches!(k.as_str(), "session" | "frame" | "acknowledge"))
-    }) {
-        return false;
+/// What the person has to allow in Ibis's own notice first: the answer says
+/// what the library holds. Any other formatting uses only what the document
+/// already carries. The answer is made first, so the notice names the works in
+/// it, and it goes out only after a yes.
+fn fields(
+    request: &FieldsRequest,
+    pairing: &Pairing,
+    show: impl FnOnce(&google_docs::PairingNotice) -> bool,
+    answer: impl Fn(&FieldsRequest) -> Result<FieldsResult, Problem>,
+) -> Result<FieldsResult, Refusal> {
+    let answer = |request: &_| answer(request).map_err(|_| refuse(BAD, "engine-request"));
+    if !request.needs_library() {
+        return answer(request);
     }
-    let frame = match (params.get("frame"), params.get("acknowledge")) {
-        (None, Some(ack)) => return *ack == json!(DeliveryAck::Held),
-        (Some(frame), None) => frame,
-        _ => return false,
+    if !request.current_library || request.fields.iter().any(|field| field.set.is_some()) {
+        return Err(refuse(FORBIDDEN, "library-method"));
+    }
+    let sent = answer(request)?;
+    let works = match &sent {
+        FieldsResult::Refreshed(refreshed) => refreshed.from_library.clone(),
+        FieldsResult::Refused(_) => {
+            // The document alone can be the reason. Then it says nothing of the library.
+            let alone = FieldsRequest {
+                current_library: false,
+                ..request.clone()
+            };
+            if answer(&alone)? == sent {
+                return Ok(sent);
+            }
+            Vec::new()
+        }
     };
-    let p = &frame["params"];
-    match frame["method"].as_str().and_then(ShellMethod::parse) {
-        Some(ShellMethod::Open) => {
-            p["presentation"] == json!({"word_pane":true})
-                && [
-                    "file",
-                    "editor",
-                    "app",
-                    "app_run",
-                    "site",
-                    "identity",
-                    "history_document",
-                    "writer_token",
-                ]
-                .iter()
-                .all(|k| p[*k].is_null())
-                && p["resume"] != true
-        }
-        Some(ShellMethod::Deliver) => p["intent"]["action"] == "return",
-        Some(ShellMethod::DeliveryReceipt) => {
-            p["word"].is_null()
-                && serde_json::from_value(p["effect"].clone())
-                    .is_ok_and(|effect| ibis_engine::picker::connection::held_effect(true, effect))
-        }
-        Some(ShellMethod::Act) => match p["intent"].as_str() {
-            Some("enter") => p["run_action"] == false,
-            Some(
-                "type" | "add" | "move" | "highlight" | "clear-search" | "start-over" | "use-format" | "details"
-                | "remove",
-            ) => true,
-            _ => false,
-        },
-        _ => false,
+    pairing.update(&works, show).map_err(|error| match error {
+        google_docs::ConsentError::Pending => refuse("409 Conflict", "pending"),
+        _ => refuse("409 Conflict", "refused"),
+    })?;
+    Ok(sent)
+}
+
+/// The next step of a change. The engine asks the library only through
+/// [`fields`], so a script gets nothing here that it can't get there.
+fn edit(
+    call: &Value,
+    pairing: &Pairing,
+    show: impl Fn(&google_docs::PairingNotice) -> bool,
+    libraries: &Libraries<'_>,
+) -> Result<Value, Refusal> {
+    let message: document::Message =
+        serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+    if matches!(&message, document::Message::Start(start) if start.app != ibis_engine::FieldsApp::GoogleDocs) {
+        return Err(refuse(FORBIDDEN, "rpc-method"));
     }
+    let mut refused = None;
+    let answer = libraries.exchanges.turn(message, &mut |request, options| {
+        fields(request, pairing, &show, |request| {
+            libraries.fields(request, options, &mut |_, _| ())
+        })
+        .map_err(|why| {
+            refused = Some(why);
+            Problem::Engine
+        })
+    });
+    if let Some(why) = refused {
+        return Err(why);
+    }
+    let answer = answer.ok_or_else(|| refuse(BAD, "engine-request"))?;
+    serde_json::to_value(answer).map_err(|_| refuse(BAD, "reply"))
+}
+
+enum Reply {
+    Data(Value),
+    Page(&'static str, String),
+}
+
+/// The sidebar that asks: by its own address, or as our bridge names it.
+fn asking<'a>(request: &httparse::Request<'_, 'a>) -> Option<&'a str> {
+    let origin = std::str::from_utf8(only(request, "origin")?).ok()?;
+    let from = if origin == BRIDGE {
+        std::str::from_utf8(only(request, "x-ibis-sidebar")?).ok()?
+    } else {
+        origin
+    };
+    sidebar(from).then_some(from)
+}
+
+fn page(body: &str) -> String {
+    let language = ibis_engine::catalogue::language();
+    format!(
+        "<!doctype html><html lang=\"{}\" dir=\"auto\"><meta charset=\"utf-8\"><title>Ibis</title>\
+        <style>:root {{ color-scheme: light dark; font: 100%/1.5 system-ui, sans-serif }}\
+        body {{ max-width: 40rem; margin: 2rem auto; padding: 0 1rem }} li {{ margin-block: 1rem }}\
+        button {{ font: inherit; padding: .4rem .8rem }}</style>{body}",
+        language.tag(),
+    )
+}
+
+fn word(id: &str) -> String {
+    ibis_engine::catalogue::say(ibis_engine::catalogue::language(), id, &[])
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+}
+
+fn bridge() -> String {
+    page(&format!(
+        "<p>{}</p><p id=\"alone\" hidden>{}</p><script src=\"/bridge.js\"></script>",
+        word("google-docs-bridge-open"),
+        word("google-docs-bridge-alone"),
+    ))
+}
+
+/// How a document gets the sidebar: three files to paste into its script.
+fn install() -> String {
+    let step = |id: &str, file: Option<&str>| {
+        let copy = file.map_or(String::new(), |file| {
+            format!(
+                "<br><button data-file=\"/files/{file}\">{}</button> <span role=\"status\" hidden>{}</span>",
+                ibis_engine::catalogue::say(
+                    ibis_engine::catalogue::language(),
+                    "google-docs-install-copy",
+                    &[("file", file)]
+                ),
+                word("google-docs-install-copied"),
+            )
+        });
+        format!("<li>{}{copy}</li>", word(id))
+    };
+    page(&format!(
+        "<h1>{}</h1><p>{}</p><p><strong>{}</strong></p><ol>{}{}{}{}{}{}</ol><p>{}</p><script src=\"/install.js\"></script>",
+        word("google-docs-install"),
+        word("google-docs-install-line"),
+        word("google-docs-install-shared"),
+        step("google-docs-install-open", None),
+        step("google-docs-install-code", Some("Code.gs")),
+        step("google-docs-install-sidebar", Some("sidebar.html")),
+        step("google-docs-install-manifest", Some("appsscript.json")),
+        step("google-docs-install-allow", None),
+        step("google-docs-install-connect", None),
+        word("google-docs-install-again"),
+    ))
+}
+
+/// Pages of our own, which any browser on this computer may read. None holds
+/// anything of the person's.
+fn own_page(path: &str) -> Option<(&'static str, String)> {
+    const HTML: &str = "text/html; charset=utf-8";
+    const SCRIPT: &str = "text/javascript; charset=utf-8";
+    Some(match path {
+        "/bridge" => (HTML, bridge()),
+        "/install" => (HTML, install()),
+        "/bridge.js" => (SCRIPT, BRIDGE_SCRIPT.to_owned()),
+        "/install.js" => (SCRIPT, INSTALL_SCRIPT.to_owned()),
+        _ => {
+            let name = path.strip_prefix("/files/")?;
+            let (_, text) = addon::files(ibis_engine::catalogue::language())
+                .into_iter()
+                .find(|(file, _)| *file == name)?;
+            ("text/plain; charset=utf-8", text)
+        }
+    })
 }
 
 fn handle(
     reader: &mut impl BufRead,
-    origin: &str,
+    asked: &mut Option<String>,
     pairing: &Pairing,
     output: &Mutex<impl Write>,
     libraries: &Libraries<'_>,
-    changes: &mut Option<(picker::Changes, Vec<u8>)>,
-) -> Result<Value, Refusal> {
+    picks: &picker::Picks,
+) -> Result<Reply, Refusal> {
     let head = read_head(reader)?.ok_or_else(|| refuse(BAD, "headers"))?;
     let mut slots = [httparse::EMPTY_HEADER; 64];
     let mut request = httparse::Request::new(&mut slots);
@@ -169,36 +309,37 @@ fn handle(
     if only(&request, "host") != Some(format!("127.0.0.1:{HTTP_PORT}").as_bytes()) {
         return Err(refuse(FORBIDDEN, "host"));
     }
-    if only(&request, "origin") != Some(origin.as_bytes()) {
-        return Err(refuse(FORBIDDEN, "origin"));
+    if request.method == Some("GET") {
+        let (kind, text) = request
+            .path
+            .and_then(own_page)
+            .ok_or_else(|| refuse("404 Not Found", "path"))?;
+        return Ok(Reply::Page(kind, text));
     }
+    let origin = asking(&request).ok_or_else(|| refuse(FORBIDDEN, "origin"))?;
+    *asked = Some(origin.to_owned());
+    let show = |notice: &google_docs::PairingNotice| {
+        output
+            .lock()
+            .is_ok_and(|mut pipe| writeln!(pipe, "{}", json!(notice)).and_then(|()| pipe.flush()).is_ok())
+    };
     match (request.method, request.path) {
-        (Some("GET"), Some("/ping")) => Ok(json!("pong")),
         (Some("OPTIONS"), Some("/pair" | "/rpc"))
             if only(&request, "access-control-request-method") == Some(b"POST") =>
         {
-            Ok(Value::Null)
+            Ok(Reply::Data(Value::Null))
         }
         (Some("POST"), Some("/pair")) => {
-            if json_body(reader, &request, protocol::MAX_REQUEST_BYTES)? != json!({}) {
-                return Err(denied());
-            }
+            let body = json_body(reader, &request, protocol::MAX_REQUEST_BYTES)?;
+            let code = body["code"].as_str().ok_or_else(denied)?;
             let token = pairing
-                .pair(
-                    origin,
-                    |notice| {
-                        output.lock().is_ok_and(|mut pipe| {
-                            writeln!(pipe, "{}", json!(notice)).and_then(|()| pipe.flush()).is_ok()
-                        })
-                    },
-                    || libraries.shells.revoke(),
-                )
+                .pair(origin, code, show, || picks.revoke())
                 .map_err(|error| match error {
                     google_docs::ConsentError::Pending => refuse("409 Conflict", "pending"),
                     google_docs::ConsentError::Denied => denied(),
                     google_docs::ConsentError::Unsaved => unreadable(()),
                 })?;
-            Ok(json!({ "token": token }))
+            Ok(Reply::Data(json!({ "token": token })))
         }
         (Some("POST"), Some("/rpc")) => {
             let authorization = only(&request, "authorization");
@@ -210,29 +351,39 @@ fn handle(
             if !pairing.accepts(origin, authorization).map_err(unreadable)? {
                 return Err(refuse("401 Unauthorized", "token"));
             }
-            // Pairing does not grant PDF or lookup access.
+            // The document's script asks, and everyone who can edit the document can
+            // change that script. So nothing here searches or reads the library.
             match call["method"].as_str() {
                 Some("disconnect") => {
                     // A newer grant may have replaced this one while the body arrived.
                     if !pairing
-                        .disconnect(origin, authorization, || libraries.shells.revoke())
+                        .disconnect(origin, authorization, || picks.revoke())
                         .map_err(unreadable)?
                     {
                         return Err(refuse("401 Unauthorized", "token"));
                     }
-                    return Ok(Value::Null);
+                    return Ok(Reply::Data(Value::Null));
                 }
-                Some("changes") => {
-                    let bearer = only(&request, "authorization").ok_or_else(denied)?;
-                    *changes = Some((libraries.shells.follow(&call["params"])?, bearer.to_vec()));
-                    return Ok(Value::Null);
+                Some("pick") => {
+                    let session = call["params"]["session"].as_str().ok_or_else(|| refuse(BAD, "pick"))?;
+                    let ask: PickerPickRequest =
+                        serde_json::from_value(call["params"]["ask"].clone()).map_err(|_| refuse(BAD, "pick"))?;
+                    let result = picks.turn(session, &ask).unwrap_or(PickerPickResult::Closed {});
+                    return Ok(Reply::Data(json!(result)));
                 }
-                Some("picker") if !picker_turn(&call["params"]) => return Err(refuse(FORBIDDEN, "picker-method")),
-                Some("picker" | "field-review" | "styles" | "placement") => {}
-                Some("fields") if call["params"]["app"] == "google-docs" => {}
+                Some("field-review" | "styles" | "placement") => {}
+                Some("fields") if call["params"]["app"] == "google-docs" => {
+                    let request =
+                        serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+                    let answer = fields(&request, pairing, show, |request| {
+                        libraries.fields(request, None, &mut |_, _| ())
+                    })?;
+                    return Ok(Reply::Data(json!(answer)));
+                }
+                Some("edit") => return edit(&call, pairing, show, libraries).map(Reply::Data),
                 _ => return Err(refuse(FORBIDDEN, "rpc-method")),
             }
-            pane_call(libraries, &call)
+            pane_call(libraries, &call).map(Reply::Data)
         }
         _ => Err(refuse("405 Method Not Allowed", "method")),
     }
@@ -240,36 +391,42 @@ fn handle(
 
 fn connection(
     stream: TcpStream,
-    origin: &str,
     pairing: &Pairing,
     output: &Mutex<impl Write>,
     libraries: &Libraries<'_>,
+    picks: &picker::Picks,
 ) -> io::Result<()> {
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
     let mut socket = io::BufReader::new(Socket {
         stream,
         deadline: Instant::now() + Duration::from_secs(5),
     });
-    let mut changes = None;
-    let (status, body) = match handle(&mut socket, origin, pairing, output, libraries, &mut changes) {
-        Ok(data) => ("200 OK", json!({"ok":true, "data":data})),
-        Err(error) => (error.status, json!({"ok":false,"error":error.kind})),
+    let mut asked = None;
+    let reply = handle(&mut socket, &mut asked, pairing, output, libraries, picks);
+    // The browser reads an answer only where it names the page that asked.
+    let cors = asked.as_ref().map_or(String::new(), |origin| {
+        format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n")
+    });
+    let (status, kind, bytes) = match reply {
+        Ok(Reply::Page(kind, text)) => ("200 OK", kind, text.into_bytes()),
+        Ok(Reply::Data(data)) => (
+            "200 OK",
+            "application/json",
+            serde_json::to_vec(&json!({"ok":true, "data":data}))?,
+        ),
+        Err(error) => (
+            error.status,
+            "application/json",
+            serde_json::to_vec(&json!({"ok":false,"error":error.kind}))?,
+        ),
     };
-    if let Some((events, bearer)) = changes {
-        let cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
-        return picker::stream(socket.get_mut(), events, &cors, || {
-            // An unreadable file proves nothing either way.
-            pairing.accepts(origin, Some(&bearer)).unwrap_or(true)
-        });
-    }
-    let bytes = serde_json::to_vec(&body)?;
     let writer = socket.get_mut();
     write!(
         writer,
         "HTTP/1.1 {status}\r\nConnection: close\r\nCache-Control: no-store\r\n\
-        Content-Type: application/json\r\nContent-Length: {}\r\nX-Content-Type-Options: nosniff\r\n\
-        Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n\
-        Access-Control-Allow-Methods: POST, GET\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\n\r\n",
+        Content-Type: {kind}\r\nContent-Length: {}\r\nX-Content-Type-Options: nosniff\r\n\
+        Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'\r\n\
+        {cors}Access-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\n\r\n",
         bytes.len()
     )?;
     writer.write_all(&bytes)
@@ -285,7 +442,10 @@ mod tests {
     /// A pairing with its own empty settings file.
     fn fresh() -> (tempfile::TempDir, Pairing) {
         let folder = tempfile::tempdir().unwrap();
-        let pairing = Pairing::new(folder.path().join("settings.json"));
+        let path = folder.path().join("settings.json");
+        std::fs::write(&path, r#"{"schema_version":2,"google_docs":{}}"#).unwrap();
+        let pairing = Pairing::new(path);
+        assert!(pairing.turned_on());
         (folder, pairing)
     }
 
@@ -301,42 +461,21 @@ mod tests {
         let engine = Engine::new().unwrap().without_file_watches();
         handle(
             &mut raw.as_bytes(),
-            ORIGIN,
+            &mut None,
             pairing,
             output,
             &Libraries::local(&engine),
-            &mut None,
+            &picker::Picks::new(PathBuf::new()),
         )
+        .map(|reply| match reply {
+            Reply::Data(data) => data,
+            Reply::Page(kind, _) => json!(kind),
+        })
         .map_err(|e| e.kind)
     }
 
     #[test]
-    fn the_sidebar_has_every_label_in_each_language() {
-        let page = include_str!("../../../../plugins/google-docs/sidebar.html");
-        let script = include_str!("../../../../plugins/google-docs/sidebar.mjs");
-        for language in ibis_core::contract::Language::ALL {
-            let pane = ibis_engine::picker::google_docs_words(language);
-            for (source, marker) in [(page, "data-word=\""), (script, "words.")] {
-                for rest in source.split(marker).skip(1) {
-                    let key = rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap();
-                    assert!(pane.words.contains_key(key), "{language:?}: {key}");
-                }
-            }
-        }
-    }
-
-    #[test]
     fn exact_host_origin_and_preflight() {
-        assert!(deployment(ORIGIN));
-        for invalid in [
-            "null",
-            "*",
-            "https://*.googleusercontent.com",
-            "https://ibiscite.org:42",
-            "https://ibiscite.org/",
-        ] {
-            assert!(!deployment(invalid));
-        }
         let raw = format!(
             "OPTIONS /rpc HTTP/1.1\r\nHost: 127.0.0.1:37478\r\nOrigin: {ORIGIN}\r\nAccess-Control-Request-Method: POST\r\n\r\n"
         );
@@ -351,6 +490,33 @@ mod tests {
         ] {
             assert_eq!(send(&raw.replace(ORIGIN, other)), Err("origin"));
         }
+        // Our own window repeats a sidebar's request, and says whose it is.
+        assert_eq!(send(&raw.replace(ORIGIN, BRIDGE)), Err("origin"));
+        for (from, answer) in [
+            (ORIGIN, Ok(Value::Null)),
+            (BRIDGE, Err("origin")),
+            ("https://ibiscite.org", Err("origin")),
+        ] {
+            assert_eq!(
+                send(&raw.replace(ORIGIN, &format!("{BRIDGE}\r\nX-Ibis-Sidebar: {from}"))),
+                answer
+            );
+        }
+        assert_eq!(
+            send(&raw.replace(ORIGIN, &format!("https://ibiscite.org\r\nX-Ibis-Sidebar: {ORIGIN}"))),
+            Err("origin")
+        );
+        let page = "GET /bridge HTTP/1.1\r\nHost: 127.0.0.1:37478\r\n\r\n";
+        assert_eq!(send(page), Ok(json!("text/html; charset=utf-8")));
+        for (path, answer) in [
+            ("/install", Ok(json!("text/html; charset=utf-8"))),
+            ("/files/Code.gs", Ok(json!("text/plain; charset=utf-8"))),
+            ("/files/../settings.json", Err("path")),
+            ("/rpc", Err("path")),
+        ] {
+            assert_eq!(send(&page.replace("/bridge", path)), answer, "{path}");
+        }
+        assert_eq!(send(&page.replace("127.0.0.1", "ibis.example")), Err("host"));
         assert_eq!(
             send(&raw.replace(ORIGIN, &format!("{ORIGIN}\r\nOrigin: {ORIGIN}"))),
             Err("origin")
@@ -360,7 +526,7 @@ mod tests {
     fn answer(pairing: &Pairing, allow: bool) -> Result<Value, &'static str> {
         let output = Mutex::new(Vec::new());
         std::thread::scope(|scope| {
-            let worker = scope.spawn(|| send_request(&request("/pair", "", "{}"), pairing, &output));
+            let worker = scope.spawn(|| send_request(&request("/pair", "", r#"{"code":"4821"}"#), pairing, &output));
             let until = Instant::now() + Duration::from_secs(5);
             let notice: Value = loop {
                 if let Ok(notice) = serde_json::from_slice(&output.lock().unwrap()) {
@@ -369,7 +535,7 @@ mod tests {
                 assert!(Instant::now() < until);
                 std::thread::sleep(Duration::from_millis(2));
             };
-            assert_eq!(notice["origin"], ORIGIN);
+            assert!(notice["detail"].as_str().unwrap().contains("4821"));
             assert!(notice["title"].is_string());
             assert!(notice.get("token").is_none());
             pairing.answer(google_docs::Answer {
@@ -439,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn only_read_methods_and_the_citation_picker_are_exposed() {
+    fn the_script_can_neither_search_nor_read_the_library() {
         let (_folder, pairing) = fresh();
         let token = answer(&pairing, true).unwrap();
         let header = format!("Authorization: Bearer {}\r\n", token["token"].as_str().unwrap());
@@ -462,6 +628,9 @@ mod tests {
             );
         }
         for method in [
+            "picker",
+            "changes",
+            "search",
             "read",
             "lookup",
             "desktop-citation",
@@ -473,45 +642,99 @@ mod tests {
         ] {
             assert_eq!(send(json!({"method":method,"params":{}})), Err("rpc-method"));
         }
-        for frame in [
-            json!({"method":"settings/change"}),
-            json!({"method":"picker/act","params":{"intent":"confirm-lookup"}}),
-            json!({"method":"library/open","params":{"presentation":{"word_pane":true},"file":"invented.bib"}}),
-            json!({"method":"library/open","params":{"presentation":{"word_pane":true},"resume":true}}),
-            json!({"method":"picker/deliver","params":{"intent":{"action":"copy"}}}),
-            json!({"method":"picker/delivery-receipt","params":{"effect":{"outcome":"paste-sent"},"attempted_paste":true}}),
+        assert_eq!(
+            send(json!({"method":"pick","params":{"session":"a","ask":{"ask":"wait"}}})),
+            Ok(json!({"state":"ended"}))
+        );
+        assert_eq!(
+            send(json!({"method":"pick","params":{"session":"a","ask":{"ask":"begin","style":"apa"}}})),
+            Ok(json!({"state":"closed"})),
+            "no Ibis to pick in"
+        );
+        assert_eq!(
+            send(json!({"method":"pick","params":{"session":"a","ask":{"ask":"type","query":"a"}}})),
+            Err("pick")
+        );
+        // A changed script can't name works to learn whether the library has them.
+        for set in [
+            json!({"citation":[{"id":"invented"}]}),
+            json!({"correct":{"cites":[{"cite":{"id":"invented"}}]}}),
         ] {
-            assert_eq!(
-                send(json!({"method":"picker","params":{"frame":frame}})),
-                Err("picker-method")
-            );
+            let call = json!({"method":"fields","params":{"app":"google-docs","style":"apa",
+                "fields":[{"id":"1","set":set}]}});
+            assert!(send(call).is_err());
         }
-        for (effect, allowed) in [
-            (json!({"outcome":"write-failed"}), true),
-            (json!({"outcome":"unknown","uncertainty":"word-field"}), true),
-            (json!({"outcome":"word-inserted"}), true),
-            (json!({"outcome":"paste-sent"}), false),
-            (json!({"outcome":"copied"}), false),
-        ] {
-            assert_eq!(
-                picker_turn(&json!({"frame":{"method":"picker/delivery-receipt","params":{
-                    "effect": effect
-                }}})),
-                allowed
-            );
+        // Nor through a change that is taken step by step.
+        let start = |app: &str| {
+            json!({"method":"edit","params":{"start":{"app":app,"look":{"style":"apa"},
+                "command":{"insert":[{"item":{"by":"key","value":"invented"}}]}}}})
+        };
+        let engine = Engine::new().unwrap().without_file_watches();
+        let libraries = Libraries::local(&engine);
+        let step = |call: Value| edit(&call, &pairing, |_| panic!("asked"), &libraries).map_err(|why| why.kind);
+        assert_eq!(step(start("word")), Err("rpc-method"));
+        let read = json!({"did":{"prefs":null,"notes":0,"tracked":false,"fields":[]}});
+        let mut turn = step(start("google-docs")).unwrap();
+        for _ in 0..5 {
+            let said = if turn["step"]["do"] == "read" {
+                read.clone()
+            } else {
+                json!({"did":null})
+            };
+            match step(json!({"params":{"said":[turn["turn"], said]}})) {
+                Ok(next) => turn = next,
+                Err(why) => return assert_eq!(why, "library-method"),
+            }
         }
-        assert!(!picker_turn(&json!({"acknowledge":"written"})));
-        assert!(!picker_turn(&json!({"acknowledge":"held","editor":true})));
-        assert!(!picker_turn(&json!({"acknowledge":"held","libraryChanged":1})));
-        assert!(picker_turn(&json!({"acknowledge":"held"})));
-        assert!(picker_turn(&json!({"frame":{"method":"picker/delivery-receipt",
-            "params":{"effect":{"outcome":"write-failed"}}}})));
-        assert!(!picker_turn(&json!({"libraryChanged":1})));
-        assert!(picker_turn(
-            &json!({"frame":{"method":"library/open","params":{"presentation":{"word_pane":true}}}})
-        ));
-        assert!(picker_turn(
-            &json!({"frame":{"method":"picker/act","params":{"intent":"type","query":"Lanterns"}}})
-        ));
+        panic!("the library was asked: {turn}");
+    }
+
+    #[test]
+    fn current_details_need_a_yes_in_ibis_each_time() {
+        let (_folder, pairing) = fresh();
+        let request = |call| serde_json::from_value::<FieldsRequest>(call).unwrap();
+        let result = |answer| serde_json::from_value::<FieldsResult>(answer).unwrap();
+        let call = request(json!({"app":"google-docs","style":"apa","current_library":true,"fields":[{"id":"1"}]}));
+        let answer = json!({"outcome":"refreshed","prefs":"","notes":false,"bibliography_heading":"",
+            "edits":[],"kept":[],"from_library":["Tides 1","Tides 2","Tides 3","Tides 4","Tides 5","Tides 6","Tides 7"]});
+        for allow in [false, true, false] {
+            let asked = |notice: &google_docs::PairingNotice| {
+                assert!(notice.detail.contains("7 works"), "{}", notice.detail);
+                assert!(notice.detail.contains("\nTides 5\n") && !notice.detail.contains("Tides 6"));
+                assert!(notice.detail.ends_with("2 more"), "{}", notice.detail);
+                pairing.answer(google_docs::Answer {
+                    id: notice.id.clone(),
+                    allow,
+                });
+                true
+            };
+            let sent = fields(&call, &pairing, asked, |_| Ok(result(answer.clone())));
+            assert_eq!(sent.ok(), allow.then(|| result(answer.clone())));
+        }
+        let plain = request(json!({"app":"google-docs","style":"apa","fields":[{"id":"1"}]}));
+        assert!(fields(&plain, &pairing, |_| panic!("asked"), |_| Ok(result(answer.clone()))).is_ok());
+        // Neither an answer without works nor a refusal the library caused
+        // tells the script anything before a yes.
+        let mut none = answer.clone();
+        none.as_object_mut().unwrap().remove("from_library");
+        let none = result(none);
+        let refused = |field: &str| result(json!({"outcome":"refused","reason":"unreadable-field","detail":field}));
+        let no = |notice: &google_docs::PairingNotice| {
+            pairing.answer(google_docs::Answer {
+                id: notice.id.clone(),
+                allow: false,
+            });
+            true
+        };
+        assert!(fields(&call, &pairing, no, |_| Ok(none.clone())).is_err());
+        let differs = |call: &FieldsRequest| {
+            Ok(if call.current_library {
+                refused("1")
+            } else {
+                none.clone()
+            })
+        };
+        assert!(fields(&call, &pairing, no, differs).is_err());
+        assert!(fields(&call, &pairing, |_| panic!("asked"), |_| Ok(refused("1"))).is_ok());
     }
 }

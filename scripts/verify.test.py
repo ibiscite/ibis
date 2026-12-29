@@ -115,7 +115,7 @@ class Selection(unittest.TestCase):
 
         for path in ("plugins/libreoffice/writer_live.test.mjs", "plugins/libreoffice/writer_live_test.py",
                      "plugins/libreoffice/extension/python/ibis.py", "crates/ibis-cli/tests/plugins.rs",
-                     "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-cli/src/word/document.rs",
+                     "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-engine/src/word/steps.rs",
                      "crates/ibis-engine/src/libreoffice.rs", "crates/ibis-engine/src/service/document/fields.rs",
                      "crates/ibis-engine/src/protocol.rs", "crates/ibis-csl/src/lib.rs",
                      "crates/ibis-core/src/citable.rs", "crates/ibis-core/src/citable/text.rs",
@@ -167,6 +167,16 @@ class Selection(unittest.TestCase):
                     with mock.patch.object(verify.build_turn, "run", return_value=0) as run:
                         self.assertEqual(verify.check(command), 0)
                         run.assert_called_once_with(command, verify.finish)
+
+    def test_a_contract_change_alone_needs_the_mac_build(self):
+        for path in ("crates/ibis-core/src/contract/settings.rs", "crates/ibis-engine/src/settings/declaration.rs",
+                     "scripts/gen-swift.mjs", "native/macos/Package.swift"):
+            self.assertTrue(verify.swift_needs([path], "HEAD"), path)
+        self.assertFalse(verify.swift_needs(["crates/ibis-engine/src/kept.rs"], "HEAD"))
+        for before, needed in (("app-title = Ibis\ngone-word = Gone\n", True), ("app-title = Other words\n", False)):
+            with mock.patch.object(verify, "git", return_value=before), \
+                    mock.patch.object(verify.Path, "read_text", return_value="app-title = Ibis\nnew = New\n"):
+                self.assertEqual(verify.swift_needs(["locales/en-US.ftl"], "HEAD"), needed)
 
     def test_mixed_changes_still_generate_every_output(self):
         for path in ("crates/ibis-core/src/lib.rs", "crates/ibis-engine/src/kept.rs",

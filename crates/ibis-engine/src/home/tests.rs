@@ -415,6 +415,31 @@ fn reviewer_reply_offers_only_a_local_copy_of_a_unique_revision() {
     assert_eq!(fs::read_to_string(reply).unwrap(), response);
 }
 
+/// Adding a reference and undoing that check the document again, and must not
+/// send its links and cases when the person had only opened it.
+#[test]
+fn checking_again_goes_online_only_after_a_check_that_did() {
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.settings, r#"{"online_actions":true}"#).unwrap();
+    let path = fixture.path("invented.qmd");
+    fs::write(&path, "Read [@lantern2026].\n").unwrap();
+    let other = fixture.path("other.qmd");
+    fs::write(&other, "Read [@lantern2026].\n").unwrap();
+    let mut offline = |work: HomeWork| {
+        let local = Words(Language::default()).get("home-local-first");
+        fixture.report(work).note.is_some_and(|note| note.contains(&local))
+    };
+    let again = |path: &String| HomeWork::RecheckDocument { path: path.clone() };
+    assert!(offline(again(&path)));
+    assert!(offline(HomeWork::OpenDocument { path: path.clone() }));
+    assert!(offline(again(&path)));
+    assert!(!offline(HomeWork::CheckDocument { path: path.clone() }));
+    assert!(!offline(again(&path)) && !offline(again(&path)));
+    assert!(offline(again(&other)));
+    assert!(offline(HomeWork::OpenDocument { path: path.clone() }));
+    assert!(offline(again(&path)));
+}
+
 #[test]
 fn opening_checks_offline_even_when_online_actions_are_enabled() {
     let mut fixture = Fixture::new();
@@ -2300,22 +2325,29 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     );
     let undo = fixed.undo.unwrap();
     assert_eq!(
-        crate::catalogue::unmarked(&undo.text),
+        crate::catalogue::unmarked(&undo.label),
         "draft.md now cites lantern2026."
     );
 
+    // Opened again, the document still offers it, unless it changed since.
+    let again = |fixture: &mut Fixture| {
+        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        report.undo.map(|undo| undo.change)
+    };
+    assert_eq!(again(&mut fixture), Some(undo.change.clone()));
+    let repaired = fs::read(&path).unwrap();
+    fs::write(&path, "Another text [@lantern2026].\n").unwrap();
+    assert_eq!(again(&mut fixture), None);
+    fs::write(&path, repaired).unwrap();
+
     let undone = fixture.report(HomeWork::UndoRename {
-        path: undo.path.clone(),
-        token: undo.token.clone(),
+        change: undo.change.clone(),
     });
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     assert!(undone.undo.is_none());
     assert!(matches!(fixture.target(fix(&undone)), Target::Rename(_)));
     // The undo is spent once the file is back.
-    let job = fixture.run(HomeWork::UndoRename {
-        path: undo.path,
-        token: undo.token,
-    });
+    let job = fixture.run(HomeWork::UndoRename { change: undo.change });
     assert!(job.result.is_none(), "{}", job.status);
 }
 
@@ -3408,6 +3440,51 @@ fn share_uses_the_whole_filtered_list_in_its_shown_order() {
 }
 
 #[test]
+fn a_shared_reference_file_says_when_it_holds_abstracts_or_keywords() {
+    for (more, said) in [
+        ("", None),
+        (",abstract={Invented.}", Some("includes abstracts")),
+        (
+            ",abstract={Invented.},keywords={salt}",
+            Some("includes abstracts and keywords"),
+        ),
+    ] {
+        for format in [
+            HomeExportFormat::Bibtex,
+            HomeExportFormat::CslJson,
+            HomeExportFormat::Csv,
+        ] {
+            let mut f = Fixture::new();
+            fs::write(
+                &f.library,
+                format!(
+                    "@book{{tides,title={{Tides}},publisher={{\\textasciitilde{{}}invented-reader/press}}{more}}}\n"
+                ),
+            )
+            .unwrap();
+            let items = vec![f.rows().rows[0].item.clone()];
+            let share = prepare(
+                &mut f,
+                HomePackSource::Selection { items },
+                HomeShareChoice {
+                    way: Some(HomeShareAs::ReferenceFile),
+                    format: Some(format),
+                    ..Default::default()
+                },
+            );
+            let text = share.handoff.unwrap().text.unwrap();
+            assert!(text.contains("Tides") && !text.contains("invented-reader"), "{text}");
+            let detail = share.detail.unwrap();
+            let said = said.filter(|_| format != HomeExportFormat::Csv);
+            match said {
+                Some(said) => assert!(detail.ends_with(said), "{format:?}: {detail}"),
+                None => assert!(!detail.contains("includes"), "{format:?}: {detail}"),
+            }
+        }
+    }
+}
+
+#[test]
 fn changing_the_share_choice_supersedes_the_first_and_keeps_the_report() {
     let mut f = Fixture::new();
     let path = f.path("Test.md");
@@ -3578,7 +3655,7 @@ mod merge {
             review
         }
 
-        fn apply_list(&mut self, revision: u64) -> HomeLibraryUndo {
+        fn apply_list(&mut self, revision: u64) -> UndoOffer {
             let job = self.run(HomeWork::LibraryChange {
                 change: ApplyMerge { revision },
             });
@@ -3589,7 +3666,7 @@ mod merge {
             undo
         }
 
-        fn undo_list(&mut self, undo: HomeLibraryUndo) {
+        fn undo_list(&mut self, undo: UndoOffer) {
             let job = self.run(HomeWork::LibraryChange {
                 change: Undo { change: undo.change },
             });
@@ -3686,56 +3763,6 @@ mod merge {
     }
 
     #[test]
-    fn when_the_text_backup_fails_the_receipt_and_undo_cover_only_the_list() {
-        let mut f = Fixture::new();
-        let ours = "@book{fen,title={Clouds},author={Fen, May},year=2023}";
-        fs::write(&f.library, ours).unwrap();
-        let path = f.path("other.bib");
-        fs::write(&path, "@book{fen,title={Mist},author={Lee, Eva},year=2025}").unwrap();
-        let text = f.path("their.md");
-        fs::write(&text, "[@fen]").unwrap();
-        let view = f.compare(ReadMerge { path });
-        let proposal = f.compare(PreviewMergeText {
-            revision: view.revision,
-            path: Some(text.clone()),
-        });
-        assert_eq!(proposal.places.len(), 1);
-        // As in the command test, only the text's backup fails after preflight.
-        let directory = f.settings.with_file_name("library-backups");
-        fs::create_dir_all(&directory).unwrap();
-        let real = fs::canonicalize(&text).unwrap();
-        let name = Fingerprint::of_bytes(real.as_os_str().as_encoded_bytes());
-        fs::write(directory.join(name.as_str()), "occupied").unwrap();
-        let job = f.run(HomeWork::LibraryChange {
-            change: ApplyMerge {
-                revision: proposal.revision,
-            },
-        });
-        let Some(HomeResult::LibraryChanged {
-            message,
-            undo: Some(undo),
-            ..
-        }) = job.result
-        else {
-            panic!("{}", job.status)
-        };
-        let message = crate::catalogue::unmarked(&message);
-        assert!(
-            message.contains("updated")
-                && message.contains("test.bib")
-                && message.contains("couldn’t change")
-                && message.contains("their.md"),
-            "{message}"
-        );
-        assert!(fs::read_to_string(&f.library).unwrap().contains("@book{fena,"));
-        assert_eq!(fs::read_to_string(&text).unwrap(), "[@fen]");
-        fs::write(&text, "An edit since").unwrap();
-        f.undo_list(undo);
-        assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
-        assert_eq!(fs::read_to_string(text).unwrap(), "An edit since");
-    }
-
-    #[test]
     fn a_cached_tick_does_not_authorize_a_later_version() {
         let mut f = Fixture::new();
         let path = f.path("returned.bib");
@@ -3755,7 +3782,7 @@ mod merge {
     }
 
     #[test]
-    fn a_shared_key_changes_only_the_previewed_text_and_undo_restores_it_first() {
+    fn a_shared_key_changes_only_the_previewed_text_and_one_undo_restores_both() {
         let mut f = Fixture::new();
         let ours = "@book{fen,title={Clouds},author={Fen, May},year=2023}";
         let theirs = "@book{fen,title={Mist},author={Lee, Eva},year=2025}";
@@ -3811,7 +3838,16 @@ mod merge {
             .is_none()
         );
         assert_eq!(fs::read_to_string(&f.library).unwrap(), merged);
-        fs::write(&text, written).unwrap();
+        assert_eq!(fs::read_to_string(&text).unwrap(), format!("{written}!"));
+        // The text may come back, so the way to take it back stays.
+        assert!(f.rows().undo.is_some());
+
+        fs::write(&text, &edited).unwrap();
+        fs::write(&f.library, ours).unwrap();
+        let view = f.compare(ReadMerge { path: path.clone() });
+        let proposal = f.compare(preview(view.revision));
+        let undo = f.apply_list(proposal.revision);
+        assert_eq!(fs::read_to_string(&text).unwrap(), written);
         f.undo_list(undo);
         assert_eq!(fs::read_to_string(&text).unwrap(), edited);
         assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
@@ -3852,69 +3888,13 @@ mod merge {
             .is_none()
         );
         assert_eq!(fs::read(&original).unwrap(), written);
-        // Another connection in the profile shares only the last receipt.
-        let mut second = Session::default();
-        second.browse.last = f.jobs.browse.last.clone();
-        f.jobs = second;
+        // The list is in the profile, not in the window.
+        f.jobs = Session::default();
         assert!(f.rows().undo.is_none());
         f.library = original;
         assert_eq!(f.rows().undo.unwrap().change, undo.change);
         f.undo_list(undo);
         assert_eq!(fs::read_to_string(f.library).unwrap(), LIBRARY);
-    }
-
-    #[test]
-    fn retrying_the_list_undo_rechecks_the_already_restored_text() {
-        let mut f = Fixture::new();
-        fs::write(&f.library, "@book{fen,title={Clouds},author={Fen, May},year=2023}").unwrap();
-        let path = f.path("their.bib");
-        fs::write(&path, "@book{fen,title={Mist},author={Lee, Eva},year=2025}").unwrap();
-        let text = f.path("their.md");
-        fs::write(&text, "[@fen]").unwrap();
-        let view = f.compare(ReadMerge { path });
-        let preview = f.compare(PreviewMergeText {
-            revision: view.revision,
-            path: Some(text.clone()),
-        });
-        let undo = f.apply_list(preview.revision);
-        let retry = || HomeWork::LibraryChange {
-            change: Undo {
-                change: undo.change.clone(),
-            },
-        };
-        let saved = fs::read_to_string(&f.library).unwrap();
-        fs::write(&f.library, format!("{saved}\n% Another change")).unwrap();
-        assert!(f.run(retry()).result.is_none());
-        assert_eq!(fs::read_to_string(&text).unwrap(), "[@fena]");
-        fs::write(&f.library, &saved).unwrap();
-
-        // Both receipts match, but the list cannot allocate its next backup.
-        let real = fs::canonicalize(&f.library).unwrap();
-        let identity = Fingerprint::of_bytes(real.as_os_str().as_encoded_bytes());
-        let block = f
-            .settings
-            .with_file_name("library-backups")
-            .join(identity.as_str())
-            .join(format!("test.bib.ibis-backup-{}", u64::MAX));
-        fs::write(&block, "occupied").unwrap();
-        let partial = f.run(retry());
-        assert!(partial.result.is_none());
-        assert!(
-            partial.status.contains("their.md")
-                && partial.status.contains("test.bib")
-                && partial.status.contains("restored"),
-            "{}",
-            partial.status
-        );
-        assert_eq!(fs::read_to_string(&text).unwrap(), "[@fen]");
-        assert_eq!(fs::read_to_string(&f.library).unwrap(), saved);
-        fs::remove_file(block).unwrap();
-        fs::write(&text, "[@fena]").unwrap();
-        assert!(f.run(retry()).result.is_none());
-        assert_eq!(fs::read_to_string(&f.library).unwrap(), saved);
-        fs::write(&text, "[@fen]").unwrap();
-        f.undo_list(undo);
-        assert!(!fs::read_to_string(f.library).unwrap().contains("fena"));
     }
 
     #[test]
@@ -4850,4 +4830,108 @@ fn page_corrections_never_replace_an_existing_destination() {
     assert_eq!(fs::read_link(link).unwrap(), Path::new(&file));
     assert_eq!(fs::read_link(dangling).unwrap(), Path::new(&absent));
     assert!(!Path::new(&absent).exists());
+}
+
+#[test]
+fn a_checked_document_asks_for_another_look_once_per_save() {
+    let mut fixture = Fixture::new();
+    let bib = fixture.path("own.bib");
+    let path = fixture.path("draft.md");
+    let entry = |key: &str| format!("@book{{{key}, title={{Invented Lamps}}, year={{2020}}}}\n");
+    fs::write(&bib, entry("lamps")).unwrap();
+    fs::write(&path, "---\nbibliography: own.bib\n---\n\nSee [@lamps; @harbour].\n").unwrap();
+    let changes = fixture.changes.clone();
+    // Without a watcher nothing is promised, so there is nothing to see here.
+    let seen = |fixture: &mut Fixture| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(path) = fixture.jobs.outdated(&changes) {
+                return Some(path);
+            }
+            if Instant::now() > deadline {
+                return None;
+            }
+            let _ = fixture.ready.recv_timeout(Duration::from_millis(100));
+        }
+    };
+    let report = fixture.report(HomeWork::CheckDocument { path: path.clone() });
+    assert_eq!(report.findings.len(), 1);
+    assert_eq!(fixture.jobs.outdated(&changes), None);
+
+    fs::write(&bib, entry("lamps") + &entry("harbour")).unwrap();
+    assert_eq!(seen(&mut fixture).as_ref(), Some(&path));
+    assert_eq!(fixture.jobs.outdated(&changes), None);
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    assert!(report.findings.is_empty(), "{}", report.message);
+
+    fs::write(&path, "---\nbibliography: own.bib\n---\n\nSee [@lamps; @absent].\n").unwrap();
+    assert_eq!(seen(&mut fixture).as_ref(), Some(&path));
+    fixture.jobs.clear();
+    fs::write(&path, "Closed.\n").unwrap();
+    assert_eq!(fixture.jobs.outdated(&changes), None);
+}
+
+#[test]
+fn missing_pdfs_stand_in_one_line_that_counts_for_nothing() {
+    let mut fixture = Fixture::new();
+    let bib = fixture.path("own.bib");
+    let path = fixture.path("draft.md");
+    fs::write(fixture.path("lamps.pdf"), b"%PDF-1.4\n%%EOF\n").unwrap();
+    let entry = |key: &str, more: &str| format!("@book{{{key}, title={{Invented {key}}}, year={{2020}}{more}}}\n");
+    fs::write(
+        &path,
+        "---\nbibliography: own.bib\n---\n\nSee [@lamps; @harbour; @kites].\n",
+    )
+    .unwrap();
+
+    // Someone who keeps no PDFs here hears nothing of them.
+    let plain = ["lamps", "harbour", "kites"].map(|key| entry(key, "")).concat();
+    fs::write(&bib, plain).unwrap();
+    let report = fixture.report(HomeWork::CheckDocument { path: path.clone() });
+    assert!(report.findings.is_empty(), "{}", report.message);
+
+    let with_one = entry("lamps", ", file={lamps.pdf}") + &entry("harbour", "") + &entry("kites", "");
+    fs::write(&bib, with_one).unwrap();
+    let report = fixture.report(HomeWork::CheckDocument { path });
+    let [finding] = report.findings.as_slice() else {
+        panic!("{}", report.message)
+    };
+    assert_eq!(
+        finding.text.replace(['\u{2068}', '\u{2069}'], ""),
+        "No PDF for 2 references: harbour, kites"
+    );
+    assert!(finding.place.is_none() && finding.action.is_none());
+    assert!(!report.message.contains("attention"), "{}", report.message);
+    let review = report.tools.unwrap().review;
+    assert!(!matches!(review.primary.kind, ReviewKind::ReviewNext));
+    assert_eq!(review.evidence.len(), 1);
+}
+
+#[test]
+fn an_offline_check_keeps_what_crossref_said_before() {
+    let mut fixture = Fixture::new();
+    let bib = fixture.path("own.bib");
+    let path = fixture.path("draft.md");
+    fs::write(
+        &bib,
+        "@article{lamps, title={Invented Lamps}, year={2020}, doi={10.5555/Lamps}}\n",
+    )
+    .unwrap();
+    fs::write(&path, "---\nbibliography: own.bib\n---\n\nSee [@lamps].\n").unwrap();
+    crate::online::status::update(&fixture.settings, |kept| {
+        let entry = kept.dois.entry("10.5555/lamps".into()).or_default();
+        entry.retraction_checked = Some(crate::online::status::now());
+        entry.retraction = Some(crate::online::RetractionStatus::UpdatesListed);
+        entry.updates = vec![crate::online::WorkUpdate {
+            kind: crate::online::UpdateKind::Retracted,
+            is_notice: false,
+            related_doi: None,
+        }];
+    });
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    let [finding] = report.findings.as_slice() else {
+        panic!("{}", report.message)
+    };
+    assert!(matches!(finding.kind, HomeFindingKind::Retraction));
+    assert!(finding.text.contains("retraction"), "{}", finding.text);
 }

@@ -393,6 +393,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 // The picker is placed before its first opening's snapshot arrives.
                 store.pickerPlacement = saved.preferences.pickerPlacement
                 store.appearance = saved.preferences.appearance
+                store.homeShortcuts = saved.homeShortcuts
                 menuState.seed(from: saved)
                 statusMenu.update()
                 // macOS dropped the paste grant during the update: ask again now, not at the next paste.
@@ -444,7 +445,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         if ReviewState.requested == nil {
             updates.start(engine: engine)
-            IntegrationPane.start(engine: engine.separateConnection())
+            IntegrationPane.start(engine: engine.separateConnection(), binary: engineBinary)
             WordPane.shared.start(binary: engineBinary)
             GoogleDocs.start(binary: engineBinary)
             store.offerCrashReport(CrashReports.latest())
@@ -718,11 +719,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let identifier = UUID()
         let client = fromPicker ? store.previewClient : PreviewClient(engine: previewEngine)
         let reader = PreviewReader(client: client, request: request, title: title, find: find,
-            connectedPicker: fromPicker ? store.previewConnection : { false },
-            citeAdded: { [weak self] in
-                self?.store.refreshAfterPreviewCitation()
-                self?.panel.focusSearch()
-            })
+            connectedPicker: fromPicker ? store.previewConnection : { false })
+        reader.citeAdded = { [weak self, weak reader] next in
+            guard let self else { return }
+            panel.focusSearch()
+            if next == .deliver { previewWindows.values.first { $0.reader === reader }?.close() }
+            store.refreshAfterPreviewCitation(next: next)
+        }
         if fromPicker {
             reader.pickerUpdates = store.$state.map { $0?.revision }.removeDuplicates().dropFirst()
                 .sink { [weak reader] _ in reader?.refreshCitation() }
@@ -831,7 +834,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         libraries.read(saved)
         store.applySettings(saved)
         menuState.appliedSettings(saved)
-        for preview in previewWindows.values { preview.reader.refreshCitation() }
+        for preview in previewWindows.values { preview.reader.refreshCitation(); preview.reader.readKeys() }
         statusMenu.update()
         settingsWindow?.settingsChanged(saved)
         welcomeWindow?.settingsChanged(saved)
@@ -859,7 +862,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             self?.useLibrary(.file(file), fromSettings: true)
         }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) })
         home.startReferences = { [weak self] window in self?.startLibraryFile(in: window) }
-        home.followTextSize(of: store)
+        home.followSettings(of: store)
         home.quoteAction = quoteOffers.action
         home.openQuote = { [weak self] in self?.openQuote($0) }
         home.openPreview = { [weak self] item in
@@ -929,7 +932,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     /// A citation's references joined a project's bibliography, or could not.
-    private func projectChanged(undo: ProjectAppendUndo?, open: [ProjectOpenReference], notice: ProjectNotice?) {
+    private func projectChanged(undo: UndoOffer?, open: [ProjectOpenReference], notice: ProjectNotice?) {
         statusMenu.projectAppend = undo
         statusMenu.projectReferences = open
         guard let notice, notice.id > projectNotice else { return }
@@ -1011,7 +1014,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         case let .undoProjectAppend(append):
             Task {
                 do {
-                    let result = try await engine.requestPickerProjectUndo(.init(append: append, language: PickerWords.language))
+                    let result = try await engine.requestPickerProjectUndo(.init(language: PickerWords.language, undo: append.change))
                     NoticeHUD.shared.show(result.message)
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }

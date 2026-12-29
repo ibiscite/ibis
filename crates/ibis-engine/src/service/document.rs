@@ -150,6 +150,18 @@ pub struct Checked {
     /// `cited` and the reference list in the requested style.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub written: Option<Written>,
+    /// The cited references without a PDF, when others have one. Not a
+    /// problem of the document, and never told to an AI app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub without_pdf: Vec<WithoutPdf>,
+}
+
+/// A cited reference that has no PDF.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WithoutPdf {
+    /// As the document names it.
+    pub key: String,
+    pub item: ItemRef,
 }
 
 /// What a manuscript is written in.
@@ -212,7 +224,7 @@ impl Read {
             && self
                 .findings
                 .iter()
-                .all(|finding| finding.problem == Problem::QuotePageRange)
+                .all(|finding| matches!(finding.problem, Problem::QuotePageRange | Problem::TitleChanged))
             && self.unread_bibliography.is_empty()
     }
 }
@@ -253,7 +265,8 @@ pub struct Finding {
     pub place: Option<Place>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
-    /// For a renamed key, the key the library uses now; for a case-only
+    /// For a renamed key, the key the library uses now; for a changed title,
+    /// the library's; for a case-only
     /// duplicate key in a bibliography, the second spelling.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current: Option<String>,
@@ -398,6 +411,8 @@ pub enum Problem {
     Uncompared,
     /// The key is an old name: the library now calls the reference `current`.
     Renamed,
+    /// A live citation still holds an old title: the library's is `current`.
+    TitleChanged,
     /// A stored project key no longer identifies the item as it was pinned.
     ProjectKeyChanged,
     /// `\nocite{*}`: the export holds what is cited by key, not the whole bibliography.
@@ -545,16 +560,20 @@ fn add_live(
     state: &State,
     manuscript: &mut Manuscript,
     live: Vec<ibis_sources::document::LiveCitation>,
-) -> HashMap<String, Result<ResolvedKey, Problem>> {
+) -> (HashMap<String, Result<ResolvedKey, Problem>>, Vec<Finding>) {
     let mut works = HashMap::new();
+    // By work, once each, where the document first cites it.
+    let mut retitled = BTreeMap::new();
     let mut names: HashMap<(Vec<String>, Option<String>), String> = HashMap::new();
     for cited in live {
+        let at = place(&cited.place);
         let cites = cited.works.into_iter().map(|work| {
             let held = ConfirmedWork::of(&work.fields.into());
             let found = state.cited_work(work.uris.iter().map(String::as_str));
             // Its key may be another work's by now: then this one is missing.
             let found = found.and_then(|(record, _)| held.still(record).then_some(record).ok_or(Problem::Missing));
             let missing = found.is_err().then(|| work.title.clone());
+            let title = (found.as_ref().ok()).and_then(|record| new_title(&work.title, record));
             let name = names.entry((work.uris, missing)).or_insert_with_key(|(uris, _)| {
                 let found = found.and_then(|record| {
                     let found = state.index.snapshot().get(&record.id).ok_or(Problem::Missing)?;
@@ -572,6 +591,12 @@ fn add_live(
                 works.insert(name.clone(), found);
                 name
             });
+            if let Some(title) = title {
+                retitled.entry(name.clone()).or_insert_with(|| Finding {
+                    current: Some(title),
+                    ..Finding::new(Some(at), Some(name.clone()), Problem::TitleChanged)
+                });
+            }
             Cite {
                 key: name.clone(),
                 prefix: String::new(),
@@ -592,7 +617,18 @@ fn add_live(
         });
     }
     manuscript.citations.sort_by_key(|cited| cited.place);
-    works
+    (works, retitled.into_values().collect())
+}
+
+/// The library's title, when a live citation still holds another. Markup and
+/// spaces are written differently by each program, so they are no change.
+fn new_title(held: &str, record: &ibis_core::contract::Record) -> Option<String> {
+    let plain = |title: &str| {
+        let title = ibis_core::model::strip_markup(title);
+        title.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let now = plain(record.csl.get("title")?.as_str()?);
+    (!now.is_empty() && plain(held) != now).then_some(now)
 }
 
 /// Look up every key a manuscript cites, and name what is wrong.
@@ -757,6 +793,7 @@ fn resolve(
         links: Default::default(),
         named_bibliography: Vec::new(),
         keyless_library: false,
+        own_bibliography: false,
     }))
 }
 
@@ -773,6 +810,8 @@ pub(super) struct Scanned {
     links: ibis_sources::document::DirectLinks,
     named_bibliography: Vec<BibliographyName>,
     keyless_library: bool,
+    /// Its libraries are the bibliography it names, and no others.
+    own_bibliography: bool,
 }
 
 /// One citation the window lists, in document order.
@@ -933,7 +972,11 @@ fn write_export(input: &Path, destination: &Path, bytes: &[u8], cancel: &Cancell
 pub(crate) struct OnlineDocument {
     pub fingerprint: Option<Fingerprint>,
     pub snapshot: Arc<ibis_core::contract::Snapshot>,
-    pub items: Option<BTreeSet<ItemRef>>,
+    /// The works it cites. `\nocite{*}` adds every work of the bibliography the
+    /// document names itself, and never the rest of the open library.
+    pub items: BTreeSet<ItemRef>,
+    /// `\nocite{*}` cites works that aren't in `items`: it names no bibliography that is open.
+    pub cites_more: bool,
     pub links: ibis_sources::document::DirectLinks,
     pub unresolved: usize,
 }
@@ -949,15 +992,31 @@ pub(crate) struct DocumentCheck {
 
 impl Scanned {
     fn online(&self) -> OnlineDocument {
+        let snapshot = self.state.index.snapshot().clone();
+        let everything = self.manuscript.cites_everything;
+        let mut items: BTreeSet<_> = self.found().into_iter().map(|found| found.item.clone()).collect();
+        if everything && self.own_bibliography {
+            let records = snapshot.objects().iter().filter_map(|row| row.object.as_record());
+            items.extend(records.map(|record| record.id.clone()));
+        }
         OnlineDocument {
             fingerprint: self.fingerprint.clone(),
-            snapshot: self.state.index.snapshot().clone(),
-            items: (!self.manuscript.cites_everything)
-                .then(|| self.found().into_iter().map(|found| found.item.clone()).collect()),
+            snapshot,
+            items,
+            cites_more: everything && !self.own_bibliography,
             links: self.links.clone(),
             unresolved: self.keys.iter().filter(|(_, record)| record.is_err()).count(),
         }
     }
+}
+
+/// The libraries a manuscript is read against.
+struct ManuscriptState {
+    state: Arc<State>,
+    /// A named bibliography has no citation keys of its own.
+    keyless: bool,
+    /// They are the ones the manuscript names, and no others.
+    own: bool,
 }
 
 /// A file's id already records its canonical path. Never probe a name supplied by an AI app.
@@ -1075,12 +1134,17 @@ impl Engine {
         &self,
         kind: ManuscriptKind,
         names: &mut Vec<BibliographyName>,
-    ) -> Result<(Arc<State>, bool), EngineError> {
+    ) -> Result<ManuscriptState, EngineError> {
         use ibis_core::contract::{CitationKey, CitationKeySource, Snapshot};
         use ibis_sources::SourceCapability::NativeCitationKeys;
         let mut state = self.state()?;
+        let open = |state| ManuscriptState {
+            state,
+            keyless: false,
+            own: false,
+        };
         if names.is_empty() {
-            return Ok((state, false));
+            return Ok(open(state));
         }
         let snapshot = state.index.snapshot();
         let mut matched = HashSet::new();
@@ -1109,11 +1173,14 @@ impl Engine {
             // The CLI and window report files they failed to open separately.
             *names = unsupported;
             if matched.is_empty() && names.is_empty() {
-                return Ok((state, false));
+                return Ok(open(state));
             }
         }
         if by_id.is_empty() && matched.len() == state.libraries.len() {
-            return Ok((state, false));
+            return Ok(ManuscriptState {
+                own: true,
+                ..open(state)
+            });
         }
         let mut records = Vec::new();
         let mut reused = Vec::new();
@@ -1139,7 +1206,11 @@ impl Engine {
         let scoped = Arc::make_mut(&mut state);
         scoped.libraries.retain(|id, _| matched.contains(id));
         scoped.index = Arc::new(super::SnapshotIndex::updated(Arc::new(snapshot), &scoped.index));
-        Ok((state, keyless))
+        Ok(ManuscriptState {
+            state,
+            keyless,
+            own: true,
+        })
     }
 
     fn scan_manuscript_with_links(
@@ -1153,14 +1224,19 @@ impl Engine {
                 Ok(read) => read,
                 Err(refusal) => return Ok(Err(refusal)),
             };
-        let (state, keyless) = self.manuscript_state(kind, &mut named_bibliography)?;
-        let works = add_live(&state, &mut manuscript, live);
+        let ManuscriptState { state, keyless, own } = self.manuscript_state(kind, &mut named_bibliography)?;
+        let (works, mut retitled) = add_live(&state, &mut manuscript, live);
         resolve(state, kind, manuscript, &works, cancel).map(|result| {
             result.map(|mut scanned| {
                 scanned.fingerprint = Some(fingerprint);
+                scanned.findings.append(&mut retitled);
+                scanned
+                    .findings
+                    .sort_by_key(|finding| (finding.place.is_none(), finding.place, finding.line));
                 scanned.links = links;
                 scanned.named_bibliography = named_bibliography;
                 scanned.keyless_library = keyless;
+                scanned.own_bibliography = own;
                 scanned
             })
         })
@@ -1191,6 +1267,7 @@ impl Engine {
         // Word and Writer keep no key, so a library must know the reference.
         if !live.is_empty()
             && add_live(&*self.state()?, &mut manuscript, live)
+                .0
                 .values()
                 .any(|found| !matches!(found, Ok(found) if !found.current.is_empty()))
         {
@@ -1320,11 +1397,12 @@ impl Engine {
         match read {
             Ok(manuscript) => {
                 let mut names = own_bibliography::named(kind, text, Path::new(""));
-                let (state, keyless) = self.manuscript_state(kind.into(), &mut names)?;
+                let ManuscriptState { state, keyless, own } = self.manuscript_state(kind.into(), &mut names)?;
                 let mut result = resolve(state, kind.into(), manuscript, &HashMap::new(), cancel)?;
                 if let Ok(scanned) = &mut result {
                     scanned.named_bibliography = names;
                     scanned.keyless_library = keyless;
+                    scanned.own_bibliography = own;
                 }
                 Ok(result)
             }
@@ -1397,7 +1475,10 @@ impl Engine {
         } else if scanned.findings.iter().any(|finding| {
             !matches!(
                 finding.problem,
-                Problem::QuoteWithoutLocator | Problem::BibliographyCaseDuplicate | Problem::BibliographyNotClosed
+                Problem::QuoteWithoutLocator
+                    | Problem::TitleChanged
+                    | Problem::BibliographyCaseDuplicate
+                    | Problem::BibliographyNotClosed
             )
         }) {
             return Err(unresolved());
@@ -1540,6 +1621,25 @@ impl Engine {
             Some(style) => Some(self.written(&scanned, style, request.output_locale.as_deref(), cancel)?),
             None => None,
         };
+        // An editor's text is checked at every pause, so only a file's check looks for PDFs.
+        let without_pdf = if request.quotes || request.document.is_some() {
+            let mut seen = BTreeSet::new();
+            let cited = (scanned.keys.iter())
+                .filter_map(|(key, found)| Some((key, &found.as_ref().ok()?.item)))
+                .filter(|(_, item)| seen.insert(*item))
+                .collect::<Vec<_>>();
+            let items = cited.iter().map(|(_, item)| *item).collect::<Vec<_>>();
+            let missing = self.without_pdf(&scanned.state, &items, cancel)?;
+            (cited.into_iter())
+                .filter(|(_, item)| missing.contains(*item))
+                .map(|(key, item)| WithoutPdf {
+                    key: key.clone(),
+                    item: item.clone(),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let mut read = scanned.read();
         let mut unread = scanned.named_bibliography;
         for library in scanned.state.libraries.keys() {
@@ -1563,6 +1663,7 @@ impl Engine {
             set_offers,
             written,
             revisions,
+            without_pdf,
             cited: if request.cited {
                 scanned.manuscript.citations
             } else {

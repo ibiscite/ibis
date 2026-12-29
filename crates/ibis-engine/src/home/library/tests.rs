@@ -25,12 +25,11 @@ impl Page {
     fn open(dir: tempfile::TempDir) -> Self {
         let settings = dir.path().join("settings.json");
         let session = crate::home::Session::default();
-        let mut work = Work::local(
+        let work = Work::local(
             &settings,
             Words(Language::English),
             crate::Engine::new().unwrap().without_file_watches(),
         );
-        work.last = session.browse.last.clone();
         let mut page = Self {
             dir,
             session,
@@ -610,35 +609,74 @@ fn undo_leaves_what_was_edited_since() {
 }
 
 #[test]
-fn a_tidy_receipt_follows_the_chosen_file_only() {
-    let mut page = Page::new("");
-    let mut other = Page::new("");
-    let chosen = Chosen::file(&page.path("library.bib")).unwrap();
-    let token = ibis_core::contract::Fingerprint::of_bytes(b"invented change");
-    adding::changed_file(&page.work.last, page.work.words, &chosen, &token, false);
-    other.session.browse.last = page.work.last.clone();
-    assert!(other.all().undo.is_none());
-    assert_eq!(page.all().undo.unwrap().change, token);
-}
-
-#[test]
 fn undo_takes_back_the_change_it_names_and_no_newer_one() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented tide")]));
     let first = page.all().undo.unwrap();
     assert!(first.label.contains("library"));
-    let mut other = Page::named("other.bib", "");
-    other.work.last = page.work.last.clone();
-    other.session.browse.last = page.work.last.clone();
-    assert!(other.all().undo.is_none());
     let undo = Undo { change: first.change };
-    assert!(other.work.change_library(undo.clone()).is_err());
     assert_eq!(page.all().total, 1);
     page.save(draft(&[("title", "Invented shore")]));
     assert!(page.work.change_library(undo).is_err());
     assert_eq!(page.all().total, 2);
     page.take_back();
     assert_eq!(page.all().rows[0].title, "Invented tide");
+}
+
+#[test]
+fn undo_steps_back_through_every_addition_the_newest_first() {
+    let mut page = Page::new("");
+    let titles = ["Invented tide", "Invented shore", "Invented reef"];
+    for title in titles {
+        page.save(draft(&[("title", title)]));
+    }
+    // The list is in the profile, not in the window.
+    page.session = crate::home::Session::default();
+    page.overview();
+    for left in (0..titles.len()).rev() {
+        page.take_back();
+        assert_eq!(page.all().total, left);
+    }
+    assert!(page.all().undo.is_none());
+    assert_eq!(page.text(), "");
+}
+
+/// One refusal may pass, as when the text comes back. After the second, the
+/// change before it can be taken back too.
+#[test]
+fn a_refused_undo_stays_until_it_was_refused_twice() {
+    let mut page = Page::new("");
+    page.save(draft(&[("title", "Invented tide")]));
+    page.save(draft(&[("title", "Invented shore")]));
+    let saved = page.text();
+    let edited = saved.replace("Invented shore", "Invented coast");
+    let write = |page: &Page, text: &str| std::fs::write(page.path("library.bib"), text).unwrap();
+    let refused = |page: &mut Page| {
+        let change = page.all().undo.unwrap().change;
+        assert!(page.work.change_library(Undo { change: change.clone() }).is_err());
+        assert_eq!(page.text(), edited);
+        change
+    };
+    write(&page, &edited);
+    let newest = refused(&mut page);
+    assert_eq!(page.all().undo.unwrap().change, newest);
+    refused(&mut page);
+    page.take_back();
+    assert!(!page.text().contains("Invented tide") && page.text().contains("Invented coast"));
+    assert!(page.all().undo.is_none());
+}
+
+#[test]
+fn a_refused_undo_works_once_the_text_is_back() {
+    let mut page = Page::new("");
+    page.save(draft(&[("title", "Invented tide")]));
+    let saved = page.text();
+    std::fs::write(page.path("library.bib"), saved.replace("tide", "coast")).unwrap();
+    let change = page.all().undo.unwrap().change;
+    assert!(page.work.change_library(Undo { change }).is_err());
+    std::fs::write(page.path("library.bib"), saved).unwrap();
+    page.take_back();
+    assert_eq!(page.text(), "");
 }
 
 #[test]
@@ -1818,6 +1856,37 @@ fn only_a_pdf_that_is_there_is_attached() {
 }
 
 #[test]
+fn the_list_shows_one_kind_of_reference_alone() {
+    let mut page = Page::new(
+        "@book{reeds, title={Invented Reeds}}\n@article{shore, title={Invented Shore}}\n@book{tide, title={Invented Tide}}\n",
+    );
+    let all = page.all();
+    let kinds: Vec<_> = all
+        .lists
+        .iter()
+        .filter(|list| matches!(list.id, HomeLibraryListId::Kind { .. }))
+        .collect();
+    let named: Vec<_> = kinds.iter().map(|list| (list.title.as_str(), list.count)).collect();
+    assert_eq!(named, [("Book", 2), ("Journal Article", 1)]);
+    let books = page.read(HomeLibraryQuery {
+        list: Some(kinds[0].id.clone()),
+        ..Default::default()
+    });
+    assert!(books.rows.iter().all(|row| row.key != "shore"));
+    // It is a filter like any other: it is not sorted by when it was cited.
+    assert_eq!((books.rows.len(), books.sort), (2, HomeLibrarySort::DateAdded));
+
+    // One kind alone filters nothing, so it isn't offered.
+    let plain = Page::new("@book{reeds, title={Invented Reeds}}\n").all();
+    assert!(
+        plain
+            .lists
+            .iter()
+            .all(|list| !matches!(list.id, HomeLibraryListId::Kind { .. }))
+    );
+}
+
+#[test]
 fn the_list_shows_what_was_cited_alone_by_document_with_the_latest_first() {
     let mut page = Page::new(
         "@book{reeds, title={Invented Reeds}}\n@book{shore, title={Invented Shore}}\n@book{tide, title={Invented Tide}}\n",
@@ -1842,7 +1911,7 @@ fn the_list_shows_what_was_cited_alone_by_document_with_the_latest_first() {
     let titles: Vec<_> = all.lists.iter().map(|list| (list.title.as_str(), list.count)).collect();
     assert_eq!(titles[..2], [("Cited", 2), ("Cited Since Opening", 2)]);
     assert!(titles[2].0.contains("Invented thesis") && titles[2].1 == 1);
-    assert_eq!((titles[3].1, titles[4], titles.len()), (2, ("AI Requests", 0), 5));
+    assert_eq!((titles[3].1, titles[4]), (2, ("AI Requests", 0)));
     assert_eq!(all.lists[2].app.as_deref(), Some("com.example.writer"));
 
     let show = |page: &mut Page, list: &HomeLibraryListId, sort| {

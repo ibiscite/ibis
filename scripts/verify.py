@@ -3,6 +3,7 @@
 
     scripts/dev.sh verify [BASE] [--quick] [--dry-run]
     scripts/verify.py BASE --needs-macos      whether GitHub should ask for a Mac
+    scripts/verify.py BASE --needs-swift      whether it must not merge without one
 
 BASE defaults to origin/main. Uncommitted changes count. Formatting and
 generated files are put right rather than reported. Each check prints one line,
@@ -57,7 +58,7 @@ AREAS = {
     "live Writer": ("test(/^plugins::writer_leaves_what_a_person_wrote_alone/)", (
         *LIBREOFFICE, "crates/ibis-cli/tests/all.rs", "crates/ibis-engine/src/test_support.rs",
         "crates/ibis-cli/src/lib.rs", "crates/ibis-cli/src/main.rs", "crates/ibis-cli/src/word.rs",
-        "crates/ibis-cli/src/word/document.rs", "crates/ibis-engine/src/service/document.rs",
+        "crates/ibis-engine/src/word/", "crates/ibis-engine/src/service/document.rs",
         "crates/ibis-engine/src/integrations/destinations/libreoffice.rs", "crates/ibis-engine/src/protocol.rs",
         # Document edits share citation fields, identifiers and file handling across these crates.
         "crates/ibis-core/", "crates/ibis-os/", "crates/ibis-cli/Cargo.toml", "crates/ibis-engine/Cargo.toml",
@@ -68,7 +69,7 @@ AREAS = {
     "plugins::google_docs": ("test(=plugins::google_docs)", (
         "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/served.mjs", "plugins/word/session.mjs",
         "plugins/word/deadlines.generated.mjs", "plugins/word/picker-inputs.generated.mjs",
-        "crates/ibis-cli/src/word/gdocs.rs", "crates/ibis-cli/src/word/picker.rs", "crates/ibis-engine/src/google_docs.rs")),
+        "crates/ibis-cli/src/word/gdocs.rs", "crates/ibis-engine/src/word/", "crates/ibis-cli/src/word/picker.rs", "crates/ibis-engine/src/google_docs.rs")),
     "plugins::obsidian": ("test(=plugins::obsidian)", (
         "plugins/obsidian/", "crates/ibis-cli/src/obsidian.rs", "crates/ibis-engine/src/obsidian.rs")),
     "large office files": ("(package(=ibis-sources) & test(/^document::office::/))", (
@@ -172,6 +173,23 @@ def app_needs(app, paths):
     return any(path.startswith((*APPS[app], *DEPENDENCIES, "locales/", "scripts/dev.sh", ".github/workflows/ci.yml"))
                or path.startswith("crates/") and "/src/" in path and not re.search(r"(^|[/_])tests?(\.rs|/)", path)
                for path in paths)
+
+
+# What the Swift app is written or generated from (scripts/gen.mjs). Only a Mac build
+# notices Swift that no longer fits it.
+SWIFT = ("native/macos/", "crates/ibis-native-ffi/", "crates/ibis-gen/", "scripts/gen", "crates/ibis-core/src/contract",
+         "crates/ibis-core/src/destination", *(f"crates/ibis-engine/src/{name}" for name in (
+             "actions", "keys.rs", "method.rs", "picker/design.rs", "picker/layout.rs", "picker/words.rs",
+             "preview/contract", "request.rs", "service/document/placement.rs", "settings")))
+
+
+def swift_needs(paths, base):
+    """Whether a change can stop the Mac app from compiling. English counts when a word goes."""
+    def words(text):
+        return set(re.findall(r"^([a-z][\w-]*) =", text, re.MULTILINE))
+    english = "locales/en-US.ftl"
+    return any(path.startswith(SWIFT) for path in paths) or english in paths and bool(
+        words(git("show", f"{base}:{english}")) - words((ROOT / english).read_text(encoding="utf-8")))
 
 
 def script_checks(paths):
@@ -352,7 +370,7 @@ def still_needs(devices):
 
 def main(argv):
     options = {arg for arg in argv if arg.startswith("--")}
-    if unknown := options - {"--quick", "--dry-run", "--push", "--needs-macos"}:
+    if unknown := options - {"--quick", "--dry-run", "--push", "--needs-macos", "--needs-swift"}:
         sys.exit(f"Unknown option: {' '.join(unknown)}")
     push = "--push" in options
     quick = push or "--quick" in options
@@ -371,6 +389,9 @@ def main(argv):
         return 1
     if "--needs-macos" in options:
         print(str(app_needs("macos", paths)).lower())
+        return 0
+    if "--needs-swift" in options:
+        print(str(swift_needs(paths, start)).lower())
         return 0
     if not paths:
         print("Nothing changed since", base)

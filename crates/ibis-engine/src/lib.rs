@@ -34,6 +34,7 @@
 //! assert_eq!(reply.data["hits"].as_array().map(Vec::len), Some(1));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+pub mod accounts;
 pub mod actions;
 pub mod agent_apps;
 
@@ -110,6 +111,9 @@ pub use service::*;
 pub use ibis_core::syntax::MAX_CITATION_ITEMS;
 
 pub mod wire;
+
+/// Citations in a document that is open in Word, Writer or Google Docs.
+pub mod word;
 
 pub mod recents;
 

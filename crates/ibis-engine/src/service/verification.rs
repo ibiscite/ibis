@@ -335,6 +335,21 @@ impl ConfirmedWork {
         known.is_none() && !changed && shared * 2 >= was.len().min(now_title.len()) && shared > 0
     }
 
+    /// Whether this names the record so fully that only someone who knows the
+    /// work could have written it: its DOI, or its title with the author and the
+    /// year the record has. For words that nobody vouches for.
+    pub(crate) fn described(&self, record: &Record) -> bool {
+        let now = Self::read(record);
+        if let Some((held, current)) = self.doi.as_ref().zip(now.doi.as_ref()) {
+            return held == current;
+        }
+        let title = title_words(&self.title);
+        !title.is_empty()
+            && title == title_words(&now.title)
+            && (now.author.is_none() || self.author == now.author)
+            && (now.year.is_none() || self.year == now.year)
+    }
+
     pub(crate) fn matches(&self, record: &Record) -> bool {
         self.agrees(&Self::read(record))
     }

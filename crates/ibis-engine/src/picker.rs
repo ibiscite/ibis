@@ -551,6 +551,8 @@ pub struct PickerOpening {
 pub struct PickerChoices {
     /// Each command's keys; a command missing here has its default keys.
     pub keys: std::collections::BTreeMap<PickerActionId, Vec<crate::keys::Binding>>,
+    /// The Reader's keys, which the keyboard guide lists.
+    pub reader_keys: Vec<crate::preview::contract::PreviewShortcut>,
     pub text_size: settings_contract::TextSize,
     pub picker_size: settings_contract::PickerSize,
     pub details: RowDetails,
@@ -569,6 +571,7 @@ impl Default for PickerChoices {
     fn default() -> Self {
         Self {
             keys: Default::default(),
+            reader_keys: crate::keys::preview_shortcuts(&Default::default(), crate::SYSTEM),
             text_size: Default::default(),
             picker_size: Default::default(),
             details: RowDetails::default(),
@@ -967,6 +970,7 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
 }
 
 fn search_row(
+    engine: &Engine,
     query: &ibis_core::search::query::QueryExplanation,
     hit: &crate::service::SearchHit,
     status: Option<&crate::online::status::Status>,
@@ -976,12 +980,18 @@ fn search_row(
 ) -> Option<PickerRow> {
     let mut row = row(&hit.item, language, details)?;
     let hidden = hit.matched.contains(&ibis_core::search::MatchField::Author) && hidden_author_match(&row, query);
+    let collection = hit
+        .matched
+        .contains(&ibis_core::search::MatchField::Collection)
+        .then(|| engine.collection_found(&row.id, query))
+        .flatten();
     row.match_reasons = match_reasons(
         &hit.matched,
         hit.highlight.as_ref(),
         hit.typo,
         hit.partial.then_some(hit.clues.as_slice()),
         hidden,
+        collection.as_deref(),
         language,
     );
     row.sentence = hit.said.as_ref().map(|said| sentence(said, language));
@@ -1176,6 +1186,7 @@ pub(crate) fn search_display(
             hit.typo,
             hit.partial.then_some(hit.clues.as_slice()),
             false,
+            None,
             language,
         ),
     })
@@ -1222,6 +1233,7 @@ fn match_reasons(
     typo: bool,
     closest: Option<&[ibis_core::search::Clue]>,
     hidden_author: bool,
+    collection: Option<&str>,
     language: Language,
 ) -> Vec<String> {
     use ibis_core::search::MatchField::*;
@@ -1282,7 +1294,13 @@ fn match_reasons(
             _ => None,
         }
     };
-    if let Some(field) = field {
+    if let (Some("collection"), Some(name)) = (field, collection) {
+        reasons.push(crate::catalogue::say(
+            language,
+            "picker-matched-collection",
+            &[("name", name)],
+        ));
+    } else if let Some(field) = field {
         reasons.push(crate::catalogue::say(
             language,
             "picker-matched-in",
@@ -1669,6 +1687,7 @@ pub(crate) fn search(
         let zotero = engine.zotero_reading_now();
         let draw = |result: &crate::service::SearchResult, hit: &crate::service::SearchHit| {
             search_row(
+                engine,
                 &result.parsed_query,
                 hit,
                 flags.as_deref(),
