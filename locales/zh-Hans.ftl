@@ -2674,7 +2674,6 @@ home-uploaded-gist = 已创建包含 { $files } 个文件的秘密 Gist。它不
 home-upload-draft = 在 { $account } 上创建草稿
 home-upload-gist = 创建秘密 Gist
 home-review-gist = 以下文本文件将发送到 { $account }。Gist 不能包含 PDF。此 Gist 不会公开列出，任何持有链接的人都能阅读。
-home-review-draft = 将向 { $account } 发送未发布的草稿。发布前仅你可见。请只添加获准分享的文件。
 home-upload-open = 在服务中打开
 home-upload-unknown = Ibis 无法确认上传结果。再次上传前请检查草稿或 Gist。Ibis 不会自动重试。
 home-upload-partial = Zenodo 已创建草稿，但 Ibis 无法确认所有文件。请打开草稿检查内容后再继续。

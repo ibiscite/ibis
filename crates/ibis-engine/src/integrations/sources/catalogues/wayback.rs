@@ -80,15 +80,29 @@ pub(crate) fn archive(engine: &Engine, request: ArchiveRequest, cancel: &Cancell
         cancel.check()?;
         let save = http.endpoint("https://web.archive.org/save/")?;
         let target = Url::parse(&format!("{save}{url}")).map_err(|_| input())?;
-        let response = http.get(&target, "*/*")?;
-        let capture = ["content-location", "location"]
-            .into_iter()
-            .filter_map(|name| location(&response, name, &save))
-            .find_map(|link| Capture::for_page(link.as_str(), url.as_str()));
-        match (response.status().as_u16(), capture) {
-            (200..=299 | 301 | 302 | 303 | 307 | 308, Some(capture)) => (ArchiveStatus::Saved, Some(capture)),
-            (202, None) => (ArchiveStatus::Requested, None),
-            _ => return Err(service()),
+        match http.get(&target, "*/*") {
+            Ok(response) => {
+                let capture = ["content-location", "location"]
+                    .into_iter()
+                    .filter_map(|name| location(&response, name, &save))
+                    .find_map(|link| Capture::for_page(link.as_str(), url.as_str()));
+                match (response.status().as_u16(), capture) {
+                    (200..=299 | 301 | 302 | 303 | 307 | 308, Some(capture)) => (ArchiveStatus::Saved, Some(capture)),
+                    (202, None) => (ArchiveStatus::Requested, None),
+                    (400..=499, _) => return Err(service()),
+                    _ => (ArchiveStatus::Unknown, None),
+                }
+            }
+            // A lost answer is not evidence that Wayback did nothing.
+            Err(error)
+                if matches!(
+                    error.reason,
+                    Some(ErrorReason::OnlineService | ErrorReason::OnlineOffline)
+                ) =>
+            {
+                (ArchiveStatus::Unknown, None)
+            }
+            Err(error) => return Err(error),
         }
     } else {
         (ArchiveStatus::NoSnapshot, None)
@@ -102,10 +116,10 @@ pub(crate) fn archive(engine: &Engine, request: ArchiveRequest, cancel: &Cancell
         });
         format!("{snapshot} ({date})")
     } else {
-        let key = if status == ArchiveStatus::Requested {
-            "online-archive-requested"
-        } else {
-            "home-no-snapshot"
+        let key = match status {
+            ArchiveStatus::Requested => "online-archive-requested",
+            ArchiveStatus::Unknown => "online-archive-unknown",
+            _ => "home-no-snapshot",
         };
         crate::catalogue::say(None, key, &[])
     };
@@ -116,6 +130,6 @@ pub(crate) fn archive(engine: &Engine, request: ArchiveRequest, cancel: &Cancell
             snapshot_date,
         },
         text,
-        matches!(status, ArchiveStatus::NoSnapshot | ArchiveStatus::Requested),
+        !matches!(status, ArchiveStatus::Existing | ArchiveStatus::Saved),
     )
 }

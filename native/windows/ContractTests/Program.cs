@@ -337,7 +337,7 @@ try
         throw new Exception("The Library receipt must undo the chosen changes.");
     await CheckSameDocument(engine, home.FullName, token);
     engine.Dispose();
-    if (File.ReadAllBytes(pack.Path).Length == 0)
+    if (File.ReadAllBytes(file0.Path).Length == 0)
         throw new Exception("The delayed recipient lost its staged pack.");
 }
 finally
