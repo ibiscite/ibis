@@ -76,6 +76,12 @@ impl PickerApplication {
                         && let Some(at) = at
                     {
                         picker.press(at, PickerTouch::Leave {});
+                        if picker.opening.get() == Some(at.opening)
+                            && !picker.scene.borrow().as_ref().is_some_and(|s| s.stays)
+                            && !picker.finish_practice(window.window.upcast_ref())
+                        {
+                            picker.step_aside(&window.window);
+                        }
                     }
                 });
             });
@@ -848,11 +854,10 @@ impl PickerApplication {
                     state.show(&app, None, None, false);
                 }
             }),
-            look_up: Box::new(move |clue, file| {
+            look_up: Box::new(move |path, file| {
                 if let (Some(state), Some(app)) = (lookup.upgrade(), application.upgrade()) {
                     state.show(&app, file, None, false);
                     if let Some(window) = state.window.borrow().as_ref()
-                        && let ibis_core::contract::picker::PickerIntent::LookupPdf { path } = clue
                         && let Some(at) = window.picker.drawn()
                     {
                         window.picker.press(
@@ -965,8 +970,7 @@ impl PickerApplication {
             {
                 if let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible()) {
                     if from_shortcut && welcome.waiting_for_shortcut() {
-                        // Welcome cannot start a practice session through a scene button yet.
-                        welcome.cancel_practice();
+                        window.picker.practice();
                         return;
                     } else {
                         welcome.present(
@@ -1017,6 +1021,12 @@ impl PickerApplication {
                 let picker = Rc::clone(&window.picker);
                 let state = Rc::downgrade(self);
                 window.window.connect_close_request(move |window| {
+                    if let Some(at) = picker.drawn() {
+                        picker.press(at, PickerTouch::Leave {});
+                    }
+                    if picker.finish_practice(window.upcast_ref()) {
+                        return glib::Propagation::Stop;
+                    }
                     if let Some(state) = state.upgrade() {
                         if state.hold.borrow().is_some() || picker.scene.borrow().as_ref().is_some_and(|s| s.stays) {
                             picker.step_aside(window);

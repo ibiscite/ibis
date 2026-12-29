@@ -32,7 +32,52 @@ impl Picker {
         };
         let ok = match task {
             PickerTask::Close {} => {
+                if !self.finish_practice(&window) {
+                    self.step_aside(&window);
+                }
+                true
+            }
+            PickerTask::PracticeComplete { citation, items } => {
+                let Some(view) = self
+                    .welcome
+                    .get()
+                    .filter(|v| window.is_modal() && v.waiting_for_shortcut())
+                else {
+                    return PickerOutcome::Failed {};
+                };
+                let works = items
+                    .iter()
+                    .cloned()
+                    .map(ibis_core::contract::CitationItem::new)
+                    .collect();
+                view.practice_landed(citation.clone(), works);
+                self.finish_practice(&window)
+            }
+            PickerTask::Reload {} => {
+                self.open(false, true);
+                true
+            }
+            PickerTask::ResetPosition {} => {
+                // A fresh surface lets the compositor place the same GTK tree again.
+                window.set_visible(false);
+                gtk::prelude::WidgetExt::unrealize(&window);
+                window.present();
+                self.search.grab_focus_without_selecting();
+                true
+            }
+            PickerTask::Home { page } => {
+                if page != "library" {
+                    return PickerOutcome::Failed {};
+                }
                 self.step_aside(&window);
+                self.search.activate_action("app.ibis-window", None).is_ok()
+            }
+            PickerTask::Help {} => {
+                self.show_key_help(&window);
+                true
+            }
+            PickerTask::ChooseLibrary {} => {
+                self.open_chooser(false);
                 true
             }
             PickerTask::Copy { text, html, rtf } => {
@@ -78,10 +123,18 @@ impl Picker {
                 }
                 return chosen(dialog.open_future(Some(&window)).await);
             }
-            PickerTask::SaveFile { title, name } => {
+            PickerTask::SaveFile { title, name, replace } => {
                 let _outside = Outside::new(self);
                 let dialog = gtk::FileDialog::builder().title(title).initial_name(name).build();
-                return chosen(dialog.save_future(Some(&window)).await);
+                let result = dialog.save_future(Some(&window)).await;
+                if !replace
+                    && result
+                        .as_ref()
+                        .is_ok_and(|file| file.query_exists(gio::Cancellable::NONE))
+                {
+                    return PickerOutcome::Failed {};
+                }
+                return chosen(result);
             }
             PickerTask::Settings { page } => {
                 if self.search.activate_action("app.settings", None).is_err() {
@@ -115,11 +168,9 @@ impl Picker {
             }
             PickerTask::Permission { .. }
             | PickerTask::Capture { .. }
-            | PickerTask::Home { .. }
-            | PickerTask::ChooseLibrary {}
             | PickerTask::CheckDocument {}
-            | PickerTask::Help {}
-            | PickerTask::PracticeComplete { .. } => false,
+            | PickerTask::Chosen { .. }
+            | PickerTask::Drag { .. } => false,
         };
         if ok {
             PickerOutcome::Done {}
@@ -158,10 +209,11 @@ impl Picker {
         }
         // Linux has no Word automation. Never substitute an unrequested plain citation.
         if (grant.action != DeliveryAction::Copy && (grant.word.is_some() || grant.over.is_some()))
+            || grant.before.is_some()
             || grant.action == DeliveryAction::SendToEditor
             || grant.text.contains('\0')
         {
-            return DeliveryEffect::WriteFailed {};
+            return DeliveryEffect::Stopped {};
         }
         if grant.action == DeliveryAction::Copy {
             return if self

@@ -54,11 +54,12 @@ impl Picker {
             return false;
         };
         let picker = Rc::downgrade(self);
+        let library_file = self.library_file.borrow().clone();
         preview_window::open(
             &app,
             self.preview_client(),
             preview_client::item_target(item),
-            self.library_file.borrow().clone(),
+            library_file,
             location,
             move |next| {
                 if let Some(picker) = picker.upgrade() {

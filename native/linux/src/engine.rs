@@ -116,6 +116,7 @@ pub enum Turn {
         /// The app the picker was summoned over, when Linux can name it.
         app: Option<crate::desktop_focus::App>,
     },
+    Practice(ibis_core::contract::picker::PickerPracticeOpenRequest),
     ReadSettings,
     CopyRecent(RecentAction, Option<String>),
     ChangeSettings(SettingsChangeRequest),
@@ -178,6 +179,29 @@ impl Stream {
                 self.writer_token = writer_token;
                 self.open(editor, file, reload, summoned, paste_ready, foreground_document)
                     .map(|opened| Reply::Opened(Box::new(opened), None))
+            }
+            Turn::Practice(practice) => {
+                if !self.subscribed {
+                    self.subscribe()?;
+                }
+                let opened = self.request_library_open(&PickerOpenRequest {
+                    language: practice.language,
+                    practice: Some(practice),
+                    choose: None,
+                    app: None,
+                    app_run: None,
+                    history_document: None,
+                    writer_token: None,
+                    editor: None,
+                    file: None,
+                    identity: None,
+                    site: None,
+                    presentation: None,
+                    reload: false,
+                    resume: false,
+                    summoned: Some(true),
+                })?;
+                Ok(Reply::Opened(Box::new(opened), None))
             }
             Turn::CopyRecent(copy, file) => {
                 let action = SystemAction::Recent { copy };
@@ -257,6 +281,8 @@ impl Stream {
             self.subscribe()?;
         }
         let opened = self.request_library_open(&PickerOpenRequest {
+            choose: None,
+            practice: None,
             app_run: editor.is_none().then(|| app_run().to_owned()),
             history_document: None,
             writer_token: self.writer_token.clone(),
@@ -525,7 +551,7 @@ mod tests {
             let path = file.unwrap().path();
             let name = path.file_stem().unwrap().to_string_lossy().into_owned();
             let transcript: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-            // Requests and replies in wire order; the shell's acknowledgement of a grant is a DeliveryAck.
+            // Requests and replies in wire order.
             let frames: Vec<&Value> = transcript["transcript"]
                 .as_array()
                 .unwrap()
@@ -552,6 +578,7 @@ mod tests {
             match decoded {
                 Err(error) if reply.get("error").is_some() => {
                     assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name} turn {index}");
+                    assert!(!error.to_string().is_empty(), "{name} turn {index}");
                 }
                 decoded => decoded.unwrap_or_else(|error| panic!("{name} turn {index}: {error}")),
             }
@@ -561,17 +588,9 @@ mod tests {
             let (_, id, reply) = &turns[&(name.to_owned(), index)];
             (reply.clone(), *id)
         };
-        for refused in [
-            "settings-change.refused",
-            "picker-deliver.refused",
-            "picker-act.refused-in-practice",
-        ] {
-            let (reply, id) = turn(refused, 0);
-            let error = decode::<Value>(reply, id).unwrap_err();
-            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{refused}");
-            // The engine's finished words, never a shell's own.
-            assert!(!error.to_string().is_empty(), "{refused}");
-        }
+        let (reply, id) = turn("settings-change.refused", 0);
+        let error = decode::<Value>(reply, id).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         // A reply to another request is never taken for this one.
         let (reply, id) = turn("library-open", 0);
         assert_eq!(

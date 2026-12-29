@@ -51,6 +51,9 @@ impl Picker {
         if let Some(demo) = crate::demo_window::current() {
             demo.observe(old.as_deref(), &scene);
         }
+        if self.picker_size.replace(scene.size) != scene.size {
+            self.fit_frame();
+        }
         self.assign_field();
         self.set_status("");
         let old = old.as_deref().filter(|s| s.opening == scene.opening);
@@ -102,6 +105,24 @@ impl Picker {
             self.draw_footer(&scene, old);
         }
         self.draw_panel(&scene, old);
+        // The menu has its own input method and cursor. Filtering must
+        // never change the citation search or consume a typing number.
+        if let Some(PickerPanel::Menu { title, .. }) = &scene.panel {
+            if self.filter.placeholder_text().as_deref() != Some(title) {
+                self.filter.set_placeholder_text(Some(title));
+                self.filter.update_property(&[gtk::accessible::Property::Label(title)]);
+            }
+            if !self.filter.is_child_visible() {
+                self.filter.set_text("");
+                self.fields.set_visible_child(&self.filter);
+                self.filter.grab_focus();
+            }
+        } else if self.filter.is_child_visible() {
+            self.fields.set_visible_child(&self.search);
+            if !self.composing.get() && !matches!(scene.panel, Some(PickerPanel::Details { .. })) {
+                self.search.grab_focus_without_selecting();
+            }
+        }
         if let Some(change) = scene.announcement.as_ref() {
             self.announce_change(&self.search.text(), change);
         }
@@ -408,6 +429,15 @@ impl Picker {
                     button.add_css_class("suggested-action");
                 } else {
                     button.remove_css_class("suggested-action");
+                    if let Some(data) = scene.buttons.iter().find(|b| &b.id == id)
+                        && let Some(icon) = &data.symbol
+                        && button.icon_name().as_deref() != Some(icon)
+                    {
+                        button.set_icon_name(icon);
+                        if let Some(key) = data.keys.first() {
+                            button.set_tooltip_text(Some(&format!("{}  {}", data.label, keys::shown(key))));
+                        }
+                    }
                 }
                 last = button.upcast();
             }
@@ -529,9 +559,15 @@ fn paint_button(button: &gtk::Button, scene: &PickerScene, data: &PickerButton) 
     } else {
         &data.label
     });
+    if narrow || scene.format_button.as_ref() == Some(&data.id) {
+        title.set_wrap(false);
+        title.set_ellipsize(pango::EllipsizeMode::End);
+    }
     title.set_hexpand(true);
     line.append(&title);
-    if let Some(key) = data.keys.first() {
+    if let Some(key) = data.keys.first()
+        && scene.format_button.as_ref() != Some(&data.id)
+    {
         let key = gtk::Label::new(Some(&keys::shown(key)));
         if !narrow {
             key.add_css_class("dim-label");
@@ -590,6 +626,7 @@ pub(super) fn same_buttons<'a>(
 ) -> bool {
     ids.all(|id| {
         in_footer(old, id) == in_footer(scene, id)
+            && (old.main.as_ref() == Some(id)) == (scene.main.as_ref() == Some(id))
             && (scene.format_button.as_ref() != Some(id) || old.format == scene.format)
             && old.buttons.iter().find(|b| &b.id == id) == scene.buttons.iter().find(|b| &b.id == id)
     })

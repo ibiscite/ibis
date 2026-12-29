@@ -222,7 +222,6 @@ picker-chosen-count = 已选择 { $count } 项
 picker-result-count = { $count ->
    *[other] { $count } 个结果
 }
-picker-native-reference-count = 已选择 { $count } 项
 picker-native-resumed-minutes = { $count ->
    *[other] 从上次离开的地方继续，{ $count } 分钟前
 }
@@ -731,7 +730,6 @@ picker-native-photo-page = 印刷页码
 picker-native-photo-copy = 复制所选文字和页码
 picker-native-photo-invalid = 请输入一个页码，并选中要复制的文字。
 picker-native-photo-unreadable = Ibis 无法读取此页。请选择仅含一页内容的清晰 JPEG 或 PNG 图片。
-picker-native-photo-reader = 要从照片读取书页，请安装 Tesseract（tesseract-ocr 软件包）及其英语语言数据。
 picker-native-photo-language = 请在 Windows 设置中安装适用于你所用语言的文字识别功能，然后重试。
 picker-native-photo-prefix = p.
 picker-native-search-from-screen = 从屏幕搜索

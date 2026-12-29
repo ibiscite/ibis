@@ -3671,7 +3671,6 @@ picker-native-photo-page = Printed page
 picker-native-photo-copy = Copy Selection with Page
 picker-native-photo-invalid = Enter one page number and select the words to copy.
 picker-native-photo-unreadable = Ibis couldn’t read this page. Choose a clear JPEG or PNG of one page.
-picker-native-photo-reader = To read a page from a photo, install Tesseract (the tesseract-ocr package) and its English language data.
 picker-native-photo-language = Install text recognition for your language in Windows Settings, then try again.
 # Abbreviation before the verified number in a copied quotation, as in “The orchard” (p. 27).
 picker-native-photo-prefix = p.
@@ -3717,7 +3716,6 @@ picker-citation-not-read = Ibis can’t change the citation at the cursor. Retur
 picker-text-citation-not-read = Ibis can’t change the citation at the cursor. Return puts a new one there.
 picker-only-in-document = Your library doesn’t have this work, so Ibis can’t cite it again.
 picker-native-move-later = Move Later
-picker-native-reference-count = { $count } chosen
 picker-native-read-locator = { $term } { $value }
 picker-native-read-prefix = “{ $text }” before
 picker-native-read-more =

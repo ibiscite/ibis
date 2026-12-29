@@ -1,7 +1,7 @@
 //! Panels replace the list except for Paper, which opens alongside it.
 use super::*;
 use ibis_core::contract::citation::{CitationForm, Locator};
-use ibis_core::contract::picker::PickerDetailControl;
+use ibis_core::contract::picker::{PickerDetailControl, PickerLocator};
 
 impl Picker {
     pub(super) fn draw_panel(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
@@ -108,6 +108,7 @@ impl Picker {
             Some(PickerPanel::Details {
                 reference,
                 forms,
+                locators,
                 close,
                 ..
             }) => {
@@ -117,6 +118,7 @@ impl Picker {
                         && let Some(PickerPanel::Details {
                             reference: i,
                             forms: previous,
+                            locators: old_locators,
                             ..
                         }) = &old.panel
                         && old
@@ -129,6 +131,18 @@ impl Picker {
                         let title = editor.first_child().and_downcast::<gtk::Label>().unwrap();
                         if title.text() != item.label {
                             title.set_text(&item.label);
+                        }
+                        if !old_locators
+                            .iter()
+                            .map(|l| (l.term, &l.name))
+                            .eq(locators.iter().map(|l| (l.term, &l.name)))
+                            && let Some(rows) = title.next_sibling().and_downcast::<gtk::ListBox>()
+                            && let Some(kind) = rows.row_at_index(0).and_downcast::<adw::ComboRow>()
+                            && let Some(locator) = rows.row_at_index(1).and_downcast::<adw::EntryRow>()
+                        {
+                            self.assigning.set(true);
+                            set_locators(&kind, &locator, item, locators);
+                            self.assigning.set(false);
                         }
                         if previous != forms
                             && let Some(form) = title
@@ -145,7 +159,7 @@ impl Picker {
                         return;
                     }
                     let body = panel_box();
-                    let locator = self.details(&body, item, forms);
+                    let locator = self.details(&body, item, forms, locators);
                     self.close_button(&body, scene, close, None);
                     self.panel.set_child(Some(&body));
                     if !self.composing.get() {
@@ -391,23 +405,24 @@ impl Picker {
         form.set_visible(names.len() > 1);
     }
 
-    fn details(self: &Rc<Self>, fields: &gtk::Box, entry: &PickerReference, choices: &[CitationForm]) -> adw::EntryRow {
-        let locators = self.locators.borrow();
+    fn details(
+        self: &Rc<Self>,
+        fields: &gtk::Box,
+        entry: &PickerReference,
+        choices: &[CitationForm],
+        locators: &[PickerLocator],
+    ) -> adw::EntryRow {
         fields.append(&heading(&entry.label));
         let rows = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .css_classes(["boxed-list"])
             .build();
-        let locator_names: Vec<_> = locators.iter().map(|option| option.name.as_str()).collect();
         let kind = adw::ComboRow::builder()
             .title(word("citation-details-locator-type"))
-            .model(&gtk::StringList::new(&locator_names))
             .build();
-        let kinds = locators.iter().position(|option| option.term == entry.locator_kind);
-        kind.set_selected(kinds.unwrap_or(0) as u32);
+        let locator = adw::EntryRow::new();
+        set_locators(&kind, &locator, entry, locators);
         rows.append(&kind);
-        let name = locator_names.get(kind.selected() as usize).copied().unwrap_or("");
-        let locator = adw::EntryRow::builder().title(name).build();
         if let Some(value) = &entry.details.locator {
             locator.set_text(&value.value);
         }
@@ -428,6 +443,7 @@ impl Picker {
         self.set_forms(&form, entry, choices);
         rows.append(&form);
         fields.append(&rows);
+        self.bind_detail_tabs(&rows);
 
         // A reply for a previous keystroke can still be on screen. Name
         // exactly the field that changed so the engine can merge this edit.
@@ -450,13 +466,18 @@ impl Picker {
                 }
                 let drawn = picker.scene.borrow();
                 let Some(scene) = drawn.as_deref() else { return };
-                let Some(PickerPanel::Details { reference, forms, .. }) = &scene.panel else {
+                let Some(PickerPanel::Details {
+                    reference,
+                    forms,
+                    locators,
+                    ..
+                }) = &scene.panel
+                else {
                     return;
                 };
                 let Some(item) = scene.citation.as_ref().and_then(|c| c.references.get(*reference)) else {
                     return;
                 };
-                let locators = picker.locators.borrow();
                 let selected = locators.get(kind.selected() as usize);
                 let locator_kind = selected.map_or(item.locator_kind, |option| option.term);
                 let mut details = item.details.clone();
@@ -517,6 +538,85 @@ impl Picker {
         form.connect_selected_notify(move |_| changed(PickerDetailControl::ShowAs));
         locator
     }
+
+    fn bind_detail_tabs(self: &Rc<Self>, rows: &gtk::ListBox) {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let picker = Rc::downgrade(self);
+        keys.connect_key_pressed(glib::clone!(
+            #[weak]
+            rows,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, key, _, mods| {
+                use PickerDetailControl::*;
+                use glib::Propagation::{Proceed, Stop};
+                let Some(picker) = picker.upgrade() else { return Proceed };
+                let mods = mods & gtk::accelerator_get_default_mod_mask();
+                if picker.composing.get()
+                    || !matches!(key, gdk::Key::Tab | gdk::Key::ISO_Left_Tab)
+                    || !(mods - gdk::ModifierType::SHIFT_MASK).is_empty()
+                    || rows
+                        .root()
+                        .and_then(|root| root.focus())
+                        .is_some_and(|w| w.ancestor(gtk::Popover::static_type()).is_some())
+                {
+                    return Proceed;
+                }
+                let scene = picker.scene.borrow();
+                let Some(PickerPanel::Details { tab_order, .. }) = scene.as_deref().and_then(|s| s.panel.as_ref())
+                else {
+                    return Proceed;
+                };
+                let Some(current) = rows.focus_child() else {
+                    return Proceed;
+                };
+                let mut controls = tab_order
+                    .iter()
+                    .filter_map(|control| {
+                        rows.row_at_index(match control {
+                            LocatorKind => 0,
+                            LocatorValue => 1,
+                            Prefix => 2,
+                            Suffix => 3,
+                            ShowAs => 4,
+                        })
+                    })
+                    .filter(|row| row.is_visible() && row.is_sensitive());
+                let mut next = || {
+                    if mods.is_empty() {
+                        controls.next()
+                    } else {
+                        controls.next_back()
+                    }
+                };
+                while let Some(row) = next() {
+                    if row.upcast_ref::<gtk::Widget>() == &current {
+                        if let Some(target) = next() {
+                            target.grab_focus();
+                        } else {
+                            picker.search.grab_focus_without_selecting();
+                        }
+                        return Stop;
+                    }
+                }
+                Proceed
+            }
+        ));
+        rows.add_controller(keys);
+    }
+}
+
+fn set_locators(kind: &adw::ComboRow, locator: &adw::EntryRow, item: &PickerReference, locators: &[PickerLocator]) {
+    let names: Vec<_> = locators.iter().map(|l| l.name.as_str()).collect();
+    kind.set_model(Some(&gtk::StringList::new(&names)));
+    kind.set_sensitive(!names.is_empty());
+    let selected = locators
+        .iter()
+        .position(|l| l.term == item.locator_kind)
+        .unwrap_or_default();
+    kind.set_selected(selected as u32);
+    locator.set_title(names.get(selected).copied().unwrap_or_default());
 }
 
 pub(super) fn panel_box() -> gtk::Box {

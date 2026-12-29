@@ -134,7 +134,8 @@ pub fn binding(key: gdk::Key, modifiers: gdk::ModifierType) -> String {
     parts.join("+")
 }
 
-pub fn matches(keys: &[Binding], key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+#[cfg(test)]
+fn matches(keys: &[Binding], key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
     Binding::parse(&binding(key, modifiers)).is_some_and(|pressed| keys.contains(&pressed))
 }
 

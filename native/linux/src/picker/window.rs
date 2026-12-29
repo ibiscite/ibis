@@ -46,6 +46,7 @@ impl Picker {
         status.set_visible(false);
         let panel = scroller();
         let paper = scroller();
+        paper.set_max_content_width(layout_tokens::PICKER_SIDE_WIDTH as i32);
         let results_page = bar();
         results_page.set_vexpand(true);
         scrolled.set_hexpand(true);
@@ -74,7 +75,13 @@ impl Picker {
                 .build();
         }
 
-        header.set_title_widget(Some(&search));
+        let filter = gtk::Entry::builder().hexpand(true).css_classes(["ibis-search"]).build();
+        filter.set_icon_from_icon_name(gtk::EntryIconPosition::Primary, Some("system-search-symbolic"));
+        let fields = gtk::Stack::new();
+        fields.set_hexpand(true);
+        fields.add_child(&search);
+        fields.add_child(&filter);
+        header.set_title_widget(Some(&fields));
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         // The header's bottom line is the first of the band dividers.
@@ -112,6 +119,8 @@ impl Picker {
         window.add_breakpoint(compact);
         let picker = Rc::new(Picker {
             search,
+            fields,
+            filter,
             results,
             list: scrolled.clone(),
             above,
@@ -159,7 +168,6 @@ impl Picker {
             undo_offered: Cell::default(),
             told_newer_settings: Cell::default(),
             forms: RefCell::default(),
-            locators: RefCell::default(),
         });
         // Wait for GTK to lay the rows out before measuring their edges. Scroll
         // and allocation notifications can arrive together in one frame.
@@ -208,6 +216,22 @@ impl Picker {
             }
         });
         self.watch_preedit(&self.search);
+        self.watch_preedit(&self.filter);
+        let weak = Rc::downgrade(self);
+        self.filter.connect_changed(move |filter| {
+            if let Some(picker) = weak.upgrade()
+                && !picker.composing.get()
+                && filter.is_child_visible()
+                && let Some(at) = picker.drawn()
+            {
+                picker.press(
+                    at,
+                    PickerTouch::Filter {
+                        text: filter.text().into(),
+                    },
+                );
+            }
+        });
     }
 
     pub(super) fn watch_preedit(self: &Rc<Self>, field: &impl IsA<gtk::Editable>) {
@@ -216,9 +240,11 @@ impl Picker {
             text.connect_preedit_changed(move |_, preedit| {
                 let Some(picker) = weak.upgrade() else { return };
                 // A held Return must stop even before the input method commits text.
-                if !picker.composing.replace(!preedit.is_empty()) && !preedit.is_empty()
-                    && let Some(at)=picker.drawn() {
-                    picker.press(at,PickerTouch::Composing {});
+                if !picker.composing.replace(!preedit.is_empty())
+                    && !preedit.is_empty()
+                    && let Some(at) = picker.drawn()
+                {
+                    picker.press(at, PickerTouch::Composing {});
                 }
                 // GTK commits the preedit after clearing it. Let that change take its
                 // typing number before considering a replacement queued during composition.

@@ -85,7 +85,7 @@ impl Picker {
     ) -> &settings::Welcome {
         self.step_aside(window);
         let view = self.welcome.get_or_init(|| {
-            let view = settings::Welcome::new(
+            settings::Welcome::new(
                 window,
                 Rc::clone(self.settings_declaration()),
                 glib::clone!(
@@ -96,11 +96,7 @@ impl Picker {
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move || {
-                        if let Some(view) = picker.welcome.get() {
-                            view.cancel_practice();
-                        }
-                    }
+                    move || picker.practice()
                 ),
                 glib::clone!(
                     #[weak(rename_to = picker)]
@@ -112,8 +108,7 @@ impl Picker {
                     self,
                     move |window| picker.allow_paste(window)
                 )),
-            );
-            view
+            )
         });
         view.present(shortcut, status);
         // Discovery also finds the libraries already on this computer.

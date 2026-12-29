@@ -30,7 +30,11 @@ impl Picker {
                 .search
                 .root()
                 .and_downcast::<adw::ApplicationWindow>()
-                .is_some_and(|w| w.visible_dialog().is_some() || gtk::prelude::GtkWindowExt::focus(&w).is_some_and(|f|f.ancestor(gtk::Popover::static_type()).is_some()))
+                .is_some_and(|w| {
+                    w.visible_dialog().is_some()
+                        || gtk::prelude::GtkWindowExt::focus(&w)
+                            .is_some_and(|f| f.ancestor(gtk::Popover::static_type()).is_some())
+                })
         {
             return if repeat && matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) {
                 Stop
@@ -57,6 +61,50 @@ impl Picker {
                     .is_some_and(|l| l.selection_bounds().is_some()))
         {
             return Proceed;
+        }
+        // A menu's main button supersedes the citation shortcut behind it.
+        if let Some(PickerPanel::Menu { groups, marked, .. }) = &scene.panel
+            && mods.is_empty()
+        {
+            let focused = focus
+                .as_ref()
+                .filter(|f| f.is_ancestor(&self.panel) && f.is::<gtk::Button>())
+                .map(|f| f.widget_name());
+            let at = Drawn::new(scene, self.clipboard_changes.get());
+            if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) {
+                if !repeat && let Some(id) = focused.as_deref().or(scene.main.as_deref()) {
+                    self.press(
+                        at,
+                        PickerTouch::Button {
+                            id: id.into(),
+                            on: None,
+                        },
+                    );
+                }
+                return Stop;
+            }
+            if matches!(key, gdk::Key::Up | gdk::Key::Down) {
+                let mut choices = groups.iter().flat_map(|g| &g.buttons);
+                let current = focused.as_deref().or(marked.as_deref());
+                let id = if key == gdk::Key::Down {
+                    choices.find(|id| Some(id.as_str()) == current);
+                    choices.next()
+                } else {
+                    choices.take_while(|id| Some(id.as_str()) != current).last()
+                };
+                if let Some(id) = id
+                    && let Some(menu) = panels::contents(&self.panel).and_then(|body| body.last_child())
+                    && let Some(button) = std::iter::successors(menu.first_child(), gtk::Widget::next_sibling)
+                        .find(|b| b.is::<gtk::Button>() && b.widget_name() == *id)
+                {
+                    button.grab_focus();
+                    self.press(at, PickerTouch::Mark { id: id.clone() });
+                }
+                return Stop;
+            }
+            if focused.is_some() && (key.to_unicode().is_some() || key == gdk::Key::BackSpace) {
+                self.filter.grab_focus_without_selecting();
+            }
         }
         let what = if let Some(shortcut) = shortcut(scene, key, mods, repeat) {
             match shortcut {

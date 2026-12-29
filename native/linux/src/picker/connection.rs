@@ -28,6 +28,7 @@ enum Incoming {
 #[derive(Clone, Copy)]
 enum Request {
     Open,
+    Practice,
     Library,
     Settings,
     Email,
@@ -42,6 +43,7 @@ impl Request {
     fn of(turn: &Turn) -> Self {
         match turn {
             Turn::Open { .. } => Self::Open,
+            Turn::Practice(_) => Self::Practice,
             Turn::ChooseLibrary(_)
             | Turn::ChooseZotero
             | Turn::StartLibrary(_)
@@ -50,7 +52,7 @@ impl Request {
             Turn::ReadSettings | Turn::Discover => Self::Settings,
             Turn::ChangeSettings(Change::SetUnpaywallEmail { .. }) => Self::Email,
             Turn::ChangeSettings(Change::ClearHistory {}) => Self::History,
-            Turn::ChangeSettings(Change::FinishWelcome{..}) => Self::FinishWelcome,
+            Turn::ChangeSettings(Change::FinishWelcome { .. }) => Self::FinishWelcome,
             Turn::ChangeSettings(_) => Self::Preference,
             _ => Self::Other,
         }
@@ -142,8 +144,23 @@ impl Picker {
                     return;
                 };
                 match item {
-                    Incoming::News(Event::Scene { scene }) => picker.draw(scene),
-                    Incoming::News(Event::Task {task}) => {
+                    Incoming::News(Event::Scene { scene }) => {
+                        if picker.opening.get() == Some(scene.opening) {
+                            picker.draw(scene);
+                            if let Some(view) = picker.welcome.get().filter(|v| v.waiting_for_shortcut())
+                                && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                                && window.is_modal()
+                            {
+                                view.practice_progress(!picker.search.text().is_empty());
+                                if !window.is_visible() {
+                                    picker.fit_frame();
+                                    window.present();
+                                    picker.search.grab_focus_without_selecting();
+                                }
+                            }
+                        }
+                    }
+                    Incoming::News(Event::Task { task }) => {
                         let _ = tasks.send(task);
                     }
                     Incoming::News(Event::Settings { .. }) => picker.native(Turn::ReadSettings),
@@ -214,12 +231,36 @@ impl Picker {
         });
     }
 
+    pub(super) fn practice(&self) {
+        if let Some(request) = self.welcome.get().and_then(|view| view.practice_request()) {
+            self.native(Turn::Practice(request));
+        }
+    }
+
+    // Only the sample is modal over Welcome. Release the modal relationship
+    // before resuming the real library and returning focus to the sheet.
+    pub(super) fn finish_practice(&self, window: &gtk::Window) -> bool {
+        let Some(view) = self.welcome.get().filter(|_| window.is_modal()) else {
+            return false;
+        };
+        self.step_aside(window);
+        window.set_modal(false);
+        window.set_transient_for(None::<&gtk::Window>);
+        view.window().set_transient_for(Some(window));
+        view.cancel_practice();
+        if view.is_visible() {
+            view.window().present();
+        }
+        self.open(false, false);
+        true
+    }
+
     pub(super) fn copy_recent(&self, action: RecentAction) {
         self.native(Turn::CopyRecent(action, self.open_library()));
     }
 
     pub(super) fn native(&self, turn: Turn) {
-        if matches!(Request::of(&turn), Request::Open | Request::Library) {
+        if matches!(Request::of(&turn), Request::Open | Request::Practice | Request::Library) {
             self.opening.set(None);
             self.cancel_speech();
             self.typed.set(0);
@@ -229,9 +270,11 @@ impl Picker {
     }
 
     fn reply(self: &Rc<Self>, result: io::Result<Reply>, kind: Request) {
-        if matches!(kind, Request::FinishWelcome) && let Some(view)=self.welcome.get() {
-            let status=result.as_ref().map(|_|()).map_err(|e|e.to_string());
-            view.finish_reply(status.as_ref().map(|_|()).map_err(String::as_str));
+        if matches!(kind, Request::FinishWelcome)
+            && let Some(view) = self.welcome.get()
+        {
+            let status = result.as_ref().map(|_| ()).map_err(|e| e.to_string());
+            view.finish_reply(status.as_ref().map(|_| ()).map_err(String::as_str));
         }
         if matches!(kind, Request::Email)
             && let Some(view) = self.settings.get()
@@ -239,6 +282,20 @@ impl Picker {
             view.unpaywall_email_finished(result.is_ok());
         }
         match result {
+            Ok(Reply::Opened(opened, _)) if matches!(kind, Request::Practice) => {
+                let Some(view) = self.welcome.get().filter(|v| v.waiting_for_shortcut()) else {
+                    self.open(false, false);
+                    return;
+                };
+                let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
+                    return;
+                };
+                self.forms.replace(opened.forms);
+                self.opening.set(Some(opened.revision));
+                view.window().set_transient_for(None::<&gtk::Window>);
+                window.set_transient_for(Some(view.window()));
+                window.set_modal(true);
+            }
             Ok(Reply::Opened(opened, saved)) => {
                 if let Some(saved) = saved {
                     self.file.take();
@@ -308,6 +365,13 @@ impl Picker {
                             view.rejected_preference();
                         }
                     }
+                    Request::Practice => {
+                        if let Some(view) = self.welcome.get() {
+                            view.cancel_practice();
+                        }
+                        self.show_library_problem(&text);
+                        self.open(false, false);
+                    }
                     Request::Open => {
                         if let Some(first) = self.first_open.take() {
                             first(false);
@@ -338,7 +402,6 @@ impl Picker {
         self.library_file
             .replace(opened.libraries.first().and_then(|lib| lib.file.clone()));
         self.library_extensions.replace(opened.library_extensions);
-        self.locators.replace(opened.locators);
         self.forms.replace(opened.forms);
         let _ = self
             .search

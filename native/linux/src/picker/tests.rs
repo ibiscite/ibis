@@ -188,6 +188,8 @@ fn scene(number: u64, count: usize) -> PickerScene {
         main: Some("Send".into()),
         footer: vec![],
         stays: false,
+        size: PickerSize::default(),
+        tour_step: None,
         announcement: None,
     }
 }
@@ -263,7 +265,7 @@ fn a_click_finishing_after_a_redraw_names_its_own_scene() {
     let copy = PickerTaskNews {
         opening: 8,
         id: DeliveryId::try_from("b".repeat(32)).unwrap(),
-        clipboard_guard:Some(count),
+        clipboard_guard: Some(count),
         task: PickerTask::Copy {
             text: "Lanterns".into(),
             html: None,
@@ -317,7 +319,13 @@ fn typing_and_preedit_survive_a_late_field_assignment() {
     assert_eq!(picker.search.text(), "V");
     let text = picker.search.delegate().and_downcast::<gtk::Text>().unwrap();
     text.emit_by_name::<()>("preedit-changed", &[&"あ"]);
-    assert!(matches!(rx.try_recv(),Ok(Message::Press(PickerPress{what:PickerTouch::Composing{},..}))));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            what: PickerTouch::Composing {},
+            ..
+        }))
+    ));
     show(2, 1, 2);
     assert_eq!(picker.search.text(), "V");
     text.emit_by_name::<()>("preedit-changed", &[&""]);
@@ -452,6 +460,7 @@ fn a_message_comes_and_goes_without_moving_the_search_or_the_citation() {
     assert!(quiet[1].0 > quiet[0].0, "the citation is under the search");
     let mut changed = scene(2, 1);
     changed.says.push(PickerSay {
+        outside: None,
         id: 1,
         text: "One invented message".into(),
         kind: PickerSayKind::Done,
@@ -508,7 +517,7 @@ fn a_repeated_task_closes_only_once_and_answers_once() {
     let task = PickerTaskNews {
         opening: 8,
         id: DeliveryId::try_from("a".repeat(32)).unwrap(),
-        clipboard_guard:None,
+        clipboard_guard: None,
         task: PickerTask::Close {},
     };
     window.present();
@@ -525,7 +534,10 @@ fn a_repeated_task_closes_only_once_and_answers_once() {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
-    use ibis_core::contract::{citation::LocatorTerm, picker::PickerDetails};
+    use ibis_core::contract::{
+        citation::LocatorTerm,
+        picker::{PickerDetailControl, PickerDetails, PickerLocator},
+    };
     let PickerWindow { window, picker } = window();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     picker.sender.replace(Some(tx));
@@ -541,18 +553,23 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
         locator_kind: LocatorTerm::Page,
         menu: vec![],
     };
-    picker.locators.replace(vec![PickerLocator {
-        term: LocatorTerm::Page,
-        name: "Page".into(),
-        short_name: "p.".into(),
-    }]);
     let draw = |n, reference, refs| {
         let mut next = scene(n, 1);
         next.citation.as_mut().unwrap().references = refs;
         next.panel = Some(PickerPanel::Details {
             reference,
+            locators: vec![PickerLocator {
+                term: LocatorTerm::Page,
+                name: "Page".into(),
+                short_name: "p.".into(),
+            }],
+            tab_order: vec![
+                PickerDetailControl::LocatorValue,
+                PickerDetailControl::Suffix,
+                PickerDetailControl::Prefix,
+            ],
             forms: vec![],
-            examples:None,
+            examples: None,
             close: "Keep".into(),
         });
         picker.draw(Arc::new(next));
@@ -574,7 +591,7 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     assert_eq!(focus(), field);
     entry.insert_text("1", &mut 1);
     assert!(matches!(rx.try_recv(),Ok(Message::Press(PickerPress{
-        opening:8,scene:2,what:PickerTouch::Details{reference:1,details,control:ibis_core::contract::picker::PickerDetailControl::LocatorValue,locator_kind:LocatorTerm::Page},..
+        opening:8,scene:2,what:PickerTouch::Details{reference:1,details,control:PickerDetailControl::LocatorValue,locator_kind:LocatorTerm::Page},..
     })) if details.locator.as_ref().is_some_and(|l|l.value=="114")));
     window.destroy();
 }
@@ -607,13 +624,13 @@ fn a_menu_and_a_paper_keep_focus_and_scroll_when_news_arrives() {
                     about: None,
                     groups: vec![PickerButtonGroup { label: None, buttons }],
                     marked: None,
-                    preview:None,
+                    preview: None,
                 }
             } else {
                 PickerPanel::Paper {
                     item: next.sections[0].rows[0].id.clone(),
                     close: "Keep".into(),
-                    buttons:vec![],
+                    buttons: vec![],
                     paper: Box::new(PickerPeek {
                         sentence: None,
                         menu: vec![],

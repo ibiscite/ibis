@@ -35,8 +35,7 @@ use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryId, PasteUncertainty, PickerAnnouncement, PickerForm,
-    PickerLibraryCondition, PickerLocator, PickerOpenResult, PickerResultAnnouncement, PickerSectionKind,
-    TrayLibraryCommand,
+    PickerLibraryCondition, PickerOpenResult, PickerResultAnnouncement, PickerSectionKind, TrayLibraryCommand,
 };
 use ibis_core::contract::picking::*;
 use ibis_core::contract::settings::{
@@ -135,6 +134,8 @@ struct PendingSpeech {
 
 struct Picker {
     search: gtk::Entry,
+    filter: gtk::Entry,
+    fields: gtk::Stack,
     composing: Cell<bool>,
     assigning: Cell<bool>,
     typed: Cell<u64>,
@@ -182,7 +183,6 @@ struct Picker {
     undo_offered: Cell<u64>,
     told_newer_settings: Cell<Option<ibis_core::contract::Fingerprint>>,
     forms: RefCell<Vec<PickerForm>>,
-    locators: RefCell<Vec<PickerLocator>>,
 }
 
 /// The desktop's title bar buttons without Minimize and Maximize.
