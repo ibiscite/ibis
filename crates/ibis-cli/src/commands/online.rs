@@ -2,9 +2,12 @@ use super::*;
 
 pub(super) fn declare_lookup(method: Method, subcommand: Command) -> Command {
     let flag = flags(method);
+    let prefixes = ibis_engine::online::catalogue_search::SOURCES
+        .map(|s| format!("{}:", s.id()))
+        .join(", ");
     subcommand
     .group(clap::ArgGroup::new("lookup-input").args(["identifier", "pdf"]).required(true))
-    .arg(Arg::new("identifier").value_name("REFERENCE").help("An identifier, grant:NUMBER (optionally followed by funder:10.13039/ID), software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title, search phrase or catalogue search (dnb:, bnf:, swisscovery:, canada:, lab:)"))
+    .arg(Arg::new("identifier").value_name("REFERENCE").help(format!("An identifier, grant:NUMBER (optionally followed by funder:10.13039/ID), software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title, search phrase or catalogue search ({prefixes})")))
     .arg(flag("pdf", "FILE").value_parser(clap::value_parser!(PathBuf)))
     .arg(flag("style", "STYLE"))
 }

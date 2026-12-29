@@ -1,6 +1,6 @@
 //! A device-local choice of a public, anonymous catalogue. Never register its
 //! host for other operations, or take an address from the lookup request.
-use super::{BNF, EngineError, OnlineService, Protocol, Source, Url, input};
+use super::{BNF, EngineError, OnlineService, Source, Url, input};
 use ibis_core::citable::PublicUrl;
 use ibis_core::contract::{ErrorCode, ErrorReason};
 use serde::{Deserialize, Serialize};
@@ -37,8 +37,7 @@ pub(crate) fn validate_endpoint(address: &str, owner: OnlineService) -> Result<(
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"/-._~".contains(&b))
         || url.as_str().trim_end_matches('/') != address.trim_end_matches('/')
-        || super::super::CATALOGUES
-            .iter()
+        || super::super::catalogues()
             .any(|source| source.hosts.contains(&host) && source.switch() != Some(owner))
     {
         return Err(input());
@@ -109,15 +108,3 @@ impl Source {
         }
     }
 }
-
-pub(crate) const LAB: Source = Source {
-    service: OnlineService::Lab,
-    name: "Lab",
-    // No default address. A lab search requires a saved configuration.
-    endpoint: "",
-    protocol: Protocol::Sru {
-        version: "1.2",
-        index: "cql.serverChoice",
-        schema: "dc",
-    },
-};

@@ -105,6 +105,8 @@ pub(crate) struct Http {
     shown_email: Option<String>,
     #[cfg(test)]
     local: Option<Url>,
+    #[cfg(test)]
+    pub(super) sent: Arc<std::sync::Mutex<Vec<Url>>>,
 }
 
 impl Http {
@@ -137,6 +139,8 @@ impl Http {
             shown_email: None,
             #[cfg(test)]
             local,
+            #[cfg(test)]
+            sent: Arc::default(),
         }
     }
 
@@ -244,8 +248,7 @@ impl Http {
             return Err(service());
         }
         let host = url.host_str().ok_or_else(service)?;
-        let catalogue = super::CATALOGUES
-            .iter()
+        let catalogue = super::catalogues()
             .find(|source| source.hosts.contains(&host))
             .ok_or_else(service)?;
         if let Some(service) = catalogue.switch() {
@@ -260,6 +263,7 @@ impl Http {
         let email = self.permission(service)?;
         #[cfg(test)]
         let target = if let Some(local) = &self.local {
+            self.sent.lock().unwrap().push(url.clone());
             let mut target = local.clone();
             target.set_path(url.path());
             target.set_query(url.query());

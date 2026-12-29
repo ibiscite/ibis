@@ -2241,3 +2241,43 @@ fn university_library_free_copy_first_then_only_the_confirmed_destination_then_w
             .all(|request| request.line.starts_with("GET /v2/10.5555/"))
     );
 }
+
+#[test]
+fn lookup_disclosure_covers_the_actual_destinations_and_values_including_fallbacks() {
+    use lookup_input::To;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let http = engine.online_test_http.as_ref().unwrap();
+    for (input, count) in [
+        ("ISBN 978-0-0000-0043-9", 2),
+        ("10.5555/other-registry", 2),
+        ("arxiv:2601.00005v2", 1),
+        ("arxiv:2601.00123", 2),
+        ("grant:AB-420 in:Hidden", 2),
+        ("https://pmc.ncbi.nlm.nih.gov/articles/PMC7123456/pdf/Hidden.pdf", 1),
+        ("Fen, R. (2025). The invented beacon trial. doi:10.5555/beacon", 1),
+    ] {
+        let (query, to) = lookup_input::leaves(input).unwrap();
+        let _ = engine.dispatch(Method::Lookup, &json!({"identifier":input}), &Cancellation::default());
+        let sent = std::mem::take(&mut *http.sent.lock().unwrap());
+        assert_eq!(sent.len(), count, "{input}: {sent:?}");
+        for url in sent {
+            let host = url.host_str().unwrap();
+            assert!(
+                to.iter().any(|recipient| match recipient {
+                    To::Host(name) => name == host,
+                    To::Service(id) => catalogues().any(|c| c.id == *id && c.hosts.contains(&host)),
+                    To::Configured(..) => false,
+                }),
+                "{input}: {host}"
+            );
+            let decoded = ibis_core::identifier::percent_decode(url.as_str());
+            assert!(!decoded.contains("Hidden"));
+            assert!(
+                query.split(", ").any(|q| decoded.contains(q.trim_start_matches("PMC"))),
+                "{query}: {decoded}"
+            );
+        }
+    }
+}

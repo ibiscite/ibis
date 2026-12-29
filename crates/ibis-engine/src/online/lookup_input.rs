@@ -119,17 +119,16 @@ fn explicit_search(text: &str) -> Option<Result<(catalogue_search::Source, &str)
     Some(catalogue_search::Source::validate(words, find::OFFERED).map(|()| (source, words)))
 }
 
-/// Where one identifier, reference text or address leads, before anything is asked.
+type Lookup = dyn FnOnce(&Engine, &str, &Cancellation) -> Result<Found, EngineError>;
+/// A local record, a single request, or an ordered list of alternatives.
 enum Route {
-    Grant(Grant),
-    Trial(crate::trials::Registry, String),
-    FederalRegister(String),
-    Pmc(String),
-    Software(software::Package),
-    OpenAlex(String),
-    Wikidata(String),
-    Identifier(Identifier),
-    Page(String),
+    Query {
+        query: String,
+        to: Vec<To>,
+        review: bool,
+        read: Box<Lookup>,
+    },
+    Records(Vec<Step>),
     /// Read on this computer: a pasted entry or a legal citation.
     Here(Value),
 }
@@ -149,92 +148,95 @@ impl Route {
             return Some(Err(path()));
         }
         if let Some(value) = grant_query(text) {
-            return Some(Grant::parse(value).map(Self::Grant));
+            return Some(Grant::parse(value).map(|grant| Self::Query {
+                query: grant.filter(),
+                to: vec![To::Host("api.crossref.org".into())],
+                review: true,
+                read: Box::new(move |engine, _, cancel| {
+                    let found = grant.works(&engine.online_http(cancel)?)?;
+                    match (found.choices.is_empty(), found.complete) {
+                        (false, _) => Ok(Found::Grants(found.choices)),
+                        (true, true) => Err(super::not_found()),
+                        (true, false) => Err(EngineError::new(ErrorCode::ResourceLimit)),
+                    }
+                }),
+            }));
         }
         if let Some(route) = catalogue(text) {
             return Some(route);
         }
         // Before identifiers and links: a Zenodo DOI or a GitHub link names software.
         if let Some(package) = software::parse(text) {
-            return Some(Ok(Self::Software(package)));
+            let mut to: Vec<_> = package.hosts.iter().map(|host| To::Host((*host).into())).collect();
+            if package.hosts == super::lookup_zenodo::SOURCE.hosts {
+                to.extend(doi_sources());
+            }
+            return Some(Ok(Self::Records(vec![Step {
+                query: package.name,
+                to,
+                read: Box::new(move |http, name, _| (package.read)(http, name)),
+            }])));
         }
         if let Some(digits) = lookup_openalex::id(text) {
-            return Some(Ok(Self::OpenAlex(digits.to_owned())));
+            return Some(Ok(Self::Query {
+                query: format!("W{digits}"),
+                to: vec![To::Service(lookup_openalex::SOURCE.id)],
+                review: false,
+                read: Box::new(|engine, id, cancel| {
+                    let (record, pdf) = lookup_openalex::by_id(&engine.online_http(cancel)?, &id[1..])?;
+                    Ok(Found::Named(record, pdf))
+                }),
+            }));
         }
         if let Some(id) = lookup_wikidata::parse(text) {
-            return Some(Ok(Self::Wikidata(id)));
+            return Some(Ok(Step::one(&lookup_wikidata::SOURCE, id, lookup_wikidata::record)));
         }
         if let Some(identifier) = parse_asked(text) {
-            return Some(Ok(Self::Identifier(identifier)));
+            return Some(Ok(Self::Records(steps(&identifier))));
         }
         if let Some(legal) = legal::parse(text) {
             return Some(legal.map(Self::Here));
         }
-        web_address(text).map(|page| Ok(Self::Page(page)))
-    }
-
-    fn to(&self) -> Vec<To> {
-        vec![match self {
-            Self::Grant(_) => To::Host("api.crossref.org".into()),
-            Self::Trial(crate::trials::Registry::Isrctn, _) => To::Service("crossref"),
-            Self::Trial(..) => To::Service("clinical-trials"),
-            Self::FederalRegister(_) => To::Service("federal-register"),
-            Self::Pmc(_) => To::Service("pubmed"),
-            Self::Software(package) => {
-                let mut to: Vec<_> = package.hosts.iter().map(|host| To::Host((*host).into())).collect();
-                if package.hosts == super::lookup_zenodo::SOURCE.hosts {
-                    to.extend(doi_sources());
-                }
-                return to;
-            }
-            Self::OpenAlex(_) => To::Service("openalex"),
-            Self::Wikidata(_) => To::Service("wikidata"),
-            Self::Identifier(id) => return asks(id),
-            Self::Page(page) => {
-                return lookup_websites::hosts(page).into_iter().map(To::Host).collect();
-            }
-            Self::Here(_) => return Vec::new(),
-        }]
-    }
-
-    /// What it sends, in the form that leaves.
-    fn sends(self) -> Option<String> {
-        Some(match self {
-            Self::Grant(grant) => grant.filter(),
-            Self::Trial(_, number) | Self::FederalRegister(number) => number,
-            Self::Pmc(id) | Self::Wikidata(id) => id,
-            Self::Software(package) => package.name,
-            Self::OpenAlex(digits) => format!("W{digits}"),
-            Self::Identifier(id) => id.value,
-            // What follows # stays here.
-            Self::Page(page) => page.split('#').next()?.to_owned(),
-            Self::Here(_) => return None,
+        web_address(text).map(|page| {
+            Ok(Self::Query {
+                query: page.split('#').next().unwrap_or_default().to_owned(),
+                to: lookup_websites::hosts(&page).into_iter().map(To::Host).collect(),
+                review: true,
+                read: Box::new(move |engine, _, cancel| {
+                    lookup_websites::record(engine, &page, cancel).map(|record| Found::Named(record, None))
+                }),
+            })
         })
     }
 
+    fn words(text: &str) -> Result<Self, EngineError> {
+        searchable(text)?;
+        let text = text.to_owned();
+        Ok(Self::Query {
+            query: find::asked(&text).join(" "),
+            to: vec![To::Service(lookup_openalex::SOURCE.id)],
+            review: true,
+            read: Box::new(move |engine, query, cancel| {
+                let asked: Vec<_> = query.split_whitespace().collect();
+                let works = lookup_openalex::having(&engine.online_http(cancel)?, &asked)?;
+                find::best(&text, works).map(Found::Offered)
+            }),
+        })
+    }
+
+    fn disclosure(self) -> Option<(String, Vec<To>)> {
+        match self {
+            Self::Query { query, to, .. } => Some((query, to)),
+            Self::Records(steps) => disclose(steps),
+            Self::Here(_) => None,
+        }
+    }
+
     fn read(self, engine: &Engine, cancel: &Cancellation) -> Result<Found, EngineError> {
-        let http = || engine.online_http(cancel);
         let record = match self {
             Self::Here(record) => record,
-            Self::Grant(grant) => {
-                let found = lookup_crossref::by_grant(&http()?, &grant)?;
-                return match (found.choices.is_empty(), found.complete) {
-                    (false, _) => Ok(Found::Grants(found.choices)),
-                    (true, true) => Err(super::not_found()),
-                    (true, false) => Err(EngineError::new(ErrorCode::ResourceLimit)),
-                };
-            }
-            Self::OpenAlex(digits) => {
-                let (record, pdf) = lookup_openalex::by_id(&http()?, &digits)?;
-                return Ok(Found::Named(record, pdf));
-            }
-            Self::Trial(registry, number) => super::medical::trial(&http()?, registry, &number)?,
-            Self::FederalRegister(number) => legal::federal_register(&http()?, &number)?,
-            Self::Pmc(id) => lookup_pubmed::summary(&http()?, "pmc", &id[3..])?,
-            Self::Software(software::Package { name, read, .. }) => read(&http()?, &name)?,
-            Self::Wikidata(id) => lookup_wikidata::record(&http()?, &id, cancel)?,
-            Self::Identifier(identifier) => identified(engine, identifier, cancel)?,
-            Self::Page(page) => lookup_websites::record(engine, &page, cancel)?,
+            Self::Query { query, read, .. } => return read(engine, &query, cancel),
+            Self::Records(steps) => run(&engine.online_http(cancel)?, steps, cancel)?,
         };
         Ok(Found::Named(record, None))
     }
@@ -248,11 +250,10 @@ pub(crate) struct Disclosure {
 
 impl Disclosure {
     pub(crate) fn identifier(id: &Identifier) -> Self {
-        Self {
-            query: id.value.clone(),
-            to: asks(id),
-        }
+        let (query, to) = disclose(steps(id)).unwrap_or_default();
+        Self { query, to }
     }
+
     pub(crate) fn new(engine: &Engine, text: &str) -> Option<Self> {
         let (query, mut to) = leaves(text)?;
         if let Some((source, _)) = prefix(text.trim_start_matches('\u{feff}').trim())
@@ -295,31 +296,23 @@ pub(super) fn leaves(text: &str) -> Option<(String, Vec<To>)> {
         return Some((words.to_owned(), vec![To::Service(search.id())]));
     }
     if let Some(route) = Route::of(&text) {
-        let route = route.ok()?;
-        let to = route.to();
-        return Some((route.sends()?, to));
+        return route.ok()?.disclosure();
     }
     if crate::service::verification::is_list_of_references(&text) {
         return None;
     }
     if let Some((reference, named)) = crate::service::verification::sent_for_reference(&text) {
-        let to = if named.is_empty() {
-            super::CATALOGUES
-                .iter()
-                .filter_map(|source| match source.access {
-                    super::Access::Search(service, _) => Some(To::Service(service.id())),
-                    _ => None,
-                })
-                .chain(doi_hosts())
-                .chain([To::Service("arxiv")])
-                .collect()
-        } else {
-            named.iter().flat_map(asks).collect()
-        };
+        if !named.is_empty() {
+            return disclose(named.iter().flat_map(steps).collect());
+        }
+        let to = super::providers::searchers()
+            .map(|(service, _)| To::Service(service.id()))
+            .chain(doi_sources())
+            .chain([To::Service(lookup_arxiv::SOURCE.id)])
+            .collect();
         return Some((reference, to));
     }
-    let words = searchable(&text).ok().map(|()| find::asked(&text).join(" "))?;
-    Some((words, vec![To::Service("openalex")]))
+    Route::words(&text).ok()?.disclosure()
 }
 
 /// Who gets what a lookup sends.
@@ -345,20 +338,98 @@ fn doi_hosts() -> impl Iterator<Item = To> {
         .map(|host| To::Host((*host).into()))
 }
 
-/// The services that answer for an identifier, in the order they are asked.
-fn asks(id: &Identifier) -> Vec<To> {
-    if let Some(asked) = arxiv_asked(id) {
-        let mut to = vec![To::Service("arxiv")];
-        if arxiv_from_doi(&arxiv_doi(&asked)).as_ref() == Some(&asked) {
-            to.extend(doi_sources());
+/// Each fallback carries the exact argument its reader receives.
+type Reader = dyn FnOnce(&http::Http, &str, &Cancellation) -> Result<Value, EngineError>;
+struct Step {
+    query: String,
+    to: Vec<To>,
+    read: Box<Reader>,
+}
+
+impl Step {
+    fn service(
+        source: &super::Catalogue,
+        query: String,
+        read: impl FnOnce(&http::Http, &str, &Cancellation) -> Result<Value, EngineError> + 'static,
+    ) -> Self {
+        Self {
+            query,
+            to: vec![To::Service(source.id)],
+            read: Box::new(read),
         }
-        return to;
     }
+
+    fn one(
+        source: &super::Catalogue,
+        query: String,
+        read: fn(&http::Http, &str, &Cancellation) -> Result<Value, EngineError>,
+    ) -> Route {
+        Route::Records(vec![Self::service(source, query, read)])
+    }
+
+    fn doi(query: String) -> Self {
+        Self {
+            query,
+            to: doi_sources().collect(),
+            read: Box::new(|http, doi, _| lookup_crossref::doi_record(http, doi)),
+        }
+    }
+}
+
+fn steps(id: &Identifier) -> Vec<Step> {
+    if let Some(asked) = arxiv_asked(id) {
+        let doi = arxiv_doi(&asked);
+        let Some(work) = arxiv_from_doi(&doi) else {
+            return vec![];
+        };
+        let latest = asked == work;
+        let mut steps = vec![Step::service(&lookup_arxiv::SOURCE, asked, |h, q, _| {
+            lookup_arxiv::record(h, q)
+        })];
+        if latest {
+            steps.push(Step::doi(doi));
+        }
+        return steps;
+    }
+    let value = || id.value.clone();
     match id.kind.as_str() {
-        "isbn" => vec![To::Service("open-library"), To::Service("crossref")],
-        "pmid" => vec![To::Service("pubmed")],
-        _ => doi_sources().collect(),
+        "doi" => vec![Step::doi(value())],
+        "isbn" => vec![
+            Step::service(&lookup_open_library::SOURCE, value(), |h, q, _| {
+                lookup_open_library::record(h, q)
+            }),
+            Step::service(&lookup_crossref::SOURCE, value(), |h, q, _| {
+                lookup_crossref::isbn_record(h, q)
+            }),
+        ],
+        "pmid" => vec![Step::service(&lookup_pubmed::SOURCE, value(), lookup_pubmed::record)],
+        _ => Vec::new(),
     }
+}
+
+fn disclose(steps: Vec<Step>) -> Option<(String, Vec<To>)> {
+    let mut queries = Vec::new();
+    let mut to = Vec::new();
+    for step in steps {
+        if !queries.contains(&step.query) {
+            queries.push(step.query);
+        }
+        to.extend(step.to);
+    }
+    (!queries.is_empty()).then(|| (queries.join(", "), to))
+}
+
+fn run(http: &http::Http, steps: Vec<Step>, cancel: &Cancellation) -> Result<Value, EngineError> {
+    let mut last = None;
+    for step in steps {
+        cancel.check()?;
+        match (step.read)(http, &step.query, cancel) {
+            Ok(record) => return Ok(record),
+            Err(error) if error.code == ErrorCode::NotFound && last.is_some() => {}
+            Err(error) => last = Some(error),
+        }
+    }
+    Err(last.unwrap_or_else(input))
 }
 
 /// The message `id` with what a lookup of `text` sends and who gets it. `None` when
@@ -416,7 +487,7 @@ pub(crate) fn offers_row(engine: &Engine, text: &str) -> bool {
         return false;
     };
     let first = match to.first() {
-        Some(To::Host(_)) if matches!(route, Some(Ok(Route::Grant(_)))) => Some(super::OnlineService::Crossref),
+        Some(To::Host(_)) if grant_query(&text).is_some() => Some(super::OnlineService::Crossref),
         // Opening a pasted address is separate from checking a library’s links.
         Some(To::Host(_)) => return true,
         Some(To::Service(name) | To::Configured(name, _)) => super::OnlineService::ALL
@@ -440,7 +511,7 @@ pub(crate) fn offers_row(engine: &Engine, text: &str) -> bool {
 /// address and an award search both wait for the exact request to be shown.
 pub(crate) fn shows_first(text: &str) -> bool {
     leaves(text).is_some()
-        && !matches!(Route::of(&outgoing(text)), Some(Ok(route)) if !matches!(route, Route::Page(_) | Route::Grant(_)))
+        && !matches!(Route::of(&outgoing(text)), Some(Ok(route)) if !matches!(route, Route::Query { review: true, .. }))
 }
 
 fn searchable(text: &str) -> Result<(), EngineError> {
@@ -563,9 +634,7 @@ pub(crate) fn look_up(engine: &Engine, request: &LookupRequest, cancel: &Cancell
     if let Some(found) = crate::service::verification::pasted_reference(engine, text, cancel) {
         return found;
     }
-    searchable(text)?;
-    let works = lookup_openalex::having(&engine.online_http(cancel)?, &find::asked(text))?;
-    find::best(text, works).map(Found::Offered)
+    Route::words(text)?.read(engine, cancel)
 }
 
 /// Classify registry URLs before generic web pages and DOI-bearing publisher
@@ -600,14 +669,33 @@ fn catalogue(text: &str) -> Option<Result<Route, EngineError>> {
         text
     };
     if let Some(trial) = crate::trials::lookup_id(id) {
-        return Some(trial.map(|(registry, number)| Route::Trial(registry, number)));
+        return Some(trial.map(|(registry, number)| {
+            let source = match registry {
+                crate::trials::Registry::Isrctn => &lookup_crossref::SOURCE,
+                _ => &super::lookup_clinical_trials::SOURCE,
+            };
+            Route::Records(vec![Step::service(source, number, move |h, q, _| {
+                super::medical::trial(h, registry, q)
+            })])
+        }));
     }
     if let Some(number) = id.strip_prefix("FR Doc. ").or_else(|| id.strip_prefix("fr:")) {
-        return Some(Ok(Route::FederalRegister(number.to_owned())));
+        return Some(Ok(Step::one(
+            &super::lookup_federal_register::SOURCE,
+            number.to_owned(),
+            |h, q, _| legal::federal_register(h, q),
+        )));
     }
     if id.get(..3).is_some_and(|start| start.eq_ignore_ascii_case("PMC")) {
         let pmc = ibis_core::identifier::parse_query(id).filter(|id| id.kind == "pmcid");
-        return Some(pmc.map(|id| Route::Pmc(id.value)).ok_or_else(input));
+        return Some(
+            pmc.map(|id| {
+                Step::one(&lookup_pubmed::SOURCE, id.value, |h, q, _| {
+                    lookup_pubmed::summary(h, "pmc", &q[3..])
+                })
+            })
+            .ok_or_else(input),
+        );
     }
     (url.is_some() || id.starts_with("FR Doc.")).then(|| Err(input()))
 }
@@ -860,42 +948,8 @@ pub(super) fn identified(engine: &Engine, id: Identifier, cancel: &Cancellation)
 
 impl http::Http {
     pub(crate) fn identified(&self, id: Identifier, cancel: &Cancellation) -> Result<Value, EngineError> {
-        if let Some(asked) = arxiv_asked(&id) {
-            let work = arxiv_from_doi(&arxiv_doi(&asked)).ok_or_else(input)?;
-            let answer = lookup_arxiv::record(self, &asked);
-            // The DOI's registry only knows the latest version.
-            if asked != work {
-                return answer;
-            }
-            return or_next(answer, || {
-                cancel.check()?;
-                lookup_crossref::doi_record(self, &arxiv_doi(&work))
-            });
-        }
-        match id.kind.as_str() {
-            "doi" => lookup_crossref::doi_record(self, &id.value),
-            "isbn" => or_next(lookup_open_library::record(self, &id.value), || {
-                cancel.check()?;
-                lookup_crossref::isbn_record(self, &id.value)
-            }),
-            "pmid" => lookup_pubmed::record(self, &id.value, cancel),
-            _ => Err(input()),
-        }
+        run(self, steps(&id), cancel)
     }
-}
-
-/// The first service's record, or else the next one's. Only when both looked
-/// is it missing: a first that never answered says so.
-fn or_next(
-    first: Result<Value, EngineError>,
-    next: impl FnOnce() -> Result<Value, EngineError>,
-) -> Result<Value, EngineError> {
-    first.or_else(|unanswered| {
-        next().map_err(|error| match error.code {
-            ErrorCode::NotFound => unanswered,
-            _ => error,
-        })
-    })
 }
 
 #[cfg(test)]
