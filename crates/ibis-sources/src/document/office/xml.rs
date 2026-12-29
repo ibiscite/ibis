@@ -388,6 +388,7 @@ impl Frames {
         self.paragraphs.push(Paragraph {
             part,
             text: String::new(),
+            note: self.here().filter(|_| part == Part::Note),
         });
         self.stack.push((self.paragraphs.len() - 1, 0));
         Ok(self.paragraphs.len() - 1)
@@ -703,6 +704,7 @@ mod tests {
         let paragraphs = vec![Paragraph {
             part: Part::Body,
             text: "See [@vale2024] now".into(),
+            note: None,
         }];
         let edits = Edits {
             citations: vec![edit(0, 4, 15)],

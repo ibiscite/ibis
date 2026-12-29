@@ -7,7 +7,7 @@
 //! since it was read, and backups before replacing an existing bibliography.
 
 use super::bib;
-use super::change::{Edit, Plan};
+
 use super::{Locked, Proposals, Target, WriteError, WriteProblem};
 use crate::logbook::file::FileIdentity;
 use crate::{Cancellation, Engine};
@@ -205,15 +205,9 @@ fn publish_library(
             check,
         )
     } else {
-        let plan = Plan {
-            edits: vec![Edit {
-                target,
-                before: None,
-                after: after.to_owned(),
-            }],
-            ..Plan::default()
-        };
-        super::change::write(store, plan, |_| Ok(()), || Ok(check()?), &Cancellation::default())
+        bib::create(store, path, after, ("index-folder", "home-local-import"), || {
+            Ok(check()?)
+        })
     };
     written.map(drop).map_err(|error| match error.kind() {
         // Another program can save the file after that check.

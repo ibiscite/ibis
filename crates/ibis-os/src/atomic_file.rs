@@ -158,9 +158,7 @@ impl AtomicFile {
         let file = &self.temporary.file;
         if let Some(old) = permissions(&self.path)? {
             #[cfg(unix)]
-            let existing = keep_group(file, &old)?;
-            #[cfg(target_os = "linux")]
-            let existing = keep_access_list(&self.path, file, &old, existing)?;
+            let existing = keep_access(&self.path, file, &old)?;
             #[cfg(not(unix))]
             let existing = old.permissions();
             set(file, existing)?;
@@ -215,7 +213,7 @@ impl StoredFile {
     /// files trade places, and whatever comes out is looked at too. Only the
     /// text that was `seen`, or `ours`, is ever deleted. What someone else saved
     /// goes back, or stays beside the file when a second save came by then.
-    /// A disk or system that can't trade two names has only the look before.
+    /// A disk that can't trade two names gives them one after the other.
     ///
     /// The write waits under the name `aside`, for [`settle_aside`] after a stop.
     pub fn replace_only(
@@ -269,17 +267,27 @@ impl StoredFile {
                 if !ready()? {
                     return Ok(Replaced::No);
                 }
-                fs::rename(aside, &path)?;
-                stage.placed = true;
-                sync_directory(&path);
-                Ok(Replaced::Yes)
+                trade_with(aside, &path, one_by_one)?;
             }
-            result => {
-                result?;
-                stage.placed = true;
-                end_trade(aside, &path, seen, ours, Some(stage), trade)
-            }
+            result => result?,
         }
+        stage.placed = true;
+        end_trade(aside, &path, seen, ours, Some(stage), or_one_by_one(trade))
+    }
+
+    /// Where the file can be identified before it takes its final name.
+    pub fn staged_path(&self) -> &Path {
+        &self.0.temporary.path
+    }
+
+    /// Publish this very file or fail. A copy would have another identity.
+    pub fn create_original(self) -> io::Result<()> {
+        self.publish_with(
+            rename_new,
+            |from, to| fs::hard_link(from, to),
+            |_, _| Err(io::ErrorKind::Unsupported.into()),
+        )
+        .map(|_| ())
     }
 
     /// Take a free name without replacing a file that appears during the write.
@@ -446,7 +454,7 @@ pub fn settle_aside(
         fs::remove_file(aside)?;
         return Ok(Replaced::No);
     }
-    end_trade(aside, path, seen, ours, None, trade)
+    end_trade(aside, path, seen, ours, None, or_one_by_one(trade))
 }
 
 /// Look at what came `out` of the trade with `path`.
@@ -670,7 +678,19 @@ fn replace_keeping(from: &Path, to: &Path, old: &Path) -> io::Result<()> {
     })
 }
 
-#[cfg(any(windows, test))]
+/// The same where a disk can't: what was at `to` keeps a name all the time.
+fn one_by_one(from: &Path, to: &Path, old: &Path) -> io::Result<()> {
+    folder_after(rename_new(to, old), to, old)?;
+    folder_after(rename_new(from, to), from, to)
+}
+
+fn or_one_by_one(trade: impl Fn(&Path, &Path) -> io::Result<()>) -> impl Fn(&Path, &Path) -> io::Result<()> {
+    move |one, other| match trade(one, other) {
+        Err(error) if unsupported(&error) => trade_with(one, other, one_by_one),
+        done => done,
+    }
+}
+
 fn trade_with(one: &Path, other: &Path, replace: impl FnOnce(&Path, &Path, &Path) -> io::Result<()>) -> io::Result<()> {
     let old = between(one);
     // The replacement would delete a file of that name.
@@ -826,16 +846,6 @@ fn keep_attributes(path: &Path, file: &File) {
     else {
         return;
     };
-    #[cfg(target_os = "macos")]
-    {
-        use nix::libc::{COPYFILE_ACL, fcopyfile};
-        use std::os::fd::AsRawFd;
-        // SAFETY: both descriptors stay open. A null state asks for a single copy.
-        #[allow(unsafe_code)]
-        unsafe {
-            fcopyfile(old.as_raw_fd(), file.as_raw_fd(), std::ptr::null_mut(), COPYFILE_ACL);
-        }
-    }
     let Ok(size) = flistxattr_query(&old) else { return };
     let mut names = vec![0; size.max(1)];
     let Ok(count) = flistxattr(&old, &mut names) else {
@@ -881,44 +891,96 @@ fn permissions(path: &Path) -> io::Result<Option<fs::Metadata>> {
     }
 }
 
-/// A folder can give a new file its own group. The replacement returns to the
-/// old file's group or, where that is refused, gives its group only what
-/// everyone already has.
+/// Give a replacement the old file's group and access list, and say its mode.
+/// A folder can give a new file a group and a list of its own.
 #[cfg(unix)]
-fn keep_group(file: &File, old: &fs::Metadata) -> io::Result<Permissions> {
+fn keep_access(path: &Path, file: &File, old: &fs::Metadata) -> io::Result<Permissions> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
-    if file.metadata()?.gid() == old.gid() || fchown(file, None, Some(old.gid())).is_ok() {
-        return Ok(old.permissions());
-    }
-    let mode = old.permissions().mode();
-    Ok(Permissions::from_mode(mode & (!0o070 | ((mode & 0o007) << 3))))
+    let grouped = file.metadata()?.gid() == old.gid() || fchown(file, None, Some(old.gid())).is_ok();
+    Ok(Permissions::from_mode(access(
+        path,
+        file,
+        old.permissions().mode(),
+        grouped,
+    )))
 }
 
-/// Give the new file the old one's access list, or none, and say which mode goes
-/// with it. With a list, the mode's group bits are its mask: the most a name on it
-/// may do. Alone they would let the whole group in, so without the list they go.
+/// Nobody may do more than before. Where the group could not be kept, everyone
+/// outside the new one, the old one's members too, gets what both had.
+#[cfg(unix)]
+fn access(path: &Path, file: &File, mode: u32, grouped: bool) -> u32 {
+    #[cfg(target_os = "macos")]
+    keep_access_list(path, file);
+    #[cfg(target_os = "linux")]
+    if let Some(mode) = keep_access_list(path, file, mode, grouped) {
+        return mode;
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let _ = (path, file);
+    if grouped {
+        return mode;
+    }
+    let both = mode & (mode >> 3) & 0o007;
+    mode & !0o077 | both << 3 | both
+}
+
+/// The mode that goes with the old file's list, or nothing when it had none.
+/// With a list, the mode's group bits are its mask: the most a name on it may do.
+/// Without the list they would let the whole group in, and everyone it refuses.
 #[cfg(target_os = "linux")]
-fn keep_access_list(path: &Path, file: &File, old: &fs::Metadata, mode: Permissions) -> io::Result<Permissions> {
-    use rustix::fs::{XattrFlags, fremovexattr, fsetxattr, lgetxattr};
+fn keep_access_list(path: &Path, file: &File, mode: u32, grouped: bool) -> Option<u32> {
+    use rustix::fs::{XattrFlags, fremovexattr, fsetxattr, getxattr};
     use rustix::io::Errno;
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     const LIST: &str = "system.posix_acl_access";
+    let owner_only = Some(mode & !0o077);
     let mut list = vec![0; 64 * 1024]; // The most Linux keeps under one name.
-    let kept = match lgetxattr(path, LIST, &mut list) {
-        Ok(size) => {
-            file.metadata()?.gid() == old.gid() && fsetxattr(file, LIST, &list[..size], XattrFlags::empty()).is_ok()
-        }
-        // The folder can have given the new file a list of its own.
+    // Like the mode, it is the one of the file a link leads to.
+    let size = match getxattr(path, LIST, &mut list) {
+        Ok(size) => size,
         Err(Errno::NODATA | Errno::OPNOTSUPP) => {
-            matches!(fremovexattr(file, LIST), Ok(()) | Err(Errno::NODATA | Errno::OPNOTSUPP))
+            return match fremovexattr(file, LIST) {
+                Ok(()) | Err(Errno::NODATA | Errno::OPNOTSUPP) => None,
+                Err(_) => owner_only,
+            };
         }
-        Err(_) => false,
+        Err(_) => return owner_only,
     };
-    Ok(if kept {
-        mode
-    } else {
-        Permissions::from_mode(mode.mode() & !0o070)
-    })
+    list.truncate(size);
+    let mut mode = mode;
+    if !grouped {
+        // After a version of four bytes: a tag, what it may do and an id each.
+        let entries = || (4..size.saturating_sub(7)).step_by(8);
+        let may = |list: &[u8], tag: u8| entries().find(|&at| list[at..at + 2] == [tag, 0]).map(|at| at + 2);
+        let (group, others) = (may(&list, 0x04), may(&list, 0x20));
+        let (Some(group), Some(others)) = (group, others) else {
+            return owner_only;
+        };
+        // The mask, which chmod can empty, held the old group back too. The new
+        // group gets nothing, even where its members could read as others.
+        list[others] &= list[group] & (mode >> 3 & 0o007) as u8;
+        list[group] = 0;
+        mode = mode & !0o007 | u32::from(list[others]);
+    }
+    match fsetxattr(file, LIST, &list, XattrFlags::empty()) {
+        Ok(()) => Some(mode),
+        Err(_) => owner_only,
+    }
+}
+
+/// What the list allows or refuses stands beside the mode here.
+#[cfg(target_os = "macos")]
+fn keep_access_list(path: &Path, file: &File) {
+    use nix::libc::{COPYFILE_ACL, O_NONBLOCK, fcopyfile};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    let Ok(old) = File::options().read(true).custom_flags(O_NONBLOCK).open(path) else {
+        return;
+    };
+    // SAFETY: both descriptors stay open. A null state asks for a single copy.
+    #[allow(unsafe_code)]
+    unsafe {
+        fcopyfile(old.as_raw_fd(), file.as_raw_fd(), std::ptr::null_mut(), COPYFILE_ACL);
+    }
 }
 
 /// Create a new file with Unix mode 0600 and otherwise default security.
@@ -1082,6 +1144,106 @@ mod tests {
             list.extend(id.to_le_bytes());
         }
         list
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_group_that_cannot_be_kept_gives_nobody_more() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("invented.bib");
+        let file = create_private(&path)?;
+        for (old, new) in [
+            (0o640, 0o600),
+            (0o604, 0o600),
+            (0o664, 0o644),
+            (0o646, 0o644),
+            (0o600, 0o600),
+        ] {
+            assert_eq!(access(&path, &file, old, false), new, "{old:o}");
+            assert_eq!(access(&path, &file, old, true), old);
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_list_without_its_group_still_refuses_whom_it_refused() -> io::Result<()> {
+        use rustix::fs::{XattrFlags, fgetxattr, setxattr};
+        const NOBODY: u32 = u32::MAX;
+        const LIST: &str = "system.posix_acl_access";
+        // Everyone reads but account 12345 and the group.
+        let list = |group, mask, others| {
+            let entries = [
+                (1, 6, NOBODY),
+                (2, 0, 12345),
+                (4, group, NOBODY),
+                (16, mask, NOBODY),
+                (32, others, NOBODY),
+            ];
+            access_list(&entries)
+        };
+        let directory = tempfile::tempdir()?;
+        let [path, new] = ["invented.bib", "new"].map(|name| directory.path().join(name));
+        fs::write(&path, "seen")?;
+        let file = create_private(&new)?;
+        for (group, mask, others, old, new) in [
+            (4, 4, 4, 0o644, 0o644),
+            (0, 4, 0, 0o644, 0o640),
+            (4, 0, 0, 0o604, 0o600),
+        ] {
+            setxattr(&path, LIST, &list(group, mask, 4), XattrFlags::empty())?;
+            assert_eq!(access(&path, &file, old, false), new);
+            let mut kept = vec![0; 1024];
+            let size = fgetxattr(&file, LIST, &mut kept)?;
+            assert_eq!(kept[..size], list(0, mask, others));
+        }
+        // A new file that can't have the list is its owner's alone.
+        let fixed = File::open("/proc/self/status")?;
+        assert_eq!(access(&path, &fixed, 0o644, true), 0o600);
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_link_that_is_replaced_keeps_the_list_of_its_file() -> io::Result<()> {
+        use rustix::fs::{XattrFlags, getxattr, setxattr};
+        const NOBODY: u32 = u32::MAX;
+        const LIST: &str = "system.posix_acl_access";
+        let list = access_list(&[
+            (1, 6, NOBODY),
+            (2, 4, 12345),
+            (4, 0, NOBODY),
+            (16, 4, NOBODY),
+            (32, 0, NOBODY),
+        ]);
+        let directory = tempfile::tempdir()?;
+        let [path, link] = ["invented.bib", "link.bib"].map(|name| directory.path().join(name));
+        fs::write(&path, "seen")?;
+        setxattr(&path, LIST, &list, XattrFlags::empty())?;
+        std::os::unix::fs::symlink(&path, &link)?;
+        AtomicFile::export(&link, b"ours")?.replace()?;
+        let mut kept = vec![0; 1024];
+        let size = getxattr(&link, LIST, &mut kept)?;
+        assert_eq!(kept[..size], list);
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_plain_replacement_keeps_the_access_list() -> io::Result<()> {
+        use std::process::Command;
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("invented.bib");
+        fs::write(&path, "seen")?;
+        let refuse = Command::new("/bin/chmod")
+            .args(["+a", "everyone deny execute"])
+            .arg(&path)
+            .status()?;
+        assert!(refuse.success());
+        AtomicFile::new(&path, b"ours")?.replace()?;
+        let shown = Command::new("/bin/ls").arg("-le").arg(&path).output()?.stdout;
+        assert!(String::from_utf8_lossy(&shown).contains("deny execute"));
+        Ok(())
     }
 
     #[test]
@@ -1315,6 +1477,36 @@ mod tests {
             assert_eq!(fs::read_to_string(other).ok().as_deref(), beside);
             let files = 1 + usize::from(beside.is_some());
             assert_eq!(fs::read_dir(directory.path())?.count(), files);
+        }
+        Ok(())
+    }
+
+    /// The same on a disk that can't trade, where the look comes just before.
+    #[test]
+    fn a_drive_without_trades_keeps_a_save_that_comes_after_the_last_look() -> io::Result<()> {
+        let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
+        for (save, name, replaced) in [(None, "ours", Replaced::Yes), (Some("theirs"), "theirs", Replaced::No)] {
+            let directory = tempfile::tempdir()?;
+            let [path, aside, theirs] = ["invented.bib", "aside", "incoming"].map(|n| directory.path().join(n));
+            fs::write(&path, "seen")?;
+            let looks = std::cell::Cell::new(0);
+            let seen = |file: &Path| {
+                let is = holds("seen")(file);
+                looks.set(looks.get() + 1);
+                // The first look is before the trade, the second after it failed.
+                if let (2, Some(save)) = (looks.get(), save) {
+                    fs::write(&theirs, save).unwrap();
+                    fs::rename(&theirs, file).unwrap();
+                }
+                is
+            };
+            let staged = AtomicFile::new(&path, b"ours")?.stored()?;
+            assert_eq!(
+                staged.replace_only_with(&aside, seen, holds("ours"), refused)?,
+                replaced
+            );
+            assert_eq!(fs::read_to_string(&path)?, name);
+            assert_eq!(fs::read_dir(directory.path())?.count(), 1);
         }
         Ok(())
     }

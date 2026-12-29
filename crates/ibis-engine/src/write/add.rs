@@ -331,7 +331,7 @@ impl Engine {
                     *version = made.version;
                     *attachment_version = made.attachment_version;
                     attachment_saved = attachment.as_ref().map(|_| attachment_version.is_some());
-                    if let Some(id) = change::of_zotero(store, &proposal.id) {
+                    if let Some(id) = undo::of_zotero(store, &proposal.id) {
                         let _ = store.logbook().confirmed(&id, proposal);
                     }
                 }
@@ -591,7 +591,7 @@ impl Engine {
 
     /// What the Undo of one addition asks for.
     fn undo_of(&self, settings: &Path, proposal: &Proposal) -> Option<Fingerprint> {
-        let of_zotero = || change::of_zotero(&Proposals::beside(settings), &proposal.id);
+        let of_zotero = || undo::of_zotero(&Proposals::beside(settings), &proposal.id);
         proposal.change().cloned().or_else(of_zotero)
     }
 }

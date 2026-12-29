@@ -355,6 +355,7 @@ pub(crate) fn following(
         });
     }
     Ok(Step {
+        created: None,
         document: Document::Text { path: path.into() },
         edits,
         relies: Vec::new(),
@@ -480,16 +481,20 @@ impl Carrier for Paper<'_> {
         Ok(Some(Fingerprint::of_bytes(&bytes)))
     }
 
-    fn needed(&self, _: &write::Proposals, _: &[&Edit]) -> Result<Vec<(usize, super::Why)>, WriteError> {
-        Ok(Vec::new())
-    }
-
-    fn mark(&self, moves: &[Move<'_>]) -> Result<Fingerprint, WriteError> {
+    fn review(&self, _: &write::Proposals, moves: &[Move<'_>], _: Option<&Path>) -> Result<super::Review, WriteError> {
         let text = write::bib::read(self.0)?;
-        Ok(print(&moved(self.0, &text, &print(&text), moves)?))
+        Ok(super::Review {
+            input: None,
+            mark: print(&moved(self.0, &text, &print(&text), moves)?),
+            needed: vec![],
+        })
     }
 
-    fn carry_out(&self, order: &Order<'_>, check: &dyn Fn() -> Result<(), WriteError>) -> Result<(), WriteError> {
+    fn carry_out(
+        &self,
+        order: &Order<'_>,
+        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+    ) -> Result<(), WriteError> {
         let moves = order.moves(&Document::Text { path: self.0.into() })?;
         let text = write::bib::read(self.0)?;
         let file = print(&text);
@@ -502,7 +507,7 @@ impl Carrier for Paper<'_> {
             return Err(Changed.into());
         }
         let staged = super::file::staged(self.0, after.as_bytes(), &file, &next)?;
-        check()?;
+        check(None)?;
         write::bib::check_same(&Target::real(self.0), &file, &Default::default())?;
         super::file::replace(self.0, staged, &file, &next)
     }
@@ -512,7 +517,7 @@ impl Carrier for Paper<'_> {
 mod tests {
     use super::*;
     use crate::logbook::{self, Logbook};
-    use crate::write::{Proposals, change, manuscript};
+    use crate::write::{Proposals, manuscript, undo};
     use std::fs;
 
     struct Trial {
@@ -561,9 +566,9 @@ mod tests {
 
         fn undo(&self, id: &Fingerprint) -> Result<Vec<String>, WriteError> {
             let files = Proposals::beside(&self.path.with_file_name("settings.json"));
-            let offer = change::offer(&files, id).unwrap();
+            let offer = undo::offer(&files, id).unwrap();
             assert_eq!(offer.file, self.path);
-            logbook::tests::stays(change::undo(&files, &self.path, id, &Default::default()).map(|undone| undone.claims))
+            logbook::tests::stays(undo::undo(&files, &self.path, id, &Default::default()).map(|undone| undone.claims))
         }
     }
 
@@ -668,8 +673,8 @@ mod tests {
         let id = manuscript::fill(&t.files, &t.path, &fill, &print(original), &Default::default()).unwrap();
         assert_eq!(t.read(), "\u{feff}See @lake @bay.\r\n\r\nEnd");
         assert!(matches!(
-            change::offer(&t.files, &id).unwrap().step,
-            change::Step::Named { action, title, .. } if action == "fill-mark" && title.contains("lake, bay")
+            undo::offer(&t.files, &id).unwrap().step,
+            undo::Step::Named { action, title, .. } if action == "fill-mark" && title.contains("lake, bay")
         ));
         let elsewhere = "Now @new. [cite: Still missing]";
         t.put(&t.read().replace("End", elsewhere));

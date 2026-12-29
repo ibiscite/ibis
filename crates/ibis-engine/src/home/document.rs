@@ -751,17 +751,17 @@ impl Work {
     /// The repaired or filled citation in this document that Undo can still take back,
     /// whichever window made it.
     fn undo_offer(&self, document: &Path) -> Option<Box<UndoOffer>> {
-        use crate::write::change;
+        use crate::write::undo;
         let store = self.engine.project_store().ok()?;
         let real = std::fs::canonicalize(document).ok()?;
-        let offer = change::offers(&store)
+        let offer = undo::offers(&store)
             .into_iter()
             .rev()
-            .find(|offer| matches!(&offer.step, change::Step::Named { document: Some(path), .. } if path == &real))?;
-        if !change::still_undoes(&store, &offer.file, &offer.change) {
+            .find(|offer| matches!(&offer.step, undo::Step::Named { document: Some(path), .. } if path == &real))?;
+        if !undo::still_undoes(&store, &offer.file, &offer.change) {
             return None;
         }
-        let change::Step::Named { title: label, .. } = offer.step else {
+        let undo::Step::Named { title: label, .. } = offer.step else {
             return None;
         };
         let change = offer.change;
@@ -769,16 +769,16 @@ impl Work {
     }
 
     pub(super) fn undo_rename(&self, change: &ibis_core::contract::Fingerprint) -> Result<HomeResult, String> {
-        use crate::write::{WriteProblem, change};
+        use crate::write::{WriteProblem, undo};
         let collection = self.engine.undo_collection(change);
         if collection.map_err(|error| self.words.error(error.into()))?.is_some() {
             return Ok(report(self.words.get("collection-undone"), Vec::new(), None));
         }
         let undo = |store: crate::write::Proposals| {
-            let offer = change::offer(&store, change).ok_or(WriteProblem::Changed)?;
-            let left = change::undo(&store, &offer.file, change, &self.cancel)?;
+            let offer = undo::offer(&store, change).ok_or(WriteProblem::Changed)?;
+            let left = undo::undo(&store, &offer.file, change, &self.cancel)?;
             let document = match offer.step {
-                change::Step::Named {
+                undo::Step::Named {
                     document: Some(document),
                     ..
                 } => document,
@@ -1641,7 +1641,7 @@ fn finding_kind(problem: DocumentProblem) -> HomeFindingKind {
         | BibliographyCaseDuplicate
         | BibliographyNotClosed => HomeFindingKind::Document,
         QuoteNotFound | QuoteSimilar | QuoteOnOtherPage | QuotePageDiffers | QuotePageRange | QuoteBeginning
-        | QuotePageUnknown | QuoteUnchecked | QuoteWithoutLocator => HomeFindingKind::Quote,
+        | QuotePageUnknown | QuoteUnchecked | QuoteUnclear | QuoteWithoutLocator => HomeFindingKind::Quote,
         _ => HomeFindingKind::Citation,
     }
 }
@@ -1685,6 +1685,7 @@ impl Words {
             Uncompared => "home-check-uncompared",
             CitesEverything => "home-check-everything",
             QuoteWithoutLocator => "home-check-quote-page",
+            QuoteUnclear => "check-quote-unclear",
             QuoteUnchecked => "home-check-quote-unchecked",
             BibliographyCaseDuplicate => "home-check-bib-case-duplicate",
             BibliographyNotClosed => "home-check-bib-not-closed",

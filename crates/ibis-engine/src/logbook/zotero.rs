@@ -1,6 +1,7 @@
 //! Zotero keeps its object key and version, but no Ibis mark. Only the
 //! authorized client may send a request or look up a lost answer.
 use super::*;
+use crate::write::zotero::Collected;
 use ibis_core::contract::LibraryId;
 
 /// No client or grant is stored here. Undo asks for permission again.
@@ -48,6 +49,7 @@ pub(crate) fn step(
     group: Option<&str>,
 ) -> Step {
     Step {
+        created: None,
         document: Document::Zotero {
             library: library.clone(),
         },
@@ -68,6 +70,62 @@ pub(crate) fn step(
 }
 
 impl Logbook {
+    pub(crate) fn collection(
+        &self,
+        matches: impl Fn(&Collected) -> bool,
+    ) -> Result<Option<(Fingerprint, Collected)>, WriteError> {
+        let mut latest: Option<(u64, Fingerprint, Collected)> = None;
+        for (id, ..) in self.places() {
+            let record = self.record(&id).ok_or(WriteProblem::StoreUnreadable)?;
+            let Some(made) = record.collection else { continue };
+            let [states] = record.states.as_slice() else {
+                return Err(WriteProblem::StoreUnreadable.into());
+            };
+            if matches(&made)
+                && matches!(
+                    states.as_slice(),
+                    [State::Done | State::Started | State::Unknown | State::Left(_)]
+                )
+                && latest.as_ref().is_none_or(|(at, ..)| *at < record.at)
+            {
+                latest = Some((record.at, id, made));
+            }
+        }
+        Ok(latest.map(|(_, id, made)| (id, made)))
+    }
+
+    /// The receipt can grow between batches. The permit still names exactly
+    /// the collection and members the person approved.
+    pub(crate) fn keep_collection(&self, id: &Fingerprint, made: Option<Collected>) -> Result<(), WriteError> {
+        let _turn = self.turn()?;
+        self.known()?;
+        let mut record = self.record(id).ok_or(WriteProblem::Changed)?;
+        let [step] = record.change.steps.as_slice() else {
+            return Err(WriteProblem::Invalid.into());
+        };
+        if record.change.action != "zotero-collection"
+            || step.edits.len() != 1
+            || made.as_ref().is_some_and(|made| {
+                step.document
+                    != (Document::Zotero {
+                        library: made.library.clone(),
+                    })
+                    || step.mark != made.receipt.operation
+                    || step.edits.first().is_none_or(|edit| edit.spot != made.receipt.key)
+            })
+        {
+            return Err(WriteProblem::Changed.into());
+        }
+        if made.is_none() {
+            if record.states[0][0].stands() {
+                record.states[0][0] = State::Gone;
+            }
+            record.drop_text(|_| false);
+        }
+        record.collection = made;
+        write(&self.place(id), &record)
+    }
+
     /// The caller holds the writer and has checked every version. A lost
     /// response leaves the request under its original key.
     pub(crate) fn send<T>(

@@ -108,6 +108,9 @@ pub struct Cited {
     /// manuscript writes them without markup: `"…" [@key, p. 4]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
+    /// A quotation is near, but it is not certain that the citation is for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quote_unclear: bool,
 }
 
 /// Why text that starts a citation is not one.

@@ -100,8 +100,7 @@ pub struct HomeWords {
     pub change_selection: String,
     pub open_with: String,
     pub share_pack: String,
-    pub open_upload: String,
-    pub upload_unknown: String,
+    pub open_sent: String,
     pub open_document: String,
     pub reveal_file: String,
     pub copy_pack: String,
@@ -257,7 +256,7 @@ pub enum HomeWork {
         revision: u64,
     },
     /// Consume one confirmation from the last review on this connection.
-    Upload {
+    Send {
         confirmation: String,
     },
     /// Save the reviewed library version to a new reference set.
@@ -363,7 +362,8 @@ pub struct HomeShareHandoff {
     pub rtf: Option<String>,
     /// For Save As, already written: copy the chosen one to where the person says. The first is the default.
     pub files: Vec<HomeShareFile>,
-    pub uploads: Vec<HomeUploadOffer>,
+    /// Where the pack can be sent, or what is missing for that.
+    pub sends: Vec<HomeSendOffer>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -429,12 +429,14 @@ pub enum HomeExportFormat {
 
 /// Nothing in the review authorizes a different pack, account or service.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeUploadOffer {
+pub struct HomeSendOffer {
     pub destination: String,
     pub label: String,
     pub review: String,
     /// Absent when the review explains why this action is unavailable.
     pub confirmation: Option<String>,
+    /// Shown when no answer came back once it was sent.
+    pub unknown: String,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -1115,7 +1117,7 @@ pub struct HomeReport {
     /// Review all proposed additions to the same file together.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub batch: Option<Box<HomeAction>>,
-    /// A page the work made online, such as an upload's draft, to open.
+    /// A page the work made online, such as a draft of a sent pack, to open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
     /// The manuscript change this work made, with its undo.

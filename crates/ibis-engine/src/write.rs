@@ -5,7 +5,7 @@ mod ai;
 pub(crate) mod bib;
 pub mod bibtools;
 pub(crate) mod carry;
-pub(crate) mod change;
+
 mod citation_keys;
 mod edit;
 pub(crate) mod files;
@@ -14,7 +14,7 @@ mod key;
 pub(crate) mod manuscript;
 pub(crate) mod project;
 mod saved;
-mod undo;
+pub(crate) mod undo;
 use crate::logbook::requests;
 #[cfg(test)]
 mod tests;
@@ -725,14 +725,18 @@ impl Engine {
 }
 
 /// Make an empty `.bib` where the person said, and never over something else.
-pub(crate) fn start_file(path: &Path) -> Result<std::path::PathBuf, EngineError> {
+pub(crate) fn start_file(settings: &Path, path: &Path) -> Result<std::path::PathBuf, EngineError> {
     if !path.is_absolute() || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
         return Err(ErrorCode::BadInput.into());
     }
     let path = crate::service::destination_path(path)?;
-    ibis_os::atomic_file::AtomicFile::new(&path, b"")
-        .and_then(ibis_os::atomic_file::AtomicFile::create)
-        .map_err(not_created)?;
+    let files = Proposals::beside(settings).lock()?;
+    bib::create(&files, &path, "", ("create-library", "home-local-save"), || Ok(())).map_err(|error| {
+        match error.kind() {
+            WriteProblem::Changed => EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationExists),
+            _ => error.into(),
+        }
+    })?;
     // Remembered and shown the way the person knows it.
     Ok(ibis_sources::plain_path(&path))
 }

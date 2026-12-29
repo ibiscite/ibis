@@ -1,5 +1,5 @@
 //! Adds references from the open libraries to a project's own `.bib`.
-use super::{Ability, Answer, Known, Plan, Reads, Takes};
+use super::{Ability, Answer, Known, Plan, Reads, Run, Takes};
 use crate::health::Checked;
 use ibis_core::contract::EngineError;
 
@@ -12,32 +12,16 @@ pub(super) static ABILITY: Ability = Ability {
     for_apps: Some(
         "Propose references from search for the .bib file of a saved project. Use the exact project name from libraries. The user sees every entry and confirms in Ibis; nothing is added before.",
     ),
-    run: plan,
+    run: Run::Plan(plan),
 };
 
 fn plan(known: &Known) -> Result<Checked<Answer>, EngineError> {
     let project = known.project()?;
-    let mut notices = Vec::new();
-    let mut new = Vec::new();
-    for work in known.works() {
-        // A co-author's key for the same work wins.
-        match project.file.read.key_of(work) {
-            Some(key) => {
-                notices.push(known.word_with("add-to-project-there", &[("key", key), ("project", &project.name)]))
-            }
-            None => new.push(work),
-        }
-    }
-    let adding = known.adding(&new)?;
-    notices.extend(
-        adding
-            .there
-            .iter()
-            .map(|key| known.word_with("add-to-project-there", &[("key", key), ("project", &project.name)])),
-    );
+    let adding = known.adding()?;
+    let there = |key: &String| known.word_with("add-to-project-there", &[("key", key), ("project", &project.name)]);
     known.checked(Answer::Change(Plan {
         title: known.word_with("add-to-project-title-for", &[("project", &project.name)]),
-        notices,
+        notices: adding.there.iter().map(there).collect(),
         steps: adding.step.into_iter().collect(),
     }))
 }

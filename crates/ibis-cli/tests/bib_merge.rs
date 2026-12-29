@@ -736,7 +736,7 @@ const CLOUDS: &str = "@book{fen,title={Clouds},author={Fen, May},year=2023}";
 const MIST: &str = "@book{fen,title={Mist},author={Lee, Eva},year=2025}";
 
 #[test]
-fn a_clash_changes_only_exact_citations_and_returns_one_undo_per_file() {
+fn a_clash_changes_only_exact_citations_and_undo_leaves_changed_places() {
     let pair = Pair::new(CLOUDS, MIST);
     let documents = [
         (
@@ -797,14 +797,16 @@ fn a_clash_changes_only_exact_citations_and_returns_one_undo_per_file() {
     }
     let undo = || pair.run(&["undo", "ours.bib", applied["undo"].as_str().unwrap()]);
     assert!(applied["review"]["notes"].to_string().contains("ibis check"));
-    // One Undo for all of them, while each is as the merge left it.
+    // The edited draft holds the entry, but the other two can go back.
     pair.write("draft.md", "Edited later");
-    assert!(!undo().status.success());
+    let partial = undo();
+    assert!(partial.status.success());
+    assert!(String::from_utf8_lossy(&partial.stdout).contains("draft.md"));
+    assert_eq!(pair.read("draft.md"), "Edited later");
     assert_eq!(pair.read("ours.bib"), written);
-    assert_eq!(
-        pair.read("paper.tex"),
-        documents.iter().find(|one| one.0 == "paper.tex").unwrap().2
-    );
+    for (name, before, _) in &documents[1..] {
+        assert_eq!(pair.read(name), *before);
+    }
     pair.write("draft.md", documents[0].2);
     assert!(undo().status.success());
     assert!(!undo().status.success());

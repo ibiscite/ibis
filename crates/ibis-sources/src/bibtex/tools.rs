@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use ibis_core::contract::LibraryId;
 use ibis_core::same_paper::{self, Description};
 
-use super::edit::{BibFile, Entry};
+use super::edit::{BibFile, Entry, lacks_key};
 use super::lexer::{Part, field_spans, header_key, parse_string, split_blocks};
 use super::project::LINKS;
 
@@ -42,6 +42,7 @@ pub enum FindingCode {
     NotUtf8,
     /// An entry that never closes or whose fields cannot be read.
     Malformed,
+    MissingKey,
     DuplicateKey,
     DuplicateDoi,
     /// The same title, year and authors, and nothing that tells them apart.
@@ -198,7 +199,7 @@ impl Scanned {
     }
 }
 
-/// Whether `check` would call this block's entry malformed.
+/// Whether the entry is unreadable, including for lack of a key.
 fn malformed(block: &super::lexer::Block<'_>) -> bool {
     !matches!(block.kind.as_str(), "comment" | "preamble" | "string")
         && field_spans(block.body)
@@ -243,18 +244,18 @@ pub fn readable(text: &str) -> (Cow<'_, str>, Vec<usize>) {
 /// line each starts on, and where in the text a key goes, with what follows it.
 fn keyless(text: &str) -> Vec<(usize, usize, &'static str)> {
     let blocks = split_blocks(text).0;
-    let skipped = blocks.iter().filter(|block| block.complete && malformed(block));
-    skipped
-        .filter_map(|block| {
+    blocks
+        .iter()
+        .filter(|block| block.complete && !matches!(block.kind.as_str(), "comment" | "preamble" | "string"))
+        .filter(|block| lacks_key(block.body))
+        .map(|block| {
             let start = block.body.as_ptr() as usize - text.as_ptr() as usize;
             let blank = block.body.len() - block.body.trim_start().len();
             let (at, after) = match block.body[blank..].starts_with(',') {
                 true => (blank, ""),
                 false => (0, ","),
             };
-            let named = format!("{}key{after}{}", &block.body[..at], &block.body[at..]);
-            let (_, fields) = field_spans(&named)?;
-            (!fields.is_empty()).then_some((block.line, start + at, after))
+            (block.line, start + at, after)
         })
         .collect()
 }
@@ -313,6 +314,9 @@ pub fn check(bytes: &[u8]) -> Vec<Finding> {
                     })
                     .collect(),
             }),
+            None if block.complete && lacks_key(block.body) => {
+                findings.push(Finding::at(FindingCode::MissingKey, block.line, None))
+            }
             None => findings.push(Finding::at(FindingCode::Malformed, block.line, header_key(block.body))),
         }
     }

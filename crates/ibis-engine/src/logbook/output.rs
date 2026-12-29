@@ -1,6 +1,6 @@
 //! Whole files that stay after Undo, such as a PDF beside a library or
 //! a project's reservation of a key. Only the prints go into the logbook.
-use super::{Carrier, Change, Document, Edit, Move, Now, Order, Relied, Seen, Step, Text, Why, file};
+use super::{Carrier, Change, Document, Edit, Move, Now, Order, Relied, Seen, Step, Text, file};
 use crate::write::{self, Locked, Proposals, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::write::Claim;
@@ -102,6 +102,7 @@ fn build(path: &Path, before: Option<Fingerprint>, mark: Fingerprint, data: Cont
         needs: Vec::new(),
     };
     Step {
+        created: None,
         document: Document::Output { path: path.into() },
         edits: vec![edit],
         mark,
@@ -121,8 +122,6 @@ pub(crate) fn save(
         return Ok(());
     }
     for (at, step) in steps.iter_mut().enumerate() {
-        let path = step.document.file().ok_or(WriteProblem::Invalid)?;
-        write::change::may_write(files, path)?;
         step.document.carrier()?.settle(files)?;
         step.relies.extend_from_slice(inputs);
         if at > 0 {
@@ -185,18 +184,22 @@ impl Carrier for Output<'_> {
         Ok(Seen { now: vec![now], marked })
     }
 
-    fn needed(&self, _: &Proposals, _: &[&Edit]) -> Result<Vec<(usize, Why)>, WriteError> {
-        Ok(Vec::new())
-    }
-
-    fn mark(&self, moves: &[Move<'_>]) -> Result<Fingerprint, WriteError> {
+    fn review(&self, _: &Proposals, moves: &[Move<'_>], _: Option<&Path>) -> Result<super::Review, WriteError> {
         let [one] = moves else {
             return Err(WriteProblem::Invalid.into());
         };
-        Ok(one.edit.after.as_ref().ok_or(WriteProblem::Invalid)?.print.clone())
+        Ok(super::Review {
+            input: None,
+            mark: one.edit.after.as_ref().ok_or(WriteProblem::Invalid)?.print.clone(),
+            needed: vec![],
+        })
     }
 
-    fn carry_out(&self, order: &Order<'_>, check: &dyn Fn() -> Result<(), WriteError>) -> Result<(), WriteError> {
+    fn carry_out(
+        &self,
+        order: &Order<'_>,
+        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+    ) -> Result<(), WriteError> {
         let moves = order.moves(&Document::Output { path: self.0.into() })?;
         let [one] = moves else {
             return Err(WriteProblem::Invalid.into());
@@ -214,7 +217,7 @@ impl Carrier for Output<'_> {
             }
             Ok::<_, WriteError>(())
         };
-        if one.back || self.mark(moves)? != *order.mark {
+        if one.back || edit.after.as_ref().map(|a| &a.print) != Some(order.mark) {
             return Err(WriteProblem::Invalid.into());
         }
         stands()?;
@@ -234,7 +237,7 @@ impl Carrier for Output<'_> {
                 if Fingerprint::of_reader(reader, &|| false).map_err(failed)? != *order.mark {
                     return Err(WriteProblem::Changed.into());
                 }
-                check()?;
+                check(None)?;
                 stands()?;
                 return match before {
                     Some(old) => file::replace(self.0, staged, old, order.mark),
@@ -246,7 +249,7 @@ impl Carrier for Output<'_> {
                 if contents(staged.path(), names)? != *order.mark {
                     return Err(WriteProblem::Changed.into());
                 }
-                check()?;
+                check(None)?;
                 return Ok(staged.create().map_err(failed)?);
             }
             Contents::Bytes(bytes) => bytes,
@@ -254,11 +257,11 @@ impl Carrier for Output<'_> {
         let bytes = bytes.as_slice();
         if let Some(old) = before {
             let staged = file::staged(self.0, bytes, old, order.mark)?;
-            check()?;
+            check(None)?;
             stands()?;
             file::replace(self.0, staged, old, order.mark)
         } else if edit.at.is_some() {
-            check()?;
+            check(None)?;
             if edit.at.as_deref() == Some("pdf") {
                 let parent = self.0.parent().ok_or(WriteProblem::Invalid)?;
                 if !parent.exists() {
@@ -275,7 +278,7 @@ impl Carrier for Output<'_> {
             let staged = AtomicFile::export(self.0, bytes)
                 .and_then(AtomicFile::stored)
                 .map_err(failed)?;
-            check()?;
+            check(None)?;
             Ok(staged.create().map_err(failed)?)
         }
     }

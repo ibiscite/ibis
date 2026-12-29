@@ -1,6 +1,6 @@
 //! New references, saved where the library keeps its own: Zotero or the `.bib`.
 use super::*;
-use crate::write::{self, WriteProblem, change};
+use crate::write::{self, WriteProblem, undo};
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::write::Became;
 
@@ -8,28 +8,28 @@ use ibis_core::contract::write::Became;
 pub(super) fn offered(settings: &Path, engine: Option<&crate::Engine>, words: Words) -> Option<UndoOffer> {
     let store = write::Proposals::beside(settings);
     let open = engine.and_then(crate::Engine::add_library);
-    let belongs = |offer: &change::Offer| match &offer.step {
-        change::Step::Named { document: Some(_), .. } => true,
+    let belongs = |offer: &undo::Offer| match &offer.step {
+        undo::Step::Named { document: Some(_), .. } => true,
         // Its list may be what can't be opened.
         _ if offer.stuck && open.is_none() => true,
-        change::Step::Zotero { library, .. } => Some(library) == open.as_ref(),
+        undo::Step::Zotero { library, .. } | undo::Step::Collection { library, .. } => Some(library) == open.as_ref(),
         _ => Some(ibis_sources::library_id(&offer.file)) == open,
     };
-    let offer = change::offers(&store).into_iter().rfind(belongs)?;
+    let offer = undo::offers(&store).into_iter().rfind(belongs)?;
     Some(UndoOffer {
         change: offer.change.clone(),
         label: label(words, engine, &offer),
     })
 }
 
-fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) -> String {
-    use change::Step::*;
+fn label(words: Words, engine: Option<&crate::Engine>, offer: &undo::Offer) -> String {
+    use undo::Step::*;
     let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
     if offer.stuck {
         return words.with("home-let-go", &[("file", &file)]);
     }
     let action = match &offer.step {
-        Change => return words.with("home-local-undo-file", &[("file", &file)]),
+        Waiting => return words.with("home-local-undo-file", &[("file", &file)]),
         Named { action, .. } if action == "merge" => return words.with("home-merge-undo", &[("file", &file)]),
         Named { action, .. }
             if matches!(
@@ -39,11 +39,10 @@ fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) ->
         {
             return words.with("home-local-undo-file", &[("file", &file)]);
         }
-        Named { title, .. } => title.clone(),
-        Zotero { title, .. } => title.clone(),
+        Named { title, .. } | Zotero { title, .. } | Collection { title, .. } => title.clone(),
     };
     let library = match &offer.step {
-        Zotero { library, .. } => library.clone(),
+        Zotero { library, .. } | Collection { library, .. } => library.clone(),
         _ => ibis_sources::library_id(&offer.file),
     };
     let name = engine.and_then(|engine| engine.picker_library_name(&library));
@@ -170,7 +169,7 @@ impl Work {
 
     /// The Undo of the change just made.
     pub(in crate::home) fn undoable(&self, change: &Fingerprint) -> Option<UndoOffer> {
-        let offer = change::offer(&write::Proposals::beside(&self.settings), change)?;
+        let offer = undo::offer(&write::Proposals::beside(&self.settings), change)?;
         Some(UndoOffer {
             change: change.clone(),
             label: label(self.words, Some(&self.engine), &offer),
@@ -182,14 +181,14 @@ impl Work {
         let store = write::Proposals::beside(&self.settings);
         let newest = offered(&self.settings, Some(&self.engine), self.words);
         // A project's file is not the open library, so its own newest counts.
-        let project = |offer: &change::Offer| {
-            matches!(&offer.step, change::Step::Named {action, ..} if matches!(action.as_str(), "add-reference" | "add-to-project"))
-                && change::offers(&store)
+        let project = |offer: &undo::Offer| {
+            matches!(&offer.step, undo::Step::Named {action, ..} if matches!(action.as_str(), "add-reference" | "add-to-project"))
+                && undo::offers(&store)
                     .into_iter()
                     .rfind(|other| other.file == offer.file)
                     .is_some_and(|newest| newest.change == offer.change)
         };
-        let offer = change::offer(&store, change)
+        let offer = undo::offer(&store, change)
             .filter(|offer| newest.is_some_and(|newest| newest.change == *change) || project(offer))
             .ok_or_else(|| self.words.error(stale()))?;
         let left = self
@@ -208,7 +207,7 @@ impl Work {
             self.words.get("home-let-go-done")
         } else {
             let done = complete.then(|| match &offer.step {
-                change::Step::Named { action, title, .. } if action == "attach-pdf" => {
+                undo::Step::Named { action, title, .. } if action == "attach-pdf" => {
                     if let Some(claim) = left.claims.first()
                         && let Ok(snapshot) = self.engine.snapshot()
                         && let Some(item) = snapshot.unique_key_owner(&claim.spot)
@@ -218,11 +217,12 @@ impl Work {
                     }
                     self.words.with("home-pdf-detached", &[("file", title)])
                 }
-                change::Step::Named { action, .. } if !matches!(action.as_str(), "add-reference" | "import") => {
+                undo::Step::Named { action, .. } if !matches!(action.as_str(), "add-reference" | "import") => {
                     let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
                     self.words.with("home-change-undone", &[("file", &file)])
                 }
-                change::Step::Change => {
+                undo::Step::Collection { .. } => self.words.get("collection-undone"),
+                undo::Step::Waiting => {
                     let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
                     self.words.with("home-change-undone", &[("file", &file)])
                 }

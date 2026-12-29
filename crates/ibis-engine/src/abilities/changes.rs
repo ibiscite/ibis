@@ -158,7 +158,8 @@ impl Engine {
             return Ok(Asked {
                 addition: None,
                 status: AskedStatus::Nothing,
-                title: plan.notices.join(" "),
+                // The notices tell what stands in the document.
+                title,
             });
         }
         let mut change = Change::by_person(ability.id, title.clone(), plan.steps)?;
@@ -204,7 +205,8 @@ impl Engine {
                 };
                 let check = || {
                     not_cancelled(cancel)?;
-                    may(settings, &change)
+                    may(settings, &change)?;
+                    project::still_new(&change)
                 };
                 check()?;
                 let change = project::make(&store, change.clone(), &check)?.change;
@@ -215,7 +217,7 @@ impl Engine {
             (Decision::Keep, Became::Made { change, .. }) => logbook.decide(id, Became::Made { change, seen: true }),
             (Decision::TakeBack, Became::Made { change, .. }) => {
                 drop(store);
-                let offer = crate::write::change::offer(&Proposals::beside(settings), &change);
+                let offer = crate::write::undo::offer(&Proposals::beside(settings), &change);
                 let offer = offer.ok_or(WriteProblem::Changed)?;
                 let undone = self.undo_change(settings, &offer, cancel)?;
                 // It stays where a person sees it, so they hear that it did.
@@ -336,8 +338,8 @@ fn status(waiting: &Waiting, states: Option<Vec<Vec<State>>>) -> AskedStatus {
                 AskedStatus::Unknown
             }
         }
-        // So old that the logbook let go of it.
-        (Became::Made { .. }, None) => AskedStatus::Applied,
+        // So old that the logbook let go of it, and of what became of it since.
+        (Became::Made { .. }, None) => AskedStatus::Unknown,
     }
 }
 
@@ -364,6 +366,6 @@ pub(crate) fn undo(
     undoes(settings, id)?;
     let id = serde_json::from_value(id.into()).ok()?;
     let store = Proposals::beside(settings);
-    let offer = crate::write::change::offer(&store, &id)?;
+    let offer = crate::write::undo::offer(&store, &id)?;
     Some(engine.undo_change(settings, &offer, cancel).map(|undone| undone.claims))
 }

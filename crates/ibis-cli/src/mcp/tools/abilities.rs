@@ -27,6 +27,8 @@ pub(super) fn input(ability: &Ability) -> Value {
     let mut schema = json!({"type":"object", "properties":{}, "required":[], "additionalProperties":false});
     for takes in ability.takes {
         let (name, takes) = match takes {
+            // Only a person can send something.
+            Takes::Pack => continue,
             Takes::Project => (
                 "project",
                 json!({"type":"string","minLength":1,"maxLength":80,"description":"A name from projects in libraries."}),

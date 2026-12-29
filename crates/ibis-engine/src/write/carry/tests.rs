@@ -1,5 +1,5 @@
 use super::*;
-use crate::write::change;
+use crate::write::undo;
 
 const FEN: &str = "@article{fen2023,title={Cloud ladders of the invented coast},author={Fen, Mira},year={2023}}\n";
 const VALE: &str = "@article{vale2024,title={Harbour lanterns},author={Vale, Ada},year={2024}}\n";
@@ -104,9 +104,9 @@ fn undo_of_a_copied_paragraph_keeps_the_papers_still_cited() {
         let store = two.engine.project_store().unwrap();
         let document = two.path(&format!("second.{kind}"));
         let id = done.undo.unwrap();
-        let offer = super::super::change::offer(&store, &id).unwrap();
-        assert!(matches!(offer.step, change::Step::Named { document: Some(path), .. } if path == document));
-        let left = change::undo(&store, &document, &id, &Cancellation::default()).unwrap();
+        let offer = super::super::undo::offer(&store, &id).unwrap();
+        assert!(matches!(offer.step, undo::Step::Named { document: Some(path), .. } if path == document));
+        let left = undo::undo(&store, &document, &id, &Cancellation::default()).unwrap();
         use ibis_core::contract::write::Became;
         let (text, list) = two.files();
         assert_eq!(text, before.0, "{kind}");
@@ -131,7 +131,7 @@ fn undo_of_a_copied_paragraph_keeps_the_papers_still_cited() {
         for name in ["first", "second"] {
             std::fs::write(two.path(&format!("{name}.{kind}")), "New words.").unwrap();
         }
-        change::undo(&store, &document, &id, &Cancellation::default()).unwrap();
+        undo::undo(&store, &document, &id, &Cancellation::default()).unwrap();
         assert_eq!(two.files(), ("New words.".into(), before.1), "{kind}");
     }
 }

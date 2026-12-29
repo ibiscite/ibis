@@ -17,9 +17,6 @@ const MAX_HISTORY: usize = 200;
 const ID_DIGITS: usize = 16;
 
 const RECOVERED: &str = "recovered-";
-/// How the name of a note ends once the person was told that it waits.
-const WAITING: &str = ".waiting";
-
 /// A message of the catalogue with what it names, said once a desktop listens.
 type Line = (String, Vec<(String, String)>);
 
@@ -128,16 +125,13 @@ impl Proposals {
             store: self.clone(),
             lock,
         };
-        for id in self.notes(write::change::OPEN) {
-            write::change::settle(&locked, &id);
-        }
         self.logbook().settle(&locked);
         Ok(locked)
     }
 
     /// Put right what a crash cut short, before a file is only read.
     pub(crate) fn settle(&self) {
-        if !self.notes(write::change::OPEN).is_empty() || self.logbook().is_open() {
+        if self.logbook().is_open() {
             drop(self.lock());
         }
     }
@@ -156,7 +150,7 @@ impl Proposals {
         let ids = entries.filter_map(|entry| {
             let name = entry.file_name();
             let id = name.to_str()?.strip_prefix(prefix)?;
-            let id = id.strip_suffix(".json").or_else(|| id.strip_suffix(WAITING))?;
+            let id = id.strip_suffix(".json")?;
             (valid_id(id) && entry.file_type().is_ok_and(|kind| kind.is_file())).then(|| id.to_owned())
         });
         ids.collect::<BTreeSet<_>>().into_iter().collect()
@@ -164,10 +158,6 @@ impl Proposals {
 
     fn note(&self, prefix: &str, id: &str) -> PathBuf {
         self.dir.join(format!("{prefix}{id}.json"))
-    }
-
-    fn waiting_note(&self, prefix: &str, id: &str) -> PathBuf {
-        self.dir.join(format!("{prefix}{id}{WAITING}"))
     }
 
     /// Whole on the disk before anything that needs it begins.
@@ -180,15 +170,11 @@ impl Proposals {
     }
 
     pub(crate) fn drop_note(&self, prefix: &str, id: &str) {
-        for note in [self.note(prefix, id), self.waiting_note(prefix, id)] {
-            let _ = fs::remove_file(note);
-        }
+        let _ = fs::remove_file(self.note(prefix, id));
     }
 
-    pub(crate) fn read_note<T: serde::de::DeserializeOwned>(&self, prefix: &str, id: &str) -> Option<T> {
-        let path = [self.note(prefix, id), self.waiting_note(prefix, id)]
-            .into_iter()
-            .find(|path| path.exists())?;
+    fn read_note<T: serde::de::DeserializeOwned>(&self, prefix: &str, id: &str) -> Option<T> {
+        let path = self.note(prefix, id);
         let bytes = fs::read(&path).ok()?;
         serde_json::from_slice(&bytes).ok().or_else(|| {
             self.damaged(&path);
@@ -211,44 +197,6 @@ impl Proposals {
         self.report(&[("recovered-unknown".into(), args)])
     }
 
-    /// A note as it is, setting nothing aside. One that can't be read now is an
-    /// error: it may hold any file.
-    pub(crate) fn look_at<T: serde::de::DeserializeOwned>(
-        &self,
-        prefix: &str,
-        id: &str,
-    ) -> Result<Option<T>, WriteError> {
-        for path in [self.note(prefix, id), self.waiting_note(prefix, id)] {
-            match fs::read(&path) {
-                Ok(bytes) => return Ok(serde_json::from_slice(&bytes).ok()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(_) => return Err(WriteProblem::StoreUnreadable.into()),
-            }
-        }
-        Ok(None)
-    }
-
-    /// Whether the note was warned about and waits.
-    pub(crate) fn waits(&self, prefix: &str, id: &str) -> bool {
-        self.waiting_note(prefix, id).exists()
-    }
-
-    /// Keep trying when the drive returns, without repeating the same warning.
-    pub(crate) fn first_warning(&self, prefix: &str, id: &str) -> bool {
-        fs::rename(self.note(prefix, id), self.waiting_note(prefix, id)).is_ok()
-    }
-
-    pub(crate) fn keep_newest(&self, prefix: &str, count: usize) {
-        let mut notes: Vec<_> = self.notes(prefix).iter().map(|id| self.note(prefix, id)).collect();
-        let excess = notes.len().saturating_sub(count);
-        if excess > 0 {
-            notes.sort_by_key(|note| fs::metadata(note).and_then(|note| note.modified()).ok());
-            for note in notes.into_iter().take(excess) {
-                let _ = fs::remove_file(note);
-            }
-        }
-    }
-
     /// Tell the person at the next start: a review or a new write may settle a
     /// change before a desktop listens.
     pub(crate) fn report(&self, lines: &[Line]) -> Result<(), WriteError> {
@@ -261,7 +209,7 @@ impl Proposals {
         }
         self.logbook().tell_losses(&self.lock().ok()?);
         let _lock = self.lock().ok()?;
-        let known = write::change::known(self);
+        let known = write::undo::known(self);
         for mut proposal in self.list().unwrap_or_default() {
             let _ = self.follow_change(&mut proposal, &known);
         }
@@ -279,7 +227,7 @@ impl Proposals {
                 self.drop_note(RECOVERED, &id);
             }
         }
-        messages.extend(write::change::waiting(self, language));
+
         (!messages.is_empty()).then(|| messages.join("\n"))
     }
 

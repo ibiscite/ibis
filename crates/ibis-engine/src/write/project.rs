@@ -188,7 +188,7 @@ pub(crate) fn adding(
             }
             KeyCheck::MayNameAnother {
                 doubt: Doubt::Fields, ..
-            } if !read.conflicts(key, record) => {
+            } if !read.record(key).is_none_or(|held| another_work(held, record)) => {
                 there.push(key.to_owned());
                 continue;
             }
@@ -245,21 +245,38 @@ pub(crate) fn append(
     Ok(Some(Appended { keys, undo }))
 }
 
+/// The key under which `file` has the work of `record`. A co-author's own key
+/// for it wins, but one that can also name another work settles nothing.
+pub(crate) fn held<'a>(file: &'a Fresh, record: &Record) -> Result<Option<&'a str>, WriteError> {
+    let keys = file.read.keys_of(record);
+    let sure = |key: &&&str| matches!(file.read.check(key, Some(record)), KeyCheck::In { .. });
+    match keys.iter().find(sure) {
+        None if !keys.is_empty() => Err(WriteProblem::KeyTaken.into()),
+        key => Ok(key.copied()),
+    }
+}
+
+/// Refuse a change that waited when someone brought one of its works meanwhile
+/// under another key.
+pub(crate) fn still_new(change: &Change) -> Result<(), WriteError> {
+    for step in &change.steps {
+        let Some(path) = step.document.file() else { continue };
+        let new = step.edits.iter().filter(|edit| edit.before.is_none());
+        let new: Vec<_> = new.filter_map(|edit| edit.after.as_ref()?.text.as_deref()).collect();
+        let had = fresh(path, None)?.read.has_under_another_key(path, &new.join("\n"));
+        if had.map_err(|_| WriteProblem::Damaged)? {
+            return Err(WriteProblem::Changed.into());
+        }
+    }
+    Ok(())
+}
+
 /// Make a change in files. An older Undo must not take out what it brings.
 pub(crate) fn make(
     store: &Locked,
-    mut change: Change,
+    change: Change,
     check: &dyn Fn() -> Result<(), WriteError>,
 ) -> Result<Receipt, WriteError> {
-    for step in &mut change.steps {
-        // An app's question can wait for days, and the file goes on meanwhile.
-        let moves: Vec<_> = step
-            .edits
-            .iter()
-            .map(|edit| logbook::Move { edit, back: false })
-            .collect();
-        step.mark = step.document.carrier()?.mark(&moves)?;
-    }
     store.logbook().make(store, change, check)
 }
 
@@ -289,6 +306,34 @@ mod tests {
         let clash = read.named("old").find(|other| another_work(other, &cited));
         assert_eq!(clash, read.record("second"));
         assert!(clash.is_some());
+    }
+
+    #[test]
+    fn another_work_under_the_key_is_never_counted_as_there() {
+        let dir = crate::test_support::scratch().unwrap();
+        let path = dir.path().join("project.bib");
+        let store = Proposals::beside(&dir.path().join("settings.json"));
+        let theirs = "@book{vale,title={Winter Maps},author={Fen, Otto},year={1980}}\n";
+        std::fs::write(&path, theirs).unwrap();
+        let add = |records: &[&Record]| {
+            let file = fresh(&path, None).unwrap();
+            append(&store, &file, records, &|| true, &Cancellation::default())
+        };
+        let (vale, bridge) = (cited("vale", "Invented Lantern"), cited("bridge", "Imagined Bridge"));
+        for records in [&[&vale][..], &[&vale, &bridge]] {
+            assert_eq!(
+                add(records).err().map(|error| error.kind()),
+                Some(WriteProblem::KeyTaken)
+            );
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs);
+        }
+        // The same work with a longer title and another year is there.
+        std::fs::write(
+            &path,
+            "@book{vale,title={Invented Lantern: A Study},author={Vale, Ada},year={2025}}\n",
+        )
+        .unwrap();
+        assert!(add(&[&vale]).unwrap().is_none());
     }
 
     #[test]

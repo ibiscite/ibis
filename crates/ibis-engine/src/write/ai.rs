@@ -136,7 +136,7 @@ impl Proposals {
             Status::Writing if whole == Some(&true) => {
                 // An edit of what someone changed since is the person's by now.
                 let theirs = proposal.edit.is_some()
-                    && !(proposal.change()).is_some_and(|named| change::still_undoes(self, &file.path, named));
+                    && !(proposal.change()).is_some_and(|named| undo::still_undoes(self, &file.path, named));
                 proposal.status = if theirs { Status::Kept } else { proposal.written() };
             }
             Status::Writing if whole.is_none() => proposal.unwritten(),
@@ -168,7 +168,7 @@ impl Proposals {
         settings: &Path,
         zotero_root: &str,
     ) -> Result<Vec<Proposal>, WriteError> {
-        let known = change::known(self);
+        let known = undo::known(self);
         for proposal in &mut entries {
             if proposal.status == Status::Pending && proposal.source.is_none() {
                 proposal.status = Status::Rejected;
@@ -376,7 +376,7 @@ fn review_page(
     let store = Proposals::beside(settings_path);
     store.settle();
     let entries = store.list()?;
-    let known = change::known(&store);
+    let known = undo::known(&store);
     let entries = if entries.iter().any(|proposal| {
         proposal.status == Status::Writing
             || proposal.broke_off()

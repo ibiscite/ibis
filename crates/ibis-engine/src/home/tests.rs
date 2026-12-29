@@ -609,16 +609,16 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
         ["Reading list.html", "Reading list.md", "Reading list.txt"]
     );
     assert!(light.exclusions.is_empty());
-    let [blocked] = light.handoff.as_ref().unwrap().uploads.as_slice() else {
-        panic!("expected one recovery for all destinations")
-    };
-    assert!(blocked.confirmation.is_none());
-    assert_eq!(blocked.destination, Words(Language::default()).get("account-uploads"));
-    let denied = fixture.run(HomeWork::Upload {
+    // One line for each ability that sends a pack, while none has an account.
+    let blocked = &light.handoff.as_ref().unwrap().sends;
+    assert!(blocked.iter().all(|offer| offer.confirmation.is_none()));
+    let titles = crate::abilities::sends().map(|sends| Words(Language::default()).get(sends.title));
+    assert!(blocked.iter().map(|offer| offer.destination.clone()).eq(titles));
+    let denied = fixture.run(HomeWork::Send {
         confirmation: "invented".into(),
     });
     assert!(denied.result.is_none());
-    assert_eq!(denied.status, Words(Language::default()).get("home-upload-changed"));
+    assert_eq!(denied.status, Words(Language::default()).get("send-changed"));
     assert!(
         light
             .handoff
@@ -4149,7 +4149,8 @@ mod merge {
         assert!(merged.starts_with(ours) && merged.contains("@book{fena,"));
         let written = fs::read_to_string(&text).unwrap();
         assert_eq!(written, "% \\cite{fen}\n\\cite{fena}\n\\cite{fena}\nMore");
-        fs::write(&text, format!("{written}!")).unwrap();
+        let changed = written.replace("fena", "someone");
+        fs::write(&text, &changed).unwrap();
         assert!(
             f.run(HomeWork::LibraryChange {
                 change: Undo {
@@ -4160,7 +4161,7 @@ mod merge {
             .is_none()
         );
         assert_eq!(fs::read_to_string(&f.library).unwrap(), merged);
-        assert_eq!(fs::read_to_string(&text).unwrap(), format!("{written}!"));
+        assert_eq!(fs::read_to_string(&text).unwrap(), changed);
         // The text may come back, so the way to take it back stays.
         assert!(f.rows().undo.is_some());
 
@@ -4170,8 +4171,9 @@ mod merge {
         let proposal = f.compare(preview(view.revision));
         let undo = f.apply_list(proposal.revision);
         assert_eq!(fs::read_to_string(&text).unwrap(), written);
+        fs::write(&text, format!("{written}!")).unwrap();
         f.undo_list(undo);
-        assert_eq!(fs::read_to_string(&text).unwrap(), edited);
+        assert_eq!(fs::read_to_string(&text).unwrap(), format!("{edited}!"));
         assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
         assert_eq!(fs::read_to_string(path).unwrap(), theirs);
     }
