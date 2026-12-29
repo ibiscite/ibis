@@ -200,7 +200,7 @@ impl StoredFile {
     /// files trade places, and whatever comes out is looked at too. Only the
     /// text that was `seen`, or `ours`, is ever deleted. What someone else saved
     /// goes back, or stays beside the file when a second save came by then.
-    /// A disk or system that can't trade two names has only the look before.
+    /// A disk that can't trade two names gives them one after the other.
     ///
     /// The write waits under the name `aside`, for [`settle_aside`] after a stop.
     pub fn replace_only(
@@ -254,17 +254,12 @@ impl StoredFile {
                 if !ready()? {
                     return Ok(Replaced::No);
                 }
-                fs::rename(aside, &path)?;
-                stage.placed = true;
-                sync_directory(&path);
-                Ok(Replaced::Yes)
+                trade_with(aside, &path, one_by_one)?;
             }
-            result => {
-                result?;
-                stage.placed = true;
-                end_trade(aside, &path, seen, ours, Some(stage), trade)
-            }
+            result => result?,
         }
+        stage.placed = true;
+        end_trade(aside, &path, seen, ours, Some(stage), or_one_by_one(trade))
     }
 
     /// Take a free name without replacing a file that appears during the write.
@@ -431,7 +426,7 @@ pub fn settle_aside(
         fs::remove_file(aside)?;
         return Ok(Replaced::No);
     }
-    end_trade(aside, path, seen, ours, None, trade)
+    end_trade(aside, path, seen, ours, None, or_one_by_one(trade))
 }
 
 /// Look at what came `out` of the trade with `path`.
@@ -655,7 +650,19 @@ fn replace_keeping(from: &Path, to: &Path, old: &Path) -> io::Result<()> {
     })
 }
 
-#[cfg(any(windows, test))]
+/// The same where a disk can't: what was at `to` keeps a name all the time.
+fn one_by_one(from: &Path, to: &Path, old: &Path) -> io::Result<()> {
+    folder_after(rename_new(to, old), to, old)?;
+    folder_after(rename_new(from, to), from, to)
+}
+
+fn or_one_by_one(trade: impl Fn(&Path, &Path) -> io::Result<()>) -> impl Fn(&Path, &Path) -> io::Result<()> {
+    move |one, other| match trade(one, other) {
+        Err(error) if unsupported(&error) => trade_with(one, other, one_by_one),
+        done => done,
+    }
+}
+
 fn trade_with(one: &Path, other: &Path, replace: impl FnOnce(&Path, &Path, &Path) -> io::Result<()>) -> io::Result<()> {
     let old = between(one);
     // The replacement would delete a file of that name.
@@ -1207,6 +1214,36 @@ mod tests {
             assert_eq!(fs::read_to_string(other).ok().as_deref(), beside);
             let files = 1 + usize::from(beside.is_some());
             assert_eq!(fs::read_dir(directory.path())?.count(), files);
+        }
+        Ok(())
+    }
+
+    /// The same on a disk that can't trade, where the look comes just before.
+    #[test]
+    fn a_drive_without_trades_keeps_a_save_that_comes_after_the_last_look() -> io::Result<()> {
+        let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
+        for (save, name, replaced) in [(None, "ours", Replaced::Yes), (Some("theirs"), "theirs", Replaced::No)] {
+            let directory = tempfile::tempdir()?;
+            let [path, aside, theirs] = ["invented.bib", "aside", "incoming"].map(|n| directory.path().join(n));
+            fs::write(&path, "seen")?;
+            let looks = std::cell::Cell::new(0);
+            let seen = |file: &Path| {
+                let is = holds("seen")(file);
+                looks.set(looks.get() + 1);
+                // The first look is before the trade, the second after it failed.
+                if let (2, Some(save)) = (looks.get(), save) {
+                    fs::write(&theirs, save).unwrap();
+                    fs::rename(&theirs, file).unwrap();
+                }
+                is
+            };
+            let staged = AtomicFile::new(&path, b"ours")?.stored()?;
+            assert_eq!(
+                staged.replace_only_with(&aside, seen, holds("ours"), refused)?,
+                replaced
+            );
+            assert_eq!(fs::read_to_string(&path)?, name);
+            assert_eq!(fs::read_dir(directory.path())?.count(), 1);
         }
         Ok(())
     }
