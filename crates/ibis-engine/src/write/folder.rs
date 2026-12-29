@@ -172,22 +172,26 @@ fn publish_library(
     path: &Path,
     before: Option<&str>,
     after: &str,
-    check: impl FnOnce() -> Result<(), WriteProblem>,
+    check: impl Fn() -> Result<(), WriteProblem>,
 ) -> Result<(), WriteError> {
-    let edit = Edit {
-        target: Target {
-            library: ibis_sources::folder::library_id(path),
-            path: path.to_path_buf(),
-            resolved: path.to_path_buf(),
-        },
-        before: before.map(str::to_owned),
-        after: after.to_owned(),
+    let target = Target {
+        library: ibis_sources::folder::library_id(path),
+        path: path.to_owned(),
+        resolved: path.to_owned(),
     };
-    let plan = Plan {
-        edits: vec![edit],
-        ..Plan::default()
+    let written = if let Some(before) = before {
+        bib::save(store, &target, before, after, &Cancellation::default(), check)
+    } else {
+        let plan = Plan {
+            edits: vec![Edit {
+                target,
+                before: None,
+                after: after.to_owned(),
+            }],
+            ..Plan::default()
+        };
+        super::change::write(store, plan, |_| Ok(()), || Ok(check()?), &Cancellation::default())
     };
-    let written = super::change::write(store, plan, |_| Ok(()), || Ok(check()?), &Cancellation::default());
     written.map(drop).map_err(|error| match error.kind() {
         // Another program can save the file after that check.
         WriteProblem::Changed => WriteProblem::FolderChanged.into(),

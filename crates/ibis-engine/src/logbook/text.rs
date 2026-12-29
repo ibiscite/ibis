@@ -5,7 +5,6 @@ use crate::write::WriteProblem::Changed;
 use crate::write::{self, Locked, Target, WriteError, WriteProblem};
 use ibis_core::contract::{Fingerprint, MAX_TEXT_BYTES, ScanProblem, TextKind};
 use ibis_core::syntax::manuscript::{self, Places};
-use ibis_os::atomic_file::AtomicFile;
 use ibis_sources::document::without_bom;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -455,12 +454,17 @@ impl Carrier for Paper<'_> {
         let text = write::bib::read(self.0)?;
         let file = print(&text);
         let after = moved(self.0, &text, &file, moves)?;
-        let staged = AtomicFile::new(self.0, after.as_bytes())
-            .and_then(AtomicFile::stored)
-            .map_err(|_| WriteProblem::NotWritten)?;
+        if ibis_os::atomic_file::has_other_name(self.0).map_err(|_| WriteProblem::Unreadable)? {
+            return Err(WriteProblem::HardLink.into());
+        }
+        let next = print(&after);
+        if moves.iter().any(|m| m.back) && next != *order.mark {
+            return Err(Changed.into());
+        }
+        let staged = write::change::staged(self.0, after.as_bytes(), &file, &next)?;
         check()?;
         write::bib::check_same(&Target::real(self.0), &file, &Default::default())?;
-        write::change::replace(self.0, staged, &file, &print(&after))
+        write::change::replace(self.0, staged, &file, &next)
     }
 }
 
@@ -556,6 +560,17 @@ mod tests {
         assert_eq!(t.read(), "[@lake]\n\nLater [@unfinished");
         t.undo(&id).unwrap();
         assert_eq!(t.read(), original);
+    }
+
+    #[test]
+    fn a_link_made_since_the_correction_keeps_both_names_together() {
+        let t = Trial::new("paper.md", "See [@lake].");
+        let id = t.rename(1, "lake", "river");
+        let other = t.path.with_file_name("copy.md");
+        fs::hard_link(&t.path, &other).unwrap();
+        assert!(t.undo(&id).is_err());
+        assert_eq!(t.read(), "See [@river].");
+        assert_eq!(fs::read_to_string(other).unwrap(), t.read());
     }
 
     #[test]

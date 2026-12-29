@@ -325,6 +325,7 @@ impl Document {
     fn asks_folder(&self, edit: &Edit) -> bool {
         match self {
             Self::Bib { .. } => bib::adds_entry(edit),
+            Self::Text { .. } => false,
             #[cfg(test)]
             Self::Invented { .. } => false,
         }

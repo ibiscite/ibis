@@ -31,7 +31,6 @@ fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) ->
     let action = match &offer.step {
         Change => return words.with("home-local-undo-file", &[("file", &file)]),
         Merge => return words.with("home-merge-undo", &[("file", &file)]),
-        Attach { .. } => "home-attach-pdf",
         Zotero { ids, .. } if ids.len() > 1 => "home-local-import",
         Import => "home-local-import",
         Add | Zotero { .. } => "home-add-reference",
@@ -179,31 +178,26 @@ impl Work {
             .engine
             .undo_change(&self.settings, &offer, &self.cancel)
             .map_err(|error| self.words.problem(error.into()))?;
-        let (item, message) = match &offer.step {
-            _ if offer.stuck => (None, self.words.get("home-let-go-done")),
-            change::Step::Attach { item, pdf } => (
-                Some(item.clone()),
-                self.words.with("home-pdf-detached", &[("file", pdf)]),
-            ),
-            step => {
-                let done = match step {
-                    change::Step::Change | change::Step::Repair { .. } | change::Step::Merge => {
-                        let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
-                        self.words.with("home-change-undone", &[("file", &file)])
-                    }
-                    _ => self.words.get("picker-online-undone"),
-                };
-                let said = [
-                    left.claims.is_empty().then_some(done),
-                    self.words.left(&left.pdfs, &left.claims),
-                ];
-                (None, said.into_iter().flatten().collect::<Vec<_>>().join(" "))
-            }
+        let message = if offer.stuck {
+            self.words.get("home-let-go-done")
+        } else {
+            let done = left.claims.is_empty().then(|| match &offer.step {
+                change::Step::Change | change::Step::Merge => {
+                    let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
+                    self.words.with("home-change-undone", &[("file", &file)])
+                }
+                _ => self.words.get("picker-online-undone"),
+            });
+            [done, self.words.left(&left.pdfs, &left.claims)]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" ")
         };
         Ok(HomeResult::LibraryChanged {
             problem: !left.pdfs.is_empty() || !left.claims.iter().all(|claim| claim.is == Became::TakenBack),
             message,
-            items: item.into_iter().collect(),
+            items: Vec::new(),
             undo: None,
         })
     }
