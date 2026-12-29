@@ -143,6 +143,7 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
         let step = Step {
             document: Document::Invented { path: path.clone() },
             edits: edits.into(),
+            relies: vec![],
             mark: Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes()),
         };
         Site {
@@ -177,6 +178,16 @@ impl Carrier for Memory<'_> {
             now: step.edits.iter().map(|e| p.now(e)).collect(),
             marked: p.mark.as_ref() == Some(&step.mark),
         }))
+    }
+    fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError> {
+        let of = |text: &str| Fingerprint::of_bytes(text.as_bytes());
+        page(self.0, |p| {
+            let mut lines = p.words.split_inclusive('\n');
+            Ok(match spot {
+                "" => Some(of(&p.words)),
+                _ => lines.find(|s| s.starts_with(&format!("{spot} "))).map(of),
+            })
+        })
     }
     fn mark(&self, _: &[Move<'_>]) -> Result<Fingerprint, WriteError> {
         page(self.0, |p| {
@@ -243,6 +254,11 @@ pub(super) mod disk {
     }
 }
 
+/// Do `act` at the document at `path` each time a carrier comes to `event`.
+pub(super) fn when(path: &Path, event: &'static str, act: fn(&Path)) {
+    HOOK.set(Some((path.into(), event, act)));
+}
+
 struct Watch<'a>(&'a Path, Box<dyn Carrier + 'a>);
 pub(super) fn carrier(path: &Path) -> Box<dyn Carrier + '_> {
     watched(path, Box::new(Memory(path)))
@@ -268,6 +284,9 @@ impl Carrier for Watch<'_> {
         let seen = self.1.look(step);
         self.at("looked");
         seen
+    }
+    fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError> {
+        self.1.print(spot)
     }
     fn mark(&self, moves: &[Move<'_>]) -> Result<Fingerprint, WriteError> {
         self.1.mark(moves)
@@ -330,7 +349,10 @@ fn stopped<T>(f: impl FnOnce() -> T) {
 impl Trial {
     fn change(&self) -> Change {
         Change {
+            action: "invent".into(),
+            title: "Invent".into(),
             proposed_by: None,
+            answers: None,
             yes: Fingerprint::of_bytes(b"shown"),
             steps: self.sites.iter().map(|s| s.step.clone()).collect(),
         }
@@ -352,7 +374,7 @@ impl Trial {
             Ok(())
         };
         let lock = self.files.lock().unwrap();
-        self.book.make(&lock, self.change(), &check).unwrap()
+        self.book.make(&lock, self.change(), &check).unwrap().change
     }
     fn undo(&self, id: &Fingerprint) -> Result<Vec<String>, WriteError> {
         let lock = self.files.lock().unwrap();
@@ -681,7 +703,7 @@ fn a_stop_between_trades_keeps_the_other_save() {
     let staged = file.stored().unwrap();
     let theirs = "% Note\n".to_owned() + &s.old;
     let before = Fingerprint::of_bytes(s.old.as_bytes());
-    let aside = crate::write::change::aside(&s.path, &before, &s.step.mark).unwrap();
+    let aside = file::aside(&s.path, &before, &s.step.mark).unwrap();
     let seen = |path: &Path| {
         if path != s.path {
             assert_eq!(fs::read_to_string(path).unwrap(), theirs);

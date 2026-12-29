@@ -1,13 +1,21 @@
 //! What Ibis can do, one folder each. A folder holds the ability's declaration, its work,
 //! its words in every language, its help and its tests. `build.rs` finds the folders, so
-//! nothing else names one: the command line and the windows read `ALL`. AI apps get none.
-//! To take an ability out, delete its folder.
+//! nothing else names one: the command line, the windows and the AI apps read `ALL`.
+//! To take an ability out, delete its folder. What it changed can still be undone.
+//!
+//! An ability reads and plans. It never writes: [`changes`] shows its plan, gets a
+//! person's yes and makes it.
 use crate::health::Checked;
 use crate::home::Words;
+use crate::logbook::Step;
+use crate::request::AbilityRequest;
 use crate::service::reading::Marked;
+use crate::write::{WriteProblem, project};
 use crate::{Cancellation, Engine};
-use ibis_core::contract::ability::{AbilityOffer, ShownRows};
-use ibis_core::contract::{EngineError, ErrorCode, Language, LibraryId};
+use ibis_core::contract::ability::{AbilityAnswer, AbilityOffer, ShownRows};
+use ibis_core::contract::{EngineError, ErrorCode, Language, LibraryId, Record};
+
+pub mod changes;
 
 include!(concat!(env!("OUT_DIR"), "/abilities.rs"));
 
@@ -19,7 +27,34 @@ pub struct Ability {
     /// Its section in the command line's guide, as Markdown.
     pub help: &'static str,
     pub reads: Reads,
-    run: fn(&Known) -> Result<Checked<ShownRows>, EngineError>,
+    pub takes: &'static [Takes],
+    /// What an AI app is told it is for. Without it no AI app gets it. An app can
+    /// only ask for a change: a person says yes in Ibis.
+    pub for_apps: Option<&'static str>,
+    run: fn(&Known) -> Result<Checked<Answer>, EngineError>,
+}
+
+/// What a person or an app names when they start an ability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Takes {
+    /// One project's `.bib`.
+    Project,
+    /// References from the open libraries.
+    Works,
+}
+
+#[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
+pub(crate) enum Answer {
+    Rows(ShownRows),
+    Change(Plan),
+}
+
+/// A change an ability would make.
+pub(crate) struct Plan {
+    pub title: String,
+    pub notices: Vec<String>,
+    /// Empty when there is nothing to do.
+    pub steps: Vec<Step>,
 }
 
 /// The libraries an ability works on. A window offers it only for those.
@@ -37,13 +72,51 @@ impl Reads {
 }
 
 /// All an ability can reach. Nothing here writes or goes online.
+#[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
 pub struct Known<'a> {
     engine: &'a Engine,
     words: Words,
     cancel: &'a Cancellation,
+    /// The AI app that asks, if one does.
+    app: Option<&'a str>,
+    project: Option<Project>,
+    works: Vec<Record>,
 }
 
+/// The project someone named, with its `.bib` as it is now.
+#[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
+pub struct Project {
+    pub name: String,
+    pub(crate) file: project::Fresh,
+}
+
+#[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
 impl Known<'_> {
+    pub fn project(&self) -> Result<&Project, EngineError> {
+        self.project.as_ref().ok_or_else(|| ErrorCode::BadInput.into())
+    }
+
+    /// An answer drawn from every open library.
+    pub(crate) fn checked(&self, value: Answer) -> Result<Checked<Answer>, EngineError> {
+        let (_, source_health) = self.engine.snapshot_with_health()?;
+        Ok(Checked { value, source_health })
+    }
+
+    pub fn works(&self) -> &[Record] {
+        &self.works
+    }
+
+    /// The step that brings `works` into the project, each under its own key.
+    /// What an AI app asked for is marked so in the entry.
+    pub(crate) fn adding(&self, works: &[&Record]) -> Result<project::Adding, EngineError> {
+        Ok(project::adding(
+            &self.project()?.file,
+            works,
+            self.app.is_some(),
+            self.cancel,
+        )?)
+    }
+
     /// One of the ability's words, in the reader's language.
     pub fn word(&self, id: &str) -> String {
         self.words.get(id)
@@ -77,24 +150,83 @@ impl Ability {
 }
 
 impl Engine {
+    /// Run an ability for a person. A change is only shown, until the request
+    /// brings back the `yes` of what was shown.
     pub(crate) fn ability(
         &self,
-        id: &str,
+        request: &AbilityRequest,
         language: Language,
         cancel: &Cancellation,
-    ) -> Result<Checked<ShownRows>, EngineError> {
-        let ability = find(id).ok_or(ErrorCode::Usage)?;
+    ) -> Result<Checked<AbilityAnswer>, EngineError> {
+        let Checked { value, source_health } = self.run_ability(request, language, None, cancel)?;
+        let value = match value {
+            Answer::Rows(_) if request.yes.is_some() => return Err(ErrorCode::BadInput.into()),
+            Answer::Rows(rows) => AbilityAnswer::Rows(rows),
+            Answer::Change(plan) => {
+                AbilityAnswer::Change(self.shown_or_made(&request.id, plan, request.yes.as_ref(), cancel)?)
+            }
+        };
+        crate::wire::serialized_size(&value, crate::protocol::MAX_RESULT_BYTES / 2)
+            .map_err(|_| ErrorCode::ResourceLimit)?;
+        Ok(Checked { value, source_health })
+    }
+
+    fn run_ability(
+        &self,
+        request: &AbilityRequest,
+        language: Language,
+        app: Option<&str>,
+        cancel: &Cancellation,
+    ) -> Result<Checked<Answer>, EngineError> {
+        let ability = find(&request.id).ok_or(ErrorCode::Usage)?;
+        let takes = |what| ability.takes.contains(&what);
+        if takes(Takes::Project) != request.project.is_some()
+            || takes(Takes::Works) == request.items.is_empty()
+            || request.items.len() > MAX_WORKS
+        {
+            return Err(ErrorCode::BadInput.into());
+        }
         cancel.check()?;
-        let shown = (ability.run)(&Known {
+        let project = request.project.as_deref();
+        let project = project
+            .map(|name| self.project_named(name, app.is_some()))
+            .transpose()?;
+        let works = request.items.iter().map(|item| self.record_of(item));
+        (ability.run)(&Known {
             engine: self,
             words: Words(language),
             cancel,
-        })?;
-        crate::wire::serialized_size(&shown, crate::protocol::MAX_RESULT_BYTES / 2)
-            .map_err(|_| ErrorCode::ResourceLimit)?;
-        Ok(shown)
+            app,
+            project,
+            works: works.collect::<Result<_, _>>()?,
+        })
+    }
+
+    /// A project by the name a person gave it. A person may also name a `.bib`;
+    /// an app only a project that takes additions.
+    fn project_named(&self, name: &str, by_app: bool) -> Result<Project, EngineError> {
+        let settings = self.write_settings()?;
+        let loaded = crate::settings::load(&settings);
+        let saved = loaded.cites().ok();
+        let writing = saved.and_then(|saved| crate::settings::writings::find(saved, name).ok());
+        let path = match writing {
+            Some(writing) if !by_app || writing.appends() => writing.bibliography.clone(),
+            None if !by_app && std::path::Path::new(name).is_absolute() => Some(name.into()),
+            _ => None,
+        };
+        let mut path = path.ok_or(WriteProblem::NoTarget)?;
+        if writing.is_some() {
+            path = crate::settings::keep_followed(&settings, &path);
+        }
+        Ok(Project {
+            name: writing.map_or_else(|| crate::service::project_name(&path), |writing| writing.name.clone()),
+            file: project::fresh(&path, None)?,
+        })
     }
 }
+
+/// References one request may name.
+const MAX_WORKS: usize = 100;
 
 #[test]
 fn an_ability_keeps_everything_about_it_in_its_folder() {

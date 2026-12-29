@@ -29,6 +29,7 @@ final class HomeStore: ObservableObject {
     @Published var ability: AbilityOffer?
     @Published private(set) var shownRows: ShownRows?
     private var abilityRunning = false
+    private var asked: AbilityOffer?
     private var libraryTask: Task<Void, Never>?
     private var selectingAll = false
     private var pendingLibraryFiles: [HomeLibraryChange] = []
@@ -622,8 +623,17 @@ final class HomeStore: ObservableObject {
         shownRows = nil
         messages[.library] = nil
         ability = offer
+        asked = nil
         abilityRunning = true
-        run(.ability(id: offer.id), in: .library)
+        run(.ability(id: offer.id, items: []), in: .library)
+    }
+
+    /// Most of these answer with a card, so no sheet opens before the answer.
+    func start(_ offer: AbilityOffer, on items: [ItemRef]) {
+        guard !busy else { return }
+        messages[.library] = nil
+        asked = offer
+        run(.ability(id: offer.id, items: items), in: .library)
     }
 
     func closeAbility() {
@@ -1150,6 +1160,7 @@ final class HomeStore: ObservableObject {
             addingReference = false
             card = next
         case let .rows(rows):
+            if ability == nil { ability = asked }
             if ability != nil { shownRows = rows }
         case let .read(item): openPreview?(item)
         case let .recordProblems(form):

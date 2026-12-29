@@ -99,7 +99,7 @@ impl std::fmt::Debug for ProjectBibliography {
 }
 
 impl ProjectBibliography {
-    fn from_text(path: &Path, text: &str) -> Result<Self, ProjectProblem> {
+    pub fn from_text(path: &Path, text: &str) -> Result<Self, ProjectProblem> {
         let keys = scan::scan(text.trim_start_matches('\u{feff}'));
         let loaded = file::parse_for_project(path, text).map_err(ProjectProblem::from)?;
         let records = loaded
@@ -118,6 +118,15 @@ impl ProjectBibliography {
             keys,
             records,
             digest: digest(text),
+        })
+    }
+
+    /// The one work citing `key` means: its own entry's, or that of the only
+    /// entry which names it in `ids`.
+    pub fn work(&self, key: &str) -> Option<&Record> {
+        self.records.get(key).or_else(|| {
+            let mut others = self.records.values().filter(|record| record.answers_to(key));
+            others.next().filter(|_| others.next().is_none())
         })
     }
 
@@ -278,6 +287,16 @@ impl ProjectRead {
             .iter()
             .flat_map(|read| read.keys.alias_owners(key).filter_map(|owner| read.records.get(owner)));
         self.record(key).into_iter().chain(aliases)
+    }
+
+    /// The key under which the file already has the work of `record`, by its DOI.
+    pub fn key_of(&self, record: &Record) -> Option<&str> {
+        let read = self.read.as_ref()?;
+        let same = read
+            .records
+            .iter()
+            .filter(|(_, held)| other_doi(held, record) == Some(false));
+        same.map(|(key, _)| key.as_str()).min()
     }
 
     /// `library` is the record the key came from, when it has one.

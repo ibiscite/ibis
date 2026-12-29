@@ -49,6 +49,7 @@ pub(crate) fn step(path: &Path, before: &str, after: &str) -> Result<Step, Write
     let step = |edits| Step {
         document: Document::Bib { path: path.into() },
         edits,
+        relies: Vec::new(),
         mark: Fingerprint::of_bytes(after.as_bytes()),
     };
     let told = step(edits(&List::read(before)?, &List::read(after)?).unwrap_or_default());
@@ -257,7 +258,7 @@ pub(super) fn moved(list: &str, moves: &[Move<'_>]) -> Result<String, WriteError
 
 impl Carrier for Bib<'_> {
     fn settle(&self, files: &Locked) -> Result<(), WriteError> {
-        write::change::settle_beside(files, self.0)
+        super::file::settle_beside(files, self.0)
     }
 
     fn look(&self, step: &Step) -> Result<Seen, WriteError> {
@@ -267,6 +268,16 @@ impl Carrier for Bib<'_> {
             now: step.edits.iter().map(|edit| list.now(edit)).collect(),
             marked: Fingerprint::of_bytes(text.as_bytes()) == step.mark,
         })
+    }
+
+    fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError> {
+        let text = write::bib::read(self.0)?;
+        if spot == WHOLE {
+            return Ok(Some(Fingerprint::of_bytes(text.as_bytes())));
+        }
+        let list = List::read(&text)?;
+        let stands = list.at(spot).map_err(write::bib::problem)?;
+        Ok(stands.map(|(text, _)| Fingerprint::of_bytes(text.trim().as_bytes())))
     }
 
     fn needed(&self, files: &Proposals, going: &[&Edit]) -> Result<Vec<(usize, Why)>, WriteError> {
@@ -320,9 +331,9 @@ impl Carrier for Bib<'_> {
         if moves.iter().any(|edit| edit.back) && next != *order.mark {
             return Err(WriteProblem::Changed.into());
         }
-        let staged = write::change::staged(self.0, after.as_bytes(), &print, &next)?;
+        let staged = super::file::staged(self.0, after.as_bytes(), &print, &next)?;
         check()?;
         write::bib::check_same(&Target::real(self.0), &print, &Default::default())?;
-        write::change::replace(self.0, staged, &print, &next)
+        super::file::replace(self.0, staged, &print, &next)
     }
 }

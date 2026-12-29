@@ -79,6 +79,17 @@ impl Keys {
             .unwrap_or(line)
     }
 
+    /// Each line that cites something, counted from 1, with the keys it cites.
+    pub(super) fn cited(&self) -> BTreeMap<usize, Vec<&str>> {
+        let keys = |line: &Line| {
+            line.keys
+                .iter()
+                .map(|&key| self.read.cited[key].value.as_str())
+                .collect()
+        };
+        self.lines.iter().map(|(number, line)| (*number, keys(line))).collect()
+    }
+
     /// The keys `change` replaces, one for each citation.
     pub(super) fn replaced<'a>(&'a self, change: &'a Renamed) -> impl Iterator<Item = &'a str> {
         change

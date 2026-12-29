@@ -116,6 +116,11 @@ pub enum Became {
 }
 
 impl Claim {
+    /// Whether a change that was asked for is whole.
+    pub fn all_done(claims: &[Self]) -> bool {
+        claims.iter().all(|claim| claim.is == Became::Done)
+    }
+
     /// Whether an Undo with these claims took nothing back. Without any claim it
     /// took all back.
     pub fn none_back(claims: &[Self]) -> bool {

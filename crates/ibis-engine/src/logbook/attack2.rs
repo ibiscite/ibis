@@ -118,7 +118,10 @@ const TREE: &str = "@book{cedar,title={Invented Cedar}}\n";
 
 fn plan(steps: Vec<Step>) -> Change {
     Change {
+        action: "invent".into(),
+        title: "Invent".into(),
         proposed_by: None,
+        answers: None,
         yes: Fingerprint::of_bytes(b"shown"),
         steps,
     }
@@ -197,11 +200,11 @@ probe!(recovery_rewinds_a_save_made_after_a_good_swap, p, {
     let after = Fingerprint::of_bytes(TREE.as_bytes());
     // The file that came out was exactly the expected one. The editor saw
     // the new entry and saved a further change before recovery.
-    let aside = change::aside(&p.path, &before, &after).unwrap();
+    let aside = file::aside(&p.path, &before, &after).unwrap();
     fs::write(aside, "").unwrap();
     let latest = format!("{TREE}% Correction after the swap\n");
     p.save(&latest);
-    change::settle_beside(&p.store.lock().unwrap(), &p.path).unwrap();
+    file::settle_beside(&p.store.lock().unwrap(), &p.path).unwrap();
     assert_eq!(p.read(), latest, "report: {:?}", p.news());
 });
 
@@ -414,7 +417,8 @@ probe!(a_second_definition_of_a_string_does_not_block_an_independent_edit, p, {
     let id = p
         .book
         .make(&p.store.lock().unwrap(), plan(vec![step]), &|| Ok(()))
-        .unwrap();
+        .unwrap()
+        .change;
     let second = "@string{PRESS={Valley}}\n";
     p.save(&(p.read() + second));
     p.undo(&id).unwrap();
@@ -459,4 +463,21 @@ probe!(two_temporary_refusals_do_not_hide_an_undo_forever, p, {
     let offered = change::offer(&p.store, &id).is_some();
     p.undo(&id).unwrap();
     assert!(offered && p.read().is_empty());
+});
+
+probe!(a_child_added_while_undo_reads_the_drafts, p, {
+    let id = p.add(&["cedar"]);
+    fn child(path: &Path) {
+        let text = fs::read_to_string(path).unwrap();
+        fs::write(path, text + "@inbook{leaf,crossref={cedar}}\n").unwrap();
+    }
+    laws::when(&p.path.canonicalize().unwrap(), "asked", child);
+    p.keep_cedar(&id);
+    assert!(p.read().contains("@inbook{leaf"));
+});
+
+probe!(a_draft_named_like_a_mac_file_counts, p, {
+    let id = p.add(&["cedar"]);
+    p.draft("._draft.md", "[@cedar]");
+    p.keep_cedar(&id);
 });
