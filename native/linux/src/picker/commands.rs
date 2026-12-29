@@ -575,7 +575,7 @@ impl Picker {
             WhyFormat | Settings => self.run_effect_command(command),
             Practice => self.enqueue(Input::StartPractice),
             ClearSearch => self.clear_search(),
-            Library | ChooseLibrary => self.open_chooser(false),
+            ChooseLibrary => self.open_chooser(false),
             ChooseManuscript => self.choose_manuscript(),
             // Choosing the file again grants access through the document portal.
             AllowFileAccess => self.open_file_chooser(self.library_file.borrow().as_deref()),
@@ -600,7 +600,7 @@ impl Picker {
                 };
                 self.request_row_menu(target);
             }
-            OpenIbisWindow => {
+            Library | OpenIbisWindow => {
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
             CheckLibrary => {
