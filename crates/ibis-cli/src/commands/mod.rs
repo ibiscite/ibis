@@ -61,56 +61,48 @@ pub(super) enum Step {
 type Declare = fn(Method, Command) -> Command;
 type Take<R> = fn(Run<'_, R>) -> Result<Step, Failure>;
 
-/// Every method once: its arguments, or none when it has no command of its
-/// own, beside what makes a request of them.
-fn row<R: BufRead>(method: Method) -> (Option<Declare>, Take<R>) {
-    let command = |declare: Declare, take: Take<R>| (Some(declare), take);
-    let hidden = |take: Take<R>| (None, take);
-    let bare: Declare = |_, subcommand| subcommand;
-    match method {
-        Method::Records | Method::Fields | Method::Placement | Method::Clues | Method::Typed | Method::Choices => {
-            hidden(|_| Err(EngineError::new(ErrorCode::Usage).into()))
-        }
-        Method::Ability => hidden(abilities::run),
-        Method::ExportBib => hidden(bib::export_bib),
-        Method::RetractionCheck
-        | Method::DeadLinkCheck
-        | Method::OpenAccess
-        | Method::CheckIdentifiers
-        | Method::SuggestNames => hidden(documents::retraction_check),
-        Method::Libraries => command(styles::declare_libraries, |_| Ok(Step::Ask(json!({"action":"list"})))),
-        Method::Search => command(search::declare_search, search::search),
-        Method::Show | Method::ZoteroLink => command(show::declare_show, show::show),
-        Method::Cite => command(cite::declare_cite, cite::cite),
-        Method::Project => command(documents::declare_project, documents::project),
-        Method::Bib => command(bib::declare_bib, bib::bib),
-        Method::Check => command(documents::declare_check, documents::check),
-        Method::Verify => command(documents::declare_verify, documents::verify),
-        Method::ImportPreflight => command(documents::declare_import_preflight, documents::import_preflight),
-        Method::Authorities => command(documents::declare_authorities, documents::authorities),
-        Method::Trials => command(documents::declare_trials, documents::trials),
-        Method::Carry => command(documents::declare_carry, documents::carry),
-        Method::Format => command(documents::declare_format, documents::format),
-        Method::CorrectPages => command(documents::declare_correct_pages, documents::correct_pages),
-        Method::ReferenceSet => command(documents::declare_reference_set, documents::reference_set),
-        Method::Entry => command(reading::declare_entry, reading::entry),
-        Method::Outline | Method::IndexPdfs => command(reading::declare_outline, reading::outline),
-        Method::IndexStatus => command(bare, |_| Ok(Step::Ask(json!({})))),
-        Method::Highlights => command(reading::declare_highlights, reading::outline),
-        Method::Read => command(reading::declare_read, reading::read),
-        Method::FindIn => command(reading::declare_find_in, reading::read),
-        Method::Quote => command(reading::declare_quote, reading::quote),
-        Method::PageImage => command(reading::declare_page_image, reading::page_image),
-        Method::Share => command(share::declare_share, share::share),
-        Method::Lookup => command(online::declare_lookup, online::lookup),
-        Method::AddLookup => command(online::declare_add_lookup, online::add_lookup),
-        Method::UndoLookup => command(online::declare_undo_lookup, online::undo_lookup),
-        Method::Styles => command(styles::declare_styles, styles::styles),
-        Method::Outputs => command(styles::declare_outputs, |_| Ok(Step::Ask(json!({})))),
-        Method::Schema => command(developer::declare_schema, developer::schema),
-        Method::Call => command(developer::declare_call, developer::call),
-    }
+fn list<R>(_: Run<'_, R>) -> Result<Step, Failure> {
+    Ok(Step::Ask(json!({"action":"list"})))
 }
+fn empty<R>(_: Run<'_, R>) -> Result<Step, Failure> {
+    Ok(Step::Ask(json!({})))
+}
+fn bare(_: Method, command: Command) -> Command {
+    command
+}
+
+mod plain;
+
+macro_rules! commands {
+    ($($method:ident [$($command:tt)?] [$($tool:tt)?])*) => {
+        pub(crate) fn file_fields(method: Method) -> impl Iterator<Item=&'static str> {
+            let fields:&[plain::OptionSpec]=match method {
+                $(Method::$method => commands!(@options $($command)?),)*
+            };
+            fields.iter().filter_map(|opt|matches!(opt.kind,plain::Kind::File|plain::Kind::Output).then_some(opt.field))
+        }
+
+        fn row<R: BufRead>(method: Method) -> (Option<Declare>, Take<R>) {
+            match method {
+                $(Method::$method => commands!(@bind $($command)?),)*
+            }
+        }
+    };
+    (@options (plain,$after:expr,[$(($field:literal,$name:literal,$value:literal,$kind:ident,$long:literal,$help:literal,$default:expr,$needs:expr)),*])) => {
+        &[$(plain::OptionSpec {
+            field:$field,name:$name,value:$value,kind:plain::Kind::$kind,long:$long,help:$help,default:$default,needs:$needs
+        }),*]
+    };
+    (@options $($other:tt)*) => {&[]};
+    (@bind) => {(None, |_| Err(EngineError::new(ErrorCode::Usage).into()))};
+    (@bind (hidden, $take:path)) => {(None, $take)};
+    (@bind (plain,$after:expr,$args:tt)) => {{
+        const OPTIONS:&[plain::OptionSpec] = commands!(@options (plain,$after,$args));
+        (Some(|method,cmd|plain::declare(method,cmd,$after,OPTIONS)), |run|plain::take(run.args,OPTIONS))
+    }};
+    (@bind ($declare:path,$take:path)) => {(Some($declare), $take)};
+}
+ibis_engine::ibis_frontends!(commands);
 
 pub(super) fn declare(method: Method, subcommand: Command) -> Option<Command> {
     row::<std::io::Empty>(method)

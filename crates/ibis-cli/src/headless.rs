@@ -831,11 +831,6 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
             &["path", "other", "document", "to"]
         }
         Method::Check => &["document", "set"],
-        Method::ImportPreflight => &["file"],
-        Method::Format | Method::CorrectPages => &["document", "output"],
-        Method::Authorities => &["document", "output"],
-        Method::Trials => &["document"],
-        Method::Carry => &["document", "from"],
         Method::ReferenceSet => {
             if let Some(edit) = params.get_mut("edit") {
                 absolute_fields(edit, &["bibliography"])?;
@@ -868,7 +863,12 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
             &["pdf"]
         }
         Method::Lookup => &["pdf", "cff"],
-        _ => return Ok(()),
+        _ => {
+            for field in crate::commands::file_fields(method) {
+                absolute_fields(params, &[field])?;
+            }
+            return Ok(());
+        }
     };
     absolute_fields(params, fields)
 }

@@ -14,7 +14,22 @@ pub(super) static ABILITY: Ability = Ability {
     offer_if: None,
     lookup: None,
     online: Online::Never,
-    for_apps: None,
+    for_apps: Some(super::AppTool::Add {
+        name: "add_reference",
+        title: "Add a reference",
+        description: "mcp-add-description",
+        input: || {
+            serde_json::json!({
+                "type":"object",
+                "properties": {
+                    "identifier":{"type":"string","description":"DOI, arXiv ID, ISBN or PubMed ID. Needed unless fields is given."},
+                    "fields":{"type":"object","description":"Optional CSL-JSON metadata, with a title if no identifier resolves."},
+                    "library":{"type":"string","description":"A library id from libraries with can_add. Needed when several have it."}
+                },
+                "additionalProperties":false
+            })
+        },
+    }),
     run: Run::Library(Library {
         accepts: |change| matches!(change, Save { .. } | ReadIntake { .. }),
         writes: |change| matches!(change, Save { .. }),

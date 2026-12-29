@@ -18,7 +18,21 @@ pub(super) static ABILITY: Ability = Ability {
         ibis_core::contract::settings::OnlineService::Orcid,
     ]),
     lookup: None,
-    for_apps: None,
+    for_apps: Some(super::AppTool::Edit {
+        name: "propose_edit",
+        title: "Propose a reference edit",
+        description: "Request one change to an existing literal BibTeX title or four-digit year. Send one request per reference. Only the person can apply it in Ibis.",
+        input: || {
+            serde_json::json!({
+                "type":"object", "properties":{
+                    "ref":{"type":"string","description":"The complete checked ref from search."},
+                    "field":{"type":"string","enum":["title","year"]},
+                    "value":{"type":"string","minLength":1,"maxLength":1024,"description":"Plain text, without TeX commands."}
+                },
+                "required":["ref","field","value"], "additionalProperties":false
+            })
+        },
+    }),
     run: Run::Fix(&Fix {
         flags: &[
             Flag {

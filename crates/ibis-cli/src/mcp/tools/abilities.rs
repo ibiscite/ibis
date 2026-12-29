@@ -12,6 +12,12 @@ pub(super) static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     offered
         .filter_map(|ability| {
             Some(match ability.for_apps? {
+                AppTool::Add {name,title,description,input}=>Tool{
+                    name,title,description,input,output:writing::addition_schema,answer:Answer::Adds(writing::add_reference),
+                },
+                AppTool::Edit {name,title,description,input}=>Tool{
+                    name,title,description,input,output:writing::output_reply,answer:Answer::ProposesEdit(writing::propose_edit),
+                },
                 AppTool::Lookup { name } => {
                     let lookup = ability.lookup.as_ref()?;
                     Tool {

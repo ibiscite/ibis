@@ -59,6 +59,20 @@ pub struct Ability {
 pub enum AppTool {
     /// Only the URL the caller supplies. Publishing stays with the person.
     Lookup { name: &'static str },
+    /// A proposal for one library record, never a general library request.
+    Add {
+        name: &'static str,
+        title: &'static str,
+        description: &'static str,
+        input: fn() -> serde_json::Value,
+    },
+    /// One literal title or year, for the granted library.
+    Edit {
+        name: &'static str,
+        title: &'static str,
+        description: &'static str,
+        input: fn() -> serde_json::Value,
+    },
     /// Only search handles and a saved project. Confirmation stays in Ibis.
     Propose {
         name: &'static str,
@@ -665,7 +679,9 @@ impl Engine {
                 Some(AppTool::Propose { .. }) => {
                     request.url.is_none() && request.project.is_some() && !request.items.is_empty()
                 }
-                None => false,
+                // Library proposals have their own restricted adapters. They
+                // can never be made through the general ability entry point.
+                Some(AppTool::Add { .. } | AppTool::Edit { .. }) | None => false,
             };
             if !valid
                 || request.publish
@@ -804,6 +820,8 @@ fn an_ability_keeps_everything_about_it_in_its_folder() {
         }
         if let Some(tool) = ability.for_apps {
             match tool {
+                AppTool::Add { .. } => assert!(matches!(ability.run, Run::Library(_))),
+                AppTool::Edit { .. } => assert!(matches!(ability.run, Run::Fix(_))),
                 AppTool::Lookup { .. } => assert!(ability.lookup.is_some()),
                 AppTool::Propose { .. } => {
                     assert_eq!(ability.takes, [Takes::Project, Takes::Works]);
@@ -819,7 +837,7 @@ fn an_ability_keeps_everything_about_it_in_its_folder() {
                 || !ability
                     .takes
                     .iter()
-                    .any(|what| matches!(what, Takes::Document | Takes::Quotation | Takes::Library)),
+                    .any(|what| matches!(what, Takes::Document | Takes::Quotation)),
             "{} would give an app a file",
             ability.id
         );
