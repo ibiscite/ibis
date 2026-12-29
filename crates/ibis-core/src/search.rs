@@ -108,7 +108,9 @@ impl MatchField {
 /// How well a term matched, multiplied by the field's weight.
 const WHOLE_WORD: u32 = 4;
 const WORD_START: u32 = 3;
-const INSIDE_WORD: u32 = 2;
+/// "Sea" stands inside "research" by chance, so a find there never outranks a
+/// word of a keyword, whatever its field.
+const INSIDE_WORD: u32 = 1;
 
 /// Fields a plain term may match, and those a typo may match (titles, people
 /// and journals): keys, identifiers, years and tags are too exact to guess
@@ -3300,7 +3302,16 @@ mod tests {
         let index = build_index(refs.into());
         let hits = index.search("somnia", 10, None, &|| false).unwrap_or_default();
         assert_eq!(hits[0].item.object.id().key, "b");
-        assert_eq!(hits[0].score, 2 * hits[1].score);
+        assert_eq!(hits[0].score, 4 * hits[1].score);
+    }
+
+    #[test]
+    fn a_word_inside_a_title_word_never_outranks_a_keyword() {
+        let mut keyword = reference("a", "Arctic drift", "X", 2020);
+        keyword.csl.insert("keyword".into(), json!("seals"));
+        let refs = [reference("b", "Research", "Y", 2020), keyword];
+        let index = build_index(refs.into());
+        assert_eq!(keys(&index, "sea", 10), ["a", "b"]);
     }
 
     #[test]

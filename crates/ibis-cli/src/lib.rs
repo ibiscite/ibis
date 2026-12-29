@@ -19,6 +19,8 @@ mod app_libraries;
 mod commands;
 mod completions;
 pub mod daemon;
+/// `ibis __demo_profile` and `ibis __demo_render`, for the desktop apps' Demo.
+pub mod demo;
 mod doctor;
 #[cfg(test)]
 mod generated;
@@ -128,7 +130,8 @@ fn public_actions() -> impl Iterator<Item = Method> {
 
 // Schema describes the protocol too. Only product actions are call targets.
 fn cli_methods() -> impl Iterator<Item = Method> {
-    public_actions().chain([Method::Schema, Method::Call])
+    // A program can only preview an upload, with the command itself. A person at a terminal says yes.
+    public_actions().chain([Method::Upload, Method::Schema, Method::Call])
 }
 
 #[derive(Clone)]
@@ -438,7 +441,7 @@ pub fn command() -> Command {
         .subcommand(accounts::command())
         // The sidebar's build and tests use it while people are not offered it.
         .subcommand(
-            word::gdocs::command([&file, &group, &source, &profile]).hide(!Resting::LiveGoogleDocs.offered()),
+            word::gdocs::command([&file, &group, &source, &profile]),
         )
         .subcommand(word::command([&file, &group, &source, &profile]))
         .subcommand(obsidian::command())
@@ -1226,7 +1229,8 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         return libreoffice::run(engine, matches, args, defaults, input, output).map(Execution::Stdio);
     }
     let keep_folder = name == "sources" && args.get_one::<String>("action").map(String::as_str) == Some("keep");
-    let shared = Method::parse(name).is_ok()
+    // An upload's yes belongs to this process, never to the engine others share.
+    let shared = Method::parse(name).is_ok_and(|method| method != Method::Upload)
         || name == "mcp"
         || keep_folder
         || name == "settings"
@@ -1582,7 +1586,7 @@ fn open_libraries_using(
     // with part of it; the others can't, or they would leave papers out or cite the wrong one.
     if !named
         && !matches.get_flag("app-libraries")
-        && let Some((verb @ ("check" | "pack" | "new-works" | "correct-pages"), args)) = matches.subcommand()
+        && let Some((verb @ ("check" | "pack" | "upload" | "new-works" | "correct-pages"), args)) = matches.subcommand()
         // Beside the real manuscript, wherever the person's link to it is.
         && let Some(document) = commands::chosen(args, "document")?
     {

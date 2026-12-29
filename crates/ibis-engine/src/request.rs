@@ -338,6 +338,9 @@ pub enum BibRequest {
     },
     /// Restore the file as it was before the change `token` names.
     Undo { path: PathBuf, token: Fingerprint },
+    /// End a merge that stopped halfway and holds this file, and leave every
+    /// file as it is.
+    Keep { path: PathBuf },
 }
 
 /// A library reference to write under the key a manuscript cites it by.
@@ -520,6 +523,27 @@ pub struct ShareRequest {
     /// else classic BibTeX.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialect: Option<ibis_core::syntax::BibDialect>,
+}
+
+/// Where a pack can be uploaded, each with the token saved for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum UploadTo {
+    /// An unpublished Zenodo draft, which only the person can publish.
+    Zenodo,
+    /// The same on Zenodo's test site.
+    ZenodoSandbox,
+    /// A secret GitHub Gist of the pack's text files.
+    Gist,
+}
+
+/// Ask who would receive which files of a pack. Nothing leaves: only a person can say yes, in the app or at a terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UploadRequest {
+    /// The pack, as `pack` takes it. Its `destination` stays empty.
+    pub pack: ShareRequest,
+    pub to: UploadTo,
 }
 
 /// A page of the style list: the curated styles first, then the rest by id.

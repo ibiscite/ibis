@@ -239,9 +239,8 @@ fn marked(folder: &Path) -> io::Result<bool> {
 
 fn test_root(folder: &Path) -> bool {
     let mark = marked(folder);
-    // The Mac demo runs another engine in an immediate subdirectory
+    // The demo runs another engine in an immediate subdirectory
     // of the marked profile. It never makes a mark of its own.
-    #[cfg(target_os = "macos")]
     if matches!(&mark, Err(e) if e.kind() == io::ErrorKind::NotFound)
         && folder
             .file_name()
@@ -288,7 +287,8 @@ fn single_file(_path: &Path, metadata: &fs::Metadata) -> io::Result<bool> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        Ok(metadata.nlink() == 1)
+        // None at all: the file was deleted while it was read.
+        Ok(metadata.nlink() <= 1)
     }
     #[cfg(windows)]
     {

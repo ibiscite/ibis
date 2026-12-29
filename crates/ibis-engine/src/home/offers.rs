@@ -231,6 +231,8 @@ pub(super) struct Memory {
     pub document: Option<Offers>,
     pub library: Option<Offers>,
     pub overview: Option<Offers>,
+    /// The files behind the document's report.
+    pub sources: Option<super::live::Sources>,
 }
 
 impl Memory {

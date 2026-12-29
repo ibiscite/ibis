@@ -390,7 +390,7 @@ impl PickerSession {
             .as_ref()
             .is_some_and(|read| read.source == Source::Manuscript);
         let shown = self.suggestion_card.as_ref().and_then(|card| card.document.as_ref());
-        if pending || shown.is_some_and(|offer| offer.foreground) {
+        if pending || shown.is_some_and(|offer| offer.foreground()) {
             self.clear_suggestion();
             return true;
         }

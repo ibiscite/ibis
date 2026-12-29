@@ -61,7 +61,7 @@ type Targets = Arc<Mutex<BTreeSet<PathBuf>>>;
 
 /// The settings owner already watches settings and their backups. These
 /// registrations follow the files that a dedicated watch connection reads.
-pub(super) struct Files {
+pub(crate) struct Files {
     watcher: Option<RecommendedWatcher>,
     changed: Arc<dyn Fn() + Send + Sync>,
     poll: Option<Poll>,

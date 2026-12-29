@@ -56,6 +56,8 @@ internal static class IntegrationCards
                 return;
             }
             var result = await Ask(chosen?.Action ?? read);
+            if (result.DocsServer == true)
+                _ = GoogleDocs.ServeAsync();
             if (result.WordServer == WordServerChange.Stop)
                 WordPane.StopServer();
             if (result.WordServer == WordServerChange.Start)

@@ -40,9 +40,10 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
 1. Declare it once in the engine: a method row in `crates/ibis-engine/src/method.rs`,
    a setting or action in `crates/ibis-engine/src/settings/declaration.rs`, words
    in `locales/en-US.ftl`.
-2. `bash scripts/serial.sh node scripts/gen.mjs` regenerates the Swift, C# and Rust bindings, the CLI
-   reference and the settings pages. If you push stale files, Quick check
-   fails and attaches the right ones as `generated-files`, even on drafts.
+2. `bash scripts/serial.sh node scripts/gen.mjs` regenerates the schemas, the CLI reference
+   and the small bindings kept in Git. If you push stale ones, Quick check fails and
+   attaches the right ones as `generated-files`, even on drafts. The large Swift and C#
+   bindings are made by each app's build and ignored by Git.
 3. Build each app: the compiler names every place that must handle the new case.
    Keep platform code to what only that system can do ([patterns](docs/patterns.md)).
 4. `scripts/dev.sh verify` checks what the change touches and lists what still
@@ -103,43 +104,37 @@ A failed check on GitHub says in a line each what broke, on the run's summary pa
 beside the code. Read that, not the log: `gh api repos/ibiscite/ibis/check-runs/JOB/annotations`.
 
 Quick check, Test CLI and Test daemon share the Rust tests on Linux. A pull
-request also builds Windows and GNOME, and runs the Mac tests when it changes
-the Mac app or the core. A draft runs the full Rust suite in Quick check alone.
-Its `Checks` stays red until it is marked ready and all has run.
-GitHub may have no free Mac: `Checks` then passes with a warning. A cancelled
-Mac fails it. The "Mac" status on main's last commit stays yellow until one has
-passed it; every merge asks GitHub for one again, or run `scripts/dev.sh check main`
-on a Mac. Main checks one merge at a time and then the newest, so a merge in between
-is cancelled: not tested, not passed. Fix a red main before anything else.
+request also builds Windows and GNOME, and the Mac app when it changes that or
+the core. Main runs the Rust tests on a Mac too; a pull request does only when it
+changes `ibis-os`, `ibis-native` or `ibis-native-ffi`. A draft runs the full Rust
+suite in Quick check alone. Its `Checks` stays red until it is marked ready and all
+has run.
+
+GitHub is often out of Macs. On our own Mac, `scripts/dev.sh check pull NUMBER` builds
+and tests a pull request from this repository, joined with main, and marks its commit;
+`Checks` then needs no Mac from GitHub. Without that mark a dropped Mac job passes with
+a warning, unless the change can stop the Mac app from compiling
+(`scripts/verify.py --needs-swift`): then Retry Mac asks twice more, and `Checks` stays
+red. A cancelled Mac always fails it. The "Mac" status on main's last commit stays
+yellow until one has passed it; every merge asks again, or run `scripts/dev.sh check
+main` on a Mac. Main checks one merge at a time and then the newest, so a merge in
+between is cancelled: not tested, not passed. Fix a red main before anything else.
 
 ## Sharing one machine
 
 Work on the core, the CLI, the docs and the Linux app under X11 needs no computer of
 ours: do it in the cloud, and use the Mac, Windows and Ubuntu computers for real apps.
 
-Keep one worktree per task at `.worktrees/TOPIC` and run
-`bash scripts/sweep.sh --install` once on each computer. Every few hours it
-removes finished worktrees and old build output, keeps all builds together under
-60 GB and logs what it freed in `~/.cache/ibis-sweep.log`.
+Keep one worktree per task at `.worktrees/TOPIC`, each with its own `target`: two
+checkouts that share one can run each other's code. Run `git config ibis.sweep true` once
+on each computer. After a build, every three hours at most, `scripts/sweep.sh` then
+removes finished worktrees and builds nobody used for three days, and keeps the rest under
+60 GB. It says what it did in `~/.cache/ibis-sweep.log`.
 On a Mac, `bash scripts/mac-main.sh --install` tests main every hour while nobody
 uses the computer, and `--uninstall` stops it.
 
-On Mac and Linux, builds of the root Rust workspace can share dependencies.
-For example, on Mac run
-`CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0 scripts/dev.sh check native`.
-Use `scripts/dev.sh` or `bash scripts/serial.sh cargo …` from the checkout root.
-Cargo uses the path of each checkout's compiler wrapper to keep its workspace
-crates separate. The final binaries in the shared folder can still be replaced
-by the next build. Cleanup finds shared folders named `ibis-target*` in the home
-folder or beside the checkout.
-
-Keep the default per-checkout `target` on Windows, for GNOME's separate workspace,
-for Clippy (including `verify`), or with your own workspace wrapper. If your shell
-already sets a shared folder, use `CARGO_TARGET_DIR="$PWD/target" scripts/dev.sh verify`.
-Leave the shared folder intact for other builds.
-
-Check for 20 GB of free disk. `scripts/dev.sh` waits for memory and a turn to build,
-then runs tests without the turn. Set `CARGO_BUILD_JOBS` to choose the worker count.
+Check for 20 GB of free disk. `scripts/dev.sh` waits for its turn to build, then runs
+tests without the turn. Set `CARGO_BUILD_JOBS` to choose the worker count.
 
 Releases: [docs/releasing.md](docs/releasing.md). AI apps:
 [docs/connect-assistants.md](docs/connect-assistants.md).

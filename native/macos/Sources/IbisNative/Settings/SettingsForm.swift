@@ -61,7 +61,7 @@ extension SettingsRow {
     /// Keep instructions and consequences in sight. Self-explanatory choices
     /// still have their full help and the key in the contextual menu.
     var inlineHelp: String? {
-        if case .pickerKey = binding { return nil }
+        if case .command = binding { return nil }
         switch id {
         case .appearance, .accent, .pickerSize, .monochromeMenuBar,
              .rowAuthors, .rowYear, .rowVenue, .showItemType, .rowCitekey, .rowDoi, .rowTags:

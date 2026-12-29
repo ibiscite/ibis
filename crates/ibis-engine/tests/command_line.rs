@@ -57,8 +57,9 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         "pack",
         "share-references document:export-document document:export-references document:prepare-share \
-         document:share home/save-share",
+         home/save-share",
     ),
+    ("upload", "document:upload"),
     ("archive-link", "archive-link save-archive-link"),
     ("word bibliography", "word-bibliography"),
     ("word refresh", "word-refresh word-restyle"),
@@ -102,7 +103,6 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
         "library:attach-pdf preview/link",
     ),
     ("Change a key in a manuscript, and undo it.", "document:undo-rename"),
-    ("Send a pack to an online service.", "document:upload"),
     // On purpose: a person says yes, not a program.
     (
         "Accept what an AI app wants to add.",
@@ -113,14 +113,15 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
 /// The window's own business: its size, its draft, what is selected in it, and the asking and
 /// answering between it and the engine.
 /// `read-page-photo` is a local file chooser and transient selection editor. Its photo and text stay in the window.
+/// `picker/pick` is the Google Docs connection asking for the window's picker. `ibis cite` picks by name.
 /// `library:merge-details` opens or closes a row. `ibis bib merge` already prints both sides of
 /// the proposed changes in its diff, including added entries and their definitions.
 const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo start-over row-menu clear-search suggest-clipboard \
     read-page-photo respond-to-notice dismiss-notice open-ibis-window reload cited-since-opening larger-text smaller-text \
     reset-text-size larger-picker keep-open reset-position actions practice allow-paste allow-file-access library \
-    document:choose-document document:acknowledge-pack document:acknowledge-share document:library-change library:merge-details \
+    document:choose-document document:acknowledge-share document:library-change library:merge-details \
     picker/hello changes/subscribe picker/capture-policy picker/place library/open library/watch picker/practice-open \
-    picker/practice picker/practice-paper welcome/step picker/act picker/format picker/why-format picker/drag picker/delivery-receipt write/lookup \
+    picker/practice picker/practice-paper welcome/step picker/act picker/format picker/why-format picker/drag picker/delivery-receipt picker/pick write/lookup \
     preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close \
     preview/cancel preview/keys preview/words settings/watch settings/licences system/action \
     system/spotlight-change system/shortcuts-change app/updates home/model home/start home/cancel";

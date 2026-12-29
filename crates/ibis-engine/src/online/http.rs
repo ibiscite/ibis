@@ -283,6 +283,18 @@ impl Http {
         self.public_link(value, false)
     }
 
+    /// A link to name to another service. Ibis doesn't open it itself, so a
+    /// name that is private on this network must be caught here.
+    pub(super) fn link_to_name(&self, value: &str) -> Result<Url, EngineError> {
+        let url = self.link(value)?;
+        #[cfg(test)]
+        if self.local.is_some() {
+            return Ok(url);
+        }
+        self.check_public(&url, false)?;
+        Ok(url)
+    }
+
     fn public_link(&self, value: &str, configured_catalogue: bool) -> Result<Url, EngineError> {
         let url = link(value)?;
         #[cfg(test)]
@@ -297,8 +309,14 @@ impl Http {
         if self.agent.config().proxy().is_none_or(|proxy| proxy.is_no_proxy(&uri)) {
             return Ok(url);
         }
+        self.check_public(&url, configured_catalogue)?;
+        Ok(url)
+    }
+
+    fn check_public(&self, url: &Url, configured_catalogue: bool) -> Result<(), EngineError> {
+        let uri: Uri = url.as_str().parse().map_err(|_| input())?;
         self.permission(None)?;
-        offline_in_tests(&url)?;
+        offline_in_tests(url)?;
         let connect = if configured_catalogue && let Some(end) = self.deadline {
             CONNECT.min(end.checked_duration_since(Instant::now()).ok_or(ErrorCode::TimedOut)?)
         } else {
@@ -318,8 +336,7 @@ impl Http {
             Err(_) if configured_catalogue => return Err(offline()),
             _ => {}
         }
-        self.cancel.check()?;
-        Ok(url)
+        self.cancel.check()
     }
 
     /// Send `body` with a bearer `token`, for an upload the person asked

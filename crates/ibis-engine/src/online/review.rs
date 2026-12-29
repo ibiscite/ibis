@@ -576,16 +576,16 @@ pub(crate) fn open_access(
 ) -> Answer<OpenAccessResult> {
     let single = matches!(request.target, CheckScope::One { .. });
     let mut problem = None;
-    let (checks, unresolved_citations) = match unpaywall_ready(engine, cancel) {
+    let (checks, left) = match unpaywall_ready(engine, cancel) {
         Ok(ready) => {
-            let (dois, unresolved) = inputs(engine, request.target, Kind::Doi, cancel)?;
-            (open_access_checks(engine, ready, dois, cancel)?, unresolved)
+            let (dois, left) = inputs(engine, request.target, Kind::Doi, cancel)?;
+            (open_access_checks(engine, ready, dois, cancel)?, left)
         }
         // A single explicit DOI can still be opened by hand without enabling
         // Unpaywall. Keep the master switch and batch/assistant permissions.
         Err(error) if single && !engine.for_ai_app && error.reason == Some(ErrorReason::OnlineServiceOff) => {
             problem = error.reason;
-            let (dois, unresolved) = inputs(engine, request.target, Kind::Doi, cancel)?;
+            let (dois, left) = inputs(engine, request.target, Kind::Doi, cancel)?;
             (
                 dois.into_iter()
                     .map(|doi| OpenAccessCheck {
@@ -594,7 +594,7 @@ pub(crate) fn open_access(
                         open_access: None,
                     })
                     .collect(),
-                unresolved,
+                left,
             )
         }
         Err(error) => return Err(error),
@@ -602,11 +602,7 @@ pub(crate) fn open_access(
     let mut text = if problem.is_some() {
         format!("Unpaywall · {}", word("reason-online-service-off", &[]))
     } else {
-        lines(
-            checks.iter().map(open_access_line),
-            "No DOIs to check.",
-            unresolved_citations,
-        )
+        lines(checks.iter().map(open_access_line), "No DOIs to check.", left)
     };
     let not_checked = checks
         .iter()
@@ -632,10 +628,10 @@ pub(crate) fn open_access(
             problem,
             other_copies,
             not_checked,
-            unresolved_citations,
+            unresolved_citations: left.unresolved,
         },
         text,
-        not_checked > 0 || unresolved_citations > 0,
+        not_checked > 0 || left.any(),
     )
 }
 

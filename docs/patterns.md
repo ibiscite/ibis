@@ -509,7 +509,7 @@ case fails to build until all three show it.
 | Messages: kind, weight, place, lifetime | `PickerNoticeKind` and [Messages](#messages) | One notice band per app |
 | Starting bounds, minima and collapse priority | `picker::layout` tokens | Generated layout constants for each token's applicable shells |
 | Menu bar and tray menu: places and order | `declaration::status_menu` | Order test in the engine; exhaustive `StatusCommand` handling |
-| What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs` checks the ledger against current capabilities and the PR base. Native CI exercises picker command handlers. |
+| What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs` checks the ledger against what the apps can do. Native CI exercises picker command handlers. |
 | What only a window can do, and no command | `tests/command_line.rs` in the engine | The test names every window action once, beside its command; the list may only shrink |
 
 When a second app needs something the first app built by hand, move it into
@@ -523,8 +523,8 @@ a declaration before copying it.
   rows, a finding with its buttons, a before/after view, a settings row, a
   menu item) and forwards the click.
 - `fixtures/parity-gaps.txt` records the remaining gaps. Closing a gap
-  deletes its line. CI rejects additions, including when both a declaration
-  and the ledger change in the same PR.
+  deletes its line. While a part is rebuilt, what a system lacks gets a line;
+  none is left before a release.
 - An app never offers a command it does nothing with. The commands it cannot
   run yet sit in one arm under the line `// Not built on this system yet`, and
   `tests/parity.rs` checks that `keys::available` keeps each of them off that
@@ -539,7 +539,7 @@ a declaration before copying it.
 - Help has the same items, order and words everywhere: Welcome to Ibis,
   Keyboard Shortcuts, What's New, then Report a Problem…, Suggest an Idea…,
   Copy Diagnostics, then About where the system has no About of its own
-  (the Mac keeps it in the app menu). The Mac adds the Demo.
+  (the Mac keeps it in the app menu). Every system has the Demo.
 - Keyboard Shortcuts opens the system's own place for keys: GNOME's shortcuts
   window, Settings > Shortcuts on the Mac and Windows, where each key can
   also be changed.

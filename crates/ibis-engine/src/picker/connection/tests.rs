@@ -1793,15 +1793,18 @@ fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
     let request = HomeStartRequest {
         language: Language::English,
         library_file: None,
-        work: HomeWork::Share {
+        work: HomeWork::PrepareShare {
             source: HomePackSource::Selection {
                 items: vec![selected, view.rows[0].item.clone()],
             },
-            options: Default::default(),
+            choice: HomeShareChoice {
+                way: Some(HomeShareAs::Pack),
+                ..Default::default()
+            },
         },
     };
     let result = run_home_job(&mut window, request);
-    assert!(matches!(result, HomeResult::Pack { pack } if pack.titles.len() == 2));
+    assert!(matches!(result, HomeResult::Share { share } if share.preview.len() == 2));
 }
 
 fn run_home_job(
@@ -3246,6 +3249,35 @@ fn reopen_last_keeps_an_unchanged_title_only_work_but_rejects_a_reused_key() {
     let mut picker = rig.picker();
     assert!(cited(&picker.open(false).1.state).is_empty());
     assert!(picker.reply(ShellMethod::Act, json!(PickerIntent::ReopenLast)).is_err());
+}
+
+#[test]
+fn a_row_clicked_after_a_finished_search_joins_its_citation() {
+    let rig = coast_library();
+    let (mut picker, _) = remembered(&rig);
+    let shown = type_in(&mut picker, "moss;");
+    let mut rows = shown.screen.sections.iter().flat_map(|section| &section.rows);
+    let atlas = &rows.find(|row| row.title == "Island Atlas").unwrap().id;
+    let sent = picker.act(press(&shown, Some(atlas.clone())));
+    assert!(sent.deliver.is_some());
+    assert_eq!(sent.screen.preview.unwrap().text, "(Moss, 2020; Vale, 2022)");
+}
+
+#[test]
+fn undo_brings_back_the_citation_that_reopen_last_replaced() {
+    let rig = coast_library();
+    let (mut picker, _) = remembered(&rig);
+    picker.act(PickerIntent::StartOver);
+    type_in(&mut picker, "moss");
+    assert_eq!(titles(&picker.act(add())), ["Tide Tables"]);
+    let shown = type_in(&mut picker, "see moss, p. 23");
+    assert_eq!(shown.screen.preview.unwrap().text, "(see Moss, 2020, p. 23)");
+    let reopened = picker.act(PickerIntent::ReopenLast);
+    assert_eq!(titles(&reopened), ["Island Atlas"]);
+    assert!(reopened.can_undo);
+    let back = picker.act(PickerIntent::Undo);
+    assert_eq!(titles(&back), ["Tide Tables"]);
+    assert_eq!(back.screen.preview.unwrap().text, "(see Moss, 2020, p. 23)");
 }
 
 #[test]

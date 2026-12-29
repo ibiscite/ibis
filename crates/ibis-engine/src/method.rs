@@ -15,7 +15,7 @@ use crate::service::{
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest,
     PlacementResult, ProjectResult, QuoteResult, ReadResult, ReadingWeekResult, ReferenceSetRequest,
-    ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult,
+    ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, UploadResult,
     ZoteroLinkResult, answers, parameters,
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
@@ -888,6 +888,17 @@ rows! {
             palette: [Reference, References],
             facts: [ReadsApp],
         }
+        /// Preview a pack as Zenodo or GitHub would receive it. It sends nothing: `ibis upload` asks a person at a terminal first.
+        Upload "upload": UploadRequest => Checked<UploadResult> {
+            deadline: Document,
+            answer: answers::upload,
+            reply: |result| Reply::Upload(Box::new(result)),
+            needs: Records,
+            network: Offline,
+            palette: [],
+            facts: [ReadsApp],
+            rests: Uploads,
+        }
         /// One `.bib` kept in step with chosen references, for Overleaf's Git or Dropbox sync: sorted by key, the same bytes every run, replaced atomically only when it changes.
         ExportBib "export-bib": ExportBibRequest => Checked<ExportBibResult> {
             action: ExportBib,
@@ -1070,6 +1081,8 @@ rows! {
         Forms "picker/forms": PickerFormsRequest => FormDetails { action: Forms, turn: Read, deadline: Read }
         /// Copy or paste the previewed citation; held open until the shell's native write ends.
         Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { action: Deliver, turn: Held, deadline: Delivery }
+        /// Ask the open app's picker for one citation for a Google document.
+        Pick "picker/pick": PickerPickRequest => PickerPickResult { turn: Change, deadline: Read }
         /// Reconcile one operation after a lost reply, without repeating it.
         WriteLookup "write/lookup": ibis_core::contract::write::WriteLookup => ibis_core::contract::write::WriteResolution { turn: Read, deadline: Read }
         /// The receipt for the native effect, in the picker's words.

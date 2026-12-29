@@ -792,24 +792,19 @@ fn a_clash_changes_only_exact_citations_and_returns_one_undo_per_file() {
     for (name, _, after) in documents {
         assert_eq!(pair.read(name), after);
     }
-    let undos = applied["undos"].as_array().unwrap();
-    assert_eq!(undos.len(), 4);
+    let undo = || pair.run(&["undo", "ours.bib", applied["undo"].as_str().unwrap()]);
     assert!(applied["review"]["notes"].to_string().contains("ibis check"));
-    let undo = |i: usize| {
-        pair.run(&[
-            "undo",
-            undos[i]["file"].as_str().unwrap(),
-            undos[i]["token"].as_str().unwrap(),
-        ])
-    };
+    // One Undo for all of them, while each is as the merge left it.
     pair.write("draft.md", "Edited later");
-    assert!(!undo(2).status.success());
+    assert!(!undo().status.success());
+    assert_eq!(pair.read("ours.bib"), written);
+    assert_eq!(
+        pair.read("paper.tex"),
+        documents.iter().find(|one| one.0 == "paper.tex").unwrap().2
+    );
     pair.write("draft.md", documents[0].2);
-    for (i, name) in ["notes.typ", "paper.tex", "draft.md", "ours.bib"].iter().enumerate() {
-        assert!(undos[i]["file"].as_str().unwrap().ends_with(*name));
-        assert_eq!(pair.read("ours.bib"), written);
-        assert!(undo(i).status.success());
-    }
+    assert!(undo().status.success());
+    assert!(!undo().status.success());
     assert_eq!(pair.read("ours.bib"), CLOUDS);
     for (name, before, _) in documents {
         assert_eq!(pair.read(name), before);
@@ -888,7 +883,7 @@ fn a_later_text_only_merge_changes_two_keys_on_one_line_and_undo_leaves_the_bibl
     assert_eq!(result["review"]["text"]["lines"].as_array().unwrap().len(), 1);
     assert_eq!(pair.read("later.md"), "See [@fena; @oaka].\n");
     assert!(
-        pair.run(&["undo", "later.md", result["undos"][0]["token"].as_str().unwrap()])
+        pair.run(&["undo", "later.md", result["undo"].as_str().unwrap()])
             .status
             .success()
     );
@@ -1037,66 +1032,6 @@ fn leaving_out_one_paper_cannot_collapse_two_citations_into_one_key() {
 }
 
 #[test]
-fn after_a_stop_or_a_failed_backup_a_fresh_process_offers_only_the_rest() {
-    let docs = ["first.md", "second.md"];
-    let args = ["--document", docs[0], "--document", docs[1], "--change-text", "--yes"];
-    let command = [&["merge", "ours.bib", "theirs.bib", "--json"], args.as_slice()].concat();
-    for done in 0..=usize::from(cfg!(debug_assertions)) {
-        let pair = Pair::new(CLOUDS, if done == 0 { "@book{fen,title={Mist}}" } else { MIST });
-        for name in docs {
-            pair.write(name, "[@fen]");
-        }
-        if done == 1 {
-            // Stop after the first document, while the second replacement waits for disk.
-            let mut child = pair
-                .0
-                .command(env!("CARGO_BIN_EXE_ibis"))
-                .current_dir(pair.0.path())
-                .arg("bib")
-                .args(&command)
-                .env("IBIS_TEST_SLOW_DISK", docs[1])
-                .stdout(Stdio::null())
-                .spawn()
-                .unwrap();
-            while pair.read(docs[0]) == "[@fen]" && child.try_wait().unwrap().is_none() {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            child.kill().unwrap();
-            assert!(!child.wait().unwrap().success());
-        } else {
-            // The first text's backup fails after all destinations passed preflight.
-            let backups = pair
-                .0
-                .config_dir()
-                .join(ibis_engine::settings::PROFILE)
-                .join("library-backups");
-            fs::create_dir_all(&backups).unwrap();
-            let path = pair.0.path().join(docs[0]).canonicalize().unwrap();
-            let id = ibis_core::contract::Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
-            let blocked = backups.join(id.as_str());
-            fs::write(&blocked, "occupied").unwrap();
-            let output = pair.run(&command);
-            assert!(!output.status.success(), "{output:?}");
-            let data = serde_json::from_slice::<Value>(&output.stdout).unwrap()["data"].take();
-            assert_eq!(data["undos"].as_array().unwrap().len(), 1);
-            assert!(data["undos"][0]["file"].as_str().unwrap().ends_with("ours.bib"));
-            assert_eq!(data["not_written"].as_array().unwrap().len(), 2);
-            assert!(data["not_written"][0].as_str().unwrap().ends_with(docs[0]));
-            fs::remove_file(blocked).unwrap();
-        }
-        assert!(pair.read("ours.bib").contains("@book{fena,"));
-        assert_eq!(pair.read(docs[done]), "[@fen]");
-        let retry = pair.json(&args);
-        assert_eq!(retry["changes"]["diff"], "");
-        assert_eq!(retry["undos"].as_array().unwrap().len(), 2 - done);
-        for path in docs {
-            assert_eq!(pair.read(path), "[@fena]");
-        }
-        assert!(pair.json(&args).get("undos").is_none());
-    }
-}
-
-#[test]
 fn a_read_only_last_text_stops_every_write() {
     let pair = Pair::new(CLOUDS, MIST);
     pair.write("first.md", "[@fen]");
@@ -1112,7 +1047,7 @@ fn a_read_only_last_text_stops_every_write() {
     assert_eq!(pair.read("ours.bib"), CLOUDS);
     assert_eq!(pair.read("first.md"), "[@fen]");
     let report = pair.merge(&[args.as_slice(), &["--yes"]].concat());
-    assert_eq!(report.matches("ibis bib undo ").count(), 3);
+    assert_eq!(report.matches("ibis bib undo ").count(), 1);
 }
 
 #[test]
@@ -1322,7 +1257,7 @@ fn a_key_is_written_as_each_manuscript_needs_it_and_undo_restores_every_byte() {
         let result = pair.json(&["--document", name, "--change-text", "--yes"]);
         assert_eq!(result["review"]["text"]["count"], 2, "{name}");
         assert_eq!(pair.read(name), after);
-        let token = result["undos"][0]["token"].as_str().unwrap();
+        let token = result["undo"].as_str().unwrap();
         assert!(pair.run(&["undo", name, token]).status.success(), "{name}");
         assert_eq!(pair.read(name), before);
     }

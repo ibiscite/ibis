@@ -27,6 +27,7 @@ pub const SAMPLES: &str = include_str!("../resources/samples.csljson");
 
 /// The sample library's file in a demo profile; its stem is the name the picker shows.
 pub const LIBRARY_FILE: &str = "Sample References.json";
+const LIBRARY_COPY: &str = "Demo Library Copy.json";
 const CHECK_DRAFT: &str = "Demo Draft.md";
 const READING_LIST: &str = "Demo Reading List.md";
 
@@ -42,8 +43,7 @@ pub struct Demo {
     /// Summons the picker over the document, for those without the shortcut yet.
     pub cite: &'static str,
     pub end: &'static str,
-    /// None while presentation mode rests.
-    pub present: Option<&'static str>,
+    pub present: &'static str,
     pub end_presentation: &'static str,
     pub presenter_notes: &'static str,
     pub replay_scene: &'static str,
@@ -67,12 +67,8 @@ pub struct Demo {
     pub tabs: Vec<DemoTab>,
     /// Present mode's drawn slides, for what a live scene cannot show.
     pub explainers: Vec<DemoExplainer>,
-    /// Present mode's scenes in the talk's order: first a sentence finished
-    /// live, then how it worked, the same reference elsewhere and a check;
-    /// the closing slide follows.
-    pub talk: Vec<DemoTabId>,
-    /// Scenes after the closing slide, for questions.
-    pub extras: Vec<DemoTabId>,
+    /// Present mode, stop by stop, as the arrow keys move through it.
+    pub talk: Vec<DemoTalkStop>,
     pub tour_title: &'static str,
     /// "{IBIS_VALUE} of {IBIS_COUNT} done".
     pub tour_progress: &'static str,
@@ -113,13 +109,27 @@ pub struct DemoTab {
     pub place: Option<WritingPlace>,
 }
 
+/// One stop of the talk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum DemoTalkStop {
+    Intro,
+    /// A drawn slide, by its place among the explainers.
+    Explainer {
+        index: usize,
+    },
+    /// A tab shown live, under its heading.
+    Scene {
+        tab: DemoTabId,
+    },
+    Outro,
+}
+
 /// A drawn slide: a title, one line, then a few boxes joined by arrows.
 #[derive(Serialize, JsonSchema)]
 pub struct DemoExplainer {
     pub title: &'static str,
     pub line: &'static str,
-    /// The talk shows it just before this scene; none, after the last one.
-    pub before: Option<DemoTabId>,
     /// Arrows between the boxes, for a flow; none for a list.
     pub joined: bool,
     pub steps: Vec<DemoExplainerStep>,
@@ -146,7 +156,7 @@ pub enum DemoExplainerKind {
     Pane,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum DemoTabId {
     Latex,
@@ -208,6 +218,8 @@ pub enum DemoRole {
 
 /// The demo on `system`.
 pub fn demo(system: System) -> Demo {
+    // Desktop Word has no Linux version: there the talk shows LibreOffice.
+    let writer = matches!(system, System::Linux);
     let tab = |id, title, cue, text, place: Option<WritingPlace>| DemoTab {
         id,
         title,
@@ -215,6 +227,7 @@ pub fn demo(system: System) -> Demo {
         slide_title: match id {
             DemoTabId::Latex => "demo-slide-latex",
             DemoTabId::Markdown => "demo-slide-markdown",
+            DemoTabId::Word if writer => "demo-slide-writer",
             DemoTabId::Word => "demo-slide-word",
             DemoTabId::Check => "demo-slide-check",
             DemoTabId::Share => "demo-slide-share",
@@ -223,6 +236,7 @@ pub fn demo(system: System) -> Demo {
         slide_line: match id {
             DemoTabId::Latex => "demo-slide-latex-line",
             DemoTabId::Markdown => "demo-slide-markdown-line",
+            DemoTabId::Word if writer => "demo-slide-writer-line",
             DemoTabId::Word => "demo-slide-word-line",
             DemoTabId::Check => "demo-slide-check-line",
             DemoTabId::Share => "demo-slide-share-line",
@@ -236,7 +250,8 @@ pub fn demo(system: System) -> Demo {
         action: match id {
             DemoTabId::Latex => Some("demo-compile-latex"),
             DemoTabId::Markdown => Some("demo-render-markdown"),
-            DemoTabId::Word => Some("demo-open-word"),
+            // Only the Mac's Demo hands its essay to Word itself.
+            DemoTabId::Word if matches!(system, System::Macos) => Some("demo-open-word"),
             DemoTabId::Check => Some("demo-check-action"),
             DemoTabId::Share => Some("demo-share-action"),
             _ => None,
@@ -264,6 +279,8 @@ pub fn demo(system: System) -> Demo {
             "demo-explain-ibis-tools" => "demo-explain-ibis-tools-line",
             "demo-explain-word-shortcut" => "demo-explain-word-shortcut-line",
             "demo-explain-word-pane" => "demo-explain-word-pane-line",
+            "demo-explain-writer-shortcut" => "demo-explain-writer-shortcut-line",
+            "demo-explain-writer-menu" => "demo-explain-writer-menu-line",
             "demo-explain-fit-library" => "demo-explain-fit-library-line",
             "demo-explain-fit-offline" => "demo-explain-fit-offline-line",
             "demo-explain-fit-online" => "demo-explain-fit-online-line",
@@ -276,7 +293,7 @@ pub fn demo(system: System) -> Demo {
         library: "setup-sample-title",
         cite: "demo-cite",
         end: "demo-end",
-        present: crate::resting::offered(crate::resting::Resting::Presentation).then_some("demo-present"),
+        present: "demo-present",
         end_presentation: "demo-end-presentation",
         presenter_notes: "demo-presenter-notes",
         replay_scene: "demo-replay-scene",
@@ -312,7 +329,11 @@ pub fn demo(system: System) -> Demo {
             tab(
                 DemoTabId::Word,
                 "demo-tab-word",
-                "demo-cue-word",
+                if matches!(system, System::Macos) {
+                    "demo-cue-word"
+                } else {
+                    "demo-cue-essay"
+                },
                 Some("demo-text-word"),
                 Some(WritingPlace::Word),
             ),
@@ -320,13 +341,28 @@ pub fn demo(system: System) -> Demo {
             tab(DemoTabId::Share, "demo-tab-share", "demo-cue-share", None, None),
             tab(DemoTabId::Ai, "demo-tab-ai", "demo-cue-ai", None, None),
         ],
-        talk: vec![DemoTabId::Markdown, DemoTabId::Latex, DemoTabId::Word, DemoTabId::Check],
-        extras: vec![DemoTabId::Share, DemoTabId::Ai],
+        // First a sentence finished live, then how it worked, the same reference
+        // elsewhere and a check. The scenes after the closing slide are for questions.
+        talk: vec![
+            DemoTalkStop::Intro,
+            DemoTalkStop::Scene {
+                tab: DemoTabId::Markdown,
+            },
+            DemoTalkStop::Explainer { index: 0 },
+            DemoTalkStop::Scene { tab: DemoTabId::Latex },
+            DemoTalkStop::Explainer { index: 1 },
+            DemoTalkStop::Scene { tab: DemoTabId::Word },
+            DemoTalkStop::Scene { tab: DemoTabId::Check },
+            DemoTalkStop::Explainer { index: 2 },
+            DemoTalkStop::Outro,
+            DemoTalkStop::Scene { tab: DemoTabId::Share },
+            DemoTalkStop::Explainer { index: 3 },
+            DemoTalkStop::Scene { tab: DemoTabId::Ai },
+        ],
         explainers: vec![
             DemoExplainer {
                 title: "demo-explain-how",
                 line: "demo-explain-how-line",
-                before: Some(DemoTabId::Latex),
                 joined: true,
                 steps: vec![
                     explain(DemoExplainerKind::Library, "demo-explain-library"),
@@ -334,36 +370,45 @@ pub fn demo(system: System) -> Demo {
                     explain(DemoExplainerKind::Editors, "demo-explain-editors"),
                 ],
             },
-            DemoExplainer {
-                title: "demo-explain-ai",
-                line: "demo-explain-ai-line",
-                before: Some(DemoTabId::Ai),
-                joined: true,
-                steps: vec![
-                    explain(DemoExplainerKind::AiApp, "demo-explain-ai-app"),
-                    explain(DemoExplainerKind::Ibis, "demo-explain-ibis-tools"),
-                    explain(DemoExplainerKind::Library, "demo-explain-library-local"),
-                ],
-            },
-            DemoExplainer {
-                title: "demo-explain-word",
-                line: "demo-explain-word-line",
-                before: Some(DemoTabId::Word),
-                joined: false,
-                steps: vec![
-                    explain(DemoExplainerKind::Shortcut, "demo-explain-word-shortcut"),
-                    explain(DemoExplainerKind::Pane, "demo-explain-word-pane"),
-                ],
+            if writer {
+                DemoExplainer {
+                    title: "demo-explain-writer",
+                    line: "demo-explain-writer-line",
+                    joined: false,
+                    steps: vec![
+                        explain(DemoExplainerKind::Shortcut, "demo-explain-writer-shortcut"),
+                        explain(DemoExplainerKind::Pane, "demo-explain-writer-menu"),
+                    ],
+                }
+            } else {
+                DemoExplainer {
+                    title: "demo-explain-word",
+                    line: "demo-explain-word-line",
+                    joined: false,
+                    steps: vec![
+                        explain(DemoExplainerKind::Shortcut, "demo-explain-word-shortcut"),
+                        explain(DemoExplainerKind::Pane, "demo-explain-word-pane"),
+                    ],
+                }
             },
             DemoExplainer {
                 title: "demo-explain-fit",
                 line: "demo-explain-fit-line",
-                before: None,
                 joined: false,
                 steps: vec![
                     explain(DemoExplainerKind::Library, "demo-explain-fit-library"),
                     explain(DemoExplainerKind::Offline, "demo-explain-fit-offline"),
                     explain(DemoExplainerKind::Online, "demo-explain-fit-online"),
+                ],
+            },
+            DemoExplainer {
+                title: "demo-explain-ai",
+                line: "demo-explain-ai-line",
+                joined: true,
+                steps: vec![
+                    explain(DemoExplainerKind::AiApp, "demo-explain-ai-app"),
+                    explain(DemoExplainerKind::Ibis, "demo-explain-ibis-tools"),
+                    explain(DemoExplainerKind::Library, "demo-explain-library-local"),
                 ],
             },
         ],
@@ -459,6 +504,7 @@ impl Demo {
             self.library,
             self.cite,
             self.end,
+            self.present,
             self.end_presentation,
             self.presenter_notes,
             self.replay_scene,
@@ -486,7 +532,6 @@ impl Demo {
             self.example_continue,
         ]
         .into_iter()
-        .chain(self.present)
         .chain(
             self.tabs
                 .iter()
@@ -541,8 +586,9 @@ pub fn settings(library: PathBuf, system: System) -> Settings {
 /// Writes a fresh demo profile into `config`, the folder a demo engine runs
 /// with as `IBIS_CONFIG_DIR`: the sample library and the picker's settings.
 /// Refuses a folder that already holds anything, so it can never replace a
-/// person's own settings.
-pub fn prepare(config: &Path, source: Option<&Path>) -> io::Result<()> {
+/// person's own settings. From `own`, theirs, it takes only the language and
+/// how Ibis looks.
+pub fn prepare(config: &Path, source: Option<&Path>, own: &Settings) -> io::Result<()> {
     if !config.is_absolute() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -550,17 +596,45 @@ pub fn prepare(config: &Path, source: Option<&Path>) -> io::Result<()> {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
     let imported = source.map(library_copy).transpose()?;
-    let (name, bytes) = imported.as_deref().map_or((LIBRARY_FILE, SAMPLES.as_bytes()), |copy| {
-        ("Demo Library Copy.json", copy)
-    });
+    let (name, bytes) = imported
+        .as_deref()
+        .map_or((LIBRARY_FILE, SAMPLES.as_bytes()), |copy| (LIBRARY_COPY, copy));
     let library = config.join(name);
     std::fs::write(&library, bytes)?;
     seed_manuscripts(config, bytes)?;
     let profile = config.join(settings::PROFILE);
     std::fs::create_dir(&profile)?;
-    let seeded = settings(library, crate::SYSTEM);
+    let mut seeded = settings(library, crate::SYSTEM);
+    seeded.portable.interface_language = own.portable.interface_language.clone();
+    seeded.portable.appearance = own.portable.appearance;
     let text = serde_json::to_string_pretty(&seeded).map_err(io::Error::other)?;
     std::fs::write(profile.join("settings.json"), text)
+}
+
+/// The library in a folder [`prepare`] filled.
+pub fn library_file(folder: &Path) -> Option<PathBuf> {
+    [LIBRARY_FILE, LIBRARY_COPY]
+        .map(|name| folder.join(name))
+        .into_iter()
+        .find(|path| path.is_file())
+}
+
+/// Where a citation joins what stands before the cursor, as typing it would:
+/// after a space behind a word, tight behind an opening bracket or LaTeX's
+/// tie. A bibliography entry starts a paragraph of its own.
+pub fn separator(before: Option<char>, entry: bool) -> &'static str {
+    match before {
+        None => "",
+        Some(last) if entry => {
+            if last == '\n' {
+                ""
+            } else {
+                "\n\n"
+            }
+        }
+        Some(last) if last.is_whitespace() || "([{~".contains(last) => "",
+        Some(_) => " ",
+    }
 }
 
 /// A missing citation to find, and a clean reading list to pack.
@@ -660,6 +734,7 @@ fn library_copy(source: &Path) -> io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibis_core::contract::settings::Appearance;
 
     #[test]
     fn every_step_is_its_own_event_and_names_a_key_or_the_shortcut() {
@@ -678,15 +753,34 @@ mod tests {
     }
 
     #[test]
-    fn the_talk_shows_each_scene_once() {
+    fn the_talk_shows_each_scene_and_slide_once_between_its_two_slides() {
         for system in [System::Macos, System::Windows, System::Linux] {
             let demo = demo(system);
-            let mut shown: Vec<_> = demo.talk.iter().chain(&demo.extras).copied().collect();
-            let mut tabs: Vec<_> = demo.tabs.iter().map(|tab| tab.id).collect();
-            assert_eq!(shown.len(), tabs.len());
-            shown.sort_by_key(|id| *id as u8);
-            tabs.sort_by_key(|id| *id as u8);
-            assert!(shown == tabs);
+            let stops = |stop: DemoTalkStop| demo.talk.iter().filter(|other| **other == stop).count();
+            assert_eq!(demo.talk[0], DemoTalkStop::Intro);
+            assert_eq!(stops(DemoTalkStop::Outro), 1);
+            assert!(
+                demo.tabs
+                    .iter()
+                    .all(|tab| stops(DemoTalkStop::Scene { tab: tab.id }) == 1)
+            );
+            assert!((0..demo.explainers.len()).all(|index| stops(DemoTalkStop::Explainer { index }) == 1));
+            assert_eq!(demo.talk.len(), 2 + demo.tabs.len() + demo.explainers.len());
+        }
+    }
+
+    #[test]
+    fn a_citation_joins_the_text_as_typing_would() {
+        for (before, entry, joined) in [
+            (None, false, ""),
+            (Some('d'), false, " "),
+            (Some(' '), false, ""),
+            (Some('~'), false, ""),
+            (Some('('), false, ""),
+            (Some('.'), true, "\n\n"),
+            (Some('\n'), true, ""),
+        ] {
+            assert_eq!(separator(before, entry), joined, "{before:?}");
         }
     }
 
@@ -722,7 +816,10 @@ mod tests {
     #[test]
     fn a_profile_holds_the_samples_and_each_tab_format() {
         let folder = tempfile::tempdir().unwrap();
-        prepare(folder.path(), None).unwrap();
+        let mut own = settings("/invented/own.bib".into(), crate::SYSTEM);
+        own.portable.interface_language = Some("de".into());
+        own.portable.appearance = Some(Appearance::Dark);
+        prepare(folder.path(), None, &own).unwrap();
         let saved = settings::load(&folder.path().join(settings::PROFILE).join("settings.json"));
         let saved = saved.cites().unwrap();
         assert_eq!(
@@ -730,6 +827,8 @@ mod tests {
             Some(LibrarySetting::Bibtex(folder.path().join(LIBRARY_FILE)))
         );
         assert_eq!(saved.portable.online_actions, Some(false));
+        assert_eq!(saved.portable.interface_language.as_deref(), Some("de"));
+        assert_eq!(saved.portable.appearance(), Appearance::Dark);
         let latex = demo(crate::SYSTEM)
             .tabs
             .into_iter()
@@ -751,7 +850,7 @@ mod tests {
         let text = "@book{vale2024, title={Invented Lanterns}, author={Vale, Mira}, year={2024}, note={An invented private note}, file={/invented/lanterns.pdf}}";
         std::fs::write(&source, text).unwrap();
         let folder = tempfile::tempdir().unwrap();
-        prepare(folder.path(), Some(&source)).unwrap();
+        prepare(folder.path(), Some(&source), &Settings::default()).unwrap();
         let copy = std::fs::read_to_string(folder.path().join("Demo Library Copy.json")).unwrap();
         assert!(copy.contains("Invented Lanterns"));
         assert!(!copy.contains("private note") && !copy.contains("lanterns.pdf"));
@@ -765,11 +864,13 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("settings.json"), "{}").unwrap();
         assert_eq!(
-            prepare(folder.path(), None).unwrap_err().kind(),
+            prepare(folder.path(), None, &Settings::default()).unwrap_err().kind(),
             io::ErrorKind::AlreadyExists
         );
         assert_eq!(
-            prepare(Path::new("relative"), None).unwrap_err().kind(),
+            prepare(Path::new("relative"), None, &Settings::default())
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::InvalidInput
         );
     }

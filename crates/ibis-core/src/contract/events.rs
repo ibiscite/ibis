@@ -68,7 +68,7 @@ pub enum Event {
     /// Desktop only: what citations added to a project's `.bib` or could not.
     ProjectAdditions {
         /// Takes back the latest addition.
-        undo: Option<super::picker::ProjectAppendUndo>,
+        undo: Option<super::home::UndoOffer>,
         /// Cited, but not in the project's `.bib`. Each stays until it is
         /// solved or dismissed.
         open: Vec<super::picker::ProjectOpenReference>,
@@ -79,6 +79,12 @@ pub enum Event {
     },
     Job {
         job: Arc<HomeJobState>,
+    },
+    /// The document behind the report on screen, or a bibliography it was
+    /// checked against, was saved again. If that report is still shown, send
+    /// `check-document-local` for this path. It asks nothing online.
+    Document {
+        path: String,
     },
     Delivery {
         ack: Option<DeliveryAck>,

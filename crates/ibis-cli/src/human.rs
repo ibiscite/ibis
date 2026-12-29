@@ -274,6 +274,7 @@ fn summary_reply(
         | Reply::CorrectPages(_)
         | Reply::ReferenceSet(_)
         | Reply::Share(_)
+        | Reply::Upload(_)
         | Reply::ExportBib(_)
         | Reply::Fields(_)
         | Reply::Placement(_)
@@ -349,6 +350,22 @@ pub(super) fn share_report(
     }))
     .collect();
     (lines.join("\n"), notes)
+}
+
+/// Who would receive which files, and their size together.
+pub(super) fn upload_preview(upload: &ibis_engine::UploadResult) -> String {
+    let mut text = crate::terminal_display(&upload.message);
+    if upload.ready {
+        let total = upload.files.iter().map(|file| file.bytes).sum();
+        text.push('\n');
+        text.push_str(&cli("cli-upload-size", &[("size", &size(total))]));
+    }
+    text
+}
+
+/// What became of an upload, and the page to look at.
+pub(super) fn uploaded(sent: &ibis_engine::Uploaded) -> String {
+    format!("{}\n{}", crate::terminal_display(&sent.message), field(&sent.link))
 }
 
 /// Bytes as a person reads them: 812 bytes, 4.2 KB, 18.6 MB.
@@ -565,7 +582,7 @@ fn bib_notes(change: &BibChange) -> Vec<String> {
             let mark = if text.taken { "[x]" } else { "[ ]" };
             notes.push(format!("{mark} {}  --change-text", field(&text.label)));
         }
-        if change.undo.is_none() && change.undos.is_empty() {
+        if change.undo.is_none() {
             if !review.lines.is_empty() {
                 notes.push(cli("cli-merge-choose", &[]));
             }
@@ -674,16 +691,12 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
                     &[("name", &field(&change.changes.file)), ("undo", undo.as_str())],
                 ));
             }
-            for undo in &change.undos {
-                lines.push(cli(
-                    "cli-bib-applied",
-                    &[
-                        ("name", &quoted(&super::terminal_display(&undo.file.to_string_lossy()))),
-                        ("undo", undo.token.as_str()),
-                    ],
-                ));
-            }
             lines.join("\n")
+        }
+        BibResult::Kept { files } if files.is_empty() => cli("cli-bib-nothing-halfway", &[]),
+        BibResult::Kept { files } => {
+            let files: Vec<_> = files.iter().map(|file| field(file)).collect();
+            cli("cli-bib-halfway-kept", &[("files", &files.join(", "))])
         }
         BibResult::Undone { pdfs } => {
             let said = [Some(cli("cli-bib-undone", &[])), catalogue::pdfs_stay(None, pdfs)];
@@ -824,6 +837,7 @@ fn check_report(result: &CheckResult) -> String {
         CheckResult::Checked(checked) => checked,
     };
     let offers = &checked.set_offers;
+    let without_pdf = &checked.without_pdf;
     let mut report = Vec::new();
     for (key, revision) in &checked.revisions {
         let places = revision
@@ -904,6 +918,13 @@ fn check_report(result: &CheckResult) -> String {
         );
     }
     report.push(coverage.join(" "));
+    if !without_pdf.is_empty() {
+        let keys = (without_pdf.iter())
+            .map(|work| field(&work.key))
+            .collect::<Vec<_>>()
+            .join(", ");
+        report.push(cli("cli-check-without-pdf", &[("keys", &keys)]));
+    }
     report.extend(offers.iter().map(|offer| match offer {
         ibis_engine::SetOffer::Mint { key } => cli("cli-set-offer-mint", &[("key", &field(key))]),
         ibis_engine::SetOffer::MintItem { item } => {
@@ -1054,6 +1075,7 @@ fn check_finding(finding: &Finding, show_revision: bool) -> String {
         DocumentProblem::TwiceInSet => cli("cli-check-twice-in-set", &[]),
         DocumentProblem::Uncompared => cli("cli-check-uncompared", &[]),
         DocumentProblem::Renamed => cli("cli-check-renamed", &[("current", &current)]),
+        DocumentProblem::TitleChanged => cli("cli-check-title-changed", &[("current", &current)]),
         DocumentProblem::ProjectKeyChanged => cli("cli-set-key-changed", &[("key", &key)]),
         DocumentProblem::CitesEverything => cli("cli-check-cites-everything", &[]),
         DocumentProblem::QuoteNotFound

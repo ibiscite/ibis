@@ -175,6 +175,10 @@ pub struct WordPlacement {
     pub outline: Vec<WordParagraph>,
     /// Text from the caret paragraph's start to the end of the selection.
     pub preceding: String,
+    /// The text right after the selection, from an editor that can tell where a
+    /// raised number stands there. U+0002 stands for one, as for a note's mark.
+    #[serde(default)]
+    pub following: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -224,11 +228,14 @@ pub fn plan_word_placement(at: &WordPlacement, insert: WordInsertion) -> Option<
     let mut steps = Vec::new();
     match insert {
         WordInsertion::Citation { code, footnote, raised } => {
-            let space = citation_space(&at.preceding, raised);
-            if !footnote && !space.is_empty() {
-                steps.push(WordStep::InsertText { text: space.into() });
+            let (before, after) = citation_spaces(&at.preceding, &at.following, raised);
+            if !footnote && !before.is_empty() {
+                steps.push(WordStep::InsertText { text: before.into() });
             }
             steps.push(WordStep::InsertField { code, footnote });
+            if !footnote && !after.is_empty() {
+                steps.push(WordStep::InsertText { text: after.into() });
+            }
         }
         WordInsertion::Bibliography { code, heading } => {
             let own = at.paragraph.text.trim().is_empty();
@@ -325,6 +332,7 @@ mod tests {
             next: None,
             outline: vec![],
             preceding: before.into(),
+            following: String::new(),
         }
     }
 
@@ -387,6 +395,22 @@ mod tests {
         };
         assert_eq!(steps(true), Some(1));
         assert_eq!(steps(false), Some(2));
+        let mut before_another = at("Marsh maps were redrawn.");
+        before_another.following = "\u{2}".into();
+        let insert = |footnote| WordInsertion::Citation {
+            code: "cite".into(),
+            footnote,
+            raised: true,
+        };
+        let steps_before_another = plan_word_placement(&before_another, insert(false)).unwrap();
+        assert_eq!(
+            steps_before_another.last(),
+            Some(&WordStep::InsertText { text: " ".into() })
+        );
+        assert_eq!(
+            plan_word_placement(&before_another, insert(true)).map(|steps| steps.len()),
+            Some(1)
+        );
         // The same when it comes out of a note, but never against another number.
         let places = [
             note_place(&["n1.1", "n1.2"], "redrawn.", "\u{2} "),

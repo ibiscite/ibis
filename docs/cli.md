@@ -641,6 +641,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `FILE` | The bibliography or text file the write changed |
 | `TOKEN` | The token the write printed |
+| `--keep-files` | End a merge that stopped halfway, and leave every file as it is |
 
 **`ibis authorities`**: A brief's table of authorities: its cases, statutes, rules and other authorities, with the lines that cite them
 
@@ -791,14 +792,14 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
 | `--document MANUSCRIPT` | Share the references cited in this manuscript |
 | `--to PATH` | Write the pack here, a new zip file or with --folder a new folder; nothing there is replaced |
+| `--folder` | Write a plain folder instead of a zip file |
 | `--pdfs` | Add attached files, PDFs and any other type, from the library folder or Zotero's folders. They are copied as they are, including anything inside them. |
 | `--numbered` | Number the reading list and start each attached file's name with its number |
-| `--folder` | Write a plain folder instead of a zip file |
 | `--sources` | Make a source pack: add Sources.csv with the last online checks, Wayback snapshots and access dates kept on this computer |
-| `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
-| `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
 | `--style STYLE_ID` | The CSL style of the reading list, default apa; list them with: ibis styles |
 | `--locale LOCALE` | Language of the reading list, such as de-DE; default the style's own |
+| `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
+| `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
 
 **`ibis styles`**: Find bundled CSL styles and citation languages
 
@@ -810,6 +811,22 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--locales` | List citation languages instead of styles |
 
 **`ibis outputs`**: List the outputs cite writes: key syntaxes, templates and common styles
+
+**`ibis upload`**: Upload a pack of references to Zenodo, as a draft only you can publish, or to a secret GitHub Gist
+
+| Option | Does |
+| --- | --- |
+| `KEY…` | Citation keys of the references, in order |
+| `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
+| `--document MANUSCRIPT` | Share the references cited in this manuscript |
+| `--to SERVICE` | Where the pack goes; zenodo-sandbox is Zenodo's test site, with accounts of its own |
+| `--pdfs` | Add attached files, PDFs and any other type, from the library folder or Zotero's folders. They are copied as they are, including anything inside them. |
+| `--numbered` | Number the reading list and start each attached file's name with its number |
+| `--sources` | Make a source pack: add Sources.csv with the last online checks, Wayback snapshots and access dates kept on this computer |
+| `--style STYLE_ID` | The CSL style of the reading list, default apa; list them with: ibis styles |
+| `--locale LOCALE` | Language of the reading list, such as de-DE; default the style's own |
+| `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
+| `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
 
 **`ibis schema`**: Print the JSON Schema of each method
 
@@ -994,12 +1011,23 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `URL` | The public https address of the .bib file |
 
-**`ibis accounts`**: Save, list or forget the tokens of online services, such as CourtListener's
+**`ibis accounts`**: Save, list or forget the tokens for CourtListener, Zenodo and GitHub Gist
 
 | Option | Does |
 | --- | --- |
 | `ACTION` | list: which tokens are saved; save: keep the token you type, which stays hidden, or the one on stdin; forget: remove one |
 | `ACCOUNT` | The service the token is for |
+
+**`ibis gdocs`**: Serve the Google Docs sidebar on this computer
+
+**`ibis gdocs files`**: Write the files of the Google Docs sidebar into a folder
+
+| Option | Does |
+| --- | --- |
+| `FOLDER` | Folder for Code.gs, sidebar.html and appsscript.json |
+| `--language LANGUAGE` | Interface language tag for the sidebar |
+
+**`ibis gdocs serve`**: Serve the Google Docs sidebar on this computer
 
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 
@@ -1265,14 +1293,17 @@ and `now` changes. `{"cite":{"item":{"by":"id","value":"id:…"}}}` cites a work
 from the library.
 
 The [Google Docs sidebar](../plugins/google-docs/README.md) uses the same
-`fields` method with `"app":"google-docs"`. Named ranges mark the text.
-Document properties hold the codes and preferences. This format uses
-`fieldType="NamedRange"` and supports in-text styles only. To test the
-local service, start `ibis gdocs serve --origin HTTPS_ORIGIN` with the
-exact origin printed by the test deployment. It listens only on
-`http://127.0.0.1:37478`. The app answers pairing notices on standard input.
-Closing the pipe ends the server. The connection stays until it is
-disconnected in the sidebar or in Settings.
+`fields` method with `"app":"google-docs"`. Named ranges mark the text and
+hold each citation's code and the preferences, in the text and in footnotes.
+This format uses `fieldType="NamedRange"`. A field with `"held": true` holds
+something the editor can't replace: it counts, and stays as it is.
+
+`ibis gdocs files FOLDER` writes the sidebar's three files, which Settings
+offers on a page of its own. `ibis gdocs serve` answers the sidebar on
+`http://127.0.0.1:37478` while Google Docs is on in Settings, and ends at once
+where it is off. The app answers pairing notices on its standard input, and
+closing the pipe ends it. The connection stays until it is disconnected in the
+sidebar or in Settings.
 
 ### Finding citations that are only text
 
@@ -1521,7 +1552,7 @@ ibis undo ADDITION
 ibis lookup DOI --json | jq '.data.record' > reference.json
 ibis add --bib references.bib < reference.json
 ibis add --bib references.bib --confirm TOKEN --json < reference.json > addition.json
-ibis undo --yes "$(jq -r '.data.undo.addition' addition.json)"
+ibis undo --yes "$(jq -r '.data.undo' addition.json)"
 ```
 
 ### Library catalogues and Canadian datasets
@@ -2008,13 +2039,16 @@ Even with `--yes`, the texts stay untouched unless you also choose
 `--change-text`. It updates the citations shown in their Markdown, LaTeX
 or Typst files after you confirm. Ibis checks the files before writing,
 then saves the bibliography first so the new keys exist before any text
-uses them. Each changed file gets a backup and its own `ibis bib undo FILE
-TOKEN` command. Copy them in the order shown, texts first and bibliography
-last. JSON lists each `file` and `token` in `data.undos`.
+uses them. One `ibis bib undo FILE TOKEN` command, with the bibliography as
+`FILE`, takes the bibliography and the texts back together while all of them
+are as the merge left them. Ibis keeps the Undo of the 20 most recent changes.
 
-If a write fails, Ibis lists the files it saved and those it left alone
-(`data.not_written`). After a failure or a stop, run the merge again with
-the same files and a fresh preview. It offers the remaining changes.
+The files change together. If one can’t be written, Ibis puts the others
+back and changes nothing. If Ibis or the computer stops halfway, it does so
+the next time Ibis starts or `ibis bib` runs. Until then it saves nothing over
+those files. If a file can’t come back, for example because its drive is lost,
+`ibis bib undo FILE --keep-files` ends the merge and leaves every file as it is.
+In the Library, choose **Keep Files as They Are**.
 
 Undoing just the .bib can leave a missing key in their text. Use `ibis check` to find it.
 
@@ -2223,7 +2257,7 @@ are, since PDFs are already compressed, and a pack holds at most 2 GiB.
 The reading lists, BibTeX and RIS metadata, and filenames omit library notes, annotations,
 links to files on this computer and file locations, including paths into named home
 directories. Web links go along as they are, also one whose address gives access to a page
-that isn't public.
+that isn't public; an upload names every link with such extra parts before you say yes.
 BibTeX preserves valid citation keys exactly as stored. Attached files are copied
 as they are, including anything inside them. They come only from inside the
 `.bib` library's folder, Zotero's storage or Zotero's base folder, or from
@@ -2249,15 +2283,33 @@ OneDrive, Box and other File Provider folders), saves the pack there and opens
 the system share menu, where that service makes the link. Anyone with such a
 link can open the pack, PDFs included.
 
-**Upload to Zenodo** makes a Zenodo draft from the pack with your own personal
-access token, which needs only the `deposit:write` scope. The app keeps the
-token in the system's secret store and passes it for one upload. Ibis uploads
+Add a token for Zenodo or GitHub in Settings › Libraries › Online services, or
+with `ibis accounts save`. The pack can then go there too. Ibis first lists who
+receives which files, with the names they have on your computer, and which links
+could give others access. It sends nothing until you say yes to that list, and
+each yes counts once. If a file or the account changes after that, it asks again.
+
+```sh
+ibis accounts save zenodo
+ibis upload vale2024lanterns fen2023clouds --to gist
+ibis upload --document paper.qmd --to zenodo --pdfs
+```
+
+Only a person at a terminal can say yes. Without one, or with `--json`,
+`ibis upload` shows the list and sends nothing. `ibis call` and MCP have no
+upload. Exit code 7 means that something may be online that Ibis
+couldn't confirm: open the printed page before you try again. `--to zenodo-sandbox` tries an upload on Zenodo's test site,
+which has accounts of its own.
+
+**Create draft on Zenodo** makes a Zenodo draft from the pack with your own personal
+access token, which needs only the `deposit:write` scope. Ibis keeps the
+token in the system's secret store and reads it for one upload. Ibis uploads
 the files one by one (at most 100), puts the reading list in the description,
 and opens the draft: only you see it until you add the authors and press
 Publish on Zenodo, which gives it a DOI. It needs Online actions on. Leave
 PDFs out unless you may publish them.
 
-**Secret Gist** posts the pack's text files (the reading lists and reference
+**Create secret Gist** posts the pack's text files (the reading lists and reference
 files, never attached files) as a secret GitHub Gist with your own token,
 which needs only the `gist` scope. A secret Gist is unlisted, not private:
 anyone with its link can read it. It also needs Online actions on.
@@ -2543,20 +2595,6 @@ in order. A `notifications/cancelled` notification with `params.requestId`
 withdraws that request. Check `additions` before retrying an addition, since
 cancellation can arrive after Ibis has recorded it.
 
-On macOS or Linux, run the [client check](../scripts/mcp-smoke.py) against a
-local build. It uses a temporary home, an invented library and one PDF.
-
-```sh
-python3 scripts/mcp-smoke.py --ibis target/debug/ibis --clients
-```
-
-The check searches, cites, quotes a passage with a supplied printed page,
-revokes access and retries the PDF with the same handle. It also checks
-that a proposal stays pending and leaves the bibliography unchanged.
-`--clients` repeats these steps through the installed Codex app server
-without a model turn or API key. Omit it to test Ibis alone. On Linux,
-`--standalone` exercises the in-process server and skips daemon restart checks.
-
 A `cite` item marked `quotation` with no locator is refused, telling the agent
 to ask the person for the page, and so is a quotation whose format or style
 cannot print its locator. A `2026-07-28` client that offers form elicitation
@@ -2664,7 +2702,7 @@ Send one request per change to an existing literal title or four-digit year.
 In **AI Requests**, compare the field as written with its proposed replacement.
 Choose **Apply Edit** or **Decline** for each request. Ibis refuses a changed
 entry. After applying, choose **Undo** while the file is unchanged, or **Keep**
-to finish. Undo multiple edits in reverse order. Ibis keeps the five most
+to finish. Undo multiple edits in reverse order. Ibis keeps the 20 most
 recent backups per file. An edit whose backup has expired cannot be undone.
 
 If a proposal includes a `wikidata` field, a catalogue match on another

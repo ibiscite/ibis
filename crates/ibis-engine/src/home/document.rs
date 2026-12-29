@@ -230,6 +230,11 @@ impl Work {
         set: Option<&Path>,
     ) -> Result<HomeResult, String> {
         self.phase("home-checking")?;
+        // Before anything is read, so no save in between is missed. A
+        // comparison with a saved set stays as it was asked for.
+        if set.is_none() {
+            self.sources.set(Some(self.sources(&document)));
+        }
         let crate::service::DocumentCheck {
             result,
             online: links,
@@ -382,6 +387,7 @@ impl Work {
             }
             _ => None,
         };
+        let cites_more = links.as_ref().is_some_and(|links| links.cites_more);
         let mut caveat = (!read.complete).then(|| self.words.get("home-incomplete-check"));
         if read.complete
             && let Some(links) = links
@@ -458,6 +464,13 @@ impl Work {
                     Err(error) => caveat = Some(self.words.error(error)),
                 }
             } else {
+                // What was found online before still stands, so the list keeps it.
+                let dois = online::remembered_updates(&self.settings, &links, &self.cancel)
+                    .map_err(|error| self.words.error(error))?;
+                findings.extend(dois.into_iter().filter_map(|check| {
+                    let text = self.words.doi(&check)?;
+                    Some(self.finding(&document, text, None, HomeFindingKind::Retraction))
+                }));
                 caveat = Some(self.words.get(if self.engine.online_actions_enabled() {
                     "home-local-first"
                 } else {
@@ -499,6 +512,9 @@ impl Work {
             let file = set.file_name().unwrap_or_default().to_string_lossy();
             notes.push(self.words.with("home-compared-set", &[("file", &file)]));
         }
+        if cites_more {
+            notes.push(self.words.get("check-nocite-left"));
+        }
         if let Some(caveat) = caveat {
             notes.push(caveat);
         }
@@ -509,13 +525,18 @@ impl Work {
                 .as_ref()
                 .map_or((true, usize::MAX, 0), |p| (p.aside, p.line, p.column))
         });
+        // A missing PDF is no fault of the document: it stands last and counts for nothing.
+        let faults = findings.len();
+        findings.extend(self.without_pdf(&document, &checked.without_pdf));
         let tools = HomeDocumentTools {
             pack: (!comments && !items.is_empty()).then(|| HomePackSource::CheckedDocument {
                 path: document.path.clone(),
             }),
-            review: self
-                .words
-                .review(&findings, read.complete && !read.cites_everything && !items.is_empty()),
+            review: self.words.review(
+                &findings,
+                faults,
+                read.complete && !read.cites_everything && !items.is_empty(),
+            ),
             path: document.path.clone(),
             summary,
             exports: if comments || items.is_empty() {
@@ -526,10 +547,9 @@ impl Work {
             items,
             finish,
         };
-        let summary = self.words.counted(
-            "home-checked",
-            &[("citations", read.citations), ("findings", findings.len())],
-        );
+        let summary = self
+            .words
+            .counted("home-checked", &[("citations", read.citations), ("findings", faults)]);
         let snapshot = match checked_snapshot {
             Some(snapshot) => snapshot,
             None => self.engine.snapshot().map_err(|error| self.words.error(error))?,
@@ -631,6 +651,7 @@ impl Work {
                 entries,
             })));
         }
+        report.undo = self.undo_offer(Path::new(&document.path));
         self.checked_path.set(Some(document.path));
         Ok(HomeResult::Report { report })
     }
@@ -682,8 +703,7 @@ impl Work {
         {
             return Err(changed());
         }
-        let token = self
-            .engine
+        self.engine
             .project_store()
             .and_then(|store| {
                 crate::write::manuscript::rename_key(
@@ -697,36 +717,51 @@ impl Work {
                 )
             })
             .map_err(|error| self.words.error(error.into()))?;
-        super::library::changed_file(&self.last, self.words, Path::new(&document.path), &token, true);
-        let text = self
-            .words
-            .with("home-fix-renamed", &[("document", &document.name), ("key", &rename.to)]);
         // A failed or cancelled recheck must not lose the receipt for a completed write.
         let mut result = self.check(document.clone(), false).unwrap_or_else(|message| {
             self.targets.take();
             report(message, Vec::new(), None)
         });
         if let HomeResult::Report { report } = &mut result {
-            report.undo = Some(Box::new(HomeUndo {
-                path: document.path,
-                token,
-                text,
-            }));
+            report.undo = self.undo_offer(Path::new(&document.path));
         }
         Ok(result)
     }
 
-    pub(super) fn undo_rename(
-        &self,
-        path: String,
-        token: &ibis_core::contract::Fingerprint,
-    ) -> Result<HomeResult, String> {
-        let document = self.known(Chosen::saved(Path::new(&path)))?;
-        self.engine
+    /// The repair of a key in this document that Undo can still take back,
+    /// whichever window made it.
+    fn undo_offer(&self, document: &Path) -> Option<Box<UndoOffer>> {
+        use crate::write::change;
+        let store = self.engine.project_store().ok()?;
+        let real = std::fs::canonicalize(document).ok()?;
+        let (change, key) = change::offers(&store)
+            .into_iter()
+            .rev()
+            .find_map(|offer| match &offer.step {
+                change::Step::Repair { key } if offer.file == real => Some((offer.change, key.clone())),
+                _ => None,
+            })?;
+        change::can_undo(&store, document, &change).then(|| {
+            let name = document.file_name().unwrap_or_default().to_string_lossy();
+            let label = self
+                .words
+                .with("home-fix-renamed", &[("document", &name), ("key", &key)]);
+            Box::new(UndoOffer { change, label })
+        })
+    }
+
+    pub(super) fn undo_rename(&self, change: &ibis_core::contract::Fingerprint) -> Result<HomeResult, String> {
+        use crate::write::{WriteProblem, change};
+        let undo = |store: crate::write::Proposals| {
+            let offer = change::offer(&store, change).ok_or(WriteProblem::Changed)?;
+            change::undo(&store, &offer.file, change, &self.cancel).map(|_| offer.file)
+        };
+        let path = self
+            .engine
             .project_store()
-            .and_then(|store| crate::write::manuscript::undo(&store, Path::new(&document.path), token, &self.cancel))
+            .and_then(undo)
             .map_err(|error| self.words.error(error.into()))?;
-        super::library::taken_back(&self.last, token);
+        let document = self.known(Chosen::saved(&ibis_sources::plain_path(&path)))?;
         // The undo is written, whatever stops the new check.
         Ok(self
             .check(document, false)
@@ -1189,6 +1224,64 @@ impl Work {
         }
     }
 
+    /// The files this check reads: the document, and its own bibliography or
+    /// else the library's file.
+    fn sources(&self, document: &HomeDocument) -> super::live::Sources {
+        let own = crate::bibliography_files(Path::new(&document.path), &self.cancel)
+            .map(|(files, _)| files)
+            .unwrap_or_default();
+        let files = if own.is_empty() {
+            (self.engine.libraries().map(|found| found.libraries).unwrap_or_default())
+                .iter()
+                .filter_map(|library| self.engine.file_path(&library.id).ok().flatten())
+                .collect()
+        } else {
+            own
+        };
+        super::live::Sources::new(&document.path, files)
+    }
+
+    /// One line for the cited references without a PDF: found in Zotero in one
+    /// press, or looked for online when they come from one `.bib`.
+    fn without_pdf(&self, document: &HomeDocument, missing: &[crate::service::WithoutPdf]) -> Option<HomeFinding> {
+        const NAMED: usize = 5;
+        let library = &missing.first()?.item.library;
+        let mut keys = (missing.iter().take(NAMED))
+            .map(|work| work.key.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        if missing.len() > NAMED {
+            keys.push('…');
+        }
+        let text = crate::catalogue::count_with(
+            self.words.0,
+            "home-check-without-pdf",
+            missing.len(),
+            &[("keys", &keys)],
+        )?;
+        let target = if missing.iter().any(|work| work.item.library != *library) {
+            None
+        } else if let Ok(Some(path)) = self.engine.file_path(library) {
+            (self.engine.online_actions_enabled()
+                && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")))
+            .then_some(Target::FreePdfs { path })
+        } else {
+            self.engine
+                .zotero_links(missing.iter().map(|work| &work.item), &self.cancel)
+                .map(|url| Target::OpenLink { url })
+        };
+        let mut finding = self.finding(document, text, None, HomeFindingKind::Document);
+        finding.action = target.map(|target| {
+            let zotero = matches!(target, Target::OpenLink { .. });
+            let mut action = self.action(target);
+            if zotero {
+                action.label = self.words.get("palette-reveal-in-zotero");
+            }
+            action
+        });
+        Some(finding)
+    }
+
     /// “Paragraph 5” in Word and OpenDocument, “Line 5” in text files.
     fn place(&self, paragraphs: bool, place: &Place) -> String {
         let id = if place.aside {
@@ -1532,6 +1625,7 @@ impl Words {
             Damaged | CutShort => "home-check-damaged",
             Renamed => "home-check-renamed",
             Changed => "home-check-changed",
+            TitleChanged => "home-check-title-changed",
             ProjectKeyChanged => "home-check-key-changed",
             NotInSet if key.is_empty() => "home-check-keyless-not-in-set",
             NotInSet => "home-check-not-in-set",

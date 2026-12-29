@@ -86,3 +86,16 @@ row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 
   min-height: var(--ibis-target);
   padding: 0 var(--ibis-gap-related);
 }
+
+/* The Demo: larger text for an audience, and what its scenes stand on. */
+.ibis-demo-talk { font-size: 150%; }
+.ibis-demo-talk .ibis-demo-document { font-size: 125%; }
+.ibis-demo-tour { padding: var(--ibis-gap-section); }
+.ibis-demo-document { background: none; }
+.ibis-demo-box { padding: var(--ibis-gap-page); }
+.ibis-demo-person, .ibis-demo-tool {
+  padding: var(--ibis-gap-related) var(--ibis-gap-group);
+  border-radius: var(--ibis-radius-card);
+  background-color: color-mix(in srgb, currentColor 9%, transparent);
+}
+.ibis-demo-tool { background-color: color-mix(in srgb, currentColor 5%, transparent); }

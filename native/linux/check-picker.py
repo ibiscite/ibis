@@ -284,15 +284,28 @@ def preview_attachment(frame, _citation, _reopen, _app):
     desktop = pyatspi.Registry.getDesktop(0)
     wait(lambda: named(desktop, say("preview-page-text")),
          "Preview did not read the attachment from the launch library")
-    # The key that opens the Reader does nothing in it. Return cites the page.
-    chosen = lambda: named(frame, say("picker-remove-named", name="The Tidal Notebook"), pyatspi.ROLE_PUSH_BUTTON)
+    # The key that opens the Reader does nothing in it. Shift+Return adds the page to the citation.
+    page = "(Lee, 2026, p. 41)"
+    chosen = lambda: named(frame, page, pyatspi.ROLE_PUSH_BUTTON)
+    search = lambda: named(frame, say("picker-search-label"))
     key("ctrl+Return")
     time.sleep(1)
     assert not chosen(), "the key that opens the Reader cited in it"
+    key("shift+Return")
+    wait(chosen, "Shift+Return in the Reader did not add the page")
+    wait(lambda: search().getState().contains(pyatspi.STATE_FOCUSED) and search().queryText().getText(0, -1) == "",
+         "adding in the Reader did not go back to an empty Search")
+    # Return cites the page for good: the Reader closes and the picker delivers.
+    type_text("tidal")
+    wait(lambda: selected(frame, "The Tidal Notebook"), "the notebook was not selected again")
+    click(frame, say("preview-open"))
+    wait(lambda: named(desktop, say("preview-page-text")), "the Reader did not come back")
+    time.sleep(1)
+    subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before the page",
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
     key("Return")
-    wait(chosen, "Return in the Reader did not cite the page")
-    wait(lambda: named(frame, say("picker-search-label")).getState().contains(pyatspi.STATE_FOCUSED),
-         "citing in the Reader did not go back to the picker")
+    wait(lambda: clipboard() != b"before the page", "Return in the Reader did not deliver the citation")
+    wait(lambda: not named(desktop, say("preview-page-text")), "Return in the Reader left it open")
 
 
 def single_result(frame, citation, _reopen, _app):
@@ -1583,6 +1596,14 @@ class LibraryPage:
             text = clipboard().decode()
             assert text, "Return left the clipboard empty"
             return text
+
+    def picker_says(self):
+        """Every text on the picker, which holds invented references only."""
+        try:
+            return " | ".join(plain(node.name) for node in walk(self.frame) if node.getRole() == pyatspi.ROLE_LABEL
+                              and node.name and node.getState().contains(pyatspi.STATE_SHOWING)) or "nothing"
+        except GLib.Error:
+            return "a list that is changing"
 
 
 def library_page(_frame, _citation, reopen, app):
