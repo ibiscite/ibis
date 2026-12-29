@@ -45,8 +45,8 @@ final class PickerNoticeTests: XCTestCase {
         XCTAssertTrue(question.says.contains { $0.buttons.contains("arrived") })
         XCTAssertEqual(question.citation?.references, scene.citation?.references)
         try await engine.press("arrived", in: question)
-        let after = try await engine.draw(in: opening, after: question.number)
-        XCTAssertNil(after.citation)
+        // A drawing that was already on its way may come first. It offers nothing the engine would insert again.
+        _ = try await engine.draw(in: opening, after: question.number) { $0.citation == nil }
     }
 
     func testAnnouncementsDropStaleResultsWhenTypingMovesOn() {
