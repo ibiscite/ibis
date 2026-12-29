@@ -338,6 +338,9 @@ pub enum BibRequest {
     },
     /// Restore the file as it was before the change `token` names.
     Undo { path: PathBuf, token: Fingerprint },
+    /// End a merge that stopped halfway and holds this file, and leave every
+    /// file as it is.
+    Keep { path: PathBuf },
 }
 
 /// A library reference to write under the key a manuscript cites it by.

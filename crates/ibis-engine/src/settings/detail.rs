@@ -350,14 +350,15 @@ fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
     {
         page.groups.push(university_group(&settings.device));
     }
-    if !crate::resting::offered(crate::resting::Resting::Uploads) {
-        return page;
-    }
     let say = |id| crate::catalogue::say(None, id, &[]);
     let mut rows = Vec::new();
-    for account in accounts::UPLOADS {
+    for account in accounts::offered() {
         let key = accounts::read(account.store);
         let saved = key.as_ref().map(Option::is_some).map_err(|e| *e);
+        // Zenodo's test site is for trying uploads: shown once a token is saved with `ibis accounts`.
+        if account.purpose == SettingsEntryPurpose::ZenodoSandboxToken && saved == Ok(false) {
+            continue;
+        }
         let status = match key {
             Ok(Some(token)) => crate::catalogue::say(
                 None,
@@ -389,7 +390,7 @@ fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
         rows.push(row);
     }
     page.groups.push(Group {
-        title: Some(say("account-uploads")),
+        title: Some(say("accounts")),
         rows,
     });
     page
@@ -2173,7 +2174,11 @@ mod online_services_tests {
                         None
                     }
                 });
-            assert!(purposes.eq(super::accounts::UPLOADS.map(|account| account.purpose)));
+            assert!(purposes.eq([
+                super::SettingsEntryPurpose::CourtListenerToken,
+                super::SettingsEntryPurpose::ZenodoToken,
+                super::SettingsEntryPurpose::GistToken
+            ]));
             let rows = &page.groups[0].rows;
             let lab = rows.iter().find(|row| row.id == "lab").unwrap();
             assert!(lab.value.is_some());

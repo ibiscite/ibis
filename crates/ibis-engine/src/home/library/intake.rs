@@ -1531,12 +1531,7 @@ impl Work {
         let added = self
             .engine
             .add_works(&self.settings, &destination, choose, &self.cancel)?;
-        let action = if picks.len() == 1 {
-            "home-add-reference"
-        } else {
-            "home-local-import"
-        };
         pending.take();
-        Ok(Ok(self.added(added, action)))
+        Ok(Ok(self.added(added)))
     }
 }

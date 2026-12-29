@@ -1,4 +1,5 @@
 use super::*;
+use crate::google_docs::GoogleDocs;
 
 pub(super) struct Module;
 
@@ -18,35 +19,45 @@ impl Destination for Module {
         )
     }
 
-    // Settings opens the install page and ends the connection. Only the
-    // separate native notice can start one, when the sidebar asks.
+    // Settings lets the sidebar ask, opens the install page, and ends the
+    // connection. Only the separate native notice can allow one.
     fn setup(&self, request: IntegrationRequest, settings: &Owner) -> Result<IntegrationResult, EngineError> {
         use IntegrationAction::*;
         let language = request.language;
-        if matches!(request.action, DisconnectGoogleDocs {}) {
+        let change = match request.action {
+            DisconnectGoogleDocs {} => Some(None),
+            TurnOnGoogleDocs {} if settings.read().settings.device.google_docs.is_none() => {
+                Some(Some(GoogleDocs::default()))
+            }
+            _ => None,
+        };
+        if let Some(docs) = change {
             settings.change(|saved| {
-                saved.device.google_docs = None;
+                saved.device.google_docs = docs;
                 Ok::<_, EngineError>(())
             })?;
         }
-        let connected = settings.read().settings.device.google_docs.is_some();
-        let (status, mut button) = if connected {
-            (
+        let docs = settings.read().settings.device.google_docs.clone();
+        let (status, button) = match &docs {
+            Some(docs) if docs.connected() => (
                 "settings-google-docs-connected",
                 button(language, "ai-apps-disconnect", DisconnectGoogleDocs {}),
-            )
-        } else {
-            (
+            ),
+            // The listener serves the page, so it has to run first.
+            Some(_) => {
+                let mut add = button(language, "settings-google-docs-add", GoogleDocsStatus {});
+                add.open = Some(crate::google_docs::INSTALL.into());
+                ("settings-google-docs-ready", add)
+            }
+            None => (
                 "settings-google-docs-off",
-                button(language, "settings-google-docs-add", GoogleDocsStatus {}),
-            )
+                button(language, "settings-google-docs-turn-on", TurnOnGoogleDocs {}),
+            ),
         };
-        if !connected {
-            button.open = Some("https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install".into());
-        }
         Ok(IntegrationResult {
             status: crate::catalogue::say(language, status, &[]),
             button: Some(button),
+            docs_server: docs.is_some(),
             ..Default::default()
         })
     }

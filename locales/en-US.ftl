@@ -414,6 +414,10 @@ refusal-damaged = Some entry in the file can’t be read, so Ibis leaves the fil
     .cli = Check the library for malformed entries.
     .app = Check the library for malformed entries.
     .agent = The libraries tool names the malformed entries and their lines; ask the user to repair them.
+refusal-would-change = Some of these references would say something else in a file of their own, so nothing was written.
+    .cli = Give each @string name in the file one meaning and each entry its own key, then try again.
+    .app = Give each @string name in the file one meaning and each entry its own key, then try again.
+    .agent = Ask the user to give each @string name in the file one meaning and each entry its own key, then try again.
 refusal-string-conflict = Both files define the same @string differently, so Ibis doesn’t merge them.
     .cli = Make the two definitions agree, then merge again.
     .app = Make the two definitions agree, then merge again.
@@ -436,12 +440,18 @@ refusal-no-safe-rename = This drive can’t rename a file without the risk of re
     .app = Rename the PDFs yourself, or keep them on another drive.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
     .app = Close any app that has them open and start Ibis again, or rename them yourself.
-attachments-written = The entries are in { $library }.
-attachments-unwritten = The entries weren’t added to { $library }. Try adding them again.
-attachments-interrupted = Ibis stopped while adding PDFs to { $library }. Open the library and check the entries before trying again.
+refusal-merge-halfway = A merge stopped halfway, and Ibis couldn’t put it right yet because of these files: { $files }
+    .app = Reconnect the drive if needed and close any app that has them open. If someone changed them, check that their citations match your list. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
+    .cli = Reconnect the drive if needed. If that can’t be done, use ibis bib undo FILE --keep-files
+attachments-written = The entries are in { $file }.
+attachments-unwritten = The entries weren’t added to { $file }. Try adding them again.
+attachments-interrupted = Ibis stopped while adding PDFs to { $file }. Open the library and check the entries before trying again.
 attachments-present = Ibis found matching copies of { $files }.
 attachments-missing = Check that you can open the right files for { $files }. Ibis couldn’t confirm they match.
-rename-interrupted = Ibis couldn’t confirm the file names in { $library }. Check the attachments for { $files } and reconnect the drive if needed.
+rename-interrupted = Ibis couldn’t confirm the file names in { $file }. Check the attachments for { $files } and reconnect the drive if needed.
+merge-interrupted = A merge into { $file } stopped halfway, and Ibis couldn’t put its files back. Reconnect the drive if needed and start Ibis again. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
+merge-changed = A merge into { $file } stopped halfway, and someone has changed or moved { $changed } since. Check that the citations there match your list.
+recovered-merge = A merge into { $file } stopped halfway. Ibis put its files back.
 recovered-undo-done = Undo finished in { $file }.
 recovered-undo-ready = Undo stopped before changing { $file }. You can try again.
 recovered-undo-changed = The library changed after Undo started. Check the entry in { $file }. Ibis won’t retry Undo.
@@ -715,7 +725,7 @@ settings-online-service-clinical-trials-line = Sends an NCT number to ClinicalTr
 settings-online-service-federal-register = Federal Register
 settings-online-service-federal-register-line = Sends a document number to the Federal Register to look up the document.
 settings-online-service-court-listener = CourtListener
-settings-online-service-court-listener-line = Checks volume, reporter and page online. Requires COURTLISTENER_API_TOKEN in the engine environment.
+settings-online-service-court-listener-line = Sends the volume, reporter and page of the US cases you cite to CourtListener. Needs your free token, under Accounts below.
 settings-online-service-wayback = Internet Archive
 settings-online-service-wayback-line = Sends a link to the Wayback Machine to find a snapshot. It saves a public snapshot only when you ask.
 settings-online-service-websites = Linked websites
@@ -1650,6 +1660,8 @@ picker-project-moved =
 picker-editor-waiting = Citing for your editor in { $format }. Esc cancels.
 # The header names the format an editor asked for; this line says only who asked.
 picker-delivery-editor = Editor
+picker-docs-send = Insert in Google Docs
+picker-docs-waiting = Citing in your Google document in { $format }. Esc cancels.
 picker-open-library = Open library
 picker-matched-in =
     { $field ->
@@ -1668,6 +1680,8 @@ picker-matched-in =
         [year] Matched in the year
        *[other] Matched in { $field }
     }
+# The collection a word of the search names. $name may end in its place: Reports (My Library / Fieldwork).
+picker-matched-collection = Matched in the collection { $name }
 # Why a reference is in the list: words of a highlight in its PDF, and the pages. $found is no-page, one-page or pages.
 picker-matched-highlight =
     { $found ->
@@ -1988,6 +2002,7 @@ reply-edited = Possible wording change
 reply-edited-moved = Possible wording change and new line reference
 reply-ambiguous = More than one passage matches. Check the manuscript.
 reply-missing = No matching passage found. Check the manuscript.
+reply-unread = Not compared. Put the quotation between “ and ” in one paragraph.
 home-review-next = Review Next
 home-previous-evidence = Previous Evidence
 home-next-evidence = Next Evidence
@@ -2204,7 +2219,6 @@ home-merge-apply-text = { $citations ->
        *[other] { home-merge-apply } and update { $citations } citations
     }
 home-merge-done-text = { $summary }. Updated their text too.
-home-merge-partial = Ibis updated { $list } but couldn’t change { $text }. Undo puts your list back.
 home-merge-undo = Undo Merge into { $file }
 home-merge-linked-file = Linked file
 home-merge-details = What this adds
@@ -2212,7 +2226,6 @@ home-merge-key = { $key }: { $change }
 home-merge-titled = { $key } ({ $title }): { $change }
 home-merge-field = { $name }: { $value }
 home-merge-definitions = Definitions this paper needs
-home-merge-undo-partial = Ibis restored { $text } but couldn’t restore { $list }.
 home-merge-together-on = Ibis selected the linked papers together.
 home-merge-together-off = Ibis left out the linked papers together.
 home-merge-only-definitions = Their list has only definitions. Nothing’s changed.
@@ -2381,6 +2394,14 @@ review-held-back = { $count ->
     [one] One title wasn’t sent: it looks like the path of a file.
    *[other] { $count } titles weren’t sent: they look like paths of files.
 }
+home-check-case-another = CourtListener has another case at { $citation }: { $name }
+home-check-case-missing = CourtListener has no case at { $citation }
+home-check-case-several = Several cases begin at { $citation }, and none has the parties you cite
+home-check-case-token = Cases weren’t checked. Add your CourtListener token in Settings › { settings-libraries } › { settings-online-services }.
+home-check-case-unclear = Several cases begin at { $citation }, and Ibis can’t tell whether one is the case you cite
+home-check-case-unavailable = Couldn’t check { $citation } with CourtListener
+home-check-case-unsure = CourtListener has { $name } at { $citation }. Ibis can’t tell whether that is the case you cite.
+home-check-case-year = CourtListener says { $citation } was decided in { $year }
 home-check-link-dead = Broken link: { $url }
 home-check-link-unavailable = Couldn’t check this link: { $url }
 home-check-link-refused = This link isn’t allowed by the online link rules
@@ -3518,7 +3539,16 @@ settings-zotero-web-key-line = Ibis keeps the key in this computer's password st
 settings-zotero-web-key-saved = Saved on this computer
 settings-zotero-web-key-none = Not added
 account-identity = { $name } · Key ID { $id }
+accounts = Accounts
+cli-accounts-environment = { $account }: this computer has no password store, so the token in COURTLISTENER_API_TOKEN is used
+cli-accounts-forgotten = Forgot the { $account } token.
+cli-accounts-has = { $account }: a token is saved
+cli-accounts-none = { $account }: no token. Make one at { $page }
+cli-accounts-saved = Saved the { $account } token in this computer’s password store.
+cli-accounts-stdin = Send the token on stdin, such as: ibis accounts save { $account } < token.txt
+cli-accounts-type = Paste the { $account } token and press Return. It stays hidden:
 account-uploads = Upload accounts
+account-courts-help = Use your free CourtListener token to check the cases you cite. Ibis sends only the volume, reporter and page.
 account-zenodo = Zenodo (Production)
 account-zenodo-sandbox = Zenodo Sandbox
 account-gist = GitHub Gist
@@ -3694,22 +3724,78 @@ settings-google-docs = Google Docs
 settings-google-docs-line = Insert and update citations from the Ibis sidebar in Google Docs.
 settings-google-docs-add = Add to Google Docs
 settings-google-docs-connected = Connected.
-settings-google-docs-off = Not connected.
-google-docs-pair = Google Docs wants to use your library. Allow?
+settings-google-docs-off = Off.
+settings-google-docs-ready = On. Add the Ibis sidebar to a document, then choose Connect to Ibis there.
+settings-google-docs-turn-on = Turn On
+google-docs-pair = Let this Google document work with Ibis?
+google-docs-pair-detail = Allow this only if the Ibis sidebar in your document shows the number { $code }. The document gets the papers you pick in Ibis, and can’t search your library.
 google-docs-allow = Allow
+google-docs-update = Update this Google document from your library?
+google-docs-update-detail =
+    { $count ->
+        [one] The document gets your library’s current details of one work, with its abstract and keywords:
+       *[other] The document gets your library’s current details of { $count } works, with their abstracts and keywords:
+    }
+google-docs-update-more = and { $count } more
+google-docs-cite = Cite
+google-docs-again = Insert the Picked Citation
+google-docs-picking = Choose the paper in the Ibis window.
+google-docs-closed = Ibis can’t open its picker. Open Ibis, then try again.
+google-docs-busy = Ibis is already picking a citation for something else. Finish that first.
+google-docs-pending = Ibis is already asking you something. Answer that first.
+google-docs-refused = Nothing was changed. The update wasn’t allowed in Ibis.
 google-docs-connect = Connect to Ibis
 google-docs-import-word = Load citation data from Word
 google-docs-return-word = Save citation data for Word
-google-docs-pairing = Allow access in Ibis to use your library here.
+google-docs-pairing = Your number is { $code }. Allow access in Ibis if it shows the same number.
+google-docs-denied = Ibis didn’t allow this sidebar. Choose Connect to Ibis to ask again.
+google-docs-unreachable = This page can’t reach Ibis. Open Ibis and check that Google Docs is on in its settings. If it is, your browser may be blocking the connection.
+google-docs-bridge = Connect in a Small Window
+google-docs-bridge-open = Keep this window open while you cite in Google Docs. Ibis reaches your document through it.
+google-docs-bridge-alone = Open this window from the Ibis sidebar in Google Docs.
+google-docs-held = Holds a suggestion, a line break or something else Ibis can’t replace
+google-docs-broken = Its data is damaged, so Ibis leaves it as it is
+google-docs-damaged = Ibis couldn’t read citation { $position } “{ $text }”. Delete it, cite the paper there again, then try this again.
+google-docs-plain = Citations that became plain text
+google-docs-plain-line = Google Docs drops a citation’s data when you cut and paste it. These words match citations from this document.
+google-docs-repair = Repair
+google-docs-repair-all = Repair All
+google-docs-leave-text = Leave as Text
+google-docs-lost = This citation was moved or copied, and Ibis can’t tell which text is it now: { $citations }
+google-docs-unlink-body = Every citation and the bibliography in this tab become plain text, and Ibis can no longer update them. If you may want them back, make a copy of the document first.
 google-docs-caret = Place the cursor in a paragraph outside a citation.
 google-docs-storage = This document has too much citation data. Try a shorter document.
 google-docs-missing = A citation is missing its data. Check the original document.
+google-docs-update-none = Nothing from your library goes into the document. It only learns that Ibis found none of its works to update.
+google-docs-unwritten = Google Docs refused the change, so nothing was changed. Try again.
+google-docs-endnotes = Nothing was loaded. The Word document has citations in endnotes, and Google Docs has only footnotes. Turn them into footnotes in Word, then read it again.
+google-docs-import-check = Are these numbers the citations? Ibis can’t tell from the numbers alone.
+google-docs-import-confirm = Yes, Load Them
+google-docs-choose-again = Choose Again
+google-docs-not-updated = To update one, use Choose Again under its citation.
+google-docs-refusal-another-work = The document holds other details for the work with this citation key. If it is the same paper, delete all its citations here and cite it again. If it isn’t, give the new reference its own key in your library first.
+google-docs-blank-notes = Nothing was changed, but an empty footnote may be left. Delete it if nobody else made it.
+google-docs-stripped = Nothing was changed. The text holds symbols that Google Docs can’t take, such as the bullets of a symbol font. Delete them, then try again.
 google-docs-bibl = This tab already has a bibliography. Refresh it to update the entries.
 google-docs-kept = Kept as edited
-google-docs-origin-help = Exact HTTPS origin of the deployed sidebar or bridge
 google-docs-language-help = Interface language tag for the sidebar
+google-docs-install = Add Ibis to a Google document
+google-docs-install-line = The sidebar goes into one document at a time. Copies of that document have it too, so an empty one can be your template.
+google-docs-install-shared = Use it only in documents whose editors you trust. Everyone who can edit the document can also change its script. Your library stays closed to it, because you pick papers in Ibis’s own window. But a changed script could use the access to your Google Docs that Google asks you for below.
+google-docs-install-open = Open your document in Google Docs and choose Extensions › Apps Script.
+google-docs-install-code = Replace everything in Code.gs with this.
+google-docs-install-sidebar = Choose + beside Files, then HTML, and name the file sidebar. Replace everything in it with this.
+google-docs-install-manifest = In Project Settings, turn on “Show "appsscript.json" manifest file in editor”. Back in the editor, replace everything in appsscript.json with this.
+google-docs-install-allow = Save, then reload your document and choose Ibis › Ibis in its menu bar. Google asks to let it see and edit your Google Docs. Ibis uses only the document it is in. Google may also warn that it hasn’t verified the app, because this script is your own.
+google-docs-install-connect = Choose Connect to Ibis in the sidebar. Allow it in Ibis if both show the same number.
+google-docs-install-copy = Copy { $file }
+google-docs-install-copied = Copied.
+google-docs-install-again = Updated Ibis? Paste the files again to update the sidebar in a document.
+google-docs-files = Write the files of the Google Docs sidebar into a folder
+google-docs-folder-help = Folder for Code.gs, sidebar.html and appsscript.json
+google-docs-files-failed = Ibis couldn’t write the files there. Choose a folder you can write to.
 google-docs-service = Serve the Google Docs sidebar on this computer
-google-docs-start-failed = Ibis couldn’t start the Google Docs connection. Check the sidebar origin and port 37478.
+google-docs-start-failed = Ibis couldn’t start the Google Docs connection. Another program may be using port 37478.
 settings-libreoffice = LibreOffice
 ## The Ibis add-on inside LibreOffice Writer: its menu, Undo steps and messages.
 libreoffice-addon-document = Name an existing .odt file with --document.
@@ -3981,6 +4067,8 @@ cli-bib-not-written = Nothing was written.
 cli-bib-applied = Wrote { $name }. To undo: ibis bib undo { $name } { $undo }
 cli-bib-undo-file = The bibliography or text file the write changed
 cli-bib-undone = The file is as it was before the change.
+cli-bib-halfway-kept = Ibis left these files as they are: { $files }. Check that the citations in your text match your list.
+cli-bib-nothing-halfway = No merge that stopped halfway holds this file.
 cli-bib-renamed = { $key } becomes { $new }.
 cli-bib-renamed-cited = { $key } becomes { $new }; change its citations in { $documents }.
 cli-bib-file-renamed = The file { $from } becomes { $to }.
@@ -4044,7 +4132,6 @@ cli-merge-find = Use --document TEXT to find that key in their text.
 cli-merge-choose = Use --take or --leave with the key or key:field shown.
 cli-merge-seen = Keep these choices tied to this preview with --revision { $revision }
 bib-merge-undo-warning = Undo their text first. Undoing just the .bib can leave a missing key in their text. Use ibis check to find it.
-bib-merge-stopped = Not written: { $files }. Run the merge again for the remaining changes.
 cli-merge-ask = Write the selected changes for { $name } and change the citations shown in their text? [y/N]
 cli-merge-changed = A file changed. Nothing was written. Choose again from this preview.
 cli-bib-bad-take = Can’t take “{ $choice }”. Check that it names one clear change. Nothing was written.
@@ -4297,6 +4384,7 @@ word-pane-find-in-pdf = Find in PDF
 word-pane-pdf-words = Words to find
 word-pane-back-to-results = Back to results
 word-pane-pdf-nothing = Those words aren’t in this PDF.
+word-pane-passage-moved = Nothing went in: this is no longer the reference the words came from. Search for it again.
 word-pane-pdf-page = PDF page { $page }
 word-pane-printed-page = p. { $page }
 word-pane-quote = Quote
@@ -4375,7 +4463,7 @@ word-pane-typed-sure = Settled by this document’s reference list
 word-pane-typed-look = Please look
 word-pane-typed-include = Repair { $text }
 word-pane-typed-repair = Repair { $count }
-word-pane-typed-none = No citations with author and year found as plain text.
+word-pane-typed-none = No citations with author and year found as plain text in the main text. Footnotes and endnotes aren’t searched.
 word-pane-typed-doubt-unread = Ibis can’t read this one, so it stays as text.
 word-pane-typed-doubt-several = This author has several works from this year. Which one is it?
 word-pane-typed-doubt-no-list = This document has no reference list Ibis can read. Is this the work?
@@ -4686,6 +4774,9 @@ home-pdf-detached = { $file } is no longer attached.
 home-pdf-attached-already = { $file } is attached already.
 home-local-undo = Undo { $action }
 home-local-undo-file = Undo Change to { $file }
+# A merge stopped halfway and can't be put back. This ends it and changes nothing.
+home-let-go = Keep Files as They Are for { $file }
+home-let-go-done = Ibis left the files as they are. Check that the citations in your text match your list.
 home-local-name = Name
 home-local-all = All
 home-local-filter = Filter and Sort
@@ -4860,8 +4951,8 @@ search-unread-could-not-open = { $count ->
    *[other] { $count } PDFs (couldn’t be opened)
 }
 search-unread-outside-library = { $count ->
-    [one] 1 PDF (outside the library’s folder)
-   *[other] { $count } PDFs (outside the library’s folder)
+    [one] 1 PDF (outside the library’s folder; Settings › Libraries can allow it)
+   *[other] { $count } PDFs (outside the library’s folder; Settings › Libraries can allow them)
 }
 search-unread-switched-off = { $count ->
     [one] 1 PDF (reading switched off)
@@ -4904,6 +4995,12 @@ home-share-file = Reference File
 home-share-bundle = Pack
 home-share-limit = Choose up to { $count } references at a time.
 home-share-no-link = “{ $title }” has no web address.
+# After a reference file's name and size, for what the preview of its first entry can't show.
+home-share-includes = { $what ->
+    [abstracts] includes abstracts
+    [keywords] includes keywords
+   *[both] includes abstracts and keywords
+}
 home-share-more = and { $count } more
 home-share-selected = { $count ->
     [one] 1 selected reference

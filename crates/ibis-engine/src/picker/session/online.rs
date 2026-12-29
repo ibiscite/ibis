@@ -3,8 +3,8 @@
 use super::*;
 use crate::method::methods;
 use crate::online::{
-    AddRequest, AddUndo, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination,
-    Disclosure, LookedUp, LookupChoice, LookupRequest, UndoRequest,
+    AddRequest, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination, Disclosure,
+    LookedUp, LookupChoice, LookupRequest, UndoRequest,
 };
 use crate::picker::RowDetails;
 use crate::picker::commands::{self, Run, command};
@@ -27,7 +27,7 @@ pub(super) struct Online {
     pdf: Option<PathBuf>,
     pdf_lookup: Option<crate::online::lookup_input::PdfLookup>,
     review: Option<Review>,
-    undo: Option<(AddUndo, Option<ItemRef>)>,
+    undo: Option<(String, Option<ItemRef>)>,
     result: Option<(String, bool)>,
     copies: Option<ibis_core::contract::picker::PickerCopies>,
     /// What the failed result offers: the setting that is off, or trying again.
@@ -1109,6 +1109,9 @@ impl PickerSession {
                 let undone = engine.call::<methods::UndoLookup>(UndoRequest { undo }, cancel)?.data;
                 self.online.undo = None;
                 self.added.retain(|entry| Some(&entry.row.id) != item.as_ref());
+                // An earlier step would put back the reference that just left the library.
+                self.undo = None;
+                self.redo = None;
                 if let Some(lookup) = &mut self.online.lookup
                     && (lookup.saved || lookup.existing && lookup.item == item)
                 {

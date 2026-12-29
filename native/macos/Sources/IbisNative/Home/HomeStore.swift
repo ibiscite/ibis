@@ -191,7 +191,7 @@ final class HomeStore: ObservableObject {
         evidence = index
     }
 
-    func recheck(_ path: String) { run(.checkDocument(path: path)) }
+    func recheck(_ path: String) { run(.recheckDocument(path: path)) }
 
     /// The shown document's bibliography.
     var bibliography: Bibliography? { bibliographies[section] }
@@ -402,7 +402,7 @@ final class HomeStore: ObservableObject {
     }
 
     func hideHistory() {
-        guard library?.lists.contains(where: { $0.id != .addedByAi && $0.count > 0 }) == true else { return }
+        guard library?.lists.contains(where: { $0.id == .cited && $0.count > 0 }) == true else { return }
         updateCited()
     }
 
@@ -921,7 +921,7 @@ final class HomeStore: ObservableObject {
         if let recheck, document?.path == recheck, pendingDocument == nil, !retired {
             reports[.thisDocument] = nil
             busy = false
-            run(.checkDocument(path: recheck), in: .thisDocument)
+            run(.recheckDocument(path: recheck), in: .thisDocument)
         } else {
             end(section: destination)
             if section == .library { readOverview() }
@@ -933,7 +933,7 @@ final class HomeStore: ObservableObject {
         reviewing = nil
         switch receipt.undo {
         case let .manuscript(token):
-            run(.undoRename(path: receipt.document, token: token), in: .thisDocument)
+            run(.undoRename(change: token), in: .thisDocument)
         case let .bibliography(change):
             let destination = HomeSection.thisDocument
             busy = true
@@ -1019,7 +1019,7 @@ final class HomeStore: ObservableObject {
             else { messages[destination] = nil }
         }
         switch work {
-        case .checkDocument, .checkDocumentLocal, .compareReply, .undoRename: clearDocumentReport()
+        case .checkDocument, .checkDocumentLocal, .recheckDocument, .compareReply, .undoRename: clearDocumentReport()
         case .finishDocument, .exportDocument, .exportReferences, .saveRevision, .saveCorrections: savedFiles[destination] = nil
         default: break
         }
@@ -1083,8 +1083,8 @@ final class HomeStore: ObservableObject {
             default: break
             }
             if case .undoRename = work { receipt = nil }
-            if let undo = report.undo {
-                receipt = ChangeReceipt(text: undo.text, document: undo.path, undo: .manuscript(undo.token))
+            if let undo = report.undo, let document = document?.path {
+                receipt = ChangeReceipt(text: undo.label, document: document, undo: .manuscript(undo.change))
             }
             if case .upload = work {
                 uploadEnded(report, problem: nil)
