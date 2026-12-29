@@ -4,6 +4,7 @@
 //! attachment handles, never a shell-supplied path or credential.
 use crate::health;
 use crate::home::Words;
+use crate::logbook::{Change, Document, Edit, Permit, State, Step, Text};
 use crate::request::AbilityRequest;
 use crate::service::accounts::{self, ServiceAccount};
 use crate::service::share::{Content, PackReview, TEXT_LIST, pack_word, sizes, write_content, written};
@@ -46,6 +47,7 @@ pub struct Service {
 #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
 pub(crate) struct Sending<'a> {
     pub engine: &'a Engine,
+    pub permit: &'a Permit,
     pub token: &'a str,
     pub title: &'a str,
     pub cancel: &'a Cancellation,
@@ -366,13 +368,48 @@ impl SendPlan {
             copies.push((name.to_owned(), copy));
             files.push(name.to_owned());
         }
+        // The confirmation belongs to this one account and these held copies.
+        // Keep only their print. A lost reply never starts another upload.
+        let mark =
+            Fingerprint::of_bytes(&serde_json::to_vec(&(confirmation, &self.prints)).map_err(|_| ErrorCode::Internal)?);
+        let step = Step {
+            document: Document::Upload {
+                service: service.account.name.into(),
+            },
+            edits: vec![Edit {
+                spot: title.clone(),
+                before: None,
+                after: Some(Text {
+                    print: mark.clone(),
+                    text: None,
+                    bytes: None,
+                }),
+                at: None,
+                needs: vec![],
+            }],
+            mark,
+            relies: vec![],
+            created: None,
+            staged: None,
+        };
+        let failed = |_| EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable);
+        let store = engine.project_store().and_then(|store| store.lock()).map_err(failed)?;
+        let book = store.logbook();
+        let change = Change::by_person("upload", title.clone(), vec![step]).map_err(failed)?;
+        let id = book.begin(change).map_err(failed)?;
+        let permit = book.start(&id, 0).map_err(failed)?;
         let sending = Sending {
+            permit: &permit,
             engine,
             token: token.trim(),
             title: &title,
             cancel,
         };
-        let (state, message, link, unconfirmed) = match (service.send)(&sending, copies) {
+        let result = (service.send)(&sending, copies);
+        let confirmed = result.as_ref().is_ok_and(|sent| sent.complete) && permit.check().is_ok();
+        let state = if confirmed { State::Done } else { State::Unknown };
+        let _ = book.ended(&permit, state);
+        let (state, message, link, unconfirmed) = match result {
             Ok(sent) if sent.complete => (SendState::Complete, sent.message, sent.link, sent.unconfirmed),
             Ok(sent) => (SendState::Partial, sent.message, sent.link, sent.unconfirmed),
             Err(error)

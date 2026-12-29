@@ -14,7 +14,9 @@
 //! Nothing that exists is replaced, and no location appears in the answer.
 use super::reading::Owner;
 use super::*;
+use crate::logbook::output;
 use crate::request::ShareRequest;
+use crate::write::WriteProblem;
 use ibis_sources::pdf::{LocalPdf, PdfStamp};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -390,7 +392,9 @@ impl Engine {
         std::io::copy(&mut original, staged.file_mut()).map_err(|failure| written(&failure))?;
         let stored = staged.stored().map_err(|failure| written(&failure))?;
         cancel.check()?;
-        place_copy(stored, &destination, there)
+        place_copy(self.settings_path(), "save-pdf", stored, &destination, there, || {
+            !cancel.is_cancelled()
+        })
     }
 
     /// A reference's local PDFs, for `reach`.
@@ -773,9 +777,9 @@ impl Engine {
         if let Some(destination) = &destination {
             cancel.check()?;
             if request.folder {
-                write_folder(destination, &files, cancel)?;
+                write_folder(self.settings_path(), destination, &files, cancel)?;
             } else {
-                write_zip(destination, &files, cancel)?;
+                write_zip(self.settings_path(), destination, &files, cancel)?;
             }
             result.written = true;
         }
@@ -1748,29 +1752,55 @@ pub(crate) fn replaceable_path(path: &Path) -> Result<PathBuf, EngineError> {
 
 /// What tells the file at `path` from one saved there later; none when the
 /// name is free.
-pub(crate) fn seen(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
-    let found = path.symlink_metadata().ok()?;
-    Some((found.len(), found.modified().ok()))
+#[derive(PartialEq)]
+pub(crate) struct SeenFile(u64, Option<std::time::SystemTime>, Fingerprint);
+
+pub(crate) fn seen(path: &Path) -> Option<SeenFile> {
+    let found = path.symlink_metadata().ok().filter(|m| m.is_file())?;
+    let file = std::fs::File::open(path).ok()?;
+    Some(SeenFile(
+        found.len(),
+        found.modified().ok(),
+        Fingerprint::of_reader(file, &|| false).ok()?,
+    ))
 }
 
-/// Give `stored` the name `path`, in place of the file `there` that the person
-/// chose to replace, and of no other: one that came since is refused.
+/// Publish the staged copy while the file and the person's choice still stand.
 pub(crate) fn place_copy(
+    settings: Option<&Path>,
+    action: &str,
     stored: ibis_os::atomic_file::StoredFile,
     path: &Path,
-    there: Option<(u64, Option<std::time::SystemTime>)>,
+    there: Option<SeenFile>,
+    live: impl Fn() -> bool,
 ) -> Result<(), EngineError> {
-    let placed = match there {
-        Some(_) if seen(path) != there => {
-            return Err(EngineError::because(
-                ErrorCode::BadInput,
-                ErrorReason::DestinationChanged,
-            ));
+    let failed = |error: crate::write::WriteError| {
+        if error.kind() == WriteProblem::Cancelled {
+            return ErrorCode::Cancelled.into();
         }
-        Some(_) => stored.replace(),
-        None => stored.create(),
+        let reason = match error.kind() {
+            WriteProblem::Changed if there.is_some() => ErrorReason::DestinationChanged,
+            WriteProblem::Changed => ErrorReason::DestinationExists,
+            _ => ErrorReason::DestinationUnwritable,
+        };
+        EngineError::because(ErrorCode::BadInput, reason)
     };
-    placed.map_err(|failure| destination_error(path, &failure))
+
+    let before = there.as_ref().map(|old| old.2.clone());
+    let step = output::stored(path, before.clone(), stored).map_err(failed)?;
+    let check = || {
+        if !live() {
+            return Err(WriteProblem::Cancelled.into());
+        }
+        if there.is_some() && seen(path) != there {
+            return Err(WriteProblem::Changed.into());
+        }
+        Ok(())
+    };
+    if Some(&step.mark) == before.as_ref() {
+        return check().map_err(failed);
+    }
+    output::export(settings, action, step, &check).map_err(failed)
 }
 
 /// An absolute path a save dialog gave, in its real folder.
@@ -1880,7 +1910,12 @@ fn copy_pdf(planned: &PackPdf, out: &mut impl Write, cancel: &Cancellation) -> R
 }
 
 /// Publish only a finished pack, taking its name without replacing anything.
-fn write_zip(destination: &Path, files: &[(String, Content)], cancel: &Cancellation) -> Result<(), EngineError> {
+fn write_zip(
+    settings: Option<&Path>,
+    destination: &Path,
+    files: &[(String, Content)],
+    cancel: &Cancellation,
+) -> Result<(), EngineError> {
     let mut staged = ibis_os::atomic_file::AtomicFile::shared(destination)
         .map_err(|failure| destination_error(destination, &failure))?;
     let unwritable = || EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable);
@@ -1897,13 +1932,17 @@ fn write_zip(destination: &Path, files: &[(String, Content)], cancel: &Cancellat
     let _ = zip.finish().map_err(|_| unwritable())?;
     let stored = staged.stored().map_err(|failure| written(&failure))?;
     cancel.check()?;
-    stored
-        .create()
-        .map_err(|failure| destination_error(destination, &failure))?;
-    Ok(())
+    place_copy(settings, "export-pack", stored, destination, None, || {
+        !cancel.is_cancelled()
+    })
 }
 
-fn write_folder(destination: &Path, files: &[(String, Content)], cancel: &Cancellation) -> Result<(), EngineError> {
+fn write_folder(
+    settings: Option<&Path>,
+    destination: &Path,
+    files: &[(String, Content)],
+    cancel: &Cancellation,
+) -> Result<(), EngineError> {
     let staged = ibis_os::atomic_file::StagedDir::new(destination).map_err(|failure| written(&failure))?;
     let pdfs = staged.path().join(PDF_FOLDER);
     if files.iter().any(|(_, content)| matches!(content, Content::Pdf(_))) {
@@ -1916,9 +1955,11 @@ fn write_folder(destination: &Path, files: &[(String, Content)], cancel: &Cancel
         file.sync_all().map_err(|failure| written(&failure))?;
     }
     cancel.check()?;
-    staged
-        .create()
-        .map_err(|failure| destination_error(destination, &failure))?;
+    let names = files.iter().map(|(name, _)| name.as_str()).collect();
+    let step = output::folder(destination, staged, names)?;
+    output::export(settings, "export-folder", step, &|| {
+        cancel.check().map_err(|_| WriteProblem::Cancelled.into())
+    })?;
     Ok(())
 }
 
@@ -1990,16 +2031,16 @@ mod tests {
 
     #[test]
     fn packs_publish_once_on_a_writable_disk() {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = crate::test_support::scratch().unwrap();
         let cancel = Cancellation::default();
         let files = [("refs.bib".to_owned(), Content::Bytes(b"invented".to_vec()))];
         let dir = folder.path().join("two books");
         let zip = folder.path().join("書.zip");
-        let packed = write_zip(&zip, &files, &cancel);
-        let unpacked = write_folder(&dir, &files, &cancel);
+        let packed = write_zip(None, &zip, &files, &cancel);
+        let unpacked = write_folder(None, &dir, &files, &cancel);
         assert!(packed.is_ok() && unpacked.is_ok(), "{packed:?} {unpacked:?}");
-        assert!(write_zip(&zip, &[], &cancel).is_err());
-        assert!(write_folder(&dir, &[], &cancel).is_err());
+        assert!(write_zip(None, &zip, &[], &cancel).is_err());
+        assert!(write_folder(None, &dir, &[], &cancel).is_err());
         assert_eq!(std::fs::read(dir.join("refs.bib")).unwrap(), b"invented");
         assert_eq!(
             zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap().len(),
@@ -2012,7 +2053,7 @@ mod tests {
     fn packs_and_saved_pdf_copies_use_ordinary_permissions_and_keep_replaced_ones() {
         use std::os::unix::fs::PermissionsExt;
 
-        let folder = tempfile::tempdir().unwrap();
+        let folder = crate::test_support::scratch().unwrap();
         let cancel = Cancellation::default();
         let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
 
@@ -2024,8 +2065,8 @@ mod tests {
         let files = [("refs.bib".to_owned(), Content::Bytes(b"invented".to_vec()))];
         let zip = folder.path().join("pack.zip");
         let dir = folder.path().join("pack");
-        write_zip(&zip, &files, &cancel).unwrap();
-        write_folder(&dir, &files, &cancel).unwrap();
+        write_zip(None, &zip, &files, &cancel).unwrap();
+        write_folder(None, &dir, &files, &cancel).unwrap();
         assert_eq!(mode(&zip), mode(&plain_file));
         assert_eq!(mode(&dir), mode(&plain_dir));
 
@@ -2038,7 +2079,10 @@ mod tests {
             "@book{aster2026, title={Invented}, file={:papers/aster.pdf:PDF}}\n",
         )
         .unwrap();
-        let engine = Engine::new().unwrap().without_file_watches();
+        let engine = Engine::new()
+            .unwrap()
+            .without_file_watches()
+            .with_online_settings(folder.path().join("settings.json"));
         engine.open_file(&bib, &cancel).unwrap();
         let state = engine.state().unwrap();
         let item = select(
@@ -2181,7 +2225,9 @@ mod tests {
             "@book{lee,author={Lee, Ada},title={An Invented: Atlas},year={2026},file={:x1.pdf:PDF}}\n",
         )
         .unwrap();
-        let engine = Engine::new().unwrap();
+        let engine = Engine::new()
+            .unwrap()
+            .with_online_settings(directory.path().join("settings.json"));
         engine
             .dispatch(
                 crate::Method::Libraries,
@@ -2237,30 +2283,25 @@ mod tests {
 
     #[test]
     fn a_saved_copy_never_takes_the_place_of_a_file_that_came_since() {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = crate::test_support::scratch().unwrap();
         let path = folder.path().join("Atlas.pdf");
         let copy = || {
             let staged = ibis_os::atomic_file::AtomicFile::export(&path, b"copy").unwrap();
             staged.stored().unwrap()
         };
+        let publish = |stored, there| place_copy(None, "save-pdf", stored, &path, there, || true);
         let reason = |result: Result<(), EngineError>| result.unwrap_err().reason;
         // The name was free when the copy began.
         let (free, stored) = (seen(&path), copy());
         std::fs::write(&path, "theirs").unwrap();
-        assert_eq!(
-            reason(place_copy(stored, &path, free)),
-            Some(ErrorReason::DestinationExists)
-        );
+        assert_eq!(reason(publish(stored, free)), Some(ErrorReason::DestinationExists));
         assert_eq!(std::fs::read(&path).unwrap(), b"theirs");
         // The person chose to replace a file, and another one is there now.
         let (chosen, stored) = (seen(&path), copy());
         std::fs::write(&path, "another").unwrap();
-        assert_eq!(
-            reason(place_copy(stored, &path, chosen)),
-            Some(ErrorReason::DestinationChanged)
-        );
+        assert_eq!(reason(publish(stored, chosen)), Some(ErrorReason::DestinationChanged));
         assert_eq!(std::fs::read(&path).unwrap(), b"another");
-        place_copy(copy(), &path, seen(&path)).unwrap();
+        publish(copy(), seen(&path)).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"copy");
     }
 

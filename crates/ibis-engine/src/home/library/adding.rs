@@ -1,6 +1,6 @@
 //! New references, saved where the library keeps its own: Zotero or the `.bib`.
 use super::*;
-use crate::write::{self, WriteProblem, change};
+use crate::write::{self, WriteProblem, undo};
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::write::Became;
 use ibis_os::atomic_file::AtomicFile;
@@ -27,13 +27,13 @@ pub(super) fn offered(settings: &Path, engine: Option<&crate::Engine>, words: Wo
     })
 }
 
-fn newest(settings: &Path, engine: Option<&crate::Engine>) -> Option<change::Offer> {
+fn newest(settings: &Path, engine: Option<&crate::Engine>) -> Option<undo::Offer> {
     let store = write::Proposals::beside(settings);
-    let mut offers = change::offers(&store);
+    let mut offers = undo::offers(&store);
     // Only the last change may reach outside the open library. An ordinary
     // addition to a library that doubles as a project never qualifies.
     if let Some(last) = offers.last()
-        && matches!(last.step, change::Step::Named { .. })
+        && matches!(last.step, undo::Step::Named { .. })
         && let Some(expected) = engine.and_then(|engine| receipt(engine, &last.change))
         && crate::settings::read_regular_bytes(&settings.with_file_name(PROJECT_UNDO))
             .is_ok_and(|saved| saved == expected.as_str().as_bytes())
@@ -49,33 +49,39 @@ fn newest(settings: &Path, engine: Option<&crate::Engine>) -> Option<change::Off
         return offers.pop();
     }
     let open = engine.and_then(crate::Engine::add_library);
-    let belongs = |offer: &change::Offer| match &offer.step {
-        change::Step::Repair { .. } | change::Step::Carry { .. } => true,
+    let belongs = |offer: &undo::Offer| match &offer.step {
+        undo::Step::Named { document: Some(_), .. } => true,
         // Its list may be what can't be opened.
         _ if offer.stuck && open.is_none() => true,
-        change::Step::Zotero { library, .. } => Some(library) == open.as_ref(),
+        undo::Step::Zotero { library, .. } | undo::Step::Collection { library, .. } => Some(library) == open.as_ref(),
         _ => Some(ibis_sources::library_id(&offer.file)) == open,
     };
     offers.into_iter().rfind(belongs)
 }
 
-fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) -> String {
-    use change::Step::*;
+fn label(words: Words, engine: Option<&crate::Engine>, offer: &undo::Offer) -> String {
+    use undo::Step::*;
     let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
     if offer.stuck {
         return words.with("home-let-go", &[("file", &file)]);
     }
     let action = match &offer.step {
-        Change | Repair { .. } | Carry { .. } => return words.with("home-local-undo-file", &[("file", &file)]),
-        Merge => return words.with("home-merge-undo", &[("file", &file)]),
-        Named { title } => title.clone(),
-        Attach { .. } => words.get("home-attach-pdf"),
-        Zotero { ids, .. } if ids.len() > 1 => words.get("home-local-import"),
-        Import => words.get("home-local-import"),
-        Add | Zotero { .. } => words.get("home-add-reference"),
+        Waiting => return words.with("home-local-undo-file", &[("file", &file)]),
+        Named { action, .. } if action == "merge" => return words.with("home-merge-undo", &[("file", &file)]),
+        Named { action, .. }
+            if matches!(
+                action.as_str(),
+                "rename-key" | "fill-mark" | "fix-entries" | "replace-fields"
+            ) =>
+        {
+            return words.with("home-local-undo-file", &[("file", &file)]);
+        }
+        // Its title is the name of the PDF.
+        Named { action, .. } if action == "attach-pdf" => words.get("home-attach-pdf"),
+        Named { title, .. } | Zotero { title, .. } | Collection { title, .. } => title.clone(),
     };
     let library = match &offer.step {
-        Zotero { library, .. } => library.clone(),
+        Zotero { library, .. } | Collection { library, .. } => library.clone(),
         _ => ibis_sources::library_id(&offer.file),
     };
     let name = engine.and_then(|engine| engine.picker_library_name(&library));
@@ -209,7 +215,7 @@ impl Work {
 
     /// The Undo of the change just made.
     pub(in crate::home) fn undoable(&self, change: &Fingerprint) -> Option<UndoOffer> {
-        let offer = change::offer(&write::Proposals::beside(&self.settings), change)?;
+        let offer = undo::offer(&write::Proposals::beside(&self.settings), change)?;
         Some(UndoOffer {
             change: change.clone(),
             label: label(self.words, Some(&self.engine), &offer),
@@ -225,31 +231,50 @@ impl Work {
             .engine
             .undo_change(&self.settings, &offer, &self.cancel)
             .map_err(|error| self.words.problem(error.into()))?;
-        let (item, message) = match &offer.step {
-            _ if offer.stuck => (None, self.words.get("home-let-go-done")),
-            change::Step::Attach { item, pdf } => (
-                Some(item.clone()),
-                self.words.with("home-pdf-detached", &[("file", pdf)]),
-            ),
-            step => {
-                let done = match step {
-                    change::Step::Change | change::Step::Repair { .. } | change::Step::Merge => {
-                        let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
-                        self.words.with("home-change-undone", &[("file", &file)])
+        if left.refused() {
+            return Err(self
+                .words
+                .left(&left.pdfs, &left.claims)
+                .unwrap_or_else(|| self.words.error(stale())));
+        }
+        let mut items = Vec::new();
+        let complete = left.claims.iter().all(|claim| claim.is == Became::TakenBack);
+        let message = if offer.stuck {
+            self.words.get("home-let-go-done")
+        } else {
+            let done = complete.then(|| match &offer.step {
+                undo::Step::Named { action, title, .. } if action == "attach-pdf" => {
+                    if let Some(claim) = left.claims.first()
+                        && let Ok(snapshot) = self.engine.snapshot()
+                        && let Some(item) = snapshot.unique_key_owner(&claim.spot)
+                        && item.library == ibis_sources::library_id(&offer.file)
+                    {
+                        items.push(item.clone());
                     }
-                    _ => self.words.get("picker-online-undone"),
-                };
-                let said = [
-                    left.claims.is_empty().then_some(done),
-                    self.words.left(&left.pdfs, &left.claims),
-                ];
-                (None, said.into_iter().flatten().collect::<Vec<_>>().join(" "))
-            }
+                    self.words.with("home-pdf-detached", &[("file", title)])
+                }
+                undo::Step::Named { action, .. } if !matches!(action.as_str(), "add-reference" | "import") => {
+                    let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
+                    self.words.with("home-change-undone", &[("file", &file)])
+                }
+                undo::Step::Collection { .. } => self.words.get("collection-undone"),
+                undo::Step::Waiting => {
+                    let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
+                    self.words.with("home-change-undone", &[("file", &file)])
+                }
+                _ => self.words.get("picker-online-undone"),
+            });
+            let claims = if complete { &[][..] } else { &left.claims };
+            [done, self.words.left(&left.pdfs, claims)]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" ")
         };
         Ok(HomeResult::LibraryChanged {
-            problem: !left.pdfs.is_empty() || !left.claims.iter().all(|claim| claim.is == Became::TakenBack),
+            problem: !left.pdfs.is_empty() || !complete,
             message,
-            items: item.into_iter().collect(),
+            items,
             undo: None,
         })
     }

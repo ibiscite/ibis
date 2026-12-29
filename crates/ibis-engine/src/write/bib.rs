@@ -1,7 +1,8 @@
 //! Bounded reads and byte-preserving writes for bibliography files.
-use super::{Target, WriteError, WriteProblem};
+use super::{Locked, Target, WriteError, WriteProblem};
 use crate::Cancellation;
 use crate::chosen::Chosen;
+use crate::logbook;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::Fingerprint;
 use ibis_core::syntax::BibDialect;
@@ -63,6 +64,82 @@ pub(crate) fn check_same(target: &Target, text: &Fingerprint, cancel: &Cancellat
     cancel.check().map_err(|_| WriteProblem::Cancelled)
 }
 
+/// Save the reviewed entries of an existing file. An unrelated change
+/// invalidates the review, even when each of these entries still stands.
+pub(super) fn save(
+    store: &Locked,
+    target: &Target,
+    before: &str,
+    after: &str,
+    action: (&str, &str),
+    cancel: &Cancellation,
+    check: impl Fn() -> Result<(), WriteProblem>,
+) -> Result<Fingerprint, WriteError> {
+    let step = logbook::bib::step(&target.resolved, Some(before), after)?;
+    let plan = plan(action, vec![step])?;
+    publish(store, target, before, plan, cancel, check)
+}
+
+pub(super) fn plan(action: (&str, &str), steps: Vec<logbook::Step>) -> Result<logbook::Change, WriteError> {
+    let title = crate::catalogue::say(crate::catalogue::language(), action.1, &[]);
+    logbook::Change::by_person(action.0, title, steps)
+}
+
+pub(super) fn publish(
+    store: &Locked,
+    target: &Target,
+    before: &str,
+    plan: logbook::Change,
+    cancel: &Cancellation,
+    check: impl Fn() -> Result<(), WriteProblem>,
+) -> Result<Fingerprint, WriteError> {
+    logbook::file::settle_beside(store, &target.resolved)?;
+    check_write(target, before, cancel)?;
+    let copies: Vec<_> = plan
+        .steps
+        .iter()
+        .filter_map(|step| match &step.document {
+            logbook::Document::Output { path } => Some(super::place(path)),
+            _ => None,
+        })
+        .collect();
+    if !copies.is_empty() {
+        if target
+            .resolved
+            .metadata()
+            .map_err(|_| WriteProblem::Unreadable)?
+            .permissions()
+            .readonly()
+        {
+            return Err(WriteProblem::NotWritten.into());
+        }
+        if ibis_os::atomic_file::has_other_name(&target.resolved).map_err(|_| WriteProblem::Unreadable)? {
+            return Err(WriteProblem::HardLink.into());
+        }
+    }
+    let backed_up = std::cell::Cell::new(false);
+    let last = || {
+        check()?;
+        check_write(target, before, cancel)?;
+        if !backed_up.replace(true) {
+            let backup = store.back_up(target, before)?;
+            super::requests::prune_backups(&backup);
+        }
+        Ok(())
+    };
+    let made = store.logbook().make(store, plan, &last)?;
+    if !ibis_core::contract::write::Claim::all_done(&made.claims) {
+        let placed: Vec<_> = copies
+            .into_iter()
+            .zip(&made.claims)
+            .filter(|(_, claim)| claim.is == ibis_core::contract::write::Became::Done)
+            .map(|(file, _)| file)
+            .collect();
+        return Err(WriteError::from(WriteProblem::NotWritten).staying(&placed));
+    }
+    Ok(made.change)
+}
+
 pub(crate) fn problem(problem: EditProblem) -> WriteError {
     match problem {
         EditProblem::NotClosed(line) => return WriteError::on_line(WriteProblem::NotClosed, line),
@@ -88,7 +165,16 @@ pub(super) fn to_add<'a>(current: &LoadedLibrary, before: &'a str) -> Result<Bib
     if current.cut_short {
         return Err(WriteProblem::Damaged.into());
     }
-    BibFile::for_adding(before).map_err(problem)
+    let file = BibFile::for_adding(before).map_err(problem)?;
+    check_links(&file)?;
+    Ok(file)
+}
+
+pub(crate) fn check_links(file: &BibFile<'_>) -> Result<(), WriteError> {
+    if let Some(line) = file.unread_link() {
+        return Err(WriteError::on_line(WriteProblem::Damaged, line));
+    }
+    Ok(())
 }
 
 /// The text of `file` with `entry`, which holds `keys`, at its end. Read back
@@ -152,4 +238,29 @@ pub(super) fn token(path: &Path, before: &str, after: &str) -> Fingerprint {
         ]
         .concat(),
     )
+}
+
+pub(super) fn create(
+    store: &Locked,
+    path: &Path,
+    after: &str,
+    action: (&str, &str),
+    check: impl Fn() -> Result<(), WriteError>,
+) -> Result<Fingerprint, WriteError> {
+    let step = logbook::bib::step(path, None, after)?;
+    create_plan(store, path, plan(action, vec![step])?, check)
+}
+
+pub(super) fn create_plan(
+    store: &Locked,
+    path: &Path,
+    plan: logbook::Change,
+    check: impl Fn() -> Result<(), WriteError>,
+) -> Result<Fingerprint, WriteError> {
+    logbook::file::settle_beside(store, path)?;
+    let receipt = store.logbook().make(store, plan, &check)?;
+    if !ibis_core::contract::write::Claim::all_done(&receipt.claims) {
+        return Err(WriteProblem::NotWritten.into());
+    }
+    Ok(receipt.change)
 }

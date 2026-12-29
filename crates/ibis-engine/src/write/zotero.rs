@@ -3,7 +3,7 @@
 
 use super::{Destination, MARKER, Receipt, WriteError, WriteProblem};
 use crate::Cancellation;
-use crate::private_list::PrivateList;
+use crate::logbook::{self, Logbook, Permit};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
 use ibis_core::contract::{Fingerprint, ItemRef, LibraryId};
@@ -12,7 +12,7 @@ use ibis_os::atomic_file::{FileLock, open_private};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -41,6 +41,7 @@ pub enum Route {
 
 #[derive(Clone)]
 pub(crate) struct Client {
+    permit: Option<Permit>,
     root: String,
     pub(super) route: Route,
     key: String,
@@ -98,6 +99,27 @@ impl Plan {
         item_change_set(name, &self.item, confirm)
     }
 
+    // Draw the key locally. Ask Zotero if it is free only after the yes.
+    pub(super) fn for_question(&mut self, shown: Option<&str>) -> Result<(), WriteError> {
+        let chosen = match shown {
+            Some(text) => {
+                let item: Value = serde_json::from_str(text).map_err(|_| WriteProblem::Changed)?;
+                item["key"]
+                    .as_str()
+                    .filter(|k| valid_key(k))
+                    .ok_or(WriteProblem::Changed)?
+                    .to_owned()
+            }
+            None => key()?,
+        };
+        self.item["key"] = json!(chosen);
+        self.item["version"] = json!(0);
+        self.item["tags"] = json!([{"tag": MARKER}]);
+        // The collection may only get its ID when created.
+        self.item["collections"] = json!([MARKER]);
+        Ok(())
+    }
+
     pub(super) fn contents(&self) -> String {
         serde_json::to_string_pretty(&self.item).unwrap_or_default()
     }
@@ -110,11 +132,20 @@ impl Plan {
             Some(Receipt::Zotero { key, attachment, .. }) => (Some(key), attachment),
             _ => (None, None),
         };
-        let free = |key: Option<String>| key.map_or_else(|| client.free_key(self.library), Ok);
+        let chosen = self.item["key"].as_str();
+        let key = match key {
+            Some(key) if chosen.is_some_and(|shown| shown != key) => return Err(WriteProblem::Changed.into()),
+            Some(key) => key,
+            None => client.free_key(self.library, chosen)?,
+        };
         Ok(Receipt::Zotero {
-            key: free(key)?,
+            key,
             version,
-            attachment: self.pdf.as_ref().map(|_| free(attachment)).transpose()?,
+            attachment: self
+                .pdf
+                .as_ref()
+                .map(|_| attachment.map_or_else(|| client.free_key(self.library, None), Ok))
+                .transpose()?,
             attachment_version: None,
         })
     }
@@ -319,6 +350,7 @@ pub(crate) fn connect(settings: &Path, root: &str, route: &Route, library: Libra
         }
     };
     Ok(Client {
+        permit: None,
         root,
         route: route.clone(),
         key,
@@ -335,6 +367,7 @@ pub(super) fn existing(
 ) -> Result<Option<u64>, WriteError> {
     let client = match route {
         Route::Local { .. } => Client {
+            permit: None,
             root: root.into(),
             route: route.clone(),
             key: String::new(),
@@ -373,6 +406,26 @@ struct NewAttachment<'a> {
 }
 
 impl Client {
+    pub(super) fn allowed(&self, permit: &Permit, library: &LibraryId, back: bool) -> Result<Self, WriteError> {
+        if permit.document
+            != (logbook::Document::Zotero {
+                library: library.clone(),
+            })
+            || permit.back != back
+        {
+            return Err(WriteProblem::Changed.into());
+        }
+        permit.check()?;
+        Ok(Self {
+            permit: Some(permit.clone()),
+            ..self.clone()
+        })
+    }
+
+    fn check(&self) -> Result<(), WriteError> {
+        self.permit.as_ref().ok_or(WriteProblem::Invalid)?.check()
+    }
+
     pub(super) fn library_version(&self, library: Library) -> Result<u64, WriteError> {
         let response = self.get(&format!("{}/items?format=versions&limit=1", self.prefix(library)))?;
         if response.status().as_u16() != 200 {
@@ -468,8 +521,8 @@ impl Client {
         })
     }
 
-    fn free_key(&self, library: Library) -> Result<String, WriteError> {
-        let key = key()?;
+    fn free_key(&self, library: Library, chosen: Option<&str>) -> Result<String, WriteError> {
+        let key = chosen.map_or_else(key, |k| Ok(k.to_owned()))?;
         if self.item_version(library, &key)?.is_some() {
             return Err(WriteProblem::KeyTaken.into());
         }
@@ -586,6 +639,7 @@ impl Client {
             upload["suffix"].as_str().unwrap_or_default().as_bytes(),
         ]
         .concat();
+        self.check()?;
         let sent = send
             .header("Content-Type", text("contentType").unwrap_or("application/pdf"))
             .send(body.as_slice())
@@ -606,6 +660,7 @@ impl Client {
     }
 
     fn post_form(&self, path: &str, form: &str) -> Result<Response<Body>, WriteError> {
+        self.check()?;
         self.headers(self.agent().post(format!("{}{path}", self.root)), true)
             .header("If-None-Match", "*")
             .header("Content-Type", "application/x-www-form-urlencoded")
@@ -628,11 +683,11 @@ impl Client {
         let path = format!("{}/items/{key}", self.prefix(library));
         let current = self.get(&path)?;
         if current.status().as_u16() == 404 {
-            return Ok(());
+            return Err(WriteProblem::UnknownReference.into());
         }
         let item: Value = read_json(current)?;
         if matches!(item["data"]["deleted"], Value::Bool(true)) || item["data"]["deleted"] == 1 {
-            return Ok(());
+            return Err(WriteProblem::UnknownReference.into());
         }
         let children: Vec<Value> = read_json(self.get(&format!("{path}/children?limit=2"))?)?;
         if item["version"].as_u64() != Some(version) {
@@ -641,7 +696,7 @@ impl Client {
         if let Some((child_key, child_version)) = checked_child(&children, attachment)? {
             self.trash(&format!("{}/items/{child_key}", self.prefix(library)), child_version)?;
         }
-        self.trash(&path, version)
+        self.patch(&path, version, &json!({"deleted": 1}))
     }
 
     /// The version of an item without a citation key, for [`Client::set_citation_key`].
@@ -688,6 +743,7 @@ impl Client {
     }
 
     fn patch(&self, path: &str, version: u64, change: &Value) -> Result<(), WriteError> {
+        self.check()?;
         let response = self
             .headers(self.agent().patch(format!("{}{path}", self.root)), true)
             .header(VERSION, version.to_string())
@@ -711,6 +767,7 @@ impl Client {
 
     fn post_objects(&self, path: &str, version: u64, objects: &[impl Serialize]) -> Result<(Value, u64), WriteError> {
         let bytes = serde_json::to_vec(objects).map_err(|_| WriteProblem::Invalid)?;
+        self.check()?;
         let response = self
             .headers(self.agent().post(format!("{}{path}", self.root)), true)
             .header(VERSION, version.to_string())
@@ -925,7 +982,10 @@ pub(crate) fn collection_library(library: Library, web: bool, language: ibis_cor
 impl CollectionReport {
     /// What takes the collection back, once it was made.
     pub(crate) fn undo(&self) -> Option<&Fingerprint> {
-        self.receipt.as_ref().map(|receipt| &receipt.operation)
+        self.receipt
+            .as_ref()
+            .filter(|r| r.version.is_some())
+            .map(|receipt| &receipt.operation)
     }
 
     pub(crate) fn has_findings(&self) -> bool {
@@ -991,7 +1051,7 @@ pub(crate) struct Citation<'a> {
 /// One write to a Zotero library at a time: held until the write is settled,
 /// so a second window or app cannot send the same change.
 pub(super) struct DirectWriter {
-    collections: PathBuf,
+    book: Logbook,
     /// The library's own address, or `None` for the personal library of a
     /// Zotero on this computer, which names no account.
     target: Option<WebLibrary>,
@@ -1013,60 +1073,22 @@ impl DirectWriter {
             })
             .transpose()?;
         Ok(Self {
-            collections: settings.with_file_name("zotero-collections.json"),
+            book: Logbook::beside(settings),
             target,
             _lock: lock,
         })
     }
 }
 
-/// The collections made from manuscripts, so a lost reply never makes one twice.
-const COLLECTIONS: PrivateList = PrivateList {
-    version: 1,
-    max_bytes: 16 * 1024 * 1024,
-    max_entries: 2_000,
-};
-
-#[derive(Serialize, Deserialize)]
-struct Collected {
-    /// The library as Ibis knows it, for Undo.
-    library: LibraryId,
+/// The planned collection key and the last membership receipt from Zotero.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Collected {
+    pub library: LibraryId,
     target: String,
     name: Fingerprint,
-    /// What the person approved.
     source: Fingerprint,
-    receipt: CollectionReceipt,
-    pending: bool,
-}
-
-impl DirectWriter {
-    /// Keep what is known of a collection, or forget it. On the disk before
-    /// anything is sent: after a power cut it is the only record of a write.
-    fn keep(&self, target: &str, name: &Fingerprint, kept: Option<Collected>) -> Result<(), WriteError> {
-        COLLECTIONS
-            .update(&self.collections, |all: &mut Vec<Collected>| {
-                all.retain(|one| (one.target.as_str(), &one.name) != (target, name));
-                if all.len() >= COLLECTIONS.max_entries
-                    && let Some(settled) = all.iter().position(|one| !one.pending)
-                {
-                    all.remove(settled);
-                }
-                all.extend(kept);
-                true
-            })
-            .and_then(|_| ibis_os::atomic_file::store(&self.collections))
-            .map_err(storage)
-    }
-
-    fn kept(&self, target: &str, name: &Fingerprint) -> Result<Option<Collected>, WriteError> {
-        let all: Vec<Collected> = COLLECTIONS.read(&self.collections).map_err(storage)?;
-        Ok(all.into_iter().find(|one| one.target == target && &one.name == name))
-    }
-
-    fn made_by(&self, operation: &Fingerprint) -> Result<Option<Collected>, WriteError> {
-        let all: Vec<Collected> = COLLECTIONS.read(&self.collections).map_err(storage)?;
-        Ok(all.into_iter().find(|one| &one.receipt.operation == operation))
-    }
+    pub receipt: CollectionReceipt,
+    pub pending: bool,
 }
 
 fn storage(_: impl std::fmt::Debug) -> WriteError {
@@ -1105,9 +1127,9 @@ impl crate::Engine {
     /// `None` when no collection here was made by it.
     pub(crate) fn undo_collection(&self, operation: &Fingerprint) -> Result<Option<()>, WriteError> {
         let settings = self.write_settings()?;
-        let list = settings.with_file_name("zotero-collections.json");
-        let all: Vec<Collected> = COLLECTIONS.read(&list).map_err(storage)?;
-        let Some(made) = all.into_iter().find(|one| &one.receipt.operation == operation) else {
+        let _journal = self.project_store()?.lock()?;
+        let book = Logbook::beside(&settings);
+        let Some((id, made)) = book.collection(|one| &one.receipt.operation == operation)? else {
             return Ok(None);
         };
         let destination = self.zotero_destination(&settings, Some(&made.library))?;
@@ -1115,9 +1137,8 @@ impl crate::Engine {
             return Err(WriteProblem::LibraryKind.into());
         };
         let client = connect(&settings, &self.zotero_root(), &route, zotero)?;
-        let _journal = self.project_store()?.lock()?;
         let writer = DirectWriter::open(&settings, &client, zotero)?;
-        client.uncollect(&writer, zotero, operation).map(Some)
+        client.uncollect(&writer, zotero, &id, &made).map(Some)
     }
 }
 
@@ -1206,7 +1227,6 @@ impl Client {
     fn reconcile(
         &self,
         library: Library,
-        found: &Value,
         receipt: &mut CollectionReceipt,
         cancel: &Cancellation,
     ) -> Result<(), WriteError> {
@@ -1224,28 +1244,40 @@ impl Client {
             })
             .cloned()
             .collect();
-        receipt.version = receipt.version.or_else(|| found["version"].as_u64());
+        // A later version can include somebody else’s move or edit.
         Ok(())
     }
 
     /// Only a collection that still is what Ibis made goes. One that holds
     /// something more, or was changed, is the person's own by now.
-    fn uncollect(&self, writer: &DirectWriter, library: Library, operation: &Fingerprint) -> Result<(), WriteError> {
-        let made = writer.made_by(operation)?.ok_or(WriteProblem::Changed)?;
+    fn uncollect(
+        &self,
+        writer: &DirectWriter,
+        library: Library,
+        id: &Fingerprint,
+        made: &Collected,
+    ) -> Result<(), WriteError> {
         let receipt = &made.receipt;
+        let created = receipt.version.ok_or(WriteProblem::Changed)?;
         if let Some(found) = self.standing(library, &made.name, &receipt.key)? {
             let path = format!("{}/collections/{}", self.prefix(library), receipt.key);
             let held: HashMap<String, u64> = read_json(self.get(&format!("{path}/items/top?format=versions"))?)?;
             let version = found["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?;
-            if receipt.version.is_some_and(|made| made != version)
+            if created != version
+                || found["data"]["parentCollection"] != false
                 || found["meta"]["numCollections"] != 0
                 || !held.keys().all(|key| receipt.expected.contains(key))
             {
                 return Err(WriteProblem::Changed.into());
             }
-            self.trash(&path, version)?;
+            let record = writer.book.record(id).ok_or(WriteProblem::Changed)?;
+            writer.book.withdraw(id, &record.change.steps[0], |permit| {
+                self.allowed(permit, &made.library, true)?.trash(&path, version)
+            })?;
+        } else if made.pending {
+            return Err(WriteProblem::ZoteroWrite.into());
         }
-        writer.keep(&made.target, &made.name, None)
+        writer.book.keep_collection(id, None)
     }
 
     fn collection_members(
@@ -1329,7 +1361,7 @@ impl Client {
             confirm: None,
             receipt: None,
         };
-        let save = |receipt: &CollectionReceipt, pending: bool| {
+        let save = |id: &Fingerprint, receipt: &CollectionReceipt, pending: bool| {
             let kept = Collected {
                 library: library.clone(),
                 target: scope.clone(),
@@ -1338,18 +1370,21 @@ impl Client {
                 receipt: receipt.clone(),
                 pending,
             };
-            writer.keep(&scope, &hash, Some(kept))
+            writer.book.keep_collection(id, Some(kept))
         };
         let prefix = self.prefix(*zotero);
-        if let Some(Collected {
-            source: approved,
-            mut receipt,
-            pending,
-            ..
-        }) = writer.kept(&scope, &hash)?
+        if let Some((
+            id,
+            Collected {
+                source: approved,
+                mut receipt,
+                pending,
+                ..
+            },
+        )) = writer.book.collection(|one| one.target == scope && one.name == hash)?
         {
             let standing = self.standing(*zotero, &hash, &receipt.key)?;
-            if let Some(found) = standing {
+            if standing.is_some() {
                 if confirm.is_some_and(|token| token != &receipt.operation) {
                     return Err(WriteProblem::Changed.into());
                 }
@@ -1363,13 +1398,20 @@ impl Client {
                     return Ok(report);
                 }
                 if pending {
-                    self.reconcile(*zotero, &found, &mut receipt, cancel)?;
-                    save(&receipt, false)?;
+                    self.reconcile(*zotero, &mut receipt, cancel)?;
+                    save(&id, &receipt, false)?;
+                }
+                if receipt.version.is_some() {
+                    writer.book.received(&receipt.operation, library, &receipt.key)?;
                 }
                 report.receipt = Some(receipt);
                 return Ok(report);
             }
-            writer.keep(&scope, &hash, None)?;
+            if pending {
+                // A missing collection cannot disprove a delayed create.
+                return Err(WriteProblem::ZoteroWrite.into());
+            }
+            writer.book.keep_collection(&id, None)?;
         }
         let version = self.library_version(*zotero)?;
         let mut updates = self.collection_members(&request, &mut report)?;
@@ -1412,43 +1454,63 @@ impl Client {
             expected: updates.iter().map(|item| item.key.clone()).collect(),
             added: vec![],
         };
-        save(&receipt, true)?;
-        let result = client.create(
-            &path,
-            version,
-            json!({"key":receipt.key,"version":0,"name":name,"parentCollection":false}),
+        let step = logbook::zotero::step(
+            library,
+            &receipt.key,
+            receipt.operation.clone(),
+            Some(receipt.operation.as_str()),
+            None,
         );
-        match result {
-            Ok((key, mut version)) if key == receipt.key => {
-                receipt.version = Some(version);
-                for batch in updates.chunks(50) {
-                    save(&receipt, true)?;
-                    let Ok(client) = authorize() else { break };
-                    if cancel.is_cancelled() {
-                        break;
-                    }
-                    let Ok((body, next)) = client.post_objects(&format!("{prefix}/items"), version, batch) else {
-                        break;
-                    };
-                    version = next;
-                    for (i, item) in batch.iter().enumerate() {
-                        if let Some(key) = written_key(&body, i).filter(|key| item.key == *key) {
-                            receipt.added.push(key.into());
+        let mut change = logbook::Change::by_person("zotero-collection", name.into(), vec![step])?;
+        change.answers = Some(receipt.operation.clone());
+        let result = writer.book.send(change, |permit| {
+            let client = client.allowed(permit, library, false)?;
+            save(&permit.change, &receipt, true)?;
+            let result = client.create(
+                &path,
+                version,
+                json!({"key":receipt.key,"version":0,"name":name,"parentCollection":false}),
+            );
+            match result {
+                Ok((key, mut version)) if key == receipt.key => {
+                    receipt.version = Some(version);
+                    for batch in updates.chunks(50) {
+                        save(&permit.change, &receipt, true).map_err(|_| WriteProblem::ZoteroWrite)?;
+                        let Ok(client) = authorize().and_then(|c| c.allowed(permit, library, false)) else {
+                            break;
+                        };
+                        if cancel.is_cancelled() {
+                            break;
+                        }
+                        let Ok((body, next)) = client.post_objects(&format!("{prefix}/items"), version, batch) else {
+                            break;
+                        };
+                        version = next;
+                        for (i, item) in batch.iter().enumerate() {
+                            if let Some(key) = written_key(&body, i).filter(|key| item.key == *key) {
+                                receipt.added.push(key.into());
+                            }
                         }
                     }
+                    save(&permit.change, &receipt, receipt.added.len() != receipt.expected.len())
+                        .map_err(|_| WriteProblem::ZoteroWrite)?;
                 }
-                save(&receipt, receipt.added.len() != receipt.expected.len())?;
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        WriteProblem::Changed | WriteProblem::ZoteroReadOnly | WriteProblem::ZoteroAuthorization
+                    ) =>
+                {
+                    return Err(err);
+                }
+                _ => return Err(WriteProblem::ZoteroWrite.into()),
             }
-            Err(err)
-                if matches!(
-                    err.kind(),
-                    WriteProblem::Changed | WriteProblem::ZoteroReadOnly | WriteProblem::ZoteroAuthorization
-                ) =>
-            {
-                writer.keep(&scope, &hash, None)?;
-                return Err(err);
-            }
-            _ => (),
+            Ok(())
+        });
+        if let Err(error) = result
+            && error.kind() != WriteProblem::ZoteroWrite
+        {
+            return Err(error);
         }
         report.receipt = Some(receipt);
         Ok(report)
@@ -1577,6 +1639,16 @@ pub(super) mod tests {
     ) -> (Client, impl FnOnce()) {
         let web = matches!(route, Route::Web { .. });
         let client = Client {
+            permit: Some(Permit {
+                change: Fingerprint::of_bytes(b"script"),
+                proof: Fingerprint::of_bytes(b"script"),
+                step: 0,
+                document: logbook::Document::Zotero {
+                    library: LibraryId::new("invented").unwrap(),
+                },
+                back: false,
+                until: u64::MAX,
+            }),
             root: ROOT.into(),
             route,
             key: "a".repeat(32),
@@ -1651,6 +1723,7 @@ pub(super) mod tests {
 
     pub(super) fn served(route: &Route) -> Option<Client> {
         SERVED.get().then(|| Client {
+            permit: None,
             root: REAL.with_borrow(|real| real.as_ref().map_or(ROOT, |real| &real.0).to_owned()),
             route: route.clone(),
             key: "a".repeat(32),
@@ -1896,7 +1969,7 @@ pub(super) mod tests {
                         format!("GET {path}/collections/{collection}"),
                         "200 OK",
                         5,
-                        json!({"key":collection,"version":5,"data":{"name":"Bay"}}),
+                        json!({"key":collection,"version":5,"data":{"name":"Bay","parentCollection":if lost {json!("PARENT12")} else {json!(false)}}}),
                     ),
                     _ => {
                         let mut page = previous;
@@ -1948,8 +2021,26 @@ pub(super) mod tests {
             assert_eq!(receipt.added.len(), count);
             let recovered = run(Some(token), &changed).unwrap().receipt.unwrap();
             assert_eq!(recovered.key, receipt.key);
-            assert_eq!(recovered.version, Some(5));
+            assert_eq!(recovered.version, receipt.version);
             assert_eq!(recovered.added, receipt.added);
+            let store = crate::write::Proposals::beside(&settings);
+            let offer = crate::write::undo::offer(&store, token);
+            if lost {
+                assert!(offer.is_none());
+                let writer = DirectWriter::open(&settings, &client, Library::Group(42)).unwrap();
+                let (id, made) = writer.book.collection(|_| true).unwrap().unwrap();
+                assert_eq!(
+                    client
+                        .uncollect(&writer, Library::Group(42), &id, &made)
+                        .unwrap_err()
+                        .kind(),
+                    WriteProblem::Changed
+                );
+            } else {
+                assert!(
+                    matches!(offer.unwrap().step, crate::write::undo::Step::Collection { title, .. } if title == "Bay")
+                );
+            }
             let other = run(None, &changed[1..]).unwrap();
             assert!(
                 other.receipt.is_none(),

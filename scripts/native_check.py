@@ -561,7 +561,7 @@ def left_library(app, look, switch_to):
 
 
 def refused_undo(app, look, switch_to):
-    """An Undo that would lose somebody else's edit is refused. Once the file is back, it works after all."""
+    """An Undo that would lose somebody else's edit is refused. Once the entry is back, it works after all."""
     file = app.folder / "Invented untidy.bib"
     untidy = "@book{lamps, title = {Paper lanterns and DNA}, author = {Vale, Iris}, year = {2024}}\n"
     file.write_text(untidy, encoding="utf-8")
@@ -577,15 +577,17 @@ def refused_undo(app, look, switch_to):
     app.press(say_one("bib-change-apply"))
     assert until(lambda: "{DNA}" in file.read_text(encoding="utf-8")), "Apply did not tidy the file"
     tidied = file.read_text(encoding="utf-8")
-    edited_elsewhere = tidied + "@book{coast, title = {Invented coast}}\n"
+    coast = "@book{coast, title = {Invented coast}}\n"
+    edited_elsewhere = tidied.replace("lanterns", "lamps") + coast
     file.write_text(edited_elsewhere, encoding="utf-8")
     app.press(say("picker-undo"))
-    app.noted(say("reason-addition-changed"))
+    app.noted(say_one("claim-changed").replace("{ $spots }", "lamps"))
     look(app.picture)
     assert holds(edited_elsewhere), "Undo lost what somebody else wrote"
-    file.write_text(tidied, encoding="utf-8")
+    # The entry is back. The new one beside it is somebody else's and stays.
+    file.write_text(tidied + coast, encoding="utf-8")
     app.press(say("picker-undo"))
-    assert holds(untidy), "Undo did not restore the file"
+    assert holds(untidy + coast), "Undo did not restore the entry"
 
 
 def dropped(app, look, switch_to):

@@ -133,21 +133,41 @@ fn a_folder_swapped_after_the_last_look_gets_no_write() {
     let target = Target::standing(Chosen::file(&folder.join("refs.bib")).unwrap()).unwrap();
     let store = Proposals::beside(&work.settings);
     // The new text waits in the first folder, so it can't reach the second.
-    let swapped = change::write(
+    let swapped = bib::save(
         &store.lock().unwrap(),
-        change::Plan::edit(&target, BIB, "@book{b,title={Invented}}"),
-        |_| Ok(()),
+        &target,
+        BIB,
+        "@book{b,title={Invented}}",
+        ("fix-entries", "home-review-changes"),
+        &Cancellation::default(),
         || {
             fs::rename(&folder, &away).unwrap();
             std::os::unix::fs::symlink(&other, &folder).unwrap();
             Ok(())
         },
-        &Cancellation::default(),
     );
     assert_eq!(swapped.unwrap_err().kind(), WriteProblem::LinkMoved);
     for place in [away, other] {
         assert_eq!(fs::read_to_string(place.join("refs.bib")).unwrap(), BIB);
     }
+}
+
+#[test]
+fn the_question_shows_the_exact_entry_through_its_last_word() {
+    let mut shown = Vec::new();
+    for end in ["Lantern", "Reed"] {
+        let f = Fixture::new();
+        let title = format!("<i>{}</i> {end}", "River ".repeat(34));
+        let asked = f.add("codex", &title).unwrap();
+        let question = f.state().confirmations.remove(0).explanation;
+        f.decide(AiAdditionDecision::Add { id: asked.id }).unwrap();
+        let text = fs::read_to_string(&f.bib).unwrap();
+        let entry = text.strip_prefix(BIB).unwrap().trim();
+        assert!(entry.contains(end) && question.contains(entry), "{question}");
+        assert!(entry.contains(asked.preferred_key.as_deref().unwrap()));
+        shown.push(question);
+    }
+    assert_ne!(shown[0], shown[1]);
 }
 
 #[test]
@@ -233,6 +253,8 @@ fn two_ai_requests_can_be_reviewed_together_and_decided_out_of_order() {
     }
 
     fixture.decide(DontAdd { id: second.id.clone() }).unwrap();
+    let saved = fs::read_to_string(store.dir().join(format!("{}.json", second.id))).unwrap();
+    assert!(!saved.contains(second.title()));
     let remaining = fixture.state();
     assert_eq!(remaining.confirmations.len(), 1);
     assert_eq!(remaining.confirmations[0].id, first.id);
@@ -276,6 +298,27 @@ fn disabled_apps_cannot_submit_or_commit_and_declining_never_writes() {
     fixture.decide(DontAdd { id: other.id }).unwrap();
     fixture.decide(DontAdd { id: pending.id }).unwrap();
     assert!(fixture.state().confirmations.is_empty());
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+}
+
+#[test]
+fn a_yes_cannot_add_different_fields_under_the_same_request() {
+    let fixture = Fixture::new();
+    let mut request = fixture.add("codex", "Quiet signals").unwrap();
+    let store = Proposals::beside(&fixture.settings);
+    request.fields.insert("title".into(), "Another study".into());
+    fs::write(
+        store.dir().join(format!("{}.json", request.id)),
+        serde_json::to_vec(&request).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        fixture
+            .decide(AiAdditionDecision::Add { id: request.id })
+            .unwrap_err()
+            .kind(),
+        WriteProblem::ProposalUnreadable
+    );
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
 }
 
@@ -570,11 +613,8 @@ fn a_relocated_copy_is_not_the_append_named_by_undo() {
 }
 
 /// Its Undo, stopped before the file was replaced.
-fn begun_undo(store: &Proposals, proposal: &Proposal) -> change::tests::Begun {
-    let Destination::Bibtex { file, .. } = &proposal.target else {
-        panic!("a library")
-    };
-    change::tests::stopped_undo(store, &file.path, proposal.change().unwrap())
+fn begun_undo(store: &Proposals, proposal: &Proposal) -> crate::logbook::laws::Begun {
+    crate::logbook::laws::begun_undo(&store.lock().unwrap(), proposal.change().unwrap())
 }
 
 #[test]
@@ -669,7 +709,8 @@ fn stopped_batch(store: &Proposals, proposal: &Proposal, with: &str) {
     let Destination::Bibtex { file, .. } = &proposal.target else {
         panic!("a library")
     };
-    change::tests::stopped(&store.lock().unwrap(), change::Plan::edit(file, BIB, with));
+    let step = crate::logbook::bib::step(&file.resolved, Some(BIB), with).unwrap();
+    crate::logbook::laws::before_write(&store.lock().unwrap(), step);
 }
 
 #[test]
@@ -696,7 +737,7 @@ fn a_stopped_batch_cannot_revive_an_undo_that_found_the_entry_gone() {
 }
 
 #[test]
-fn reusing_a_key_ends_the_undo_of_its_old_addition_only_when_the_file_is_replaced() {
+fn reusing_a_key_retires_the_old_addition_even_if_the_write_stops() {
     let fixture = Fixture::new();
     let store = Proposals::beside(&fixture.settings);
     let Ok(AddOutcome::Added { proposal, .. }) = fixture.add_by_person(json!({"type":"book","title":"Invented Cove"}))
@@ -711,7 +752,8 @@ fn reusing_a_key_ends_the_undo_of_its_old_addition_only_when_the_file_is_replace
     };
     // A stop on either side of the replacement.
     stopped_batch(&store, &proposal, &with);
-    assert_eq!(get(), *proposal);
+    assert_eq!(get().status, Status::Undone);
+    assert!(get().change().is_none());
     stopped_batch(&store, &proposal, &with);
     fs::write(&fixture.bib, &with).unwrap();
     assert!(get().change().is_none());
@@ -1160,7 +1202,7 @@ fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
     let reuse = plan(&proposal);
     fs::write(&path, b"%PDF-1.7 switched").unwrap();
     let refused = engine
-        .commit_add(settings, &store, &mut proposal, reuse, cancel)
+        .commit_add(settings, &store, &mut proposal, reuse, None, cancel)
         .unwrap_err();
     assert_eq!(refused.files(), &[name.as_str()]);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
@@ -1168,7 +1210,7 @@ fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
     fs::write(&path, original).unwrap();
     let reuse = plan(&proposal);
     engine
-        .commit_add(settings, &store, &mut proposal, reuse, cancel)
+        .commit_add(settings, &store, &mut proposal, reuse, None, cancel)
         .unwrap();
     assert!(fs::read_to_string(&fixture.bib).unwrap().contains(&name));
     assert_eq!(fs::read_dir(folder).unwrap().count(), 1);
@@ -1286,6 +1328,12 @@ fn a_second_process_waits_for_the_writer_and_finds_nothing_half_done() {
                 bytes: format!("%PDF {name}").into_bytes(),
             }],
         });
+        let first = crate::service::fields_file_name(&works[0].fields, Path::new("new.pdf"));
+        let pdf = root.canonicalize().unwrap().join("PDFs").join(first);
+        crate::logbook::laws::when(&pdf, "check", |path| {
+            fs::write(path.parent().unwrap().parent().unwrap().join("started"), "").unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(30));
+        });
         engine
             .add_works(&settings, &target, |_| Ok(works.into()), cancel)
             .unwrap();
@@ -1300,11 +1348,10 @@ fn a_second_process_waits_for_the_writer_and_finds_nothing_half_done() {
             "write::tests::a_second_process_waits_for_the_writer_and_finds_nothing_half_done",
         ])
         .env(CHILD, root)
-        .env("IBIS_TEST_SLOW_DISK", "lanterns.bib")
         .spawn()
         .unwrap();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !root.join("lanterns.bib.tmp-1").exists() && std::time::Instant::now() < until {
+    while !root.join("started").exists() && std::time::Instant::now() < until {
         assert!(child.try_wait().unwrap().is_none());
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
@@ -1313,8 +1360,9 @@ fn a_second_process_waits_for_the_writer_and_finds_nothing_half_done() {
     child.wait().unwrap();
     assert!(matches!(busy, Err(fs::TryLockError::WouldBlock)));
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
-    // Everything waits on the disk before the first file changes.
+    // The record is durable before even the first copy appears.
     assert_eq!(fs::read_dir(root.join("PDFs")).map_or(0, Iterator::count), 0);
+    assert!(store.logbook().is_open());
     assert!(store.interrupted(Language::English).is_none());
 }
 
@@ -1619,24 +1667,11 @@ fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
         (&theirs, &newer, &newer, true),
     ] {
         fs::write(&path, &before).unwrap();
-        let file = bib::target(crate::chosen::Chosen::saved(&path)).unwrap();
-        let plan = change::Plan::edit(&file, &before, &after);
-        let locked = store.lock().unwrap();
-        change::write(&locked, plan, |_| Ok(()), || Ok(()), &Cancellation::default()).unwrap();
-        drop(locked);
+        let step = crate::logbook::bib::step(&path, Some(&before), &after).unwrap();
+        crate::logbook::laws::before_write(&store.lock().unwrap(), step);
         // As it stood when Ibis stopped.
         fs::write(&aside, came_out).unwrap();
         fs::write(&path, now).unwrap();
-        let folder = fs::read_dir(store.dir()).unwrap();
-        for note in folder.flatten().map(|note| note.path()) {
-            let name = note
-                .file_name()
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .replace("changed-", "changing-");
-            fs::rename(&note, note.with_file_name(name)).unwrap();
-        }
         let told = store.interrupted(Language::default()).unwrap_or_default();
         let other = path.with_file_name("lanterns (other save 1).bib");
         assert_eq!(told.contains("other save 1"), kept, "{told}");

@@ -217,7 +217,7 @@ impl Engine {
             (Decision::Keep, Became::Made { change, .. }) => logbook.decide(id, Became::Made { change, seen: true }),
             (Decision::TakeBack, Became::Made { change, .. }) => {
                 drop(store);
-                let offer = crate::write::change::offer(&Proposals::beside(settings), &change);
+                let offer = crate::write::undo::offer(&Proposals::beside(settings), &change);
                 let offer = offer.ok_or(WriteProblem::Changed)?;
                 let undone = self.undo_change(settings, &offer, cancel)?;
                 // It stays where a person sees it, so they hear that it did.
@@ -302,11 +302,13 @@ pub(crate) fn to_review(settings: &Path) -> Vec<AiAddition> {
     let logbook = Proposals::beside(settings).logbook();
     let made = logbook.waiting().into_iter().rev();
     made.filter(|(_, asked)| matches!(asked.became, Became::Made { seen: false, .. }))
-        .filter(|(_, asked)| logbook.made(asked).is_some_and(|record| record.undoable()))
-        .map(|(id, asked)| AiAddition {
-            id: id.as_str().to_owned(),
-            title: spots(&documents(&asked.change.steps)),
-            detail: format!("{} · {}", asked.app, asked.change.title),
+        .filter_map(|(id, asked)| {
+            let record = logbook.made(&asked)?;
+            record.undoable().then(|| AiAddition {
+                id: id.as_str().to_owned(),
+                title: spots(&documents(&record.change.steps)),
+                detail: format!("{} · {}", asked.app, record.change.title),
+            })
         })
         .collect()
 }
@@ -319,7 +321,7 @@ pub fn asked_by(settings: &Path, app: &str) -> Vec<Asked> {
         .map(|(addition, waiting)| Asked {
             addition: Some(addition),
             status: status(&waiting, logbook.made(&waiting).map(|record| record.states)),
-            title: waiting.change.title,
+            title: logbook.made(&waiting).map_or(waiting.change.title, |r| r.change.title),
         })
         .collect()
 }
@@ -366,6 +368,6 @@ pub(crate) fn undo(
     undoes(settings, id)?;
     let id = serde_json::from_value(id.into()).ok()?;
     let store = Proposals::beside(settings);
-    let offer = crate::write::change::offer(&store, &id)?;
+    let offer = crate::write::undo::offer(&store, &id)?;
     Some(engine.undo_change(settings, &offer, cancel).map(|undone| undone.claims))
 }

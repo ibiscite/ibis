@@ -7,11 +7,11 @@
 //! since it was read, and backups before replacing an existing bibliography.
 
 use super::bib;
-use super::change::{Edit, Plan};
+
 use super::{Locked, Proposals, Target, WriteError, WriteProblem};
+use crate::logbook::file::FileIdentity;
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
-use ibis_core::contract::Fingerprint;
 use ibis_sources::bibtex_edit::BibFile;
 use ibis_sources::folder::{LIBRARY_FILE, file_value, list, unkept};
 use ibis_sources::pdf::{PdfDetails, PdfReader, Refusal};
@@ -106,9 +106,15 @@ impl Engine {
             .unwrap_or_default();
         let mut taken = BTreeSet::new();
         let mut entries = Vec::new();
+        let mut papers = Vec::new();
         let mut attempted = 0;
+        if !waiting.is_empty() {
+            bib::check_links(&file)?;
+        }
         for relative in waiting.iter().take(KEEP_BATCH) {
             attempted += 1;
+            let path = resolved.join(relative);
+            let original = paper(&path).ok_or(WriteProblem::FolderChanged)?;
             let stop = cancel.clone();
             let details = match reader.details(&readable.join(relative), Arc::new(move || stop.is_cancelled())) {
                 Ok(details) => Some(details),
@@ -128,6 +134,7 @@ impl Engine {
             });
             taken.insert(key.to_lowercase());
             entries.push(entry(&file, &key, fields, relative)?);
+            papers.push((path, original));
             report.unread += usize::from(details.is_none());
         }
         report.waiting = waiting.len() - attempted;
@@ -150,7 +157,10 @@ impl Engine {
             if cancel.is_cancelled() {
                 return Err(WriteProblem::NotWritten);
             }
-            if FileIdentity::of(&resolved, true).as_ref() != Some(&identity)
+            if papers
+                .iter()
+                .any(|(path, original)| paper(path).as_ref() != Some(original))
+                || FileIdentity::of(&resolved, true).as_ref() != Some(&identity)
                 || std::fs::canonicalize(&given).ok().as_ref() != Some(&resolved)
             {
                 return Err(WriteProblem::FolderChanged);
@@ -167,27 +177,41 @@ impl Engine {
     }
 }
 
+fn paper(path: &Path) -> Option<(FileIdentity, u64, Option<std::time::SystemTime>)> {
+    let meta = path.symlink_metadata().ok()?;
+    if path.canonicalize().ok()? != path {
+        return None;
+    }
+    Some((FileIdentity::of(path, false)?, meta.len(), meta.modified().ok()))
+}
+
 fn publish_library(
     store: &Locked,
     path: &Path,
     before: Option<&str>,
     after: &str,
-    check: impl FnOnce() -> Result<(), WriteProblem>,
+    check: impl Fn() -> Result<(), WriteProblem>,
 ) -> Result<(), WriteError> {
-    let edit = Edit {
-        target: Target {
-            library: ibis_sources::folder::library_id(path),
-            path: path.to_path_buf(),
-            resolved: path.to_path_buf(),
-        },
-        before: before.map(str::to_owned),
-        after: after.to_owned(),
+    let target = Target {
+        library: ibis_sources::folder::library_id(path),
+        path: path.to_owned(),
+        resolved: path.to_owned(),
     };
-    let plan = Plan {
-        edits: vec![edit],
-        ..Plan::default()
+    let written = if let Some(before) = before {
+        bib::save(
+            store,
+            &target,
+            before,
+            after,
+            ("index-folder", "home-local-import"),
+            &Cancellation::default(),
+            check,
+        )
+    } else {
+        bib::create(store, path, after, ("index-folder", "home-local-import"), || {
+            Ok(check()?)
+        })
     };
-    let written = super::change::write(store, plan, |_| Ok(()), || Ok(check()?), &Cancellation::default());
     written.map(drop).map_err(|error| match error.kind() {
         // Another program can save the file after that check.
         WriteProblem::Changed => WriteProblem::FolderChanged.into(),
@@ -202,82 +226,6 @@ fn state(path: &Path) -> Result<Option<String>, WriteError> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(WriteProblem::Unreadable.into()),
         Ok(_) => bib::read(path).map(Some),
-    }
-}
-
-/// The object at a name, never a symlink. Check a staged file before
-/// creating it, or a directory before keeping the PDFs it contains.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct FileIdentity(pub u64, pub u128, pub u128);
-impl FileIdentity {
-    pub(crate) fn named(&self) -> Fingerprint {
-        Fingerprint::of_bytes(format!("{self:?}").as_bytes())
-    }
-
-    #[cfg(windows)]
-    pub(crate) fn opened(file: &std::fs::File) -> Option<Self> {
-        let (volume, index) = ibis_os::checked_file::windows_identity(file)?;
-        // NTFS may give the staged file its predecessor's creation time on rename.
-        Some(Self(volume, index, file.metadata().ok()?.len().into()))
-    }
-
-    pub(crate) fn of(path: &Path, directory: bool) -> Option<Self> {
-        #[cfg(windows)]
-        if !directory {
-            return Self::opened(&ibis_os::checked_file::windows_file(path, false).ok()?);
-        }
-        let metadata = std::fs::symlink_metadata(path).ok()?;
-        if metadata.is_dir() != directory || (!directory && !metadata.is_file()) {
-            return None;
-        }
-        // Inodes can be reused after deletion. Include birth time where available.
-        let birth = metadata
-            .created()
-            .ok()
-            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |time| time.as_nanos());
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            Some(Self(metadata.dev(), metadata.ino().into(), birth))
-        }
-        #[cfg(windows)]
-        {
-            use winsafe::{HFILE, co};
-
-            // The safe binding takes UTF-8; never open a truncated or lossy path.
-            let path = path.to_str().filter(|path| !path.contains('\0'))?;
-            let (handle, _) = HFILE::CreateFile(
-                path,
-                co::GENERIC::default(),
-                Some(co::FILE_SHARE::READ | co::FILE_SHARE::WRITE | co::FILE_SHARE::DELETE),
-                None,
-                co::DISPOSITION::OPEN_EXISTING,
-                co::FILE_ATTRIBUTE::NORMAL,
-                Some(co::FILE_FLAG::BACKUP_SEMANTICS | co::FILE_FLAG::OPEN_REPARSE_POINT),
-                None,
-                None,
-            )
-            .ok()?;
-            let info = handle.GetFileInformationByHandle().ok()?;
-            // Check the opened object too: the name could have changed since
-            // symlink_metadata. A zero index cannot prove a folder's identity.
-            if info.dwFileAttributes.has(co::FILE_ATTRIBUTE::DIRECTORY) != directory
-                || info.dwFileAttributes.has(co::FILE_ATTRIBUTE::REPARSE_POINT)
-                || info.nFileIndex() == 0
-            {
-                return None;
-            }
-            Some(Self(
-                u64::from(info.dwVolumeSerialNumber),
-                info.nFileIndex().into(),
-                birth,
-            ))
-        }
-        #[cfg(not(any(unix, windows)))]
-        {
-            None
-        }
     }
 }
 

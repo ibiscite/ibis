@@ -8,6 +8,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Barrier;
 
 trait Rig {
+    const ACTION: &'static str = "invent";
     const COUNT: usize = 1;
     const MARKED: bool = true;
     fn arrange(dir: &Path, i: usize) -> Site;
@@ -15,7 +16,7 @@ trait Rig {
         let s = &t.sites[0];
         s.edit();
         s.elsewhere();
-        let left = s.all().replace(&s.second, "");
+        let left = s.all().replace(&s.second, &s.back);
         assert_eq!(t.undo(id).unwrap(), ["a0"], "name changed spot {:?}", s.path);
         assert_eq!(s.all(), left, "keep both edits {:?}", s.path);
         assert!(t.undo(id).is_err(), "second Undo {:?}", s.path);
@@ -27,7 +28,8 @@ struct Site {
     path: PathBuf,
     step: Step,
     old: String,
-    result: String,
+    written: String,
+    back: String,
     second: String,
     read: fn(&Path) -> String,
     save: fn(&Path, &str),
@@ -40,7 +42,7 @@ impl Site {
         (self.save)(&self.path, text);
     }
     fn added(&self) -> String {
-        self.result.clone()
+        self.written.clone()
     }
     fn edit(&self) {
         self.put(&self.all().replace("Lake", "Sea"));
@@ -63,11 +65,56 @@ impl Rig for Bib {
             path,
             step,
             old: old.into(),
-            result: format!("{old}\n{}\n\n{}\n", entries[0].1, entries[1].1),
+            written: format!("{old}\n{}\n\n{}\n", entries[0].1, entries[1].1),
+            back: String::new(),
             second: format!("\n\n{}\n", entries[1].1),
             read: |p| fs::read_to_string(p).unwrap(),
             save: |p, s| fs::write(p, s).unwrap(),
         }
+    }
+}
+
+struct Output;
+impl Rig for Output {
+    const COUNT: usize = 2;
+    fn arrange(dir: &Path, i: usize) -> Site {
+        let path = dir.join(format!("set{i}.json"));
+        let old = "[]";
+        let written = r#"["Lake"]"#;
+        fs::write(&path, old).unwrap();
+        let step = output::step(&path, Some(old.as_bytes()), written.as_bytes(), i == 0);
+        Site {
+            path,
+            step,
+            old: old.into(),
+            written: written.into(),
+            back: String::new(),
+            second: String::new(),
+            read: |p| fs::read_to_string(p).unwrap(),
+            save: |p, s| fs::write(p, s).unwrap(),
+        }
+    }
+}
+
+struct Latex;
+struct Markdown;
+struct Typst;
+
+fn paper(path: PathBuf, first: &str, second: &str) -> Site {
+    let old = format!("Hill {first} and {second}.\n");
+    let written = old.replace("lake", "a0").replace("bay", "b0");
+    let keys = [(0, "a0"), (1, "b0")];
+    let step = text::step(&path, &old, &written, text::Change::Keys(&keys)).unwrap();
+    fs::write(&path, &old).unwrap();
+    Site {
+        path,
+        step,
+        old,
+        written,
+        second: second.replace("bay", "b0"),
+        back: second.into(),
+        read: |p| fs::read_to_string(p).unwrap(),
+        save: |p, s| fs::write(p, s).unwrap(),
     }
 }
 
@@ -87,13 +134,59 @@ fn list(dir: &Path, before: Option<&str>, after: &str) -> Site {
         step: bib::step(&path, before, after).unwrap(),
         path,
         old: before.unwrap_or(ABSENT).into(),
-        result: after.into(),
+        written: after.into(),
+        back: String::new(),
         second: String::new(),
         read: |p| match fs::read_to_string(p) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => ABSENT.into(),
             text => text.unwrap(),
         },
         save: |p, s| fs::write(p, s).unwrap(),
+    }
+}
+
+impl Rig for Latex {
+    fn arrange(dir: &Path, _: usize) -> Site {
+        paper(dir.join("paper.tex"), r"\cite[Lake]{lake}", r"\cite[Bay]{bay}")
+    }
+}
+
+impl Rig for Markdown {
+    fn arrange(dir: &Path, _: usize) -> Site {
+        paper(dir.join("paper.md"), "[@lake, Lake]", "[@bay, Bay]")
+    }
+}
+
+impl Rig for Typst {
+    fn arrange(dir: &Path, _: usize) -> Site {
+        paper(dir.join("paper.typ"), "#cite(<lake>, supplement: [Lake])", "@bay")
+    }
+}
+
+struct Merge;
+impl Rig for Merge {
+    const COUNT: usize = 3;
+    const ACTION: &'static str = "merge";
+    fn arrange(dir: &Path, i: usize) -> Site {
+        let list = Bib::arrange(dir, 0);
+        if i == 0 {
+            return list;
+        }
+        let mut paper = if i == 1 {
+            Markdown::arrange(dir, i)
+        } else {
+            Latex::arrange(dir, i)
+        };
+        let keys = [(0, "a0"), (1, "b0")];
+        paper.step = text::following(
+            &paper.path,
+            &paper.old,
+            &paper.written,
+            text::Change::Keys(&keys),
+            Some(&list.step),
+        )
+        .unwrap();
+        paper
     }
 }
 
@@ -183,6 +276,7 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
             spot: s.split_once(' ').unwrap().0.into(),
             before: None,
             after: Some(Text {
+                bytes: None,
                 print: Fingerprint::of_bytes(s.as_bytes()),
                 text: Some(s.clone()),
             }),
@@ -201,7 +295,8 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
             path,
             step,
             old: old.into(),
-            result: format!("{old}{first}{second}"),
+            written: old.to_owned() + &first + &second,
+            back: String::new(),
             second,
             read: |path| page(path, |p| p.words.clone()),
             save: |path, s| page(path, |p| (p.words, p.mark) = (s.into(), None)),
@@ -239,7 +334,7 @@ impl Carrier for Memory<'_> {
             })
         })
     }
-    fn review(&self, _: &Proposals, moves: &[Move<'_>]) -> Result<Review, WriteError> {
+    fn review(&self, _: &Proposals, moves: &[Move<'_>], _: &[&Path]) -> Result<Review, WriteError> {
         page(self.0, |p| {
             if p.words.contains("unreadable") {
                 return Err(WriteProblem::Unreadable.into());
@@ -308,7 +403,7 @@ pub(super) mod disk {
 }
 
 /// Do `act` at the document at `path` each time a carrier comes to `event`.
-pub(super) fn when(path: &Path, event: &'static str, act: fn(&Path)) {
+pub(crate) fn when(path: &Path, event: &'static str, act: fn(&Path)) {
     HOOK.set(Some((path.into(), event, act)));
 }
 
@@ -341,9 +436,9 @@ impl Carrier for Watch<'_> {
     fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError> {
         self.1.print(spot)
     }
-    fn review(&self, files: &Proposals, moves: &[Move<'_>]) -> Result<Review, WriteError> {
+    fn review(&self, files: &Proposals, moves: &[Move<'_>], skip: &[&Path]) -> Result<Review, WriteError> {
         self.at("used");
-        let review = self.1.review(files, moves);
+        let review = self.1.review(files, moves, skip);
         self.at("asked");
         review
     }
@@ -365,6 +460,7 @@ impl Carrier for Watch<'_> {
 }
 
 struct Trial {
+    action: &'static str,
     _dir: tempfile::TempDir,
     files: Proposals,
     book: Logbook,
@@ -377,6 +473,7 @@ fn trial<R: Rig>() -> Trial {
     let files = Proposals::beside(&root.join("settings.json"));
     let sites = (0..R::COUNT).map(|i| R::arrange(&root, i)).collect();
     Trial {
+        action: R::ACTION,
         _dir: dir,
         book: files.logbook(),
         files,
@@ -416,11 +513,12 @@ fn stopped<T>(f: impl FnOnce() -> T) {
 impl Trial {
     fn change(&self) -> Change {
         Change {
-            action: "invent".into(),
+            action: self.action.into(),
             title: "Invent".into(),
             proposed_by: None,
             answers: None,
             yes: Fingerprint::of_bytes(b"shown"),
+            renamed: vec![],
             steps: self.sites.iter().map(|s| s.step.clone()).collect(),
         }
     }
@@ -429,8 +527,22 @@ impl Trial {
         let check = || {
             let (id, path, open) = self.book.places().pop().unwrap();
             let record = self.book.record(&id).unwrap();
-            assert_eq!(record.change, self.change(), "plan at check {path:?}");
+            let mut expected = self.change();
             let at = record.states.iter().position(|s| s[0] == Started).unwrap();
+            for (i, step) in expected.steps.iter_mut().enumerate() {
+                if i < at
+                    && let Some(path) = step.document.file()
+                {
+                    let staged = record.change.steps[i].staged.as_ref().unwrap();
+                    assert_eq!(file::identity(path).as_ref(), Some(&staged.file));
+                    assert!(staged.replaces.is_some());
+                    step.staged = Some(staged.clone());
+                }
+                if let Document::Output { .. } = step.document {
+                    step.edits[0].after.as_mut().unwrap().bytes = None;
+                }
+            }
+            assert_eq!(record.change, expected, "plan at check {path:?}");
             assert!(open, "closed before write {path:?}");
             assert!(
                 last.replace(Some(at)).is_none_or(|i| i < at),
@@ -516,7 +628,9 @@ fn stops<R: Rig>(back: bool, power: bool) {
             let mut expected = vec![];
             for (i, s) in t.sites.iter().enumerate() {
                 let earlier = if back { i > at } else { i < at };
-                let moved = writing && (earlier || (i == at && event == "carried"));
+                // A merge asks the list only once the manuscripts are back.
+                let restored = back && R::ACTION == "merge" && at == 0 && i > 0;
+                let moved = restored || writing && (earlier || (i == at && event == "carried"));
                 expected.push(if moved != back { s.added() } else { s.old.clone() });
                 states.push(match (back, moved) {
                     (_, true) if i == at && !R::MARKED => Unknown,
@@ -566,7 +680,12 @@ fn check<R: Rig>() {
     // The document compares for itself: a spot can change after every look.
     for back in [false, true] {
         let permit = allow(s, back);
-        let done = s.step.document.carrier().carry_out(&all_of(s, &permit), &|_| Ok(()));
+        let done = s
+            .step
+            .document
+            .carrier()
+            .unwrap()
+            .carry_out(&all_of(s, &permit), &|_| Ok(()));
         assert!(done.is_err(), "wrote over a changed spot, back={back} {:?}", s.path);
         assert_eq!(all(), before, "changed before writing, back={back} {:?}", s.path);
     }
@@ -574,13 +693,218 @@ fn check<R: Rig>() {
 
 #[test]
 fn documents() {
+    for power in [true, false] {
+        stops::<Output>(false, power);
+    }
+    let (t, id) = made::<Output>();
+    assert!(!t.book.record(&id).unwrap().undoable());
     check::<Bib>();
+    check::<Latex>();
+    check::<Markdown>();
+    check::<Merge>();
+    check::<Typst>();
     check::<Removing>();
     check::<Renaming>();
     check::<Creating>();
     check::<Invented>();
     check::<Invented<3>>();
     check::<Invented<1, false>>();
+}
+
+#[test]
+fn private_words_end_with_the_question_or_undo() {
+    let t = trial::<Bib>();
+    let request = t.book.propose("App".into(), t.change()).unwrap();
+    t.book.decide(&request, waiting::Became::Declined).unwrap();
+    let abandoned = t.book.begin(t.change()).unwrap();
+    t.twice();
+    assert!(!fs::read_to_string(t.book.place(&abandoned)).unwrap().contains("Lake"));
+    let saved = t
+        .book
+        .make(&t.files.lock().unwrap(), t.change(), &|| Ok(()))
+        .unwrap()
+        .change;
+    let settings = t.book.dir().with_file_name("settings.json");
+    fs::write(&settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
+    crate::recents::clear_disabled(&settings).unwrap();
+    assert!(!t.book.record(&saved).unwrap().undoable());
+    for entry in fs::read_dir(t.book.dir()).unwrap() {
+        let path = entry.unwrap().path();
+        assert!(!fs::read_to_string(&path).unwrap().contains("Lake"), "{path:?}");
+    }
+}
+
+#[test]
+fn a_read_only_last_destination_stops_the_first_swap() {
+    let t = trial::<Merge>();
+    let last = &t.sites.last().unwrap().path;
+    let original = fs::metadata(last).unwrap().permissions();
+    let mut permissions = original.clone();
+    permissions.set_readonly(true);
+    fs::set_permissions(last, permissions).unwrap();
+    let result = t.book.make(&t.files.lock().unwrap(), t.change(), &|| Ok(()));
+    fs::set_permissions(last, original).unwrap();
+    assert!(result.is_err());
+    for site in &t.sites {
+        assert_eq!(site.all(), site.old);
+    }
+}
+
+#[test]
+fn a_stopped_merge_names_both_sides_once() {
+    for at in 1..3 {
+        let t = trial::<Merge>();
+        t.hook(at, "carry", stop);
+        stopped(|| t.make());
+        t.twice();
+        let news = t.news();
+        for (i, site) in t.sites.iter().enumerate() {
+            assert!(
+                news.contains(site.path.file_name().unwrap().to_str().unwrap()),
+                "{news}"
+            );
+            assert_eq!(&site.all(), if i < at { &site.written } else { &site.old });
+        }
+        assert!(t.news().is_empty());
+    }
+}
+
+#[test]
+fn a_citation_added_after_staging_stops_removal() {
+    let (t, id) = made::<Bib>();
+    t.hook(0, "check", |path| {
+        fs::write(path.with_file_name("new.md"), "See [@a0].").unwrap()
+    });
+    let claims = t.book.undo(&t.files.lock().unwrap(), &id, &Default::default()).unwrap();
+    assert!(
+        claims
+            .iter()
+            .any(|c| c.spot == "a0" && c.is == Became::Used && c.by.as_ref().unwrap().ends_with("new.md"))
+    );
+    assert_eq!(t.sites[0].all(), t.sites[0].written);
+}
+
+#[test]
+fn a_stopped_merge_waits_for_the_drive_until_the_person_lets_go() {
+    let t = trial::<Merge>();
+    t.hook(1, "carry", stop);
+    stopped(|| t.make());
+    let list = &t.sites[0];
+    let draft = &t.sites[1];
+    fs::remove_file(&draft.path).unwrap();
+    t.twice();
+    let [(id, path)] = &t.book.waiting_files()[..] else {
+        panic!("missing offer")
+    };
+    assert_eq!(*path, list.path);
+    assert_eq!(t.book.begin(t.change()).unwrap_err().kind(), WriteProblem::MergeHalfway);
+    assert!(t.book.let_go(path, Some(&Fingerprint::of_bytes(b"another"))).is_err());
+    assert!(t.book.let_go(path, Some(id)).unwrap().contains(&draft.path));
+    t.twice();
+    assert_eq!(t.states(id), [Done, Unknown, NotDone]);
+    assert_eq!(list.all(), list.written);
+    assert!(!draft.path.exists());
+    assert_eq!(t.sites[2].all(), t.sites[2].old);
+}
+
+#[test]
+fn a_stop_after_an_item_may_have_reached_zotero_never_repeats_it() {
+    let t = trial::<Bib>();
+    let library = ibis_core::contract::LibraryId::new("invented").unwrap();
+    let question = Fingerprint::of_bytes(b"asked");
+    let step = zotero::step(&library, "VANT2345", question.clone(), None, None);
+    let mut change = Change::by_person("give-keys", "Give keys".into(), vec![step]).unwrap();
+    change.answers = Some(question.clone());
+    let id = t.book.begin(change).unwrap();
+    t.book.start(&id, 0).unwrap();
+    disk::cut_power();
+    t.twice();
+    assert_eq!(t.states(&id), [Unknown]);
+    assert!(t.book.start(&id, 0).is_err());
+    t.book.received(&question, &library, "OTHER456").unwrap();
+    assert_eq!(t.states(&id), [Unknown]);
+    t.book.received(&question, &library, "VANT2345").unwrap();
+    assert_eq!(t.states(&id), [Done]);
+}
+
+#[test]
+fn retry_an_extraction_undo_at_each_record_prefix() {
+    use crate::request::BibRequest;
+    use crate::write::bibtools::BibResult;
+    use ibis_core::contract::write::WriteStatus;
+
+    let original = "@book{fen,title={Invented Beacon}}\n";
+    let extracted = "@book{vale,title={Invented Atlas}}\n";
+    let edited = "@book{lin,title={Invented Garden}}\n";
+    // Before the swap the record can end at Done, Undo or Staged.
+    for lines in 0..=2 {
+        for edit in [false, true] {
+            let dir = crate::test_support::scratch().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let settings = root.join("settings.json");
+            let book = Proposals::beside(&settings).logbook();
+            let engine = crate::Engine::new()
+                .unwrap()
+                .with_online_settings(settings)
+                .with_documents_in_process();
+            let path = root.join("refs.bib");
+            fs::write(&path, original).unwrap();
+            fs::write(root.join("library.bib"), extracted).unwrap();
+            fs::write(root.join("draft.tex"), "\\cite{vale}\n\\bibliography{library}\n").unwrap();
+            let run = |request: &BibRequest| engine.bib(request, &Cancellation::default()).unwrap();
+            let extract = |apply| {
+                run(&BibRequest::Extract {
+                    path: root.join("library.bib"),
+                    document: root.join("draft.tex"),
+                    to: path.clone(),
+                    apply,
+                })
+            };
+            let BibResult::Preview(plan) = extract(None) else {
+                panic!("preview")
+            };
+            let BibResult::Applied(done) = extract(Some(plan.changes.confirm)) else {
+                panic!("extract")
+            };
+            let token = done.undo.unwrap();
+            let before = fs::read(book.place(&token)).unwrap().len();
+            let undo = BibRequest::Undo {
+                path: path.clone(),
+                token: token.clone(),
+            };
+            let retry = || run(&undo).outcome(&undo).unwrap().status;
+            when(&path, "checked", stop);
+            stopped(retry);
+            let open = book.place(&token);
+            let bytes = fs::read(&open).unwrap();
+            // Read every cut and retry once per distinct record.
+            let mut cuts = Vec::new();
+            let mut last = None;
+            for n in before..=bytes.len() {
+                let Read::Known(record) = read(&bytes[..n], true) else {
+                    panic!("byte {n}")
+                };
+                let state = (record.change.steps, record.states, record.originals, record.back);
+                if last.as_ref() != Some(&state) {
+                    cuts.push(n);
+                    last = Some(state);
+                }
+            }
+            assert_eq!(cuts.len(), 3);
+            fs::write(&open, &bytes[..cuts[lines]]).unwrap();
+            assert_eq!(fs::read_to_string(&path).unwrap(), extracted);
+            if edit {
+                fs::write(&path, edited).unwrap();
+                for _ in 0..2 {
+                    assert_eq!(retry(), WriteStatus::Refused);
+                    assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+                }
+                fs::write(&path, extracted).unwrap();
+            }
+            assert_eq!(retry(), WriteStatus::Undone, "lines {lines}, edited {edit}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        }
+    }
 }
 
 // Undo replaces the record at the end. Keep the lines before that happens.
@@ -606,6 +930,9 @@ fn every_record_prefix() {
                 .split(|b| *b == b'\n')
                 .any(|line| matches!(serde_json::from_slice(line), Ok(Line::Step {is, ..}) if is.contains(&state)))
         };
+        let undo = bytes[..n]
+            .split(|b| *b == b'\n')
+            .any(|line| matches!(serde_json::from_slice(line), Ok(Line::Undo { .. })));
         let words = if back { s.old.clone() } else { s.added() };
         s.put(&words);
         fs::write(&open, &bytes[..n]).unwrap();
@@ -624,6 +951,9 @@ fn every_record_prefix() {
                 t.states(&id),
                 [if back {
                     TakenBack
+                } else if undo {
+                    // The words are back, but the file that Undo started from is gone.
+                    Unknown
                 } else if has(Done) {
                     Done
                 } else if has(Started) {
@@ -647,6 +977,38 @@ fn a_late_change_spares_independent_steps() {
     assert_eq!(s[0].all(), "old Hill\na0 Sea\n", "a0 changed after check");
     assert_eq!(s[1].all(), s[1].old, "a1 needs a0");
     assert_eq!(s[2].all(), s[2].added(), "a2 is independent");
+}
+
+#[test]
+fn a_later_step_needs_the_entry_to_still_be_there() {
+    let t = trial::<Invented<3>>();
+    t.hook(0, "carried", |path| page(path, |p| p.words = "old Hill\n".into()));
+    let id = t.make();
+    assert_eq!(t.states(&id), [Done, NotDone, Done]);
+    assert_eq!(t.sites[1].all(), t.sites[1].old);
+}
+
+#[test]
+fn the_same_document_does_not_make_it_the_same_step() {
+    let t = trial::<Bib>();
+    let s = &t.sites[0];
+    let permit = allow(s, false);
+    let mut other = s.step.clone();
+    other.edits.pop();
+    let order = other.order(&permit, &[Started]);
+    assert!(order.moves(&other.document).is_err());
+}
+
+#[test]
+fn an_open_change_holds_its_file_against_undo_too() {
+    let (t, id) = made::<Bib>();
+    let files = t.files.lock().unwrap();
+    t.book.begin(t.change()).unwrap();
+    assert_eq!(
+        t.book.undo(&files, &id, &Cancellation::default()).unwrap_err().kind(),
+        WriteProblem::Busy
+    );
+    assert_eq!(t.sites[0].all(), t.sites[0].added());
 }
 
 #[test]
@@ -677,7 +1039,7 @@ fn one_writer_and_no_late_answer() {
     let mut p = t.book.start(&id, 0).unwrap();
     p.until = 0;
     let s = &t.sites[0];
-    let c = s.step.document.carrier();
+    let c = s.step.document.carrier().unwrap();
     assert!(c.carry_out(&all_of(s, &p), &|_| p.check()).is_err(), "late write");
     t.book.ended(&p, Done).unwrap();
     assert_eq!(t.states(&id), [Started], "late Done");
@@ -701,7 +1063,11 @@ fn a_foreign_permit_has_no_say() {
 }
 #[test]
 fn equal_words_at_the_last_check_are_not_ours() {
-    let t = trial::<Bib>();
+    equal_words::<Bib>();
+    equal_words::<Markdown>();
+}
+fn equal_words<R: Rig>() {
+    let t = trial::<R>();
     let s = &t.sites[0];
     let theirs = "% Note\n".to_owned() + &s.added();
     let check = || {
@@ -801,6 +1167,56 @@ fn a_stop_between_trades_keeps_the_other_save() {
     t.twice();
     assert_eq!((s.all(), t.states(&id)), (theirs, vec![NotDone]), "between trades");
 }
+
+/// The open record as it stood just before a file traded places.
+pub(crate) struct Begun(PathBuf, Vec<u8>);
+impl Begun {
+    pub(crate) fn leave(&self, store: &Proposals) {
+        let book = store.logbook();
+        let done = self
+            .0
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .strip_prefix(OPEN)
+            .unwrap();
+        let _ = fs::remove_file(book.dir.join(done));
+        fs::write(&self.0, &self.1).unwrap();
+    }
+}
+
+pub(crate) fn begun_undo(files: &Locked, id: &Fingerprint) -> Begun {
+    let book = files.logbook();
+    let record = book.record(id).unwrap();
+    let step = &record.change.steps[0];
+    let path = step.document.file().unwrap();
+    if step
+        .document
+        .carrier()
+        .unwrap()
+        .look(step)
+        .unwrap()
+        .now
+        .contains(&Now::After)
+    {
+        when(path, "carry", stop);
+        stopped(|| book.undo(files, id, &Cancellation::default()).unwrap());
+    } else {
+        book.undo(files, id, &Cancellation::default()).unwrap();
+    }
+    let path = book.place(id);
+    let bytes = fs::read(&path).unwrap();
+    Begun(path, bytes)
+}
+
+pub(crate) fn before_write(files: &Locked, step: Step) {
+    let path = step.document.file().unwrap();
+    when(path, "carry", stop);
+    let plan = Change::by_person("import", "Import".into(), vec![step]).unwrap();
+    stopped(|| files.logbook().make(files, plan, &|| Ok(())).unwrap());
+}
+
 #[test]
 fn an_unstarted_change_cannot_undo_a_coauthors_identical_save() {
     // The first step of a change, and a later one after a stop between the two.
@@ -843,6 +1259,18 @@ fn creating_never_takes_another_files_name_or_identity() {
         assert_eq!(s.all(), theirs);
         assert!(t.book.undoable().is_empty());
     }
+    let t = trial::<Creating>();
+    let s = &t.sites[0];
+    t.hook(0, "checked", |path| {
+        fs::write(path, LIST).unwrap();
+        stop(path);
+    });
+    stopped(|| t.make());
+    t.twice();
+    assert!(!t.book.is_open());
+    assert!(t.book.undoable().is_empty());
+    assert_eq!(s.all(), LIST);
+
     let (t, id) = made::<Creating>();
     let s = &t.sites[0];
     fs::rename(&s.path, s.path.with_extension("aside")).unwrap();
@@ -853,6 +1281,28 @@ fn creating_never_takes_another_files_name_or_identity() {
     assert_eq!(s.all(), LIST);
 }
 
+#[cfg(not(windows))]
+#[test]
+fn a_stopped_removal_restores_the_save_it_moved_aside() {
+    let (t, id) = made::<Creating>();
+    let s = &t.sites[0];
+    t.hook(0, "checked", stop);
+    stopped(|| t.undo(&id));
+    let record = t.book.record(&id).unwrap();
+    let step = &record.change.steps[0];
+    let aside = file::removal_path(&s.path, step.created.as_ref().unwrap(), &step.mark).unwrap();
+    fs::rename(&s.path, s.path.with_extension("original")).unwrap();
+    s.put("Another save");
+    ibis_os::atomic_file::rename_free(&s.path, &aside).unwrap();
+    for _ in 0..2 {
+        drop(t.files.lock().unwrap());
+        assert_eq!(s.all(), "Another save");
+        assert!(!aside.exists());
+        assert!(!t.book.is_open());
+        assert!(t.book.undoable().is_empty());
+    }
+}
+
 #[test]
 fn removing_checks_the_users_that_would_remain() {
     let mut t = trial::<Removing>();
@@ -860,7 +1310,7 @@ fn removing_checks_the_users_that_would_remain() {
     let old = s
         .old
         .replace("@preamble", "@inbook{child,crossref={a0},publisher=bay}\n@preamble");
-    *s = list(s.path.parent().unwrap(), Some(&old), &s.result);
+    *s = list(s.path.parent().unwrap(), Some(&old), &s.written);
     assert_eq!(s.step.edits.len(), 3);
     let id = t.make();
     let s = &t.sites[0];

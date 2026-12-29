@@ -111,7 +111,7 @@ impl Engine {
                 return refused(data, MarkRefusal::Unreadable);
             }
         };
-        match output.create(&written, cancel) {
+        match output.create(self.settings_path(), "mark-authorities", &written, cancel) {
             Ok(()) => {}
             Err(CopyError::Engine(failure)) => return Err(failure),
             Err(CopyError::OutputExists) => return refused(data, MarkRefusal::OutputExists),

@@ -369,7 +369,7 @@ impl Engine {
                 return Ok(Err(PagesRefusal::Changed));
             }
         }
-        if let Err(reason) = output.create(&copy, cancel) {
+        if let Err(reason) = output.create(self.settings_path(), "correct-pages", &copy, cancel) {
             return refused(reason, cancel);
         }
         Ok(Ok(PagesWritten {

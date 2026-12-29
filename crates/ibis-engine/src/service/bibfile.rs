@@ -7,9 +7,9 @@
 //! Ibis only replaces a file it wrote before, which its first line says.
 use super::share::written;
 use super::*;
+use crate::logbook::output;
 use crate::request::ItemSelector;
 use ibis_core::syntax::BibDialect;
-use ibis_os::atomic_file::AtomicFile;
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
@@ -555,7 +555,7 @@ impl Destination {
         &mut self,
         bytes: &[u8],
         settings: Option<&Path>,
-        stands: impl FnOnce() -> bool,
+        stands: impl Fn() -> bool,
     ) -> Result<bool, EngineError> {
         if let Some(held) = &self.held {
             if plain(held).as_bytes() == bytes {
@@ -571,55 +571,30 @@ impl Destination {
         self.place(bytes, settings, stands).map(|()| true)
     }
 
-    /// Replace exactly what was read. `stands` has the last word, once the disk
-    /// holds the new file and no other Ibis can write this one: the lock is
-    /// beside `settings`. No system refuses other apps for the last two calls,
-    /// the look at the file's time and the rename.
+    /// Replace exactly what was read, while the source still stands.
     pub(crate) fn place(
         &mut self,
         bytes: &[u8],
         settings: Option<&Path>,
-        stands: impl FnOnce() -> bool,
+        stands: impl Fn() -> bool,
     ) -> Result<(), EngineError> {
-        let failed = |failure: std::io::Error| written(&failure);
-        let changed = || refused(ErrorReason::DestinationChanged);
+        use crate::write::WriteProblem;
+        use ibis_os::atomic_file::AtomicFile;
+        let failed = || refused(ErrorReason::DestinationUnwritable);
         let staged = AtomicFile::export(&self.path, bytes)
             .and_then(AtomicFile::stored)
-            .map_err(failed)?;
-        let lock = settings.map(lock).transpose()?.flatten();
-        if let Some(lock) = &lock {
-            crate::write::change::may_write(lock, &self.path)?;
-        }
-        if !stands() {
-            return Err(ErrorCode::Cancelled.into());
-        }
-        if self.held.is_some() {
-            let time = || std::fs::metadata(&self.path).and_then(|file| Ok((file.len(), file.modified()?)));
-            let seen = time().map_err(failed)?;
-            if self.moved_on() || time().map_err(failed)? != seen {
-                return Err(changed());
-            }
-            staged.replace().map_err(failed)?;
-        } else {
-            staged.create().map_err(|failure| match failure.kind() {
-                std::io::ErrorKind::AlreadyExists => changed(),
-                _ => failed(failure),
-            })?;
-        }
+            .map_err(|_| failed())?;
+        let before = self.held.as_deref().map(ibis_core::contract::Fingerprint::of_bytes);
+        let step = output::stored(&self.path, before, staged).map_err(|_| failed())?;
+        let check = || stands().then_some(()).ok_or_else(|| WriteProblem::Cancelled.into());
+        output::export(settings, "export-bibliography", step, &check).map_err(|error| match error.kind() {
+            WriteProblem::Changed => refused(ErrorReason::DestinationChanged),
+            WriteProblem::Cancelled => ErrorCode::Cancelled.into(),
+            _ => failed(),
+        })?;
         self.held = Some(bytes.to_vec());
         Ok(())
     }
-}
-
-/// The one lock for every change to a `.bib`, so a save elsewhere in Ibis never
-/// comes between the last look at a kept file and its replacement.
-fn lock(settings: &Path) -> Result<Option<crate::write::Locked>, EngineError> {
-    // No data folder yet, so no other Ibis writes a file.
-    if !settings.parent().is_some_and(Path::is_dir) {
-        return Ok(None);
-    }
-    let lock = crate::write::Proposals::beside(settings).lock();
-    lock.map(Some).map_err(|_| refused(ErrorReason::DestinationUnwritable))
 }
 
 fn refused(reason: ErrorReason) -> EngineError {

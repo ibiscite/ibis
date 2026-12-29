@@ -23,6 +23,7 @@ impl Fixture {
         let engine = Engine::new()
             .unwrap()
             .without_file_watches()
+            .with_online_settings(path.with_file_name("settings.json"))
             .with_documents_in_process();
         engine.open_file(&path, &Cancellation::default()).unwrap();
         Self { engine, folder }
@@ -614,7 +615,9 @@ fn an_export_keeps_alias_selections_and_reports_duplicate_output_keys() {
                 _ => {}
             }
         }
-        fixture.engine = Engine::from_snapshot(Arc::new(Snapshot::new(objects).unwrap())).with_documents_in_process();
+        fixture.engine = Engine::from_snapshot(Arc::new(Snapshot::new(objects).unwrap()))
+            .with_online_settings(fixture.folder.path().join("settings.json"))
+            .with_documents_in_process();
         let draft = fixture.file("draft.md", "[@oldvale; @oldfen; @oldervale; @aster2025].\n");
         let destination = draft.with_file_name("references.json");
         let ExportResult::Exported {

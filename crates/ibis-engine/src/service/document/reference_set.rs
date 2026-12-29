@@ -2,11 +2,11 @@
 //! ordinary CSL-JSON. A pin reserves one key even after it is forgotten.
 use super::*;
 use crate::error;
+use crate::logbook::output;
 use crate::recents::CitedVersion;
 use crate::write::{CollectionReport, KeyStyle, WriteProblem, zotero::Citation};
 use ibis_core::contract::LibraryId;
 use ibis_core::contract::Record;
-use ibis_os::atomic_file::AtomicFile;
 use ibis_sources::bibtex_edit::BibFile;
 
 const MAX_PINS: usize = 20_000;
@@ -162,29 +162,6 @@ fn path_and_scope(path: &Path) -> Result<(PathBuf, String), EngineError> {
     let destination = on_disk(parent.join(path.file_name().ok_or_else(unavailable)?));
     let scope = Fingerprint::of_bytes(destination.as_os_str().as_encoded_bytes());
     Ok((destination, scope.as_str().to_owned()))
-}
-
-fn write_if_same(
-    stage: fn(&Path, &[u8]) -> std::io::Result<AtomicFile>,
-    path: &Path,
-    before: Option<&[u8]>,
-    after: &[u8],
-    limit: u64,
-    cancel: &Cancellation,
-) -> Result<(), EngineError> {
-    let staged = stage(path, after)
-        .and_then(AtomicFile::stored)
-        .map_err(|_| unavailable())?;
-    if read_optional(path, limit, cancel)?.as_deref() != before {
-        return Err(unavailable());
-    }
-    cancel.check()?;
-    if before.is_some() {
-        staged.replace()
-    } else {
-        staged.create()
-    }
-    .map_err(|_| unavailable())
 }
 
 pub(super) fn key(record: &Value) -> Option<&str> {
@@ -353,7 +330,7 @@ impl Engine {
         }
         let (path, scope) = path_and_scope(&request.path)?;
         let store = self.project_store().map_err(|_| unavailable())?;
-        let _lock = store.lock().map_err(|_| unavailable())?;
+        let files = store.lock().map_err(|_| unavailable())?;
         let pins_path = store.dir().with_file_name("project-keys.json");
         let saved = read_optional(&pins_path, MAX_PINS_BYTES as u64, cancel)?;
         let mut pins: Pins = saved
@@ -375,6 +352,7 @@ impl Engine {
         let mut pins_changed = false;
         let forgetting = matches!(request.edit, ReferenceSetEdit::Forget { .. });
         let mut reviewed_snapshot = None;
+        let mut project = None;
         let answer = match &request.edit {
             ReferenceSetEdit::ZoteroCollection { .. } | ReferenceSetEdit::UndoZoteroCollection { .. } => unreachable!(),
             ReferenceSetEdit::Cited { key, confirm } => {
@@ -433,13 +411,23 @@ impl Engine {
                     .map(BibFile::read)
                     .transpose()
                     .map_err(|_| unavailable())?;
-                let style = match bibliography {
-                    Some(path) => {
-                        let library = ibis_sources::load_file(path).map_err(|_| unavailable())?;
-                        KeyStyle::infer(library.snapshot.objects())
-                    }
-                    None => KeyStyle::default(),
-                };
+                let library = bibliography
+                    .as_ref()
+                    .zip(bib_text.as_deref())
+                    .map(|(path, text)| {
+                        project = Some(crate::logbook::Relied {
+                            document: crate::logbook::Document::Bib { path: path.clone() },
+                            spot: String::new(),
+                            print: Some(Fingerprint::of_bytes(text.as_bytes())),
+                        });
+                        ibis_sources::load_text(ibis_sources::library_id(path), "library.bib", text)
+                            .map_err(|_| unavailable())
+                    })
+                    .transpose()?;
+                let style = library
+                    .as_ref()
+                    .map(|l| KeyStyle::infer(l.snapshot.objects()))
+                    .unwrap_or_default();
                 let mut library_keys = HashSet::new();
                 for object in snapshot.objects() {
                     if let LibraryObject::Record(record) = &object.object {
@@ -498,6 +486,28 @@ impl Engine {
                             key
                         }
                     };
+                    if let Some(library) = &library {
+                        let mut owners = library
+                            .snapshot
+                            .objects()
+                            .iter()
+                            .filter_map(|o| o.object.as_record())
+                            .filter(|r| {
+                                r.citation_keys.iter().any(|k| k.value.eq_ignore_ascii_case(&key))
+                                    || r.aliases.iter().any(|k| k.eq_ignore_ascii_case(&key))
+                            });
+                        let conflict = match owners.next() {
+                            Some(owner) => {
+                                owners.next().is_some()
+                                    || !owner.answers_to(&key)
+                                    || ibis_sources::project::another_work(record, owner)
+                            }
+                            None => file.as_ref().is_some_and(|file| file.key_taken(&key)),
+                        };
+                        if conflict || library.cut_short {
+                            return Ok(ReferenceSetResult::KeyChanged { key });
+                        }
+                    }
                     if let Some(previous) = records
                         .iter()
                         .find(|record| self::key(record).is_some_and(|old| old.eq_ignore_ascii_case(&key)))
@@ -519,8 +529,8 @@ impl Engine {
         let after = self.write_set_records(records, cancel)?;
         // A save dialog can outlive a file edit or an in-memory library refresh.
         // Check the source bytes too, even if no file watcher has published them.
-        if let Some(snapshot) = reviewed_snapshot
-            && (!self.reads_current_files() || !Arc::ptr_eq(&snapshot, &self.snapshot()?))
+        if let Some(snapshot) = &reviewed_snapshot
+            && (!self.reads_current_files() || !Arc::ptr_eq(snapshot, &self.snapshot()?))
         {
             return Ok(ReferenceSetResult::Unavailable {});
         }
@@ -533,34 +543,40 @@ impl Engine {
         } else {
             None
         };
-        let save_pins = || {
-            if let Some(bytes) = &pins_after {
-                write_if_same(
-                    AtomicFile::new,
-                    &pins_path,
-                    saved.as_deref(),
-                    bytes,
-                    MAX_PINS_BYTES as u64,
-                    cancel,
-                )?;
-            }
-            Ok::<_, EngineError>(())
-        };
-        if !forgetting {
-            save_pins()?;
+        let mut inputs = vec![
+            output::input(&pins_path, saved.as_deref()),
+            output::input(&path, before.as_deref()),
+        ];
+        inputs.extend(project);
+        let mut steps = Vec::new();
+        if let Some(bytes) = &pins_after
+            && Some(bytes) != saved.as_ref()
+        {
+            steps.push(output::step(&pins_path, saved.as_deref(), bytes, true));
         }
         if before.as_deref() != Some(after.as_bytes()) && (!forgetting || before.is_some()) {
-            write_if_same(
-                AtomicFile::export,
-                &path,
-                before.as_deref(),
-                after.as_bytes(),
-                MAX_SET_BYTES,
-                cancel,
-            )?;
+            steps.push(output::step(&path, before.as_deref(), after.as_bytes(), false));
         }
-        if forgetting {
-            save_pins()?;
+        // A stop can leave a key reserved without a record, never a new
+        // record whose key is still free. Forget in the opposite order.
+        let action = if forgetting {
+            steps.reverse();
+            "forget-reference"
+        } else {
+            "save-reference-set"
+        };
+        let check = || {
+            cancel.check().map_err(|_| WriteProblem::Cancelled)?;
+            if let Some(snapshot) = &reviewed_snapshot
+                && (!self.reads_current_files() || !self.snapshot().is_ok_and(|now| Arc::ptr_eq(snapshot, &now)))
+            {
+                return Err(WriteProblem::Changed.into());
+            }
+            Ok(())
+        };
+        if output::save(&files, action, steps, &inputs, &check).is_err() {
+            cancel.check()?;
+            return Err(unavailable());
         }
         Ok(answer)
     }
@@ -807,8 +823,81 @@ fn project_pins_stay_private_on_creation_and_replacement() {
     use std::os::unix::fs::PermissionsExt;
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().canonicalize().unwrap().join("project-keys.json");
-    for before in [None, Some(b"{}".as_slice())] {
-        write_if_same(AtomicFile::new, &path, before, b"{}", 1024, &Cancellation::default()).unwrap();
+    let files = crate::write::Proposals::beside(&path).lock().unwrap();
+    for (before, after) in [(None, b"{}".as_slice()), (Some(b"{}".as_slice()), b"{ }".as_slice())] {
+        let step = output::step(&path, before, after, true);
+        output::save(&files, "save-reference-set", vec![step], &[], &|| Ok(())).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), after);
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     }
+}
+
+#[test]
+fn a_native_key_also_has_to_belong_to_the_work_in_the_project() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().canonicalize().unwrap();
+    let engine = Engine::new().unwrap().with_online_settings(dir.join("settings.json"));
+    let library = dir.join("library.bib");
+    let project = dir.join("project.bib");
+    std::fs::write(&library, "@book{bay,title={Invented Cove},doi={10.5555/cove}}").unwrap();
+    std::fs::write(&project, "@book{bay,title={Other Maps},doi={10.5555/maps}}").unwrap();
+    let cancel = Cancellation::default();
+    engine.open_file(&library, &cancel).unwrap();
+    let request = ReferenceSetRequest {
+        path: dir.join("set.json"),
+        edit: ReferenceSetEdit::Mint {
+            items: vec![ItemSelector::Key("bay".into())],
+            bibliography: Some(project.clone()),
+        },
+    };
+    assert!(matches!(
+        engine.edit_reference_set(&request, &cancel),
+        Ok(ReferenceSetResult::KeyChanged { .. })
+    ));
+    assert!(!request.path.exists());
+    std::fs::write(&project, "@book{hill,title={Hill}}").unwrap();
+    crate::logbook::laws::when(&request.path, "check", |path| {
+        std::fs::write(path.with_file_name("project.bib"), "@book{bay,title={Other Maps}}").unwrap();
+    });
+    assert!(engine.edit_reference_set(&request, &cancel).is_err());
+    assert!(!request.path.exists());
+    assert!(std::fs::read_to_string(project).unwrap().contains("Other Maps"));
+}
+
+#[test]
+fn a_pinned_key_is_checked_again_in_the_project() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().canonicalize().unwrap();
+    let engine = Engine::new().unwrap().with_online_settings(dir.join("settings.json"));
+    let library = dir.join("library.json");
+    let project = dir.join("project.bib");
+    std::fs::write(
+        &library,
+        r#"[{"type":"book","id":"one","title":"Invented Cove","DOI":"10.5555/cove"}]"#,
+    )
+    .unwrap();
+    std::fs::write(&project, "@book{hill,title={Hill}}").unwrap();
+    let cancel = Cancellation::default();
+    engine.open_file(&library, &cancel).unwrap();
+    let snapshot = engine.snapshot().unwrap();
+    let item = snapshot.objects()[0].object.as_record().unwrap();
+    assert!(item.citation_key().unwrap().is_none());
+    let request = ReferenceSetRequest {
+        path: dir.join("set.json"),
+        edit: ReferenceSetEdit::Mint {
+            items: vec![ItemSelector::Id(item.id.clone())],
+            bibliography: Some(project.clone()),
+        },
+    };
+    let ReferenceSetResult::Saved { keys } = engine.edit_reference_set(&request, &cancel).unwrap() else {
+        panic!()
+    };
+    std::fs::write(
+        &project,
+        format!("@book{{{},title={{Other Maps}},doi={{10.5555/maps}}}}", keys[0]),
+    )
+    .unwrap();
+    assert!(
+        matches!(engine.edit_reference_set(&request,&cancel), Ok(ReferenceSetResult::KeyChanged{key}) if key == keys[0])
+    );
 }
