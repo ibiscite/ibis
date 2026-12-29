@@ -1,5 +1,5 @@
 //! The Ibis window uses native navigation for the Library, documents and review.
-//! The engine owns the sections, words and jobs. The window draws updates from the shared relay.
+//! The engine owns the sections, words and jobs. The window draws updates from the engine.
 //! A single entry is reviewed beside its finding or tool. Review Changes shows a batch for one file.
 use crate::engine::{Process, Stream};
 use crate::layout_tokens::design;
@@ -2266,7 +2266,7 @@ mod tests {
             Some(home.library.source_generation.get())
         );
 
-        // Supply the read's answer before the main loop can contact a relay.
+        // Supply the read's answer before the main loop can contact the engine.
         home.generation.set(home.generation.get() + 1);
         home.library.reading.set(false);
         home.overview.replace(Some(
@@ -2320,7 +2320,7 @@ mod tests {
         home.saved_document.replace(Some(path.into()));
         home.read_saved_document();
         assert!(home.busy.get() && home.reports.borrow()[index].is_some());
-        // Supply the answer before the main loop can contact a relay.
+        // Supply the answer before the main loop can contact the engine.
         home.generation.set(home.generation.get() + 1);
         home.library.reading.set(false);
         let answer = |report: Option<HomeReport>| HomeJobState {

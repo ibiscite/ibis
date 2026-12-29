@@ -1,0 +1,37 @@
+[package]
+name = "ibis-link"
+description = "Same-user connection to the Ibis engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+ibis-core = { path = "../ibis-core" }
+ibis-os = { path = "../ibis-os" }
+semver = "1.0.28"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32.0", default-features = false, features = ["fs", "poll", "socket", "user"] }
+
+[target.'cfg(windows)'.dependencies]
+tokio = { version = "1.54.1", features = ["net", "rt-multi-thread", "sync", "time"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+panic = "deny"
+unused_result_ok = "deny"
+expect_used = "warn"

@@ -98,7 +98,7 @@ impl Process {
         {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
-            super::super::inheritance::restrict(command).map_err(|_| RenderError::Unavailable)?;
+            ibis_os::inheritance::restrict(command).map_err(|_| RenderError::Unavailable)?;
         }
         Ceiling::prepare(command);
         let mut child = command.spawn().map_err(|_| RenderError::Unavailable)?;

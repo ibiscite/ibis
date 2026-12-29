@@ -16,12 +16,7 @@ enum LinkError: LocalizedError, Equatable {
     }
 }
 
-/// One ordered stream of engine turns. Its owner drops it on any malformed
-/// or incomplete reply.
 protocol EngineLink: AnyObject {
-    var deadline: ContinuousClock.Instant { get set }
-    func send(_ body: Data) throws
-    func receive() throws -> Data
     var peerIsOpen: Bool { get }
 }
 
@@ -154,10 +149,7 @@ private final class EngineInbox: @unchecked Sendable {
     }
 }
 
-/// The bundled `ibis` on the app's standard streams, the same way in as on
-/// Windows and Linux: `__picker_daemon` relays to the warm
-/// engine, holds the delivery fence and, when no engine of this build can be
-/// used, serves the app from an engine of its own.
+/// The Word add-in server reports readiness on its standard output.
 final class EngineProcess: EngineLink {
     private let process: Process
     private let toEngine: FileHandle
@@ -166,7 +158,7 @@ final class EngineProcess: EngineLink {
 
     private let inbox = EngineInbox()
 
-    init(binary: URL, configuration: URL?, arguments: [String], multiplexed: Bool = false,
+    init(binary: URL, configuration: URL?, arguments: [String],
          changed: (@Sendable (Result<Data, Error>) -> Void)? = nil) throws {
         let input = Pipe()
         let output = Pipe()
@@ -202,19 +194,11 @@ final class EngineProcess: EngineLink {
         self.frames = frames
         DispatchQueue.global(qos: .userInitiated).async { [inbox] in
             defer { try? fromEngine.close() }
-            if multiplexed, let changed {
-                do {
-                    while true { changed(.success(try frames.receive())) }
-                } catch {
-                    changed(.failure(error))
-                }
-            } else {
-                inbox.read(frames, changed: changed)
-            }
+            inbox.read(frames, changed: changed)
         }
     }
 
-    /// Closing input lets the relay release its channels. Foundation reaps its child.
+    /// Foundation reaps the child.
     deinit {
         try? toEngine.close()
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(200)) { [process] in

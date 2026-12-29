@@ -79,18 +79,18 @@ def engine_child(pid):
     for task in Path(f"/proc/{pid}/task").iterdir():
         with suppress(FileNotFoundError, ProcessLookupError):
             children.update((task / "children").read_text().split())
-    relays = [int(child) for child in children if executable(child) == engine]
-    assert len(relays) <= 1, "the installed app started more than one relay"
-    return next(iter(relays), None)
+    engines = [int(child) for child in children if executable(child) == engine]
+    assert len(engines) <= 1, "the installed app started more than one engine"
+    return next(iter(engines), None)
 
 
 def quit_picker(pid):
     child = check.wait(lambda: engine_child(pid), "the installed picker did not start its adjacent engine")
     args = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
-    assert args == [os.fsencode(engine), b"__picker_daemon", b"--app", b""], "the adjacent engine was not a picker relay"
+    assert args == [os.fsencode(engine), b"__app_engine", b""], "the adjacent engine did not start in app mode"
     check.key("ctrl+q")
     check.wait(lambda: executable(pid) != app and executable(child) != engine,
-               "quitting left the installed picker or relay running")
+               "quitting left the installed picker or engine running")
 
 
 def choose_library(desktop, frame, press, button_id, path):

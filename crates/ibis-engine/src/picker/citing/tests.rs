@@ -359,6 +359,34 @@ fn nothing_written_changes_nothing_and_a_doubt_is_never_repeated_by_itself() {
 }
 
 #[test]
+fn page_during_search_only_opens_for_the_work_still_on_screen() {
+    use ibis_core::contract::picking::PickerTouch;
+    for (next, same) in [("lantern", true), ("quartz", false)] {
+        for late in [false, true] {
+            let mut desk = Desk::new(LIBRARY);
+            desk.search("lante");
+            desk.type_only(next);
+            let scene = desk.session.scene(None, false, "APA", &[]);
+            assert!(scene.searching && scene.marked.is_some());
+            if late {
+                desk.settle();
+            }
+            let press = desk.session.resolve(
+                scene.number,
+                PickerTouch::Button {
+                    id: "cmd-Page".into(),
+                    on: None,
+                },
+            );
+            desk.press_on(scene.number, press);
+            let settled = desk.settle();
+            assert_eq!(settled.shown.panel.is_some(), same);
+            assert!(desk.orders.is_empty() && settled.shown.added.is_empty());
+        }
+    }
+}
+
+#[test]
 fn a_click_cites_the_row_it_hit() {
     let mut desk = Desk::new(LIBRARY);
     over_an_app(&mut desk, |_| {});

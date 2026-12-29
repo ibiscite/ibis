@@ -1,7 +1,7 @@
 //! Native command intents shared by the socket client and the in-process CLI.
 //! Public RPC connections go straight to the engine's method dispatcher.
 use crate::app_libraries::Selection;
-use crate::{Failure, daemon, keys, settings_backup, sources, writings};
+use crate::{Failure, keys, settings_backup, sources, writings};
 use ibis_core::contract::{
     CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, LibraryId, Problem, SnapshotObject,
 };
@@ -12,6 +12,7 @@ use ibis_engine::{
     Cancellation, DispatchResult, Engine, FileLoads, Formatting, LibrariesResult, LibraryInfo, Method, Reply,
     SourceWarning, WritingCitation,
 };
+use ibis_link::transport::{Connection, Endpoint};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,7 +31,7 @@ fn pdf_reader() -> Option<ibis_sources::pdf::PdfReader> {
     };
     // The page helper: Vision and PDFKit on the Mac, Windows' PDF and OCR on
     // Windows, Poppler and Tesseract on Linux once both are installed.
-    let helper = daemon::Endpoint::installation(&program).join(if cfg!(windows) {
+    let helper = Endpoint::installation(&program).join(if cfg!(windows) {
         "IbisOCR.exe"
     } else if cfg!(target_os = "macos") {
         "IbisMacOCR"
@@ -441,7 +442,7 @@ pub(super) enum Backend<'a> {
 }
 
 pub(super) struct Remote {
-    pub connection: Option<daemon::Connection>,
+    pub connection: Option<Connection>,
     pub setup: Vec<Intent>,
     /// This process's own engine, which answers a request that can be asked
     /// again once the shared engine cannot.
@@ -461,9 +462,9 @@ fn offline() -> EngineError {
 }
 
 impl Remote {
-    pub fn connect(&mut self) -> Result<&mut daemon::Connection, EngineError> {
+    pub fn connect(&mut self) -> Result<&mut Connection, EngineError> {
         if self.connection.is_none() {
-            let mut connection = daemon::Endpoint::client().map_err(|_| offline())?;
+            let mut connection = Endpoint::client().map_err(|_| offline())?;
             for intent in &self.setup {
                 request::<Value>(&mut connection, intent).map_err(|_| offline())??;
             }
@@ -550,7 +551,7 @@ impl Remote {
 }
 
 fn request<T: DeserializeOwned>(
-    connection: &mut daemon::Connection,
+    connection: &mut Connection,
     intent: &Intent,
 ) -> std::io::Result<Result<T, EngineError>> {
     let budget = match intent {
@@ -561,12 +562,17 @@ fn request<T: DeserializeOwned>(
         Intent::KeepFolder { .. } | Intent::Edit { .. } | Intent::Restore { .. } => ibis_engine::Deadline::Change,
         Intent::StartMcp(_) => ibis_engine::Deadline::Startup,
     };
+    #[cfg(unix)]
+    let _operation = {
+        let control = connection.framed.writer.try_clone()?;
+        ibis_sources::adapter::ClientOperation::start(move || control.stop_writing())
+    };
     connection.exchange(intent, budget)
 }
 
 impl<'a> Backend<'a> {
     pub fn new(engine: &'a Engine, daemon: bool) -> Self {
-        if daemon && let Ok(connection) = daemon::Endpoint::client() {
+        if daemon && let Ok(connection) = Endpoint::client() {
             return Self::Remote(Box::new(Mutex::new(Remote {
                 connection: Some(connection),
                 setup: Vec::new(),

@@ -35,10 +35,11 @@ the Rust crates are not published and their APIs may change before 1.0.
 | `crates/ibis-engine` | Typed methods, source lifecycle, prepared citations and citation sessions, settings owner, recents, frame and result budgets. Speaks no transport. |
 | `crates/ibis-cli` | The `ibis` executable, its JSON-RPC server and MCP runtime over the engine's public calls, its same-user daemon and the child processes for PDFs, documents and built-in source adapters. Depends on core and engine, and enables the EndNote reader, the document readers and the PDF reader in `ibis-sources` for those processes. |
 | `crates/ibis-native` | Native paste with no window toolkit: the target capture, its proofs and their platform calls, and every `unsafe` block they need. The host supplies windows, the paste setting and the keyboard layout. Depends on core only. |
+| `crates/ibis-link` | Same-user engine startup, build negotiation, bounded frames, cancellation and session lifetimes. |
 | `crates/ibis-native-ffi` | The pickers’ in-process C ABI: the Mac app’s static library with the macOS clipboard writer, and the WinUI picker’s `ibis_native_ffi.dll` with the Windows capture, clipboard write and checked paste. On the Mac it uses `ibis-os` to verify and answer the CLI’s toggle request. |
 | `native/macos` | The native Mac app. AppKit owns the window and shortcut, SwiftUI presents the picker, and the daemon handles the library and citations. |
 | `native/windows` | The WinUI 3 picker and Settings. Starts `ibis.exe __picker_daemon`, which relays the framed picker stream between its pipes and the warm engine (`IbisPicker/PickerEngine.cs`), and loads `ibis_native_ffi.dll` to paste (`IbisPicker/NativePaste.cs`). |
-| `native/linux` | The GTK 4 and libadwaita picker and Settings. Starts `ibis __picker_daemon`, which relays to the warm engine, and sends and reads its turns with the core and engine types (`src/engine.rs`). |
+| `native/linux` | The GTK 4 and libadwaita picker and Settings. Calls `ibis-link` directly with typed requests (`src/engine.rs`). |
 
 Documents are parsed in `ibis __document`. Those readers are behind the
 `documents` feature, enabled by the CLI. See the
@@ -61,11 +62,12 @@ of `ibis serve --stdio`. It frames requests and reads replies through the CLI pr
 ## Warm local engine
 
 The command line, MCP and every native app share a background `ibis daemon` process. A client starts
-it on demand. The apps reach it one way on every OS: they start the bundled
-`ibis __picker_daemon` on their
-standard streams, which relays frames to the daemon, holds the delivery fence
-and, when no daemon of its own build can be used (none starts, it is full, or
-another build runs it), serves the app from an engine of its own. The public socket protocol uses the same JSON-RPC dispatcher
+it on demand. The Mac app calls `ibis-link` through the native C ABI. GNOME,
+the command, MCP and Word panes use it directly. Windows still uses the
+`__picker_daemon --app` stdio adapter. Each session owns its own authenticated
+connection. If the runtime is unavailable, an app can start a private engine
+under the same installation and profile lease. A busy, stalled or untrusted
+engine cannot trigger this fallback. The public socket protocol uses the same JSON-RPC dispatcher
 and method table as `ibis serve --stdio`. The CLI uses the engine's typed
 replies for its terminal output. Each `ibis mcp` still speaks MCP over stdio
 to its AI app and relays that session to the daemon's existing MCP runtime.
@@ -156,15 +158,11 @@ saved during the wait.
 
 A shell that writes the clipboard itself, such as the
 [WinUI picker](../native/windows/README.md) or [GTK picker](../native/linux/README.md),
-starts `ibis __picker_daemon`. It authenticates the same-user socket or
-named pipe and relays the picker session to the warm engine. The engine checks
-the preview ticket and waits for the shell to acknowledge the grant.
-Each method row supplies a monotonic deadline for the request and reply.
-For Word, a held acknowledgement frees the connection for field requests.
-The relay retains the delivery fence until it forwards the matching receipt
-reply, the shell disconnects or the held write expires. A successor waits
-for that fence before opening its listener. If no daemon of its build can be used, the relay serves the shell
-with an engine of its own, as `ibis __picker_stdio` does.
+uses an authenticated same-user socket or named pipe. The engine checks
+the preview ticket, records the delivery before granting it, and holds the
+delivery fence through the native task. Each method row supplies a monotonic
+deadline for the request and reply. A successor waits for the delivery fence.
+A failed link never sends the press or receipt to a new session.
 The engine interprets captured app identifiers on the running operating
 system for both format selection and paste policy.
 

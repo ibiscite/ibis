@@ -141,13 +141,13 @@ def engine_child(app):
             return (task / "children").read_text().split()
         except FileNotFoundError:  # The thread ended while the list was read.
             return []
-    def picker_relay(pid):
+    def app_engine(pid):
         try:
-            return Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[1:] == [b"__picker_daemon", b"--app", b""]
+            return Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[1:] == [b"__app_engine", b""]
         except (FileNotFoundError, ProcessLookupError):
             return False
 
-    return sorted(pid for task in Path(f"/proc/{app.pid}/task").iterdir() for pid in children(task) if picker_relay(pid))
+    return sorted(pid for task in Path(f"/proc/{app.pid}/task").iterdir() for pid in children(task) if app_engine(pid))
 
 
 def stop_app(app, environment):
@@ -193,12 +193,12 @@ def recover(binary, app, window, frame, environment, citation, reopen):
     runtime = environment["XDG_RUNTIME_DIR"]
     daemon = wait(lambda: daemon_pid(runtime), "the picker did not start a warm daemon")
     os.kill(daemon, signal.SIGTERM)
-    # The app's shared relay can start the next one at once and stay, or restart with it.
+    # The next summon opens a new session.
     wait(lambda: daemon_pid(runtime) != daemon, "the warm daemon did not exit")
     subprocess.run([binary], env=environment, check=True, timeout=5)
     wait(lambda: (pid := daemon_pid(runtime)) and pid != daemon, "summoning did not restart the daemon")
     wait(lambda: len(engine_child(app)) == 1,
-         "the picker did not restart with a single relay")
+         "the picker did not restart with a single engine")
     output("xdotool", "windowactivate", "--sync", window)
     # Shown again, the window has a new accessible frame.
     desktop = pyatspi.Registry.getDesktop(0)
@@ -281,12 +281,12 @@ def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None, 
                 if text_scale:
                     height = search.queryComponent().getExtents(pyatspi.WINDOW_COORDS).height
                     assert height > 70, f"the large-text run drew Search {height} pixels tall, and it is 49 without"
-                relays = wait(lambda: len(found := engine_child(app)) == 1 and found,
-                              "the app did not start one adjacent picker relay")
+                engines = wait(lambda: len(found := engine_child(app)) == 1 and found,
+                              "the app did not start one adjacent app engine")
                 subprocess.run([binary], env=environment, check=True, timeout=5)
                 windows = output("xdotool", "search", "--onlyvisible", "--name", "^Ibis$").splitlines()
                 assert windows == [window], "a second launch opened another Ibis window"
-                assert engine_child(app) == relays, "a second launch started another picker engine"
+                assert engine_child(app) == engines, "a second launch started another picker engine"
 
                 def citation(citekey, *format_args):
                     return output(binary.with_name("ibis"), "cite", citekey, "--file", str(fixture),
@@ -309,17 +309,15 @@ def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None, 
                     recover(binary, app, window, frame, environment, citation, reopen)
                     external_paste_setting(desktop, binary, environment)
                 reopen()
-                relays = wait(lambda: len(found := engine_child(app)) == 1 and found,
-                              "the reopened picker did not have one relay")
+                engines = wait(lambda: len(found := engine_child(app)) == 1 and found,
+                              "the reopened picker did not have one engine")
                 if close_key == "app.quit":
                     output("gapplication", "action", output(binary, "--application-id"), "quit", env=environment)
                 else:
                     key(close_key)
                 assert app.wait(timeout=5) == 0
-                wait(lambda: not any(Path(f"/proc/{relay}").exists() for relay in relays),
-                     "quitting left a picker relay running", seconds=5)
-                if restart:
-                    assert daemon_pid(environment["XDG_RUNTIME_DIR"]), "closing the window stopped the warm engine"
+                wait(lambda: not any(Path(f"/proc/{engine}").exists() for engine in engines),
+                     "quitting left an app engine running", seconds=5)
             finally:
                 if text_scale:
                     output("xprop", "-root", "-remove", "RESOURCE_MANAGER")
@@ -1974,7 +1972,7 @@ def x11_check(build, paste):
                      lambda frame, citation, reopen, _app: bundled_format(
                          frame, citation, reopen, scenario["query"], scenario["formatQuery"]),
                      "app.quit", step="every-style")
-            print("No stale clipboard write. A second launch reused each window and engine. The picker relays exited.")
+            print("No stale clipboard write. A second launch reused each window and engine. The engines exited.")
         finally:
             wm.terminate()
             wm.wait(timeout=5)
