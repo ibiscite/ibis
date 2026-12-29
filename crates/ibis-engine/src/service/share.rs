@@ -857,7 +857,7 @@ impl Engine {
                 files[1].1 = Content::Bytes(remote.markdown.into_bytes());
             }
             review.upload.files = files;
-            review.upload.links = fields.iter().flat_map(|fields| open_links(fields.plain())).collect();
+            review.upload.links = fields.iter().flat_map(open_links).collect();
         }
         Ok(health::Checked {
             source_health,
@@ -1065,13 +1065,16 @@ fn date_access(map: &mut serde_json::Map<String, serde_json::Value>, kept: &crat
     false
 }
 
-/// A link as a reading list opens it: a reference may leave the scheme out.
-fn full_address(link: &str) -> Cow<'_, str> {
-    if link.contains(':') {
-        Cow::Borrowed(link)
-    } else {
-        Cow::Owned(format!("https://{link}"))
-    }
+/// The link a reading list opens for one reference, which may leave the scheme
+/// out. The warning before an upload reads the same one.
+fn address(fields: &CitableFields) -> Option<Cow<'_, str>> {
+    link(fields).map(|link| {
+        if link.contains(':') {
+            Cow::Borrowed(link)
+        } else {
+            Cow::Owned(format!("https://{link}"))
+        }
+    })
 }
 
 /// Every way `word` can be read as a link, in any spelling a reader or a
@@ -1099,7 +1102,7 @@ fn links_in(word: &str) -> impl Iterator<Item = url::Url> {
 
 /// The links in one record that carry a query, a fragment with a value or a
 /// name, any of which can open a page that isn't public.
-fn open_links(fields: &serde_json::Map<String, Value>) -> Vec<String> {
+fn open_links(fields: &CitableFields) -> Vec<String> {
     fn texts<'a>(value: &'a Value, found: &mut Vec<&'a str>) {
         match value {
             Value::String(text) => found.push(text),
@@ -1109,23 +1112,22 @@ fn open_links(fields: &serde_json::Map<String, Value>) -> Vec<String> {
         }
     }
     let mut found = Vec::new();
-    fields.values().for_each(|value| texts(value, &mut found));
-    let mut links: Vec<String> = found
-        .iter()
-        .flat_map(|text| text.split_whitespace())
-        .flat_map(links_in)
-        .filter(|url| {
-            url.has_host()
-                && (url.query().is_some_and(|query| !query.is_empty())
-                    || url.fragment().is_some_and(|fragment| fragment.contains('='))
-                    || !url.username().is_empty()
-                    || url.password().is_some())
-        })
-        .map(String::from)
-        .collect();
+    fields.plain().values().for_each(|value| texts(value, &mut found));
+    let words = found.iter().flat_map(|text| text.split_whitespace()).flat_map(links_in);
+    let listed = address(fields).and_then(|address| url::Url::parse(&address).ok());
+    let mut links: Vec<String> = words.chain(listed).filter(opens_more).map(String::from).collect();
     links.sort();
     links.dedup();
     links
+}
+
+/// Whether what a link carries can open a page that isn't public.
+fn opens_more(url: &url::Url) -> bool {
+    url.has_host()
+        && (url.query().is_some_and(|query| !query.is_empty())
+            || url.fragment().is_some_and(|fragment| fragment.contains('='))
+            || !url.username().is_empty()
+            || url.password().is_some())
 }
 
 /// What a link check found, while it is recent enough to show.
@@ -1304,7 +1306,7 @@ fn reading_list(
             text.push_str(&run.text);
         }
         let link = fields.get(*item).and_then(link);
-        let address = link.map(full_address);
+        let address = fields.get(*item).and_then(address);
         let text = text.trim();
         // A style may write the same DOI its own way, bare or with other escapes.
         let doi = fields.get(*item).and_then(CitableFields::doi);
@@ -1942,8 +1944,8 @@ mod tests {
                 Some("https://example.org/paper?key=abc"),
             ),
             ("example.org/paper?key=abc", Some("https://example.org/paper?key=abc")),
-            ("www.example.org#token=abc", Some("https://www.example.org/#token=abc")),
             ("//example.org/paper?key=abc", Some("https://example.org/paper?key=abc")),
+            ("www.example.org#token=abc", Some("https://www.example.org/#token=abc")),
             (
                 "See (HtTp://example.org/a?key=abc).",
                 Some("http://example.org/a?key=abc"),
@@ -1965,12 +1967,9 @@ mod tests {
             ("mailto:fen@example.org", None),
             ("Who cites whom? Lanterns, e.g. at sea.", None),
         ] {
-            let fields = serde_json::json!({"note": [text]});
-            assert_eq!(
-                open_links(fields.as_object().unwrap()),
-                named.into_iter().collect::<Vec<_>>(),
-                "{text}"
-            );
+            let links = text.split_whitespace().flat_map(links_in).filter(opens_more);
+            let links: Vec<_> = links.map(String::from).collect();
+            assert_eq!(links, named.into_iter().collect::<Vec<_>>(), "{text}");
         }
     }
 
