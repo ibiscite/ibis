@@ -1,5 +1,5 @@
 use super::references::record_title;
-use super::{Rename, Target, Words, Work, card, offers};
+use super::{Rename, Target, Words, Work};
 use crate::chosen::{self, Chosen};
 use crate::request::{CitedAs, ItemSelector};
 use crate::service::verification::ConfirmedWork;
@@ -15,7 +15,6 @@ use ibis_core::contract::{
 };
 use ibis_core::identifier::{public_doi, record_doi};
 use ibis_core::syntax::manuscript::comments::Source;
-use ibis_os::sync::MutexExt;
 use ibis_sources::document::{Kind, Refusal};
 use std::path::{Path, PathBuf};
 
