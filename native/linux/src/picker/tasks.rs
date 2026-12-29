@@ -104,9 +104,16 @@ impl Picker {
                 .open_containing_folder_future(Some(&window))
                 .await
                 .is_ok(),
-            PickerTask::Read { item, printed, words } => {
+            PickerTask::QuickLook { title, item, files } => self.quick_look(title, item, files),
+            PickerTask::Read {
+                item,
+                attachment,
+                printed,
+                words,
+            } => {
                 self.open_preview(
                     item,
+                    attachment.clone(),
                     preview_window::Location {
                         printed: printed.clone(),
                         words: words.clone(),
@@ -175,7 +182,7 @@ impl Picker {
             }
             PickerTask::Drag { provider, content } => self.start_drag(provider, content),
             PickerTask::Capture {
-                source: PickerCapture::Clipboard,
+                source: PickerCapture::Clipboard | PickerCapture::ClipboardMatch,
             } => {
                 if count == Some(self.clipboard_changes.get())
                     && let Ok(Some(text)) = self.search.clipboard().read_text_future().await
@@ -197,6 +204,8 @@ impl Picker {
                 }
             }
             PickerTask::Word { .. }
+            | PickerTask::CopyFile { .. }
+            | PickerTask::ShareFile { .. }
             | PickerTask::Permission { .. }
             | PickerTask::Capture { .. }
             | PickerTask::Chosen { .. } => false,

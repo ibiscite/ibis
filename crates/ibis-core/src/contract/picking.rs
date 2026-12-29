@@ -108,6 +108,9 @@ pub enum PickerTouch {
     Browser {
         url: String,
     },
+    ZoteroRows {
+        titles: Vec<String>,
+    },
     Manager {
         zotero: super::settings::ZoteroPresence,
         previous: bool,
@@ -431,6 +434,14 @@ pub enum PickerPanel {
     },
 }
 
+/// One locally readable PDF. Native Quick Look uses the URL, Ibis readers
+/// select the same file by its attachment identity.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerPdf {
+    pub uri: String,
+    pub attachment: super::Fingerprint,
+}
+
 /// Something only the window or its system can do. Do it once, in order, and answer
 /// with the same `id`.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -492,9 +503,21 @@ pub enum PickerTask {
     Reveal {
         uri: String,
     },
+    QuickLook {
+        title: String,
+        item: ItemRef,
+        files: Vec<PickerPdf>,
+    },
+    CopyFile {
+        uri: String,
+    },
+    ShareFile {
+        uri: String,
+    },
     /// The PDF in Ibis's own reader.
     Read {
         item: ItemRef,
+        attachment: Option<super::Fingerprint>,
         printed: Option<String>,
         words: Option<String>,
     },
@@ -522,6 +545,7 @@ pub enum PickerTask {
 #[serde(rename_all = "kebab-case")]
 pub enum PickerCapture {
     Clipboard,
+    ClipboardMatch,
     Selection,
     Screen,
     Photo,

@@ -9,6 +9,7 @@ mod panels;
 mod peek;
 mod placement;
 mod preferences;
+mod quick_look;
 mod reply;
 pub(crate) mod rows;
 mod speech;
@@ -168,6 +169,7 @@ struct Picker {
     tasks: RefCell<HashSet<DeliveryId>>,
     pending_drag: RefCell<Option<(String, gtk::GestureDrag)>>,
     active_drag: glib::WeakRef<gdk::Drag>,
+    quick_look: glib::WeakRef<adw::Dialog>,
     reader_page: RefCell<Option<Box<PickerReaderPage>>>,
     process: RefCell<Option<Process>>,
     sender: RefCell<Option<tokio::sync::mpsc::UnboundedSender<Message>>>,
@@ -215,6 +217,7 @@ impl Picker {
     }
 
     fn hide(&self) {
+        self.close_quick_look();
         self.cancel_drag();
         self.reader_page.take();
         self.placement.cancel();

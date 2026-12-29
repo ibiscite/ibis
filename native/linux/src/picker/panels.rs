@@ -218,7 +218,9 @@ impl Picker {
                 body.set_spacing(design::GAP_GROUP);
                 body.append(&heading(title));
                 for paragraph in text {
-                    body.append(&label(paragraph));
+                    let text = label(paragraph);
+                    text.set_selectable(true);
+                    body.append(&text);
                 }
                 if let Some(exact) = sends {
                     let text = label(exact);

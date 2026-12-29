@@ -18,8 +18,8 @@ macro_rules! picker_commands {
         desktop: true, bind: |c| c.library(), run: |_, out| out.push(Out::Task(PickerTask::Home { page: "add-reference".into() })) }
     Peek [KeyPeek, View, 0] => { "palette-peek", symbol("eye", "\u{E7B3}", "view-reveal-symbolic"), "palette-citation", 4, keys: (&["Command+y"], &["Alt+p"], &["F9"]),
         words: "palette-words-peek", desktop: true, row: Some("show-paper"), bind: |c| { let row = c.paper()?; Some(Press::Paper(row.id.clone(), row.cite.clone())) } }
-    QuickLookPdf [KeyQuickLookPdf, Library, 5] => { "preview-open", symbol("doc.richtext", "\u{EA90}", "x-office-document-symbolic"), "palette-library", 5,
-        desktop: true, row: Some("read-paper"), bind: |c| (!c.screen.searching).then_some(Press::Read(c.row.or(c.screen.shown.marked)?)) }
+    QuickLookPdf [KeyQuickLookPdf, Library, 5] => { "picker-row-quick-look-pdf", symbol("doc.richtext", "\u{EA90}", "x-office-document-symbolic"), "palette-library", 5,
+        desktop: true, row: Some("quick-look"), bind: |c| c.file(Action::QuickLook) }
     OpenReference => { "palette-open-reference", symbol("arrow.up.right.square", "\u{E8E5}", "document-open-symbolic"), "palette-reference", 26, keys: desktop(&["Command+Return"], &["Control+Return"]), web: Some(&[]),
         desktop: true, row: Some("open-paper"), bind: |c| c.open(false) }
     Format [KeyFormat, Citing, 1] => { PickerFix::ChooseFormat.label_id(), symbol("textformat", "\u{E8D2}", "preferences-desktop-font-symbolic"), "palette-citation", 6, keys: desktop(&["Shift+Command+f"], &["Control+Shift+f"]),
@@ -44,7 +44,7 @@ macro_rules! picker_commands {
     RowMenu => { "picker-row-menu", symbol("ellipsis.circle", "\u{E712}", "view-more-symbolic"), "palette-reference", 13, keys: all(&["Shift+F10"]) }
     ClearSearch [KeyClearSearch, Navigation, 0] => { PickerFix::ClearSearch.label_id(), symbol("xmark.circle", "\u{E894}", "edit-clear-symbolic"), "palette-citation", 14, keys: desktop(&[], &["Escape"]),
         off: Some("picker-native-no-search"), bind: |c| (!c.screen.shown.words.is_empty()).then_some(Press::ClearSearch) }
-    SuggestClipboard [KeySuggestClipboard, Navigation, 4] => { "picker-native-suggest-clipboard", symbol("doc.on.clipboard", "\u{E77F}", "edit-paste-symbolic"), "palette-citation", 55 }
+    SuggestClipboard [KeySuggestClipboard, Navigation, 4] => { "picker-native-suggest-clipboard", symbol("doc.on.clipboard", "\u{E77F}", "edit-paste-symbolic"), "palette-citation", 55, desktop: true, bind: |c| c.library(), run: |_, out| out.push(Out::Task(PickerTask::Capture { source: PickerCapture::ClipboardMatch })) }
     SearchFromScreen [KeySearchFromScreen, Navigation, 1] => { "picker-native-search-from-screen", symbol("text.viewfinder", "\u{EE6F}", "edit-find-symbolic"), "palette-citation", 16, keys: desktop(&["Shift+Command+s"], &["Control+Shift+s"]) }
     ReadPagePhoto [KeyReadPagePhoto, Navigation, 5] => { "picker-native-read-page-photo", symbol("photo", "\u{EB9F}", "image-x-generic-symbolic"), "palette-citation", 75 }
     RespondToNotice [KeyRespondToNotice, Navigation, 2] => { "settings-key-notice-action", symbol("arrow.clockwise", "\u{E72C}", "view-refresh-symbolic"), "palette-citation", 17 }
@@ -112,6 +112,28 @@ macro_rules! picker_commands {
         desktop: true, bind: |c| c.word() }
 
     @buttons
+    ReadPaper => { "preview-open", symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 76,
+        desktop: true, row: Some("read-paper"), bind: |c| (!c.screen.searching).then_some(Press::Read(c.row.or(c.screen.shown.marked)?)) }
+    Highlights => { "picker-row-highlights", symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 77,
+        desktop: true, row: Some("highlights"), bind: |c| c.file(Action::Highlights) }
+    Attachments => { "picker-row-attachments", symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 78,
+        desktop: true, row: Some("attachments"), bind: |c| c.file(Action::Attachments) }
+    OpenPdf => { "picker-row-open-pdf", symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 79,
+        desktop: true, row: Some("open-pdf"), bind: |c| c.file(Action::OpenPdf) }
+    ZoteroPdf => { "picker-row-open-pdf-in-zotero", symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 80,
+        desktop: true, row: Some("zotero-pdf"), bind: |c| c.file(Action::ZoteroPdf) }
+    RevealPdf => { match crate::SYSTEM { System::Macos => "picker-row-reveal-pdf", System::Windows => "picker-row-reveal-pdf-windows", _ => "picker-row-reveal-pdf-linux" }, symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 81,
+        desktop: true, row: Some("reveal-pdf"), bind: |c| c.file(Action::Reveal) }
+    CopyPath => { "picker-row-copy-pdf-path", symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 82,
+        desktop: true, row: Some("copy-path"), bind: |c| c.file(Action::CopyPath) }
+    SavePdf => { "picker-row-save-pdf-copy", symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 83,
+        desktop: true, row: Some("save-pdf"), bind: |c| c.file(Action::SavePdf) }
+    CopyFile => { "home-copy-file", symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 84,
+        desktop: true, row: Some("copy-file"), bind: |c| c.file(Action::CopyFile) }
+    ShareFile => { "picker-native-window-share", symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 85,
+        desktop: true, row: Some("share-file"), bind: |c| c.file(Action::ShareFile) }
+    BibDesk => { "picker-row-show-in-bibdesk", symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 86,
+        desktop: true, row: Some("bibdesk"), bind: |c| c.file(Action::BibDesk(c.paper()?.citation_key.clone()?)) }
     LeavePlaceholder => { "picker-leave-placeholder", symbol("text.badge.plus", "\u{E70F}", "insert-text-symbolic"), "palette-citation", 56,
         desktop: true, bind: |c| (!c.screen.searching && c.s.sent().is_none()).then_some(Press::Placeholder(c.s.placeholder()?, Box::new(c.s.known.front.clone()))) }
     CheckLibrary => { "home-check-library", symbol("checklist", "\u{E9D5}", "object-select-symbolic"), "", 73,
@@ -123,7 +145,7 @@ macro_rules! picker_commands {
     Library => { "picker-library-region", symbol("books.vertical", "\u{E8F1}", "accessories-dictionary-symbolic"), "palette-library", 21 }
     OpenAtPage => { "palette-open-at-page", symbol("doc.text.magnifyingglass", "\u{E8E5}", "x-office-document-symbolic"), "", 27,
         desktop: true, bind: |c| c.open(true) }
-    RevealInZotero => { "palette-reveal-in-zotero", symbol("folder", "\u{E838}", "folder-open-symbolic"), "", 28 }
+    RevealInZotero => { "palette-reveal-in-zotero", symbol("folder", "\u{E838}", "folder-open-symbolic"), "", 28, desktop: true, row: Some("show-zotero"), bind: |c| c.file(Action::Zotero) }
     EnableOnlineLookup => { "picker-online-enable-lookup", symbol("globe", "\u{E774}", "web-browser-symbolic"), "settings-online-actions", 61 }
     AddLookupBibtex => { "picker-online-bibtex", symbol("plus", "\u{E710}", "list-add-symbolic"), "settings-online-actions", 67 }
     AddLookupZotero => { "picker-online-zotero", symbol("plus", "\u{E710}", "list-add-symbolic"), "settings-online-actions", 68 }

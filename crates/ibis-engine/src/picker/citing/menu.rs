@@ -8,13 +8,14 @@ use ibis_core::contract::settings::PickerSize;
 
 pub(super) enum Menu {
     Commands(String, Option<String>),
+    Files(files::Attachments, String, Option<String>),
     Formats(Box<PickerFormatMenu>, String, Option<String>),
 }
 
 impl Menu {
     pub(super) fn filter(&self) -> &str {
         match self {
-            Self::Commands(text, _) | Self::Formats(_, text, _) => text,
+            Self::Commands(text, _) | Self::Files(_, text, _) | Self::Formats(_, text, _) => text,
         }
     }
 }
@@ -269,6 +270,7 @@ impl Session {
                 id,
                 ready,
                 row: None,
+                shelf: None,
                 page: page_number,
             };
             let press = (spec.bind)(&context);
@@ -408,6 +410,21 @@ impl Session {
             return;
         };
         let mut about = None;
+        let mut option = |key: String, label: String, press: Press, checked: Option<bool>| {
+            scene.buttons.push(PickerButton {
+                id: key.clone(),
+                label,
+                short: None,
+                symbol: None,
+                description: None,
+                keys: vec![],
+                checked,
+                off: None,
+                repeats: false,
+            });
+            bindings.push(Binding(key.clone(), None, press));
+            key
+        };
         let title = match menu {
             Menu::Commands(_, selection) => {
                 if found.peek().is_some() {
@@ -438,22 +455,40 @@ impl Session {
                     .filter(|id| groups.iter().any(|group| group.buttons.contains(id)));
                 say("palette-actions-title")
             }
+            Menu::Files(choices, filter, selection) => {
+                use files::Action;
+                about = Some(choices.target.title.clone());
+                let filter = filter.to_lowercase();
+                for (index, file) in choices.files.iter().enumerate() {
+                    let mut buttons = vec![];
+                    let mut add = |key, label, action| {
+                        let label = say(label);
+                        if !file.label.to_lowercase().contains(&filter) && !label.to_lowercase().contains(&filter) {
+                            return;
+                        }
+                        let id = format!("attachment-{index}-{key}");
+                        if selection.as_ref() == Some(&id) {
+                            marked = Some(id.clone());
+                        }
+                        buttons.push(option(id, label, Press::File(choices.target.clone(), action), None));
+                    };
+                    if file.pdf || file.plain {
+                        add("read", "picker-attachment-read", Action::Read(file.clone()));
+                    }
+                    if file.can_open {
+                        add("open", "picker-attachment-open", Action::Open(file.clone()));
+                    }
+                    add("save", "picker-attachment-save", Action::Save(file.clone()));
+                    if !buttons.is_empty() {
+                        groups.push(PickerButtonGroup {
+                            label: Some(file.label.clone()),
+                            buttons,
+                        });
+                    }
+                }
+                say("picker-row-attachments")
+            }
             Menu::Formats(formats, _, control) => {
-                let mut option = |key: String, label: String, press: Press, checked: Option<bool>| {
-                    scene.buttons.push(PickerButton {
-                        id: key.clone(),
-                        label,
-                        short: None,
-                        symbol: None,
-                        description: None,
-                        keys: vec![],
-                        checked,
-                        off: None,
-                        repeats: false,
-                    });
-                    bindings.push(Binding(key.clone(), None, press));
-                    key
-                };
                 for group in &formats.groups {
                     let buttons = group
                         .formats

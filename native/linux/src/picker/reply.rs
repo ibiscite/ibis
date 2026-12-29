@@ -136,13 +136,17 @@ impl Picker {
         self.draw_panel(&scene, old);
         // The menu has its own input method and cursor. Filtering must
         // never change the citation search or consume a typing number.
-        if let Some(PickerPanel::Menu { title, .. }) = &scene.panel {
-            if self.filter.placeholder_text().as_deref() != Some(title) {
+        if let Some(PickerPanel::Menu { title, filter, .. }) = &scene.panel {
+            if !self.filter.is_child_visible() || self.filter.placeholder_text().as_deref() != Some(title) {
+                // Commands can switch directly to Attachments. Do not keep
+                // the previous menu's filter, or send it back as new typing.
+                self.assigning.set(true);
+                self.filter.set_text(filter);
+                self.assigning.set(false);
                 self.filter.set_placeholder_text(Some(title));
                 self.filter.update_property(&[gtk::accessible::Property::Label(title)]);
             }
             if !self.filter.is_child_visible() {
-                self.filter.set_text("");
                 self.fields.set_visible_child(&self.filter);
                 self.filter.grab_focus();
             }

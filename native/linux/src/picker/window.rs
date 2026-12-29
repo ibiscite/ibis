@@ -152,6 +152,7 @@ impl Picker {
             tasks: RefCell::default(),
             pending_drag: RefCell::default(),
             active_drag: glib::WeakRef::new(),
+            quick_look: glib::WeakRef::new(),
             reader_page: RefCell::default(),
             process: RefCell::default(),
             sender: RefCell::default(),
@@ -234,6 +235,7 @@ impl Picker {
         self.filter.connect_changed(move |filter| {
             if let Some(picker) = weak.upgrade()
                 && !picker.composing.get()
+                && !picker.assigning.get()
                 && filter.is_child_visible()
                 && let Some(at) = picker.drawn()
             {

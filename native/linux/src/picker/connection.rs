@@ -184,6 +184,7 @@ impl Picker {
     }
 
     fn disconnected(&self) {
+        self.close_quick_look();
         self.sender.take();
         self.process.take();
         self.reader_page.take();
@@ -269,6 +270,7 @@ impl Picker {
 
     fn request(&self, turn: Turn, kind: Request) {
         if matches!(kind, Request::Open(_) | Request::Practice | Request::Library) {
+            self.close_quick_look();
             self.reader_page.take();
             self.opening.set(None);
             self.fields.set_sensitive(true);

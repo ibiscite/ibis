@@ -11,11 +11,13 @@ pub(crate) mod commands;
 pub(super) mod delivery;
 mod draft;
 mod field;
+pub(super) mod files;
 pub(super) mod known;
 mod menu;
 #[cfg(test)]
 mod random;
 mod reader;
+mod suggestions;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -113,6 +115,9 @@ pub(crate) struct Session {
     delivery: Delivery,
     last_order: u64,
     menu: Option<Menu>,
+    pub(in crate::picker) files: files::Files,
+    pub(in crate::picker) reading: Option<(String, Vec<String>)>,
+    read_file: Option<(Arc<files::Target>, Arc<crate::service::FileChoice>, usize)>,
     pub(super) last: Option<Arc<PickerDraft>>,
     pub(super) repeats: Vec<(String, Arc<PickerDraft>)>,
     pub(super) list: Option<Arc<PickerDraft>>,
@@ -215,6 +220,8 @@ pub(super) enum Press {
     Repeat(u64),
     Replace(u64),
     Read(usize),
+    Part(usize),
+    File(Arc<files::Target>, files::Action),
     Paper(ItemRef, ibis_core::contract::Fingerprint),
     Inspect(Manuscript),
     Fact(known::Fact),
@@ -223,6 +230,8 @@ pub(super) enum Press {
     Search(String),
     Scope(String),
     Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
+    StageSelection(Arc<Vec<ibis_core::contract::picker::PickerRow>>),
+    OpenIdentifier(String),
     DismissClue,
     DismissNotice,
     Enable(u64),
@@ -299,6 +308,7 @@ pub(super) enum Out {
         Option<String>,
         Option<String>,
     ),
+    File(Arc<files::Target>, files::Action),
     Paper(ItemRef, ibis_core::contract::Fingerprint),
     Inspect(Manuscript),
     Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
@@ -374,6 +384,9 @@ impl Session {
             review: None,
             last_order: 0,
             menu: None,
+            files: Default::default(),
+            reading: None,
+            read_file: None,
             last: None,
             repeats: vec![],
             list: None,
@@ -479,6 +492,8 @@ impl Session {
                     self.enable = None;
                     self.publish = None;
                     self.excerpt = None;
+                    self.reading = None;
+                    self.read_file = None;
                     self.paper = None;
                     self.manuscript = None;
                     self.fact = None;
@@ -523,12 +538,17 @@ impl Session {
             Input::Drag => (),
             Input::Reader => self.add_reader(&mut out),
             Input::Library(library) => {
+                if matches!(self.menu, Some(Menu::Files(..))) {
+                    self.menu = None;
+                }
                 self.enable = None;
                 self.publish = None;
                 if matches!(self.fact, Some(known::Fact::Online(..) | known::Fact::CheckPdf(_))) {
                     self.fact = None;
                 }
                 self.excerpt = None;
+                self.reading = None;
+                self.read_file = None;
                 self.paper = None;
                 self.unsaved_hit = None;
                 self.lookup = None;
@@ -943,6 +963,19 @@ impl Session {
             }
             return;
         }
+        if self.reading.is_some() {
+            if let Press::Part(at) = press {
+                if let Some((_, _, current)) = &mut self.read_file {
+                    *current = at;
+                }
+                return;
+            }
+            self.reading = None;
+            self.read_file = None;
+            if !matches!(press, Press::File(..)) {
+                return;
+            }
+        }
         if self.paper.take().is_some() {
             return;
         }
@@ -1102,6 +1135,18 @@ impl Session {
                 let words = (printed.is_none() && pick.row.sentence.is_some()).then(|| screen.words.clone());
                 out.push(Out::Read(pick.row.id.clone(), pick.row.cite.clone(), printed, words));
             }
+            Press::Part(_) => (),
+            Press::File(target, action) => {
+                if screen.typing == self.person.field.number()
+                    && self.known.library == Some(target.library)
+                    && !self.known.front.pane
+                    && self.known.front.editor.is_none()
+                    && self.sent().is_none()
+                    && self.unknown().is_none()
+                {
+                    out.push(Out::File(target, action));
+                }
+            }
             Press::Paper(item, cite) => out.push(Out::Paper(item, cite)),
             Press::Fact(fact) => {
                 if screen.typing == self.person.field.number() && self.person.field.is_empty() {
@@ -1117,6 +1162,19 @@ impl Session {
             Press::Selection(text) => {
                 if screen.typing == self.person.field.number() && self.person.field.is_empty() {
                     self.selection = Some(text);
+                }
+            }
+            Press::StageSelection(rows) => self.stage_selection(screen, rows, out),
+            Press::OpenIdentifier(uri) => {
+                let hint = self.fact.as_ref().and_then(|fact| self.known.hint(fact, self.language));
+                if screen.typing == self.person.field.number()
+                    && (matches!(hint, Some(known::Hint::Identifier(link)) if link == &uri)
+                        || self.typed_link().as_ref() == Some(&uri))
+                {
+                    out.push(Out::Task(ibis_core::contract::picking::PickerTask::Open {
+                        uri,
+                        page: None,
+                    }));
                 }
             }
             Press::Stage(fact, item, cite) => {
@@ -1400,7 +1458,7 @@ impl Session {
             Press::Formats(query) => out.push(Out::Formats(query)),
             Press::Commands => self.menu = Some(Menu::Commands(String::new(), None)),
             Press::Filter(query) => match &mut self.menu {
-                Some(Menu::Commands(filter, marked)) => {
+                Some(Menu::Commands(filter, marked) | Menu::Files(_, filter, marked)) => {
                     *filter = query;
                     *marked = None;
                 }
@@ -1408,7 +1466,7 @@ impl Session {
                 None => (),
             },
             Press::Mark(id) => {
-                if let Some(Menu::Commands(_, marked)) = &mut self.menu {
+                if let Some(Menu::Commands(_, marked) | Menu::Files(_, _, marked)) = &mut self.menu {
                     *marked = Some(id.clone());
                 }
                 if let Some(Menu::Formats(menu, _, control)) = &mut self.menu {

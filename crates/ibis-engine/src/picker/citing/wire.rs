@@ -30,6 +30,7 @@ impl Session {
             || self.refused.is_some()
             || self.menu.is_some()
             || self.paper.is_some()
+            || self.reading.is_some()
             || self.panel.is_some()
             || self.review.is_some()
             || self.known.searching(&self.person, self.language)
@@ -82,6 +83,7 @@ impl Session {
     pub(in crate::picker) fn closes(&self, press: &Press) -> bool {
         matches!(press, Press::Escape)
             && self.paper.is_none()
+            && self.reading.is_none()
             && self.review.is_none()
             && self.menu.is_none()
             && self.held.is_none()
@@ -97,6 +99,20 @@ impl Session {
         let chooses = matches!(&touch, PickerTouch::Button { id, .. } if id != "escape")
             || matches!(touch, PickerTouch::Mark { .. });
         if chooses && s.filter.as_deref() != self.menu.as_ref().map(Menu::filter) {
+            return Press::Cancel;
+        }
+        if let PickerTouch::Button { id, on } = &touch
+            && let Some(binding) = s.bindings.iter().find(|b| b.0 == *id && b.1 == *on)
+            && (matches!(binding.2, Press::File(..) | Press::Part(_))
+                || matches!(self.menu, Some(Menu::Files(..)))
+                || self.reading.is_some())
+            && !self.screens.back().is_some_and(|latest| {
+                latest
+                    .bindings
+                    .iter()
+                    .any(|b| b.0 == *id && b.1 == *on && b.2 == binding.2)
+            })
+        {
             return Press::Cancel;
         }
         match touch {
@@ -288,7 +304,12 @@ impl Session {
             }
             message(say("picker-delivery-no-answer"), choices);
         }
-        if self.panel.is_none() && self.menu.is_none() && self.paper.is_none() && self.review.is_none() {
+        if self.panel.is_none()
+            && self.menu.is_none()
+            && self.paper.is_none()
+            && self.reading.is_none()
+            && self.review.is_none()
+        {
             if let Some(token) = self.library_undo {
                 message(
                     say("settings-library-switched"),
@@ -323,7 +344,12 @@ impl Session {
                 message(problem.text.clone(), choices);
             }
         }
-        if self.unsaved && self.panel.is_none() && self.menu.is_none() && self.review.is_none() && self.paper.is_none()
+        if self.unsaved
+            && self.panel.is_none()
+            && self.menu.is_none()
+            && self.review.is_none()
+            && self.paper.is_none()
+            && self.reading.is_none()
         {
             message(
                 say("picker-draft-unsaved"),
@@ -443,6 +469,7 @@ impl Session {
             && self.panel.is_none()
             && self.review.is_none()
             && self.paper.is_none()
+            && self.reading.is_none()
             && let Some(text) = crate::catalogue::count_in(language, "ai-add-to-confirm", self.proposals)
         {
             let review = button(
@@ -669,6 +696,7 @@ impl Session {
                                 id,
                                 ready: ready.is_some(),
                                 row: Some(at),
+                                shelf: None,
                                 page: None,
                             };
                             Some(button(key, say(spec.label), vec![], on, (spec.bind)(&context)?))
@@ -800,6 +828,39 @@ impl Session {
             } else {
                 format!("typed-{}-{}", cite.row.id.library.as_str(), cite.row.id.key)
             };
+            let mut menu = vec![PickerButtonGroup {
+                label: None,
+                buttons: actions,
+            }];
+            if !front.pane && front.editor.is_none() && self.panel.is_none() && !screen.searching && problem.is_none() {
+                let actions: Vec<_> = commands::ALL
+                    .iter()
+                    .filter_map(|&id| {
+                        let spec = commands::command(id);
+                        let key = spec.row?;
+                        let cx = commands::Context {
+                            s: self,
+                            screen: &screen,
+                            id,
+                            ready: ready.is_some(),
+                            row: None,
+                            shelf: Some(&cite.row),
+                            page: None,
+                        };
+                        let press = (spec.bind)(&cx)?;
+                        if !matches!(press, Press::File(..)) {
+                            return None;
+                        }
+                        Some(button(key, say(spec.label), vec![], on, press))
+                    })
+                    .collect();
+                if !actions.is_empty() {
+                    menu.push(PickerButtonGroup {
+                        label: Some(say("picker-row-files")),
+                        buttons: actions,
+                    });
+                }
+            }
             references.push(PickerReference {
                 id,
                 item: cite.row.id.clone(),
@@ -820,10 +881,7 @@ impl Session {
                 problem,
                 details: cite.details.clone(),
                 locator_kind,
-                menu: vec![PickerButtonGroup {
-                    label: None,
-                    buttons: actions,
-                }],
+                menu,
             });
         }
         // A saved work may no longer have a row. It must still be possible
@@ -922,6 +980,53 @@ impl Session {
                     .into_owned(),
                 buttons: vec![check, hide],
             })
+        } else if let Some(known::Hint::Selection(rows)) = hint {
+            let (title, detail) = if let [row] = rows.as_slice() {
+                (row.title.clone(), row.full_byline.clone())
+            } else {
+                (
+                    crate::catalogue::count_in(language, "picker-suggestion-zotero-selection", rows.len())
+                        .unwrap_or_default(),
+                    rows.iter()
+                        .map(|row| row.title.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" · "),
+                )
+            };
+            let label = if matches!(self.fact, Some(known::Fact::Zotero(_))) {
+                say("picker-native-cite-selection")
+            } else {
+                say("picker-details-add")
+            };
+            Some(PickerClue {
+                title,
+                detail,
+                buttons: vec![
+                    button(
+                        "cite-selection",
+                        label,
+                        vec![],
+                        None,
+                        Press::StageSelection(rows.clone()),
+                    ),
+                    button("dismiss-clue", say("picker-dismiss"), vec![], None, Press::DismissClue),
+                ],
+            })
+        } else if let Some(known::Hint::Identifier(link)) = hint {
+            Some(PickerClue {
+                title: say("picker-open-identifier"),
+                detail: link.clone(),
+                buttons: vec![
+                    button(
+                        "open-copied",
+                        say("picker-open-identifier"),
+                        vec![],
+                        None,
+                        Press::OpenIdentifier(link.clone()),
+                    ),
+                    button("dismiss-clue", say("picker-dismiss"), vec![], None, Press::DismissClue),
+                ],
+            })
         } else if let Some(known::Hint::NewPdf(pdf)) = hint {
             let mut actions = vec![];
             if self.save_entry {
@@ -1014,6 +1119,8 @@ impl Session {
                 known::Fact::CheckPdf(_)
                 | known::Fact::Online(..)
                 | known::Fact::Check(_)
+                | known::Fact::Zotero(_)
+                | known::Fact::Clipboard(_)
                 | known::Fact::Pdf(_)
                 | known::Fact::Browser(_) => (say("picker-details-add"), String::new()),
             };
@@ -1313,6 +1420,18 @@ impl Session {
             }
         }
         if let Some(miss) = &mut empty
+            && !screen.searching
+            && let Some(link) = self.typed_link()
+        {
+            miss.buttons.push(button(
+                "open-identifier",
+                format!("{} · {link}", say("picker-open-identifier")),
+                vec![],
+                None,
+                Press::OpenIdentifier(link),
+            ));
+        }
+        if let Some(miss) = &mut empty
             && self.lookup.is_none()
             && self
                 .known
@@ -1330,6 +1449,57 @@ impl Session {
                 None,
                 Press::Command(ibis_core::contract::picker::PickerActionId::AddReference),
             ));
+        }
+        if let Some((title, parts)) = &self.reading {
+            let mut actions = vec![];
+            let text = if let Some((target, file, at)) = &self.read_file {
+                if *at > 0 {
+                    actions.push(button(
+                        "read-prev",
+                        say("picker-reading-previous"),
+                        vec![],
+                        None,
+                        Press::Part(at - 1),
+                    ));
+                }
+                if at + 1 < parts.len() {
+                    actions.push(button(
+                        "read-next",
+                        say("picker-reading-next"),
+                        vec![],
+                        None,
+                        Press::Part(at + 1),
+                    ));
+                }
+                if file.can_open {
+                    actions.push(button(
+                        "read-original",
+                        say("picker-reading-open"),
+                        vec![],
+                        None,
+                        Press::File(target.clone(), files::Action::Open(file.clone())),
+                    ));
+                }
+                vec![
+                    say("picker-reading-text-only"),
+                    crate::catalogue::say(
+                        language,
+                        "picker-reading-position",
+                        &[("part", &(at + 1).to_string()), ("count", &parts.len().to_string())],
+                    ),
+                    parts.get(*at).cloned().unwrap_or_default(),
+                ]
+            } else {
+                parts.clone()
+            };
+            actions.push(escape.clone());
+            panel = Some(PickerPanel::Ask {
+                title: title.clone(),
+                text,
+                changes: None,
+                sends: None,
+                buttons: actions,
+            });
         }
         if let Some((row, initial)) = &self.paper {
             let mut paper = initial.clone();
@@ -1557,12 +1727,13 @@ impl Session {
             tour_step: None,
             announcement: None,
         };
-        if self.panel.is_none() && self.review.is_none() && self.paper.is_none() {
+        if self.panel.is_none() && self.review.is_none() && self.paper.is_none() && self.reading.is_none() {
             self.commands(&screen, &mut scene, &mut bindings);
         }
         if self.enable.is_some()
             || self.publish.is_some()
             || self.paper.is_some()
+            || self.reading.is_some()
             || self.review.is_some()
             || matches!(scene.panel, Some(PickerPanel::Details { .. }))
         {
@@ -1573,30 +1744,13 @@ impl Session {
             } else {
                 Some(escape.clone())
             };
-            scene.buttons.retain(|button| {
-                button.id == escape
-                    || matches!(
-                        button.id.as_str(),
-                        "enable-online"
-                            | "publish-url"
-                            | "choose-bib"
-                            | "save-cite"
-                            | "confirm-save"
-                            | "finish-details"
-                    )
-            });
-            bindings.retain(|binding| {
-                binding.0 == escape
-                    || matches!(
-                        binding.0.as_str(),
-                        "enable-online"
-                            | "publish-url"
-                            | "choose-bib"
-                            | "save-cite"
-                            | "confirm-save"
-                            | "finish-details"
-                    )
-            });
+            let allowed = |id: &str| {
+                id == escape
+                    || matches!(&scene.panel, Some(PickerPanel::Ask { buttons, .. }) if buttons.iter().any(|b| b == id))
+                    || id == "finish-details"
+            };
+            scene.buttons.retain(|button| allowed(&button.id));
+            bindings.retain(|binding| allowed(&binding.0));
             scene.footer.clear();
             scene.row_menus.clear();
         }

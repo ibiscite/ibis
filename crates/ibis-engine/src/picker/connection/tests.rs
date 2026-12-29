@@ -1,3 +1,4 @@
+mod files;
 use super::*;
 use crate::{preview::PreviewTarget, request::ItemSelector};
 use ibis_core::contract::preview::PreviewReply;
@@ -1424,12 +1425,22 @@ fn reading_a_pdf_stages_the_reviewed_page_once_and_never_delivers_on_its_own() {
     let open = p.open(false);
     p.type_in(open, 1, "lanterns, p. 14");
     let scene = p.scene();
-    p.press(&scene, button("cmd-QuickLookPdf"), 1);
+    p.press(
+        &scene,
+        json!({"touch":"button","id":"read-paper","on":{"at":"row","row":0}}),
+        1,
+    );
     let (_, tasks) = p.settle();
     let [task] = tasks.as_slice() else {
         panic!("Expected a reader")
     };
-    let PickerTask::Read { item, printed, words } = &task.task else {
+    let PickerTask::Read {
+        item,
+        attachment: None,
+        printed,
+        words,
+    } = &task.task
+    else {
         panic!()
     };
     assert_eq!(printed.as_deref(), Some("14"));
@@ -1633,6 +1644,49 @@ fn zotero_rig(server: &crate::service::sources::zotero_fixture::Server) -> Switc
 fn invented_lanterns() -> serde_json::Value {
     json!({"itemType":"book","title":"Invented lanterns","date":"2024",
         "creators":[{"creatorType":"author","firstName":"Mira","lastName":"Vale"}]})
+}
+
+#[test]
+fn cite_selection_stages_the_shown_zotero_order_and_waits_for_a_new_press() {
+    let app = match crate::SYSTEM {
+        ibis_core::destination::System::Macos => "org.zotero.zotero",
+        ibis_core::destination::System::Windows => "zotero.exe",
+        _ => "zotero",
+    };
+    let pick =
+        |key: &str| json!({"uri": format!("http://zotero.org/users/local/abcd1234/items/{key}"), "itemType":"book"});
+    for bbt in [true, false] {
+        let server = crate::service::sources::zotero_fixture::Server::new();
+        *server.added.lock().unwrap() = Some(invented_lanterns());
+        if bbt {
+            *server.better_bibtex_selection.lock().unwrap() =
+                Some(json!([pick("SYNTH567"), pick("SYNTH234"), pick("SYNTH567")]));
+        }
+        let rig = zotero_rig(&server);
+        let mut p = rig.picker();
+        p.open_with(json!({"language":"en-US","app":app}));
+        if !bbt {
+            let empty = p.scene();
+            p.press(
+                &empty,
+                json!({"touch":"zotero-rows", "titles":["Invented lanterns", "unknown", "invented  ATLAS."]}),
+                0,
+            );
+        }
+        let shown = p.scene();
+        assert_eq!(
+            shown.clue.as_ref().unwrap().detail,
+            "Invented lanterns · Invented atlas"
+        );
+        p.press(&shown, button("cite-selection"), 0);
+        let staged = p.scene();
+        let rows = &staged.citation.as_ref().unwrap().references;
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].label, "Invented lanterns");
+        assert_eq!(rows[1].label, "Invented atlas");
+        p.press(&shown, button("cite"), 0);
+        assert!(p.scene().citation.is_some());
+    }
 }
 
 #[test]
@@ -2316,6 +2370,57 @@ fn choosing_a_manuscript_reviews_the_named_bib_and_rechecks_it_before_switching(
             );
         }
     }
+}
+
+#[test]
+fn clipboard_match_requires_one_exact_local_work_and_preserves_the_search() {
+    let rig = Switching::new();
+    let mut p = rig.picker();
+    p.choose(&rig.file(
+        "islands.bib",
+        "@book{atlas,title={Island Atlas},author={Vale, Ann},year={2021}}
+@book{tide,title={Tide Tables},author={Vale, Tim},year={2023}}
+@book{coast,title={Island Coast},author={Vale, Ann},year={2022}}
+@book{coast2,title={Island Coast},author={Beck, Mo},year={2014}}",
+    ));
+    let opening = p.open(false);
+    p.type_in(opening, 1, "tide, p. 8");
+    let mut scene = p.scene();
+    for (text, exact) in [("Island", false), ("Island Coast", false), ("Island Atlas", true)] {
+        p.press(&scene, button("cmd-SuggestClipboard"), 9);
+        let (_, tasks) = p.settle();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].clipboard_guard, Some(9));
+        p.call(
+            ShellMethod::Done,
+            json!({"id":tasks[0].id,"outcome":{"outcome":"text","text":text}}),
+        );
+        scene = p.scene();
+        assert_eq!(scene.clue.as_ref().unwrap().title == text, exact);
+    }
+    p.press(&scene, button("cite-selection"), 0);
+    let added = p.scene();
+    assert!(added.field.set.is_none());
+    let rows = &added.citation.as_ref().unwrap().references;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].label, "Island Atlas");
+    assert_eq!(rows[1].label, "Tide Tables");
+}
+
+#[test]
+fn pasted_identifier_opens_only_on_a_press_for_that_exact_destination() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "10.1234/wharf");
+    let old = p.scene();
+    p.type_in(opening, 2, "10.1234/lantern");
+    p.press(&old, button("open-identifier"), 0);
+    let shown = p.scene();
+    p.press(&shown, button("open-identifier"), 0);
+    let (_, tasks) = p.settle();
+    assert_eq!(tasks.len(), 1);
+    assert!(matches!(&tasks[0].task, PickerTask::Open { uri, .. } if uri == "https://doi.org/10.1234/lantern"));
 }
 
 #[test]

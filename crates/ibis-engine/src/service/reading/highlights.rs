@@ -117,6 +117,40 @@ impl Engine {
             .map_err(sources::zotero_error)
     }
 
+    /// All the work’s PDFs, including underlines but excluding standalone notes.
+    pub(crate) fn highlight_paragraphs(
+        &self,
+        item: &ItemRef,
+        language: Language,
+        cancel: &Cancellation,
+    ) -> Result<Vec<String>, EngineError> {
+        let found = self.annotations(item, cancel)?;
+        let mut paragraphs = Vec::new();
+        for mark in found {
+            if !matches!(mark.kind, AnnotationKind::Highlight | AnnotationKind::Underline) {
+                continue;
+            }
+            let quote = PageWords::new(&mark.text).text;
+            if quote.is_empty() {
+                continue;
+            }
+            let page = mark
+                .page_label
+                .map(|page| crate::catalogue::say(language, "word-pane-printed-page", &[("page", &page)]));
+            let comment = (!mark.comment.is_empty()).then_some(mark.comment);
+            paragraphs.push(
+                page.into_iter()
+                    .chain([quote])
+                    .chain(comment)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+        }
+        crate::wire::serialized_size(&paragraphs, crate::protocol::MAX_RESULT_BYTES / 2)
+            .map_err(|_| ErrorCode::ResourceLimit)?;
+        Ok(paragraphs)
+    }
+
     /// What the person marked in one open PDF, and in none of its reference's others.
     pub(crate) fn marked(
         &self,

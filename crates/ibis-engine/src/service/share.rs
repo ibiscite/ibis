@@ -361,41 +361,12 @@ impl Engine {
         replace: bool,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
-        use ibis_sources::zotero_local::closed::{ClosedError, open_resident_file};
-        let source = self
-            .reference_pdf_paths(item, Reach::Open, cancel)?
+        let choice = self
+            .file_choices(item, cancel)?
             .into_iter()
-            .next()
-            .ok_or_else(|| error(ErrorCode::NotFound))?;
-        let destination = if replace {
-            replaceable_path(destination)?
-        } else {
-            destination_path(destination)?
-        };
-        let there = replace.then(|| seen(&destination)).flatten();
-        let stopped = cancel.clone();
-        let mut original = open_resident_file(&source, Arc::new(move || stopped.is_cancelled()))
-            .map_err(|failure| match failure {
-                ClosedError::CloudOnly => {
-                    EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::OnlineOnlyFile)
-                }
-                ClosedError::Cancelled => error(ErrorCode::Cancelled),
-                _ => error(ErrorCode::SourceUnavailable),
-            })?
-            .ok_or_else(|| error(ErrorCode::SourceUnavailable))?;
-        // Compare both in the form used for opening attachments. On Windows
-        // canonicalize alone would leave a verbatim prefix on just one side.
-        if ibis_sources::openable_file(&destination).is_some_and(|existing| existing == source) {
-            return Ok(());
-        }
-        let mut staged = ibis_os::atomic_file::AtomicFile::shared(&destination).map_err(|failure| written(&failure))?;
-        cancel.check()?;
-        std::io::copy(&mut original, staged.file_mut()).map_err(|failure| written(&failure))?;
-        let stored = staged.stored().map_err(|failure| written(&failure))?;
-        cancel.check()?;
-        place_copy(self.settings_path(), "save-pdf", stored, &destination, there, || {
-            !cancel.is_cancelled()
-        })
+            .find(|choice| choice.pdf)
+            .ok_or(ErrorCode::NotFound)?;
+        self.save_chosen_file(item, &choice, destination, replace, cancel)
     }
 
     /// A reference's local PDFs, for `reach`.

@@ -845,7 +845,7 @@ impl PickerApplication {
         ibis_window::Hooks {
             preview_reference: Box::new(move |item, file| {
                 if let (Some(state), Some(app)) = (preview_owner.upgrade(), preview_app.upgrade()) {
-                    state.open_preview_target(&app, preview_client::item_target(&item), file, None, None);
+                    state.open_preview_target(&app, preview_client::item_target(&item, None), file, None, None);
                 }
             }),
             open_picker: Box::new(move || {

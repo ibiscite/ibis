@@ -27,6 +27,8 @@ use ibis_core::contract::{
 pub(in crate::picker) enum Fact {
     Browser(String),
     Check(Arc<str>),
+    Clipboard(Arc<str>),
+    Zotero(Vec<String>),
     Online(PickerActionId, String, u64),
     Pdf(String),
     CheckPdf(Box<Dropped>),
@@ -41,6 +43,8 @@ pub(in crate::picker) struct Dropped {
 }
 pub(in crate::picker) enum Hint {
     Found(Box<PickerRow>),
+    Selection(Arc<Vec<PickerRow>>),
+    Identifier(String),
     NewPdf(Dropped),
     Message(String),
     Report(String, Option<String>),
@@ -964,6 +968,8 @@ pub(in crate::picker) fn clue(engine: &Engine, fact: &Fact, language: Language, 
                 Hint::Message(crate::catalogue::error(&error, crate::catalogue::Audience::App))
             }));
         }
+        Fact::Clipboard(text) => return super::suggestions::clipboard(engine, text, language, cancel),
+        Fact::Zotero(titles) => return super::suggestions::zotero(engine, titles, language, cancel),
         Fact::Check(text) => {
             let request = crate::VerifyRequest::local_selection(text.to_string());
             let report = match engine.verify(&request, cancel) {

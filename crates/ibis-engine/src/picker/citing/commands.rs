@@ -1,5 +1,6 @@
 //! Picker commands, in shortcut order. Rank preserves browsing order, independently
 //! of where a shortcut appears in Settings. Buttons have no bindable shortcut.
+use super::files::Action;
 use super::{Out, Press, Screen, Session, Way};
 use PickerActionId::*;
 use ibis_core::contract::picking::{PickerCapture, PickerTask};
@@ -121,6 +122,7 @@ pub(super) struct Context<'a> {
     pub id: PickerActionId,
     pub ready: bool,
     pub row: Option<usize>,
+    pub shelf: Option<&'a PickerRow>,
     pub page: Option<std::num::NonZeroU32>,
 }
 
@@ -151,6 +153,9 @@ impl Context<'_> {
         if self.screen.searching {
             return None;
         }
+        if let Some(row) = self.shelf {
+            return Some(row);
+        }
         if let Some(at) = self.row {
             return Some(&self.screen.shown.picks.get(at)?.row);
         }
@@ -161,8 +166,21 @@ impl Context<'_> {
             .find(|c| Some(&c.token) == focus)
             .map(|c| &c.row)
             .or_else(|| Some(&self.screen.shown.picks.get(self.screen.shown.marked?)?.row))
+            .or_else(|| self.screen.citation.last().map(|c| &c.row))
+    }
+    fn file(&self, action: Action) -> Option<Press> {
+        self.s.file_press(self.paper()?, action)
     }
     fn open(&self, at_page: bool) -> Option<Press> {
+        if !at_page
+            && self.row.is_none()
+            && self.shelf.is_none()
+            && self.s.person.focus.is_none()
+            && !self.screen.searching
+            && let Some(link) = self.s.typed_link()
+        {
+            return Some(Press::OpenIdentifier(link));
+        }
         let row = self.paper()?;
         let page = if at_page {
             Some(self.page.or_else(|| {
