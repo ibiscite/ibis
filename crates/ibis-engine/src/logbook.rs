@@ -1284,12 +1284,16 @@ impl Logbook {
             let Ok(_turn) = self.turn() else { return };
             // A stop can cut the last line. Remove just that unfinished tail
             // before a recovery line would make it a broken middle line.
-            if let Some(end) = bytes.iter().rposition(|b| *b == b'\n')
-                && end + 1 < bytes.len()
-                && serde_json::from_slice::<Line>(&bytes[end + 1..]).is_err()
-                && disk::put(&path, &bytes[..=end]).is_err()
-            {
-                continue;
+            if !bytes.ends_with(b"\n") {
+                let finish = match bytes.iter().rposition(|b| *b == b'\n') {
+                    Some(end) if serde_json::from_slice::<Line>(&bytes[end + 1..]).is_err() => {
+                        disk::put(&path, &bytes[..=end])
+                    }
+                    _ => disk::add(&path, b"\n", true),
+                };
+                if finish.is_err() {
+                    continue;
+                }
             }
             let ended = record.change.steps.iter().enumerate().try_for_each(|(at, _)| {
                 let states = &record.states[at];

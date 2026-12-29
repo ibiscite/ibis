@@ -947,6 +947,7 @@ fn every_record_prefix() {
         drop(t.files.lock().unwrap());
         assert_eq!(s.all(), words, "no replay {why}");
         if n >= head {
+            assert!(t.book.record(&id).is_some(), "readable {why}");
             assert_eq!(
                 t.states(&id),
                 [if back {
