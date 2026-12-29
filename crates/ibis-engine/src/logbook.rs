@@ -20,6 +20,8 @@ use std::time::Duration;
 
 pub(crate) mod bib;
 #[cfg(test)]
+mod laws;
+#[cfg(test)]
 mod tests;
 
 /// Another number means that a newer Ibis wrote the record. This one then
@@ -62,6 +64,8 @@ pub(crate) struct Step {
 pub(crate) enum Document {
     /// A `.bib` on this computer, by its real place.
     Bib { path: PathBuf },
+    #[cfg(test)]
+    Invented { path: PathBuf },
 }
 
 /// One spot of a document, before and after. Undo is the same edit backwards.
@@ -113,7 +117,7 @@ pub(crate) enum Now {
 pub(crate) struct Order<'a> {
     pub permit: Permit,
     /// To keep in the same write, where the document has a place for it.
-    #[expect(dead_code, reason = "a .bib has no place for it, and Word's rebuild brings one")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "a .bib has no place for it"))]
     pub mark: &'a Fingerprint,
     pub moves: Vec<Move<'a>>,
 }
@@ -205,6 +209,8 @@ impl Document {
     pub fn carrier(&self) -> Box<dyn Carrier + '_> {
         match self {
             Self::Bib { path } => Box::new(bib::Bib(path)),
+            #[cfg(test)]
+            Self::Invented { path } => laws::carrier(path),
         }
     }
 }
@@ -611,7 +617,11 @@ impl Logbook {
                     false => stands(&seen),
                 };
                 if is == State::Unknown {
-                    let Document::Bib { path } = &step.document;
+                    let path = match &step.document {
+                        Document::Bib { path } => path,
+                        #[cfg(test)]
+                        Document::Invented { path } => path,
+                    };
                     let spots: Vec<_> = step.edits.iter().map(|edit| edit.spot.as_str()).collect();
                     files.unknown(path, &spots)?;
                 }
