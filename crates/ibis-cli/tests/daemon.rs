@@ -1144,6 +1144,7 @@ fn a_library_chosen_again_while_another_is_written_stays_the_kept_one() {
             std::thread::sleep(Duration::from_millis(20));
         }
     };
+    engine.call("changes/subscribe", json!({}));
     let mut choose = |key: &str| {
         let file = home.0.path().join(format!("{key}.bib"));
         std::fs::write(&file, format!("@book{{{key},title={{Invented {key}}}}}\n")).unwrap();
@@ -1152,13 +1153,9 @@ fn a_library_chosen_again_while_another_is_written_stays_the_kept_one() {
             "settings/change",
             json!({"operation":"enter","entry":{"kind":"kept-bib"},"text":kept}),
         );
-        engine.call("library/open", json!({"language":"en-US"}));
-        until("the library opens", &mut || {
-            let state = engine.call("picker/act", json!({"intent":"type","query":key}));
-            state["screen"]["sections"]
-                .to_string()
-                .contains(&format!("Invented {key}"))
-        });
+        let opened = engine.call("library/open", json!({"language":"en-US"}));
+        let scene = engine.search(&opened["revision"], 1, key);
+        assert!(scene["sections"].to_string().contains(&format!("Invented {key}")));
     };
     let read = || std::fs::read_to_string(&kept).unwrap_or_default();
 
@@ -3480,6 +3477,7 @@ fn custom_style_round_trips_and_refuses_without_the_file() {
         assert!(reply["data"].is_object(), "{reply}");
         reply["data"].clone()
     };
+    engine.call("changes/subscribe", json!({}));
     for (app, url) in [
         ("word", "http://www.zotero.org/styles/apa"),
         ("libreoffice", "urn:example:lab"),
@@ -3510,7 +3508,6 @@ fn custom_style_round_trips_and_refuses_without_the_file() {
             "settings/change",
             json!({"operation":"set-default-format","format":style}),
         );
-        engine.call("changes/subscribe", json!({}));
         let opened = engine.call("library/open", json!({"file":home.library(),"language":"en-US"}));
         let shown = engine.search(&opened["revision"], 1, "lantern");
         assert_eq!(shown["citation"]["text"], "Lab: Invented Lantern");

@@ -569,6 +569,15 @@ impl<'a> Connection<'a> {
                 return Ok(Library::Loading);
             }
             self.take_found();
+            // Once the file is gone, the previous snapshot is no longer an offer.
+            if self
+                .retained_failure
+                .is_some_and(|e| e.reason == Some(ErrorReason::MissingFile))
+                && matches!(selection.source, settings::LibrarySetting::Bibtex(_))
+            {
+                self.stop_check();
+                return Ok(Library::Loading);
+            }
             self.start_check(&selection.source);
         }
         Ok(Library::Read(None))

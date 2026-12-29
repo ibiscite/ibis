@@ -93,7 +93,10 @@ final class UpdateRestartTests: XCTestCase {
                                                 withIntermediateDirectories: true)
         try Data(#"{"schema_version":2,"recent_citations":false}"#.utf8).write(to: fixture.settings)
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library, nativePasteDecision: { _, _ in .copied(reason: nil) })
+        let store = SceneDriver(engine: fixture.client(), file: fixture.library)
+        let panel = CitationWindow(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        panel.pinned = ("com.example.invented", "Invented", NSScreen.main)
+        defer { panel.dismiss() }
         let directory = fixture.root.appendingPathComponent("UpdateFixture.app")
         let contents = directory.appendingPathComponent("Contents")
         try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
@@ -128,23 +131,23 @@ final class UpdateRestartTests: XCTestCase {
         })
         XCTAssertEqual(subject.status.menuEntry, .init(title: "Restart to Update", isEnabled: true, action: .restartToUpdate))
 
-        store.present(app: nil)
-        try await eventually { store.settled && store.libraryReady }
+        panel.summon()
+        try await eventually { store.settled && store.catalog != nil }
         store.type("north")
-        try await eventually { store.settled && store.highlight != nil }
-        store.add()
-        store.dismiss()
+        try await eventually { store.settled && store.scene?.marked != nil }
+        store.pressButton("add")
+        panel.dismiss()
         try await store.waitForDismissal()
         XCTAssertFalse(subject.canTerminate)
         subject.status.performMenuEntry()
         XCTAssertEqual(installs, 0)
         XCTAssertFalse(subject.status.menuEntry.isEnabled)
 
-        store.present(app: nil)
-        try await eventually { store.settled && store.resumed != nil && store.added.count == 1 }
-        store.startOver()
-        try await eventually { store.settled && store.query.isEmpty && store.added.isEmpty }
-        store.dismiss()
+        panel.summon()
+        try await eventually { store.settled && store.citation.first?.added == true }
+        store.pressButton("cmd-StartOver")
+        try await eventually { store.settled && panel.field.stringValue.isEmpty && store.citation.isEmpty }
+        panel.dismiss()
         try await store.waitForDismissal()
         XCTAssertTrue(subject.canTerminate)
         subject.status.performMenuEntry()
@@ -165,90 +168,64 @@ final class UpdateRestartTests: XCTestCase {
                                                 withIntermediateDirectories: true)
         try Data(#"{"schema_version":2,"recent_citations":false}"#.utf8).write(to: fixture.settings)
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library, nativePasteDecision: { _, _ in .copied(reason: nil) })
+        let store = SceneDriver(engine: fixture.client(), file: fixture.library)
+        let panel = CitationWindow(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        panel.pinned = ("com.example.invented", "Invented", NSScreen.main)
+        defer { panel.dismiss() }
 
         XCTAssertTrue(store.canRestartForUpdate)
-        store.present(app: nil)
+        panel.summon()
         XCTAssertFalse(store.canRestartForUpdate)
-        try await eventually { store.settled && store.libraryReady }
+        try await eventually { store.settled && store.catalog != nil }
         store.type("north")
-        try await eventually { store.settled && store.highlight != nil }
-        store.add()
-        store.dismiss()
+        try await eventually { store.settled && store.scene?.marked != nil }
+        store.pressButton("add")
+        panel.dismiss()
         try await store.waitForDismissal()
         XCTAssertFalse(store.canRestartForUpdate)
 
-        store.present(app: nil)
-        try await eventually { store.settled && store.resumed != nil && store.added.count == 1 }
+        panel.summon()
+        try await eventually { store.settled && store.citation.first?.added == true }
         let persisted = fixture.settings.deletingLastPathComponent().appendingPathComponent("picker-draft.json")
         XCTAssertFalse(FileManager.default.fileExists(atPath: persisted.path))
-        store.startOver()
-        try await eventually { store.settled && store.added.isEmpty && store.query.isEmpty }
-        store.dismiss()
+        store.pressButton("cmd-StartOver")
+        try await eventually { store.settled && store.citation.isEmpty && panel.field.stringValue.isEmpty }
+        panel.dismiss()
         try await eventually { store.canRestartForUpdate }
     }
 
     @MainActor
     func testDismissedSearchAloneBlocksUpdateUntilCleared() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        var clock = Date(timeIntervalSinceReferenceDate: 0)
-        let store = PickerStore(engine: fixture.client(), file: fixture.library, now: { clock },
-                                nativePasteDecision: { _, _ in .copied(reason: nil) })
-
-        store.present(app: nil)
-        try await eventually { store.settled && store.libraryReady }
-        store.type("north")
-        store.dismiss()
+        let (fixture, panel) = try await pickerWindow()
+        defer { panel.dismiss(); withExtendedLifetime(fixture) {} }
+        let store = panel.store
+        store.type("no matching title")
+        try await eventually { store.settled && store.citation.isEmpty }
+        panel.dismiss()
         try await store.waitForDismissal()
         XCTAssertFalse(store.canRestartForUpdate)
-        let retention: TimeInterval = 10 * 60
-        clock += retention - 1
-        XCTAssertFalse(store.canRestartForUpdate)
-        clock += 1
-        XCTAssertTrue(store.canRestartForUpdate)
-
-        store.present(app: nil)
-        try await eventually { store.settled && store.resumed != nil && store.query == "north" }
-        store.startOver()
-        try await eventually { store.settled && store.query.isEmpty }
-        store.dismiss()
-        try await eventually { store.canRestartForUpdate }
+        panel.summon()
+        try await eventually { store.settled && panel.field.stringValue == "no matching title" }
+        store.pressButton("cmd-StartOver")
+        try await eventually { panel.field.stringValue.isEmpty && store.canRestartForUpdate }
     }
 
     @MainActor
-    func testDismissedRecentSelectionBlocksUpdateUntilCleared() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let engine = fixture.client()
-        for query in ["north", "bridges"] {
-            _ = try await engine.openWhenRead(fixture.opening)
-            let typed = try await engine.typed(query)
-            let preview = try XCTUnwrap(typed.screen.preview)
-            let delivery = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-            let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: delivery,
-                                               intent: .copy, refusal: nil, ticket: preview.ticket)
-            let result = try await engine.deliver(request) { _ in 1 }
-            XCTAssertEqual(result?.effect, .copied(reason: nil))
-        }
-        let store = PickerStore(engine: engine, file: fixture.library, nativePasteDecision: { _, _ in .copied(reason: nil) })
-        store.present(app: fixture.opening.app)
-        try await eventually { store.settled && store.rows.count == 2 }
-        let selected = try XCTUnwrap(store.rows.last?.id)
-        store.move(1)
-        try await eventually { store.settled && store.highlight == selected }
-        XCTAssertTrue(store.query.isEmpty && store.added.isEmpty)
-        store.dismiss()
+    func testDismissedSelectionBlocksUpdateUntilCleared() async throws {
+        let (fixture, panel) = try await pickerWindow()
+        defer { panel.dismiss(); withExtendedLifetime(fixture) {} }
+        let store = panel.store
+        store.type("invented")
+        try await eventually { store.settled && store.references.count == 2 }
+        try send("\u{f701}", key: 125, to: panel)
+        try await eventually { store.scene?.marked == 1 }
+        let selected = store.references[1].id
+        panel.dismiss()
         try await store.waitForDismissal()
         XCTAssertFalse(store.canRestartForUpdate)
-
-        store.present(app: fixture.opening.app)
-        try await eventually { store.settled && store.resumed != nil && store.highlight == selected }
-        store.startOver()
-        try await eventually { store.settled && store.resumed == nil }
-        store.dismiss()
-        try await store.waitForDismissal()
-        XCTAssertTrue(store.canRestartForUpdate)
+        panel.summon()
+        try await eventually { store.settled && store.citation.first?.item == selected }
+        store.pressButton("cmd-StartOver")
+        try await eventually { store.canRestartForUpdate }
     }
-
 }

@@ -812,6 +812,9 @@ pub(super) fn deliver(
                     inserts_in_writer(app, saved.and_then(|settings| settings.portable.paste))
                 }));
         let action = if inserts { DeliveryAction::Paste } else { plan.action };
+        if context.corrected.is_some() && (!word_fields || action != DeliveryAction::Paste) {
+            return Err(EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NotTaken).into());
+        }
         let route = if citation.is_some() {
             context.write_plan(action, request.intent, word_fields)
         } else {

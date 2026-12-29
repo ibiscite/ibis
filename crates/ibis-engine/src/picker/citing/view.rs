@@ -108,6 +108,19 @@ pub(in crate::picker) struct Cite {
 }
 
 impl Cite {
+    /// A typed locator can change the old page. A proposed one cannot.
+    pub(super) fn replacing(&mut self, previous: PickerDetails) {
+        if self.details.locator.is_none() || self.page_proposed {
+            self.details.locator = previous.locator;
+            self.page_proposed = false;
+        }
+        if self.details.prefix.is_none() {
+            self.details.prefix = previous.prefix;
+        }
+        self.details.suffix = previous.suffix;
+        self.details.form = previous.form;
+    }
+
     pub fn occurrence(&self) -> Option<u64> {
         match self.token {
             Token::Added(occurrence) => Some(occurrence),
@@ -135,7 +148,7 @@ impl Session {
 
     /// The citation: the shelf, then what each finished part of the search names, then
     /// the marked paper of the last part.
-    pub(super) fn citation(&self) -> Vec<Cite> {
+    pub(in crate::picker) fn citation(&self) -> Vec<Cite> {
         let person = &self.person;
         let mut cites: Vec<Cite> = Vec::new();
         for item in &person.draft.items {
@@ -177,11 +190,24 @@ impl Session {
                 typed(&mut cites, pick, found, own);
             }
         }
+        // Typing over a single work changes that work. An explicit page wins
+        // over the original, but a suggested page never does.
+        if let Some(id) = self.single
+            && cites.len() > 1
+            && cites[0].occurrence() == Some(id)
+            && cites[1].occurrence().is_none()
+        {
+            let original = cites.remove(0).details;
+            cites[0].replacing(original);
+        }
         cites
     }
 
     /// Why nothing can be cited now although something is typed or on the shelf.
     pub(super) fn blocked(&self) -> bool {
+        if self.refused.is_some() {
+            return true;
+        }
         let person = &self.person;
         let shelf = person
             .draft
@@ -247,7 +273,7 @@ impl Session {
         let front = &self.known.front;
         Some(CitationAsked {
             cites: cites.into_iter().map(Asked).collect(),
-            format: draft.style.clone().or_else(|| front.format.clone())?,
+            format: self.current_style()?.to_owned(),
             form: front.form,
             locale: front.locale.clone(),
             keep_order: draft.keep_order,
@@ -264,6 +290,13 @@ impl Session {
         let citation = self.known.citation_for(&asked)?.as_ref().ok()?;
         let shares = crate::outputs::find(&asked.format).is_some_and(|output| output.exports_records);
         let (plan, live) = self.known.front.plan(self.language, citation.editable, shares);
+        if self
+            .correction
+            .as_ref()
+            .is_some_and(|change| !change.permits(plan.action, live))
+        {
+            return None;
+        }
         Some(Arrives {
             format: asked.format,
             app: plan.target_label,

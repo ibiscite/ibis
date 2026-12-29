@@ -914,7 +914,6 @@ impl<'a> Connection<'a> {
             return Ok(result);
         }
         // Refuse unsupported openings before touching the current target or its orders.
-        let elsewhere = |app: &AppId| !delivery::is_writer(app) && ibis_core::destination::lookup(app).is_some();
         if request.editor.is_some()
             && (request.presentation.is_some()
                 || request.choose.is_some()
@@ -922,7 +921,6 @@ impl<'a> Connection<'a> {
                 || request.app.is_some()
                 || request.writer_token.is_some()
                 || request.site.is_some())
-            || (asked.is_some() && !super::open_destination(&request).as_ref().is_some_and(elsewhere))
         {
             return Err(ErrorCode::Usage.into());
         }
@@ -995,6 +993,16 @@ impl<'a> Connection<'a> {
             super::open_destination(&request),
             request.identity,
         );
+        if asked.is_some() && self.target.is_none() {
+            self.target = Some(AppId {
+                system: crate::SYSTEM,
+                id: if cfg!(target_os = "macos") {
+                    "org.libreoffice.script".into()
+                } else {
+                    "soffice.bin".into()
+                },
+            });
+        }
         self.writer_style = writer_style.filter(|_| writer_binding.token().is_some());
         self.sample = false;
         self.choose = request.choose;
@@ -1010,7 +1018,12 @@ impl<'a> Connection<'a> {
             self.stop_loading();
         }
         let library = selection.as_ref().map(|selection| selection.source.clone());
-        let continuing = library == self.citing && (request.resume || request.reload);
+        let continuing = library == self.citing
+            && (request.resume || request.reload)
+            && self
+                .runner
+                .as_ref()
+                .is_none_or(|r| r.session.refused.is_none() || r.session.correction.is_some());
         self.citing = library;
         let library = if join {
             Library::Loading
@@ -1018,6 +1031,7 @@ impl<'a> Connection<'a> {
             self.read_library(selection.as_ref(), request.reload)?
         };
         let mut opening = Opening {
+            writer_change: asked,
             language: request.language,
             presentation: request.presentation,
             reload: request.reload

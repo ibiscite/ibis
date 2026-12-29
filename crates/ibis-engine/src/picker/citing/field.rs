@@ -54,6 +54,7 @@ impl Choice {
 #[derive(PartialEq)]
 pub(in crate::picker) struct Pick {
     pub row: PickerRow,
+    pub passage: Option<ibis_core::search::Passage>,
     pub page: Option<Locator>,
 }
 

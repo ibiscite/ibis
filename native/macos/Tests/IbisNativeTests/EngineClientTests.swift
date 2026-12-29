@@ -13,7 +13,7 @@ final class EngineClientTests: XCTestCase {
         let ledger = fixture.settings.deletingLastPathComponent().appendingPathComponent("deliveries.json")
         let document = fixture.root.appendingPathComponent("invented-document")
         let client = fixture.client()
-        let presentation = PickerPresentation(copy: nil, foregroundDocument: nil, hasPreviousZotero: nil, pasteReady: true, targetName: nil,
+        let presentation = PickerPresentation(copy: nil, document: nil, foregroundDocument: nil, hasPreviousZotero: nil, pasteReady: true, targetName: nil,
                                               wordPane: nil, zoteroPresence: nil)
         let opening = PickerOpenRequest(app: "com.microsoft.Word", appRun: nil, choose: nil, editor: nil, file: fixture.library.path,
                                         historyDocument: nil, identity: nil, language: .enUS, practice: nil, presentation: presentation,
@@ -684,6 +684,50 @@ final class EngineClientTests: XCTestCase {
         XCTAssertFalse(writer.restore(process))
         XCTAssertEqual(dismissed, 1)
         XCTAssertFalse(writer.writing)
+    }
+
+    @MainActor
+    func testWordReaderUsesTheOfferingProcessOnceAndCannotTurnARefusalIntoAnInsert() async throws {
+        typealias Destination = AccessibilityWindow.WordDestination.Binding
+        let prefix = ["word", "insert", "--with-app", "--offer-citation"]
+        XCTAssertEqual(WordReader.arguments(Destination(path: "/Example.docx", title: "X")), prefix + ["--document", "/Example.docx"])
+        XCTAssertEqual(WordReader.arguments(Destination(path: nil, title: "X")), prefix + ["--window-title", "X"])
+        for offer in [#"{"unavailable":true}"#, "broken", "{}", #"{"style":"apa","citation":"Asked"}"#] {
+            let running = WordReader.Running(process: Process())
+            running.process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            running.process.arguments = ["-c", #"""
+                printf '%s\n' "$1"
+                input=$(cat)
+                case "$1:$input" in
+                  '{}:'*'"change"'*) exit 1 ;;
+                  '{}:'*'"references":[]'*) ;;
+                  *'"citation":"Asked"'*':'*'"change":"Corrected"'*) ;;
+                  *) exit 1 ;;
+                esac
+                case "$input" in *'"style":"apa"'*) echo '{"outcome":"written","edited":0}' ;; esac
+                """#, "reader", offer]
+            running.process.standardInput = running.request
+            running.process.standardOutput = running.answer
+            try running.process.run()
+            let reader = WordReader(running: running)
+            defer { reader.stop() }
+            let result = await reader.offer()
+            if offer.contains("unavailable") || offer == "broken" {
+                guard case .unavailable = result else { return XCTFail("Expected refusal") }
+                XCTAssertNil(reader.take())
+                continue
+            }
+            guard case let .word(citation, style) = result else { return XCTFail("Expected a Word offer") }
+            XCTAssertEqual(style, offer == "{}" ? nil : "apa")
+            XCTAssertEqual(citation, offer == "{}" ? nil : "Asked")
+            let word = PickerWordCitation(change: citation.map { _ in "Corrected" }, references: [], style: style ?? "apa")
+            let target = Destination(path: nil, title: "X", reader: reader)
+            let answer = await Task.detached {
+                WordPane.insert(word, destination: target, until: .now + .seconds(4))
+            }.value
+            XCTAssertEqual(answer, .written(edited: 0, stale: nil))
+            XCTAssertNil(reader.take())
+        }
     }
 
     func testWordInsertionRequiresAnExplicitOutcome() {

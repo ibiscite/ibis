@@ -49,7 +49,9 @@ final class Fixture {
         EngineClient(binary: binary ?? self.binary, configuration: configuration)
     }
 
-    var opening: PickerOpenRequest {
+    var opening: PickerOpenRequest { request(for: library) }
+
+    func request(for library: URL) -> PickerOpenRequest {
         PickerOpenRequest(app: "com.apple.TextEdit", appRun: nil, choose: nil, editor: nil, file: library.path, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
                           presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil, writerToken: nil)
     }

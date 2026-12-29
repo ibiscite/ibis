@@ -21,35 +21,22 @@ final class PickerFileSharingTests: XCTestCase {
         @book{lanterns, title={Invented Lanterns}, author={Vale, Mira}, year={2024}}
         """.write(to: library, atomically: true, encoding: .utf8)
         try fixture.identifyDaemon()
-        let picker = PickerStore(engine: fixture.client(), file: library, writeCitation: { _ in 0 })
-        picker.present(app: nil)
-        defer { picker.dismiss() }
-        try await eventually { picker.libraryReady }
-        picker.type("invented")
-        try await eventually { picker.settled && picker.rows.count == 2 }
-        let atlas = try XCTUnwrap(picker.rows.first(where: { $0.citationKey == "atlas" })?.id)
-        let lanterns = try XCTUnwrap(picker.rows.first(where: { $0.citationKey == "lanterns" })?.id)
-        let fileLabels = [PickerWords.text(.copyFile), PickerWords.text(.windowShare)]
-        XCTAssertTrue(picker.offersReferenceFile(atlas))
-        XCTAssertFalse(picker.offersReferenceFile(lanterns))
-        XCTAssertEqual(picker.referenceMenu(for: atlas).flatMap(\.actions).map(\.label).filter(fileLabels.contains), fileLabels)
-        XCTAssertTrue(picker.referenceMenu(for: lanterns).flatMap(\.actions).allSatisfy { !fileLabels.contains($0.label) })
-        XCTAssertTrue(picker.referenceFileDrag(lanterns).registeredTypeIdentifiers.isEmpty)
-
-        picker.highlight(atlas)
-        try await eventually { picker.settled && picker.screen?.rowMenuTarget == atlas }
-        let menu = picker.nativeReferenceMenu(for: atlas)
-        let groups = picker.referenceMenu(for: atlas)
-        XCTAssertEqual(menu.items.filter(\.isSectionHeader).map(\.title), groups.compactMap(\.label))
-        XCTAssertFalse(menu.items.filter(\.isSectionHeader).isEmpty)
-        let peek = try XCTUnwrap(picker.action(.peek))
-        let key = try XCTUnwrap(picker.key(for: .peek))
-        let entry = try XCTUnwrap(menu.item(withTitle: peek.label))
-        XCTAssertEqual(entry.keyEquivalent, key.key)
-        XCTAssertEqual(entry.keyEquivalentModifierMask, key.modifiers)
-        XCTAssertNil(picker.referenceMenu(for: lanterns).flatMap(\.actions).first { $0.label == peek.label }?.binding)
-
-        let resolved = try await picker.referenceFile(atlas)
+        let engine = fixture.client()
+        let opened = try await engine.openWhenRead(fixture.request(for: library))
+        func paper(_ query: String, _ number: UInt64) async throws -> PickerPeek {
+            let scene = try await engine.find(query, in: opened.revision, number: number)
+            try await engine.press("cmd-Peek", in: scene)
+            let result = try await engine.draw(in: opened.revision, after: scene.number) { $0.panel != nil }
+            guard case let .paper(_, close, item, paper) = result.panel else { throw LinkError.changed }
+            XCTAssertEqual(item, scene.citation?.references.first?.item)
+            try await engine.press(close, in: result)
+            _ = try await engine.draw(in: opened.revision, after: result.number) { $0.panel == nil }
+            return paper
+        }
+        let atlas = try await paper("atlas", 1)
+        let lanterns = try await paper("lanterns", 2)
+        XCTAssertNil(lanterns.fileUri)
+        let resolved = try XCTUnwrap(atlas.fileUri.flatMap(URL.init(string:)))
         XCTAssertEqual(resolved.standardizedFileURL, pdf.standardizedFileURL)
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
@@ -57,20 +44,6 @@ final class PickerFileSharingTests: XCTestCase {
         let copied = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
         XCTAssertEqual(copied?.map(\.standardizedFileURL), [pdf.standardizedFileURL])
 
-        let drag = picker.referenceFileDrag(atlas)
-        XCTAssertTrue(drag.hasItemConformingToTypeIdentifier(UTType.pdf.identifier))
-        XCTAssertFalse(drag.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier))
-        let data: Data = try await withCheckedThrowingContinuation { continuation in
-            drag.loadFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) { url, error in
-                do {
-                    guard let url else { throw error ?? CocoaError(.fileReadUnknown) }
-                    XCTAssertNotEqual(url.standardizedFileURL, pdf.standardizedFileURL)
-                    continuation.resume(returning: try Data(contentsOf: url))
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
-        }
-        XCTAssertEqual(data, try Data(contentsOf: pdf))
+        XCTAssertEqual(try Data(contentsOf: resolved), try Data(contentsOf: pdf))
     }
 }

@@ -420,7 +420,7 @@ impl Indexing {
 }
 
 /// Leave parsing, folding and stemming to the worker after typing rests.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct PassageRequest {
     text: String,
     listed: BTreeSet<ItemRef>,
@@ -1052,6 +1052,30 @@ impl Engine {
             return Ok(Some(sources.into_keys().map(|id| (id, None)).collect()));
         }
         Ok(Some(failed))
+    }
+
+    pub(crate) fn passage_source(
+        &self,
+        snapshot: &Arc<Snapshot>,
+        generation: u64,
+    ) -> Option<(Arc<SnapshotIndex>, Arc<SearchContent>)> {
+        let state = self.state().ok()?;
+        let cache = self.shared.search_content.recover_lock();
+        let current = cache.as_ref()?;
+        if !Arc::ptr_eq(snapshot, state.index.snapshot())
+            || !current
+                .revision
+                .publication
+                .ptr_eq(&Arc::downgrade(&state.text_revision))
+            || current.revision.allowed.is_some()
+            || !current.revision.settings_current()
+        {
+            return None;
+        }
+        Some((
+            state.index.clone(),
+            current.ready.clone().filter(|c| c.generation == generation)?,
+        ))
     }
 
     pub(super) fn search_content(

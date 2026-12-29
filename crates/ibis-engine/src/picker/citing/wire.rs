@@ -17,6 +17,66 @@ fn key(key: &str, modifiers: Vec<KeyModifier>) -> Vec<PickerKeyChord> {
 }
 
 impl Session {
+    pub(in crate::picker) fn drag(
+        &self,
+        engine: &crate::Engine,
+        scene: u64,
+        row: Option<usize>,
+    ) -> Option<ibis_core::contract::picker::PickerDragResult> {
+        let shown = self.screens.back()?;
+        if shown.number != scene
+            || self.known.front.pane
+            || self.correction.is_some()
+            || self.refused.is_some()
+            || self.menu.is_some()
+            || self.paper.is_some()
+            || self.panel.is_some()
+            || self.review.is_some()
+            || self.known.searching(&self.person, self.language)
+        {
+            return None;
+        }
+        let result = |citation: &ibis_core::contract::CitationResult, count| {
+            let copy = citation.copy_content(count)?;
+            Some(ibis_core::contract::picker::PickerDragResult {
+                text: copy.text.to_owned(),
+                html: copy.html.map(str::to_owned),
+                rtf: copy.rtf.map(str::to_owned),
+            })
+        };
+        if let Some(at) = row {
+            let row = &shown.picks.get((*shown.rows.get(at)?)?)?.row;
+            let cites = self.citation();
+            let mut matching = cites.iter().filter(|c| c.row.id == row.id);
+            let details = match (matching.next(), matching.next()) {
+                (Some(c), None) => c.details.clone(),
+                _ => Default::default(),
+            };
+            let mut draft = crate::picker::citation_draft([(row, &details)], self.current_style()?, false);
+            draft.output_locale = self.known.front.locale.clone();
+            let request = crate::citations::draft_request(draft).ok()?;
+            let prepared = engine
+                .prepare_picker_citation(&request, None, &crate::Cancellation::default())
+                .ok()?;
+            result(prepared.result(), 1)
+        } else {
+            let offer = shown.offer.as_ref()?;
+            if offer.arrives.is_none() || self.offer().as_ref() != Some(offer) {
+                return None;
+            }
+            let preview = &self.known.citation_now()?.shown;
+            let prepared = engine
+                .citations()
+                .prepared(
+                    crate::citations::SessionId::PICKER,
+                    &preview.ticket,
+                    &preview.content_hash,
+                )
+                .ok()?;
+            result(prepared.result(), offer.works.len())
+        }
+    }
+
     pub(in crate::picker) fn language(&self) -> Language {
         self.language
     }
@@ -143,6 +203,7 @@ impl Session {
             says.push(PickerSay {
                 outside: (text == say("picker-delivery-no-answer")
                     || text == say("picker-delivery-stopped")
+                    || text == say("picker-delivery-sent-copy-failed")
                     || text == say("picker-delivery-write-failed"))
                 .then(|| text.clone()),
                 id,
@@ -152,6 +213,17 @@ impl Session {
                 close: None,
             });
         };
+        if let Some(reason) = self.refused {
+            message(say(reason), vec![]);
+        } else if let Some(change) = &self.correction {
+            let (plan, live) =
+                self.known
+                    .front
+                    .plan(language, self.known.citation_now().is_some_and(|c| c.editable), false);
+            if !screen.writing && !screen.searching && !change.permits(plan.action, live) {
+                message(say("picker-document-unavailable"), vec![]);
+            }
+        }
         if let Some(text) = &self.notice {
             message(text.clone(), vec![]);
         }
@@ -216,7 +288,7 @@ impl Session {
         }
         let front = &self.known.front;
         let written = self.known.citation_now();
-        let style = self.person.draft.style.as_deref().or(front.format.as_deref());
+        let style = self.current_style();
         let shares = style
             .and_then(crate::outputs::find)
             .is_some_and(|output| output.exports_records);
@@ -246,7 +318,7 @@ impl Session {
             if ready.is_some() {
                 main = Some(enter);
             }
-            if !front.pane && front.editor.is_none() && ready.is_some() {
+            if self.correction.is_none() && !front.pane && front.editor.is_none() && ready.is_some() {
                 button(
                     "copy",
                     say("picker-native-copy"),
@@ -330,6 +402,13 @@ impl Session {
                             Press::Paper(item.clone(), paper.cite.clone()),
                         ),
                         button(
+                            "read-paper",
+                            say("preview-open"),
+                            vec![],
+                            on,
+                            Press::Read(at),
+                        ),
+                        button(
                             "open-paper",
                             say("palette-open-reference"),
                             vec![],
@@ -352,6 +431,15 @@ impl Session {
             }
         }
         let mut references = Vec::new();
+        let mut typed = screen.citation.iter().filter(|c| c.occurrence().is_none());
+        let replace = match (typed.next(), typed.next()) {
+            (Some(c), None) if self.correction.is_some() && ready.is_some() => Some(crate::catalogue::say(
+                language,
+                "picker-replace-reference",
+                &[("title", c.row.title.as_str())],
+            )),
+            _ => None,
+        };
         for (reference, cite) in screen.citation.iter().enumerate() {
             let on = Some(PickerSpot::Reference { reference });
             let mut actions = vec![
@@ -373,7 +461,10 @@ impl Session {
             let mut problem = None;
             let mut locator_kind = crate::picker::details::locator_kind(&cite.row, &cite.details);
             let id = if let Some(id) = cite.occurrence() {
-                if ready.is_some() && !front.pane {
+                if let Some(label) = &replace {
+                    actions.push(button("replace", label.clone(), vec![], on, Press::Replace(id)));
+                }
+                if ready.is_some() && !front.pane && self.correction.is_none() {
                     actions.push(button(
                         "repeat",
                         say("picker-native-repeat-reference"),
@@ -501,7 +592,10 @@ impl Session {
                 display: screen.written.as_ref().map(|w| w.display.clone()),
                 writing: screen.writing,
                 add_page,
-                replaces: None,
+                replaces: self
+                    .correction
+                    .as_ref()
+                    .map(|c| crate::catalogue::say(language, "picker-replaces", &[("citation", c.text())])),
                 left_out: ready.and_then(|a| a.left_out.clone()),
                 count: None,
             }
@@ -657,7 +751,16 @@ impl Session {
             marked: s.marked.and_then(|at| s.rows.iter().position(|r| *r == Some(at))),
             row_menus,
             count: screen.count_label.clone(),
-            searching: screen.searching,
+            searching: screen.searching
+                && !(self.known.library.is_none()
+                    && status.iter().any(|s| {
+                        matches!(
+                            s.cause,
+                            ibis_core::contract::picker::PickerProblemKind::LibraryRefreshFailed
+                                | ibis_core::contract::picker::PickerProblemKind::LibraryMissing
+                                | ibis_core::contract::picker::PickerProblemKind::LibraryUnreadable
+                        )
+                    })),
             empty,
             hint: screen.hint.clone(),
             filters: vec![],

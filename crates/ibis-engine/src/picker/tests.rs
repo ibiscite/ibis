@@ -371,7 +371,7 @@ pub(super) fn reviewed(engine: &Engine, format: &str) -> (PickerPreviewResult, P
     }
     while let Some(effect) = work.pop() {
         if let Out::Start(job, question) = effect {
-            let answer = known::answer(engine, &mut entries, &question, &Cancellation::default());
+            let answer = known::answer(engine, &mut entries, &question, None, &Cancellation::default());
             work.extend(session.step(Input::Answer { job, answer }));
         }
     }
@@ -379,4 +379,33 @@ pub(super) fn reviewed(engine: &Engine, format: &str) -> (PickerPreviewResult, P
         session.known.citation_now().unwrap().shown.clone(),
         session.delivery_draft(),
     )
+}
+
+#[test]
+fn only_a_quotation_is_taken_for_one() {
+    use ibis_core::search::{MatchField, PassageFit, PassagePlace, Said};
+    let quotes = |field, fit, words: usize| {
+        let text = "Gulls nest late in the rain.";
+        let end = text.match_indices(' ').nth(words - 1).map_or(text.len(), |(at, _)| at);
+        is_quotation(&Said {
+            field,
+            page: None,
+            text: text.into(),
+            place: PassagePlace {
+                fit,
+                spread: 0,
+                found: std::iter::once(0..end).collect(),
+            },
+            mentions: Vec::new(),
+        })
+    };
+    use PassageFit::{Apart, Together, Typed};
+    assert!(quotes(MatchField::Attachment, Typed, 4));
+    // With the author's name typed beside them.
+    assert!(quotes(MatchField::Highlight, Together, 5));
+    // Three words, words that stand apart, and what the abstract or a note says.
+    assert!(!quotes(MatchField::Attachment, Typed, 3));
+    assert!(!quotes(MatchField::Attachment, Apart, 5));
+    assert!(!quotes(MatchField::Abstract, Typed, 5));
+    assert!(!quotes(MatchField::Note, Typed, 5));
 }

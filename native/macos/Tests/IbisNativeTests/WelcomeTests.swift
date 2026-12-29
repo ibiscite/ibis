@@ -139,6 +139,24 @@ final class WelcomeTests: XCTestCase {
         }
     }
 
+    @MainActor
+    private func practice(_ picker: EngineClient, _ output: String?, words: String = "shannon") async throws
+        -> (completed: String?, cited: [CitationItem]) {
+        let sample = PickerPracticeOpenRequest(language: PickerWords.language, output: output, words: words)
+        let request = PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil,
+            identity: nil, language: sample.language, practice: sample, presentation: nil, reload: nil, resume: nil,
+            site: nil, summoned: nil, writerToken: nil)
+        let opened = try await picker.open(request)
+        let scene = try await picker.find(words, in: opened.revision)
+        try await picker.press(try XCTUnwrap(scene.main), in: scene)
+        let task = try await picker.nextTask(in: opened.revision)
+        guard case let .practiceComplete(text, items) = task.task else { throw LinkError.changed }
+        let refs = try XCTUnwrap(scene.citation?.references)
+        XCTAssertEqual(items, refs.map(\.item))
+        try await picker.pickerInput(PickerDoneMethod.self, .init(id: task.id, outcome: .done))
+        return (text, refs.map(\.practiceItem))
+    }
+
     /// Another place shows the same citations its own way, so what was formatted for the last one goes.
     @MainActor
     func testAnotherPlaceKeepsWhatWasCited() async throws {
@@ -150,9 +168,7 @@ final class WelcomeTests: XCTestCase {
         setup.send(.choose(place: .word))
         setup.record(.opened)
         let picker = fixture.client()
-        _ = try await picker.openPractice(PickerWords.language, output: "apa")
-        _ = try await picker.practice(.type(query: "shannon"))
-        let citation = try await picker.practice(.complete)
+        let citation = try await practice(picker, "apa")
         setup.land(try XCTUnwrap(citation.completed), citation.cited)
         setup.send(.back)
         setup.send(.choose(place: .latex))
@@ -171,13 +187,9 @@ final class WelcomeTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         for place in SettingsDeclaration.onboarding.places {
-            _ = try await engine.openPractice(PickerWords.language, output: place.output)
-            _ = try await engine.practice(.type(query: "shannon"))
-            let cited = try await engine.practice(.complete)
+            let cited = try await practice(engine, place.output)
             XCTAssertEqual(cited.completed, place.citation, "The opening shows what \(place.id) really gets")
-            _ = try await engine.openPractice(PickerWords.language, words: "Turing 433", output: place.output)
-            _ = try await engine.practice(.type(query: "Turing 433"))
-            let paged = try await engine.practice(.complete)
+            let paged = try await practice(engine, place.output, words: "Turing 433")
             XCTAssertTrue(paged.completed?.contains("433") == true)
             for style in place.styles {
                 let paper = try await engine.requestPickerPracticePaper(

@@ -5,6 +5,28 @@ import XCTest
 
 final class EditorRequestsTests: XCTestCase {
     @MainActor
+    func testEditorGetsOneAnswerEvenWhenItsOptionalCopyFails() async throws {
+        let fixture = try Fixture()
+        let (body, response) = try await withEditorRequest(fixture, query: "format=biblatex&command=textcite&clipboard=1") { engine, id, _ in
+            let opened = try await engine.openWhenRead(PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: id, file: nil,
+                historyDocument: nil, identity: nil, language: .enUS, practice: nil, presentation: nil, reload: nil,
+                resume: false, site: nil, summoned: true, writerToken: nil))
+            let scene = try await engine.find("lanterns", in: opened.revision)
+            try await engine.press(try XCTUnwrap(scene.main), in: scene)
+            let task = try await engine.nextTask(in: opened.revision)
+            guard case let .copy(_, _, text) = task.task else { return XCTFail("Expected only the extra copy") }
+            XCTAssertEqual(text, scene.citation?.text)
+            XCTAssertEqual(task.clipboardGuard, 7)
+            try await engine.pickerInput(PickerDoneMethod.self, .init(id: task.id, outcome: .failed))
+            let failed = try await engine.draw(in: opened.revision, after: scene.number) { !$0.says.isEmpty }
+            XCTAssertNil(failed.citation)
+            XCTAssertNotNil(failed.says.first?.outside)
+        }
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(String(decoding: body, as: UTF8.self), #"\textcite{vale2024lanterns}"#)
+    }
+
+    @MainActor
     func testEditorSubscriptionAndDeliveryUseTheRequestedFormat() async throws {
         let fixture = try Fixture()
         let (body, response) = try await withEditorRequest(fixture, query: "format=biblatex&command=textcite") { engine, id, _ in
@@ -24,7 +46,6 @@ final class EditorRequestsTests: XCTestCase {
 extension XCTestCase {
     @MainActor
     func withEditorRequest(_ fixture: Fixture, query: String,
-                           beforeGrant: @escaping @Sendable () -> Void = {},
                            onEnd: @escaping (String) -> Void = { _ in },
                            perform: (EngineClient, String, () -> Void) async throws -> Void) async throws -> (Data, URLResponse) {
         let port = try localPort()
@@ -38,7 +59,7 @@ extension XCTestCase {
         ]
         try JSONSerialization.data(withJSONObject: settings).write(to: fixture.settings)
         try fixture.identifyDaemon()
-        let engine = EngineClient(binary: fixture.binary, configuration: fixture.configuration, beforeGrant: beforeGrant)
+        let engine = EngineClient(binary: fixture.binary, configuration: fixture.configuration)
         let waiting = engine.separateConnection()
         _ = try await waiting.desktopChanges()
         let status = try await engine.readSettings()
