@@ -13,16 +13,15 @@ public sealed partial class PreviewWindow : Window
     private string? initialPage, initialFind, searchWords;
     private string? libraryFile;
     private PreviewWireAnchor? handoff;
-    private ulong? peekRevision;
     private Action<WinPreviewDoc>? settled;
     private Action? refreshPicker;
     private readonly List<AppBarButton> onDocument = [];
     private PickerEngine? origin;
     private readonly Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument;
     private sealed record Incoming(WinPreviewDoc Document, PreviewEngine Engine, PreviewConnection? Connection,
-        PickerEngine? Origin, Action? Refresh, WinPreviewTarget Target, string? Library, ulong? Peek,
+        PickerEngine? Origin, Action? Refresh, WinPreviewTarget Target, string? Library,
         Action<WinPreviewDoc>? Settled);
-    private sealed record OpenRequest(string? Printed, string? Find, bool AsksPage, PreviewWireAnchor? Handoff, Incoming? Incoming);
+    private sealed record OpenRequest(string? Printed, string? Find, PreviewWireAnchor? Handoff, Incoming? Incoming);
     private readonly PreviewOpenQueue<OpenRequest> openRequests = new();
     private bool handlingOpen;
     private PreviewEngine engine;
@@ -34,9 +33,7 @@ public sealed partial class PreviewWindow : Window
     private readonly List<WinPreviewHit> hits = [];
     private readonly AppBarButton linkButton, backButton, forwardButton, indicator, findButton, citeThrough, share, original, zotero;
     private WinPreviewDoc? document;
-    internal PickerIntent? ActivePage =>
-        !opening && page is { Reader: { } reader } shown && shown.Page == place.Page && document?.Reference == reader.Item
-            ? new PickerIntentSuggestReaderPage(reader) : null;
+    internal PickerReaderPage? ReaderPage => page?.Reader;
     private WinPreviewPage? shownPage;
     private WinPreviewPage? page
     {
@@ -90,13 +87,9 @@ public sealed partial class PreviewWindow : Window
         Func<Func<PickerEngine, Task>, Task>? pickerTurn = null, Action? refreshPicker = null,
         Action<WinPreviewDoc>? settled = null,
         PickerEngine? origin = null, Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument = null,
-        PreviewWireAnchor? handoff = null, ulong? peek = null, bool asksPage = false, string? words = null)
+        string? words = null)
     {
-        if (asksPage)
-            openRequests.Enqueue(new(null, null, true, null, null), false, null);
         this.target = target;
-        this.handoff = handoff;
-        peekRevision = peek;
         initialPage = printed;
         searchWords = words;
         initialFind = find;
@@ -220,7 +213,7 @@ public sealed partial class PreviewWindow : Window
             UpdateActions();
             if (previous is { Doc: > 0 })
                 await engine.Close(previous.Doc, lifetime.Token);
-            var opened = transferred ?? await engine.Open(target, initialPage, libraryFile, token, peekRevision, handoff, searchWords);
+            var opened = transferred ?? await engine.Open(target, initialPage, libraryFile, token, searchWords);
             if (token.IsCancellationRequested)
             {
                 if (opened.Doc > 0)
@@ -288,7 +281,6 @@ public sealed partial class PreviewWindow : Window
     {
         if (lifetime.IsCancellationRequested)
             return null;
-        bool asksPage = candidate.openRequests.Take()?.AsksPage == true;
         Incoming? incoming = null;
         // A quote has its own verified passage and no reusable open request.
         if (candidate.target.Quote is not null || target.Quote is not null || opened.HandleKey != document?.HandleKey ||
@@ -296,18 +288,17 @@ public sealed partial class PreviewWindow : Window
         {
             // The connection and its handle move together. Closing the candidate must release neither.
             incoming = new(opened, candidate.engine, candidate.ownConnection, candidate.origin, candidate.refreshPicker,
-                candidate.target, candidate.libraryFile, candidate.peekRevision, candidate.settled);
+                candidate.target, candidate.libraryFile, candidate.settled);
             candidate.document = null;
             candidate.ownConnection = null;
         }
-        else if (!asksPage && candidate.handoff is null && candidate.peekRevision is null &&
-            candidate.initialPage is null && candidate.initialFind is null)
+        else if (candidate.searchWords is null && candidate.initialPage is null && candidate.initialFind is null)
             return origin;
 
         DiscardPendingOpen();
-        openRequests.Enqueue(new(candidate.initialPage, candidate.initialFind, asksPage, candidate.handoff, incoming),
-            incoming is not null || candidate.handoff is not null || candidate.peekRevision is not null ||
-            candidate.initialPage is not null, cancelPageField);
+        var anchor = candidate.searchWords is null ? null : opened.Anchor;
+        openRequests.Enqueue(new(candidate.initialPage, candidate.initialFind, anchor, incoming),
+            incoming is not null || anchor is not null || candidate.initialPage is not null, cancelPageField);
         if (incoming is not null)
             loadOperation?.Cancel();
         if (xamlRoot is not null && !opening)
@@ -357,7 +348,6 @@ public sealed partial class PreviewWindow : Window
                     settled = incoming.Settled;
                     target = incoming.Target;
                     libraryFile = incoming.Library;
-                    peekRevision = incoming.Peek;
                     handoff = request.Handoff;
                     initialPage = request.Printed;
                     searchWords = null;
@@ -386,20 +376,6 @@ public sealed partial class PreviewWindow : Window
                     continue;
                 if (request.Incoming is null)
                     ApplyFind(request.Find, request.Handoff);
-                if (request.AsksPage)
-                {
-                    if (passage.Reading is not null || selectionOrigin is not null)
-                    {
-                        CancelDrag();
-                        ForgetSelection();
-                        DrawMarks();
-                        int turn = passage.Turn;
-                        await engine.ActionReply(opened.Doc, "clear-selection", null, null, null, lifetime.Token);
-                        if (turn != passage.Turn || revision != openRequests.Revision || !opened.SameHandle(document))
-                            continue;
-                    }
-                    AskPages(document?.Passage ?? Word("reader-printed-tip"));
-                }
             }
         }
         catch (OperationCanceledException) { }

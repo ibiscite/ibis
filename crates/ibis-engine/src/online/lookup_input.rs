@@ -615,10 +615,7 @@ pub(crate) fn pasted_record(text: &str) -> Option<Value> {
             if text.starts_with('@')
                 && text.contains('=')
                 && text.ends_with(['}', ')'])
-                && text.matches('{').count() == text.matches('}').count() =>
-        {
-            ()
-        }
+                && text.matches('{').count() == text.matches('}').count() => {}
         "reference.ris" if text.lines().last()?.trim_start().starts_with("ER") => (),
         "reference.csljson" => (),
         _ => return None,

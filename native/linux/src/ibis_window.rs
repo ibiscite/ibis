@@ -9,11 +9,10 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{
-    HomeAction, HomeChange, HomeChangeResult, HomeCommand, HomeDocument, HomeExport, HomeFinding, HomeJobState, HomeLibraryListId,
-    HomeLibraryOverview, HomeModel, HomeOffer, HomePackSource, HomeReport, HomeResult, HomeSection, HomeTarget,
-    HomeWords, HomeWork,
+    HomeAction, HomeChange, HomeChangeResult, HomeCommand, HomeDocument, HomeExport, HomeFinding, HomeJobState,
+    HomeLibraryListId, HomeLibraryOverview, HomeModel, HomeOffer, HomePackSource, HomeReport, HomeResult, HomeSection,
+    HomeTarget, HomeWords, HomeWork,
 };
-use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::system_actions::{AiAdditionDecision, SystemReferenceChange};
 use ibis_core::contract::{Fingerprint, ItemRef};
 use std::cell::{Cell, RefCell};
@@ -37,7 +36,7 @@ mod share;
 pub struct Hooks {
     pub preview_reference: Box<dyn Fn(ItemRef, Option<String>)>,
     pub open_picker: Box<dyn Fn()>,
-    pub look_up: Box<dyn Fn(PickerIntent, Option<String>)>,
+    pub look_up: Box<dyn Fn(String, Option<String>)>,
     pub use_library: Box<dyn Fn(String)>,
     /// Offers the ways to a library, or starts a new file with this name.
     pub choose_library: Box<dyn Fn(Option<String>)>,
@@ -470,36 +469,6 @@ impl IbisWindow {
 
     pub fn open_document(&self, path: String) {
         self.0.open(path);
-    }
-
-    /// Capture before the picker takes focus. A visible window behind a
-    /// different editor cannot tell us what the person is working on.
-    pub fn current_document(&self, active: Option<&gtk::Window>) -> Option<String> {
-        if active != Some(self.0.window.upcast_ref()) || !self.0.window.is_active() {
-            return None;
-        }
-        self.shown_document()
-    }
-
-    /// Once the picker has focus, only revalidate the path it already named.
-    pub fn still_shows_document(&self, path: &str) -> bool {
-        self.shown_document().as_deref() == Some(path)
-    }
-
-    fn shown_document(&self) -> Option<String> {
-        let home = &self.0;
-        if !home.window.is_visible() || home.window.visible_dialog().is_some() || home.busy.get() {
-            return None;
-        }
-        match home.document_check()?.target {
-            HomeTarget::CheckDocument { path } => Some(path),
-            _ => None,
-        }
-    }
-
-    /// Like the Mac picker, select the document before running the explicit check.
-    pub fn check_document(&self, path: String) {
-        self.0.select_document(HomeWork::ChooseDocument { path });
     }
 
     /// The Library page with Paste to Add open and its box focused, as Add Reference asks.
@@ -2311,36 +2280,6 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
-    fn a_background_document_cannot_become_the_pickers_target() {
-        let (app, home) = test_home("org.ibiscite.Test.DocumentContext");
-        let picker = adw::ApplicationWindow::builder().application(&app).build();
-        let window = IbisWindow(home.clone());
-        let path = "/invented/Marsh.md";
-        home.section.set(HomeSection::ThisDocument);
-        home.set_document(HomeDocument {
-            name: "Marsh.md".into(),
-            path: path.into(),
-            actions: vec![HomeAction {
-                target: HomeTarget::CheckDocument { path: path.into() },
-                label_id: "home-check-document".into(),
-                label: "Check Document".into(),
-                help: String::new(),
-                line: None,
-                batch: None,
-            }],
-        });
-        assert!(window.still_shows_document(path));
-        assert!(window.current_document(Some(picker.upcast_ref())).is_none());
-        assert!(window.current_document(None).is_none());
-        assert!(!window.still_shows_document("/invented/Dunes.md"));
-        home.busy.set(true);
-        assert!(!window.still_shows_document(path));
-        picker.destroy();
-        home.window.destroy();
-    }
-
-    #[gtk::test]
-    #[ignore = "requires a disposable GTK display"]
     fn a_saved_document_keeps_its_list_until_the_newer_one_is_there() {
         let (_app, home) = test_home("org.ibiscite.Test.SavedDocument");
         let (path, index) = ("/invented/Marsh.md", slot(HomeSection::ThisDocument));
@@ -2484,7 +2423,10 @@ mod tests {
             ];
             // Documents has no use for the Library's own.
             let library = section == HomeSection::Library;
-            assert_eq!(buttons.map(|button| button.is_visible()), [true, library, library, true]);
+            assert_eq!(
+                buttons.map(|button| button.is_visible()),
+                [true, library, library, true]
+            );
             assert!(!home.details.is_sensitive());
         }
         // A close hands back the same window exactly once.

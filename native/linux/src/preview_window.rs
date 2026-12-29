@@ -8,10 +8,10 @@ use crate::{
 };
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use ibis_core::contract::picker::PickerIntent;
+use ibis_core::contract::picker::PickerReaderPage;
 use ibis_core::contract::preview::{
-    PreviewAnchor, PreviewCommand as Command, PreviewEffect as Effect, PreviewHit as Hit,
-    PreviewNext, PreviewPageReply as PageMeta, PreviewPassage, PreviewPlace, PreviewRecovery, PreviewRect, PreviewReply as Reply,
+    PreviewAnchor, PreviewCommand as Command, PreviewEffect as Effect, PreviewHit as Hit, PreviewNext,
+    PreviewPageReply as PageMeta, PreviewPassage, PreviewPlace, PreviewRecovery, PreviewRect, PreviewReply as Reply,
     PreviewSelection as Selection, PreviewShortcut as Shortcut,
 };
 use ibis_engine::preview::PageInfo;
@@ -161,7 +161,6 @@ struct Reader {
     current_hit: Cell<Option<usize>>,
     incomplete: RefCell<Option<String>>,
     anchor_hit: RefCell<Option<Hit>>,
-    anchored_query: RefCell<Option<String>>,
     hits: RefCell<Vec<Hit>>,
     saved: RefCell<Vec<ibis_core::contract::preview::PreviewHighlight>>,
     find_revision: Cell<u64>,
@@ -224,287 +223,6 @@ pub(super) fn sentence(words: &[ibis_core::contract::preview::PreviewWords]) -> 
     label
 }
 
-pub fn peek(
-    (slot, passage): (&gtk::Box, gtk::Box),
-    client: Client,
-    target: PreviewTargetRequest,
-    library: Option<String>,
-    revision: u64,
-    expand: Rc<dyn Fn(Location)>,
-    updated: Rc<dyn Fn(PreviewNext)>,
-) {
-    let slot = slot.downgrade();
-    glib::spawn_future_local(async move {
-        glib::timeout_future(std::time::Duration::from_millis(300)).await;
-        let current = || slot.upgrade().is_some_and(|view| view.root().is_some());
-        let request = PreviewOpenRequest {
-            target,
-            library_file: library,
-            peek: Some(revision),
-            handoff: None,
-            printed: None,
-            words: None,
-        };
-        let result = client.request_preview_open(&request, current).await;
-        let Some(view) = slot.upgrade().filter(|_| current()) else {
-            return;
-        };
-        let opened = match result {
-            Ok(Reply::Open { value }) => value,
-            other => {
-                let (message, recovery, retry) = match other {
-                    Ok(Reply::Failure {
-                        message,
-                        recovery,
-                        retry,
-                        ..
-                    }) => (message, recovery, retry),
-                    _ => (word("picker-native-request-failed"), None, false),
-                };
-                view.append(&gtk::Label::builder().label(&message).wrap(true).xalign(0.0).build());
-                if retry {
-                    let button = gtk::Button::with_label(&word("preview-retry"));
-                    let retry_slot = slot.clone();
-                    button.connect_clicked(move |_| {
-                        if let Some(view) = retry_slot.upgrade() {
-                            while let Some(child) = view.first_child() {
-                                view.remove(&child);
-                            }
-                            peek(
-                                (&view, passage.clone()),
-                                client.clone(),
-                                request.target.clone(),
-                                request.library_file.clone(),
-                                revision,
-                                expand.clone(),
-                                updated.clone(),
-                            );
-                        }
-                    });
-                    view.append(&button);
-                }
-                if let Some(recovery) = recovery {
-                    view.append(&peek_recovery(slot.clone(), recovery));
-                }
-                return;
-            }
-        };
-        let page = opened.anchor.place.page;
-        let anchor = opened.anchor;
-        if let Some(words) = anchor.hit.as_ref().and_then(|hit| hit.sentence.as_deref())
-            && passage.first_child().is_none()
-        {
-            passage.append(&sentence(words));
-            passage.set_visible(true);
-        }
-        for said in [&anchor.quote, &opened.passage].into_iter().flatten() {
-            let label = gtk::Label::builder().label(said).wrap(true).xalign(0.0).build();
-            view.append(&label);
-        }
-        let marks = anchor.hit.as_ref().map(|hit| hit.rects.clone()).unwrap_or_default();
-        let expand = Rc::new(move |asks_page| {
-            expand(Location::from_peek(revision, anchor.clone(), asks_page));
-        });
-        if let Some(label) = opened.peek_open_label {
-            let open = gtk::Button::with_label(&label);
-            let show = expand.clone();
-            open.connect_clicked(move |_| show(false));
-            view.append(&open);
-        }
-        drop(view);
-        let lease = Rc::new(PeekDocument {
-            client,
-            doc: opened.doc,
-        });
-        let meta = match opened.first.filter(|info| info.page == page) {
-            Some(meta) => Some(meta),
-            None => match lease
-                .client
-                .request_preview_page(&PreviewPageRequest { doc: lease.doc, page }, current)
-                .await
-            {
-                Ok(Reply::Page { value }) => Some(value),
-                _ => None,
-            },
-        };
-        let mut proposal = None;
-        let mut correction = None;
-        if let Some(meta) = meta {
-            let params = PreviewActRequest {
-                page: Some(page),
-                preview: Some(true),
-                ..PreviewActRequest::new(lease.doc, Action::Cite)
-            };
-            match lease.client.request_preview_act(&params, current).await {
-                Ok(Reply::Citation { text, revision, label }) => proposal = Some((text, revision, label)),
-                Ok(Reply::Effect {
-                    value: Effect::Page { problem },
-                    ..
-                }) => correction = Some(problem),
-                _ => {}
-            }
-            let longest = meta.width.max(meta.height).max(1) as u32;
-            let scale = (320_000_000 / longest).clamp(1, 16_000);
-            let width = (160 * i64::from(meta.width) / i64::from(longest)).max(1) as i32;
-            if passage.first_child().is_none()
-                && let Some(preview) = page_widget(&meta, width, scale)
-                && let Ok((clip, bytes)) = lease
-                    .client
-                    .texture_bytes(lease.doc, page, scale, None, false, current)
-                    .await
-                && preview.show_tile(clip, bytes)
-                && let Some(view) = slot.upgrade().filter(|_| current())
-            {
-                preview.show_marks(Vec::new(), marks);
-                let page = gtk::Button::builder()
-                    .child(&preview.widget)
-                    .css_classes(["flat"])
-                    .build();
-                page.update_property(&[gtk::accessible::Property::Label(&meta.indicator)]);
-                let show = expand.clone();
-                page.connect_clicked(move |_| show(false));
-                view.append(&page);
-                passage.connect_visible_notify(move |passage| page.set_visible(!passage.get_visible()));
-            }
-        }
-        let Some(view) = slot.upgrade().filter(|_| current()) else {
-            return;
-        };
-        if let Some(text) = proposal.as_ref().map(|(text, _, _)| text).or(correction.as_ref()) {
-            view.append(
-                &gtk::Label::builder()
-                    .label(text)
-                    .wrap(true)
-                    .xalign(0.0)
-                    .selectable(true)
-                    .build(),
-            );
-        }
-        let controls = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
-        let failed = gtk::Label::builder()
-            .wrap(true)
-            .xalign(0.0)
-            .css_classes(["error"])
-            .visible(false)
-            .build();
-        for (label, action) in [
-            ("preview-cite-page", Action::Cite),
-            ("preview-open-in", Action::Open),
-            ("preview-open-zotero", Action::Zotero),
-        ] {
-            if matches!(action, Action::Zotero) && !opened.menu.iter().any(|row| row.action == action) {
-                continue;
-            }
-            let button = gtk::Button::with_label(&word(label));
-            let mut revision = None;
-            if matches!(action, Action::Cite) {
-                button.set_sensitive(opened.reference.is_some());
-                if let Some((_, token, label)) = &proposal {
-                    button.set_label(label);
-                    revision = Some(token.clone());
-                } else {
-                    let show = expand.clone();
-                    button.connect_clicked(move |_| show(true));
-                    controls.append(&button);
-                    continue;
-                }
-            }
-            let (lease, slot, expand, updated) = (lease.clone(), slot.clone(), expand.clone(), updated.clone());
-            let failed = failed.clone();
-            button.connect_clicked(move |button| {
-                let button = button.downgrade();
-                let revision = revision.clone();
-                let (lease, slot, expand, updated) = (lease.clone(), slot.clone(), expand.clone(), updated.clone());
-                let failed = failed.clone();
-                failed.set_visible(false);
-                glib::spawn_future_local(async move {
-                    let current = || slot.upgrade().is_some_and(|view| view.root().is_some());
-                    let reply = lease
-                        .client
-                        .reader_action(
-                            &PreviewActRequest {
-                                page: Some(page),
-                                revision,
-                                ..PreviewActRequest::new(lease.doc, action)
-                            },
-                            current,
-                            updated.as_ref(),
-                        )
-                        .await;
-                    let Some(parent) = slot
-                        .upgrade()
-                        .and_then(|view| view.root())
-                        .and_downcast::<gtk::Window>()
-                    else {
-                        return;
-                    };
-                    let effect = match reply {
-                        Ok(Reply::Citation { .. }) => return expand(false),
-                        Ok(Reply::Effect { value, .. }) => Ok(value),
-                        Ok(Reply::Failure { message, .. }) => Err(message),
-                        _ => Err(word("picker-native-request-failed")),
-                    };
-                    match effect {
-                        Ok(Effect::Page { .. }) => expand(true),
-                        Ok(Effect::Copy { text, html, rtf, .. }) => copy(&parent.clipboard(), &text, html, rtf),
-                        Ok(Effect::Uri { uri }) => {
-                            gtk::UriLauncher::new(&uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {})
-                        }
-                        Ok(Effect::None {}) if matches!(action, Action::Zotero) => {
-                            if let Some(button) = button.upgrade() {
-                                button.set_label(&word("preview-error-unavailable"));
-                                button.set_sensitive(false);
-                            }
-                        }
-                        Ok(
-                            Effect::Added { .. }
-                            | Effect::File { .. }
-                            | Effect::None {}
-                            | Effect::Print { .. }
-                            | Effect::PageText { .. },
-                        ) => {}
-                        Err(error) if current() => {
-                            failed.set_label(&error);
-                            failed.set_visible(true);
-                            failed.announce(&failed.text(), gtk::AccessibleAnnouncementPriority::Medium);
-                        }
-                        Err(_) => {}
-                    }
-                });
-            });
-            controls.append(&button);
-        }
-        controls.append(&failed);
-        view.append(&controls);
-    });
-}
-
-fn peek_recovery(slot: glib::WeakRef<gtk::Box>, recovery: PreviewRecovery) -> gtk::Button {
-    let button = gtk::Button::with_label(&recovery.label);
-    button.connect_clicked(move |_| {
-        if let Some(parent) = slot
-            .upgrade()
-            .and_then(|view| view.root())
-            .and_downcast::<gtk::Window>()
-        {
-            gtk::UriLauncher::new(&recovery.uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {});
-        }
-    });
-    button
-}
-
-struct PeekDocument {
-    client: Client,
-    doc: u64,
-}
-
-impl Drop for PeekDocument {
-    fn drop(&mut self) {
-        let (client, doc) = (self.client.clone(), self.doc);
-        glib::spawn_future_local(async move { client.close(doc).await });
-    }
-}
-
 thread_local! {
     static PREVIEW_KEYS: RefCell<Option<Vec<Shortcut>>> = const { RefCell::new(None) };
 }
@@ -514,9 +232,7 @@ async fn read_keys(client: &Client) -> Vec<Shortcut> {
     if let Some(keys) = PREVIEW_KEYS.with(|slot| slot.borrow().clone()) {
         return keys;
     }
-    let Ok(Reply::Keys { shortcuts }) =
-        client.request_preview_keys(&PreviewCatalogueRequest {}, || true).await
-    else {
+    let Ok(Reply::Keys { shortcuts }) = client.request_preview_keys(&PreviewCatalogueRequest {}, || true).await else {
         return Default::default();
     };
     PREVIEW_KEYS.with(|slot| slot.replace(Some(shortcuts.clone())));
@@ -584,12 +300,11 @@ pub fn picker_changed() {
     });
 }
 
-pub fn active_page() -> Option<PickerIntent> {
+pub fn active_page() -> Option<PickerReaderPage> {
     let reader = find_reader(|reader| reader.window.upgrade().is_some_and(|window| window.is_active()))?;
     reader.doc.get()?;
     let page = reader.page_meta()?.reader?;
-    (reader.reference.borrow().as_ref() == Some(&page.item))
-        .then_some(PickerIntent::SuggestReaderPage { reader: *page })
+    (reader.reference.borrow().as_ref() == Some(&page.item)).then_some(*page)
 }
 
 fn find_reader(matches: impl Fn(&Rc<Reader>) -> bool) -> Option<Rc<Reader>> {
@@ -610,19 +325,6 @@ pub struct Location {
     /// The search that found the reference. The PDF opens at its words.
     pub words: Option<String>,
     pub query: Option<String>,
-    pub anchor: Option<(u64, PreviewAnchor)>,
-    /// Peek has no page field, so the window asks for the number.
-    pub asks_page: bool,
-}
-
-impl Location {
-    fn from_peek(revision: u64, anchor: PreviewAnchor, asks_page: bool) -> Self {
-        Self {
-            anchor: Some((revision, anchor)),
-            asks_page,
-            ..Default::default()
-        }
-    }
 }
 
 pub fn open(
@@ -632,7 +334,7 @@ pub fn open(
     library_file: Option<String>,
     location: Location,
     picker_updated: impl Fn(PreviewNext) + 'static,
-) {
+) -> tokio::sync::oneshot::Receiver<()> {
     let resolve_before_presenting = find_reader(|_| true).is_some();
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -883,7 +585,6 @@ pub fn open(
         current_hit: Cell::new(None),
         incomplete: RefCell::default(),
         anchor_hit: RefCell::default(),
-        anchored_query: RefCell::default(),
         hits: RefCell::default(),
         saved: RefCell::default(),
         find_revision: Cell::new(0),
@@ -1059,7 +760,11 @@ pub fn open(
     if !resolve_before_presenting {
         window.present();
     }
-    reader.load(target, library_file, location);
+    // A picker Read task completes only when the document is open. Dropping
+    // the sender on cancellation or failure reports that it did not open.
+    let (ready, opened) = tokio::sync::oneshot::channel();
+    reader.load(target, library_file, location, Some(ready));
+    opened
 }
 
 impl Reader {
@@ -1102,7 +807,13 @@ impl Reader {
         self.window.set(None);
     }
 
-    fn load(self: &Rc<Self>, target: PreviewTargetRequest, library_file: Option<String>, location: Location) {
+    fn load(
+        self: &Rc<Self>,
+        target: PreviewTargetRequest,
+        library_file: Option<String>,
+        location: Location,
+        ready: Option<tokio::sync::oneshot::Sender<()>>,
+    ) {
         self.indicator.set_text(&word("preview-loading"));
         self.scroll.set_child(gtk::Widget::NONE);
         let Some(mut candidate) = self.window.upgrade() else {
@@ -1121,8 +832,8 @@ impl Reader {
                         library_file: library_file.clone(),
                         printed: location.printed.clone(),
                         words: location.words.clone(),
-                        peek: location.anchor.as_ref().map(|a| a.0),
-                        handoff: location.anchor.as_ref().map(|a| a.1.clone()),
+                        peek: None,
+                        handoff: None,
                     },
                     || reader.open.get(),
                 )
@@ -1142,7 +853,7 @@ impl Reader {
                         };
                         reader.open_error(&message, recovery, retry && !quote, move |reader| {
                             if let Some(target) = &reusable {
-                                reader.load(target.clone(), library_file.clone(), location.clone());
+                                reader.load(target.clone(), library_file.clone(), location.clone(), None);
                             }
                         });
                     }
@@ -1183,7 +894,7 @@ impl Reader {
                     reader.open.set(false);
                     candidate.destroy();
                     window.present();
-                    if location.anchor.is_some() || location.printed.is_some() || opened.anchor.hit.is_some() {
+                    if location.printed.is_some() || opened.anchor.hit.is_some() {
                         if let Some(found) = opened.choose {
                             existing.choose_page(found);
                         } else {
@@ -1191,6 +902,9 @@ impl Reader {
                         }
                     }
                     existing.focus_request(location, opened.anchor, opened.passage);
+                    if let Some(ready) = ready {
+                        let _ = ready.send(());
+                    }
                     reader.client.close(opened.doc).await;
                     return;
                 }
@@ -1232,34 +946,22 @@ impl Reader {
                 reader.choose_page(found);
             }
             reader.focus_request(location, opened.anchor, opened.passage);
+            if let Some(ready) = ready {
+                let _ = ready.send(());
+            }
         });
     }
 
     fn focus_request(self: &Rc<Self>, location: Location, anchor: PreviewAnchor, passage: Option<String>) {
-        if location.anchor.is_some() {
-            self.follow_generation.set(self.follow_generation.get() + 1);
-            if let Some(dialog) = self.page_dialog.upgrade() {
-                dialog.close();
-            }
-        }
         for said in [&anchor.quote, &passage].into_iter().flatten() {
             self.say(said);
         }
-        if location.anchor.is_some() || anchor.hit.is_some() {
+        if anchor.hit.is_some() {
             self.anchor_hit.replace(anchor.hit);
             self.draw_marks();
         }
         if let Some(query) = location.query {
-            if location.anchor.is_some() {
-                self.anchored_query.replace(Some(query.clone()));
-            }
             self.start_query(&query);
-        }
-        if location.asks_page {
-            if self.selection.borrow().value().is_some() || self.selection.borrow().blocked() {
-                self.clear_selection();
-            }
-            self.ask_pages(&passage.unwrap_or_else(|| word("reader-printed-tip")), false, false);
         }
     }
 
@@ -1528,13 +1230,16 @@ impl Reader {
         let Some(parent) = self.scroll.parent() else {
             return;
         };
-        let bounds = self.scroll.allocation();
-        let x = x + f64::from(bounds.x());
-        let y = y + f64::from(bounds.y());
+        let Some(point) = self
+            .scroll
+            .compute_point(&parent, &gtk::graphene::Point::new(x as f32, y as f32))
+        else {
+            return;
+        };
         popover.set_parent(&parent);
         popover.set_has_arrow(false);
         popover.set_halign(gtk::Align::Start);
-        popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        popover.set_pointing_to(Some(&gdk::Rectangle::new(point.x() as i32, point.y() as i32, 1, 1)));
         popover.connect_map(|menu| crate::name_menu_items(menu.upcast_ref()));
         let focus = self
             .window
@@ -2300,8 +2005,7 @@ impl Reader {
     /// `recognize` reads scanned pages on the way, which takes seconds for each.
     fn find_matches(self: &Rc<Self>, query: String, recognize: bool) {
         let Some(doc) = self.doc.get() else { return };
-        let move_to_first =
-            (self.anchored_query.take().as_deref() != Some(query.as_str())).then(|| self.follow_generation.get());
+        let move_to_first = self.follow_generation.get();
         let generation = self.find_revision.get() + 1;
         self.find_revision.set(generation);
         self.hits.borrow_mut().clear();
@@ -2382,7 +2086,7 @@ impl Reader {
                     }
                 }
                 if !found.review
-                    && move_to_first == Some(reader.follow_generation.get())
+                    && move_to_first == reader.follow_generation.get()
                     && reader.current_hit.get().is_none()
                     && !reader.hits.borrow().is_empty()
                 {

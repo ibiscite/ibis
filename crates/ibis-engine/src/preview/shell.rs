@@ -897,7 +897,7 @@ impl Shell {
         };
         let (passage, similar) = match (&item, words) {
             (Some(ItemSelector::Id(id)), Some(words)) => {
-                let shown = open.peek.and_then(|n|cx.picker.as_ref()?.passage(n,id,&words));
+                let shown = open.peek.and_then(|n| cx.picker.as_ref()?.passage(n, id, &words));
                 target.locate_passage(shown, || cx.engine.passage(&words, id))
             }
             _ => (None, false),
@@ -914,7 +914,7 @@ impl Shell {
         // A reference can have been added since that library was read.
         let added_since = cx.loaded && known == Some(false) && open.peek.is_none() && open.library_file.is_none();
         let mut view = View {
-            picker_opening: open.peek.and_then(|_|cx.picker.as_ref().map(|picker|picker.opening)),
+            picker_opening: open.peek.and_then(|_| cx.picker.as_ref().map(|picker| picker.opening)),
             similar: similar || handoff.as_ref().is_some_and(|peek| peek.similar),
             ..View::default()
         };
@@ -2285,7 +2285,11 @@ impl View {
         };
         // A reader opened from an earlier picker cannot add to its successor
         // or turn Add into a clipboard operation when the picker leaves.
-        if !quotes && self.picker_opening.is_some_and(|opening|cx.picker.as_ref().is_none_or(|p|p.opening!=opening)) {
+        if !quotes
+            && self
+                .picker_opening
+                .is_some_and(|opening| cx.picker.as_ref().is_none_or(|p| p.opening != opening))
+        {
             return Err(ErrorCode::Cancelled.into());
         }
         if self.adds_to_picker

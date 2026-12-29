@@ -117,7 +117,10 @@ impl Desk {
     fn answer(&mut self, at: usize) {
         let (job, question) = self.jobs.remove(at);
         let answer = known::answer(&self.engine, &mut self.drawn, &question, None, &Cancellation::default());
-        self.input(Input::Answer { job, answer });
+        self.input(Input::Answer {
+            job,
+            answer: Box::new(answer),
+        });
     }
 
     pub fn screen(&mut self) -> Arc<Screen> {
@@ -254,7 +257,10 @@ fn run(seed: u64) -> usize {
                     }
                     _ => known::answer(&desk.engine, &mut desk.drawn, &question, None, &Cancellation::default()),
                 };
-                desk.input(Input::Answer { job, answer });
+                desk.input(Input::Answer {
+                    job,
+                    answer: Box::new(answer),
+                });
                 answered = true;
             }
             2..=5 if !desk.jobs.is_empty() => {
@@ -506,35 +512,40 @@ fn edits_keep_each_occurrence_and_its_page() {
 }
 
 #[test]
-fn delayed_adds_never_take_an_unseen_passage_and_choosing_one_supplies_no_page(){
-    let sentence="Nesting gulls shelter from winter storms.";
-    let query="The gull nests were sheltered during the winter gales";
-    let (_home,engine)=crate::picker::tests::indexed_birds(sentence);
-    let request=serde_json::from_value(serde_json::json!({"query":"nesting gulls shelter"})).unwrap();
-    let exact=engine.command_search(&request,&Cancellation::default()).unwrap();
-    assert_eq!(exact.hits.len(),1);
+fn delayed_adds_never_take_an_unseen_passage_and_choosing_one_supplies_no_page() {
+    let sentence = "Nesting gulls shelter from winter storms.";
+    let query = "The gull nests were sheltered during the winter gales";
+    let (_home, engine) = crate::picker::tests::indexed_birds(sentence);
+    let request = serde_json::from_value(serde_json::json!({"query":"nesting gulls shelter"})).unwrap();
+    let exact = engine.command_search(&request, &Cancellation::default()).unwrap();
+    assert_eq!(exact.hits.len(), 1);
     assert!(exact.passage_query("nesting gulls shelter").is_none());
-    let mut desk=Desk::new("@book{test,title={Invented}}");
-    desk.engine=engine;
-    desk.input(Input::Library(Some(known::Library{reading:2})));
+    let mut desk = Desk::new("@book{test,title={Invented}}");
+    desk.engine = engine;
+    desk.input(Input::Library(Some(known::Library { reading: 2 })));
     desk.settle();
     desk.type_only(query);
     desk.answer(0);
-    let early=desk.screen();
-    assert!(early.shown.picks.is_empty(),"rows {:?}, jobs {}",early.shown.picks.iter().map(|p|&p.row.title).collect::<Vec<_>>(),desk.jobs.len());
-    let result=desk.press(Press::QuickAdd);
+    let early = desk.screen();
+    assert!(
+        early.shown.picks.is_empty(),
+        "rows {:?}, jobs {}",
+        early.shown.picks.iter().map(|p| &p.row.title).collect::<Vec<_>>(),
+        desk.jobs.len()
+    );
+    let result = desk.press(Press::QuickAdd);
     assert!(result.citation.is_empty());
     assert!(result.marked.is_none());
     assert!(desk.shelf().is_empty());
-    let row=&result.shown.picks[0];
+    let row = &result.shown.picks[0];
     assert!(row.passage.is_some());
-    assert_eq!(row.row.sentence.as_ref().unwrap().words[0].text,sentence);
-    assert!(desk.session.passage(result.shown.number,&row.row.id,query).is_some());
-    let chosen=desk.press(Press::Choose(row.row.id.clone()));
-    assert_eq!(chosen.citation.len(),1);
+    assert_eq!(row.row.sentence.as_ref().unwrap().words[0].text, sentence);
+    assert!(desk.session.passage(result.shown.number, &row.row.id, query).is_some());
+    let chosen = desk.press(Press::Choose(row.row.id.clone()));
+    assert_eq!(chosen.citation.len(), 1);
     assert!(chosen.citation[0].details.locator.is_none());
-    let staged=desk.press(Press::Add);
-    assert_eq!(staged.citation.len(),1);
+    let staged = desk.press(Press::Add);
+    assert_eq!(staged.citation.len(), 1);
     assert!(staged.citation[0].row.sentence.is_none());
     assert!(staged.citation[0].details.locator.is_none());
     assert!(desk.orders.is_empty());

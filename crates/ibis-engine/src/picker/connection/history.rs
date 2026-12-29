@@ -251,9 +251,7 @@ impl History {
 impl<'a> Connection<'a> {
     /// Retire every copy of the old rows, including a queued preview.
     pub(super) fn check_history(&mut self) -> bool {
-        let history = self.history();
-        let enabled = history.enabled(&self.settings);
-        enabled
+        self.history().enabled(&self.settings)
     }
 
     pub(super) fn copy_recent(

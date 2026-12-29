@@ -154,29 +154,18 @@ function nativeLayout({ tokens, collapse, footer, frames }, design) {
 }
 
 /** The picker words Windows shows in the tray, Settings, and notices. */
-export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "settings", "quit", "settingsSearch", "settingsNoResults",
-  "commandPalette", "commandPaletteHelp", "searchReferences", "openReference",
-  "openLibrary", "recentPickerCitations", "noLibrarySelected", "checkDocument", "checkDocumentAction",
-  "missingShortcut", "tryAgain", "timedOut", "wordInsertFailed", "disconnected", "invalidFrame", "noEngine",
-  "editorDeliveryUnconfirmed", "requestFailed", "deliveryClipboardChanged", "done",
-  "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed",
-  "recordShortcut", "shortcutNotAssigned", "shortcutInvalid", "shortcutNeedsCtrlOrAlt", "shortcutAltGr",
-  "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary", "formatPreviewUnavailable", "updateOfferTitle", "updateOfferBody",
-  "readPagePhoto", "photoCheck", "photoPage", "photoCopy", "photoInvalid", "photoUnreadable", "photoLanguage", "photoPrefix",
-  "searchFromScreen", "addReferenceMenu", "reviewAdditions", "lastAiRequest",
-  "aiKeep", "aiRemove", "aiKeepAll",
-  "verifyCitations", "verifyFix", "verifyAdd", "verifyCopied",
-  "readerPage", "readerPageOf",
-  "ocrLanguage", "ocrUnavailable", "suggestClipboard", "dismissSuggestion", "snipUnavailable", "useCopiedScreenshot", "readingScreenText",
-  "best", "closest", "chosenReferences", "citedHere", "recentlyAdded", "pasted", "cited", "token",
-  "editCitationLabel", "editPage", "moveEarlier", "moveLater", "remove", "locatorType", "before", "beforeExample", "after", "afterExample",
-  "showAs", "formatDefault", "formatForget", "formatLibraryUsual",
-  "addNamed", "removeNamed", "peekNamed", "currentFormat",
-  "detailsAdd", "formatBackToReferences", "formatOptions", "pinFormat", "unpinFormat", "useOnce",
-  "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "diagnosticsCopied",
-  "app", "whatsNew",
-  "copyInstead", "search", "searchFormats", "noFormats", "openIbisWindow", "nameTaken",
-  "pickerWindow", "settingsWindow", "searchResults", "formatLabel", "actionsTitle", "editCopy"];
+export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "settings", "quit", "settingsSearch",
+  "settingsNoResults", "commandPalette", "commandPaletteHelp", "searchReferences", "openReference", "openLibrary",
+  "recentPickerCitations", "noLibrarySelected", "missingShortcut", "tryAgain", "timedOut", "disconnected",
+  "invalidFrame", "noEngine", "requestFailed", "startupDisabledByUser", "startupDisabledByPolicy",
+  "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed", "recordShortcut", "shortcutNotAssigned",
+  "shortcutInvalid", "shortcutNeedsCtrlOrAlt", "shortcutAltGr", "shortcutReserved", "shortcutInUse",
+  "shortcutNotSaved", "paste", "updateOfferTitle", "updateOfferBody", "searchFromScreen", "addReferenceMenu",
+  "reviewAdditions", "lastAiRequest", "aiKeep", "aiRemove", "aiKeepAll", "readerPage", "ocrLanguage",
+  "ocrUnavailable", "snipUnavailable", "best", "closest", "chosenReferences", "citedHere", "recentlyAdded",
+  "pasted", "cited", "token", "locatorType", "before", "beforeExample", "after", "afterExample", "showAs",
+  "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "diagnosticsCopied", "app", "whatsNew",
+  "search", "openIbisWindow", "nameTaken", "currentFormat", "pickerWindow", "settingsWindow", "searchResults"];
 
 /** Check literal native lookups after resolving the same words the shells receive. */
 function checkNativeLookups(read, languages, macWords, windowsWords, gtkWords) {

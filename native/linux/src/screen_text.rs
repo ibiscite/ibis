@@ -225,34 +225,22 @@ fn area_in_pixels(
 /// is installed, the interface language.
 /// Tesseract is found where the PDF page helper finds it, not on `PATH`.
 pub async fn recognize(image: &Path, language: &str) -> Result<Vec<String>, Failure> {
-    recognize_input(image.to_str().ok_or(Failure::NoReader)?, None, language).await
-}
-
-/// Only decoded image pixels reach Tesseract. An arbitrary chosen file
-/// passed as a path could be interpreted as a list of other files to open.
-pub async fn read_photo(png: &glib::Bytes, language: &str) -> Result<Vec<String>, Failure> {
-    recognize_input("stdin", Some(png), language).await
-}
-
-async fn recognize_input(image: &str, input: Option<&glib::Bytes>, language: &str) -> Result<Vec<String>, Failure> {
+    let image = image.to_str().ok_or(Failure::NoReader)?;
     let tesseract = ibis_os::tools::find("tesseract").ok_or(Failure::NoReader)?;
     let tesseract = tesseract.to_str().ok_or(Failure::NoReader)?;
-    let installed = run(&[tesseract, "--list-langs"], None).await.ok_or(Failure::NoReader)?;
+    let installed = run(&[tesseract, "--list-langs"]).await.ok_or(Failure::NoReader)?;
     let languages = ibis_os::tools::tesseract_languages(&installed, language).ok_or(Failure::NoReader)?;
-    let text = run(&[tesseract, image, "stdout", "-l", &languages], input)
+    let text = run(&[tesseract, image, "stdout", "-l", &languages])
         .await
         .ok_or(Failure::NoReader)?;
     Ok(lines(&text))
 }
 
-async fn run(arguments: &[&str], input: Option<&glib::Bytes>) -> Option<String> {
+async fn run(arguments: &[&str]) -> Option<String> {
     let arguments: Vec<&std::ffi::OsStr> = arguments.iter().map(|argument| argument.as_ref()).collect();
-    let mut flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
-    if input.is_some() {
-        flags |= gio::SubprocessFlags::STDIN_PIPE;
-    }
+    let flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
     let process = gio::Subprocess::newv(&arguments, flags).ok()?;
-    let (output, _) = process.communicate_future(input).await.ok()?;
+    let (output, _) = process.communicate_future(None).await.ok()?;
     process
         .is_successful()
         .then_some(std::str::from_utf8(&output?).ok()?.to_owned())

@@ -28,10 +28,6 @@ public sealed partial class PickerWindow
     private int holdingOpening;
     private NotificationArea? notificationArea;
     private CancellationTokenSource? screenSearch;
-    private string[]? pendingScreenLines;
-    private string? screenFailure;
-    private readonly Button copiedScreenshotAction = new();
-    private CancellationTokenSource? screenReading;
     private nint targetWindow;
     private bool captureSuperseded;
 
@@ -67,8 +63,9 @@ public sealed partial class PickerWindow
             if (demo is null) notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
             {
                 if (command.Command == NotificationArea.Command.Open) CancelDelivery();
-                var press = command.Command == NotificationArea.Command.Recent ? BeginPress() : null;
-                dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous, press));
+                // The clipboard counts from the press, not from when the menu has gone.
+                var guard = CaptureGuard();
+                dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous, guard));
             });
         }
     }
@@ -137,13 +134,7 @@ public sealed partial class PickerWindow
 
         // Every press takes the window in front, so a picker left behind another app closes and opens for it.
         if (pressedIn is not null && AppWindow.IsVisible && NativePaste.PressTakesTarget())
-        {
-            // A paper under review stays; ReviewAddition reopens for this window. Until then Return only copies.
-            if (reviewingAddition)
-                TakeTarget(targetWindow = GetForegroundWindow(), pressedIn);
-            else
-                HidePopup();
-        }
+            HidePopup();
         if (!AppWindow.IsVisible)
         {
             editorRequest = null;
@@ -158,8 +149,7 @@ public sealed partial class PickerWindow
 
         if (forceForeground)
             SetForegroundWindow(Handle);
-        if (Search.IsEnabled)
-            Search.Focus(FocusState.Programmatic);
+        FocusPicker();
     }
 
     /// <summary>Before the picker shows: the app in front is where Return pastes.</summary>
@@ -168,9 +158,6 @@ public sealed partial class PickerWindow
     private void TakeTarget(nint foreground, nint? pressedIn)
     {
         capture = demo is null ? NativePaste.Capture(Handle) : demo.Capture();
-        if (capture is not null && previewWindows.FirstOrDefault(reader =>
-            WinRT.Interop.WindowNative.GetWindowHandle(reader) == foreground)?.ActivePage is { } page)
-            capture = capture with { Selection = null, Clue = page };
         // Pressed in Ibis itself, the earlier target stays.
         if (pressedIn is { } window && !OwnWindowActive(window) &&
             capture is { Target: not null } taken && MainWindow(taken.Window) != window)
@@ -178,10 +165,9 @@ public sealed partial class PickerWindow
         captureSuperseded = false;
     }
 
-    private void PresentPopup(nint foreground, string[]? screenLines = null, bool openLibrary = true,
+    private void PresentPopup(nint foreground, bool openLibrary = true,
         PopupFrame? frame = null, string? writerToken = null, NativeCapture? shortcut = null)
     {
-        pendingScreenLines = screenLines;
         // NativePaste retains the previous capture when the picker itself is in front.
         if (foreground != Handle)
             targetWindow = foreground;
@@ -202,17 +188,10 @@ public sealed partial class PickerWindow
         if (settingsWindow is not null || welcomeWindow is not null || choosingLibraryFile || summonPending ||
             closing.IsCancellationRequested || screenSearch is not null)
             return;
-        CancelScreenSearch();
-
-        bool fromPicker = AppWindow.IsVisible && previous == Handle;
-        nint sourceWindow = fromPicker ? targetWindow : previous;
-        // The tray restores its previous window first. The button keeps the
-        // showing's capture, including its window and site.
-        NativeCapture? captured = fromPicker ? capture : null;
-        if (!fromPicker && previous != 0 && previous != Handle && GetForegroundWindow() == previous)
-            captured = NativePaste.Capture(Handle);
+        NativeCapture? captured = previous != 0 && previous != Handle && GetForegroundWindow() == previous
+            ? NativePaste.Capture(Handle) : null;
         if (AppWindow.IsVisible)
-            HidePopup(returnFocus: fromPicker, keepCapture: true);
+            HidePopup();
 
         using var request = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
         screenSearch = request;
@@ -233,74 +212,20 @@ public sealed partial class PickerWindow
         if (request.IsCancellationRequested)
             return;
         screenSearch = null;
-        if (!fromPicker && lines is null && failure is null)
+        if (lines is null && failure is null)
         {
             NativePaste.Hidden();
             return;
         }
 
-        // Reuse the live draft on return, including on Escape and missing capabilities.
         capture = captured;
-        captureSuperseded = fromPicker && captureSuperseded;
-        screenFailure = failure;
-        PresentPopup(sourceWindow, lines, openLibrary: !fromPicker);
-        if (fromPicker)
-            ApplyScreenText();
-        ActivateScreenResult(sourceWindow);
-        if (!opening)
-            FocusPicker();
-    }
-
-    private void ScreenFailure(string word)
-    {
-        copiedScreenshotAction.Content = SettingsDeclaration.Text("useCopiedScreenshot");
-        SetNoticeBar(SettingsDeclaration.Text(word), InfoBarSeverity.Informational,
-            word == "snipUnavailable" ? copiedScreenshotAction : null);
-    }
-
-    /// <summary>Reads the clipboard's screenshot only now that the person picked it. Escape cancels.</summary>
-    private async void UseCopiedScreenshot()
-    {
-        if (screenReading is not null || !Search.IsEnabled || closing.IsCancellationRequested)
-            return;
-        using var reading = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-        screenReading = reading;
-        SetNoticeBar(null);
-        SetStatus(SettingsDeclaration.Text("readingScreenText"));
-        try
-        {
-            long input = inputRevision;
-            var lines = await ScreenSnip.ReadCopiedAsync(reading.Token);
-            if (reading.IsCancellationRequested || input != inputRevision)
-                return;
-            screenReading = null;
-            // No screenshot reads as no text, which the engine reports.
-            pendingScreenLines = lines;
-            ApplyScreenText();
-        }
-        catch (Exception) when (reading.IsCancellationRequested)
-        {
-        }
-        catch (ScreenSnip.UnavailableException error)
-        {
-            SetStatus(shownState?.CountLabel ?? "");
-            ScreenFailure(error.Word);
-        }
-        finally
-        {
-            if (screenReading == reading)
-                screenReading = null;
-        }
-    }
-
-    private bool CancelScreenReading()
-    {
-        if (screenReading is not { } reading)
-            return false;
-        screenReading = null;
-        reading.Cancel();
-        SetStatus(shownState?.CountLabel ?? "");
-        return true;
+        captureSuperseded = false;
+        pendingDrop = lines is null ? null : new PickerDroppedText(string.Join('\n', lines));
+        PresentPopup(previous);
+        if (failure is not null)
+            SetStatus(SettingsDeclaration.Text(failure));
+        ActivateScreenResult(previous);
+        FocusPicker();
     }
 
     private void ActivateScreenResult(nint sourceWindow)
@@ -328,7 +253,6 @@ public sealed partial class PickerWindow
 
     private void CancelScreenSearch()
     {
-        CancelScreenReading();
         if (screenSearch is not { } request)
             return;
         screenSearch = null;
@@ -344,7 +268,7 @@ public sealed partial class PickerWindow
         openedBesideLine = frame?.Place.Placement == OpeningPlacement.Sentence;
         if (frame is not null)
         {
-            pickerSize = frame.Size;
+            shownSize = pickerSize = frame.Size;
             var area = frame.Display.Work;
             var normal = FittedSize(LayoutTokens.PickerFrame(pickerSize), frame.Scale,
                 area.Right - area.Left, area.Bottom - area.Top);
@@ -421,32 +345,57 @@ public sealed partial class PickerWindow
 
     private void HideIfInactive()
     {
-        if (moveStart is not null || active || menuOpen || closing.IsCancellationRequested || !AppWindow.IsVisible)
+        if (handingOff || moveStart is not null || active || menuOpen || closing.IsCancellationRequested || !AppWindow.IsVisible)
             return;
 
         nint foreground = GetForegroundWindow();
-        if (foreground == Handle || pickerPreview is { } reader && foreground == WinRT.Interop.WindowNative.GetWindowHandle(reader))
-            return;
-
-        bool leftForDemo = demo is not null && foreground == demo.Handle;
-        if (!handingOff && (leftForDemo || !OwnWindowActive(foreground)))
-            CancelDelivery();
-        if (screen?.KeepOpen == true && HighlightSuggestion(shownState) is not null)
-            SubmitAct(new PickerIntentDismissSuggestion());
-        foreach (var rule in screen?.StayRules ?? [])
+        if (foreground == Handle) return;
+        if (OwnWindowActive(foreground) && demo is null && !choosingLibraryFile)
         {
-            bool stay = rule switch
+            ReportFront(true);
+            return;
+        }
+
+        // One of Ibis's own windows is no other app, but the Demo stands in for one.
+        if (OwnWindowActive(foreground) && !(demo is not null && foreground == demo.Handle) ||
+            choosingLibraryFile || screenSearch is not null)
+            return;
+        CancelDelivery();
+        if (scene?.Stays is true)
+        {
+            if (foreground != 0 && foreground != capture?.Window && !captureSuperseded)
             {
-                PickerStayRule.KeepOpen => screen?.KeepOpen == true,
-                PickerStayRule.ReviewingAddition => reviewingAddition,
-                PickerStayRule.ReadingScreen => screenReading is not null || screenSearch is not null,
-                PickerStayRule.ChooserOpen => choosingLibraryFile || pickerDialog is not null,
-                PickerStayRule.OwnWindowActive => !leftForDemo && OwnWindowActive(foreground),
-            };
-            if (stay)
-                return;
+                captureSuperseded = true;
+                ReportFront(false);
+            }
+            SayLeft();
+            return;
         }
         DismissPopup();
+    }
+
+    private bool suspended;
+
+    private void ReportFront(bool suspend)
+    {
+        if (scene is null || practice is not null || demo is not null || editorRequest is not null) return;
+        if (suspend) CancelDelivery();
+        suspended = suspend;
+        CopyReason? reason = suspend || captureSuperseded || openedFor != capture ? CopyReason.TargetChanged :
+            openedFor?.Target is not { } target ? CopyReason.NoTarget :
+            target.Refusal ?? (openedChoice is null ? CopyReason.PasteUnavailable : null);
+        Press(new PickerTouchFront(PasteReady: reason is null, Copy: reason));
+    }
+
+    private bool leftWindow;
+
+    /// <summary>Once for each time the person goes to another window.</summary>
+    private void SayLeft()
+    {
+        if (leftWindow)
+            return;
+        leftWindow = true;
+        Press(new PickerTouchLeave());
     }
 
     private static bool OwnWindowActive(nint foreground)
@@ -478,18 +427,9 @@ public sealed partial class PickerWindow
         }
     }
 
-    /// <summary>The person went on typing in another app, which keeps the keyboard and would cover the picker.
-    /// A notice could go unseen: do not disturb hides it.</summary>
-    private void RaiseWithoutKeyboard()
-    {
-        const uint inPlace = 0x13; // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
-        SetWindowPos(Handle, -1, 0, 0, 0, 0, inPlace); // HWND_TOPMOST
-        if (AppWindow.Presenter is not OverlappedPresenter { IsAlwaysOnTop: true })
-            SetWindowPos(Handle, -2, 0, 0, 0, 0, inPlace); // HWND_NOTOPMOST: over the others until one is clicked
-    }
-
     private void DismissPopup(bool returnFocus = false)
     {
+        if (EndPractice()) return;
         if (ShortcutRegistered || notificationArea?.IsRegistered == true)
             HidePopup(returnFocus: returnFocus);
         else if (notificationArea?.WasRegistered != true)
@@ -506,7 +446,7 @@ public sealed partial class PickerWindow
 
         // NativePaste spent the showing's generation on the paste. Rearm only the same window and
         // target. If they changed while the picker was hidden, the old showing can still copy.
-        if (capture is { Target: not null } previous && capture == openedFor &&
+        if (!captureSuperseded && capture is { Target: not null } previous && capture == openedFor &&
             previous.Window != 0 && previous.Window == targetWindow && GetForegroundWindow() == previous.Window)
         {
             captureSuperseded = true;
@@ -519,126 +459,30 @@ public sealed partial class PickerWindow
             }
         }
 
+        else if (capture is not null)
+            captureSuperseded = true;
         AppWindow.IsShownInSwitchers = true;
         AppWindow.Show(false);
+        if (captureSuperseded) ReportFront(false);
     }
 
-    /// <summary>Word's COM commands use the active document and selection. Foreground activation
-    /// crosses input queues, so hiding the picker alone does not mean Word is ready.</summary>
-    private async Task<bool> ReturnToWordAsync()
-    {
-        var delivered = capture;
-        nint word = targetWindow;
-        if (captureSuperseded || delivered?.Target is null || delivered != openedFor ||
-            word == 0 || word == Handle || !AppWindow.IsVisible)
-            return false;
-
-        HidePopup(returnFocus: true);
-        // Let WinUI finish handling Return and the hide. Retry only while the invisible
-        // picker itself still has the keyboard. Never reclaim it from another window.
-        long deadline = Environment.TickCount64 + 1000;
-        bool retried = false;
-        while (true)
-        {
-            await Task.Delay(20);
-            if (closing.IsCancellationRequested || capture != delivered || AppWindow.IsVisible)
-                return false;
-            nint foreground = GetForegroundWindow();
-            if (foreground == word)
-                return true;
-            if (foreground != 0 && foreground != Handle)
-                return false;
-            if (Environment.TickCount64 >= deadline)
-            {
-                // If Windows refused the handoff, never leave an invisible input owner.
-                if (foreground == Handle)
-                    ShowPopup();
-                return false;
-            }
-            if (foreground == Handle && !retried)
-            {
-                retried = true;
-                NativePaste.ReturnFocus();
-            }
-        }
-    }
-
-    // An inactive picker gets no deactivation for A -> B -> A. Listen from the press,
-    // including while the library is still answering. Out-of-context events arrive on this UI thread.
-    private delegate void WinEventProc(nint hook, uint kind, nint window, int obj, int child, uint thread, uint time);
-    private WinEventProc? foregroundChanged;
-    private nint foregroundHook;
-
-    private bool WatchForeground()
-    {
-        const uint foreground = 3; // EVENT_SYSTEM_FOREGROUND
-        foregroundChanged ??= (hook, _, _, _, _, _, _) =>
-        {
-            if (foregroundHook == hook)
-                ForegroundChanged();
-        };
-        if (foregroundHook == 0)
-            foregroundHook = SetWinEventHook(foreground, foreground, 0, foregroundChanged, 0, 0, 0);
-        return foregroundHook != 0;
-    }
-
-    private void ForegroundChanged()
-    {
-        CancelDelivery();
-        StopWatchingForeground();
-    }
-
-    private void StopWatchingForeground()
-    {
-        if (foregroundHook != 0)
-            UnhookWinEvent(foregroundHook);
-        foregroundHook = 0;
-    }
-
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern nint SetWinEventHook(uint first, uint last, nint module, WinEventProc callback,
-        uint process, uint thread, uint flags);
-
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern bool UnhookWinEvent(nint hook);
-
-    private void HidePopup(bool returnFocus = false, bool keepCapture = false, bool forDelivery = false)
+    private void HidePopup(bool returnFocus = false, bool forDelivery = false)
     {
         checkingLibrary = false;
         handingOff = forDelivery;
-        StopWatchingForeground();
         if (!forDelivery)
             CancelDelivery();
-        CancelScreenReading();
-        screenFailure = null;
-        pendingScreenLines = null;
-        pointerOnNotice = false;
-        SetNoticePaused(null);
-        noticeTimer?.Stop();
+        pendingDrop = null;
         CancelResultAnnouncement();
         bool shown = AppWindow.IsVisible;
-        pickerDialog?.Hide();
         openFlyout?.Hide();
         HidePeek();
-        ClearSheet();
-        bool practice = Practicing;
-        EndPractice();
-        if (!practice && shown && !forDelivery && !keepCapture)
-        {
-            long source = libraryRevision;
-            Enqueue(async engine =>
-            {
-                var state = await engine.PickerActAsync(new PickerIntentDismiss(), closing.Token);
-                if (source == libraryRevision && !AppWindow.IsVisible)
-                {
-                    ApplyPin(state.Screen.KeepOpen);
-                    ApplyFrame(state.Screen.Size);
-                }
-            });
-        }
+        referencesOpen = false;
+        if (shown && !forDelivery)
+            SayLeft();
         // Before hiding, while the picker still has the keyboard, so the paste
         // never has to take it back from the background.
-        if (returnFocus && shown && !practice && !captureSuperseded)
+        if (returnFocus && shown && !captureSuperseded)
         {
             if (demo is null)
                 NativePaste.ReturnFocus();
@@ -646,10 +490,9 @@ public sealed partial class PickerWindow
                 demo.Activate();
         }
         AppWindow.IsShownInSwitchers = false;
-        earlyKey = null;
         AppWindow.Hide();
         // One end per showing: a paste counts the showing it was copied in.
-        if (shown && !keepCapture)
+        if (shown)
         {
             editorRequest = null;
             NativePaste.Hidden();
@@ -669,7 +512,10 @@ public sealed partial class PickerWindow
     {
         // WM_ACTIVATEAPP also catches leaving from the PDF window.
         if (message == 0x001C && key == 0 && AppWindow.IsVisible)
-            presses.Deactivated(ownWindow: false, handingOff: handingOff);
+        {
+            Deactivated(ownWindow: false);
+            dispatcher.TryEnqueue(HideIfInactive);
+        }
         if (message == 0x0016 && key != 0) // WM_ENDSESSION, confirmed sign-out or shutdown
         {
             Close();
@@ -738,7 +584,7 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void RunNotificationCommand(NotificationArea.Selection selection, nint previous, DeliveryPresses.Press? press)
+    private void RunNotificationCommand(NotificationArea.Selection selection, nint previous, PickerGuard? guard)
     {
         if (closing.IsCancellationRequested)
             return;
@@ -760,7 +606,7 @@ public sealed partial class PickerWindow
                 break;
             case NotificationArea.Command.ChooseLibrary:
                 ShowPopup(forceForeground: true);
-                Execute(PickerActionId.ChooseLibrary);
+                ChooseLibrary();
                 break;
             case NotificationArea.Command.Settings:
                 OpenSettings();
@@ -781,7 +627,7 @@ public sealed partial class PickerWindow
                 ReloadLibrary();
                 break;
             case NotificationArea.Command.AllowFileAccess:
-                Execute(PickerActionId.AllowFileAccess);
+                OpenHelpLink("ms-settings:privacy-broadfilesystemaccess");
                 break;
             case NotificationArea.Command.IbisWindow:
                 OpenIbisWindow();
@@ -821,18 +667,16 @@ public sealed partial class PickerWindow
             case NotificationArea.Command.Preview when selection.Preview is { } preview:
                 OpenPreviewWindow(preview.Target, libraryFile: preview.LibraryFile);
                 break;
-            case NotificationArea.Command.Recent when selection.Copy is { } copy && press is not null:
+            case NotificationArea.Command.Recent when selection.Copy is { } copy:
+                if (guard is not { } mark) break;
+                bool Current() => mark.Current(Interlocked.Read(ref deliveryTurn)) && !closing.IsCancellationRequested;
                 RunTrayChange(async client =>
                 {
-                    var request = new SystemActionRecent(copy);
-                    if (await client.SystemActionAsync(request, closing.Token)
-                        is not SystemActionResultCitation result)
+                    if (await client.SystemActionAsync(new SystemActionRecent(copy), closing.Token)
+                        is not SystemActionResultCitation { Citation: var citation })
                         return SettingsDeclaration.Text("requestFailed");
-                    if (!presses.Current(press)) return null;
-                    var citation = result.Citation;
-                    var receipt = await NativePaste.WriteAsync(NativePaste.Begin(null, press.Id), citation.Text, citation.Html,
-                        citation.Rtf, false, false, () => presses.Current(press), closing.Token);
-                    return receipt == 0 ? SettingsDeclaration.Text("requestFailed") : null;
+                    return await WriteCopy(citation.Text, citation.Html, citation.Rtf, mark, Current) is DeliveryEffectWriteFailed
+                        ? SettingsDeclaration.Text("requestFailed") : null;
                 });
                 break;
             case NotificationArea.Command.Help when selection.Help is { } help:

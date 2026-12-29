@@ -1579,7 +1579,7 @@ fn another_bib(while_reading: Option<bool>) {
         });
     }
     let open = picker.open_reference();
-    assert_eq!(decisions(&open), ["add", "dismiss"]);
+    assert_eq!(decisions(&open), ["add", "dismiss"], "{open}");
     assert_eq!(std::fs::read_to_string(&next).unwrap(), "% Next\n");
     picker.decide(&open, "add");
     picker.additions(|news| news["undo"].is_object());
@@ -3462,6 +3462,7 @@ fn settings_repair_shows_the_plan_and_carries_out_only_that_plan() {
 fn custom_style_round_trips_and_refuses_without_the_file() {
     let home = Home::new();
     let mut engine = PrivateEngine::start(&home);
+    engine.call("changes/subscribe", json!({}));
     let edit = |request: Value| {
         let mut child = home
             .command()

@@ -46,15 +46,18 @@ function Plain($text) { $text -creplace '[\u2066-\u2069]', '' }
 function Picker($handle) {
   $root = $a::FromHandle([IntPtr][long]$handle)
   $search = By 'Search' $root; $value = $null; $chosen = @(); $said = @(); $pattern = $null
+  $menu = By 'MenuFilter' $root
+  if ($menu -and -not $menu.Current.IsOffscreen) { $search = $menu }
   if ($search) { $value = $search.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
   $list = $root.FindFirst($down, [Windows.Automation.PropertyCondition]::new($a::NameProperty, 'Search results'))
+  if ($search -eq $menu) { $list = By 'MenuList' $root }
   if ($list -and $list.TryGetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern, [ref]$pattern)) {
     foreach ($item in $pattern.Current.GetSelection()) {
       $chosen += $item.Current.Name
       foreach ($part in $item.FindAll($down, [Windows.Automation.Condition]::TrueCondition)) { $chosen += Plain $part.Current.Name }
     }
   }
-  $button = By 'CopyCitation' $root; $card = By 'CitationPreviewButton' $root
+  $button = By 'MainButton' $root; $card = By 'CitationPreviewButton' $root
   foreach ($id in 'NoticeBar', 'Status', 'ReadsAs', 'EmptyTitle', 'EmptyDetail') {
     $part = By $id $root
     if ($part -and -not $part.Current.IsOffscreen) {
@@ -432,13 +435,12 @@ class WordApp:
             find = lambda id: (f"$x = $null; foreach ($w in @($a::FromHandle([IntPtr]{self.picker()})) + @($a::RootElement.FindAll([Windows.Automation.TreeScope]::Children, "
                                f"[Windows.Automation.PropertyCondition]::new($a::ProcessIdProperty, {self.ibis.pid})))) {{ if ($x = By '{id}' $w) {{ break }} }}; ")
             self.press(CTRL, SHIFT, 0x46)
-            until(lambda: self.ask(find("FormatOnce") + "[bool]$x"), "the list of styles did not open")
+            until(lambda: self.ask(find("MenuFilter") + "[bool]($x -and -not $x.Current.IsOffscreen)"), "the list of styles did not open")
             self.type(self.FORMATS[style])
-            until(lambda: self.ask(find(f"FormatChoice-{style}") + "[bool]($x -and $x.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected)"),
+            until(lambda: self.ask(find(f"style-{style}") + "[bool]($x -and $x.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected)"),
                   f"{style} was not found")
             self.picture(f"restyle-{style}")
-            until(lambda: self.ask(find("FormatOnce") + "if ($x -and $x.Current.IsEnabled) { $x.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); $true }"),
-                  "the style could not be used")
+            self.press(ENTER)
             until(lambda: self.state().get("focused"), "the picker did not come back from its styles")
         self.press(CTRL, 0x4B)
         self.type(words)

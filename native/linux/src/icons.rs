@@ -67,7 +67,7 @@ const SCALED: &[(&str, &str, u32)] = &[
     ),
     (".ibis-results.ibis-large > row", "min-height", layout::PICKER_ROW_LARGE),
     (
-        ".ibis-results.ibis-commands > row",
+        ".ibis-results > row.ibis-command",
         "min-height",
         layout::PICKER_PALETTE_ROW,
     ),
@@ -91,7 +91,7 @@ fn scaled_css() -> String {
 fn follow_style(display: &gdk::Display) {
     // The flat bird takes Scarlet 400 on dark.
     let dark = gtk::CssProvider::new();
-    dark.load_from_string(".ibis-mark, .ibis-quote { color: #F2552F; }");
+    dark.load_from_string(".ibis-mark, .ibis-quote, .ibis-search-bird > image.left { color: #F2552F; }");
     // Dimmed text and icons meet 4.5:1: libadwaita's 55% gives about 3:1 on the light surface.
     // High contrast keeps libadwaita's own, stronger value.
     let dim = gtk::CssProvider::new();

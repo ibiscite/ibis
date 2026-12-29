@@ -98,15 +98,13 @@ impl Draft {
             }
             Edit::Take(names) => {
                 let mut taken = Vec::new();
-                let mut at = 0;
                 let items = std::mem::take(&mut self.items);
-                for item in items {
+                for (at, item) in items.into_iter().enumerate() {
                     if names.contains(&item.occurrence) {
                         taken.push((at, item));
                     } else {
                         self.items.push(item);
                     }
-                    at += 1;
                 }
                 (!taken.is_empty()).then_some(Edit::Insert(taken))?
             }

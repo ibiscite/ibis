@@ -74,7 +74,7 @@ internal sealed record WinPreviewPlace(uint Page, int Y = 0)
 internal sealed record WinPreviewPage(uint Page, int Width, int Height, int Rotation, string? Label, string? Through, string Short, string Indicator, string Description, string CiteLabel, PreviewWireCommand[] Menu, PickerReaderPage? Reader = null);
 internal sealed record WinPreviewDoc(object Connection, ulong Doc, string Identity, string HandleKey, string Title, string? Authors, string? Year,
     uint Pages, WinPreviewPage? First,
-    PreviewWirePageChoices? Choose, ItemRef? Reference, PreviewWireAnchor Anchor, string? PeekOpenLabel, PreviewWireCommand[] Menu,
+    PreviewWirePageChoices? Choose, ItemRef? Reference, PreviewWireAnchor Anchor, PreviewWireCommand[] Menu,
     string? LinkLabel, string? Passage = null)
 {
     internal WinPreviewPlace OpenAt => WinPreviewPlace.From(Anchor.Place);

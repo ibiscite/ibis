@@ -198,8 +198,8 @@ type Passages = (RowsAsked, crate::service::PassageRequest, u64);
 pub(in crate::picker) struct Rows {
     /// The words that found the last part's papers.
     pub words: String,
-    passages: Option<(crate::service::PassageRequest,u64)>,
-    fallback:Option<crate::picker::near::Sample>,
+    passages: Option<(crate::service::PassageRequest, u64)>,
+    fallback: Option<crate::picker::near::Sample>,
     pub entry: Option<Entry>,
     pub disclosure: Option<(String, String, String)>,
     pub sections: Vec<PickerSection>,
@@ -284,8 +284,8 @@ impl Rows {
         Self {
             entry,
             disclosure: None,
-            passages:found.passages,
-            fallback:found.sample,
+            passages: found.passages,
+            fallback: found.sample,
             words: found.words.trim().to_owned(),
             picks: Arc::new(picks),
             sections: found.sections,
@@ -361,13 +361,15 @@ impl Known {
     }
 
     pub fn want(&mut self, rows: Option<RowsAsked>, works: Option<WorksAsked>, out: &mut Vec<Out>) {
-        let passages=rows.as_ref().and_then(|asked|{
-            let rows=self.rows.now(asked)?.as_ref().ok()?;
-            if rows.entry.is_some() {return None;}
-            let (request,generation)=rows.passages.as_ref()?;
-            Some((asked.clone(),request.clone(),*generation))
+        let passages = rows.as_ref().and_then(|asked| {
+            let rows = self.rows.now(asked)?.as_ref().ok()?;
+            if rows.entry.is_some() {
+                return None;
+            }
+            let (request, generation) = rows.passages.as_ref()?;
+            Some((asked.clone(), request.clone(), *generation))
         });
-        self.passages.want(passages,&mut self.jobs,Question::Passages,out);
+        self.passages.want(passages, &mut self.jobs, Question::Passages, out);
         self.rows.want(rows, &mut self.jobs, Question::Rows, out);
         self.works.want(works, &mut self.jobs, Question::Works, out);
     }
@@ -405,28 +407,53 @@ impl Known {
             Answer::Examples(result) => self.examples.take(job, result),
             Answer::Lookup(result) => self.lookup.take(job, result),
             Answer::Passages(picks) => {
-                if !self.passages.take(job,()) {return false;}
-                let Some((asked,Ok(rows)))=&mut self.rows.have else{return false;};
-                let new:Vec<_>=picks.into_iter().filter(|p|!rows.picks.iter().any(|old|old.row.id==p.row.id)).collect();
+                if !self.passages.take(job, ()) {
+                    return false;
+                }
+                let Some((asked, Ok(rows))) = &mut self.rows.have else {
+                    return false;
+                };
+                let new: Vec<_> = picks
+                    .into_iter()
+                    .filter(|p| !rows.picks.iter().any(|old| old.row.id == p.row.id))
+                    .collect();
                 if new.is_empty() {
-                    let Some(sample)=rows.fallback.take().filter(|s|!s.sections.is_empty()) else{return false;};
-                    rows.sections=sample.sections;
-                    rows.picks=Arc::new(rows.sections.iter().flat_map(|s|&s.rows).filter(|r|paper(r))
-                        .map(|row|Arc::new(Pick{row:row.clone(),page:None,passage:None})).collect());
-                    rows.near=true;
-                    rows.count_label=None;
+                    let Some(sample) = rows.fallback.take().filter(|s| !s.sections.is_empty()) else {
+                        return false;
+                    };
+                    rows.sections = sample.sections;
+                    rows.picks = Arc::new(
+                        rows.sections
+                            .iter()
+                            .flat_map(|s| &s.rows)
+                            .filter(|r| paper(r))
+                            .map(|row| {
+                                Arc::new(Pick {
+                                    row: row.clone(),
+                                    page: None,
+                                    passage: None,
+                                })
+                            })
+                            .collect(),
+                    );
+                    rows.near = true;
+                    rows.count_label = None;
                     return true;
                 }
-                if rows.picks.is_empty(){rows.near=true;}
-                rows.sections.push(PickerSection{
-                    kind:ibis_core::contract::picker::PickerSectionKind::Closest,
-                    title:Some(crate::catalogue::say(asked.language,"search-closest-passages",&[])),
-                    heading:true,word:None,more:None,
-                    rows:new.iter().map(|p|p.row.clone()).collect(),
+                if rows.picks.is_empty() {
+                    rows.near = true;
+                }
+                rows.sections.push(PickerSection {
+                    kind: ibis_core::contract::picker::PickerSectionKind::Closest,
+                    title: Some(crate::catalogue::say(asked.language, "search-closest-passages", &[])),
+                    heading: true,
+                    word: None,
+                    more: None,
+                    rows: new.iter().map(|p| p.row.clone()).collect(),
                 });
                 Arc::make_mut(&mut rows.picks).extend(new.into_iter().map(Arc::new));
-                rows.empty=None;
-                rows.count_label=None;
+                rows.empty = None;
+                rows.count_label = None;
                 true
             }
             Answer::Rows(rows) => self.rows.take(job, rows),
@@ -484,8 +511,9 @@ pub(in crate::picker) fn answer(
     cancel: &Cancellation,
 ) -> Answer {
     match question {
-        Question::Passages((asked,request,generation)) => Answer::Passages(
-            closest(engine,request,*generation,asked.language,cancel).unwrap_or_default()),
+        Question::Passages((asked, request, generation)) => {
+            Answer::Passages(closest(engine, request, *generation, asked.language, cancel).unwrap_or_default())
+        }
         Question::Clue((fact, _, language)) => Answer::Clue(clue(engine, fact, *language, cancel)),
         Question::Examples((ticket, hash, item)) => Answer::Examples(
             crate::picker::forms(
@@ -698,23 +726,55 @@ fn write(
 }
 
 /// An approximate match supplies a place to read, never a page to cite.
-fn closest(engine:&Engine,request:&crate::service::PassageRequest,generation:u64,language:Language,cancel:&Cancellation)->Option<Vec<Pick>>{
-    let snapshot=engine.snapshot().ok()?;
-    let (index,text)=engine.passage_source(&snapshot,generation)?;
-    let matches=index.closest_passages(&request.prepare()?,&text,Default::default(),ibis_core::search::TextAccess::Local,&||cancel.check().is_err())?;
-    engine.passage_source(&snapshot,generation)?;
-    Some(matches.into_iter().filter_map(|hit|{
-        let mut row=crate::picker::row(snapshot.get(&hit.item)?,language,Default::default())?;
-        let mut passage=ibis_core::search::Passage::sentence(&hit.sentence)?;
-        passage.source=Some((crate::picker::pdf_places::key(&hit.item,&hit.attachment),hit.near_page));
-        row.match_reasons.push(crate::catalogue::say(language,"search-passages-label",&[]));
-        if let Some(page)=hit.near_page{
-            row.match_reasons.push(crate::catalogue::say(language,"search-near-page",&[("page",&page.to_string())]));
-        }
-        row.sentence=Some(ibis_core::contract::picker::PickerSentence{
-            words:vec![ibis_core::contract::preview::PreviewWords{text:hit.sentence,found:false}],
-            place:row.match_reasons.join(" · "),
-        });
-        Some(Pick{row,page:None,passage:Some(passage)})
-    }).collect())
+fn closest(
+    engine: &Engine,
+    request: &crate::service::PassageRequest,
+    generation: u64,
+    language: Language,
+    cancel: &Cancellation,
+) -> Option<Vec<Pick>> {
+    let snapshot = engine.snapshot().ok()?;
+    let (index, text) = engine.passage_source(&snapshot, generation)?;
+    let matches = index.closest_passages(
+        &request.prepare()?,
+        &text,
+        Default::default(),
+        ibis_core::search::TextAccess::Local,
+        &|| cancel.check().is_err(),
+    )?;
+    engine.passage_source(&snapshot, generation)?;
+    Some(
+        matches
+            .into_iter()
+            .filter_map(|hit| {
+                let mut row = crate::picker::row(snapshot.get(&hit.item)?, language, Default::default())?;
+                let mut passage = ibis_core::search::Passage::sentence(&hit.sentence)?;
+                passage.source = Some((
+                    crate::picker::pdf_places::key(&hit.item, &hit.attachment),
+                    hit.near_page,
+                ));
+                row.match_reasons
+                    .push(crate::catalogue::say(language, "search-passages-label", &[]));
+                if let Some(page) = hit.near_page {
+                    row.match_reasons.push(crate::catalogue::say(
+                        language,
+                        "search-near-page",
+                        &[("page", &page.to_string())],
+                    ));
+                }
+                row.sentence = Some(ibis_core::contract::picker::PickerSentence {
+                    words: vec![ibis_core::contract::preview::PreviewWords {
+                        text: hit.sentence,
+                        found: false,
+                    }],
+                    place: row.match_reasons.join(" · "),
+                });
+                Some(Pick {
+                    row,
+                    page: None,
+                    passage: Some(passage),
+                })
+            })
+            .collect(),
+    )
 }

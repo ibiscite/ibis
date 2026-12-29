@@ -23,25 +23,24 @@ impl Picker {
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |row, binding| picker
-                        .enqueue(Input::Ask(Turn::ChangeSettings(Change::SetKey { row, binding })))
+                    move |row, binding| picker.native(Turn::ChangeSettings(Change::SetKey { row, binding }))
                 ),
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |act| picker.enqueue(match act {
+                    move |act| picker.native(match act {
                         settings::SettingsAct::ChooseLibrary => return picker.open_chooser(false),
-                        settings::SettingsAct::OpenFile => Input::Ask(Turn::OpenSettingsFile),
-                        settings::SettingsAct::Reset => Input::Ask(Turn::ChangeSettings(Change::ResetAll {})),
-                        settings::SettingsAct::ClearHistory =>
-                            Input::Ask(Turn::ChangeSettings(Change::ClearHistory {})),
+                        settings::SettingsAct::OpenFile => Turn::OpenSettingsFile,
+                        settings::SettingsAct::Reset => Turn::ChangeSettings(Change::ResetAll {}),
+                        settings::SettingsAct::ClearHistory => Turn::ChangeSettings(Change::ClearHistory {}),
                         settings::SettingsAct::SetEditorEndpoint(on) =>
-                            Input::Ask(Turn::ChangeSettings(Change::SetEditorEndpoint { on })),
+                            Turn::ChangeSettings(Change::SetEditorEndpoint { on }),
                         settings::SettingsAct::Enter(entry, text) =>
-                            Input::Ask(Turn::ChangeSettings(Change::Enter { entry, text })),
-                        settings::SettingsAct::Read => Input::Ask(Turn::ReadSettings),
-                        settings::SettingsAct::ReloadLibrary => Input::Reload,
-                        settings::SettingsAct::Diagnostics => Input::Diagnostics(shortcut_registered),
+                            Turn::ChangeSettings(Change::Enter { entry, text }),
+                        settings::SettingsAct::Read => Turn::ReadSettings,
+                        settings::SettingsAct::ReloadLibrary => return picker.open(false, true),
+                        settings::SettingsAct::Diagnostics =>
+                            Turn::Diagnostics(connection::shell_facts(shortcut_registered)),
                     })
                 ),
                 glib::clone!(
@@ -56,20 +55,15 @@ impl Picker {
                 #[weak(rename_to = picker)]
                 self,
                 move || {
-                    if !picker.closed.get() && window.is_visible() {
-                        if picker.choose_library.is_visible() && picker.choose_library.is_sensitive() {
-                            gtk::prelude::GtkWindowExt::set_focus(&window, Some(&picker.choose_library));
-                        } else if picker.search.is_sensitive() {
-                            gtk::prelude::GtkWindowExt::set_focus(&window, Some(&picker.search));
-                        }
+                    if !picker.closed.get() && window.is_visible() && picker.search.is_sensitive() {
+                        gtk::prelude::GtkWindowExt::set_focus(&window, Some(&picker.search));
                     }
                 }
             ));
             view
         });
         view.present(shortcut);
-        self.leave_practice();
-        self.enqueue(Input::Ask(Turn::Discover));
+        self.native(Turn::Discover);
         if self.process.borrow().is_none() {
             self.start(false);
         }
@@ -91,7 +85,7 @@ impl Picker {
     ) -> &settings::Welcome {
         self.step_aside(window);
         let view = self.welcome.get_or_init(|| {
-            let view = settings::Welcome::new(
+            settings::Welcome::new(
                 window,
                 Rc::clone(self.settings_declaration()),
                 glib::clone!(
@@ -102,30 +96,23 @@ impl Picker {
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move || picker.enqueue(Input::WelcomePractice)
+                    move || picker.practice()
                 ),
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |change| picker.enqueue(Input::Ask(Turn::ChangeSettings(change)))
+                    move |change| picker.native(Turn::ChangeSettings(change))
                 ),
                 Rc::new(glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
                     move |window| picker.allow_paste(window)
                 )),
-            );
-            view.window().connect_hide(glib::clone!(
-                #[weak(rename_to = picker)]
-                self,
-                move |_| picker.end_welcome_practice()
-            ));
-            view
+            )
         });
         view.present(shortcut, status);
-        self.leave_practice();
         // Discovery also finds the libraries already on this computer.
-        self.enqueue(Input::Ask(Turn::Discover));
+        self.native(Turn::Discover);
         if self.process.borrow().is_none() {
             self.start(false);
         }
@@ -171,7 +158,7 @@ impl Picker {
         toast.connect_button_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.enqueue(Input::Ask(Turn::UndoReset(token)))
+            move |_| picker.native(Turn::UndoReset(token))
         ));
         let toasts = settings.toasts();
         toasts.dismiss_all();
@@ -179,17 +166,19 @@ impl Picker {
     }
 
     pub(super) fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {
+        let was_enabled = self.delivery.enabled.get();
         self.delivery.configured(state);
-        self.copy_confirmation.replace(state.copy_confirmation.clone());
+        if was_enabled != self.delivery.enabled.get() {
+            self.paste_changed();
+        }
         tray::settings(state);
         crate::keys::set_home(&state.home_shortcuts);
         crate::preview_window::forget_keys();
         let saved = &state.preferences;
-        let resize = self.picker_size.get() != saved.picker_size && self.screen_size.get().is_some();
         self.placement.preference.set(Some(saved.picker_placement));
-        self.apply_picker_preferences(saved.picker_size, saved.search_icon, saved.double_click_sends);
+        self.apply_picker_preferences(saved.picker_size, saved.search_icon);
         self.apply_look(saved.appearance, saved.accent, saved.density, saved.text_size);
-        self.show_item_type.set(saved.show_item_type);
+        self.item_icons(saved.show_item_type);
         self.can_suggest_manuscript.set(state.can_suggest_manuscript);
         if let Some(view) = self.settings.get() {
             view.saved(state);
@@ -215,9 +204,6 @@ impl Picker {
             // without a dialog, so the first summon pastes.
             self.request_paste(None);
         }
-        if resize {
-            self.enqueue(Input::Edit(PickerIntent::RefreshNotice {}));
-        }
     }
 
     pub(super) fn set_preference(self: &Rc<Self>, key: Preference, value: PreferenceValue) {
@@ -227,7 +213,7 @@ impl Picker {
                 self.delivery.stop_paste();
             }
         }
-        self.enqueue(Input::Ask(Turn::ChangeSettings(Change::Set { key, value })));
+        self.native(Turn::ChangeSettings(Change::Set { key, value }));
     }
 
     pub(super) fn allow_paste(self: &Rc<Self>, window: &gtk::Window) {
@@ -240,12 +226,35 @@ impl Picker {
             glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
-                move |keyboard| {
-                    picker.delivery.finish_request(keyboard);
-                    picker.update_paste_access();
-                }
+                move |keyboard| picker.finish_paste_request(keyboard)
             ),
         );
+    }
+
+    pub(super) fn finish_paste_request(&self, keyboard: Option<Rc<crate::portal::Keyboard>>) {
+        let was_ready = self.paste_ready();
+        self.delivery.finish_request(keyboard);
+        self.update_paste_access();
+        if was_ready != self.paste_ready() {
+            self.paste_changed();
+        }
+    }
+
+    // Opening already supplied the original target. Only report a change
+    // for that same target, never a switch to another window.
+    fn paste_changed(&self) {
+        if self.editor.borrow().is_none()
+            && let Some(at) = self.drawn()
+            && self.opening.get() == Some(at.opening)
+        {
+            self.press(
+                at,
+                PickerTouch::Front {
+                    paste_ready: self.paste_ready(),
+                    copy: None,
+                },
+            );
+        }
     }
 
     pub(super) fn update_paste_access(&self) {

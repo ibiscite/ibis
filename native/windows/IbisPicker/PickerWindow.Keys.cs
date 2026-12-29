@@ -1,0 +1,266 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
+
+namespace IbisPicker;
+
+// The scene names every key that does something now. A pressed key is matched against those and the button is pressed;
+// only the caret, open menus and the first moment without a scene belong to the window.
+public sealed partial class PickerWindow
+{
+    private FlyoutBase? openFlyout;
+    private bool menuOpen => openFlyout is not null;
+    /// <summary>The search's selection is one Ibis made, so Ctrl+C copies the citation and not the search.</summary>
+    private bool searchSelectionIsSeeded;
+
+    // VK_PROCESSKEY: Windows reports this key while an input method owns the keystroke.
+    private const int VkProcessKey = 0xE5;
+
+    // PreviewKeyDown sees Backspace before the search box handles text editing.
+    private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key == VirtualKey.Escape)
+            CancelDelivery();
+        // While an input method composes, its keys are its own: Enter picks a candidate, arrows move
+        // through them, Escape cancels the composition. The picker acts on none of them.
+        if (composing || editor?.Composing is true || (int)args.Key == VkProcessKey)
+            return;
+        if (RunKey(args))
+            args.Handled = true;
+        else if (!PickerKeys.IsModifier(args.Key))
+            searchSelectionIsSeeded = false;
+    }
+
+    private bool RunKey(KeyRoutedEventArgs args)
+    {
+        if (menuOpen || PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is not { } pressed)
+            return false;
+        bool repeat = args.KeyStatus.WasKeyDown;
+        var focused = FocusManager.GetFocusedElement(Layout.XamlRoot);
+        bool inSearch = Search.FocusState != FocusState.Unfocused;
+        if (scene is not { } shown)
+        {
+            // Nothing is on screen to act on yet. A Return must never cite what the person has not seen.
+            if (pressed == "Escape" && !repeat)
+                DismissPopup(returnFocus: true);
+            return pressed is "Escape" or "Return" or "Up" or "Down";
+        }
+        if (pressed is "Return" or "Space" && focused is ButtonBase or Microsoft.UI.Xaml.Documents.Hyperlink && repeat)
+            return true;
+        // Return and Space press a focused button.
+        if (pressed is "Return" or "Space" && focused is ButtonBase or Microsoft.UI.Xaml.Documents.Hyperlink)
+            return false;
+        if (pressed == "Space" && focused is ListViewItem { Content: PickerResult row })
+        {
+            if (!repeat) ChooseResult(row);
+            return true;
+        }
+        if (focused is ComboBox { IsDropDownOpen: true })
+            return false;
+        if (pressed is "Tab" or "Shift+Tab" && editor is { } details && focused is Control field &&
+            shown.Panel is PickerPanelDetails panel && details.Tab(field, panel.TabOrder, pressed == "Shift+Tab", CloseDetails))
+            return true;
+        // Text the person selected is copied as text.
+        if (pressed == "Control+c" && (focused is TextBlock { SelectedText.Length: > 0 } ||
+            focused is TextBox { SelectionLength: > 0 } box && !(searchSelectionIsSeeded && box == Search)))
+            return false;
+        // The window opened the list of references, so Escape folds it away first.
+        if (pressed == "Escape" && referencesOpen)
+        {
+            if (!repeat)
+                ToggleReferences();
+            return true;
+        }
+        if (referencesOpen && pressed == "Return") return true;
+        if (shown.Panel is PickerPanelMenu menu)
+        {
+            SendFilter();
+            if (pressed == "Return")
+            {
+                if (!repeat && !filterWaiting && menu.Marked is { } choice &&
+                    MenuList.SelectedItem is ListViewItem { Tag: string selected } && selected == choice)
+                    PressButton(choice);
+                return true;
+            }
+            if (pressed is "Up" or "Down" or "PageUp" or "PageDown")
+            {
+                string[] ids = menu.Groups.SelectMany(group => group.Buttons).ToArray();
+                int at = Array.IndexOf(ids, menu.Marked);
+                int step = pressed is "PageUp" or "PageDown" ? (int)PageRows : 1;
+                if (pressed is "Up" or "PageUp") step = -step;
+                if (ids.Length > 0)
+                    Press(new PickerTouchMark(ids[Math.Clamp(at + step, 0, ids.Length - 1)]));
+                return true;
+            }
+        }
+        if (shown.Buttons.FirstOrDefault(button => PickerKeys.Has(button.Keys, pressed)) is { } match)
+        {
+            if (!repeat || match.Repeats)
+                PressButton(match.Id);
+            return true;
+        }
+        if (pressed == "Escape")
+        {
+            if (!repeat)
+                DismissPopup(returnFocus: true);
+            return true;
+        }
+        if (!inSearch)
+            return false;
+        switch (pressed)
+        {
+            case "Up" or "Down":
+                Press(new PickerTouchMove(pressed == "Up" ? -1 : 1));
+                return true;
+            case "PageUp" or "PageDown":
+                Press(new PickerTouchMove(pressed == "PageUp" ? -PageRows : PageRows));
+                return true;
+            case "Backspace" when Search.Text.Length == 0:
+                if (!repeat)
+                    Press(new PickerTouchBackspace());
+                return true;
+            // The menu key and its keyboard twin.
+            case "Application" or "Shift+F10":
+                if (!repeat && Results.SelectedItem is PickerResult marked)
+                    ShowRowMenu(marked);
+                return true;
+            // Nothing takes Return now.
+            case "Return":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>The rows a page holds, less one that stays in view.</summary>
+    private long PageRows => Math.Max(1, (long)(Results.ActualHeight / ReferenceHeight) - 1);
+
+    private void TrackFlyout(FlyoutBase flyout)
+    {
+        flyout.Opening += (_, _) =>
+        {
+            openFlyout = flyout;
+            // A flyout's content takes the picker's own light or dark, not the system's.
+            if (flyout is Flyout { Content: FrameworkElement content })
+                content.RequestedTheme = Layout.ActualTheme;
+        };
+        // WinUI can return focus to the search before Closed; keys typed from
+        // then on belong to the picker.
+        flyout.Closing += (_, _) =>
+        {
+            if (openFlyout == flyout)
+                openFlyout = null;
+        };
+        flyout.Closed += (_, _) =>
+        {
+            if (openFlyout == flyout)
+                openFlyout = null;
+            dispatcher.TryEnqueue(() =>
+            {
+                // Inside the open citation, a reference's menu hands focus back to its row.
+                if (!menuOpen && active && AppWindow.IsVisible && settingsWindow is null)
+                {
+                    if (referencesOpen) ShowPanel(scene);
+                    else if (PanelArea.Visibility == Visibility.Collapsed) FocusPicker();
+                }
+                HideIfInactive();
+            });
+        };
+    }
+
+    /// <summary>The library file in the app that opens it, or Zotero for a Zotero library, as the Mac opens them.</summary>
+    private async void OpenSource(string? file)
+    {
+        HidePopup(returnFocus: false);
+        if (!await LaunchAsync(file ?? "zotero://select/library"))
+            ReportRequestFailure();
+    }
+
+    /// <summary>The engine's ways to choose a library, in its order and words, in a menu on the picker.</summary>
+    private void ChooseLibrary() => Enqueue(async client => { await OfferLibraries(client); });
+
+    private async Task<bool> OfferLibraries(PickerEngine client)
+    {
+        ulong opening = session;
+        SettingsLibrarySources? offered;
+        try
+        {
+            offered = (await client.SettingsReadAsync(new SettingsReadRequestDiscover(), closing.Token)).LibrarySources;
+        }
+        catch (PickerRequestException refusal)
+        {
+            SetStatus(refusal.Error.Text);
+            return false;
+        }
+        if (offered is null || opening != session || !AppWindow.IsVisible || !CanChooseLibraryFile)
+            return false;
+
+        System.Action? chosen = null;
+        var menu = new MenuFlyout();
+        TrackFlyout(menu);
+        foreach (var source in offered.Sources)
+        {
+            System.Action choose = source.Id switch
+            {
+                SettingsLibrarySourceId.PreviousZotero => () => QueueLibraryChoice(() => new SettingsChangeRequestRestoreNightly()),
+                SettingsLibrarySourceId.Zotero => () => QueueLibraryChoice(() => new SettingsChangeRequestChooseZotero()),
+                SettingsLibrarySourceId.ZoteroWeb => () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb()),
+                SettingsLibrarySourceId.File => () => ChooseLibraryFile(this),
+                SettingsLibrarySourceId.NewFile => () => StartLibraryFile(this),
+            };
+            var item = new MenuFlyoutItem { Text = source.Label };
+            SettingsRows.Describe(item, source);
+            item.Click += (_, _) => chosen = choose;
+            menu.Items.Add(item);
+        }
+        // The file dialog opens over the picker once the menu has gone.
+        menu.Closed += (_, _) =>
+        {
+            if (chosen is { } choose)
+                dispatcher.TryEnqueue(() => choose());
+        };
+        menu.ShowAt(Search);
+        return true;
+    }
+
+    /// Opens what the engine named. Windows launches no `file:` link, so a
+    /// local file opens in its own app; when the engine gives a page and that
+    /// app takes one on its command line, the file opens at that page.
+    /// Anything else opens as a link.
+    internal static async Task<bool> LaunchAsync(string uri, ulong? page = null)
+    {
+        try
+        {
+            var target = new Uri(uri);
+            if (!target.IsFile)
+                return await Launcher.LaunchUriAsync(target);
+            if (page is > 1 && PdfPageOpener.Open(target, page.Value))
+                return true;
+            return await Launcher.LaunchFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(target.LocalPath));
+        }
+        catch (Exception error) when (IsShellError(error) || error is UriFormatException)
+        {
+            return false;
+        }
+    }
+
+    /// Shows a local file selected in File Explorer.
+    internal static bool Reveal(string uri)
+    {
+        var target = new Uri(uri);
+        if (!target.IsFile)
+            return false;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{target.LocalPath}\""));
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+}

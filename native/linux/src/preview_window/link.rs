@@ -24,12 +24,7 @@ impl Reader {
         }
     }
 
-    pub(super) fn show_reference(
-        &self,
-        title: &str,
-        authors: Option<String>,
-        year: Option<String>,
-    ) {
+    pub(super) fn show_reference(&self, title: &str, authors: Option<String>, year: Option<String>) {
         self.title.set_label(title);
         if let Some(window) = self.window.upgrade() {
             window.set_title(Some(title));
@@ -411,7 +406,10 @@ mod tests {
         let event = events.try_recv().unwrap();
         assert!(matches!(event.command, Command::Confirm {}));
         assert_eq!(event.confirm_turn, Some(3));
+        let parent = adw::Window::new();
+        sheet.dialog.present(Some(&parent));
         sheet.cancel.emit_clicked();
         assert!(matches!(events.try_recv().unwrap().command, Command::Cancel {}));
+        parent.destroy();
     }
 }

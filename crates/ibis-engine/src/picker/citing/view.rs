@@ -95,7 +95,7 @@ impl Work {
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::picker) enum Token {
     Added(u64),
-    Typed(Work),
+    Typed(Arc<Work>),
 }
 
 #[derive(Clone)]
@@ -323,7 +323,7 @@ impl Session {
         let picks = shown.map(|rows| rows.picks.clone()).unwrap_or_default();
         let citation = self.citation();
         let marked_typed = marked.is_some_and(|at| {
-            let typed = Token::Typed(Work::of(&picks[at].row));
+            let typed = Token::Typed(Arc::new(Work::of(&picks[at].row)));
             citation.last().is_some_and(|cite| cite.token == typed)
         });
         let written = (!citation.is_empty()).then(|| self.known.citation_now()).flatten();
@@ -402,7 +402,7 @@ fn typed(cites: &mut Vec<Cite>, pick: &Pick, found: &Found, own: bool) {
     }
     let page_proposed = locator.is_none() && pick.page.is_some();
     cites.push(Cite {
-        token: Token::Typed(Work::of(&pick.row)),
+        token: Token::Typed(Arc::new(Work::of(&pick.row))),
         row: pick.row.clone(),
         details: PickerDetails {
             locator: locator.or_else(|| pick.page.clone()),

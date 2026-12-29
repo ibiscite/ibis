@@ -106,7 +106,7 @@ pub(super) enum Input {
     },
     Answer {
         job: u64,
-        answer: Answer,
+        answer: Box<Answer>,
     },
     /// The library as it is now, or none before one is open.
     Library(Option<known::Library>),
@@ -186,7 +186,12 @@ pub(super) enum Press {
 
 /// What the caller does.
 pub(super) enum Out {
-    Read(ItemRef, ibis_core::contract::Fingerprint, Option<String>, Option<String>),
+    Read(
+        ItemRef,
+        ibis_core::contract::Fingerprint,
+        Option<String>,
+        Option<String>,
+    ),
     Paper(ItemRef, ibis_core::contract::Fingerprint),
     Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
     SaveEntry(known::Entry, Option<ibis_core::contract::Fingerprint>),
@@ -354,7 +359,7 @@ impl Session {
                 }
             }
             Input::Answer { job, answer } => {
-                if self.known.take(job, answer) {
+                if self.known.take(job, *answer) {
                     self.choose_first();
                 }
             }
@@ -570,18 +575,36 @@ impl Session {
                 }
             }
             Press::Read(at) => {
-                if screen.typing != self.person.field.number() || self.known.front.pane || self.known.front.editor.is_some() {return;}
-                let Some(pick)=screen.picks.get(at) else{return};
-                let Some(rows)=self.known.rows_now(&self.person) else{return};
-                if !rows.picks.iter().any(|p|view::Work::of(&p.row)==view::Work::of(&pick.row)){return;}
-                let cites=self.citation();
-                let mut matches=cites.iter().filter(|c|c.row.id==pick.row.id);
-                let printed=match (matches.next(),matches.next()) {
-                    (Some(c),None) => c.details.locator.as_ref().filter(|l|l.term==ibis_core::contract::LocatorTerm::Page).map(|l|l.value.clone()),
-                    _=>None,
+                if screen.typing != self.person.field.number()
+                    || self.known.front.pane
+                    || self.known.front.editor.is_some()
+                {
+                    return;
+                }
+                let Some(pick) = screen.picks.get(at) else { return };
+                let Some(rows) = self.known.rows_now(&self.person) else {
+                    return;
                 };
-                let words=(printed.is_none() && pick.row.sentence.is_some()).then(||screen.words.clone());
-                out.push(Out::Read(pick.row.id.clone(),pick.row.cite.clone(),printed,words));
+                if !rows
+                    .picks
+                    .iter()
+                    .any(|p| view::Work::of(&p.row) == view::Work::of(&pick.row))
+                {
+                    return;
+                }
+                let cites = self.citation();
+                let mut matches = cites.iter().filter(|c| c.row.id == pick.row.id);
+                let printed = match (matches.next(), matches.next()) {
+                    (Some(c), None) => c
+                        .details
+                        .locator
+                        .as_ref()
+                        .filter(|l| l.term == ibis_core::contract::LocatorTerm::Page)
+                        .map(|l| l.value.clone()),
+                    _ => None,
+                };
+                let words = (printed.is_none() && pick.row.sentence.is_some()).then(|| screen.words.clone());
+                out.push(Out::Read(pick.row.id.clone(), pick.row.cite.clone(), printed, words));
             }
             Press::Paper(item, cite) => out.push(Out::Paper(item, cite)),
             Press::Fact(fact) => {
