@@ -150,12 +150,6 @@ fn explicit_zotero_search_show_apa_and_call_use_the_shared_engine() {
 fn search_filters_and_zotero_links_work_through_cli_and_mcp() {
     let server = Server::new();
     let engine = Engine::with_zotero_port(server.port).unwrap();
-    let (wake, changes) = std::sync::mpsc::sync_channel(1);
-    let subscription = engine
-        .subscribe(move || {
-            let _ = wake.try_send(());
-        })
-        .unwrap();
     let (code, output) = run(
         &engine,
         &[
@@ -238,10 +232,11 @@ fn search_filters_and_zotero_links_work_through_cli_and_mcp() {
         if !answer["data"]["hits"].as_array().unwrap().is_empty() {
             break answer;
         }
-        changes
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .unwrap_or_else(|error| panic!("Zotero holdings did not become searchable: {error}: {output}"));
-        subscription.drain();
+        assert!(
+            Instant::now() < deadline,
+            "Zotero holdings did not become searchable: {output}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
     };
     let hits = answer["data"]["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 1, "{answer}");

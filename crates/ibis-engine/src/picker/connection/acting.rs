@@ -24,6 +24,20 @@ impl<'a> Connection<'a> {
         Ok(state)
     }
 
+    /// What the app in front has at its cursor. It is read while the picker opens, so it
+    /// can arrive before the library does, or after the picker opened somewhere else.
+    fn cursor_at(&mut self, opening: u64, here: Here) -> PickerState {
+        if self.asks_here.is_some_and(|from| opening >= from) {
+            self.asks_here = None;
+            if self.loading.as_ref().is_some_and(|loading| loading.opening.is_some()) {
+                self.here = Some(here);
+            } else {
+                self.session.cursor_at(&self.engine, here);
+            }
+        }
+        self.session.state(&self.engine)
+    }
+
     fn apply_intent(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
         // A search queued while the bibliography was being read can arrive
         // before the shell reopens. Dismissal and other edits still cancel it.
@@ -56,6 +70,13 @@ impl<'a> Connection<'a> {
         }
         let intent = match intent {
             PickerIntent::SuggestDocument { path } => return Ok(self.offer_document(Path::new(&path))),
+            PickerIntent::CitationHere { opening, citation } => {
+                let asked = serde_json::from_str(&citation).map_err(|_| ErrorCode::BadInput)?;
+                return Ok(self.cursor_at(opening, Here::Citation(asked)));
+            }
+            PickerIntent::TextHere { opening, before, after } => {
+                return Ok(self.cursor_at(opening, Here::Line(before, after)));
+            }
             PickerIntent::UseDocumentLibrary { shown } => return Ok(self.use_document_library(shown)),
             PickerIntent::AssistantOutput { id, decision, file } => {
                 return self.decide_assistant_output(id, decision, file);
@@ -63,6 +84,10 @@ impl<'a> Connection<'a> {
             intent => intent,
         };
         let dismissing = matches!(intent, PickerIntent::Dismiss);
+        if dismissing {
+            self.asks_here = None;
+            self.here = None;
+        }
         if dismissing {
             self.preview_picker_open = false;
             self.leave_editor();

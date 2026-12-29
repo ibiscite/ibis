@@ -327,7 +327,7 @@ private struct PickerColumn: Layout {
     }
 }
 
-private extension View {
+extension View {
     func fillsPicker(least: CGFloat = 0) -> some View { layoutValue(key: PickerColumn.Least.self, value: least) }
 }
 

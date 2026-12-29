@@ -17,6 +17,7 @@ struct SpokenState {
     citation: Vec<Reference>,
     preview: Option<String>,
     left_out: Option<String>,
+    replaces: Option<String>,
     can_undo: bool,
     can_redo: bool,
 }
@@ -63,6 +64,12 @@ impl Announcements {
             && previous.and_then(|p| p.left_out.as_ref()) != Some(line)
         {
             citation.push(line.clone());
+        }
+        if let Some(line) = &state.screen.replaces
+            && previous.and_then(|p| p.replaces.as_ref()) != Some(line)
+            && let Some(preview) = &state.screen.preview
+        {
+            citation.push(format!("{line} {}", preview.text));
         }
         let spoken_hint = action_hint(state).or_else(|| state.reads_as.clone());
         let mut hint = spoken_hint.as_ref().filter(|text| {
@@ -124,6 +131,7 @@ impl Announcements {
                 })
                 .collect(),
             left_out: state.screen.left_out.clone(),
+            replaces: state.screen.replaces.clone(),
             preview: state.screen.preview.as_ref().map(|p| p.text.clone()),
             can_undo: state.can_undo,
             can_redo: state.can_redo,

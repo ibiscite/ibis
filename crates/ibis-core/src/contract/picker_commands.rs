@@ -17,17 +17,16 @@ macro_rules! picker_commands {
         |c| c.edit.is_some(), Select,
         keys: desktop(&["Command+l", "Alt+Return"], &["Control+l", "Alt+Return"]), web: Some(&["Control+l"]), target: Target::Occurrence, menu: true }
     CitationDetails [KeyCitationDetails, Citing, 7] => { "picker-citation-details", symbol("quote.bubble", "\u{E8A5}", "text-x-generic-symbolic"), "palette-citation", 3,
-        |c| c.input.can_deliver || c.input.entries.iter().any(|entry| entry.added), NoCitation,
-        keys: desktop(&["Command+i"], &[]) }
+        |c| c.input.can_deliver || c.input.entries.iter().any(|entry| entry.added), NoCitation }
     AddReference [KeyAddReference, Library, 4] => { "picker-add-reference", symbol("plus.rectangle.on.rectangle", "\u{E710}", "list-add-symbolic"), "palette-library", 37,
         |c| !c.input.practice, LibraryRequired,
-        keys: desktop(&["Command+n"], &[]), target: Target::Search, keywords: Keywords::Lookup }
+        keys: desktop(&["Command+n"], &["Control+n"]), target: Target::Search, keywords: Keywords::Lookup }
     Peek [KeyPeek, View, 0] => { "palette-peek", symbol("eye", "\u{E7B3}", "view-reveal-symbolic"), "palette-citation", 4,
         |c| c.input.reference.is_some(), Select,
-        keys: (&["Command+y"], &["Alt+p", "Control+i"], &["Alt+p", "Control+i", "F9"]), target: Target::Reference, menu: true, keywords: Keywords::Words("palette-words-peek") }
+        keys: (&["Command+y"], &["Alt+p"], &["F9"]), target: Target::Reference, menu: true, keywords: Keywords::Words("palette-words-peek") }
     QuickLookPdf [KeyQuickLookPdf, Library, 5] => { "picker-row-quick-look-pdf", symbol("doc.richtext", "\u{EA90}", "x-office-document-symbolic"), "palette-library", 5,
         |c| c.input.quick_look, Select,
-        keys: desktop(&["Alt+Command+y"], &[]), target: Target::Reference, via_palette: true, run: Run::Item(|item, _| I::RowAction { item, action: PickerRowAction::QuickLookPdf }) }
+        target: Target::Reference, via_palette: true, run: Run::Item(|item, _| I::RowAction { item, action: PickerRowAction::QuickLookPdf }) }
     OpenReference => { "palette-open-reference", symbol("arrow.up.right.square", "\u{E8E5}", "document-open-symbolic"), "palette-reference", 26,
         |c| c.input.open_reference, Select,
         keys: desktop(&["Command+Return"], &["Control+Return"]), web: Some(&[]), target: Target::Reference, via_palette: true, run: Run::Session(|| I::OpenReference { item: None }), help: Some("picker-keys-deliver") }
@@ -65,7 +64,7 @@ macro_rules! picker_commands {
         keys: all(&["Shift+F10"]), target: Target::Reference }
     ClearSearch [KeyClearSearch, Navigation, 0] => { PickerFix::ClearSearch.label_id(), symbol("xmark.circle", "\u{E894}", "edit-clear-symbolic"), "palette-citation", 14,
         |c| !c.input.query.trim().is_empty(), EmptySearch,
-        keys: desktop(&["Control+Backspace"], &["Escape"]), target: Target::Search, run: Run::Session(|| I::ClearSearch), help: Some("picker-keys-search") }
+        keys: desktop(&[], &["Escape"]), target: Target::Search, run: Run::Session(|| I::ClearSearch), help: Some("picker-keys-search") }
     SuggestClipboard [KeySuggestClipboard, Navigation, 4] => { "picker-native-suggest-clipboard", symbol("doc.on.clipboard", "\u{E77F}", "edit-paste-symbolic"), "palette-citation", 55,
         |c| c.ready && c.input.clipboard_available, EmptySearch,
         target: Target::Search, shown: |c| c.input.clipboard_available }
@@ -76,17 +75,15 @@ macro_rules! picker_commands {
         |c| !c.input.practice, LibraryRequired,
         keywords: Keywords::Literal("ocr") }
     RespondToNotice [KeyRespondToNotice, Navigation, 2] => { "settings-key-notice-action", symbol("arrow.clockwise", "\u{E72C}", "view-refresh-symbolic"), "palette-citation", 17,
-        |_| false, NoNotice,
-        keys: desktop(&["Alt+Command+Return"], &[]) }
+        |_| false, NoNotice }
     DismissNotice [KeyDismissNotice, Navigation, 3] => { "picker-native-notice-dismiss", symbol("xmark", "\u{E711}", "window-close-symbolic"), "palette-citation", 18,
-        |c| c.input.notice.is_some_and(|n| n.dismissible), NoNotice,
-        keys: desktop(&["Alt+Command+Backspace"], &[]) }
+        |c| c.input.notice.is_some_and(|n| n.dismissible), NoNotice }
     OpenSource [KeyOpenSource, Library, 0] => { "picker-native-open-source", symbol("arrow.up.forward.app", "\u{E8A7}", "document-open-symbolic"), "palette-library", 25,
         |c| (c.ready && !c.input.library.is_some_and(|l| l.kind == LibraryKind::Snapshot)) || c.opens_zotero, LibraryRequired,
-        keys: desktop(&["Command+o"], &["Control+o"]), menu: true }
+        menu: true }
     OpenIbisWindow [KeyOpenIbisWindow, Help, 3] => { "home-open", symbol("macwindow", "\u{E8A7}", "window-new-symbolic"), "palette-ibis", 22,
         |c| !c.input.practice, LibraryRequired,
-        keys: desktop(&[], &["Control+Shift+l"]) }
+        keys: desktop(&["Shift+Command+l"], &["Control+Shift+l"]) }
     ShareReferences [KeyShareReferences, Help, 4] => { "home-share-references", symbol("square.and.arrow.up", "\u{E72D}", "send-to-symbolic"), "palette-ibis", 23,
         |c| c.ready && !c.input.entries.is_empty() && !c.input.practice, NoCitation }
     VerifyCitations [KeyVerifyCitations, Help, 5] => { "verify-command", symbol("checkmark.seal", "\u{E9D5}", "object-select-symbolic"), "palette-ibis", 24,
@@ -94,8 +91,7 @@ macro_rules! picker_commands {
     CheckCopiedCitation [KeyCheckCopiedCitation, Help, 7] => { "verify-copied-citation", symbol("checkmark.shield", "\u{E73E}", "object-select-symbolic"), "palette-ibis", 74,
         |c| c.ready && !c.input.practice, LibraryRequired }
     LocateLibrary [KeyLocateLibrary, Library, 1] => { PickerFix::LocateLibrary.label_id(), symbol("questionmark.folder", "\u{E838}", "folder-open-symbolic"), "palette-library", 29,
-        |c| c.input.library.is_some_and(|l| l.file.is_some() && !c.ready), NoMissingFile,
-        keys: desktop(&["Alt+Command+o"], &[]) }
+        |c| c.input.library.is_some_and(|l| l.file.is_some() && !c.ready), NoMissingFile }
     ChooseLibrary [KeyChooseLibrary, Library, 2] => { PickerFix::ChooseLibrary.label_id(), symbol("books.vertical", "\u{E8F1}", "accessories-dictionary-symbolic"), "palette-library", 30,
         |_| true, LibraryRequired,
         keys: desktop(&["Shift+Command+o"], &["Control+Shift+o"]) }
@@ -107,13 +103,13 @@ macro_rules! picker_commands {
         keys: desktop(&["Command+r"], &["Control+r", "F5"]) }
     SortRelevance [KeySortRelevance, Library, 6] => { "picker-sort-by-relevance", symbol("arrow.up.arrow.down", "\u{E8CB}", "view-sort-descending-symbolic"), "palette-library", 41,
         |c| c.ready, LibraryRequired,
-        run: Run::Sort(PickerSort::Relevance, "picker-sort-relevance"), keywords: Keywords::Words("picker-sort") }
+        run: Run::Sort(PickerSort::Relevance), keywords: Keywords::Words("picker-sort") }
     SortYear [KeySortYear, Library, 7] => { "picker-sort-by-year", symbol("calendar", "\u{E787}", "x-office-calendar-symbolic"), "palette-library", 42,
         |c| c.ready, LibraryRequired,
-        run: Run::Sort(PickerSort::Year, "picker-sort-year"), keywords: Keywords::Words("picker-sort") }
+        run: Run::Sort(PickerSort::Year), keywords: Keywords::Words("picker-sort") }
     SortDateAdded [KeySortDateAdded, Library, 8] => { "picker-sort-by-date-added", symbol("clock", "\u{E823}", "document-open-recent-symbolic"), "palette-library", 43,
         |c| c.ready, LibraryRequired,
-        run: Run::Sort(PickerSort::DateAdded, "picker-sort-date-added"), keywords: Keywords::Words("picker-sort") }
+        run: Run::Sort(PickerSort::DateAdded), keywords: Keywords::Words("picker-sort") }
     CitedSinceOpening [KeyCitedSinceOpening, Library, 9] => { "picker-cited-since-opening", symbol("clock.arrow.circlepath", "\u{E81C}", "document-open-recent-symbolic"), "palette-library", 38,
         |c| !c.input.practice, LibraryRequired }
     LargerText [KeyLargerText, View, 1] => { "picker-native-text-larger", symbol("textformat.size.larger", "\u{E8E8}", "zoom-in-symbolic"), "palette-ibis", 32,

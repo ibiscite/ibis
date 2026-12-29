@@ -37,9 +37,13 @@ struct SettingsDetailContents: View {
     @ObservedObject var model: SettingsModel
     let copyDiagnostics: () -> Void
     var title: ((String) -> Void)?
+    /// Scrolls to a choice the arrow keys reach.
+    var reveal: ((String) -> Void)?
     @State private var detail: SettingsDetailResult?
     @State private var problem: String?
     @State private var query = ""
+    /// The choice the arrow keys are on while the search field has the keyboard.
+    @State private var marked: String?
 
     private struct Read: Equatable {
         let query: String
@@ -50,7 +54,10 @@ struct SettingsDetailContents: View {
         Group {
             if let detail {
                 if let prompt = detail.searchPrompt {
-                    NativeTextField(text: query, placeholder: prompt, style: .search, change: { query = $0 })
+                    NativeTextField(text: query, placeholder: prompt, style: .search, command: moveOrChoose) {
+                        query = $0
+                        marked = nil
+                    }
                 }
                 ForEach(Array(detail.groups.enumerated()), id: \.offset) { _, group in
                     Section {
@@ -144,6 +151,31 @@ struct SettingsDetailContents: View {
         }
     }
 
+    /// The search field keeps the keyboard: the arrows go through the choices and Return takes one.
+    private func moveOrChoose(_ command: Selector) -> Bool {
+        guard isChoiceList, let rows = detail?.groups.flatMap(\.rows), !rows.isEmpty else { return false }
+        let at = rows.firstIndex { $0.id == marked }
+        switch command {
+        case #selector(NSResponder.moveDown(_:)):
+            marked = rows[min((at ?? -1) + 1, rows.count - 1)].id
+        case #selector(NSResponder.moveUp(_:)):
+            marked = rows[max((at ?? 1) - 1, 0)].id
+        case #selector(NSResponder.insertNewline(_:)):
+            // After typing, Return takes the first match, as in the picker.
+            guard let row = at.map({ rows[$0] }) ?? (query.isEmpty ? nil : rows.first),
+                  case let .button(action, _, _) = row.controls.first else { return false }
+            perform(action)
+            return true
+        default:
+            return false
+        }
+        if let marked, let row = rows.first(where: { $0.id == marked }) {
+            reveal?(marked)
+            AccessibilityNotification.Announcement(row.label).post()
+        }
+        return true
+    }
+
     private func choice(_ row: SettingsDetailRow, title: String, action: SettingsDetailAction) -> some View {
         Button { perform(action) } label: {
             HStack(spacing: DesignTokens.gapRelated) {
@@ -159,6 +191,12 @@ struct SettingsDetailContents: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, minHeight: DesignTokens.control, alignment: .leading)
+            .background {
+                if marked == row.id {
+                    RoundedRectangle(cornerRadius: DesignTokens.radiusSmall)
+                        .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

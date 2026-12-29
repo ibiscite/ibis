@@ -361,6 +361,7 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-forward",
         "preview-find",
         "preview-find-hint",
+        "preview-highlights",
         "preview-matches",
         "preview-previous-match",
         "preview-next-match",
@@ -1381,17 +1382,7 @@ impl Shell {
                 value: PreviewOutline { entries, inferred },
             }),
             (ReplyTo::Highlights, PreviewResult::Highlights(found)) => {
-                let row = |(mark, places): (ibis_sources::zotero_local::ItemAnnotation, _)| PreviewHighlight {
-                    id: mark.key,
-                    quote: PageWords::new(&mark.text).text,
-                    note: mark.comment,
-                    color: mark.color,
-                    page: mark
-                        .page_label
-                        .map(|page| word("word-pane-printed-page", &[("page", &page)])),
-                    places,
-                };
-                let highlights = found.into_iter().map(row).collect();
+                let highlights = found.into_iter().map(highlight).collect();
                 Ok(Reply::Highlights {
                     value: PreviewHighlights { highlights },
                 })
@@ -3025,11 +3016,77 @@ fn quote_rtf(quote: &str, citation: &str) -> Option<String> {
     Some(result)
 }
 
+/// One highlight as the list shows it: its words, then its page and note.
+fn highlight(
+    (mark, places): (ibis_sources::zotero_local::ItemAnnotation, Vec<PreviewSelectionPage>),
+) -> PreviewHighlight {
+    let said = |text: String| Some(text).filter(|text| !text.trim().is_empty());
+    let mut lines = [said(PageWords::new(&mark.text).text), said(mark.comment)]
+        .into_iter()
+        .flatten();
+    let title = lines.next();
+    let page = mark
+        .page_label
+        .map(|page| word("word-pane-printed-page", &[("page", &page)]));
+    let detail: Vec<_> = page.into_iter().chain(lines).collect();
+    PreviewHighlight {
+        id: mark.key,
+        title: title.unwrap_or_else(|| word("preview-highlight-area", &[])),
+        detail: (!detail.is_empty()).then(|| detail.join(" · ")),
+        color: mark.color,
+        place: places.first().map(|first| PreviewPlace {
+            page: first.page,
+            y: first.rects.iter().map(|rect| rect.top).min().unwrap_or(0),
+        }),
+        places,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use ibis_core::contract::{ErrorReason, LibraryId};
     use serde_json::json;
+
+    #[test]
+    fn a_highlight_reads_as_its_words_then_its_page_and_note() {
+        let rect = |top| PreviewRect {
+            left: 0,
+            top,
+            right: 10,
+            bottom: top + 5,
+        };
+        let places = vec![PreviewSelectionPage {
+            page: 3,
+            rects: vec![rect(90), rect(40)],
+        }];
+        let row = |text: &str, comment: &str, page: Option<&str>, places| {
+            let row = highlight((
+                ibis_sources::zotero_local::ItemAnnotation {
+                    key: "A".into(),
+                    attachment: "B".into(),
+                    kind: ibis_sources::zotero_local::AnnotationKind::Highlight,
+                    text: text.into(),
+                    comment: comment.into(),
+                    page_label: page.map(Into::into),
+                    color: None,
+                    places: vec![],
+                },
+                places,
+            ));
+            let detail = row.detail.as_deref().map(catalogue::unmarked);
+            (row.title, detail, row.place)
+        };
+        let (title, detail, place) = row("Reeds slow the tide", "Check this", Some("417"), places);
+        assert_eq!(
+            (title.as_str(), detail.as_deref()),
+            ("Reeds slow the tide", Some("p. 417 · Check this"))
+        );
+        assert_eq!(place, Some(PreviewPlace { page: 3, y: 40 }));
+        let (title, detail, place) = row("", "Only a note", None, vec![]);
+        assert_eq!((title.as_str(), detail, place), ("Only a note", None, None));
+        assert_eq!(row(" ", "", None, vec![]).0, "Marked Area");
+    }
 
     #[test]
     fn peek_page_keeps_the_explanation_out_of_the_label() {

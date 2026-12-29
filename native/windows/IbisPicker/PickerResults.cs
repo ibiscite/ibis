@@ -240,7 +240,7 @@ public sealed partial class PickerWindow
     private bool showingCommands;
     // The Zotero highlight card shows until the person types, as on the Mac.
     private bool highlightCardHidden;
-    private (ulong Revision, ulong Sequence, PickerSuggestion? Value)? completedSuggestion;
+    private (ulong Revision, PickerSuggestion? Value)? completedSuggestion;
 
     private void WordClicked(object sender, RoutedEventArgs args)
     {
@@ -325,16 +325,15 @@ public sealed partial class PickerWindow
         state is not null && completedSuggestion is { } result && result.Revision == state.Revision
             ? result.Value : state?.Suggestion;
 
-    private void ApplyPickerChange(PickerEngine origin, Change change)
+    private void ApplyPickerChange(PickerEngine origin, Event change)
     {
         if (!ReferenceEquals(engine, origin) || closing.IsCancellationRequested)
             return;
-        switch (change.Event)
+        switch (change)
         {
-            case EventSuggestion suggestion when (shownState is null || change.Revision >= shownState.Revision) &&
-                (completedSuggestion is null || change.Sequence > completedSuggestion.Value.Sequence):
-                completedSuggestion = (change.Revision, change.Sequence, suggestion.Suggestion);
-                if (shownState?.Revision == change.Revision && AppWindow.IsVisible && !InputPending)
+            case EventSuggestion suggestion when shownState is null || suggestion.Revision >= shownState.Revision:
+                completedSuggestion = (suggestion.Revision, suggestion.Suggestion);
+                if (shownState?.Revision == suggestion.Revision && AppWindow.IsVisible && !InputPending)
                     ShowHighlightCard(shownState);
                 break;
             case EventPicker { State: var state }:
@@ -346,7 +345,7 @@ public sealed partial class PickerWindow
                     return Task.CompletedTask;
                 });
                 break;
-            case EventPeek { IncludePdf: false } peek when peekRequest is { } request && request.Revision == change.Revision &&
+            case EventPeek { IncludePdf: false } peek when peekRequest is { } request && request.Revision == peek.Revision &&
                 request.Item == peek.Item && shownState?.Screen.PeekTarget is { } row && CurrentPeek(request):
                 peekDetails = peek.Peek;
                 ShowPeek(row, peekDetails);

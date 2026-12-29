@@ -237,7 +237,7 @@ impl ScreenInput<'_> {
                     may_repeat: cmd.repeat,
                     citation_menu: cmd.citation_menu,
                     checked: match cmd.run {
-                        Run::Sort(value, _) => Some(self.sort == value),
+                        Run::Sort(value) => Some(self.sort == value),
                         _ => cmd.checked.map(|checked| checked(&context)),
                     },
                     intent: if !enabled {
@@ -612,7 +612,7 @@ impl ScreenInput<'_> {
             filters: Vec::new(),
             scope_suggestions: None,
             sort: PickerSort::default(),
-            sort_options: Vec::new(),
+            replaces: None,
             left_out: None,
             lookup_line: None,
             lookup_sends: None,
