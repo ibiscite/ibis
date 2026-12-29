@@ -32,12 +32,19 @@ impl Kind {
     fn of(path: &Path) -> Option<Self> {
         let name = path.file_name()?.to_str()?;
         // Word's note that a document is open, and what a Mac adds on foreign drives.
-        if name.starts_with("~$") || name.starts_with("._") {
+        if name.starts_with("~$") || name.starts_with("._") && added_by_a_mac(path) {
             return None;
         }
         let office = || document::Kind::of(path).map(|_| Self::Office);
         TextKind::of(path).map(Self::Text).or_else(office)
     }
+}
+
+/// Whether it holds what a Mac knows of another file, by its first bytes.
+fn added_by_a_mac(path: &Path) -> bool {
+    use std::io::Read;
+    let mut start = [0; 4];
+    std::fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut start).is_ok()) && start == [0, 5, 0x16, 7]
 }
 
 impl Cited {
