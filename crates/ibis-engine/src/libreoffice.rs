@@ -294,6 +294,8 @@ const WORDS: &[&str] = &[
     "restore-edited",
     "kept-held",
     "copied",
+    "save-hidden",
+    "save-stale",
     "typed-protected",
     "file-kept",
     "document",

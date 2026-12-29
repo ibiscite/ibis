@@ -178,7 +178,27 @@ fn change(
                 field.set = field.corrected().then_some(ibis_engine::FieldSet::Restore);
             }
         }
-        libraries.fields(&request, options, &mut moved)
+        if name == "save" {
+            // Only an ordinary, complete refresh of the document's own records is safe at Save.
+            let codes = request.fields.iter().map(|field| field.code.as_str());
+            let prefs = ibis_engine::Field::document_preferences(request.app, request.prefs.as_deref(), codes);
+            if prefs.as_ref().is_some_and(|(_, _, options)| options.delay_updates) {
+                return Err(Problem::Refused("delayed".into()));
+            }
+            if prefs.is_none() || request.needs_library() {
+                return Err(Problem::Refused("cancelled".into()));
+            }
+        }
+        let result = libraries.fields(&request, options, &mut moved)?;
+        if name == "save"
+            && !matches!(&result, ibis_engine::FieldsResult::Refreshed(answer)
+            if answer.kept.is_empty() && answer.damaged.is_empty() && answer.warning.is_none()
+                && answer.move_fields.is_empty() && answer.steps.is_empty()
+                && Some(&answer.prefs) == request.prefs.as_ref())
+        {
+            return Err(Problem::Refused("cancelled".into()));
+        }
+        Ok(result)
     };
     let mut style = None;
     let command = match name {
@@ -223,7 +243,7 @@ fn change(
         "to-word" => return document::carry(writer, FieldsApp::Word),
         "to-writer" => return document::carry(writer, FieldsApp::Libreoffice),
         "refresh-library" => Edit::RefreshFromLibrary,
-        "refresh" | "restore" => Edit::Refresh,
+        "refresh" | "restore" | "save" => Edit::Refresh,
         _ => return Err(Problem::Word(None)),
     };
     let look = Look::new(style.as_deref(), false);
@@ -449,11 +469,16 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
     }
 
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[document::Edit]) -> Result<(), Problem> {
-        self.ask(json!({
+        let mut request = json!({
             "action": "write",
             "prefs": prefs,
             "edits": edits.iter().map(|edit| &edit.source).collect::<Vec<_>>(),
-        }))?;
+        });
+        // Writer needs the Undo title before the first change, not in the final reply.
+        if self.corrects {
+            request["corrected"] = json!(true);
+        }
+        self.ask(request)?;
         Ok(())
     }
 
@@ -479,6 +504,7 @@ fn refusal(problem: &Problem) -> Value {
                     | "paragraph"
                     | "field-changed"
                     | "cancelled"
+                    | "delayed"
                     | "read-only"
                     | "no-citation"
                     | "citation-changed"

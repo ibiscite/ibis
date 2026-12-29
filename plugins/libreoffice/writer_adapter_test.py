@@ -409,6 +409,14 @@ class HelperTest(unittest.TestCase):
         self.assertFalse(self.session["idle"])
         self.helper.wait.assert_called_once()
 
+    def test_save_discards_a_write_without_a_complete_reply(self):
+        self.session["frames"] = lambda stream: iter([
+            {"action": "read"}, {"action": "write", "prefs": None, "edits": []},
+        ])
+        self.assertIsNone(self.session["save_plan"]({"fields": []}, "save"))
+        self.assertFalse(self.session["idle"])
+        self.helper.wait.assert_called_once()
+
     def test_save_retries_once_when_the_insert_helper_ends_before_its_first_frame(self):
         fresh = self.start.return_value = Mock()
         self.session["frames"] = Mock(side_effect=[iter([]), iter([{"done": {"written": 1}}])])
@@ -505,10 +513,14 @@ class HelperTest(unittest.TestCase):
         for uid in ("first", "second"):
             doc = MagicMock(RuntimeUID=uid)
             self.session["once"](doc, "copied")
+            self.session["known_marks"][uid] = {b"mark"}
+            self.session["listed"][uid] = (b"list", (b"mark",))
             ibis_writer.remember(doc)
         self.addCleanup(ibis_writer.seen.clear)
         front.documentEventOccured(SimpleNamespace(Source=doc, EventName="OnUnload"))
         self.assertEqual(set(ibis_writer.seen), {"first"})
+        self.assertEqual(set(self.session["known_marks"]), {"first"})
+        self.assertEqual(set(self.session["listed"]), {"first"})
         self.assertEqual(self.session["told"], {("first", "copied")})
 
     def test_close_during_write_does_not_raise_or_park(self):

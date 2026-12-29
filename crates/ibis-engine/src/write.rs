@@ -882,8 +882,7 @@ impl Engine {
                 }
                 let fields = CitableFields::new(proposal.fields.clone());
                 let key = match &proposal.preferred_key {
-                    // A key that was chosen, or that a document cites, may be a missing parent's.
-                    Some(key) if bibliography.key_taken(key) => return Err(WriteProblem::KeyTaken.into()),
+                    Some(key) if !bibliography.key_unused(key) => return Err(WriteProblem::KeyTaken.into()),
                     Some(key) => key.clone(),
                     None => {
                         KeyStyle::infer(current.snapshot.objects()).key(&fields, |key| !bibliography.key_unused(key))

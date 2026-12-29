@@ -5,6 +5,13 @@ use HomeLibraryChange::*;
 use ibis_core::contract::Language;
 use ibis_os::sync::MutexExt;
 
+#[test]
+fn the_type_filter_names_cases_even_outside_the_editors_types() {
+    let words = Words(Language::English);
+    assert_eq!(fields::type_label(words, "legal_case"), "Legal case");
+    assert_eq!(fields::type_label(words, "invented"), "invented");
+}
+
 /// A Home window on an invented `.bib`, which it opens as the person chose it.
 struct Page {
     dir: tempfile::TempDir,
@@ -663,6 +670,25 @@ fn undo_leaves_what_was_edited_since() {
     let undo = page.all().undo.unwrap();
     assert!(page.try_change(Undo { change: undo.change }).is_err());
     assert_eq!(page.text(), edited);
+}
+
+#[test]
+fn undo_never_treats_an_ordinary_add_in_another_library_as_a_project_addition() {
+    let mut page = Page::new("");
+    page.save(draft(&[("title", "Invented tide")]));
+    let change = page.all().undo.unwrap().change;
+    let before = page.text();
+    let other = page.path("other.bib");
+    std::fs::write(&other, "").unwrap();
+    page.settings(json!({
+        "schema_version": 2,
+        "library": {"bibtex": other},
+        "writings": [{"name":"Thesis", "format":"pandoc", "bibliography":page.path("library.bib")}]
+    }));
+    let mut reopened = Page::open(page.dir);
+    assert!(reopened.all().undo.is_none());
+    assert!(reopened.try_change(Undo { change }).is_err());
+    assert_eq!(reopened.text(), before);
 }
 
 #[test]
