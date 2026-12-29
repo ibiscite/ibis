@@ -1,9 +1,9 @@
 //! Where a page would go in the citation on screen. The reference is cited once more with a page
 //! that marks the place, so every style says itself where it goes, or that it drops it.
-use super::PickerEntry;
+use super::citing::known::CitationAsked;
 use crate::{Cancellation, Engine};
 use ibis_core::contract::{
-    DisplayTree, Language, Locator, LocatorTerm, Snapshot,
+    DisplayTree, Locator, LocatorTerm, Snapshot,
     citation::DisplayRun,
     picker::{PickerAddPage, PickerPreviewResult},
 };
@@ -15,16 +15,13 @@ const MARK: &str = "7707077";
 /// For the reference being cited now, when its page is still missing.
 pub(super) fn find(
     engine: &Engine,
-    entries: &[PickerEntry],
-    page_at: Option<usize>,
-    draft: impl FnOnce(Vec<(&super::PickerRow, &super::PickerDetails)>) -> super::Draft,
+    asked: &CitationAsked,
     shown: &PickerPreviewResult,
-    language: Language,
     lookup: Option<&Arc<Snapshot>>,
 ) -> Option<PickerAddPage> {
-    let at = page_at?;
-    let last = entries.get(at)?;
-    if last.details.locator.is_some() || last.locator_kind != LocatorTerm::Page {
+    let at = asked.page_at?;
+    let last = asked.cites.get(at)?;
+    if last.details.locator.is_some() || super::details::locator_kind(&last.row, &last.details) != LocatorTerm::Page {
         return None;
     }
     let mut paged = last.details.clone();
@@ -32,9 +29,7 @@ pub(super) fn find(
         term: LocatorTerm::Page,
         value: MARK.into(),
     });
-    let mut items: Vec<_> = entries.iter().map(|entry| (&entry.row, &entry.details)).collect();
-    items[at].1 = &paged;
-    let request = crate::citations::draft_request(draft(items)).ok()?;
+    let request = crate::citations::draft_request(asked.draft(Some((at, &paged)))).ok()?;
     let marked = engine
         .prepare_picker_citation(&request, lookup, &Cancellation::default())
         .ok()?
@@ -43,7 +38,7 @@ pub(super) fn find(
     let runs = runs(&marked.display, &marked.text);
     let mut after = cut(&runs, place.after);
     after.extend(cut(&runs, place.rest));
-    let say = |id| crate::catalogue::say(language, id, &[]);
+    let say = |id| crate::catalogue::say(asked.language, id, &[]);
     Some(PickerAddPage {
         before: cut(&runs, place.before),
         label: say("picker-add-page"),

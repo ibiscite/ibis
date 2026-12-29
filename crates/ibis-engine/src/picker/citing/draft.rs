@@ -205,16 +205,24 @@ impl Draft {
         })
     }
 
+    fn recalled(&mut self, kept: KeptItem) -> Item {
+        Item {
+            occurrence: self.next_occurrence(),
+            kept,
+            row: None,
+        }
+    }
+
+    pub(super) fn insert(&mut self, items: impl IntoIterator<Item = KeptItem>) -> Edit {
+        Edit::Insert(items.into_iter().map(|kept| (0, self.recalled(kept))).collect())
+    }
+
     pub fn restore(&mut self, kept: PickerDraft) {
         self.keep_order = kept.keep_order;
         self.style = kept.held;
         for kept in kept.items {
-            let occurrence = self.next_occurrence();
-            self.items.push(Item {
-                occurrence,
-                kept,
-                row: None,
-            });
+            let item = self.recalled(kept);
+            self.items.push(item);
         }
     }
 

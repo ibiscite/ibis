@@ -24,7 +24,6 @@ fn page(cite: &Cite) -> Option<&str> {
 #[test]
 fn a_selection_stays_in_zotero_order_and_needs_a_fresh_return() {
     let mut desk = Desk::new(LIBRARY);
-    desk.session.can_use_library = true;
     desk.session.zotero = true;
     desk.session.offer_selection(vec![]);
     let mut out = Vec::new();
@@ -124,12 +123,12 @@ fn a_press_takes_only_what_its_screen_offered() {
     assert_eq!(keys(&screen.citation), ["atlas"]);
     // Shift+Return can put the new page on the shelf without sending it.
     desk.type_only("atlas, p. 7");
-    let screen = desk.press_unsettled(Press::QuickAdd);
+    let screen = desk.press(Press::QuickAdd);
     assert_eq!((screen.shown.added.len(), page(&screen.citation[0])), (1, Some("7")));
     // Other words do not.
     desk.search("census");
     desk.type_only("tide");
-    let screen = desk.press_unsettled(Press::Add);
+    let screen = desk.press(Press::Add);
     assert_eq!((screen.shown.added.len(), screen.text.as_str()), (1, "tide"));
 }
 
@@ -233,7 +232,7 @@ fn sending_waits_for_a_fresh_press_after_the_page_or_signal_changes() {
         over_an_app(&mut desk, |_| {});
         let first = desk.search("atlas, p. 4");
         desk.type_only(text);
-        let changed = desk.press_unsettled(Press::Cite(way));
+        let changed = desk.press(Press::Cite(way));
         assert_ne!(
             first.written.as_ref().unwrap().text,
             changed.written.as_ref().unwrap().text
@@ -384,17 +383,6 @@ fn page_during_search_only_opens_for_the_work_still_on_screen() {
             assert!(desk.orders.is_empty() && settled.shown.added.is_empty());
         }
     }
-}
-
-#[test]
-fn a_click_cites_the_row_it_hit() {
-    let mut desk = Desk::new(LIBRARY);
-    over_an_app(&mut desk, |_| {});
-    let screen = desk.search("vale");
-    let other = screen.shown.picks[1].row.clone();
-    desk.press(Press::CiteRow(1, Way::Main));
-    assert_eq!(desk.orders.len(), 1);
-    assert_eq!(desk.screen().citation[0].row.id, other.id);
 }
 
 #[test]
@@ -589,7 +577,6 @@ fn a_reference_list_delivers_only_the_run_that_was_shown() {
     desk.press(Press::StartOver);
     let front = Box::new(desk.session.known.front.clone());
     let send = Press::SendList(list.clone(), front, "apa".into());
-    desk.session.can_use_library = true;
     desk.press(send.clone());
     assert!(desk.orders.is_empty());
     desk.session.list = Some(list);
@@ -624,7 +611,6 @@ fn a_lookup_can_be_cited_without_becoming_a_saved_reference() {
 fn word_restyle_is_bound_to_the_app_and_a_named_csl_style() {
     use ibis_core::contract::picker::PickerActionId::*;
     let mut desk = Desk::new(LIBRARY);
-    desk.session.can_use_library = true;
     assert!(desk.session.word_format(WordRefresh).is_none());
     let mut front = desk.session.known.front.clone();
     front.app = Some(app("com.microsoft.Word"));

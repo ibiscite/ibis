@@ -220,19 +220,12 @@ impl Notice {
         let mut button = |verb: &str, label: &str| {
             let id = format!("notice-{verb}-{}", self.id);
             scene.buttons.push(PickerButton {
-                id: id.clone(),
-                label: crate::catalogue::say(language, label, &[]),
                 keys: session.controls.chords(if verb == "yes" {
                     Id::RespondToNotice
                 } else {
                     Id::DismissNotice
                 }),
-                checked: None,
-                short: None,
-                symbol: None,
-                description: None,
-                off: None,
-                repeats: false,
+                ..citing::button(&id, crate::catalogue::say(language, label, &[]))
             });
             id
         };
@@ -279,8 +272,7 @@ impl Runner {
                 mouse,
             } => {
                 if self.session.controls.show_tips
-                    && self.session.can_use_library
-                    && !self.session.known.front.pane
+                    && self.session.desktop()
                     && let Some(t) = used(key)
                 {
                     let name = if *mouse && matches!(t, Tip::PageTip | Tip::AddTip | Tip::ActionsTip) {
