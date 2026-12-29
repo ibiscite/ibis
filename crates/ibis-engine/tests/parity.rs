@@ -107,6 +107,10 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
         return true;
     }
     let names: &[&str] = match path {
+        // Hyprland's Lua assertion travels back over the socket as a refusal.
+        "native/linux/src/hyprland.rs" => &["Ibis paste target changed"],
+        // Invented titles in the project notification privacy test.
+        "native/linux/src/picker/app.rs" => &["Invented Harbor", "Invented Lantern", "Island Survey"],
         "native/linux/src/picker/window.rs" => &["Ibis Nightly"],
         "native/linux/src/settings/login.rs" => &["Desktop Entry"],
         "plugins/word/mac.mjs" => &["Microsoft Word"],
@@ -228,6 +232,10 @@ fn shell_literals() -> BTreeSet<String> {
     let swift_parameter = regex::Regex::new(r"\\\(\\?\.\$?(\w+)\)").unwrap();
     let mut found = BTreeSet::new();
     for path in shell_sources() {
+        // Rust also puts a whole #[cfg(test)] module in a sibling file.
+        if path.ends_with("tests.rs") {
+            continue;
+        }
         let relative = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
         let source = std::fs::read_to_string(&path).unwrap();
         // The mobile plugin has no engine. gen.mjs checks the catalogue table

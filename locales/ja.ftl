@@ -200,17 +200,6 @@ cause-value = 記載された値を読み取れません。
 
 app-window-picker = Ibisピッカー
 app-window-settings = Ibisの設定
-picker-attachment-read = 読む
-picker-reading-title = リーディング表示
-picker-reading-text-only = テキストのみを表示します。レイアウトや画像、省略された内容は元のファイルで確認できます。
-picker-reading-position = 全{ $count }部の第{ $part }部
-picker-reading-previous = 前の部分
-picker-reading-next = 次の部分
-picker-reading-open = 元のファイルを開く
-picker-reading-changed = ファイルが移動または変更されました。「添付ファイル」から選び直してください。
-picker-reading-empty = このファイルにテキストが見つかりませんでした。
-picker-reading-too-large = このファイルは大きすぎるため、ここでは読めません。
-picker-reading-unavailable = このファイルのテキストを読み取れませんでした。
 picker-native-settings-paste-access = ペーストの許可
 picker-native-settings-give-back = ペースト後にクリップボードを復元
 picker-native-settings-give-back-description = { $platform ->
@@ -883,16 +872,6 @@ output-name-gb-numeric = GB/T 7714（番号）
 output-name-gb-author-date = GB/T 7714（著者・年）
 output-name-gb-note = GB/T 7714（注）
 
-# Quiet feedback, counted on this device only.
-delight-library100 = 100件の参考文献。良いスタートです。
-delight-library1000 = 参考文献1,000件。ライブラリが充実してきました。
-delight-library10000 = 1万件の参考文献。素晴らしいライブラリです。
-delight-loading = ライブラリを開いています。
-delight-citation = { $count ->
-    [1] 最初の引用
-   *[other] { $count } 件目の引用
-    }
-
 general-small-surprises-label = 小さなサプライズ
 general-small-surprises-description = 引用数などの節目に短いお知らせを表示します。
 settings-surprises-words = サプライズ イースターエッグ 楽しみ
@@ -905,20 +884,16 @@ general-show-copied-text-label = コピーしたテキストを表示
 general-show-copied-text-description = コピーの確認メッセージに、コピーした引用を表示します。
 settings-copied-text-words = 通知 コピー クリップボード 確認
 
-undo-removed = { $reference }を削除しました。
-
 choice-use-zotero = Zoteroを使用
 choice-library-file = ライブラリファイルを選択…
 
 ## The picker, setup, menus, notices and receipts.
 
-reader-page-in-view = 表示中のページ
 reader-thumbnails = ページ
 reader-selection = テキストを選択しました
 reader-region = { $title }のページ
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = PDF { $index }／{ $count }ページ
-reader-page-unavailable = PDFの{ $index }ページ目を表示できません。
 reader-printed-page = 印刷ページ番号
 reader-printed-tip = ページに印刷されている番号を入力
 reader-no-matches = 一致はありません
@@ -933,7 +908,6 @@ key-source-csl-json = CSL-JSONファイル
 key-source-zotero = Zoteroの引用キーフィールド
 key-source-zotero-extra = Zoteroの「その他」フィールド
 key-source-better-bibtex = Better BibTeX
-picker-key-origin = { $key } · { $sources }
 picker-checked-documents = 確認した文書での引用
 locator-act = 幕
 locator-appendix = 付録
@@ -994,8 +968,6 @@ locator-short-timestamp = 時刻
 locator-short-title-locator = 表題
 locator-short-version = 版
 locator-short-act = 幕
-picker-order-style = 引用スタイル順
-picker-order-kept = 指定した順序を保持
 citation-details-prefix = 前に付けるテキスト
 citation-details-suffix = 後ろに付けるテキスト
 citation-details-form = 表示
@@ -1015,8 +987,6 @@ demo-line = サンプルの参考文献でIbisを試せます。ここでの操�
 # Present mode's slides: each scene opens on one, before the live window.
 # Each tab's starting text; the citation goes in where the cursor is.
 # $value is how many steps are done and $count how many there are.
-setup-own-library = 自分のライブラリを使う
-setup-empty-line = 参考文献を追加するか、別のライブラリを選んでください。
 setup-open-file-help = 対応するアプリでファイルを表示
 setup-try-again = 再試行
 session-remove = 削除
@@ -1024,21 +994,8 @@ session-copy = 文献リストをコピー
 writing-cancel = キャンセル
 picker-open-zotero = Zoteroを開く
 picker-search-label = 参考文献を検索
-picker-first-return = Returnで引用、Shift+Returnでもう1件追加
-picker-first-enter = Enterで引用、Shift+Enterでもう1件追加
 picker-apply = 適用
 # $word: a word that finds the person’s own cited reference, never a sample one.
-picker-tip-page = 次回は { $key } でページを編集できます。
-picker-tip-add = 次回は { $key } で参考文献を追加できます。
-picker-tip-actions = 次回は { $key } で「{ -commands-name }」を開けます。
-picker-tip-card-commands = 「設定」など、したいことを入力すると、コマンドが参考文献の下に表示されます。
-picker-tip-card-peek = プレビューでは、ピッカーの横に参考文献の詳細とPDFが表示されます。
-picker-tip-card-details = 引用をクリックすると、ページや前後のテキストを追加できます。
-picker-tip-card-lookup = DOIやリンクをペーストして、ライブラリにない文献を追加できます。
-picker-tip-card-drag = 引用の横にあるくちばしを、書類にドラッグできます。
-picker-tip-card-bibliography = コマンドの「文献リストをコピー」で文献リストをコピーできます。
-picker-tip-card-verify = 「{ verify-command }」で、コピーした引用をライブラリと照合できます。
-picker-tip-card-fields = 「a:Vale」や「y:2021」と入力すると、著者名や出版年で結果を絞り込めます。
 # $citation: exactly what Enter would paste.
 picker-copied = コピー済み
 picker-key-formats = キーで引用する形式
@@ -1046,10 +1003,7 @@ picker-formatted-styles = 引用スタイル
 picker-format-active-project = プロジェクト・{ $name }
 picker-share-formats = 参考文献を共有
 picker-formats-more = その他
-picker-format-remembered = { $app } 用に記憶しました。
-picker-format-suggested = { $app }におすすめの形式です。
 picker-format-held = { $format } は今回のペーストにだけ適用されます。
-picker-pick-heading-default = デフォルトの形式
 picker-citation-details = 引用の詳細
 picker-details = 詳細
 picker-undo = 取り消す
@@ -1063,23 +1017,6 @@ picker-native-read-date = 読み込み日時：{ $date }
 picker-add-named = { $name }を引用に追加
 picker-remove-named = { $name }を引用から削除
 picker-cited-heading = この文書での引用
-picker-cited-now = たった今
-picker-cited-works =
-    { $count ->
-       *[other] { $title }、ほか { $count } 件
-    }
-picker-cited-minutes =
-    { $count ->
-       *[other] { $count } 分前
-    }
-picker-cited-hours =
-    { $count ->
-       *[other] { $count } 時間前
-    }
-picker-cited-days =
-    { $count ->
-       *[other] { $count } 日前
-    }
 picker-best-matches = 関連度の高い結果
 picker-pasted-list = ペーストしたリスト
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
@@ -1098,9 +1035,6 @@ picker-clues-matched = { $clues }に一致
 picker-clues-missing = { $clues }は一致なし
 picker-spelling-match = つづりの近い結果
 picker-no-matches = 一致する参考文献はありません
-picker-no-matches-for = 「{ $query }」に一致する結果はありません。
-picker-no-matches-in-library = 「{ $name }」に一致する結果がありません。オンラインで調べるか、検索語を減らしてください。
-picker-no-matches-sends = 「{ $name }」に一致する結果がありません。{ picker-online-sends }
 picker-clear-search = 検索内容を消去
 picker-use-style-order = スタイルの順序を使う
 picker-keep-my-order = 指定した順序を保持
@@ -1143,7 +1077,6 @@ picker-project-moved =
        *[other] 「{ $title }」とほか{ $count }件を引用した後に「{ $project }」の文献リストが変更されたため、追加されませんでした。
     }
 # Why a project bibliography could not be read, after picker-project-failed.
-picker-editor-waiting = エディタ用の引用を{ $format }で作成します。Escキーでキャンセルできます。
 # The header names the format an editor asked for; this line says only who asked.
 picker-delivery-editor = エディタ
 picker-open-library = ライブラリを開く
@@ -1193,8 +1126,6 @@ picker-result-count =
        *[other] { $count } 件
     }
 library-reloading-unnamed = ライブラリを再読み込み中…
-library-reloaded = { $name }を再読み込みしました
-library-empty-title = { $name }に参考文献はありません
 library-checking = ライブラリを確認中…
 library-none-chosen = ライブラリが選択されていません
 library-references =
@@ -1300,8 +1231,6 @@ picker-delivery-ctrl-held = ペーストの操作を送信しました。入力�
 picker-delivery-v-held = ペーストの操作を送信しました。Vキーを押して放し、「v」が入力された場合は削除してください。
 picker-delivery-ctrl-and-v-held = ペーストの操作を送信しました。Ctrlキーを押して放し、次にVキーを押して放してください。「v」が入力された場合は削除してください。
 picker-delivery-write-failed = 引用をクリップボードに書き込めませんでした。もう一度お試しください。
-picker-delivery-not-taken = 挿入されませんでした。{ $app }が応答しませんでした。引用はピッカーに残っています。
-picker-delivery-waiting = { $app }を待っています…
 picker-word-inserted = Wordに編集可能な引用を挿入しました。
 picker-word-insert-failed = 挿入されませんでした。Wordで引用を追加できませんでした。引用はピッカーに残っています。
 picker-damaged-kept = 引用 { $position }「{ $text }」は読み取れず変更していないため、更新前に確認してください。
@@ -1337,9 +1266,6 @@ library-entries-to-check =
        *[other] 要確認 { $count } 件
     }
 
-citations-unlisted = カスタム形式
-
-picker-format-suggestion = 形式を選択するまで、この候補を表示します。
 ## The Ibis window
 
 home-open = Ibisのウインドウを開く
@@ -1448,7 +1374,6 @@ online-archive-requested = Wayback がリクエストを受け付けました。
 home-open-document = 書類を開く
 home-reveal-file = ファイルの場所を表示
 home-edit-there = この参考文献は{ $library }で編集します。
-home-copy-file = ファイルをコピー
 home-copy-pack = コピー
 home-list-copied = 文献リストをコピーしました。チャットやメールにペーストできます。
 home-open-reference = 参考文献を開く
@@ -1664,12 +1589,8 @@ palette-ibis = Ibis
 palette-word = このWord書類
 picker-online-lookup = オンラインで照会
 picker-online-enable-lookup = オンにして照会
-picker-online-confirm-lookup = 参考文献を追加するために「オンライン操作」をオンにしますか？ オンライン照会では、入力した識別子、URL、検索語を送信します。ペーストした法律文献の引用は、このデバイス上で読み取ります。
 picker-online-sends = オンラインで調べると、「{ $query }」を{ $to }に送信します。
-picker-online-confirm-sends = 参考文献を追加するために「オンライン操作」をオンにしますか？ この照会では「{ $query }」を{ $to }に送信します。
-picker-online-confirm-pdf = { $query }をオンラインで照会しますか？ IbisはPDFから読み取った識別子を{ $to }に送信します。
 picker-online-longer = { $start }…（ほか{ $count }文字）
-picker-online-save-to-stage = 原稿に追加するには、この参考文献を保存してください。
 # A search result's flag from the last online check, shown as a card while the row is selected.
 picker-flag-unfinished = 未完成の文献
 picker-flag-needs-title = この文献にはタイトルが必要です。
@@ -1693,56 +1614,29 @@ picker-online-bibtex = BibTeXに保存
 picker-online-zotero = Zoteroに保存
 picker-online-undo = 追加を取り消す
 picker-online-copy = オンライン照会の結果をコピー
-picker-online-open-pdf = 無料のPDFを開く
-picker-online-choose-bibtex = .bib ファイルを選択…
 picker-online-attachment = PDF
 picker-online-confirm-save = 参考文献を保存
-picker-online-cancel-save = キャンセル
-picker-online-cite-existing = 登録済みの参考文献を引用
 picker-online-saved-bibtex = 参考文献をBibTeXに保存しました。
 picker-online-saved-zotero = 参考文献をZoteroに保存しました。
-picker-online-saved-pdf = 参考文献とPDFをZoteroに保存しました。
 picker-online-pdf-failed = 参考文献をZoteroに保存しました。ZoteroではPDFを添付できませんでした。
 picker-online-undone = 追加を取り消しました。
 palette-peek = 参考文献をプレビュー
 picker-word-bibliography = 文献リストを挿入
 picker-word-refresh = 引用を更新
 picker-word-restyle = 書類の引用スタイルを変更
-picker-word-restyle-named = 書類の引用スタイルを{ $format }に変更
 palette-actions-title = { -commands-name }
-palette-search-actions = コマンドを検索
 picker-add-reference = 参考文献を追加…
 picker-cited-since-opening = 起動後の引用
 picker-switch-library = ライブラリを切り替え…
-picker-open-named-source = { $name }を開く
 picker-commands = コマンド
-picker-keys-navigation = ナビゲーション
 picker-keys-search = 検索
-picker-keys-deliver = 引用の挿入
-palette-no-actions = 一致するコマンドはありません
-palette-running = { $action }…
 palette-added = 参考文献を追加しました。
-palette-removed = 参考文献を削除しました。
-palette-style-order = この形式で定められた参考文献の順序にしました。
-palette-your-order = 指定した参考文献の順序を保持します。
-palette-undone = 引用の編集を取り消しました。
-palette-redone = 引用の編集をやり直しました。
-palette-started-over = 引用を最初から作り直します。
-palette-cleared = 検索内容を消去しました。
-palette-dismissed = 閉じました。
 palette-open-reference = 参考文献を開く
 palette-open-at-page = ページを指定して開く
 palette-reveal-in-zotero = Zoteroで表示
-palette-page-example = PDFのある参考文献を選び、「open」と入力して「42ページを開く」を選択してください。
 palette-search-formats = 形式を検索
 palette-no-formats = 該当する形式はありません。
-picker-format-pin = 形式をピンで固定
-picker-format-unpin = 形式の固定を解除
 picker-format-remember-app = このアプリのデフォルトに設定
-picker-format-options = 形式のオプション
-picker-format-back-to-references = 参考文献に戻る
-palette-words-peek = 詳細 プレビュー クイックルック 情報
-palette-words-settings = 設定 オプション 構成
 reason-strict-citation = 厳密モードでは、情報の欠落や出典の問題がない、完全な引用が必要です。
     .app = 出典と引用のオプションを確認してから、もう一度お試しください。
 
@@ -1930,7 +1824,6 @@ picker-native-open = Ibisを開く
 picker-native-reset-position = ピッカーの位置をリセット
 picker-native-quit = Ibisを終了
 picker-native-allow-paste = ペーストを許可…
-picker-native-use-references = 参考文献を使用
 picker-native-check-document = { $name } を確認…
 picker-native-bibliography-copied = 文献リストをコピーしました。
 picker-native-bibliography-saved = 文献リストを保存しました。
@@ -1939,59 +1832,27 @@ picker-native-open-library = ライブラリを開く
 picker-native-shortcut-unavailable = Ibisのショートカットを利用できません。
 picker-native-shortcut-not-saved = Ibisはショートカットが保存されているか確認できませんでした。
 picker-native-start-over = 最初からやり直す
-picker-native-resumed-now = 直前の続き
-picker-native-resumed-minutes =
-    { $count ->
-       *[other] { $count } 分前の続き
-    }
 picker-native-format = 形式
 picker-native-cite-highlight = このページを引用
 picker-missing-style = スタイルが見つかりません
-picker-native-format-value = 形式：{ $format }
 picker-native-search-hint = 著者名やタイトルなど、ライブラリ内の情報で検索できます。
-picker-native-resumed-other-app = 作成中の引用は別のアプリで開いています。
 picker-citation-missing =
     { $count ->
        *[other] { $count } 件の論文は、開いているライブラリにありません。
     }
 picker-chosen-references = 選択した参考文献
-picker-chosen-count = { $count } 件を選択中
 picker-keyboard-help = キーボードショートカット
-picker-key-move = 選択位置を移動
-picker-key-run-action = コマンドを実行
-picker-key-next-control = 次のコントロール
-picker-key-previous-control = 前のコントロール
 picker-key-close = 検索を消去、または閉じる
-picker-key-remove-last = 最後の参考文献を削除
-picker-key-deliver-by-number = 番号で引用
-picker-key-move-token = 参考文献の間を移動
 picker-reopen-last = 最後の引用を再利用
 picker-row-menu = 参考文献のアクション
 picker-row-files = ファイル
 picker-peek-named = { $name } をプレビュー
 picker-format-current = 現在の形式
-picker-row-copy-doi = DOIをコピー
 picker-row-copy-bibtex = BibTeXをコピー
-picker-row-copy-link = リンクをコピー
-picker-row-copy-at-timestamp = { $time } からのリンクをコピー
-picker-row-copy-selection = { $name } としてコピー
-picker-selection-unavailable = 何もコピーされませんでした。この文献にテンプレートの必須項目が揃っているか確認してください。
 picker-row-copy-ris = RISをコピー
 picker-row-copy-csl-json = CSL-JSONをコピー
 picker-row-open-link = リンクを開く
-picker-row-open-at-timestamp = { $time } から開く
-picker-row-open-pdf = PDFを開く
-picker-row-open-pdf-in-zotero = ZoteroでPDFを開く
-picker-row-reveal-pdf = FinderでPDFを表示
-picker-row-reveal-pdf-windows = エクスプローラーでPDFを表示
-picker-row-reveal-pdf-linux = フォルダでPDFを表示
-picker-row-copy-pdf-path = PDFのパスをコピー
-picker-row-save-pdf-copy = PDFを別名で保存…
-picker-row-pdf-copy-saved = PDFのコピーを保存しました。
-picker-row-show-in-bibdesk = BibDeskで表示
 picker-row-quick-look-pdf = PDFをクイックルック
-picker-row-no-local-pdf = この参考文献にはプレビュー用のローカルPDFがありません。
-picker-row-no-local-pdf-open = この参考文献には開けるローカルPDFがありません。
 picker-deliver-entry = 文献リストの項目を出力
 picker-tray-recent-citations = 最近の引用
 picker-tray-recent-bibliography = 文献リストの項目をコピー · { $citation }
@@ -2006,66 +1867,38 @@ picker-shortcuts-library = ショートカットにこれらの参考文献の�
 picker-shortcuts-named-library = ショートカットに { $name } の使用を許可
 picker-shortcuts-explanation = このMacのショートカットで、これらの参考文献を検索、引用、確認に使用できます。オフにすると、どのショートカットからも使用できません。
 picker-larger-picker = ピッカーを大きくする
-picker-sort = 検索結果を並べ替え
 picker-sort-relevance = 関連度
 picker-sort-year = 年
 picker-sort-date-added = 追加日
-picker-remove-filter = { $filter }を解除
-picker-copy-instead = 代わりにコピー
 picker-copy-entry = 文献リストの項目をコピー
 picker-preview-note = 注
 picker-native-choose-title = ライブラリを選択
-picker-native-sample-intro = ライブラリを選ぶ前に、ここで引用を試せます。
-picker-sample-card-title = サンプルの参考文献でIbisを試す
-picker-sample-card-line = 「{ $words }」と入力し、Enterキーを押してください。
-picker-sample-card-line-mac = 「{ $words }」と入力し、Returnキーを押してください。
-picker-sample-card-more = Enterキーで引用します。「darwin」と入力すると、もう1件追加できます。
-picker-sample-card-more-mac = Returnキーで引用します。「darwin」と入力すると、もう1件追加できます。
-picker-use-own-library = 自分のライブラリを使う…
-picker-native-practice-confirm = 引用を練習
-picker-native-practice-result = 練習で作成した引用
-picker-native-login-offer = ログイン時にIbisを開きますか？
-picker-native-login-offer-turn-on = オンにする
-picker-native-login-offer-not-now = 今はしない
-picker-native-notice-restart = Ibisのアップデートを適用できます。
 picker-native-notice-restart-action = 再起動してアップデート
-picker-native-notice-crash = 前回、Ibisは予期せず終了しました。
-picker-native-notice-crash-action = レポートをコピー
 picker-native-notice-dismiss = 通知を閉じる
 picker-native-focus-footer = ピッカー下部に移動
 local-key = 引用キー
 local-venue = 掲載誌
 local-origin = ソース
 picker-native-choose-hint = 今の保存場所に残ります。
-picker-native-choose-to-search = 検索するライブラリを選択
 picker-native-use-previous-zotero = 以前の NightlyのZoteroライブラリを使う
 picker-native-previous-zotero-unreadable = 以前の Nightlyのライブラリ設定を読み込めませんでした。検索するライブラリを選んでください。
 picker-native-settings-read-failed = Ibisの設定を読み込めませんでした。
-picker-native-settings-replace-library = ライブラリを変更…
 picker-native-settings-paste-ready = 許可済み
 picker-native-settings-paste-access-needed = 未許可 · Ibisはコピーします
 picker-native-settings-paste-limited = 選択したアプリのみ。ほかのアプリではコピーします
 picker-native-library-loading = { $name }を開いています…
 picker-native-library-loading-hint = 大きなライブラリは、初回に開くまで1分ほどかかることがあります。
 picker-native-library-missing = { $name } が見つかりません
-picker-native-library-missing-hint = 移動されたか、名前が変更された可能性があります。
 picker-library-gone = ライブラリファイルが移動または削除されました。文献は引き続き引用できます。
 picker-zotero-closed = Zoteroが閉じているため、開いていたときの参考文献を表示しています。
 picker-native-library-unreadable = { $name } を読み込めません
 picker-native-locate-file = ファイルを探す…
-# $reason is a complete explanation without its final period.
-picker-native-library-unreadable-detail = { $reason }。
-picker-native-library-unreadable-hint = 別のライブラリファイルを選ぶか、Zoteroに接続してください。
-picker-native-zotero-sharing-off = Zoteroの「設定」›「詳細」で「このコンピュータ上の他のアプリケーションがZoteroと通信することを許可」をオンにしてください。Ibisを開くたびに接続を再試行します。
 picker-native-select-reference = 先に参考文献を選んでください。
 picker-native-no-citation = 引用する参考文献を選んでください。
 picker-native-order-unavailable = 選択順を維持するには、参考文献を2件追加し、引用スタイルを選んでください。
 picker-native-nothing-to-undo = 取り消せる操作はありません。
 picker-native-nothing-to-redo = やり直せる操作はありません。
 picker-native-no-draft = やり直すものはありません。
-picker-native-no-missing-file = 見つからないライブラリファイルはありません。
-picker-native-text-limit = ピッカーの文字サイズが上限に達しました。
-picker-native-no-notice = 対応が必要な通知はありません。
 picker-native-no-search = 検索フィールドは空です。
 picker-native-citation-unavailable = 引用を準備できませんでした。選択した参考文献と形式を確認してください。
 picker-native-find-library = { $name } を探す…
@@ -2075,12 +1908,10 @@ picker-native-cited = 引用に追加済み
 picker-native-journal-article = 学術論文
 picker-native-other-reference = 参考文献
 picker-native-author-others = { $author } { row-et-al }
-picker-token-two-authors = { $first } & { $last }
 picker-native-unmatched-segment = 「{ $query }」に対応する参考文献を選んでください。
 picker-native-token = 引用：{ $citation }
 picker-native-locator-type = 引用箇所の種類
 picker-native-edit-page = ページや引用箇所を編集
-picker-native-return = Return
 picker-native-open-source = 出典を開く
 picker-native-text-larger = 文字を大きくする
 picker-native-text-smaller = 文字を小さくする
@@ -2092,30 +1923,20 @@ picker-native-photo-check = 候補のページ番号を確認するか、写真�
 picker-native-photo-page = 印刷されたページ番号
 picker-native-photo-copy = ページ番号と一緒に選択範囲をコピー
 picker-native-photo-invalid = ページ番号を1つ入力し、コピーする箇所を選択してください。
-picker-native-photo-unreadable = ページを読み取れませんでした。1ページだけが鮮明に写ったJPEGまたはPNG画像を選択してください。
-picker-native-photo-language = Windowsの設定でお使いの言語の文字認識をインストールし、もう一度お試しください。
 picker-native-photo-prefix = p.
 picker-native-search-from-screen = 画面から検索
-picker-native-snip-no-text = 指定した範囲にテキストが見つかりませんでした。
 # Windows: the snipping overlay would not open.
 picker-native-ocr-language = Windows の設定で言語に対応する文字認識をインストールするか、検索語を入力してください。
 picker-native-ocr-unavailable = Windows で画像を読み取れませんでした。検索語を入力してください。
 picker-native-suggest-clipboard = クリップボードから文献を探す
 picker-native-snip-unavailable = Windowsの Snipping Toolを開けませんでした。Print Screenキーでスクリーンショットをコピーし、「コピーしたスクリーンショットを使用」を選んでください。
-picker-native-screen-recording-required = 範囲を指定するには、「システム設定」›「プライバシーとセキュリティ」›「画面収録とシステムオーディオ録音」でIbisを許可してください。または、Control＋Shift＋Command＋4キーでスクリーンショットをコピーし、「画面から検索」をもう一度選んで「コピーしたスクリーンショットを使用」を選択してください。
 picker-allow-screen-recording = 「画面収録とシステムオーディオ録音」設定を開く
 picker-use-copied-screenshot = コピーしたスクリーンショットを使用
-# macOS: Screen Recording was just allowed; the system applies it only after Ibis restarts.
-picker-native-screen-recording-restart = 「画面収録とシステムオーディオ録音」でIbisをオンにしてから、Ibisを再起動してください。
-picker-native-restart-ibis = Ibisを再起動
 # macOS: open Privacy & Security → Automation so Ibis may control Word.
 picker-allow-automation = オートメーション設定を開く
 # macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
 picker-allow-file-access = 「ファイルとフォルダ」の設定を開く
 picker-settings-unreadable = Ibisの設定ファイルを読み込めませんでした
-picker-settings-unreadable-hint = 「設定」を開いて原因を確認するか、設定をリセットしてください。ライブラリは変更されていません。
-picker-native-copied-screenshot = コピーしたスクリーンショットから読み取りました。
-picker-native-reading-screen-text = 読み取り中…
 picker-allow-paste = ペーストをオンにする…
 picker-native-secure-input-shortcut = 「セキュアキーボード入力」がオンになっています。ショートカットを使用できない場合があります。
 picker-native-access-title = { $app } にペーストを許可
@@ -2125,15 +1946,8 @@ picker-native-access-readd = { $app } がすでにオンの場合は、リスト
 picker-native-move-earlier = 前に移動
 picker-native-main-menu = メインメニュー
 picker-native-move-later = 後ろに移動
-picker-native-read-locator = { $term } { $value }
-picker-native-read-prefix = 前に「{ $text }」
-picker-native-read-more =
-    { $count ->
-       *[other] 続いて参考文献 { $count } 件
-    }
 picker-native-engine-disconnected = Ibisエンジンが停止しました。もう一度お試しください。
 picker-native-engine-invalid = Ibisエンジンは無効な応答を送信しました。
-picker-native-editor-delivery-unconfirmed = Ibisはエディターに引用が届いたことを確認できませんでした。
 picker-native-engine-launch = このコンピュータのIbisエンジンを起動できませんでした。
 picker-native-engine-changed = 引用が変更されました。内容を確認してから、もう一度お試しください。
 picker-native-request-failed = リクエストを完了できませんでした。もう一度お試しください。
@@ -2141,35 +1955,19 @@ picker-native-before-example = 参照
 picker-native-after-example = 強調は引用者
 picker-native-form-narrative = 著者名を文中に表示
 picker-native-copy-citation = 引用をコピー
-picker-native-copy-key = 引用キーをコピー
-picker-native-window-share = 共有
 picker-native-copy-references = 参考文献をコピー
 picker-native-paste-reference-list = 文献リストをペースト
-picker-native-copy-reference-list = 文献リストをコピー
-picker-native-reference-list-detail =
-    { $count ->
-       *[other] Ibis を開いてから { $app } で引用した参考文献 { $count } 件
-    }
-picker-native-format-preview = プレビュー
-picker-native-format-preview-unavailable = プレビューなし
 picker-why-format = この形式が選ばれた理由
 picker-why-documents = 書類
 picker-why-keys = 引用キー
-picker-why-this-app = このアプリ
-picker-why-in-use = 使用中
-picker-why-alternative = 別の形式
-picker-why-yours-label = { $kind } に普段使う形式
 picker-why-suggested-label = おすすめの形式
 picker-why-project = プロジェクト「{ $project }」では{ $format }を使用します。
 picker-why-remembered = Ibisは { $app } 用に { $format } を記憶しています。
 picker-why-yours = { $format }は{ $kind }に普段使う形式です。
 picker-why-suggestion = Ibisは { $kind } に { $format } を提案しています。
-picker-why-held = この引用には { $format } を選択しました。{ $reason }
 picker-why-use-once = 今回のみ使用
 picker-why-show-preview = プレビューを表示
-picker-why-make-default = デフォルトに設定
 picker-why-make-default-for = { $app }のデフォルトに設定
-picker-peek-heading = { $format } で表示
 picker-sample-sentence = 印刷された暦が出回ったあとも、港町では独自の潮汐表を長く使い続けた
 picker-sample-sentence-end = 。
 picker-sample-heading-references = 参考文献
@@ -2178,16 +1976,8 @@ picker-sample-heading-works-cited = 引用文献
 picker-peek-key = キー
 picker-peek-citation = 引用
 picker-peek-entry = 文献リスト
-picker-peek-choose-format = プレビューを表示するには、引用形式を選択してください。
 picker-peek-no-entry = この形式では、文献リストは執筆アプリで作成します。
-picker-peek-numbered = 本文中の引用番号は書類側で付けられます。
-picker-peek-unavailable = プレビューを準備できませんでした。
 picker-native-paste-short = ペースト
-picker-native-linux-paste-destination = 元のアプリ
-
-picker-native-format-project = プロジェクト：{ $name }
-picker-native-use-usual = { $format } に戻す
-picker-native-forget-format = { $app }用に記憶した形式を解除
 
 # Settings navigation and preferences
 settings-libraries = ライブラリ
@@ -2347,11 +2137,6 @@ ai-apps-granted-settings = Ibisの設定で許可済み
 ai-apps-granted-cli = コマンドラインから許可済み
 ai-apps-propose-outputs = 引用の挿入や書き出しを提案
 ai-apps-propose-outputs-line = ピッカーで提案された引用を確認し、書き出し先を選択します。
-picker-assistant-output = { $app }が{ $title }を提案しました。
-picker-assistant-output-more = { $app }が{ $title }と、ほか{ $count }件を提案しました。
-picker-assistant-insert = 引用を確認
-picker-assistant-export = 書き出しファイルを保存…
-picker-assistant-export-done = 提案された書き出しファイルを保存しました。
 settings-library-include = ピッカーの検索対象に含める
 settings-library-include-line = Ibisを開いたときに、この保存済みのライブラリも検索します。
 
@@ -2891,13 +2676,10 @@ maintenance-step-cache-remove = Ibisが再取得できるダウンロード済�
 maintenance-step-failed = { $step } が完了しませんでした。{ $detail }
 picker-flag-zotero-line = Zoteroではこの文献は撤回済みです。引用前に通知をお読みください。
 picker-online-free-copy = 無料版を探す
-picker-online-held = { $library } に登録済み
 picker-online-held-unnamed = ライブラリに登録済み
-picker-online-not-held = ライブラリに未登録
 picker-online-choose = オンラインで見つかりました。目的の文献を選んでください。
 picker-word-done = Wordで完了しました。
 picker-word-not-done = Wordで実行できませんでした。
-picker-native-cite-selection = 選択範囲を引用
 picker-row-drag-file = ファイルをドラッグ
 picker-sort-by-relevance = 関連度順に並べ替え
 picker-sort-by-year = 年順に並べ替え
@@ -2907,15 +2689,6 @@ picker-native-screen-capture-unavailable = このデスクトップではIbisに
 picker-native-screen-reader-missing = 画面のテキストを読み取るにはTesseract（tesseract-ocrパッケージ）をインストールしてやり直してください。
 picker-native-screen-area = 読み取るテキストをドラッグで囲んでください。Escでキャンセルできます。
 picker-native-repeat-reference = この参考文献を再度引用
-picker-reference-already-added = この文献はすでに引用に含まれています。もう一度追加するには「{ picker-native-repeat-reference }」を選んでください。
-picker-native-paste-reference-bibtex = 引用した文献のBibTeXをペースト
-picker-native-copy-reference-bibtex = 引用した文献のBibTeXをコピー
-picker-suggestion-zotero-selection = { $count ->
-   *[other] Zoteroで参考文献を { $count } 件選択中
-}
-picker-native-reference-bibtex-detail = { $count ->
-   *[other] Ibisを開いてから { $app } で引用した文献 { $count } 件のBibTeX（.bibファイル用）
-}
 reason-token-refused = サービスがサインイントークンを拒否しました。Ibisが指定する権限で新しいトークンを作成し、追加し直してください。
 reason-attachment-outside-library = この添付ファイルはライブラリとZoteroのフォルダ外にあります。読み取るかパックに含めるには、Ibisの「設定」›「ライブラリ」で「ライブラリフォルダ外の添付ファイルを読み取る」をオンにしてください。自分で開くことはできます。
 reason-settings-invalid = 設定ファイルを読み込めませんでした。「設定」を開いて問題を確認するか、設定をリセットしてください。ライブラリに変更はありません。

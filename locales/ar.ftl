@@ -203,29 +203,7 @@ intent-phrase-search = ابحث في مراجع { $applicationName }
 
 ## The picker
 
-picker-attachment-read = اقرأ
-picker-reading-title = عرض القراءة
-picker-reading-text-only = النص فقط. افتح الملف الأصلي للاطّلاع على التنسيق والصور وأي محتوى لم يظهر هنا.
-picker-reading-position = الجزء { $part } من { $count }
-picker-reading-previous = الجزء السابق
-picker-reading-next = الجزء التالي
-picker-reading-open = افتح الملف الأصلي
-picker-reading-changed = نُقل هذا الملف أو تغيّر. اختره مجددًا من المرفقات.
-picker-reading-empty = لم يجد Ibis نصًا في هذا الملف.
-picker-reading-too-large = هذا الملف كبير جدًا ولا يمكن قراءته هنا.
-picker-reading-unavailable = تعذّر على Ibis قراءة نص هذا الملف.
 picker-search-label = ابحث في المراجع
-picker-first-return = اضغط على Return للاستشهاد أو Shift+Return لإضافة مرجع آخر
-picker-first-enter = اضغط على Enter للاستشهاد أو Shift+Enter لإضافة مرجع آخر
-picker-chosen-count =
-    { $count ->
-        [zero] لم يُختر شيء
-        [one] مرجع واحد مختار
-        [two] مرجعان مختاران
-        [few] { $count } مراجع مختارة
-        [many] { $count } مرجعًا مختارًا
-       *[other] { $count } مرجع مختار
-    }
 picker-result-count =
     { $count ->
         [zero] لا نتائج
@@ -235,57 +213,11 @@ picker-result-count =
         [many] { $count } نتيجة
        *[other] { $count } نتيجة
     }
-picker-native-resumed-minutes =
-    { $count ->
-        [zero] من حيث توقفت، قبل أقل من دقيقة
-        [one] من حيث توقفت، قبل دقيقة
-        [two] من حيث توقفت، قبل دقيقتين
-        [few] من حيث توقفت، قبل { $count } دقائق
-        [many] من حيث توقفت، قبل { $count } دقيقة
-       *[other] من حيث توقفت، قبل { $count } دقيقة
-    }
 picker-bar-paste = الصق في { $app }
 picker-copied = نُسخ
 picker-clear-search = امسح البحث
 picker-commands = الأوامر
 picker-cited-heading = الاستشهادات في هذا المستند
-picker-cited-now = الآن
-picker-cited-works =
-    { $count ->
-        [zero] { $title }
-        [one] { $title }، ومرجع آخر
-        [two] { $title }، ومرجعان آخران
-        [few] { $title }، و{ $count } مراجع أخرى
-        [many] { $title }، و{ $count } مرجعًا آخر
-       *[other] { $title }، و{ $count } مرجعًا آخر
-    }
-picker-cited-minutes =
-    { $count ->
-        [zero] الآن
-        [one] قبل دقيقة
-        [two] قبل دقيقتين
-        [few] قبل { $count } دقائق
-        [many] قبل { $count } دقيقة
-       *[other] قبل { $count } دقيقة
-    }
-picker-cited-hours =
-    { $count ->
-        [zero] قبل أقل من ساعة
-        [one] قبل ساعة
-        [two] قبل ساعتين
-        [few] قبل { $count } ساعات
-        [many] قبل { $count } ساعة
-       *[other] قبل { $count } ساعة
-    }
-picker-cited-days =
-    { $count ->
-        [zero] اليوم
-        [one] قبل يوم
-        [two] قبل يومين
-        [few] قبل { $count } أيام
-        [many] قبل { $count } يومًا
-       *[other] قبل { $count } يومًا
-    }
 picker-best-matches = أفضل التطابقات
 picker-closest-matches = أقرب التطابقات
 picker-references = المراجع
@@ -320,31 +252,15 @@ picker-native-shortcut-needs-modifier =
 picker-native-copy-diagnostics = انسخ التشخيصات
 picker-native-diagnostics-copied = نُسخت التشخيصات. لا تحوي عناوين ولا مفاتيح ولا مسارات ملفات.
 picker-native-settings-give-back-line = يعيد ما كنت قد نسخته، بعد ثانية من اللصق.
-picker-key-origin = { $key } · { $sources }
 picker-checked-documents = الاستشهادات بهذا المرجع في المستندات المفحوصة
-picker-order-kept = يُحافَظ على ترتيبك
 picker-open-zotero = افتح Zotero
 picker-apply = طبّق
-picker-tip-page = في المرة القادمة، اضغط { $key } لتعديل الصفحة.
-picker-tip-add = في المرة القادمة، اضغط { $key } لإضافة مرجع.
-picker-tip-actions = في المرة القادمة، اضغط { $key } لفتح { -commands-name }.
-picker-tip-card-commands = اكتب ما تريد فعله، مثل «الإعدادات». تظهر الأوامر أسفل مراجعك.
-picker-tip-card-peek = تعرض «نظرة» تفاصيل المرجع وملف PDF بجانب المنتقي.
-picker-tip-card-details = انقر الاستشهاد لإضافة صفحة أو كلمات حوله.
-picker-tip-card-lookup = الصق DOI أو رابطًا لإضافة مرجع ليس لديك.
-picker-tip-card-drag = اسحب المنقار بجانب الاستشهاد إلى مستندك.
-picker-tip-card-bibliography = «انسخ قائمة المراجع» في الأوامر تنسخ قائمة المراجع.
-picker-tip-card-verify = «{ verify-command }» تفحص الاستشهادات المنسوخة مقابل مكتبتك.
-picker-tip-card-fields = اكتب a:Vale أو y:2021 للبحث عن مؤلف واحد أو سنة واحدة.
 picker-key-formats = تنسيقات المفاتيح
 picker-formatted-styles = أنماط الاستشهاد
 picker-format-active-project = المشروع · { $name }
 picker-share-formats = شارك المراجع
 picker-formats-more = المزيد
-picker-format-remembered = محفوظ لـ { $app }.
-picker-format-suggested = مقترح لـ { $app }.
 picker-format-held = يُطبَّق { $format } على هذا اللصق فقط.
-picker-pick-heading-default = التنسيق الافتراضي
 picker-citation-details = تفاصيل الاستشهاد
 picker-details = التفاصيل
 picker-dismiss = تجاهل
@@ -372,9 +288,6 @@ picker-clues-matched = يطابق { $clues }
 picker-clues-missing = لا يتضمن { $clues }
 picker-spelling-match = تطابق إملائي
 picker-no-matches = لا مراجع مطابقة
-picker-no-matches-for = لا تطابقات لـ «{ $query }»
-picker-no-matches-in-library = لا توجد نتائج مطابقة في «{ $name }». ابحث على الإنترنت أو جرّب كلمات أقل.
-picker-no-matches-sends = لا توجد نتائج مطابقة في «{ $name }». { picker-online-sends }
 picker-use-style-order = استخدام ترتيب النمط
 picker-keep-my-order = حافظ على ترتيبي
 picker-keep-open = أبقِ النافذة مفتوحة
@@ -426,7 +339,6 @@ picker-project-moved =
         [many] لم يعد { $project } يستخدم قائمة المراجع التي كانت له عندما استشهدت بـ «{ $title }» و{ $count } مرجعًا آخر، لذلك لم تُضف.
        *[other] لم يعد { $project } يستخدم قائمة المراجع التي كانت له عندما استشهدت بـ «{ $title }» و{ $count } مرجع آخر، لذلك لم تُضف.
     }
-picker-editor-waiting = يُستشهد لمحررك بتنسيق { $format }. يلغي Esc.
 picker-delivery-editor = المحرر
 picker-open-library = افتح المكتبة
 picker-matched-in =
@@ -540,8 +452,6 @@ picker-delivery-ctrl-held = أرسل Ibis اللصق. اضغط Ctrl وحرّره
 picker-delivery-v-held = أرسل Ibis اللصق. اضغط V وحرّره، ثم احذف حرف v الذي يكتبه.
 picker-delivery-ctrl-and-v-held = أرسل Ibis اللصق. اضغط Ctrl وحرّره، ثم V، واحذف حرف v الذي يكتبه.
 picker-delivery-write-failed = لم تقبل الحافظة الاستشهاد. حاول مجددًا.
-picker-delivery-not-taken = لم يُدرج. لم يستجب { $app }. ما زال الاستشهاد في المنتقي.
-picker-delivery-waiting = بانتظار { $app }…
 picker-word-inserted = أُدرج استشهاد قابل للتعديل في Word.
 picker-word-insert-failed = لم يُدرج. تعذّر على Word إضافة الاستشهاد. ما زال في المنتقي.
 picker-damaged-kept = تعذّرت قراءة الاقتباس { $position } «{ $text }» فبقي كما هو — راجعه قبل التحديث.
@@ -577,17 +487,12 @@ picker-word-inserted-edited =
        *[other] يحتفظ { $count } استشهاد آخر بالنص الذي كتبته.
     }
 picker-word-field-unconfirmed = لم يؤكد Word الإدراج. تحقّق من وجود الاستشهاد في المستند قبل إعادة المحاولة.
-picker-format-suggestion = مقترح إلى أن تختار تنسيقًا.
 picker-native-cite = استشهد…
 picker-native-review-additions = راجع…
 picker-online-lookup = ابحث على الإنترنت
 picker-online-enable-lookup = فعّل وابحث
-picker-online-confirm-lookup = أتفعّل الإجراءات عبر الإنترنت لإضافة المراجع؟ يرسل البحث عبر الإنترنت المعرّف أو الرابط أو نص البحث المُرسَل. يقرأ Ibis الاستشهادات القانونية الملصقة على هذا الجهاز.
 picker-online-sends = يرسل البحث على الإنترنت «{ $query }» إلى { $to }.
-picker-online-confirm-sends = أتفعّل الإجراءات عبر الإنترنت لإضافة المراجع؟ يرسل هذا البحث «{ $query }» إلى { $to }.
-picker-online-confirm-pdf = أتبحث على الإنترنت عن { $query }؟ يرسل Ibis المعرّف الموجود في ملف PDF إلى { $to }.
 picker-online-longer = { $start }… وعدد الأحرف الإضافية: { $count }
-picker-online-save-to-stage = احفظ هذا المرجع لإضافته إلى مسودة.
 picker-flag-unfinished = مرجع غير مكتمل
 picker-flag-needs-title = يحتاج هذا المرجع إلى عنوان.
 picker-flag-retracted = مسحوب
@@ -610,39 +515,25 @@ picker-online-bibtex = احفظ في BibTeX
 picker-online-zotero = احفظ في Zotero
 picker-online-undo = تراجع عن الإضافة
 picker-online-copy = انسخ النتيجة من الإنترنت
-picker-online-open-pdf = افتح ملف PDF المجاني
-picker-online-choose-bibtex = اختر ملف ‎.bib…
 picker-online-attachment = PDF
 picker-online-confirm-save = احفظ المرجع
-picker-online-cancel-save = إلغاء
-picker-online-cite-existing = استشهد بالموجود
 picker-online-saved-bibtex = حُفظ المرجع في BibTeX.
 picker-online-saved-zotero = حُفظ المرجع في Zotero.
 
-picker-online-saved-pdf = حُفظ المرجع وملف PDF في Zotero.
 picker-online-pdf-failed = حُفظ المرجع في Zotero. لم يُرفق Zotero ملف PDF.
 picker-online-undone = أُلغيت الإضافة.
 picker-word-bibliography = أدرج قائمة المراجع
 picker-word-refresh = حدّث الاستشهادات
 picker-word-restyle = غيّر نمط المستند
-picker-word-restyle-named = غيّر نمط المستند إلى { $format }
 picker-add-reference = أضف مرجعًا…
 picker-cited-since-opening = ما استُشهد به منذ الفتح
 picker-switch-library = بدّل المكتبة…
-picker-open-named-source = افتح { $name }
-picker-keys-navigation = التنقل
 picker-keys-search = البحث
-picker-keys-deliver = التسليم
-picker-format-pin = ثبّت التنسيق
-picker-format-unpin = ألغِ تثبيت التنسيق
 picker-format-remember-app = اجعله الافتراضي لهذا التطبيق
-picker-format-options = خيارات التنسيق
-picker-format-back-to-references = عُد إلى المراجع
 # Native macOS picker and menu bar.
 picker-native-app = Ibis
 picker-native-reset-position = أعد ضبط موضع المنتقي
 picker-native-allow-paste = اسمح باللصق…
-picker-native-use-references = استخدم المراجع
 picker-native-check-document = تحقّق من { $name }…
 picker-native-bibliography-copied = نُسخت قائمة المراجع.
 picker-native-bibliography-saved = حُفظت قائمة المراجع.
@@ -651,13 +542,10 @@ picker-native-open-library = افتح المكتبة
 picker-native-shortcut-unavailable = اختصار Ibis غير متاح.
 picker-native-shortcut-not-saved = تعذّر على Ibis التأكد من حفظ الاختصار.
 picker-native-start-over = ابدأ من جديد
-picker-native-resumed-now = من حيث توقفت، قبل لحظات
 picker-native-format = التنسيق
 picker-native-cite-highlight = استشهد بهذه الصفحة
 picker-missing-style = النمط مفقود
-picker-native-format-value = التنسيق، { $format }
 picker-native-search-hint = ابحث بأي شيء في مكتبتك.
-picker-native-resumed-other-app = مسودتك مفتوحة في تطبيق آخر.
 picker-citation-missing =
     { $count ->
         [zero] لا توجد مراجع غائبة عن المكتبة المفتوحة.
@@ -669,41 +557,17 @@ picker-citation-missing =
     }
 picker-chosen-references = المراجع المختارة
 picker-keyboard-help = اختصارات لوحة المفاتيح
-picker-key-move = حرّك التمييز
-picker-key-run-action = نفّذ الأمر
-picker-key-next-control = عنصر التحكم التالي
-picker-key-previous-control = عنصر التحكم السابق
 picker-key-close = مسح البحث أو الإغلاق
-picker-key-remove-last = أزل آخر مرجع
-picker-key-deliver-by-number = سلّم بالرقم
-picker-key-move-token = تنقّل بين المراجع
 picker-reopen-last = أعد استخدام آخر استشهاد
 picker-row-menu = إجراءات المرجع
 picker-row-files = الملفات
 picker-peek-named = ألقِ نظرة على { $name }
 picker-format-current = التنسيق الحالي
-picker-row-copy-doi = انسخ DOI
 picker-row-copy-bibtex = انسخ BibTeX
-picker-row-copy-link = انسخ الرابط
-picker-row-copy-at-timestamp = انسخ الرابط عند { $time }
-picker-row-copy-selection = انسخ بصيغة { $name }
-picker-selection-unavailable = لم يُنسخ شيء. تحقّق من الحقول التي يتطلّبها قالبك لهذا المرجع.
 picker-row-copy-ris = انسخ RIS
 picker-row-copy-csl-json = انسخ CSL-JSON
 picker-row-open-link = افتح الرابط
-picker-row-open-at-timestamp = افتح عند { $time }
-picker-row-open-pdf = افتح PDF
-picker-row-open-pdf-in-zotero = افتح PDF في Zotero
-picker-row-reveal-pdf = اعرض PDF في Finder
-picker-row-reveal-pdf-windows = اعرض PDF في مستكشف الملفات
-picker-row-reveal-pdf-linux = اعرض PDF في المجلد
-picker-row-copy-pdf-path = انسخ مسار PDF
-picker-row-save-pdf-copy = احفظ PDF باسم…
-picker-row-pdf-copy-saved = حُفظت نسخة من PDF.
-picker-row-show-in-bibdesk = اعرض في BibDesk
 picker-row-quick-look-pdf = نظرة سريعة على PDF
-picker-row-no-local-pdf = لا يوجد لهذا المرجع ملف PDF محلي لمعاينته.
-picker-row-no-local-pdf-open = لا يوجد لهذا المرجع ملف PDF محلي لفتحه.
 picker-deliver-entry = سلّم مدخل قائمة المراجع
 picker-tray-recent-citations = الاستشهادات الأخيرة
 picker-tray-recent-bibliography = انسخ مدخل قائمة المراجع · { $citation }
@@ -718,66 +582,38 @@ picker-shortcuts-library = اسمح للاختصارات باستخدام هذه
 picker-shortcuts-named-library = اسمح للاختصارات باستخدام { $name }
 picker-shortcuts-explanation = يمكن للاختصارات على هذا الـ Mac البحث في هذه المراجع والاستشهاد بها والتحقق باستخدامها. عند إيقاف ذلك، لا يمكن لأي اختصار استخدامها.
 picker-larger-picker = منتقٍ أكبر
-picker-sort = رتّب النتائج
 picker-sort-relevance = الصلة
 picker-sort-year = السنة
 picker-sort-date-added = تاريخ الإضافة
-picker-remove-filter = أزل { $filter }
-picker-copy-instead = انسخ بدلًا من ذلك
 picker-copy-entry = انسخ مدخل قائمة المراجع
 picker-preview-note = ملاحظة
 picker-native-choose-title = اختر مكتبة
-picker-native-sample-intro = جرّب استشهادًا واحدًا هنا قبل اختيار مكتبة.
-picker-sample-card-title = جرّب Ibis بمراجع نموذجية
-picker-sample-card-line = اكتب { $words }، ثم اضغط Enter.
-picker-sample-card-line-mac = اكتب { $words }، ثم اضغط Return.
-picker-sample-card-more = اضغط Enter للاستشهاد به، أو اكتب darwin لإضافة مرجع آخر.
-picker-sample-card-more-mac = اضغط Return للاستشهاد به، أو اكتب darwin لإضافة مرجع آخر.
-picker-use-own-library = استخدم مكتبتك…
-picker-native-practice-confirm = استشهاد تجريبي
-picker-native-practice-result = استشهادك التجريبي
-picker-native-login-offer = أتريد فتح Ibis عند تسجيل الدخول؟
-picker-native-login-offer-turn-on = فعّل
-picker-native-login-offer-not-now = ليس الآن
-picker-native-notice-restart = تحديث Ibis جاهز.
 picker-native-notice-restart-action = أعد التشغيل للتحديث
-picker-native-notice-crash = توقف Ibis بشكل غير متوقع في المرة السابقة.
-picker-native-notice-crash-action = انسخ التقرير
 picker-native-notice-dismiss = تجاهل الإشعار
 picker-native-focus-footer = ركّز على تذييل المنتقي
 local-key = مفتاح الاستشهاد
 local-venue = المنشور
 local-origin = المصدر
 picker-native-choose-hint = تبقى حيث تحفظها.
-picker-native-choose-to-search = اختر مكتبة للبحث فيها
 picker-native-use-previous-zotero = استخدم Zotero من الإصدار الليلي السابق
 picker-native-previous-zotero-unreadable = تعذّر على Ibis قراءة إعدادات المكتبة من الإصدار الليلي السابق. اختر مكتبة للبحث فيها.
 picker-native-settings-read-failed = تعذّر على Ibis قراءة إعداداتك.
-picker-native-settings-replace-library = استبدل المكتبة…
 picker-native-settings-paste-ready = مسموح
 picker-native-settings-paste-access-needed = غير مسموح · ينسخ Ibis بدلًا من ذلك
 picker-native-settings-paste-limited = التطبيقات المحددة فقط · ينسخ Ibis في غيرها
 picker-native-library-loading = يُفتح { $name }…
 picker-native-library-loading-hint = قد تستغرق المكتبة الكبيرة دقيقة لتُفتح أول مرة.
 picker-native-library-missing = تعذّر العثور على { $name }
-picker-native-library-missing-hint = ربما نُقل أو أُعيدت تسميته.
 picker-library-gone = نُقل ملف المكتبة أو حُذف. لا يزال بإمكانك الاستشهاد بمراجعه.
 picker-zotero-closed = أُغلق Zotero، لذا يعرض Ibis مراجعك كما كانت حين كان مفتوحًا.
 picker-native-library-unreadable = تعذّرت قراءة { $name }
 picker-native-locate-file = اعثر على الملف…
-# $reason is a complete explanation without its final period.
-picker-native-library-unreadable-detail = { $reason }.
-picker-native-library-unreadable-hint = اختر ملف مكتبة آخر أو اربط Zotero.
-picker-native-zotero-sharing-off = في Zotero، افتح الإعدادات › متقدم وفعّل «السماح للتطبيقات الأخرى على هذا الحاسوب بالتواصل مع Zotero». يحاول Ibis مجددًا في كل مرة يُفتح فيها.
 picker-native-select-reference = اختر مرجعًا أولًا.
 picker-native-no-citation = اختر مرجعًا للاستشهاد به.
 picker-native-order-unavailable = يتطلب الحفاظ على ترتيبك مرجعين مضافين ونمط استشهاد.
 picker-native-nothing-to-undo = لا يوجد ما يمكن التراجع عنه.
 picker-native-nothing-to-redo = لا يوجد ما يمكن إعادته.
 picker-native-no-draft = لا يوجد ما يُبدأ من جديد.
-picker-native-no-missing-file = لا يوجد ملف مكتبة مفقود للعثور عليه.
-picker-native-text-limit = بلغ المنتقي حدّ حجم النص.
-picker-native-no-notice = لا يوجد إشعار لاتخاذ إجراء بشأنه.
 picker-native-no-search = البحث فارغ بالفعل.
 picker-native-citation-unavailable = تعذّر على Ibis تجهيز هذا الاستشهاد. تحقّق من المراجع المختارة والتنسيق.
 picker-native-find-library = اعثر على { $name }…
@@ -789,12 +625,10 @@ picker-native-other-reference = مرجع
 
 row-et-al = وآخرون
 picker-native-author-others = { $author } { row-et-al }
-picker-token-two-authors = { $first } و{ $last }
 picker-native-unmatched-segment = اختر مرجعًا لـ «{ $query }».
 picker-native-token = الاستشهاد: { $citation }
 picker-native-locator-type = نوع المحدِّد
 picker-native-edit-page = عدّل الصفحة أو المحدِّد
-picker-native-return = Return
 picker-native-open-source = افتح المصدر
 picker-native-text-larger = نص أكبر
 picker-native-text-smaller = نص أصغر
@@ -806,30 +640,20 @@ picker-native-photo-check = تحقّق من رقم الصفحة المقترح �
 picker-native-photo-page = الصفحة المطبوعة
 picker-native-photo-copy = نسخ التحديد مع رقم الصفحة
 picker-native-photo-invalid = أدخل رقم صفحة واحدة وحدّد الكلمات التي تريد نسخها.
-picker-native-photo-unreadable = تعذّرت على Ibis قراءة هذه الصفحة. اختر صورة واضحة لصفحة واحدة بتنسيق JPEG أو PNG.
-picker-native-photo-language = ثبّت ميزة التعرّف على النص بلغتك في إعدادات Windows، ثم أعد المحاولة.
 picker-native-photo-prefix = ص.
 picker-native-search-from-screen = ابحث من الشاشة
-picker-native-snip-no-text = لم يُعثر على نص في تلك المنطقة.
 # Windows: the snipping overlay would not open.
 picker-native-ocr-language = ثبّت التعرّف على النصوص للغتك في إعدادات Windows أو اكتب ما تريد البحث عنه.
 picker-native-ocr-unavailable = تعذّرت على Windows قراءة هذه الصورة. اكتب ما تريد البحث عنه.
 picker-native-suggest-clipboard = البحث عن مرجع من الحافظة
 picker-native-snip-unavailable = تعذّر على Windows فتح أداة القصاصة. انسخ لقطة شاشة بزر Print Screen، ثم اختر «استخدم لقطة الشاشة المنسوخة».
-picker-native-screen-recording-required = لرسم مربع، اسمح بتسجيل الشاشة لـ Ibis في إعدادات النظام. يمكنك أيضًا نسخ لقطة شاشة بـ Control-Shift-Command-4، ثم اختيار «ابحث من الشاشة» مجددًا وتحديد «استخدم لقطة الشاشة المنسوخة».
 picker-allow-screen-recording = افتح إعدادات تسجيل الشاشة
 picker-use-copied-screenshot = استخدم لقطة الشاشة المنسوخة
-# macOS: Screen Recording was just allowed; the system applies it only after Ibis restarts.
-picker-native-screen-recording-restart = بعد تفعيل Ibis في تسجيل الشاشة، أعد تشغيل Ibis ليسمح له macOS برؤية الشاشة.
-picker-native-restart-ibis = أعد تشغيل Ibis
 # macOS: open Privacy & Security → Automation so Ibis may control Word.
 picker-allow-automation = افتح إعدادات الأتمتة
 # macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
 picker-allow-file-access = افتح إعدادات الملفات والمجلدات
 picker-settings-unreadable = تعذّر على Ibis قراءة ملف إعداداته
-picker-settings-unreadable-hint = افتح الإعدادات لمعرفة الخطأ أو لإعادة ضبطها. لم تتغيّر مكتبتك.
-picker-native-copied-screenshot = من لقطة الشاشة التي نسختها.
-picker-native-reading-screen-text = تجري القراءة…
 picker-allow-paste = فعّل اللصق…
 picker-native-secure-input-shortcut = إدخال لوحة المفاتيح الآمن مفعّل. قد لا يعمل الاختصار.
 picker-native-access-title = اسمح لـ { $app } باللصق
@@ -839,20 +663,8 @@ picker-native-access-readd = إذا كان { $app } مفعّلًا بالفعل�
 picker-native-move-earlier = انقل إلى الأمام
 picker-native-main-menu = القائمة الرئيسية
 picker-native-move-later = انقل إلى الخلف
-picker-native-read-locator = { $term } { $value }
-picker-native-read-prefix = «{ $text }» قبله
-picker-native-read-more =
-    { $count ->
-        [zero] ولا مراجع أخرى
-        [one] ثم مرجع واحد آخر
-        [two] ثم مرجعان آخران
-        [few] ثم { $count } مراجع أخرى
-        [many] ثم { $count } مرجعًا آخر
-       *[other] ثم { $count } مرجع آخر
-    }
 picker-native-engine-disconnected = توقف محرك Ibis. حاول مجددًا.
 picker-native-engine-invalid = أرسل محرك Ibis استجابة غير صالحة.
-picker-native-editor-delivery-unconfirmed = تعذّر على Ibis التأكّد من وصول الاستشهاد إلى المحرّر.
 picker-native-engine-launch = تعذّر على Ibis تشغيل محركه المحلي.
 picker-native-engine-changed = تغيّر الاستشهاد. راجعه قبل إعادة المحاولة.
 picker-native-request-failed = تعذّر على Ibis إكمال هذا الطلب. حاول مجددًا.
@@ -860,40 +672,19 @@ picker-native-before-example = انظر
 picker-native-after-example = التشديد مضاف
 picker-native-form-narrative = الاسم في المتن
 picker-native-copy-citation = انسخ الاستشهاد
-picker-native-copy-key = انسخ مفتاح الاستشهاد
-picker-native-window-share = المشاركة
 picker-native-copy-references = انسخ المراجع
 picker-native-paste-reference-list = الصق قائمة المراجع
-picker-native-copy-reference-list = انسخ قائمة المراجع
-picker-native-reference-list-detail =
-    { $count ->
-        [zero] لم تستشهد بأي مرجع في { $app } منذ فُتح Ibis
-        [one] المرجع الذي استشهدت به في { $app } منذ فُتح Ibis
-        [two] المرجعان اللذان استشهدت بهما في { $app } منذ فُتح Ibis
-        [few] المراجع الـ { $count } التي استشهدت بها في { $app } منذ فُتح Ibis
-        [many] المراجع الـ { $count } التي استشهدت بها في { $app } منذ فُتح Ibis
-       *[other] المراجع الـ { $count } التي استشهدت بها في { $app } منذ فُتح Ibis
-    }
-picker-native-format-preview = معاينة
-picker-native-format-preview-unavailable = لا تتوفر معاينة
 picker-why-format = لماذا هذا التنسيق؟
 picker-why-documents = المستندات
 picker-why-keys = مفاتيح الاستشهاد
-picker-why-this-app = هذا التطبيق
-picker-why-in-use = قيد الاستخدام
-picker-why-alternative = تنسيق آخر
-picker-why-yours-label = تنسيقك المعتاد لـ { $kind }
 picker-why-suggested-label = التنسيق المقترح
 picker-why-project = يستخدم { $project } التنسيق { $format }.
 picker-why-remembered = يتذكر Ibis التنسيق { $format } لـ { $app }.
 picker-why-yours = { $format } هو تنسيقك المعتاد لـ { $kind }.
 picker-why-suggestion = يقترح Ibis التنسيق { $format } لـ { $kind }.
-picker-why-held = اخترت { $format } لهذا الاستشهاد. { $reason }
 picker-why-use-once = استخدمه مرة واحدة
 picker-why-show-preview = اعرض المعاينة
-picker-why-make-default = اجعله الافتراضي
 picker-why-make-default-for = اجعله الافتراضي لـ { $app }
-picker-peek-heading = معروض بتنسيق { $format }
 picker-sample-sentence = احتفظت مدن الموانئ بجداول المد والجزر الخاصة بها طويلًا بعد وصول التقاويم المطبوعة
 picker-sample-sentence-end = .
 picker-sample-heading-references = المراجع
@@ -902,20 +693,8 @@ picker-sample-heading-works-cited = الأعمال المستشهد بها
 picker-peek-key = المفتاح
 picker-peek-citation = الاستشهاد
 picker-peek-entry = قائمة المراجع
-picker-peek-choose-format = اختر تنسيق استشهاد لرؤية معاينة.
 picker-peek-no-entry = يترك هذا التنسيق قائمة المراجع لتطبيق الكتابة لديك.
-picker-peek-numbered = يوفّر المستند رقم الاستشهاد في المتن.
-picker-peek-unavailable = تعذّر تجهيز المعاينة.
 picker-native-paste-short = الصق
-picker-native-linux-paste-destination = التطبيق السابق
-picker-native-format-project = المشروع: { $name }
-picker-native-use-usual = استخدم { $format } مجددًا
-picker-native-forget-format = انسَ التنسيق لـ { $app }
-picker-assistant-output = اقترح { $app } { $title }.
-picker-assistant-output-more = اقترح { $app } { $title } وعناصر أخرى عددها { $count }.
-picker-assistant-insert = راجع الاستشهاد
-picker-assistant-export = احفظ التصدير…
-picker-assistant-export-done = حُفظ التصدير المقترح.
 
 shortcuts-description = انقر الاختصار، ثم اكتب اختصارًا جديدًا. يلغي Esc.
 shortcuts-record = اكتب اختصارًا…
@@ -945,26 +724,12 @@ palette-ibis = Ibis
 palette-word = مستند Word هذا
 palette-peek = ألقِ نظرة على المرجع
 palette-actions-title = { -commands-name }
-palette-search-actions = ابحث في الأوامر
-palette-no-actions = لا أوامر مطابقة
-palette-running = { $action }…
 palette-added = أُضيف المرجع.
-palette-removed = أُزيل المرجع.
-palette-style-order = يُستخدم ترتيب المراجع في التنسيق.
-palette-your-order = يُحافظ على ترتيبك للمراجع.
-palette-undone = أُلغي تعديل الاستشهاد.
-palette-redone = أُعيد تعديل الاستشهاد.
-palette-started-over = مُسح الاستشهاد.
-palette-cleared = مُسح البحث.
-palette-dismissed = تُجوهل الإشعار.
 palette-open-reference = افتح المرجع
 palette-open-at-page = افتح عند الصفحة
 palette-reveal-in-zotero = اكشف في Zotero
-palette-page-example = اختر مرجع PDF، ثم اكتب open at page 42.
 palette-search-formats = ابحث في التنسيقات
 palette-no-formats = لا تنسيقات مطابقة
-palette-words-peek = تفاصيل معاينة نظرة معلومات details preview quick look info
-palette-words-settings = التفضيلات الخيارات الإعداد preferences options configure
 
 ## Settings
 
@@ -1496,8 +1261,6 @@ settings-library-include-line = ابحث في هذه المكتبة المحفو
 
 setup-samples = جرّب مراجع نموذجية
 setup-sample-title = مراجع نموذجية
-setup-own-library = استخدم مكتبتك
-setup-empty-line = أضف إليها مراجع، أو اختر مكتبة أخرى.
 setup-open-file-help = اعرض الملف في تطبيقه
 setup-try-again = حاول مجددًا
 general-login-description = يُبقي الاختصار جاهزًا بعد إعادة التشغيل.
@@ -2015,7 +1778,6 @@ online-archive-requested = قبلت Wayback الطلب. رابط اللقطة غ
 home-open-document = افتح المستند
 home-reveal-file = اكشف الملف
 home-edit-there = عدّل هذا المرجع في { $library }.
-home-copy-file = انسخ الملف
 home-copy-pack = انسخ
 home-list-copied = نُسخت قائمة القراءة. الصقها في أي محادثة أو رسالة بريد.
 home-open-reference = افتح المرجع
@@ -2216,8 +1978,6 @@ home-copied = نُسخ الاستشهاد.
 home-no-draft = ابدأ استشهادًا في المنتقي، ثم اختر «شارك هذه المراجع».
 
 library-reloading-unnamed = يُعاد تحميل المكتبة…
-library-reloaded = أُعيد تحميل { $name }
-library-empty-title = لا مراجع في { $name }
 library-checking = يجري التحقق من المكتبة…
 library-none-chosen = لم تُختر مكتبة
 library-references =
@@ -2297,13 +2057,11 @@ locator-short-timestamp = عند
 locator-short-title-locator = عنوان
 locator-short-version = إصدار
 locator-short-act = فصل
-reader-page-in-view = الصفحة المعروضة
 reader-thumbnails = الصفحات
 reader-selection = تم تحديد النص
 reader-region = صفحات { $title }
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = صفحة PDF { $index } من { $count }
-reader-page-unavailable = صفحة PDF { $index } غير متاحة.
 reader-printed-page = الصفحة المطبوعة
 reader-printed-tip = أدخل الرقم المطبوع على الصفحة
 reader-no-matches = لا تطابقات
@@ -2348,7 +2106,6 @@ citations-editor-copied = نُسخ
 citations-editor-port-in-use = تعذّر على Ibis فتح منفذ المحرر، لذا المفتاح معطّل.
 citations-editor-bad-setting = لا يمكن استخدام نقطة النهاية المحفوظة. أوقفها ثم شغّلها لإنشاء عنوان جديد.
 citations-editor-unavailable = عنوان المحرر غير متاح. جرّب فتح Ibis مجددًا.
-citations-unlisted = تنسيق مخصّص
 macos-usage-apple-events = يضع Ibis الاستشهادات في مستند Word كحقول تتحدّث، كما يفعل Zotero.
 macos-usage-screen-capture = يقرأ Ibis النص في المنطقة التي ترسمها ليبحث في مكتبتك على هذا الجهاز.
 macos-service-cite = استشهد باستخدام Ibis
@@ -2408,19 +2165,9 @@ key-source-csl-json = ملف CSL-JSON
 key-source-zotero = حقل مفتاح الاستشهاد في Zotero
 key-source-zotero-extra = حقل Extra في Zotero
 key-source-better-bibtex = Better BibTeX
-picker-order-style = الترتيب حسب النمط
 key-copy = انسخ
 key-add-to-citation = أضف إلى الاستشهاد
 key-remove-from-citation = أزل من الاستشهاد
-# Quiet feedback, counted on this device only.
-delight-library100 = 100 مرجع. بداية جيدة.
-delight-library1000 = 1000 مرجع. مكتبة متينة.
-delight-library10000 = 10000 مرجع. مكتبة لافتة.
-delight-loading = ما زالت مكتبتك تُفتح.
-delight-citation = { $count ->
-    [1] أول استشهاد
-   *[other] الاستشهاد رقم { $count }
-    }
 
 ai-apps-group = التطبيقات على هذا الحاسوب
 ai-apps-description = اربط Ibis بتطبيقات الذكاء الاصطناعي على هذا الحاسوب.
@@ -2802,7 +2549,6 @@ notice-reference-entry = هذا هو مدخل المرجع كاملًا.
 notice-full-first-note = هذا هو الشكل الكامل الذي تستخدمه الحاشية الأولى؛ والحواشي اللاحقة للعمل نفسه أقصر عادةً.
 notice-year-suffix-withheld = يتشارك اثنان من هذه الأعمال المؤلف والسنة. أضف حروف السنة (مثل 2026a و2026b) في مستندك، لأنها تعتمد على قائمة مراجعه كاملة.
 notice-input-language-unsupported = لا يتعرّف Ibis على كلمات المحدِّد بهذه اللغة. اكتب الصفحة أو الموضع بالإنجليزية، مثل «p. 12».
-undo-removed = أُزيل { $reference }
 peek-type = النوع
 error-usage = الأمر غير صالح.
 error-bad-input = المُدخل غير صالح.
@@ -3054,13 +2800,10 @@ maintenance-step-cache-remove = احذف البيانات المنزّلة ال�
 maintenance-step-failed = { $step }: لم تكتمل الخطوة. { $detail }
 picker-flag-zotero-line = يصنّف Zotero هذا العمل على أنه مسحوب. اقرأ الإشعار قبل الاستشهاد به.
 picker-online-free-copy = ابحث عن نسخة مجانية
-picker-online-held = موجود في { $library }
 picker-online-held-unnamed = موجود في مكتبتك
-picker-online-not-held = ليس في مكتباتك بعد
 picker-online-choose = نتائج من الإنترنت. اختر المرجع الذي تقصده.
 picker-word-done = اكتمل في Word.
 picker-word-not-done = لم ينفّذ Word العملية.
-picker-native-cite-selection = استشهد بالتحديد
 picker-row-drag-file = اسحب الملف
 picker-sort-by-relevance = رتّب حسب الصلة
 picker-sort-by-year = رتّب حسب السنة
@@ -3070,25 +2813,6 @@ picker-native-screen-capture-unavailable = لم تسمح بيئة سطح الم�
 picker-native-screen-reader-missing = لقراءة النص على الشاشة، ثبّت Tesseract (حزمة tesseract-ocr) ثم حاول مجددًا.
 picker-native-screen-area = اسحب فوق النص المراد قراءته. اضغط Esc للإلغاء.
 picker-native-repeat-reference = استشهد بهذا المرجع مجددًا
-picker-reference-already-added = هذا العمل موجود بالفعل في الاستشهاد. اختر «{ picker-native-repeat-reference }» لإضافته مرة أخرى.
-picker-native-paste-reference-bibtex = الصق BibTeX للمراجع المستشهد بها
-picker-native-copy-reference-bibtex = انسخ BibTeX للمراجع المستشهد بها
-picker-suggestion-zotero-selection = { $count ->
-    [zero] لم يُحدّد أي مرجع في Zotero
-    [one] حُدّد مرجع واحد في Zotero
-    [two] حُدّد مرجعان في Zotero
-    [few] حُدّدت { $count } مراجع في Zotero
-    [many] حُدّد { $count } مرجعًا في Zotero
-   *[other] حُدّد { $count } مرجع في Zotero
-}
-picker-native-reference-bibtex-detail = { $count ->
-    [zero] BibTeX لملف ‎.bib الخاص بك. عدد المراجع التي استشهدت بها في { $app } منذ فتح Ibis هو { $count }
-    [one] BibTeX لملف ‎.bib الخاص بك. عدد المراجع التي استشهدت بها في { $app } منذ فتح Ibis هو { $count }
-    [two] BibTeX لملف ‎.bib الخاص بك. عدد المراجع التي استشهدت بها في { $app } منذ فتح Ibis هو { $count }
-    [few] BibTeX لملف ‎.bib الخاص بك. عدد المراجع التي استشهدت بها في { $app } منذ فتح Ibis هو { $count }
-    [many] BibTeX لملف ‎.bib الخاص بك. عدد المراجع التي استشهدت بها في { $app } منذ فتح Ibis هو { $count }
-   *[other] BibTeX لملف ‎.bib الخاص بك. عدد المراجع التي استشهدت بها في { $app } منذ فتح Ibis هو { $count }
-}
 reason-token-refused = رفضت الخدمة رمز تسجيل الدخول. أنشئ رمزًا جديدًا بالنطاق الذي يحدده Ibis ثم أضفه مجددًا.
 reason-attachment-outside-library = هذا المرفق خارج مجلدات المكتبة وZotero. لقراءته أو ضمّه إلى حزمة، فعّل «قراءة المرفقات خارج مجلدات المكتبات» في إعدادات Ibis › المكتبات. لا يزال بإمكانك فتحه بنفسك.
 reason-settings-invalid = تعذّر على Ibis قراءة ملف الإعدادات. افتح الإعدادات لمعرفة المشكلة أو لإعادة ضبطها. لم تتغيّر مكتبتك.

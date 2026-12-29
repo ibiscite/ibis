@@ -1228,7 +1228,14 @@ impl Connection<'_> {
                     })),
                 );
             }
-            if (std::mem::take(&mut self.retired) || self.retained_failure.is_some())
+            // A saved Zotero library reports a failed refresh on its search rows.
+            // Retry on the next edit, while those rows are still current.
+            let retry_zotero = r.session.known.rows_now(&r.session.person).is_some_and(|rows| {
+                rows.status.iter().any(|status| {
+                    status.cause == PickerProblemKind::LibraryRefreshFailed && status.fix == Some(PickerFix::OpenZotero)
+                })
+            });
+            if (std::mem::take(&mut self.retired) || self.retained_failure.is_some() || retry_zotero)
                 && self.loading.is_none()
                 && let Some(source) = self.source().cloned()
             {

@@ -17,4 +17,4 @@ Use simplified characters and full-width sentence punctuation. Follow the catalo
 
 ## Review
 
-Machine preview. The picker tip now refers to the command label so it says 检查引用 consistently. Independent reviews 1 and 2 are pending. No disputed terms recorded.
+Machine preview. Independent reviews 1 and 2 are pending. No disputed terms recorded.

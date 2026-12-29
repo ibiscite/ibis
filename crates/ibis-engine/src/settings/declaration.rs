@@ -2406,8 +2406,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-google-docs",
         "picker-word-done",
         "picker-word-restore-style",
-        "picker-order-style",
-        "picker-order-kept",
         "picker-word-not-done",
         "settings-detail-refresh",
         "settings-tool-path-installed",
