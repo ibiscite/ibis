@@ -378,5 +378,7 @@ kbd {
 .picker-notes :is(pre, .review-text) { user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
 .scroller:has(.picker-notes:not(:empty)) #search-hint { display: none; }
 .picker-notes .row-meta { white-space: normal; overflow-wrap: anywhere; }
-#cite[data-text-size="smaller"] { zoom: 0.9; }
-#cite[data-text-size="larger"] { zoom: 1.15; }
+.picker-library { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
+.picker-library:empty { display: none; }
+:is(#cite, .swap-picker)[data-text-size="smaller"] { zoom: 0.9; }
+:is(#cite, .swap-picker)[data-text-size="larger"] { zoom: 1.15; }

@@ -1570,7 +1570,7 @@ private struct PreviewRoot: View {
     private var findBar: some View {
         HStack {
             NativeTextField(text: reader.query, focusOnAttach: true, placeholder: reader.word("find-hint"),
-                            label: reader.word("find-hint"), style: .search, register: { reader.findField = $0 },
+                            label: reader.word("find-hint"), register: { reader.findField = $0 },
                             change: {
                                 reader.query = $0
                                 reader.find($0, moveToFirst: true)

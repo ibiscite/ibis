@@ -12,8 +12,10 @@ final class PeekScaleTests: XCTestCase {
         store.type("north")
         try await eventually { store.settled && store.scene?.main != nil }
         let item = try XCTUnwrap(store.citation.first?.item)
-        for size in [TextSize.smaller, .default, .larger] {
-            store.textSize = size
+        for (command, size) in [("cmd-SmallerText", TextSize.smaller), ("cmd-ResetTextSize", .default), ("cmd-LargerText", .larger)] {
+            store.pressButton(command)
+            try await eventually { store.scene?.textSize == size }
+            XCTAssertEqual(store.textSize, size)
             store.pressButton("cmd-Peek")
             try await eventually { store.scene?.panel != nil }
             guard case let .paper(_, close, paper, content) = store.scene?.panel else { return XCTFail("Expected paper") }

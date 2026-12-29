@@ -141,7 +141,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
     private static let markSize = NSSize(width: 18, height: 18)
 
     private static func marks(_ make: (String) -> NSImage?) -> [String: NSImage] {
-        Dictionary(uniqueKeysWithValues: ["", "-raised", "-dip-1", "-dip-2"].compactMap { suffix in
+        Dictionary(uniqueKeysWithValues: ["", "-dip-1", "-dip-2"].compactMap { suffix in
             make(suffix).map { (suffix, $0) }
         })
     }
@@ -174,7 +174,6 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
 
     func dip() { animateBird(["-dip-1", "-dip-2", "-dip-1"]) }
 
-    func lookUp() { animateBird(["-raised", "-raised"]) }
 
     private func animateBird(_ frames: [String]) {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, marks[""] != nil else { return }

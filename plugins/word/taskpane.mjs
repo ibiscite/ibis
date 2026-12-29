@@ -538,11 +538,26 @@ export function mountPane(page, office, word, host, platform) {
     const clear = box.querySelector("fluent-button");
     let scene, pendingInput, catalog, pendingSpeech, menuTitle;
     const context = element("div", "picker-notes");
+    const source = element("div", "picker-library row-meta");
     const notice = element("div", "picker-notes");
+    const paused = new Set();
     const speech = element("div", "picker-speech");
     speech.setAttribute("role", "status");
     // A no-match card can offer recovery above the closest results.
-    list.before(speech, notice, context, empty);
+    list.before(speech, source, notice, context, empty);
+    function pauseReceipts() {
+      for (const row of notice.children) {
+        const say = Number(row.dataset.say);
+        if (!row.querySelector("[data-action]")) continue;
+        const hold = row.matches(":hover, :focus-within");
+        if (hold === paused.has(say)) continue;
+        if (hold) paused.add(say);
+        else paused.delete(say);
+        void press({touch:"pause-notice",say,paused:hold});
+      }
+    }
+    for (const event of ["pointerover","pointerout","focusin","focusout"])
+      notice.addEventListener(event, () => queueMicrotask(pauseReceipts));
     function announce(change) {
       if (!change) return;
       const speak = lines => speech.replaceChildren(lines.filter(Boolean).join(" "));
@@ -604,6 +619,7 @@ export function mountPane(page, office, word, host, platform) {
       });
       node.type = "button";
       node.dataset.action = id;
+      if (spec.symbol) node.prepend(icon(spec.symbol, "start"));
       node.disabled = !!spec.off;
       node.title = [spec.off ?? spec.description ?? spec.label,
         ...spec.keys.map(k => [...k.modifiers, k.key].join("+"))].join(" · ");
@@ -636,15 +652,18 @@ export function mountPane(page, office, word, host, platform) {
       context.replaceChildren();
       const line = text => { if (text) context.append(element("div", "row-meta", text)); };
       const actions = ids => context.append(...ids.flatMap(id => control(next,id)));
-      const say = scene.says[0];
-      // The pane server accepts the receipt's button presses, but
-      // excludes pause-notice from the touches it forwards.
+      source.textContent = scene.library ?? "";
+      list.closest("#cite, .swap-picker").dataset.textSize = scene.text_size;
       const active = notice.contains(page.activeElement) && page.activeElement.dataset.action;
-      notice.replaceChildren();
-      if (say) {
-        notice.append(element("div", null, say.text), ...[...say.buttons, say.close].flatMap(id => control(next,id)));
-        if (active) [...notice.children].find(n => n.dataset.action === active)?.focus();
-      }
+      for (const id of paused) if (!scene.says.some(s => s.id === id)) paused.delete(id);
+      notice.replaceChildren(...scene.says.map(say => {
+        const row = element("div");
+        row.dataset.say = say.id;
+        row.append(element("div", null, say.text), ...[...say.buttons, say.close].flatMap(id => control(next,id)));
+        return row;
+      }));
+      if (active) [...notice.querySelectorAll("[data-action]")].find(n => n.dataset.action === active)?.focus();
+      pauseReceipts();
       announce(scene.announcement);
       if (scene.panel) {
         const panel = scene.panel;
@@ -720,11 +739,7 @@ export function mountPane(page, office, word, host, platform) {
             else void press({touch:"row",row:at},next);
           });
           if (choose && node.selected && next.main) {
-            const accept = button("subtle",chooseLabel,event=>{
-              event.stopPropagation();
-              void click(next.main,undefined,next);
-            });
-            node.append(accept);
+            node.append(...control(next, next.main, undefined, chooseLabel));
           }
           const place = scene.row_menus.find(p => p.rows.includes(at));
           const spot = {at:"row", row:at};
@@ -1019,7 +1034,6 @@ export function mountPane(page, office, word, host, platform) {
     });
   }
   function showCitation(scene, highlighted, catalog) {
-    get("cite").dataset.textSize = catalog.text_size;
     const line = scene.citation;
     const refs = line?.references ?? [];
     const action = (id, on, label) => library.control(scene,id,on,label);
@@ -1093,14 +1107,16 @@ export function mountPane(page, office, word, host, platform) {
     }
     edited = ref?.id;
     notes.hidden = !notes.childElementCount;
-    const primary = scene.buttons.find(b => b.id === scene.main);
-    insert.disabled = !primary || !!primary.off || !!panel;
-    insert.hidden = !!panel;
-    if (primary && !panel) insert.querySelector("span").textContent = primary.label;
-    addButton.hidden = !!panel || !scene.footer.includes("add");
-    const add = scene.buttons.find(b => b.id === "add");
-    addButton.disabled = !add || !!add.off;
-    if (add) addButton.querySelector("span").textContent = add.short ?? add.label;
+    function footerButton(node, id, hidden) {
+      const spec = scene.buttons.find(b => b.id === id);
+      node.disabled = !spec || !!spec.off || !!panel;
+      node.hidden = !!panel || hidden;
+      node.querySelector("svg")?.remove();
+      if (spec?.symbol) node.prepend(icon(spec.symbol, "start"));
+      if (spec) node.querySelector("span").textContent = spec.short ?? spec.label;
+    }
+    footerButton(insert, scene.main, false);
+    footerButton(addButton, "add", !scene.footer.includes("add"));
     offerPdf(panel ? undefined : highlighted);
     if (styleOpening!==scene.opening) {
       styleOpening=scene.opening;

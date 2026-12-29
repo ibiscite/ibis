@@ -150,7 +150,7 @@ struct PreviewLinkSheet: View {
 
     func searchField(_ dialog: PreviewWireLinkDialog) -> NativeTextField {
         NativeTextField(text: state.query, focusOnAttach: true, placeholder: dialog.searchLabel,
-                        label: dialog.searchLabel, style: .search,
+                        label: dialog.searchLabel,
                         command: { command($0, turn: dialog.turn) }) {
             state.send(.search(query: $0))
         }

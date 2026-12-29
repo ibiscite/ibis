@@ -232,22 +232,6 @@ enum ReviewState: String, CaseIterable {
         }
     }()
 
-    private static let reloadCapture = AsyncStream<Void>.makeStream()
-
-    static func pickerOpen(using engine: EngineClient) -> ((PickerOpenRequest) async throws -> PickerOpenResult)? {
-        guard requested == .reloading else { return nil }
-        return { request in
-            let opened = try await engine.open(request)
-            if request.reload == true {
-                // The capture runner ends this process after taking the in-flight shot.
-                var capture = reloadCapture.stream.makeAsyncIterator()
-                _ = await capture.next()
-                try Task.checkCancellation()
-            }
-            return opened
-        }
-    }
-
     private var settingsPane: SettingsPane? {
         switch self {
         case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast,
@@ -273,29 +257,6 @@ enum ReviewState: String, CaseIterable {
         let file = URL(fileURLWithPath: folder).appendingPathComponent(name)
         do { try Data(text.utf8).write(to: file) } catch { return nil }
         return file
-    }
-
-    /// An invented online check, kept where the engine reads it: Crossref lists
-    /// a retraction of the review library's one DOI, and a web page's link is dead
-    /// with an archived copy.
-    private static func inventOnlineStatus() -> Bool {
-        guard let folder = ProcessInfo.processInfo.environment["IBIS_CONFIG_DIR"], folder.hasPrefix("/") else { return false }
-        let now = Int(Date().timeIntervalSince1970)
-        let status = """
-        {"dois": {"10.5555/invented-harbours": {"retraction_checked": \(now), "retraction": "updates-listed",
-          "updates": [{"kind": "retracted", "is_notice": false, "related_doi": "10.5555/invented-notice"}]}},
-         "links": {"https://example.org/lighthouse": {"checked": \(now), "status": "dead",
-          "snapshot_url": "https://web.archive.org/web/2025/https://example.org/lighthouse"}}}
-        """
-        // The engine reads the stable profile's settings, or this app's when only it has some.
-        for name in ["com.ibiscite.ibis", "com.ibiscite.ibis.native"] {
-            let profile = URL(fileURLWithPath: folder).appendingPathComponent(name)
-            do {
-                try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
-                try Data(status.utf8).write(to: profile.appendingPathComponent("online-status.json"))
-            } catch { return false }
-        }
-        return true
     }
 
     /// Cites the review library, with one key it lacks.
@@ -680,7 +641,6 @@ enum ReviewState: String, CaseIterable {
     }
 
     private static var backdropWindow: NSWindow?
-    private static var detailsFrame: (frame: CGRect, polls: Int)?
     private static var menuBarStrip: NSWindow?
 
     private func menuBarStrip(_ images: [NSImage], on screen: NSScreen?) -> NSWindow {
@@ -739,23 +699,6 @@ enum ReviewState: String, CaseIterable {
     private func area(_ frame: CGRect) -> String {
         let top = NSScreen.screens.first?.frame.maxY ?? frame.maxY
         return "rect \(Int(frame.minX)),\(Int(top - frame.maxY)),\(Int(frame.width)),\(Int(frame.height))"
-    }
-
-    /// Every laid-out part in capture points from the top left, for an alignment
-    /// measure over the pictures. Only with `IBIS_REVIEW_ANCHORS=1`.
-    private func reportAnchors(_ anchors: [ReviewAnchor: CGRect], in window: NSWindow, capture: CGRect,
-                               prefix: String = "") {
-        guard ProcessInfo.processInfo.environment["IBIS_REVIEW_ANCHORS"] == "1" else { return }
-        let dark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        var lines = ""
-        for (anchor, rect) in anchors where !rect.isEmpty {
-            let x = window.frame.minX + rect.minX - capture.minX
-            let y = capture.maxY - (window.frame.maxY - rect.minY)
-            let name = prefix + String(describing: anchor).replacingOccurrences(of: "\t", with: " ")
-            lines += String(format: "columns anchor\t%@\t%@\t%@\t%.2f\t%.2f\t%.2f\t%.2f\n", rawValue,
-                            dark ? "dark" : "light", name, x, y, rect.width, rect.height)
-        }
-        FileHandle.standardError.write(Data(lines.utf8))
     }
 
     /// OCR uses a normalized rectangle measured from the image's bottom left.

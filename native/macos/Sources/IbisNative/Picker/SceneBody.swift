@@ -67,8 +67,8 @@ struct SceneBody: View {
     }
 
     private func pause(_ notice: PickerSay, in scene: PickerScene, hovered: Bool) {
-        guard let close = notice.close else { return }
-        let focused = focusedNotice.map { $0 == close || notice.buttons.contains($0) } ?? false
+        guard notice.close != nil || !notice.buttons.isEmpty else { return }
+        let focused = focusedNotice.map { $0 == notice.close || notice.buttons.contains($0) } ?? false
         driver.press(.pauseNotice(paused: hovered || focused, say: notice.id), on: scene)
     }
 
@@ -112,7 +112,13 @@ struct SceneBody: View {
                     if scene.searching || driver.catalog?.libraries.first?.condition == .loading {
                         ProgressView().controlSize(.small)
                     }
-                    if let count = scene.count { Text(verbatim: count).foregroundStyle(.secondary) }
+                    if scene.library != nil || scene.count != nil {
+                        HStack(spacing: DesignTokens.gapRelated) {
+                            if let name = scene.library { Text(verbatim: name).lineLimit(1) }
+                            Spacer()
+                            if let count = scene.count { Text(verbatim: count).fixedSize() }
+                        }.foregroundStyle(.secondary)
+                    }
                     if !scene.searchTools.isEmpty { buttons(scene.searchTools, in: scene) }
                     if !scene.filters.isEmpty {
                         ScrollView(.horizontal) {

@@ -203,6 +203,28 @@ test("a rejected failure report leaves the draft open for the next drawing", asy
   pane.close();
 });
 
+test("a refused library reload reports failure and leaves the search usable", async () => {
+  const frames = [], errors = [];
+  const body = new ReadableStream({start(controller) {
+    controller.enqueue(new TextEncoder().encode(JSON.stringify({
+      kind:"task",task:{opening:1,id:"refresh",task:{task:"reload"}},
+    }) + "\n"));
+  }});
+  const pane = pickerSession(() => ({}), async (_, {frame}) => {
+    frames.push(frame);
+    if (frame.params.reload) throw Error("unreadable");
+    return {jsonrpc:"2.0", id:frame.id, result:{revision:1}};
+  }, "offline", {follow:async () => ({ok:true,body})});
+  pane.watch({failed:error => errors.push(error.message), query:()=>"Estuary"});
+  await pane.open();
+  await new Promise(setImmediate);
+  await pane.type("Estuary tides");
+  assert.deepEqual(errors, ["unreadable"]);
+  assert.deepEqual(frames[2].params, {id:"refresh",outcome:{outcome:"failed"}});
+  assert.deepEqual(frames[3].params, {opening:1,number:1,text:"Estuary tides"});
+  pane.close();
+});
+
 test("reload keeps the session, draft and newest typing and refuses the old drawing", async () => {
   const frames = [];
   const loading = Promise.withResolvers();

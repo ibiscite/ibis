@@ -97,6 +97,8 @@ final class SceneDriver: ObservableObject {
                         self.assigned = set.id
                         self.window?.assign(set.text, selected: set.selected)
                     }
+                    // The demo has its own presentation magnification.
+                    if self.writeCitation == nil, self.textSize != next.textSize { self.textSize = next.textSize }
                     self.scene = next
                     self.window?.draw(next)
                     if let offer = next.says.first, offer.kind == .offer, self.window?.isVisible == true {
@@ -243,7 +245,6 @@ final class SceneDriver: ObservableObject {
                 let result = try await engine.open(ask)
                 guard generation == openingGeneration else { return }
                 catalog = result
-                textSize = result.textSize
                 if practice != nil { practiceProgress?(.opened) }
                 if result.libraries.first?.condition == .loading {
                     Task {
@@ -295,11 +296,13 @@ final class SceneDriver: ObservableObject {
     }
 
     func press(_ what: PickerTouch, on drawing: PickerScene) {
+        // Practice stays inside Ibis. Without a pasteboard, no press can grant a copy.
+        let board: NSPasteboard? = practiceDestination == nil ? .general : nil
         if case let .button(id, _) = what {
             if id != "escape", window?.acceptsMenuChoice(drawing) == false { return }
-            ibis_native_pressed()
+            if board != nil { ibis_native_pressed() }
         }
-        let press = PickerPress(clipboardGuard: UInt64(NSPasteboard.general.changeCount),
+        let press = PickerPress(clipboardGuard: board.map { UInt64($0.changeCount) },
                                 opening: drawing.opening, scene: drawing.number, what: what)
         enqueue { [engine] revision in
             guard press.opening == revision else { return }
