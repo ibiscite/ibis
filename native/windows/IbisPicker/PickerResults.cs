@@ -6,8 +6,6 @@ using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
-using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
 
 namespace IbisPicker;
 
@@ -62,25 +60,14 @@ public sealed partial class PickerResultList : ListView
     }
 }
 
-public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null, string? note = null) : INotifyPropertyChanged
+public sealed class PickerResult(PickerRow row, string? note = null) : INotifyPropertyChanged
 {
     public PickerRow Row { get; } = row;
 
-    private readonly PickerAction? command = row.Command is { } id ? commands?.FirstOrDefault(action => action.Id == id) : null;
-    public string Shortcut => PickerKeys.Shown(command) ?? "";
-    public string? Refusal => command?.Refusal?.Text;
     /// <summary>A paper's title leads its row; a command is one plain line.</summary>
     public Windows.UI.Text.FontWeight TitleWeight => Row.IsReference ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
     public Visibility BylineVisibility => IsCommand ? Visibility.Collapsed : Visibility.Visible;
     public Visibility ReferenceVisibility => Row.IsReference ? Visibility.Visible : Visibility.Collapsed;
-    public string Glyph => command switch
-    {
-        { Checked: true } => "\uE73E",
-        { } action => action.Symbol,
-        _ => "",
-    };
-    public Visibility GlyphVisibility => Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-
     /// <summary>Who, where, when, and why it matched. The place of a found sentence says that better.</summary>
     public string Byline => IsCommand ? "" : Row.Sentence is not null
         ? ReferenceByline(Row, Note, ShowItemType)
@@ -115,12 +102,9 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     public string FlagLine => Flag?.Line ?? "";
     public Visibility FlagVisibility => Flag is null ? Visibility.Collapsed : Visibility.Visible;
 
-    public string PeekLabel => SettingsDeclaration.Text("peekNamed", Row.Title);
     public string AddedLabel => SettingsDeclaration.Text("cited");
     public Visibility AddedVisibility { get; private set; } = Visibility.Collapsed;
     internal bool IsCommand => Row.Command is not null;
-    public string ToggleLabel => SettingsDeclaration.Text(AddedVisibility == Visibility.Visible ? "removeNamed" : "addNamed", Row.Title);
-    public string ToggleGlyph => AddedVisibility == Visibility.Visible ? "" : "";
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void MarkAdded(bool added)
@@ -129,19 +113,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         if (AddedVisibility == visibility)
             return;
         AddedVisibility = visibility;
-        Changed(nameof(AddedVisibility), nameof(ToggleLabel), nameof(ToggleGlyph));
-    }
-
-    /// <summary>The Alt+number keycap laid over the row buttons while Alt is held, or none.</summary>
-    public string NumberKey { get; private set; } = "";
-    public Visibility NumberVisibility => NumberKey.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-
-    internal void ShowNumber(string? key)
-    {
-        if (NumberKey == (key ?? ""))
-            return;
-        NumberKey = key ?? "";
-        Changed(nameof(NumberKey), nameof(NumberVisibility));
+        Changed(nameof(AddedVisibility));
     }
 
     private void Changed(params string[] names)
@@ -152,13 +124,13 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
 
     /// <summary>
     /// What UI Automation reads for the row: the Mac's spoken label in the same order (title, flag, authors, venue,
-    /// date, note, match reasons, Cited, kind, key), or a command's name, details and key.
+    /// date, note, match reasons, Cited, kind, key), or a command's name.
     /// </summary>
     public override string ToString()
     {
         string? bylineKind = Row.ItemType is "dataset" or "software" ? Row.KindLabel : null;
         string?[] parts = IsCommand
-            ? [Row.Title, Refusal, Shortcut]
+            ? [Row.Title]
             : Row.Citation is not null ? [Row.Title, Row.FullByline]
             : [Row.Sentence is { } sentence ? string.Concat(sentence.Words.Select(word => word.Text)) : null,
                 Row.Title, FlagTitle, .. Row.Authors, Row.Journal, bylineKind, Row.DateText, Note, .. Row.MatchReasons,
@@ -166,10 +138,8 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         return string.Join(", ", parts.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => $"\u2068{part}\u2069"));
     }
 
-    internal bool Matches(PickerRow next, string? nextNote, PickerAction[]? commands) =>
-        Row.Command == next.Command && (next.Command is not { } id ||
-            (commands?.FirstOrDefault(action => action.Id == id) is { } current &&
-             Shortcut == (PickerKeys.Shown(current) ?? "") && Refusal == current.Refusal?.Text)) &&
+    internal bool Matches(PickerRow next, string? nextNote) =>
+        Row.Command == next.Command &&
         Row.Id == next.Id && Row.Title == next.Title && Row.Flag == next.Flag &&
         (Row.Citation is null ? next.Citation is null : next.Citation is not null &&
             Row.Citation.Nodes.SelectMany(node => node.Content)
@@ -182,9 +152,8 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         Row.DateText == next.DateText && Row.ItemType == next.ItemType && Row.KindLabel == next.KindLabel && Note == nextNote;
 }
 
-public sealed class PickerResultGroup(PickerSection section, PickerAction[]? commands = null,
-    IReadOnlyDictionary<ItemRef, string>? notes = null, bool first = false)
-    : List<PickerResult>(section.Rows.Select(row => new PickerResult(row, commands, notes?.GetValueOrDefault(row.Id)))), INotifyPropertyChanged
+public sealed class PickerResultGroup(PickerSection section, IReadOnlyDictionary<ItemRef, string>? notes = null, bool first = false)
+    : List<PickerResult>(section.Rows.Select(row => new PickerResult(row, notes?.GetValueOrDefault(row.Id)))), INotifyPropertyChanged
 {
     private PickerSectionKind Kind { get; } = section.Kind;
     private string? Title { get; } = section.Title;
@@ -210,10 +179,8 @@ public sealed class PickerResultGroup(PickerSection section, PickerAction[]? com
         PropertyChanged?.Invoke(this, new(nameof(SearchHint)));
     }
 
-    /// <summary>The engine names a command group; otherwise the palette takes the Actions heading rather than a match kind.</summary>
-    public string Label => Title ?? ((section.Rows.FirstOrDefault()?.Command is null ? null : commands)?.FirstOrDefault(action => action.Id == PickerActionId.Actions)?.Label is { } actions
-        ? actions.TrimEnd('…', '.')
-        : SettingsDeclaration.Text(Kind switch
+    /// <summary>The engine names a group itself, or its kind does.</summary>
+    public string Label => Title ?? SettingsDeclaration.Text(Kind switch
     {
         PickerSectionKind.Chosen => "chosenReferences",
         PickerSectionKind.Best => "best",
@@ -222,30 +189,26 @@ public sealed class PickerResultGroup(PickerSection section, PickerAction[]? com
         PickerSectionKind.RecentlyAdded => "recentlyAdded",
         PickerSectionKind.Pasted => "pasted",
         _ => throw new ArgumentOutOfRangeException(nameof(Kind)),
-    }));
+    });
 
     /// <summary>What UI Automation reads for the group's heading, rather than the type name.</summary>
     public override string ToString() => Label;
 
-    internal bool Matches(PickerSection next, IReadOnlyDictionary<ItemRef, string> notes, PickerAction[]? commands) => Kind == next.Kind && Title == next.Title &&
+    internal bool Matches(PickerSection next, IReadOnlyDictionary<ItemRef, string> notes) => Kind == next.Kind && Title == next.Title &&
         Heading == (next.Heading is true) && Word == next.Word && More == next.More &&
         Count == next.Rows.Length &&
-        this.Zip(next.Rows, (result, row) => result.Matches(row, notes.GetValueOrDefault(row.Id), commands)).All(matches => matches);
+        this.Zip(next.Rows, (result, row) => result.Matches(row, notes.GetValueOrDefault(row.Id))).All(matches => matches);
 }
 
 public sealed partial class PickerWindow
 {
     private readonly CollectionViewSource resultsView = new() { IsSourceGrouped = true };
     private PickerResultGroup[] resultGroups = [];
-    private bool showingCommands;
-    // The Zotero highlight card shows until the person types, as on the Mac.
-    private bool highlightCardHidden;
-    private (ulong Revision, PickerSuggestion? Value)? completedSuggestion;
 
+    // The word is only typed: the engine reads it like any other search.
     private void WordClicked(object sender, RoutedEventArgs args)
     {
-        if (sender is Button { Tag: string word } && shownState?.Query == Search.Text &&
-            resultGroups.Any(group => group.Word == word))
+        if (sender is Button { Tag: string word } && Search.Text == fieldText && resultGroups.Any(group => group.Word == word))
         {
             Search.Text = word;
             Search.Select(word.Length, 0);
@@ -277,39 +240,35 @@ public sealed partial class PickerWindow
         }
     }
 
-    private void ShowResults(PickerState state)
+    /// <summary>Keep the native containers, focus and scroll position while only the mark moves.</summary>
+    private void ShowResults(PickerScene shown)
     {
-        // Keep the native containers, focus and scroll position while the engine moves the highlight.
-        var commands = state.Palette is not null || state.Screen.Sections.Any(section => section.Rows.Any(row => row.Command is not null))
-            ? state.Screen.Actions : null;
-        var notes = state.Citation.Where(entry => entry.Note is not null)
-            .GroupBy(entry => entry.Row.Id).ToDictionary(group => group.Key, group => group.First().Note!);
-        bool changed = resultGroups.Length != state.Screen.Sections.Length || showingCommands != (commands is not null) ||
-            resultGroups.Where((group, index) => !group.Matches(state.Screen.Sections[index], notes, commands)).Any();
-        if (changed)
+        var references = shown.Citation?.References ?? [];
+        var notes = references.Where(reference => reference.Note is not null)
+            .GroupBy(reference => reference.Item).ToDictionary(group => group.Key, group => group.First().Note!);
+        if (resultGroups.Length != shown.Sections.Length ||
+            resultGroups.Where((group, index) => !group.Matches(shown.Sections[index], notes)).Any())
         {
-            showingCommands = commands is not null;
-            resultGroups = state.Screen.Sections.Select((section, index) =>
-                new PickerResultGroup(section, commands, notes, first: index == 0 && state.Palette is null)).ToArray();
+            resultGroups = shown.Sections.Select((section, index) => new PickerResultGroup(section, notes, first: index == 0)).ToArray();
             resultsView.Source = resultGroups;
             Results.ItemsSource = resultsView.View;
         }
 
-        var added = state.Citation.Where(entry => entry.Added).Select(entry => entry.Row.Id).ToHashSet();
-        PickerResult? selected = null;
+        var added = references.Where(reference => reference.Added).Select(reference => reference.Item).ToHashSet();
+        PickerResult? marked = null;
+        ulong place = 0;
         foreach (var row in resultGroups.SelectMany(group => group))
         {
             row.ShowItemType = showItemType;
             row.MarkAdded(added.Contains(row.Row.Id));
-            if (row.Row.Id == state.Highlight)
-                selected = row;
+            if (place++ == shown.Marked)
+                marked = row;
         }
-
-        if (!ReferenceEquals(Results.SelectedItem, selected))
+        if (!ReferenceEquals(Results.SelectedItem, marked))
         {
-            Results.SelectedItem = selected;
-            if (selected is not null)
-                Results.ScrollIntoView(selected);
+            Results.SelectedItem = marked;
+            if (marked is not null)
+                Results.ScrollIntoView(marked);
         }
     }
 
@@ -318,178 +277,18 @@ public sealed partial class PickerWindow
         resultGroups = [];
         Results.ItemsSource = null;
         resultsView.Source = null;
-        ShowHighlightCard(null);
     }
 
-    private PickerSuggestion? HighlightSuggestion(PickerState? state) =>
-        state is not null && completedSuggestion is { } result && result.Revision == state.Revision
-            ? result.Value : state?.Suggestion;
-
-    private void ApplyPickerChange(PickerEngine origin, Event change)
+    /// <summary>The place of a row over every section, as the scene counts it.</summary>
+    private ulong? PlaceOf(PickerResult result)
     {
-        if (!ReferenceEquals(engine, origin) || closing.IsCancellationRequested)
-            return;
-        switch (change)
-        {
-            case EventSuggestion suggestion when shownState is null || suggestion.Revision >= shownState.Revision:
-                completedSuggestion = (suggestion.Revision, suggestion.Suggestion);
-                if (shownState?.Revision == suggestion.Revision && AppWindow.IsVisible && !InputPending)
-                    ShowHighlightCard(shownState);
-                break;
-            case EventPicker { State: var state }:
-                // Its turn comes after the reply it follows. Input typed since then has its own reply.
-                Enqueue(_ =>
-                {
-                    if (!InputPending && !Practicing)
-                        ApplyReply(state, libraryRevision, inputRevision);
-                    return Task.CompletedTask;
-                });
-                break;
-            case EventPeek { IncludePdf: false } peek when peekRequest is { } request && request.Revision == peek.Revision &&
-                request.Item == peek.Item && shownState?.Screen.PeekTarget is { } row && CurrentPeek(request):
-                peekDetails = peek.Peek;
-                ShowPeek(row, peekDetails);
-                break;
-        }
+        int index = resultGroups.SelectMany(group => group).ToList().IndexOf(result);
+        return index < 0 ? null : (ulong)index;
     }
 
-    private async void SuggestClipboard(object sender, RoutedEventArgs args)
+    private void ChooseResult(PickerResult result)
     {
-        long input = inputRevision, source = libraryRevision;
-        uint sequence = ScreenSnip.GetClipboardSequenceNumber();
-        string text = "";
-        try
-        {
-            var content = Clipboard.GetContent();
-            if (content.Contains(StandardDataFormats.StorageItems))
-            {
-                var items = await content.GetStorageItemsAsync();
-                if (items.Count == 1 && items[0] is StorageFile file)
-                    text = file.Path;
-            }
-            else if (content.Contains(StandardDataFormats.Text))
-                text = await content.GetTextAsync();
-            else if (content.Contains(StandardDataFormats.WebLink))
-                text = (await content.GetWebLinkAsync()).AbsoluteUri;
-        }
-        catch (Exception) { return; }
-        if (input == inputRevision && source == libraryRevision && AppWindow.IsVisible && active &&
-            sequence == ScreenSnip.GetClipboardSequenceNumber())
-        {
-            highlightCardHidden = false;
-            SubmitAct(new PickerIntentSuggest(PickerSuggestionKind.Clipboard, text.Length <= 2048 ? text : ""));
-        }
-    }
-
-    private void DismissSuggestionClicked(object sender, RoutedEventArgs args)
-    {
-        SubmitAct(new PickerIntentDismissSuggestion());
-        Search.Focus(FocusState.Programmatic);
-    }
-
-    private void ShowHighlightCard(PickerState? state)
-    {
-        var card = highlightCardHidden || opening || Practicing ? null : HighlightSuggestion(state);
-        HighlightCard.Visibility = card is null ? Visibility.Collapsed : Visibility.Visible;
-        if (card is not null)
-        {
-            HighlightExcerpt.Text = card.Excerpt;
-            HighlightSource.Text = string.Join(" · ", new[] { card.Page, card.Citation }.Where(part => !string.IsNullOrEmpty(part)));
-            DismissSuggestion.Content = SettingsDeclaration.Text("dismissSuggestion");
-            HighlightCite.Content = card.ActionLabel;
-            AutomationProperties.SetName(HighlightCite, card.ActionLabel);
-            AutomationProperties.SetHelpText(HighlightCite, card.Excerpt);
-        }
-    }
-
-    /// <summary>
-    /// Alt+1 to 9: highlight that visible row and deliver it, as the Mac's Command+number does. Rows count
-    /// from the top of the list as it is scrolled.
-    /// </summary>
-    private bool QuickPick(int number)
-    {
-        if (!Search.IsEnabled || palette is not null || Practicing || InputPending)
-            return false;
-        var visible = VisibleRows();
-        if (number > visible.Count)
-            return false;
-        BeginInput();
-        Press(clicked: visible[number - 1].Row.Id);
-        return true;
-    }
-    /// <summary>The reference rows wholly in view, top to bottom: the rows Alt+1 to 9 reach.</summary>
-    private List<PickerResult> VisibleRows()
-    {
-        if (peekSide == PeekSide.Inline || Results.Visibility != Visibility.Visible || Results.ItemsPanelRoot is not { } panel)
-            return [];
-        return panel.Children.OfType<ListViewItem>()
-            .Select(item => (Item: item, Top: item.TransformToVisual(Results).TransformPoint(default).Y))
-            .Where(row => row.Top >= -1 && row.Top + row.Item.ActualHeight <= Results.ActualHeight + 1 &&
-                row.Item.Content is PickerResult { IsCommand: false })
-            .OrderBy(row => row.Top).Select(row => (PickerResult)row.Item.Content).ToList();
-    }
-
-    /// <summary>Alt+1 to 9 over the first nine visible rows, or none.</summary>
-    private void ShowRowNumbers(bool show)
-    {
-        var numbered = show && Search.IsEnabled && palette is null && !Practicing ? VisibleRows().Take(9).ToList() : new List<PickerResult>();
-        foreach (var result in Results.Items.OfType<PickerResult>())
-        {
-            int index = numbered.IndexOf(result);
-            result.ShowNumber(index < 0 ? null : $"Alt+{index + 1}");
-        }
-    }
-
-    /// <summary>A row's Add or Remove target, at the trailing edge, for the mouse; search keeps the keyboard.</summary>
-    private void RowToggleClicked(object sender, RoutedEventArgs args)
-    {
-        if ((sender as FrameworkElement)?.DataContext is not PickerResult { Row.IsReference: true } result || !Search.IsEnabled)
-            return;
-        SubmitAct(new PickerIntentToggle(result.Row.Id));
-        Search.Focus(FocusState.Programmatic);
-    }
-
-    private void RowPeekClicked(object sender, RoutedEventArgs args)
-    {
-        if (sender is not Button { DataContext: PickerResult { Row.IsReference: true } result } ||
-            applying || InputPending || !Search.IsEnabled || Practicing || mode != PickerMode.Results || palette is not null ||
-            shownState is not { } state || state.Query != Search.Text || !resultGroups.Any(group => group.Contains(result)))
-            return;
-
-        Search.Focus(FocusState.Programmatic);
-        var item = result.Row.Id;
-        if (state.Highlight == item && state.Screen.PeekTarget?.Id == item)
-        {
-            if (CanRun(PickerActionId.Peek))
-                TogglePeek();
-            return;
-        }
-
-        // Let the engine select the hovered paper first. A newer search or
-        // a refused selection must never open the previous paper instead.
-        ChooseResult(result);
-        long source = libraryRevision, input = inputRevision;
-        Enqueue(_ =>
-        {
-            if (IsCurrent(source, input) && !InputPending && AppWindow.IsVisible && mode == PickerMode.Results &&
-                palette is null && !Practicing && shownState?.Highlight == item &&
-                shownState.Screen.PeekTarget?.Id == item && CanRun(PickerActionId.Peek))
-            {
-                peekOverride = true;
-                UpdatePeek();
-            }
-            return Task.CompletedTask;
-        });
-    }
-
-    private void HighlightCiteClicked(object sender, RoutedEventArgs args)
-    {
-        if (shownState is not { } state || HighlightSuggestion(state) is not { } card)
-            return;
-        if (card.Kind == PickerSuggestionKind.DocumentLibrary)
-            SubmitAct(new PickerIntentUseDocumentLibrary(state.Revision));
-        else if (Search.IsEnabled)
-            SubmitAct(new PickerIntentCiteSuggestion(card.Offer));
-        Search.Focus(FocusState.Programmatic);
+        if (PlaceOf(result) is { } row)
+            Press(new PickerTouchRow(row));
     }
 }

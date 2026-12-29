@@ -64,7 +64,7 @@ internal sealed partial class DemoWindow : Window
     private readonly Dictionary<string, HomeCitation[]> citations = [];
     private HomeReport? report;
     private HomeShare? pack;
-    private PickerState? state;
+    private PickerScene? scene;
 
     private DemoTab Tab => Words.Tabs.First(tab => tab.Id == selected);
     private bool Presenting => stop is not null;
@@ -232,14 +232,14 @@ internal sealed partial class DemoWindow : Window
             return;
         }
         target = selected;
-        state = null;
+        scene = null;
         picker.Summon();
     }
 
     /// <summary>Takes a granted citation at the cursor, as a paste into that app would.</summary>
-    internal void Insert(PickerDeliverResult grant)
+    internal void Insert(PickerHandOver grant)
     {
-        bool entry = state?.Screen.Preview?.Entry?.Text == grant.Text;
+        bool entry = (scene?.Panel as PickerPanelPaper)?.Paper.Entry?.Text == grant.Text;
         var document = documents[target].Document;
         var at = document.Selection;
         string before = "";
@@ -270,8 +270,8 @@ internal sealed partial class DemoWindow : Window
         else
         {
             Record(DemoEvent.Cite);
-            if (state?.Citation.Length > 1) Record(DemoEvent.Add);
-            if (state?.Citation.Any(cited => cited.Details.Locator is not null) == true) Record(DemoEvent.Locator);
+            if (scene?.Citation?.References.Length > 1) Record(DemoEvent.Add);
+            if (scene?.Citation?.References.Any(cited => cited.Details.Locator is not null) == true) Record(DemoEvent.Locator);
         }
         if (selected != target)
         {
@@ -305,14 +305,15 @@ internal sealed partial class DemoWindow : Window
 
     // The tour
 
-    internal void Observe(PickerState shown)
+    internal void Observe(PickerScene shown)
     {
-        if (shown.Palette is not null)
+        if (shown.Panel is PickerPanelMenu)
             Record(DemoEvent.Commands);
-        if (state?.Format is { } before && shown.Format is { } now && now != before)
+        if (shown.Panel is PickerPanelPaper)
+            Record(DemoEvent.Peek);
+        if (scene is { Format: var before } && before != shown.Format)
             Record(DemoEvent.Format);
-        // A state that has no format yet keeps the one the picker opened with.
-        state = shown.Format is null ? shown with { Format = state?.Format } : shown;
+        scene = shown;
     }
 
     internal void Record(DemoEvent step)

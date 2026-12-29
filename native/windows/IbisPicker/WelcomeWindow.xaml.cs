@@ -26,7 +26,6 @@ public sealed partial class WelcomeWindow : Window
     private Style Look(string key) => (Style)Layout.Resources[key];
     private readonly WelcomeSession session;
     private readonly Action enableShortcut;
-    private readonly Action tryPractice;
     private readonly Action<SettingsRows, SettingsChangeRequest> submit;
     private readonly SemaphoreSlim turns = new(1);
     private readonly CancellationTokenSource closing = new();
@@ -46,12 +45,10 @@ public sealed partial class WelcomeWindow : Window
     private OnboardingPlace Place => Words.Places.First(p => p.Id == State.Place);
     private OnboardingMoment Moment => Words.Moments.First(m => m.Id == State.Moment);
     internal bool WaitingForShortcut => !navigating && session.State is { Instruction: PracticeProgress.Opened } && !Rows.Recording;
-    internal PickerPracticeOpenRequest Practice => new(SettingsDeclaration.Language, State.Output,
-        Moment.Instructions.FirstOrDefault(i => i.Event == PracticeProgress.Typed)?.Key);
 
     internal WelcomeWindow(WelcomeSession session, bool firstRun,
         Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, SettingsLibrarySourceId> chooseFile,
-        Action reloadLibrary, OpeningShortcutHost opening, Action enableShortcut, Action tryPractice)
+        Action reloadLibrary, OpeningShortcutHost opening, Action enableShortcut)
     {
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
@@ -60,7 +57,6 @@ public sealed partial class WelcomeWindow : Window
         this.firstRun = firstRun;
         this.submit = submit;
         this.enableShortcut = enableShortcut;
-        this.tryPractice = tryPractice;
         Setup.Resources["SettingsCardWrapThreshold"] = LayoutTokens.WelcomeWidth / 2 * system.TextScaleFactor;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening)
         {
@@ -132,7 +128,8 @@ public sealed partial class WelcomeWindow : Window
         switch (reply.Effect)
         {
             case WelcomeEffect.Practice:
-                tryPractice();
+                // The practice comes back with the new picker. Until then its page goes on, never into a dead end.
+                Progress(new WelcomeActionSkip());
                 return;
             case WelcomeEffect.Finish:
                 saving = true;

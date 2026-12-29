@@ -8,7 +8,7 @@ namespace IbisPicker;
 internal sealed record PasteTarget(string App, string? Identity, string? Name, string? Site, CopyReason? Refusal);
 
 /// <summary>One showing's capture: its generation, and the app to paste into when there was one.</summary>
-internal sealed record NativeCapture(ulong Generation, PasteTarget? Target, nint Window, string? Selection = null, PickerIntent? Clue = null);
+internal sealed record NativeCapture(ulong Generation, PasteTarget? Target, nint Window, string? Selection = null);
 
 // The Win32 effects live in Rust (crates/ibis-native-ffi/src/windows.rs): the
 // capture, the checked clipboard write and the one Ctrl+V. The engine decides
@@ -38,8 +38,7 @@ internal static class NativePaste
                     CopyReasonConverter.Parse(Read("refusal"))) : null;
             nint window = root.TryGetProperty("window", out var handle) && handle.TryGetUInt64(out ulong raw)
                 ? unchecked((nint)raw) : 0;
-            var clue = Read("browser") is { } link ? new PickerIntentSuggest(PickerSuggestionKind.Browser, link) : null;
-            return new NativeCapture(value, target, window, Read("selection"), clue);
+            return new NativeCapture(value, target, window, Read("selection"));
         }
         catch (JsonException)
         {
@@ -83,9 +82,17 @@ internal static class NativePaste
             Utf8 Borrow(int index) => buffers[index] is { } bytes
                 ? new Utf8(pins[index].AddrOfPinnedObject(), (nuint)bytes.Length)
                 : default;
-            return await DeliveryPresses.WriteAsync(current, () =>
-                ibis_native_write(request, Borrow(0), Borrow(1), Borrow(2), paste ? (byte)1 : (byte)0,
-                    paste && giveBack ? (byte)1 : (byte)0, Marshal.GetFunctionPointerForDelegate(authorized)), token);
+            // Only a busy clipboard leaves the request and its original count unspent.
+            while (current())
+            {
+                token.ThrowIfCancellationRequested();
+                uint receipt = ibis_native_write(request, Borrow(0), Borrow(1), Borrow(2), paste ? (byte)1 : (byte)0,
+                    paste && giveBack ? (byte)1 : (byte)0, Marshal.GetFunctionPointerForDelegate(authorized));
+                if (receipt != uint.MaxValue)
+                    return receipt == 0 && !current() ? null : receipt;
+                await Task.Delay(10, token);
+            }
+            return null;
         }
         finally
         {

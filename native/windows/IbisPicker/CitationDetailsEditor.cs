@@ -17,32 +17,41 @@ internal sealed class CitationDetailsEditor
     private PickerDetails details;
     private bool showingForms;
 
-    internal PickerEditTarget Target { get; }
+    private readonly ulong place;
+    private readonly string id;
+    // What the fields showed at first and everything typed since.
+    private readonly HashSet<PickerDetails> known;
     internal StackPanel Content { get; } = new() { Width = 300, Spacing = DesignTokens.GapRelated };
 
-    internal CitationDetailsEditor(PickerEntry entry, PickerLocator[] locators, bool showItemType, Action<PickerDetails> changed)
+    internal CitationDetailsEditor(ulong place, PickerReference reference, PickerRow? row, PickerLocator[] locators,
+        bool showItemType, Action<PickerDetails> changed)
     {
-        Target = entry.EditTarget;
-        details = entry.Details;
+        this.place = place;
+        id = reference.Id;
+        details = reference.Details;
+        known = [details];
         this.changed = changed;
 
-        var title = new TextBlock { Text = entry.Row.Title, TextWrapping = TextWrapping.Wrap, MaxLines = 2 };
+        var title = new TextBlock { Text = reference.Label, TextWrapping = TextWrapping.Wrap, MaxLines = 2 };
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
         Content.Children.Add(title);
-        var kind = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapTight };
-        if (showItemType)
+        if (row is not null)
         {
-            var icon = new FontIcon { Glyph = CommandGlyphs.ForType(entry.Row.Kind, entry.Row.ItemType), FontSize = DesignTokens.IconControl };
-            AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
-            kind.Children.Add(icon);
+            var kind = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapTight };
+            if (showItemType)
+            {
+                var icon = new FontIcon { Glyph = CommandGlyphs.ForType(row.Kind, row.ItemType), FontSize = DesignTokens.IconControl };
+                AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+                kind.Children.Add(icon);
+            }
+            var type = Themed.SecondaryText("CaptionTextBlockStyle");
+            type.Text = row.KindLabel;
+            kind.Children.Add(type);
+            Content.Children.Add(kind);
         }
-        var type = Themed.SecondaryText("CaptionTextBlockStyle");
-        type.Text = entry.Row.KindLabel;
-        kind.Children.Add(type);
-        Content.Children.Add(kind);
 
         locatorKind.ItemsSource = locators;
-        locatorKind.SelectedItem = locators.FirstOrDefault(option => option.Term == entry.LocatorKind);
+        locatorKind.SelectedItem = locators.FirstOrDefault(option => option.Term == reference.LocatorKind);
         AutomationProperties.SetName(locatorKind, SettingsDeclaration.Text("locatorType"));
         locatorValue.Text = details.Locator?.Value ?? "";
         SetLocatorName();
@@ -73,6 +82,10 @@ internal sealed class CitationDetailsEditor
                 Update(details with { Form = choice.Form == CitationForm.Normal ? null : choice.Form });
         };
     }
+
+    /// <summary>Whether these fields still say what the scene says, or are ahead of it.</summary>
+    internal bool Shows(ulong shown, PickerReference reference) =>
+        shown == place && reference.Id == id && known.Contains(reference.Details);
 
     internal bool Tab(Control origin, PickerDetailControl[] order, bool backwards, Func<bool> close)
     {
@@ -141,6 +154,7 @@ internal sealed class CitationDetailsEditor
         if (details == next)
             return;
         details = next;
+        known.Add(next);
         changed(next);
     }
 

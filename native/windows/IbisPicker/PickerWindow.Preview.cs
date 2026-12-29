@@ -32,14 +32,8 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void OpenPreviewFor(ItemRef item, string? printed = null, bool asksPage = false,
-        PreviewWireAnchor? handoff = null, ulong? peek = null, string? words = null) =>
-        OpenPreviewWindow(WinPreviewTarget.Reference(item), printed, libraryFile: openedLibrary?.File,
-            fromPicker: AppWindow.IsVisible, asksPage: asksPage, handoff: handoff, peek: peek, words: words);
-
     private void OpenPreviewWindow(WinPreviewTarget target, string? printed = null, string? find = null,
-        string? libraryFile = null, bool fromPicker = false, bool asksPage = false,
-        PreviewWireAnchor? handoff = null, ulong? peek = null, string? words = null)
+        string? libraryFile = null, bool fromPicker = false, string? words = null)
     {
         if (closing.IsCancellationRequested)
             return;
@@ -77,7 +71,7 @@ public sealed partial class PickerWindow
                     if (reusable && doc.Reference is { } item)
                         previewRequests.TryAdd((WinPreviewTarget.Reference(item), libraryFile), candidate);
                     return true;
-                }, handoff, peek, asksPage, words);
+                }, words: words);
             previewWindows.Add(reader);
             if (reusable) previewRequests[request] = reader;
             reader.Closed += (_, _) =>
@@ -95,8 +89,7 @@ public sealed partial class PickerWindow
                 if (!closing.IsCancellationRequested && AppWindow.IsVisible)
                 {
                     Activate();
-                    if (peekSide is null || peekShowButton?.Focus(FocusState.Programmatic) != true)
-                        Search.Focus(FocusState.Programmatic);
+                    Search.Focus(FocusState.Programmatic);
                 }
             };
             ApplyAppearance(reader);
@@ -140,20 +133,13 @@ public sealed partial class PickerWindow
         }
     }
 
+    /// <summary>The reader added a page. The scene brings it; the person goes on in the picker.</summary>
     private void RefreshPreviewCitation(PickerEngine origin)
     {
-        long source = libraryRevision, input = inputRevision;
-        Enqueue(async connected =>
-        {
-            if (!ReferenceEquals(connected, origin) || !AppWindow.IsVisible)
-                return;
-            ApplyReply(await connected.PickerFormatAsync(new(), closing.Token), source, input);
-            if (AppWindow.IsVisible)
-            {
-                Activate();
-                Search.Focus(FocusState.Programmatic);
-            }
-        });
+        if (!ReferenceEquals(engine, origin) || !AppWindow.IsVisible)
+            return;
+        Activate();
+        Search.Focus(FocusState.Programmatic);
     }
 
     private void ChoosePreviewFile()

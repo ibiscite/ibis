@@ -1,0 +1,394 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+
+namespace IbisPicker;
+
+// The engine sends the whole window as one scene. This draws it and remembers nothing but the search text on its way,
+// the keyboard focus and what is scrolled.
+public sealed partial class PickerWindow
+{
+    private bool showItemType;
+    private SearchIcon searchIcon = SearchIcon.Bird;
+    private ulong? shownSay;
+    // WinUI reads a notice out as it opens.
+    private bool noticeOpened;
+
+    private void ConfigureScene()
+    {
+        Results.Choose = ChooseResult;
+        Search.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => searchSelectionIsSeeded = false), true);
+        TrackFlyout(rowMenu);
+        NoticeBar.CloseButtonClick += (_, _) =>
+        {
+            if (scene?.Says.FirstOrDefault()?.Close is { } close)
+                PressButton(close);
+        };
+        Layout.ActualThemeChanged += (_, _) => ShowCitation(scene?.Citation);
+        ShowScene(null);
+    }
+
+    private PickerButton? Named(string? id) =>
+        id is null ? null : scene?.Buttons.FirstOrDefault(button => button.Id == id);
+
+    private PickerButton[] Named(IEnumerable<string>? ids) => (ids ?? []).Select(Named).OfType<PickerButton>().ToArray();
+
+    private void Draw(PickerScene next)
+    {
+        bool cited = scene?.Citation?.Text != next.Citation?.Text || scene?.Format != next.Format;
+        scene = next;
+        demo?.Observe(next);
+        SetField(next.Field);
+        ShowScene(next);
+        Announce(next);
+        TellOutside(next);
+        if (pendingDrop is { } dropped)
+        {
+            pendingDrop = null;
+            Press(new PickerTouchDrop(dropped));
+        }
+        if (cited)
+            foreach (var reader in previewWindows) reader.PickerChanged();
+    }
+
+    /// <summary>Null is a window that waits for its first scene.</summary>
+    private void ShowScene(PickerScene? shown)
+    {
+        if (shown is null)
+            ClearResults();
+        else
+            ShowResults(shown);
+        ShowPrompt(shown?.Field.Prompt ?? SettingsDeclaration.Text("search"));
+        ShowFilters(shown?.Filters ?? []);
+        ShowEmpty(shown?.Empty);
+        ShowClue(shown?.Clue);
+        ShowSay(shown?.Says.FirstOrDefault());
+        ShowCitation(shown?.Citation);
+        ShowFooter(shown);
+        ShowPanel(shown);
+        ShowBands();
+        ApplyPin(shown?.Stays is true);
+    }
+
+    /// <summary>The engine's text for the search. What was typed since then wins.</summary>
+    private void SetField(PickerFieldText field)
+    {
+        if (field.Set is not { } set || set.Id == appliedText || composing || Search.Text != fieldText || set.After != typed)
+            return;
+        appliedText = set.Id;
+        fieldText = set.Text;
+        if (Search.Text != set.Text)
+            Search.Text = set.Text;
+        if (set.Selected)
+            Search.SelectAll();
+        else
+            Search.Select(set.Text.Length, 0);
+        searchSelectionIsSeeded = set.Selected;
+    }
+
+    private void ShowPrompt(string prompt)
+    {
+        if (Search.PlaceholderText == prompt)
+            return;
+        Search.PlaceholderText = prompt;
+        AutomationProperties.SetName(Search, prompt);
+    }
+
+    private void ShowSearchMark(SearchIcon icon)
+    {
+        searchIcon = icon;
+        UIElement? mark = icon switch
+        {
+            SearchIcon.Bird => IbisSearchMark,
+            SearchIcon.Magnifier => MagnifierMark,
+            SearchIcon.None => null,
+        };
+        foreach (var child in SearchMarkSlot.Children)
+            child.Visibility = child == mark ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static Visibility Shown(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
+
+    // Buttons
+
+    /// <summary>One button of the scene. One that can't be used now looks so, and pressing it says why.</summary>
+    private Button SceneButton(PickerButton button, bool accent = false, bool keys = false)
+    {
+        string label = button.Short ?? button.Label;
+        var words = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        TrackPickerText(words);
+        string key = button.Keys.FirstOrDefault() is { } chord ? PickerKeys.Shown(chord) : "";
+        var made = new Button { Tag = button.Id };
+        if (accent)
+            made.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+        if (keys && key.Length > 0)
+        {
+            var cap = new TextBlock { Text = key, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 };
+            AutomationProperties.SetAccessibilityView(cap, AccessibilityView.Raw);
+            TrackPickerText(cap);
+            made.Content = new PickerButtonLabel { Children = { words, cap } };
+        }
+        else
+            made.Content = words;
+        Describe(made, button, key);
+        made.Click += (_, _) => PressButton(button.Id);
+        return made;
+    }
+
+    private static void Describe(ButtonBase made, PickerButton button, string key)
+    {
+        if (made.Content is UIElement content)
+            content.Opacity = button.Off is null ? 1 : 0.45;
+        AutomationProperties.SetName(made, button.Label);
+        AutomationProperties.SetHelpText(made, button.Off ?? button.Description ?? "");
+        AutomationProperties.SetAcceleratorKey(made, key);
+        string tip = button.Off ?? button.Description ?? button.Label;
+        ToolTipService.SetToolTip(made, key.Length == 0 ? tip : $"{tip} ({key})");
+    }
+
+    /// <summary>The same buttons stay in place, so a scene that arrives between press and release loses no click.
+    /// New ones keep the keyboard on the button that had it.</summary>
+    private void ShowButtons(Panel host, PickerButton[] buttons, bool accentFirst = false, bool keys = false)
+    {
+        if (host.Tag is PickerButton[] shown && shown.Length == buttons.Length && shown.Zip(buttons).All(pair => Same(pair.First, pair.Second)))
+            return;
+        host.Tag = buttons;
+        string? focused = host.Children.OfType<Button>().FirstOrDefault(button => button.FocusState != FocusState.Unfocused)?.Tag as string;
+        host.Children.Clear();
+        foreach (var button in buttons)
+            host.Children.Add(SceneButton(button, accentFirst && host.Children.Count == 0, keys));
+        if (focused is not null &&
+            host.Children.OfType<Button>().FirstOrDefault(button => button.Tag as string == focused)?.Focus(FocusState.Programmatic) != true)
+            Search.Focus(FocusState.Programmatic);
+    }
+
+    private static bool Same(PickerButton one, PickerButton other) =>
+        one with { Keys = other.Keys } == other && one.Keys.Select(PickerKeys.Written).SequenceEqual(other.Keys.Select(PickerKeys.Written));
+
+    private void ShowFooter(PickerScene? shown)
+    {
+        ShowButtons(FooterButtons, Named(shown?.Footer.Where(id => id != shown.Main)), keys: true);
+        FormatLabel.Text = shown?.Format ?? "";
+        FormatLabel.Visibility = Shown(FormatLabel.Text.Length > 0);
+        ToolTipService.SetToolTip(FormatLabel, FormatLabel.Text);
+        var main = Named(shown?.Main);
+        MainButton.Visibility = Shown(main is not null);
+        MainButton.Tag = main?.Id;
+        if (main is null)
+            return;
+        MainLabel.Text = main.Short ?? main.Label;
+        MainCap.Visibility = Shown(main.Keys.Any(key => PickerKeys.Written(key) == "Return"));
+        Describe(MainButton, main, main.Keys.FirstOrDefault() is { } key ? PickerKeys.Shown(key) : "");
+    }
+
+    private void MainClicked(object sender, RoutedEventArgs args)
+    {
+        if (MainButton.Tag is string id)
+            PressButton(id);
+    }
+
+    // The bands, from the search down
+
+    /// <summary>The finished filters of the search, each with a cross that takes it away.</summary>
+    private void ShowFilters(PickerChip[] filters)
+    {
+        FilterRow.Visibility = Shown(filters.Length > 0);
+        if (Filters.Tag is PickerChip[] shown && shown.SequenceEqual(filters))
+            return;
+        Filters.Tag = filters;
+        // The keys go back to the search before the button that has them goes away.
+        if (Filters.Children.OfType<Button>().Any(chip => chip.FocusState != FocusState.Unfocused))
+            Search.Focus(FocusState.Programmatic);
+        Filters.Children.Clear();
+        foreach (var filter in filters)
+        {
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapTight };
+            content.Children.Add(new TextBlock { Text = filter.Label });
+            content.Children.Add(new FontIcon { Glyph = "\uE711", FontSize = 12 });
+            var chip = new Button { Content = content };
+            string remove = Named(filter.Button)?.Label ?? filter.Label;
+            AutomationProperties.SetName(chip, remove);
+            ToolTipService.SetToolTip(chip, remove);
+            chip.Click += (_, _) =>
+            {
+                Search.Focus(FocusState.Programmatic);
+                PressButton(filter.Button);
+            };
+            Filters.Children.Add(chip);
+        }
+    }
+
+    private void ShowEmpty(PickerNothing? empty)
+    {
+        string before = EmptyTitle.Text;
+        EmptyTitle.Text = empty?.Title ?? "";
+        EmptyDetail.Text = empty?.Detail ?? "";
+        EmptyDetail.Visibility = Shown(EmptyDetail.Text.Length > 0);
+        ShowButtons(EmptyButtons, Named(empty?.Buttons), accentFirst: true, keys: true);
+        // The engine already announces the result count for a typed search.
+        if (empty is not null && scene?.Count is null && before != empty.Title && AppWindow.IsVisible)
+            FrameworkElementAutomationPeer.CreatePeerForElement(EmptyTitle)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    private void ShowClue(PickerClue? clue)
+    {
+        ClueCard.Visibility = Shown(clue is not null);
+        ClueTitle.Text = clue?.Title ?? "";
+        ClueDetail.Text = clue?.Detail ?? "";
+        ClueDetail.Visibility = Shown(ClueDetail.Text.Length > 0);
+        ShowButtons(ClueButtons, Named(clue?.Buttons), accentFirst: true, keys: true);
+    }
+
+    /// <summary>The first thing the engine has to say; the next one shows once it is gone.</summary>
+    private void ShowSay(PickerSay? say)
+    {
+        noticeOpened = say is not null && !NoticeBar.IsOpen;
+        if (say is null)
+        {
+            shownSay = null;
+            NoticeBar.IsOpen = false;
+            NoticeBar.ActionButton = null;
+            NoticeBar.Content = null;
+            NoticeBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var buttons = Named(say.Buttons);
+        NoticeBar.Severity = say.Kind switch
+        {
+            PickerSayKind.Problem => InfoBarSeverity.Warning,
+            PickerSayKind.Done => InfoBarSeverity.Success,
+            _ => InfoBarSeverity.Informational,
+        };
+        NoticeBar.Message = say.Text;
+        NoticeBar.IsClosable = say.Close is not null;
+        if (shownSay != say.Id || NoticeBar.Tag is not PickerButton[] shown || shown.Length != buttons.Length ||
+            !shown.Zip(buttons).All(pair => Same(pair.First, pair.Second)))
+        {
+            NoticeBar.Tag = buttons;
+            NoticeBar.ActionButton = buttons.Length > 0 ? SceneButton(buttons[0]) : null;
+            if (buttons.Length > 1)
+            {
+                var more = new PickerFooter();
+                foreach (var button in buttons.Skip(1))
+                    more.Children.Add(SceneButton(button));
+                NoticeBar.Content = more;
+            }
+            else
+                NoticeBar.Content = null;
+        }
+        shownSay = say.Id;
+        NoticeBar.Visibility = Visibility.Visible;
+        NoticeBar.IsOpen = true;
+    }
+
+    /// <summary>What lies over the list hides it. The notice floats over the results, and stands below anything else.</summary>
+    private void ShowBands()
+    {
+        bool empty = scene?.Empty is not null;
+        bool covered = PanelArea.Visibility == Visibility.Visible || MenuArea.Visibility == Visibility.Visible;
+        EmptyLibrary.Visibility = Shown(empty && !covered);
+        Results.Visibility = Shown(!empty && !covered);
+        SuggestionArea.Visibility = ClueArea.Visibility = Shown(!covered);
+        CitationFooter.Visibility = Shown(scene is not null &&
+            (FooterButtons.Children.Count > 0 || FormatLabel.Text.Length > 0 || MainButton.Visibility == Visibility.Visible));
+        Grid.SetRow(NoticeBar, Results.Visibility == Visibility.Visible ? Grid.GetRow(Results) : FooterRow(PickerFooterBand.Notice));
+        ShowHint();
+        ShowStatusLine();
+    }
+
+    /// <summary>The keys for an empty search, over the first group, or alone where no group carries them.</summary>
+    private void ShowHint()
+    {
+        string? hint = Results.Visibility == Visibility.Visible && !NoticeBar.IsOpen ? scene?.Hint : null;
+        var first = resultGroups.FirstOrDefault();
+        bool inGroup = first?.HintVisibility == Visibility.Visible;
+        first?.ShowHint(inGroup ? hint : null);
+        EmptySearchKeys.Text = inGroup ? "" : hint ?? "";
+        EmptySearchKeys.Visibility = Shown(EmptySearchKeys.Text.Length > 0);
+        ToolTipService.SetToolTip(Search, hint);
+    }
+
+    /// <summary>
+    /// The status line sits where the citation goes, so the footer stays one band. A result count gives way to
+    /// the citation and to an empty state, which say more; what the window itself has to say always shows.
+    /// </summary>
+    private void ShowStatusLine()
+    {
+        bool citation = CitationPreviewButton.Visibility == Visibility.Visible;
+        string text = remark ?? (citation || EmptyLibrary.Visibility == Visibility.Visible ? "" : scene?.Count ?? "");
+        bool said = remark is not null && Status.Text != text;
+        Status.Text = text;
+        Status.Visibility = Shown(text.Length > 0);
+        CitationLine.Visibility = Shown(citation);
+        PreviewStrip.Visibility = Shown(citation || text.Length > 0);
+        if (said && AppWindow.IsVisible)
+            FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    // Speech
+
+    private ResultAnnouncement? pendingAnnouncement;
+
+    private sealed record ResultAnnouncement(string Search, string? Count, string? Selection, TimeSpan Delay);
+
+    private void CancelResultAnnouncement() => pendingAnnouncement = null;
+
+    private void Announce(PickerScene shown)
+    {
+        if (!active || !AppWindow.IsVisible || shown.Announcement is not { } change)
+            return;
+
+        var pending = pendingAnnouncement;
+        if (change.Results is { } results)
+        {
+            var count = results.Count;
+            var delay = TimeSpan.FromMilliseconds(results.DelayMs);
+            if (results.KeepCount && pending?.Count is { } previous && pending.Search == fieldText)
+            {
+                count = previous;
+                delay = pending.Delay;
+            }
+            pending = shown.Field.Typed == typed && (count is not null || results.Selection is not null)
+                ? new ResultAnnouncement(fieldText, count, results.Selection, delay)
+                : null;
+        }
+
+        if (change.Citation.Length != 0 || change.Notice is not null || change.Hint is not null)
+        {
+            CancelResultAnnouncement();
+            Speak([.. change.Citation, .. new[] { noticeOpened ? null : change.Notice, change.Hint, pending?.Count, pending?.Selection }.OfType<string>()],
+                "PickerChange");
+            return;
+        }
+
+        if (pending != pendingAnnouncement)
+        {
+            pendingAnnouncement = pending;
+            if (pending is not null)
+                _ = AnnounceResults(pending);
+        }
+    }
+
+    private async Task AnnounceResults(ResultAnnouncement announcement)
+    {
+        await Task.Delay(announcement.Delay);
+        if (!ReferenceEquals(pendingAnnouncement, announcement))
+            return;
+        CancelResultAnnouncement();
+        if (announcement.Search == fieldText)
+            Speak(new[] { announcement.Count, announcement.Selection }.OfType<string>(), "PickerResults");
+    }
+
+    private void Speak(IEnumerable<string> parts, string activity)
+    {
+        if (!active || !AppWindow.IsVisible || closing.IsCancellationRequested)
+            return;
+        string text = string.Join("\n", parts);
+        if (text.Length > 0)
+            FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseNotificationEvent(
+                AutomationNotificationKind.Other, AutomationNotificationProcessing.CurrentThenMostRecent, text, activity);
+    }
+}

@@ -10,9 +10,10 @@ public sealed partial class PickerWindow
     private TextSize textSize = TextSize.Default;
     private Density density = Density.Medium;
     private PickerSize pickerSize = PickerSize.Standard;
+    // A question borrows the large frame.
+    private PickerSize shownSize = PickerSize.Standard;
     private (PickerSize Size, int Width, int Height)? openingSize;
     private RectInt32? openingBounds;
-    private int sizeStep;
 
     // Search 18, titles, citation and actions 14, supporting captions 12.
     private double TextFactor => ScaleFor(textSize);
@@ -28,10 +29,6 @@ public sealed partial class PickerWindow
         _ => 1,
     };
 
-    private bool Collapses(CollapseRole role) =>
-        role.CompareTo(CollapseRole.Sample) <= 0
-        && SearchArea.ActualWidth <= LayoutTokens.PickerCompactDesktopWidth * TextFactor * appearance.TextScaleFactor;
-
     // Below what Search leads with and the body, which takes the space left over.
     private static int FooterRow(PickerFooterBand band) => 2 + (int)band;
 
@@ -41,22 +38,22 @@ public sealed partial class PickerWindow
 
     private void FitBody()
     {
-        double bands = SuggestionArea.DesiredSize.Height + FormatError.DesiredSize.Height
-            + PreviewStrip.DesiredSize.Height + CitationFooter.DesiredSize.Height + HighlightArea.DesiredSize.Height;
+        double bands = SuggestionArea.DesiredSize.Height + PreviewStrip.DesiredSize.Height + CitationFooter.DesiredSize.Height + ClueArea.DesiredSize.Height;
         if (Results.Visibility != Visibility.Visible)
             bands += NoticeBar.DesiredSize.Height;
-        double minimum = bands + (Results.Visibility == Visibility.Visible && palette is null
+        double minimum = bands + (Results.Visibility == Visibility.Visible
             ? ReferenceHeight : LayoutTokens.PickerRowMedium);
         double height = Math.Max(BodyViewport.ActualHeight, minimum);
         if (double.IsNaN(PickerBody.Height) || Math.Abs(PickerBody.Height - height) >= 1)
             PickerBody.Height = height;
     }
 
-    private void ApplyFrame(PickerSize size)
+    private void ApplyFrame()
     {
-        if (size == pickerSize)
+        var size = scene?.Panel is PickerPanelAsk ? PickerSize.Large : pickerSize;
+        if (size == shownSize)
             return;
-        pickerSize = size;
+        shownSize = size;
         Resize();
     }
 
@@ -69,10 +66,7 @@ public sealed partial class PickerWindow
         SearchArea.MinHeight = LayoutTokens.PickerHeader;
         Search.MinHeight = DesignTokens.SearchHeight;
         CitationFooter.MinHeight = LayoutTokens.PickerActionRow;
-        ReadsAs.Margin = new Thickness(TextEdge, 0, SearchArea.Padding.Right, DesignTokens.GapRelated);
-        ShowPageAction(false);
-        SheetCiteLabel.Text = SettingsDeclaration.Text("preview-cite-page");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(SheetCite, SheetCiteLabel.Text);
+        FilterRow.Margin = EmptySearchKeys.Margin = new Thickness(TextEdge, 0, SearchArea.Padding.Right, DesignTokens.GapRelated);
         CitationFooter.SizeChanged += (_, args) =>
         {
             if (args.NewSize.Width != args.PreviousSize.Width)
@@ -80,10 +74,9 @@ public sealed partial class PickerWindow
         };
         ReferencesBadge.SizeChanged += (_, args) =>
             ReferencesBadge.CornerRadius = Themed.FullRadius(args.NewSize.Height);
-        SearchArea.SizeChanged += (_, _) => ShowSearchTools();
-        foreach (var body in new FrameworkElement[] { Results, EmptyLibrary, CitationDetailsArea, FormatArea })
+        foreach (var body in new FrameworkElement[] { Results, EmptyLibrary, PanelArea, MenuArea })
             Grid.SetRow(body, 1);
-        Grid.SetRow(HighlightArea, FooterRow(PickerFooterBand.Notice));
+        Grid.SetRow(ClueArea, FooterRow(PickerFooterBand.Notice));
         Grid.SetRow(PreviewStrip, FooterRow(PickerFooterBand.Citation));
         Grid.SetRow(CitationFooter, FooterRow(PickerFooterBand.Actions));
         BodyViewport.SizeChanged += FitBody;
@@ -94,36 +87,20 @@ public sealed partial class PickerWindow
             if (args.ItemContainer is ListViewItem container)
             {
                 ShowDensity(container, args.Item);
-                if (!trackedRows.TryGetValue(container, out var refresh))
-                    trackedRows[container] = refresh = TrackRowTools(container);
-                refresh();
+                TrackRow(container);
                 ShowRowWords(container.ContentTemplateRoot, args.Item as PickerResult);
             }
         };
     }
 
-    private readonly Dictionary<ListViewItem, Action> trackedRows = [];
-
-    // Reserve both lines even for a short citation. When the text is large, give the
-    // controls the next line. Keep room for all three buttons in the footer.
+    // Reserve both lines even for a short citation, and room for three footer controls side by side.
     private void FitCitation()
     {
-        double scale = ReadingScale;
         double width = CitationFooter.ActualWidth - CitationFooter.Padding.Left - CitationFooter.Padding.Right;
         if (width <= 0)
             return;
-        bool stack = width < (LayoutTokens.PickerCompactDesktopWidth - TextEdge - DesignTokens.GapSection) * scale;
-        Grid.SetRow(CitationTools, stack ? 1 : 0);
-        Grid.SetColumn(CitationTools, stack ? 0 : 1);
-        Grid.SetColumnSpan(CitationTools, stack ? 2 : 1);
-        Grid.SetColumnSpan(CitationPreviewButton, stack ? 2 : 1);
-        // Keep the style beside Commands as delivery appears and disappears.
-        double half = Math.Max(0, (width - DesignTokens.GapRelated) / 2);
-        CitationTools.MaxWidth = stack ? width : half;
-        SheetCite.MaxWidth = CitationTools.MaxWidth;
-        ActionsButton.MaxWidth = FormatChooser.MaxWidth = CopyCitation.MaxWidth =
-            Math.Max(0, (width - 2 * DesignTokens.GapRelated) / 3);
-        CitationPreviewButton.MinHeight = BodyLine * 2 * scale + DesignTokens.GapRelated;
+        FormatLabel.MaxWidth = MainButton.MaxWidth = Math.Max(0, (width - 2 * DesignTokens.GapRelated) / 3);
+        CitationPreviewButton.MinHeight = BodyLine * 2 * ReadingScale + DesignTokens.GapRelated;
         CitationLine.MinHeight = CitationPreviewButton.MinHeight;
     }
 
@@ -150,8 +127,6 @@ public sealed partial class PickerWindow
         foreach (var (element, fontSize) in pickerText)
             SetPickerFont(element, fontSize * TextFactor);
         ReflowRows();
-        ShowSearchTools();
-        ReflowFormatSample();
         Resize();
     }
 
@@ -214,11 +189,10 @@ public sealed partial class PickerWindow
 
     internal static double ScaleOf(nint window) => Math.Max(1, GetDpiForWindow(window) / 96.0);
 
-    // Loading results and refitting text keep the shorter frame. A dialog borrows the large one.
+    // Loading results and refitting text keep the shorter frame.
     private (int Width, int Height) DesiredFrame =>
-        pickerDialog is not null || reviewingAddition ? LayoutTokens.PickerFrame(PickerSize.Large)
-        : openingSize is { } frame && frame.Size == pickerSize ? (frame.Width, frame.Height)
-        : LayoutTokens.PickerFrame(pickerSize);
+        openingSize is { } frame && frame.Size == shownSize ? (frame.Width, frame.Height)
+        : LayoutTokens.PickerFrame(shownSize);
 
     private static SizeInt32 FittedSize((int Width, int Height) frame, double scale, int width, int height)
     {
@@ -264,40 +238,6 @@ public sealed partial class PickerWindow
     {
         var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest);
         return area.WorkArea;
-    }
-    /// <summary>Ctrl+= and Ctrl+- step through the sizes Settings lists; Ctrl+0 goes back to the default.</summary>
-    private void ChangeTextSize(PickerActionId id)
-    {
-        TextSize[] sizes = [TextSize.Smaller, TextSize.Default, TextSize.Larger];
-        int here = Array.IndexOf(sizes, textSize);
-        var next = id switch
-        {
-            PickerActionId.LargerText => sizes[Math.Min(here + 1, sizes.Length - 1)],
-            PickerActionId.SmallerText => sizes[Math.Max(here - 1, 0)],
-            _ => TextSize.Default,
-        };
-        if (next == textSize)
-            return;
-        var saved = textSize;
-        int step = ++sizeStep;
-        ApplyLook(next, density);
-        long source = libraryRevision;
-        long input = inputRevision;
-        Enqueue(async client =>
-        {
-            string? problem = await ApplySettingsChange(client,
-                new SettingsChangeRequestSet(SettingsPreference.TextSize, new PreferenceValueString(TextSizeConverter.Wire(next))));
-            if (step != sizeStep)
-                return;
-            if (problem is not null)
-            {
-                ApplyLook(saved, density);
-                SetStatus(problem);
-            }
-            // The engine's next reply says which size steps are left.
-            if (IsCurrent(source, input) && !Practicing)
-                ApplyReply(await client.PickerFormatAsync(new(), closing.Token), source, input);
-        });
     }
 }
 
