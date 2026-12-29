@@ -112,7 +112,14 @@ impl Session {
         // Commit the occurrence the reader just reviewed. Otherwise the
         // typed page would immediately override the page it supplied.
         if !self.person.field.is_empty() && self.citation().iter().any(|c| c.row.id == row.id) {
+            let known = self.reading().duplicate;
+            let notice = self.notice.clone();
             self.add(out);
+            // Its page comes back for the reference on the shelf, so a repeat is no mistake.
+            if known && !self.person.field.is_empty() {
+                self.notice = notice;
+                self.clear_search(out);
+            }
         }
         if let Some(id) = self
             .person

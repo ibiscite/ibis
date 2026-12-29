@@ -1490,6 +1490,26 @@ fn reading_a_pdf_stages_the_reviewed_page_once_and_never_delivers_on_its_own() {
         p.scene().citation.as_ref().unwrap().text.as_deref(),
         Some(text.as_str())
     );
+    // Opened again for the same work, the reader still leaves Search empty.
+    p.type_in(open, 4, "lanterns");
+    let again = p.scene();
+    assert!(again.field.set.as_ref().is_none_or(|set| set.after < 4));
+    let session = &mut p.picker.runner.as_mut().unwrap().session;
+    session
+        .stage_page(&p.picker.engine, item, crate::picker::page_locator("20"))
+        .unwrap();
+    p.picker.reader_changed();
+    let back = p.scene();
+    let set = back.field.set.as_ref().unwrap();
+    assert_eq!((set.text.as_str(), set.after), ("", 4));
+    let references = &back.citation.as_ref().unwrap().references;
+    assert_eq!(references.len(), 1);
+    assert_eq!(references[0].details.locator.as_ref().unwrap().value, "20");
+    assert!(
+        back.says
+            .iter()
+            .all(|m| m.text != crate::catalogue::say(None, "picker-reference-already-added", &[]))
+    );
 }
 
 #[test]
@@ -1972,12 +1992,9 @@ fn dropping_a_new_pdf_needs_review_of_the_same_file_and_never_changes_the_field(
             assert!(after.contains("Invented brass lanterns"), "{}", json!(result.says));
             assert!(after.contains(".pdf"));
             p.press(&result, button("undo-entry"), 0);
-            let _ = p.scene();
-            assert!(
-                !std::fs::read_to_string(&bib)
-                    .unwrap()
-                    .contains("Invented brass lanterns")
-            );
+            let undone = p.scene();
+            let left = std::fs::read_to_string(&bib).unwrap();
+            assert!(!left.contains("Invented brass lanterns"), "{}", json!(undone.says));
             assert!(std::path::Path::new(&path).is_file());
         }
     }

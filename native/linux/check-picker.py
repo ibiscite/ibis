@@ -63,13 +63,19 @@ def showing(root, text, unlike=None):
                  and text in plain(node.name) and (unlike is None or unlike not in plain(node.name))), None)
 
 
-def focused_field(frame, label):
-    field = named(frame, say(label), pyatspi.ROLE_TEXT)
+def focused_field(frame, label, **words):
+    field = named(frame, say(label, **words), pyatspi.ROLE_TEXT)
     return field if field and field.getState().contains(pyatspi.STATE_FOCUSED) else None
 
 
 def search_field(frame):
-    return focused_field(frame, "picker-try-search")
+    # In practice Search names the words to type.
+    return focused_field(frame, "picker-try-search") or next(
+        filter(None, (focused_field(frame, "welcome-type", value=words) for words in ("Shannon", "Turing 433"))), None)
+
+
+def paste_name():
+    return say("picker-bar-paste", app=say("picker-native-linux-paste-destination"))
 
 
 def query(frame):
@@ -625,7 +631,9 @@ def enter_keys(frame, _citation, reopen, _app):
     first = "(see Vale, 2024, p. 12 note)"
     wait(lambda: preview(frame, first), "the page did not reach the citation")
     key("Escape")
-    wait(lambda: query(frame) == "" and preview(frame, first), "leaving Details lost the page")
+    wait(lambda: query(frame) == "lantern" and preview(frame, first), "leaving Details lost the page")
+    key("shift+Return")
+    wait(lambda: query(frame) == "" and preview(frame, first), "adding the reference lost its page")
     type_text("maps")
     wait(lambda: selected(frame, second), "Maps was not selected")
     key("shift+Return")
@@ -1625,7 +1633,7 @@ def x11_paste(binary, wm):
                     wait(lambda: search_field(frame), "the picker did not focus Search")
                     key("ctrl+a")
                     type_text("Synthetic signals")
-                    wait(lambda: named(frame, say("picker-native-paste-short"), pyatspi.ROLE_PUSH_BUTTON),
+                    wait(lambda: named(frame, paste_name(), pyatspi.ROLE_PUSH_BUTTON),
                          "the picker did not offer automatic paste into the captured X11 window")
                     return frame
 
@@ -1656,7 +1664,7 @@ def x11_paste(binary, wm):
                     assert not editor_text() and clipboard() == before, "Return pasted the previous match"
                     key("ctrl+a")
                     type_text("Synthetic signals")
-                    wait(lambda: named(frame, say("picker-native-paste-short"), pyatspi.ROLE_PUSH_BUTTON),
+                    wait(lambda: named(frame, paste_name(), pyatspi.ROLE_PUSH_BUTTON),
                          "missing paste after correcting the query")
                     look()
                 with ATTEMPT.step("cite") as look:
@@ -1693,7 +1701,7 @@ def x11_paste(binary, wm):
                         while time.monotonic() < closed and frame.getState().contains(pyatspi.STATE_SHOWING):
                             time.sleep(0.05)
                         if frame.getState().contains(pyatspi.STATE_SHOWING):
-                            wait(lambda: named(frame, say("picker-native-paste-short"), pyatspi.ROLE_PUSH_BUTTON),
+                            wait(lambda: named(frame, paste_name(), pyatspi.ROLE_PUSH_BUTTON),
                                  "Return before the match did not show it")
                             assert editor_text() == there, "Return cited a match that was not on screen"
                             key("Return")
@@ -1770,7 +1778,7 @@ def x11_paste(binary, wm):
                 wait(lambda: query(frame) == "",
                      "the next citation did not start with an empty, focused Search")
                 type_text("Synthetic signals")
-                wait(lambda: named(frame, say("picker-native-paste-short"), pyatspi.ROLE_PUSH_BUTTON),
+                wait(lambda: named(frame, paste_name(), pyatspi.ROLE_PUSH_BUTTON),
                      "automatic paste was missing before Ctrl+C")
                 key("ctrl+c")
                 wait(lambda: clipboard() == expected.encode(), "Ctrl+C did not copy the citation")
@@ -1788,7 +1796,7 @@ def x11_paste(binary, wm):
                              "Search did not regain focus before choosing a share preset")
                 key("ctrl+a")
                 type_text("Synthetic signals")
-                wait(lambda: named(frame, say("picker-native-paste-short"), pyatspi.ROLE_PUSH_BUTTON),
+                wait(lambda: named(frame, paste_name(), pyatspi.ROLE_PUSH_BUTTON),
                      "automatic paste was missing before choosing a share preset")
                 choose_format(frame, "BibTeX", "BibTeX")
                 assert named(frame, say("picker-share-formats"), pyatspi.ROLE_HEADING), "no sharing formats"
@@ -1915,7 +1923,7 @@ def wayland_check(binary, desktop_name, shortcut, paste):
                     frame = wait(focused, "the shortcut did not reopen Ibis from the editor")
                     driver.type("Synthetic signals")
                     wait(lambda: selected(frame, "Synthetic signals")
-                         and named(frame, say("picker-native-paste-short"), pyatspi.ROLE_PUSH_BUTTON),
+                         and named(frame, paste_name(), pyatspi.ROLE_PUSH_BUTTON),
                          "Ibis did not offer to paste into the captured Wayland window", seconds=30)
                     driver.key("Return")
                     wait(lambda: written.exists() and written.read_text() == expected.decode().join(SENTENCE),
