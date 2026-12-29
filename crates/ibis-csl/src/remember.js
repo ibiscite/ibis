@@ -14,8 +14,8 @@
 // written from nothing every time.
 (() => {
   "use strict";
-  // Documents of a few styles, and the pieces of their last few versions.
-  const STYLES = 2, VERSIONS = 8;
+  // Documents of a few styles, as when a person tries one after the other, and the pieces of their last few versions.
+  const STYLES = 4, VERSIONS = 8;
   const styles = new Map();
   let memory = null; // the style and engine at work, or nothing
   let reading = null; // what the piece being written has read
