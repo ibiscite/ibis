@@ -69,7 +69,7 @@ impl Cited {
             };
             // A key is plain text in every old encoding too.
             let text = String::from_utf8_lossy(&bytes);
-            let scan = manuscript::scan(kind, &text, &stop);
+            let scan = manuscript::scan(kind, ibis_sources::document::without_bom(&text), &stop);
             cited.unread |= !scan.complete() || !scan.problems.is_empty() || scan.unresolved_includes;
             for name in scan.unread_files {
                 let folder = match kind {

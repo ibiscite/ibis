@@ -561,11 +561,20 @@ impl Logbook {
         records
     }
 
-    /// The other files of each change that has `document` in it.
+    /// The other files of the change, and manuscripts corrected on their own.
     fn documents_with(&self, document: &Document) -> Vec<PathBuf> {
         let records = self.places().into_iter().filter_map(|(id, ..)| self.record(&id));
         let steps = records.map(|record| record.change.steps);
-        let steps = steps.filter(|steps| steps.iter().any(|step| step.document == *document));
+        let steps = steps.filter(|steps| {
+            steps.iter().any(|step| step.document == *document)
+                || matches!(
+                    steps.as_slice(),
+                    [Step {
+                        document: Document::Text { .. },
+                        ..
+                    }]
+                )
+        });
         let others = steps.flatten().filter(|step| step.document != *document);
         others
             .filter_map(|step| step.document.file().map(Path::to_owned))

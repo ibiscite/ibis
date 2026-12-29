@@ -775,9 +775,9 @@ impl Work {
             let offer = change::offer(&store, change)
                 .filter(|offer| offer.cited.is_some())
                 .ok_or(WriteProblem::Changed)?;
-            change::undo(&store, &offer.file, change, &self.cancel).map(|left| (offer.file, left.stay))
+            change::undo(&store, &offer.file, change, &self.cancel).map(|left| (offer.file, left.claims))
         };
-        let (path, stay) = self
+        let (path, claims) = self
             .engine
             .project_store()
             .and_then(undo)
@@ -788,7 +788,7 @@ impl Work {
             .check(document, false)
             .unwrap_or_else(|message| report(message, Vec::new(), None));
         if let HomeResult::Report { report } = &mut result
-            && let Some(left) = self.words.left(&[], &stay)
+            && let Some(left) = self.words.left(&[], &claims)
         {
             report.message = format!("{left} {}", report.message);
         }
