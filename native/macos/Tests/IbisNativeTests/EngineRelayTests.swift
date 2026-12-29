@@ -47,17 +47,4 @@ final class EngineRelayTests: XCTestCase {
         inbox.finish(LinkError.disconnected)
         XCTAssertEqual(try inbox.receive(id: 5, until: .now + .seconds(1)), reply)
     }
-
-    func testChangeCursorRejectsForeignSessionAndOldSequence() {
-        var cursor = EngineChangeCursor(.init(changes: [], epoch: 7, sequence: 10, session: "picker"))
-        let foreign = Change(epoch: 7, event: .resync, revision: 13, sequence: 13, session: "another picker")
-        let current = Change(epoch: 7, event: .resync, revision: 11, sequence: 11, session: "picker")
-        XCTAssertFalse(cursor.accept(foreign))
-        XCTAssertTrue(cursor.accept(current))
-        XCTAssertFalse(cursor.accept(current))
-        XCTAssertFalse(cursor.accept(Change(epoch: 7, event: .editor(request: nil), revision: 12,
-                                            sequence: 12, session: nil)))
-        XCTAssertTrue(cursor.accept(Change(epoch: 7, event: .editor(request: nil), revision: 12,
-                                           sequence: 12, session: "picker")))
-    }
 }

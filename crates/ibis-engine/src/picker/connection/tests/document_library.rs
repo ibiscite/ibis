@@ -455,8 +455,8 @@ fn foreground_offers_the_confirmed_pair_again_without_switching() {
             .recv_timeout(until.saturating_duration_since(Instant::now()))
             .unwrap();
         if let Some(row) = picker.picker.drain_changes().into_iter().find_map(|change| {
-            if let Event::Suggestion { suggestion } = change.event {
-                assert_eq!(change.revision, opened.state.revision);
+            if let Event::Suggestion { revision, suggestion } = change {
+                assert_eq!(revision, opened.state.revision);
                 Some(suggestion.unwrap())
             } else {
                 None

@@ -329,12 +329,12 @@ pub static READER: [WindowKey<ReaderCommand>; 15] = {
         window_key(R::CiteThroughPage, "cite-through-page", "preview-cite-through-page", [&["Alt+Return"], &["Alt+Return"], &["Alt+Return"]], None),
         window_key(R::Find, "find", "preview-find", [&["Command+f"], &["Control+f"], &["Control+f"]], Some(Row::KeyReaderFind)),
         // A Mac keeps F3 for Mission Control.
-        window_key(R::NextMatch, "next-match", "preview-next-match", [&["Command+g"], &["F3"], &["F3"]], Some(Row::KeyReaderNextMatch)),
-        window_key(R::PreviousMatch, "previous-match", "preview-previous-match", [&["Shift+Command+g"], &["Shift+F3"], &["Shift+F3"]], Some(Row::KeyReaderPreviousMatch)),
-        window_key(R::GoToPage, "go-to-page", "preview-go-to-page", [&["Alt+Command+g"], &["Control+g"], &["Control+g"]], Some(Row::KeyReaderGoToPage)),
-        window_key(R::Back, "back", "preview-back", [&["Alt+Left"], &["Alt+Left"], &["Alt+Left"]], Some(Row::KeyReaderBack)),
-        window_key(R::Forward, "forward", "preview-forward", [&["Alt+Right"], &["Alt+Right"], &["Alt+Right"]], Some(Row::KeyReaderForward)),
-        window_key(R::Sidebar, "sidebar", "preview-sidebar", [&["Alt+Command+2"], &["Control+2"], &["Control+2"]], Some(Row::KeyReaderSidebar)),
+        window_key(R::NextMatch, "next-match", "preview-next-match", [&["Command+g"], &["F3"], &["Control+g"]], Some(Row::KeyReaderNextMatch)),
+        window_key(R::PreviousMatch, "previous-match", "preview-previous-match", [&["Shift+Command+g"], &["Shift+F3"], &["Control+Shift+g"]], Some(Row::KeyReaderPreviousMatch)),
+        window_key(R::GoToPage, "go-to-page", "preview-go-to-page", [&["Alt+Command+g"], &["Control+g"], &["Control+l"]], Some(Row::KeyReaderGoToPage)),
+        window_key(R::Back, "back", "preview-back", [&["Command+[", "Alt+Left"], &["Alt+Left"], &["Alt+Left"]], Some(Row::KeyReaderBack)),
+        window_key(R::Forward, "forward", "preview-forward", [&["Command+]", "Alt+Right"], &["Alt+Right"], &["Alt+Right"]], Some(Row::KeyReaderForward)),
+        window_key(R::Sidebar, "sidebar", "preview-sidebar", [&["Alt+Command+2"], &["F9"], &["F9"]], Some(Row::KeyReaderSidebar)),
         window_key(R::ZoomIn, "zoom-in", "preview-zoom-in", [&["Command++"], &["Control++"], &["Control++"]], Some(Row::KeyReaderZoomIn)),
         window_key(R::ZoomOut, "zoom-out", "preview-zoom-out", [&["Command+-"], &["Control+-"], &["Control+-"]], Some(Row::KeyReaderZoomOut)),
         window_key(R::ZoomReset, "zoom-reset", "preview-zoom-reset", [&["Command+0"], &["Control+0"], &["Control+0"]], Some(Row::KeyReaderZoomReset)),
@@ -374,6 +374,7 @@ pub fn home_shortcuts(custom: &BTreeMap<KeyCommand, String>, system: System) -> 
     HOME.iter()
         .map(|row| HomeShortcut {
             command: row.command,
+            title: crate::catalogue::text(row.label, None, &[]).unwrap_or_default(),
             keys: keys
                 .get(&Target::Command(row.command.into()))
                 .into_iter()
@@ -384,7 +385,7 @@ pub fn home_shortcuts(custom: &BTreeMap<KeyCommand, String>, system: System) -> 
         .collect()
 }
 
-/// The Reader's keys, for its window and Peek. A command the person took the
+/// The Reader's keys, for its window and Peek, the main one of a command first. A command the person took the
 /// key from is not among them.
 pub(crate) fn preview_shortcuts(
     custom: &BTreeMap<KeyCommand, String>,
@@ -393,9 +394,9 @@ pub(crate) fn preview_shortcuts(
     let keys = effective(system, None, custom);
     READER
         .iter()
-        .filter_map(|row| {
-            let binding = keys.get(&Target::Command(row.command.into()))?.first()?;
-            Some(crate::preview::contract::PreviewShortcut {
+        .flat_map(|row| {
+            let bindings = keys.get(&Target::Command(row.command.into())).into_iter().flatten();
+            bindings.map(|binding| crate::preview::contract::PreviewShortcut {
                 id: row.id.to_owned(),
                 title: crate::catalogue::text(row.label, None, &[]).unwrap_or_default(),
                 key: binding.chord(),
@@ -967,8 +968,8 @@ mod tests {
         let none = BTreeMap::new();
         let sidebar = KeyCommand::from(ReaderCommand::Sidebar);
         for system in SYSTEMS {
-            // The picker's own key for its page field is free in the Reader.
-            let page = defaults(PickerActionId::Page, system)[0];
+            // The picker's own key for its formats is free in the Reader.
+            let page = defaults(PickerActionId::Format, system)[0];
             assert_eq!(check(sidebar, page, system, None, &none), Ok(page.into()));
             let find = KeyCommand::from(ReaderCommand::Find);
             assert_eq!(

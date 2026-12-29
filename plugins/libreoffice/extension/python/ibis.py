@@ -494,6 +494,8 @@ def change_citation(*_):
     if edit("change"):
         watch_front(XSCRIPTCONTEXT.getComponentContext(), writer_document()).opening = None  # noqa: F821
         open_picker()
+        return True
+    return False
 
 
 # The person's own words for an entry, or leaving it out.
@@ -612,6 +614,9 @@ def add_citation(*_):
     document = writer_document()
     if document is None:
         say(WORDS["open-first"])
+        return
+    # In a citation, the paper chosen takes its place. One Ibis can't read gets a new one after it.
+    if Writer(document, live=True).on_citation() and change_citation():
         return
     front = watch_front(XSCRIPTCONTEXT.getComponentContext(), document)  # noqa: F821
     front.opening = None

@@ -77,13 +77,13 @@ try
         {
             using var picker = new PickerEngine(binary, useDaemon: true);
             using var watcher = new PickerEngine(binary, useDaemon: true);
-            await picker.SubscribeAsync(null, token);
-            var initial = await watcher.LibraryWatchAsync(new(0), token);
+            await picker.EnsureSubscribedAsync(token);
+            await watcher.EnsureSubscribedAsync(token);
             using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var wait = watcher.LibraryWatchAsync(new(initial.Generation), cancel.Token);
+            var wait = watcher.SettingsReadAsync(new SettingsReadRequestDiscover(), cancel.Token);
             var settings = picker.SettingsReadAsync(new SettingsReadRequestRead(), token);
             cancel.Cancel();
-            try { await wait; throw new Exception("The library watch survived cancellation."); }
+            try { await wait; throw new Exception("A read survived cancellation."); }
             catch (OperationCanceledException) { }
             await settings;
             if (!picker.Running || watcher.Running) throw new Exception("Cancellation crossed channels.");
@@ -97,11 +97,11 @@ try
             await daemon.WaitForExitAsync();
         }
     }
-    var snapshot = await engine.SubscribeAsync(null, token);
-    if (snapshot.Session is null || snapshot.Changes is not [{ Event: EventSettings }])
-        throw new Exception("Expected the initial picker settings.");
     var update = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     engine.SettingsChanged += () => update.TrySetResult();
+    await engine.EnsureSubscribedAsync(token);
+    await update.Task.WaitAsync(token); // What stands now comes first.
+    update = new(TaskCreationOptions.RunContinuationsAsynchronously);
     await CheckEarlyPreviewChange(engine, token);
     await engine.SettingsChangeAsync(new SettingsChangeRequestChooseFile(file), token);
     await update.Task.WaitAsync(token);
@@ -123,9 +123,9 @@ try
         throw new Exception("Clipboard suggestion did not round-trip.");
     await engine.PickerActAsync(new PickerIntentUseFormat("apa"), token);
     var sample = new TaskCompletionSource<PickerState>(TaskCreationOptions.RunContinuationsAsynchronously);
-    void SampleReady(Change change)
+    void SampleReady(Event change)
     {
-        if (change.Event is EventPicker { State: var state } && state.Query == "lantern zzqxv" &&
+        if (change is EventPicker { State: var state } && state.Query == "lantern zzqxv" &&
             state.Screen.Sections.FirstOrDefault()?.Word == "lantern")
             sample.TrySetResult(state);
     }
@@ -218,7 +218,7 @@ try
     if (result?.Effect is not DeliveryEffectWordInserted) throw new Exception("Missing receipt");
     events.Add("receipt");
     using var reader = new PickerEngine(binary, useDaemon: false);
-    var recovered = await reader.WriteLookupAsync(new WriteLookup(operation!, snapshot.Session), token);
+    var recovered = await reader.WriteLookupAsync(new WriteLookup(operation!), token);
     if (recovered.Outcome.Status != WriteStatus.Committed || recovered.Receipt?.Effect is not DeliveryEffectWordInserted
         || !events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
         throw new Exception("Delivery did not finish exactly once");
@@ -247,7 +247,7 @@ try
     var model = await engine.HomeModelAsync(new(engine.InterfaceLanguage), token);
     string manuscript = Path.Combine(home.FullName, "draft.md");
     File.WriteAllText(manuscript, "[@lantern]");
-    var packWork = new HomeWorkShare(model.PackDefaults, new HomePackSourceDocument(manuscript));
+    var packWork = new HomeWorkShare(new(false, false, false, false), new HomePackSourceDocument(manuscript));
     var reviewPack = await engine.RunHomeAsync(packWork, token, file);
     if (reviewPack.Result is not HomeResultPack { Pack.Handoff: { } pack } || !File.Exists(pack.Path))
         throw new Exception($"Missing staged pack: {reviewPack.Status}");
@@ -429,7 +429,7 @@ static async Task CheckDeliveryPresses()
     presses.Deactivated(ownWindow: false, handingOff: false);
     if (presses.Current(second)) throw new Exception("Leaving kept a delivery alive.");
 
-    if (DeliveryPresses.Copies(PickerRowAction.QuickLookPdf))
+    if (PickerRowAction.QuickLookPdf.Copies())
         throw new Exception("Quick Look replaced a delivery.");
     foreach (var action in new[]
     {
@@ -437,7 +437,7 @@ static async Task CheckDeliveryPresses()
         PickerRowAction.CopyAtTimestamp, PickerRowAction.CopySelection
     })
     {
-        if (!DeliveryPresses.Copies(action)) throw new Exception($"Missing protection for {action}.");
+        if (!action.Copies()) throw new Exception($"Missing protection for {action}.");
         var press = presses.Begin(input, null);
         int calls = 0;
         // A changed sequence ends the native request. Never try again with a newer count.
@@ -864,10 +864,9 @@ static async Task CheckPickerReplies()
 static void CheckDesktopQuotes()
 {
     const string frame = """
-        {"epoch":1,"session":"desktop","sequence":7,"revision":0,
-         "event":{"kind":"quote-offer","label":"Show quote","offer":"invented"}}
+        {"kind":"quote-offer","label":"Show quote","offer":"invented"}
         """;
-    if (JsonSerializer.Deserialize(frame, EngineContractJson.Default.Change)?.Event is not EventQuoteOffer offered)
+    if (JsonSerializer.Deserialize(frame, EngineContractJson.Default.Event) is not EventQuoteOffer offered)
         throw new Exception("Expected a desktop quote offer.");
     var quotes = new DesktopQuotes();
     quotes.Update(offered);
@@ -894,7 +893,7 @@ static void CheckTaggedReplies()
 {
     // Exercise the generated reader directly, including an array of findings with its own tag.
     static string Report(string outcome, string fix) => $$$"""
-        {"epoch":1,"session":"home","sequence":7,"revision":1,"event":{"job":{
+        {"job":{
           "cancellable":false,"id":1,"running":false,"status":"Done","result":{
           "report":{"files":[],"message":"Check","findings":[
             {"kind":"citation","text":"Rename","action":{
@@ -902,10 +901,10 @@ static void CheckTaggedReplies()
               "line":{"before":"old","after":"new"},
               "target":{"clears_report":true,"offer":{"revision":7,"number":2},"command":"{{{fix}}}"}
             }}
-          ]},"outcome":"{{{outcome}}}"}},"kind":"job"}}
+          ]},"outcome":"{{{outcome}}}"}},"kind":"job"}
         """;
-    var change = JsonSerializer.Deserialize(Report("report", "run"), EngineContractJson.Default.Change);
-    if (change?.Event is not EventJob { Job.Result: HomeResultReport {
+    var change = JsonSerializer.Deserialize(Report("report", "run"), EngineContractJson.Default.Event);
+    if (change is not EventJob { Job.Result: HomeResultReport {
         Report.Findings: [{ Action: { Line.After: "new", Target: HomeTargetRun { Offer: { Revision: 7, Number: 2 } } } }] } })
         throw new Exception("Expected a nested fix with both tags last.");
 
@@ -933,7 +932,7 @@ static void CheckTaggedReplies()
 
     foreach (string invalid in new[] { Report("unknown", "run"), Report("report", "unknown") })
     {
-        try { JsonSerializer.Deserialize(invalid, EngineContractJson.Default.Change); }
+        try { JsonSerializer.Deserialize(invalid, EngineContractJson.Default.Event); }
         catch (JsonException) { continue; }
         throw new Exception("Accepted an unknown reply variant.");
     }
@@ -1052,17 +1051,15 @@ static void CheckPreviewReplies()
 
 static async Task CheckEarlyPreviewChange(PickerEngine engine, CancellationToken token)
 {
-    static Change Cancelled(ulong job, ulong sequence) => JsonSerializer.Deserialize($$"""
-        {"event":{"job":{{job}},"reply":{"kind":"cancelled"},"kind":"preview"},
-         "sequence":{{sequence}},"epoch":1,"revision":{{job}}}
-        """, EngineContractJson.Default.Change) ?? throw new Exception("Missing preview change.");
+    static Event Cancelled(ulong job) => JsonSerializer.Deserialize($$"""
+        {"job":{{job}},"reply":{"kind":"cancelled"},"kind":"preview"}
+        """, EngineContractJson.Default.Event) ?? throw new Exception("Missing preview change.");
 
     var current = engine.PreviewCompletion(42);
-    engine.PublishChange(Cancelled(42, 1) with { Revision = 41 });
-    engine.PublishChange(Cancelled(41, 1));
+    engine.PublishChange(Cancelled(41));
     if (current.IsCompleted)
         throw new Exception("An obsolete preview completion satisfied a newer job.");
-    engine.PublishChange(Cancelled(42, 2));
+    engine.PublishChange(Cancelled(42));
     if (await current.WaitAsync(token) is not PreviewWireReplyCancelled ||
         await engine.PreviewCompletion(41).WaitAsync(token) is not PreviewWireReplyCancelled)
         throw new Exception("A preview completion was lost before the job was registered.");

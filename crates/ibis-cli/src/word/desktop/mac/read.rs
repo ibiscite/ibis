@@ -377,6 +377,20 @@ impl Word {
         self.ahead = self.reading(16).ok();
     }
 
+    /// Reads ahead, and says which citation the cursor is in. Return looks at both again.
+    pub(crate) fn citation_at_cursor(&mut self) -> Option<ibis_engine::Asked> {
+        self.read_ahead();
+        let ahead = self.ahead.as_ref()?;
+        let snapshot = ahead
+            .facts
+            .clone()
+            .snapshot(ahead.bound.name.clone(), ahead.fields.clone());
+        self.bound = Some(ahead.bound.clone());
+        self.capture(false).ok()?;
+        let start = self.selection.take()?.0.citation()? + 1;
+        snapshot.citation_at(start)
+    }
+
     pub(super) fn snapshot(&mut self) -> Result<Snapshot> {
         let reading = if let Some(ahead) = self.ahead.take() {
             self.bound = Some(ahead.bound.clone());

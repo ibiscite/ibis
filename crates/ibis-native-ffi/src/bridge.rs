@@ -1,7 +1,7 @@
 use crate::clipboard::{self, GIVE_BACK_AFTER, Marked, Saver};
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchTime};
-use ibis_core::contract::ClipboardContent;
+use ibis_core::contract::{ClipboardContent, picker::DeliveryEffect};
 use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
 use ibis_native::paste::{
     self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos, untouched_since_press,
@@ -20,7 +20,7 @@ use std::ptr::NonNull;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::text::{IbisUtf8, give};
+use crate::text::{IbisUtf8, give, give_effect};
 
 /// The diagnostics report when no engine answers, rendered from the shell's
 /// facts as JSON in the same lines as an engine's report. Its length, or 0
@@ -472,80 +472,40 @@ fn settle_clipboard(receipt: u32, pasted: bool) {
     });
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-enum IbisDelivery {
-    Pasted = 0,
-    Copied = 1,
-    PasteOff = 2,
-    NoTarget = 3,
-    CopyOnly = 4,
-    TargetChanged = 5,
-    SecureField = 6,
-    SecureInput = 7,
-    PasteUnavailable = 8,
-    NoPermission = 9,
-    AccessibilityRequired = 10,
-    SelectionNotShown = 11,
-    ClipboardChanged = 12,
-    PasteExpired = 17,
-    CitationNotSelected = 18,
-}
-
-impl From<CopyReason> for IbisDelivery {
-    fn from(reason: CopyReason) -> Self {
-        match reason {
-            CopyReason::PasteOff => Self::PasteOff,
-            CopyReason::NoTarget => Self::NoTarget,
-            CopyReason::CopyOnly
-            | CopyReason::Terminal
-            | CopyReason::RemoteDesktop
-            | CopyReason::VirtualMachine
-            | CopyReason::NonstandardShortcut => Self::CopyOnly,
-            CopyReason::TargetChanged => Self::TargetChanged,
-            CopyReason::SecureField => Self::SecureField,
-            CopyReason::SecureInput => Self::SecureInput,
-            CopyReason::NoPermission => Self::NoPermission,
-            CopyReason::AccessibilityRequired => Self::AccessibilityRequired,
-            CopyReason::SelectionNotShown => Self::SelectionNotShown,
-            CopyReason::CitationNotSelected => Self::CitationNotSelected,
-            CopyReason::ClipboardChanged => Self::ClipboardChanged,
-            CopyReason::PasteExpired => Self::PasteExpired,
-            CopyReason::UnsupportedSystem
-            | CopyReason::ElevatedApp
-            | CopyReason::PriorPaste
-            | CopyReason::PasteUnavailable => Self::PasteUnavailable,
-        }
-    }
+fn copied(reason: CopyReason) -> DeliveryEffect {
+    DeliveryEffect::Copied { reason: Some(reason) }
 }
 
 // SAFETY: The caller keeps the callback and context live for this call. A
 // queued native post is completed or cancelled before it returns, so it
-// cannot use this context afterwards.
+// cannot use this context afterwards. `out` is writable for `capacity` bytes.
 #[unsafe(no_mangle)]
-extern "C" fn ibis_native_paste(
+unsafe extern "C" fn ibis_native_paste(
     token: u32,
     context: *mut std::ffi::c_void,
     peer_open: Option<PeerOpen>,
-) -> IbisDelivery {
+    out: *mut u8,
+    capacity: usize,
+) -> usize {
     let delivery = paste_receipt(token, context, peer_open);
     if token != 0 {
-        let pasted = delivery == IbisDelivery::Pasted;
+        let pasted = delivery == (DeliveryEffect::PasteSent {});
         if MainThreadMarker::new().is_some() {
             settled(token, pasted);
         } else {
             DispatchQueue::main().exec_async(move || settled(token, pasted));
         }
     }
-    delivery
+    // SAFETY: The caller's buffer contract is passed on.
+    unsafe { give_effect(delivery, out, capacity) }
 }
 
-fn paste_receipt(token: u32, context: *mut std::ffi::c_void, peer_open: Option<PeerOpen>) -> IbisDelivery {
+fn paste_receipt(token: u32, context: *mut std::ffi::c_void, peer_open: Option<PeerOpen>) -> DeliveryEffect {
     if token == 0 || MainThreadMarker::new().is_some() {
-        return IbisDelivery::Copied;
+        return copied(CopyReason::PasteUnavailable);
     }
     let Some(peer_open) = peer_open else {
-        return IbisDelivery::Copied;
+        return copied(CopyReason::PasteUnavailable);
     };
     let host = Host {
         peer: Some((context.expose_provenance(), peer_open)),
@@ -556,13 +516,13 @@ fn paste_receipt(token: u32, context: *mut std::ffi::c_void, peer_open: Option<P
         || macos::Host::delivery_active(&host).then_some(true),
         Some(token),
     ) {
-        Delivered::Pasted { .. } => IbisDelivery::Pasted,
+        Delivered::Pasted { .. } => DeliveryEffect::PasteSent {},
         Delivered::Copied {
             reason: CopiedReason::Decided(reason),
-        } => reason.into(),
+        } => copied(reason),
         Delivered::Copied {
             reason: CopiedReason::Delivery(_),
-        } => IbisDelivery::PasteUnavailable,
+        } => copied(CopyReason::PasteUnavailable),
     }
 }
 
@@ -589,34 +549,45 @@ fn paste_decision(
     expected_pid: i32,
     mut permission: PastePermission,
     secure_input: bool,
-) -> IbisDelivery {
+) -> DeliveryEffect {
     if !permission.enabled {
-        return IbisDelivery::PasteOff;
+        return copied(CopyReason::PasteOff);
     }
     let Some(captured) = captured else {
-        return IbisDelivery::NoTarget;
+        return copied(CopyReason::NoTarget);
     };
     if expected_pid <= 0 || captured.pid.is_none() {
-        return IbisDelivery::NoTarget;
+        return copied(CopyReason::NoTarget);
     }
     if captured.pid != Some(expected_pid) {
-        return IbisDelivery::TargetChanged;
+        return copied(CopyReason::TargetChanged);
     }
     permission.app = captured.paste.ok().flatten();
     match paste::delivery_decision(captured, permission) {
         Decision::Paste | Decision::Copy(CopyReason::NoPermission | CopyReason::AccessibilityRequired)
             if secure_input =>
         {
-            IbisDelivery::SecureInput
+            copied(CopyReason::SecureInput)
         }
-        Decision::Paste => IbisDelivery::Pasted,
-        Decision::Copy(reason) => reason.into(),
+        Decision::Paste => DeliveryEffect::PasteSent {},
+        Decision::Copy(reason) => copied(reason),
     }
 }
 
 // SAFETY: This unique symbol reads the current capture and passive grants.
+// `out` is writable for `capacity` bytes.
 #[unsafe(no_mangle)]
-extern "C" fn ibis_native_paste_decision(expected_pid: i32, enabled: bool) -> IbisDelivery {
+unsafe extern "C" fn ibis_native_paste_decision(
+    expected_pid: i32,
+    enabled: bool,
+    out: *mut u8,
+    capacity: usize,
+) -> usize {
+    // SAFETY: The caller's buffer contract is passed on.
+    unsafe { give_effect(current_decision(expected_pid, enabled), out, capacity) }
+}
+
+fn current_decision(expected_pid: i32, enabled: bool) -> DeliveryEffect {
     let permission = PastePermission {
         enabled,
         granted: enabled && MainThreadMarker::new().is_some() && CGPreflightPostEventAccess(),
@@ -631,12 +602,12 @@ extern "C" fn ibis_native_paste_decision(expected_pid: i32, enabled: bool) -> Ib
             captured.and_then(|capture| capture.window),
         )
     }) else {
-        return IbisDelivery::PasteUnavailable;
+        return copied(CopyReason::PasteUnavailable);
     };
-    if decision == IbisDelivery::Pasted
+    if decision == (DeliveryEffect::PasteSent {})
         && let Err(reason) = macos::captured_accessibility(window)
     {
-        return reason.into();
+        return copied(reason);
     }
     decision
 }
@@ -754,15 +725,15 @@ mod tests {
         };
         assert_eq!(
             paste_decision(Some(&capture), 42, permission, false),
-            IbisDelivery::AccessibilityRequired
+            copied(CopyReason::AccessibilityRequired)
         );
         assert_eq!(
             paste_decision(Some(&capture), 42, permission, true),
-            IbisDelivery::SecureInput
+            copied(CopyReason::SecureInput)
         );
         assert_eq!(
             paste_decision(Some(&capture), 43, permission, false),
-            IbisDelivery::TargetChanged
+            copied(CopyReason::TargetChanged)
         );
 
         let granted = PastePermission {
@@ -772,21 +743,24 @@ mod tests {
         capture.focus_failure = Some(CopyReason::SecureField);
         assert_eq!(
             paste_decision(Some(&capture), 42, granted, false),
-            IbisDelivery::SecureField
+            copied(CopyReason::SecureField)
         );
         capture.window = Some(1);
         capture.focus_failure = None;
-        assert_eq!(paste_decision(Some(&capture), 42, granted, false), IbisDelivery::Pasted);
+        assert_eq!(
+            paste_decision(Some(&capture), 42, granted, false),
+            DeliveryEffect::PasteSent {}
+        );
 
         capture.paste = Ok(Some(AppPaste::CopyOnly));
         assert_eq!(
             paste_decision(Some(&capture), 42, granted, false),
-            IbisDelivery::CopyOnly
+            copied(CopyReason::CopyOnly)
         );
         capture.paste = Err(CopyReason::PasteOff);
         assert_eq!(
             paste_decision(Some(&capture), 42, granted, false),
-            IbisDelivery::PasteOff
+            copied(CopyReason::PasteOff)
         );
         capture.paste = Ok(None);
 
@@ -796,7 +770,7 @@ mod tests {
             }
             assert_eq!(
                 paste_decision(Some(&capture), 42, granted, false),
-                IbisDelivery::CopyOnly
+                copied(CopyReason::Terminal)
             );
         }
     }

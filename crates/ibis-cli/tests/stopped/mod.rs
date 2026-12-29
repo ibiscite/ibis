@@ -486,7 +486,7 @@ fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
             if frame["error"].is_object() {
                 return Some(Answer::Refused(frame.to_string()));
             }
-            let job = [&frame["result"], &frame["params"]["event"]["job"]];
+            let job = [&frame["result"], &frame["params"]["job"]];
             let Some(done) = job.into_iter().find(|job| job["running"] == false) else {
                 continue;
             };
@@ -827,10 +827,12 @@ fn a_batch_stopped_between_pdfs_names_the_copies_on_restart() {
             }
             assert_eq!(text(&home), BIB);
             let mut desktop = PrivateEngine::start(&home);
-            let start = desktop.call("changes/subscribe", json!({"desktop":true}));
+            desktop.call("changes/subscribe", json!({"desktop":true}));
+            let mut said = String::new();
+            while !(said.contains("Reef.pdf") && said.contains("Harbor.pdf")) {
+                said = read_response_frame(&mut desktop.output).unwrap().unwrap().to_string();
+            }
             desktop.close();
-            let said = start["changes"].to_string();
-            assert!(said.contains("Reef.pdf") && said.contains("Harbor.pdf"), "{said}");
             assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
             assert_eq!(change(&home, alone(&home), &intake), Answer::Saved);
             assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
