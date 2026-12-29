@@ -14,16 +14,13 @@ pub enum Resting {
     Uploads,
     /// Showing the demo as a talk.
     Presentation,
-    /// Citations in Google Docs that can be updated later. Pasting finished
-    /// ones there stays.
-    LiveGoogleDocs,
 }
 
 impl Resting {
     /// Whether people see it.
     pub const fn offered(self) -> bool {
         match self {
-            Self::DraftLanguages | Self::Uploads | Self::Presentation | Self::LiveGoogleDocs => false,
+            Self::DraftLanguages | Self::Uploads | Self::Presentation => false,
             Self::LinkChecks | Self::CaseChecks => true,
         }
     }

@@ -2,7 +2,8 @@
 //! written where a `[cite: …]` mark stands, kept and undone
 //! like a `.bib` change: the earlier bytes go to the library backups first,
 //! and the one undo puts them back only while the file is as the change left it.
-use super::{Proposals, Target, WriteError, WriteProblem, bib};
+use super::store::Locked;
+use super::{Proposals, Target, WriteError, WriteProblem, bib, change};
 use crate::Cancellation;
 use crate::chosen::Chosen;
 use ibis_core::contract::{Cited, Fingerprint, MAX_TEXT_BYTES, Manuscript, Place, TextKind};
@@ -169,7 +170,7 @@ pub(crate) fn rename_key(
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     let target = target(path)?;
-    let _lock = store.lock()?;
+    let store = store.lock()?;
     let before = bib::read(path)?;
     if Fingerprint::of_bytes(before.as_bytes()) != *original {
         return Err(WriteProblem::Changed.into());
@@ -188,7 +189,7 @@ pub(crate) fn rename_key(
     if !keys.cited_as(&after, named, cancel) {
         return Err(WriteProblem::Changed.into());
     }
-    bib::replace(store, &target, &before, &after, cancel)
+    write(&store, &target, to, &before, &after, cancel)
 }
 
 /// The mark at `place` of `text`, with its line and what the line becomes.
@@ -239,7 +240,7 @@ pub(crate) fn fill(
 ) -> Result<Fingerprint, WriteError> {
     let target = target(path)?;
     let kind = TextKind::of(path).ok_or(WriteProblem::Invalid)?;
-    let _lock = store.lock()?;
+    let store = store.lock()?;
     let before = bib::read(path)?;
     if Fingerprint::of_bytes(before.as_bytes()) != *original {
         return Err(WriteProblem::Changed.into());
@@ -269,7 +270,7 @@ pub(crate) fn fill(
     {
         return Err(WriteProblem::Changed.into());
     }
-    bib::replace(store, &target, &before, &after, cancel)
+    write(&store, &target, &fill.keys.join(", "), &before, &after, cancel)
 }
 
 fn cited_keys(read: &Manuscript) -> Vec<&str> {
@@ -278,30 +279,20 @@ fn cited_keys(read: &Manuscript) -> Vec<&str> {
         .collect()
 }
 
-/// Put back what the change `token` names, while the manuscript is as it left it.
-pub(crate) fn undo(
-    store: &Proposals,
-    path: &Path,
-    token: &Fingerprint,
-    cancel: &Cancellation,
-) -> Result<(), WriteError> {
-    undo_and_stamp(store, path, token, cancel).map(|_| ())
-}
-
-pub(crate) fn undo_and_stamp(
-    store: &Proposals,
-    path: &Path,
-    token: &Fingerprint,
+/// Write a document that cites `key` now, with its one undo.
+fn write(
+    store: &Locked,
+    target: &Target,
+    key: &str,
+    before: &str,
+    after: &str,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
-    let target = target(path)?;
-    let _lock = store.lock()?;
-    let current = bib::read(path)?;
-    let (backup, before, ()) = store.replaced_by(&target, |backup, before| {
-        (bib::token(backup, before, &current) == *token).then_some(())
-    })?;
-    bib::put_back(store, &target, &current, &backup, &before, cancel, &|| Ok(()))?;
-    Ok(Fingerprint::of_bytes(before.as_bytes()))
+    let plan = change::Plan {
+        step: change::Step::Repair { key: key.into() },
+        ..change::Plan::edit(target, before, after)
+    };
+    change::write(store, plan, |_| Ok(()), || Ok(()), cancel)
 }
 
 #[cfg(test)]

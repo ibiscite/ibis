@@ -6,7 +6,7 @@
 //! Files Zotero keeps are never named here: Zotero's own libraries are not
 //! `.bib` files Ibis writes.
 
-use super::{Proposals, WriteError, WriteProblem};
+use super::{WriteError, WriteProblem};
 use crate::Cancellation;
 use ibis_core::contract::{Fingerprint, LibraryObject, Record};
 use ibis_os::atomic_file::{AtomicFile, rename_free, sync_directory};
@@ -113,16 +113,6 @@ fn differences(before: &str, after: &str) -> Vec<RenamedFile> {
     renamed
 }
 
-/// A change that renames files, noted from before its first rename until the
-/// library names them so. One that a crash cut short is put right from this.
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Unfinished {
-    /// Where the library really is, whatever a link leads to later.
-    bib: PathBuf,
-    files: Vec<(RenamedFile, Traits)>,
-}
-
 /// What a rename leaves as it is, to know a file by.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -156,22 +146,13 @@ impl Traits {
         Ok(Self { content, ..traits })
     }
 
-    fn agrees(&self, now: &Self) -> bool {
-        (now.length, now.modified_ns) == (self.length, self.modified_ns)
-    }
-
-    /// The file at `path` as it is now, if it is the one noted. What it holds
-    /// says so; its time only where that was never read, as a sync service can
-    /// change it. One that can't be read now is not known to be it.
-    fn again(&self, path: &Path) -> Option<Self> {
-        let now = Self::read(path).ok()?;
-        let same = match (&self.content, &now.content) {
+    /// Whether the file at `path` is the one noted. What it holds says so; its
+    /// time only where that was never read, as a sync service can change it.
+    /// One that can't be read now is not known to be it.
+    fn still(&self, path: &Path) -> bool {
+        Self::read(path).is_ok_and(|now| match (&self.content, &now.content) {
             (Some(noted), Some(now)) => noted == now,
-            _ => self.agrees(&now),
-        };
-        same.then(|| Self {
-            content: self.content.clone(),
-            ..now
+            _ => (now.length, now.modified_ns) == (self.length, self.modified_ns),
         })
     }
 }
@@ -192,74 +173,48 @@ pub(super) fn noted(
     renamed.into_iter().map(note).collect()
 }
 
-/// The renames of a done change the other way round, from the note `rename_and`
-/// kept beside its `backup`. Refused when one of them is another file by now.
-pub(super) fn reversed(
+/// Refuse an Undo when one of the files a change `renamed` is another by now.
+pub(super) fn check_named(
     bib: &Path,
-    backup: &Path,
+    renamed: &[(RenamedFile, Traits)],
     cancel: &Cancellation,
-) -> Result<Vec<(RenamedFile, Traits)>, WriteError> {
+) -> Result<(), WriteError> {
+    if renamed.is_empty() {
+        return Ok(());
+    }
     let base = folder(bib).ok_or(WriteProblem::Changed)?;
-    let change: Unfinished = std::fs::read(kept(backup))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .ok_or(WriteProblem::Changed)?;
-    let (mut back, mut other) = (Vec::new(), Vec::new());
-    for (file, traits) in &change.files {
+    let mut other = Vec::new();
+    for (file, traits) in renamed {
         cancel.check().map_err(|_| WriteProblem::Cancelled)?;
-        match inside(&base, &file.to).and_then(|path| traits.again(&path)) {
-            Some(now) => {
-                let file = RenamedFile {
-                    key: file.key.clone(),
-                    from: file.to.clone(),
-                    to: file.from.clone(),
-                };
-                back.push((file, now));
-            }
-            None => other.push(split(&file.to).1),
+        if inside(&base, &file.to).is_none_or(|path| !traits.still(&path)) {
+            other.push(split(&file.to).1);
         }
     }
-    if !other.is_empty() {
-        return Err(WriteError::naming(WriteProblem::FilesReplaced, other.into_iter()));
+    if other.is_empty() {
+        return Ok(());
     }
-    Ok(back)
+    Err(WriteError::naming(WriteProblem::FilesReplaced, other.into_iter()))
 }
 
-/// Where the note of a done change's renames stays, as long as its `backup`.
-pub(super) fn kept(backup: &Path) -> PathBuf {
-    let mut name = backup.as_os_str().to_owned();
-    name.push(".renames");
-    name.into()
-}
-
-/// How a note's file name starts, beside the proposals.
-pub(super) const UNFINISHED: &str = "renames-";
-
-/// Make `renamed` in the folder of `bib` and then `write` the library, all or
-/// nothing: a file that moved or a name now taken refuses the lot. `backup`
-/// finds the written change's backup, beside which its undo looks for the
-/// files. The caller holds the store's writer lock.
-pub(super) fn rename_and<T>(
-    store: &Proposals,
-    bib: &Path,
-    renamed: Vec<(RenamedFile, Traits)>,
-    write: impl FnOnce() -> Result<T, WriteError>,
-    backup: impl FnOnce(&T) -> Option<PathBuf>,
-) -> Result<T, WriteError> {
+/// Give each file its new name, or its old one `back`, until one can't: it
+/// moved, or the name is taken by now. Returns how many have it.
+pub(super) fn rename(bib: &Path, renamed: &[(RenamedFile, Traits)], back: bool) -> (usize, Result<(), WriteError>) {
     if renamed.is_empty() {
-        return write();
+        return (0, Ok(()));
     }
-    let base = folder(bib).ok_or(WriteProblem::Changed)?;
-    let mut change = Unfinished {
-        bib: base.join(bib.file_name().ok_or(WriteProblem::Invalid)?),
-        files: renamed,
+    let Some(base) = folder(bib) else {
+        return (0, Err(WriteProblem::Changed.into()));
     };
-    let note = store.note(UNFINISHED, &change)?;
     let mut done = 0;
-    let moved = change.files.iter().try_for_each(|(file, traits)| {
-        let (from, to) = inside(&base, &file.from)
-            .zip(target(&base, &file.to))
-            .filter(|(from, _)| traits.again(from).is_some())
+    let moved = renamed.iter().try_for_each(|(file, traits)| {
+        let (from, to) = if back {
+            (&file.to, &file.from)
+        } else {
+            (&file.from, &file.to)
+        };
+        let (from, to) = inside(&base, from)
+            .zip(target(&base, to))
+            .filter(|(from, _)| traits.still(from))
             .ok_or(WriteProblem::Changed)?;
         rename_free(&from, &to).map_err(|error| match error.kind() {
             std::io::ErrorKind::AlreadyExists => WriteProblem::Changed,
@@ -267,207 +222,147 @@ pub(super) fn rename_and<T>(
             _ => WriteProblem::NotWritten,
         })?;
         done += 1;
+        sync_directory(&to);
         Ok(())
     });
-    let written = moved.map_err(|problem: WriteProblem| problem.into()).and_then(|()| {
-        for (file, _) in &change.files {
-            joined(&base, &file.to).iter().for_each(|to| sync_directory(to));
-        }
-        write()
-    });
-    if written.is_err() {
-        change.files.truncate(done);
-        let left = change.settle();
-        if !left.is_empty() {
-            if left.iter().all(|left| left.taken) {
-                let _ = std::fs::remove_file(&note);
-            }
-            return Err(WriteError::naming(
-                WriteProblem::NotPutBack,
-                left.iter().map(|left| split(left.name).1),
-            ));
-        }
-    }
-    let backup = written.as_ref().ok().and_then(backup);
-    if !backup.is_some_and(|backup| std::fs::rename(&note, kept(&backup)).is_ok()) {
-        let _ = std::fs::remove_file(&note);
-    }
-    written
-}
-
-/// Put right every change a crash cut short.
-pub(super) fn settle_all(store: &Proposals) {
-    if !store.notes(UNFINISHED).is_empty()
-        && let Ok(_lock) = store.lock()
-    {
-        for note in store.notes(UNFINISHED) {
-            settle(store, &note, None);
-        }
-    }
-}
-
-pub(super) fn settle(
-    store: &Proposals,
-    note: &Path,
-    language: Option<ibis_core::contract::Language>,
-) -> Option<String> {
-    let change: Unfinished = store.read_note(note)?;
-    let left = change.settle();
-    if left.is_empty() {
-        store.report(super::store::Recovered::Rename, &change.bib).ok()?;
-        let _ = std::fs::remove_file(note);
-        return None;
-    }
-    let language = language?;
-    if left.iter().all(|file| file.taken) {
-        let _ = std::fs::remove_file(note);
-    } else if !super::store::first_warning(note) {
-        return None;
-    }
-    let names = left
-        .iter()
-        .flat_map(|file| [Some(file.name), file.conflict])
-        .flatten()
-        .map(super::visible)
-        .collect::<Vec<_>>();
-    crate::catalogue::text_in(
-        language,
-        "rename-interrupted",
-        None,
-        &[("library", &super::place(&change.bib)), ("files", &names.join(", "))],
-    )
+    (done, moved.map_err(|problem: WriteProblem| problem.into()))
 }
 
 /// A file without the name the library has for it.
-struct Left<'a> {
-    name: &'a str,
+pub(super) struct Left<'a> {
+    pub name: &'a str,
     /// The library still needs both names.
-    conflict: Option<&'a str>,
+    pub conflict: Option<&'a str>,
     /// Waiting for the drive will not free the name.
-    taken: bool,
+    pub taken: bool,
 }
 
-impl Unfinished {
-    /// Give each file the name the library has for it: its old one, or the
-    /// new one if the library names only that. Never in place of another file, nor a
-    /// file that is not the one noted. One the library no longer names is
-    /// left alone, and a name another reference uses by now stays: then the
-    /// file is copied.
-    fn settle(&self) -> Vec<Left<'_>> {
-        self.settle_with(rename_free)
+/// Give each file the name the library has for it: its old one, or the
+/// new one if the library names only that. Never in place of another file, nor a
+/// file that is not the one noted. One the library no longer names is
+/// left alone, and a name another reference uses by now stays: then the
+/// file is copied.
+pub(super) fn follow<'a>(bib: &Path, files: &'a [(RenamedFile, Traits)]) -> Vec<Left<'a>> {
+    if files.is_empty() {
+        return Vec::new();
     }
+    follow_with(bib, files, rename_free)
+}
 
-    fn settle_with(&self, rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> Vec<Left<'_>> {
-        let base = self.bib.parent().unwrap_or(&self.bib);
-        let named = super::bib::read(&self.bib).ok().and_then(|text| {
-            let file = BibFile::read(&text).ok()?;
-            let paths = tools::attached_paths(&file)?;
-            let all: BTreeSet<_> = paths.iter().filter_map(|path| found(base, path)).collect();
-            let spellings: BTreeSet<_> = all.iter().map(|path| name_key(&path.to_string_lossy())).collect();
-            // Keep direct names separate from aliases. An entry added during
-            // recovery may spell the same name in full, even while it is missing.
-            let root = ibis_sources::plain_path(base);
-            let mut direct = BTreeMap::<PathBuf, BTreeSet<String>>::new();
-            for (key, value) in tools::field_values(&file, "file") {
-                for path in file_tokens(value).into_iter().filter_map(|token| token.path) {
-                    let path = Path::new(&path);
-                    let name = path.strip_prefix(&root).unwrap_or(path);
-                    direct.entry(name.to_owned()).or_default().insert(key.to_owned());
+fn follow_with<'a>(
+    bib: &Path,
+    files: &'a [(RenamedFile, Traits)],
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Vec<Left<'a>> {
+    let base = bib.parent().unwrap_or(bib);
+    let named = super::bib::read(bib).ok().and_then(|text| {
+        let file = BibFile::read(&text).ok()?;
+        let paths = tools::attached_paths(&file)?;
+        let all: BTreeSet<_> = paths.iter().filter_map(|path| found(base, path)).collect();
+        let spellings: BTreeSet<_> = all.iter().map(|path| name_key(&path.to_string_lossy())).collect();
+        // Keep direct names separate from aliases. An entry added during
+        // recovery may spell the same name in full, even while it is missing.
+        let root = ibis_sources::plain_path(base);
+        let mut direct = BTreeMap::<PathBuf, BTreeSet<String>>::new();
+        for (key, value) in tools::field_values(&file, "file") {
+            for path in file_tokens(value).into_iter().filter_map(|token| token.path) {
+                let path = Path::new(&path);
+                let name = path.strip_prefix(&root).unwrap_or(path);
+                direct.entry(name.to_owned()).or_default().insert(key.to_owned());
+            }
+        }
+        Some((all, spellings, direct))
+    });
+    files
+        .iter()
+        .rev()
+        .filter_map(|(file, traits)| {
+            let name = file.to.as_str();
+            let Some((all, spellings, direct)) = &named else {
+                return Some(Left {
+                    name,
+                    conflict: None,
+                    taken: false,
+                });
+            };
+            let names = [&file.from, &file.to];
+            let paths = names.map(|name| joined(base, name));
+            let conflict = |taken| {
+                Some(Left {
+                    name,
+                    conflict: Some(&file.from),
+                    taken,
+                })
+            };
+            // A second spelling may use the same file on this drive.
+            if paths
+                .iter()
+                .flatten()
+                .any(|path| !all.contains(path) && spellings.contains(&name_key(&path.to_string_lossy())))
+            {
+                return conflict(true);
+            }
+            let any = paths.map(|path| path.is_some_and(|path| all.contains(&path)));
+            let owners = names.map(|name| direct.get(Path::new(name)));
+            // A direct name may now lead elsewhere or be unavailable.
+            if owners.iter().zip(any).any(|(keys, found)| keys.is_some() && !found) {
+                return conflict(false);
+            }
+            let (right, name) = match any {
+                [true, false] => (&file.from, file.to.as_str()),
+                [false, true] => (&file.to, file.from.as_str()),
+                [false, false] => return None,
+                [true, true] => {
+                    // The original entry must still use exactly one of the
+                    // two names and another entry must need the other.
+                    let [Some(old), Some(new)] = owners else {
+                        return conflict(true);
+                    };
+                    if old.contains(&file.key) == new.contains(&file.key) {
+                        return conflict(true);
+                    }
+                    let Some(content) = &traits.content else {
+                        return conflict(false);
+                    };
+                    return match keep_both(base, file, content) {
+                        Ok(()) => None,
+                        Err(error) => conflict(matches!(
+                            error.kind(),
+                            std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::InvalidData
+                        )),
+                    };
+                }
+            };
+            let left = |taken| {
+                Some(Left {
+                    name,
+                    conflict: None,
+                    taken,
+                })
+            };
+            let ours = inside(base, name).filter(|path| traits.still(path));
+            match (ours, target(base, right)) {
+                (Some(ours), Some(right)) => match rename(&ours, &right) {
+                    Ok(()) => {
+                        sync_directory(&right);
+                        None
+                    }
+                    Err(error) => left(error.kind() == std::io::ErrorKind::AlreadyExists),
+                },
+                (Some(_), None) => left(inside(base, right).is_some()),
+                (None, _) => {
+                    let Some(path) = inside(base, right) else {
+                        return left(false);
+                    };
+                    (!traits.still(&path)).then_some(Left {
+                        name: right,
+                        conflict: None,
+                        taken: true,
+                    })
                 }
             }
-            Some((all, spellings, direct))
-        });
-        self.files
-            .iter()
-            .rev()
-            .filter_map(|(file, traits)| {
-                let name = file.to.as_str();
-                let Some((all, spellings, direct)) = &named else {
-                    return Some(Left {
-                        name,
-                        conflict: None,
-                        taken: false,
-                    });
-                };
-                let names = [&file.from, &file.to];
-                let paths = names.map(|name| joined(base, name));
-                let conflict = |taken| {
-                    Some(Left {
-                        name,
-                        conflict: Some(&file.from),
-                        taken,
-                    })
-                };
-                // A second spelling may use the same file on this drive.
-                if paths
-                    .iter()
-                    .flatten()
-                    .any(|path| !all.contains(path) && spellings.contains(&name_key(&path.to_string_lossy())))
-                {
-                    return conflict(true);
-                }
-                let any = paths.map(|path| path.is_some_and(|path| all.contains(&path)));
-                let owners = names.map(|name| direct.get(Path::new(name)));
-                // A direct name may now lead elsewhere or be unavailable.
-                if owners.iter().zip(any).any(|(keys, found)| keys.is_some() && !found) {
-                    return conflict(false);
-                }
-                let (right, name) = match any {
-                    [true, false] => (&file.from, file.to.as_str()),
-                    [false, true] => (&file.to, file.from.as_str()),
-                    [false, false] => return None,
-                    [true, true] => {
-                        // The original entry must still use exactly one of the
-                        // two names and another entry must need the other.
-                        let [Some(old), Some(new)] = owners else {
-                            return conflict(true);
-                        };
-                        if old.contains(&file.key) == new.contains(&file.key) {
-                            return conflict(true);
-                        }
-                        let Some(content) = &traits.content else {
-                            return conflict(false);
-                        };
-                        return match keep_both(base, file, content) {
-                            Ok(()) => None,
-                            Err(error) => conflict(matches!(
-                                error.kind(),
-                                std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::InvalidData
-                            )),
-                        };
-                    }
-                };
-                let left = |taken| {
-                    Some(Left {
-                        name,
-                        conflict: None,
-                        taken,
-                    })
-                };
-                let ours = inside(base, name).filter(|path| traits.again(path).is_some());
-                match (ours, target(base, right)) {
-                    (Some(ours), Some(right)) => match rename(&ours, &right) {
-                        Ok(()) => {
-                            sync_directory(&right);
-                            None
-                        }
-                        Err(error) => left(error.kind() == std::io::ErrorKind::AlreadyExists),
-                    },
-                    (Some(_), None) => left(inside(base, right).is_some()),
-                    (None, _) => {
-                        let Some(path) = inside(base, right) else {
-                            return left(false);
-                        };
-                        traits.again(&path).is_none().then_some(Left {
-                            name: right,
-                            conflict: None,
-                            taken: true,
-                        })
-                    }
-                }
-            })
-            .collect()
-    }
+        })
+        .collect()
 }
 
 /// Fill only a missing name. Check the source through the handle we copy
@@ -506,12 +401,6 @@ fn keep_both(base: &Path, file: &RenamedFile, content: &Fingerprint) -> std::io:
     let mut copy = AtomicFile::shared(&to)?;
     std::io::copy(&mut source, copy.file_mut())?;
     copy.create_known(|path| check(&std::fs::File::open(path)?))
-}
-
-/// The undo token of a change that also renamed files: an undo of a text
-/// change alone never renames a file.
-pub(super) fn token(text_token: &Fingerprint) -> Fingerprint {
-    Fingerprint::of_bytes(&[text_token.as_str().as_bytes(), b"\0renamed files"].concat())
 }
 
 pub(super) fn folder(bib: &Path) -> Option<PathBuf> {
@@ -659,7 +548,9 @@ pub(super) fn free_name(
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+    use super::super::change::{OPEN, tests::open};
     use super::*;
+    use crate::write::Proposals;
 
     const LEE: &str = "@article{lee2026,\n  title = {An Invented Atlas},\n  author = {Lee, Ana},\n  year = 2026,\n  file = {scan.pdf},\n}\n";
 
@@ -693,29 +584,26 @@ mod tests {
         std::fs::write(&scan, "atlas").unwrap();
         let (after, files) = plan(&bib, LEE);
         let named = base.join(&files[0].to);
-        let change = Unfinished {
-            bib: bib.clone(),
-            files: noted(&bib, files, &Cancellation::default()).unwrap(),
-        };
+        let files = noted(&bib, files, &Cancellation::default()).unwrap();
         let store = Proposals::beside(&base.join("settings.json"));
         // The library can still name the old file, or already name the new one.
         for (text, linked, missing) in [(LEE, &named, &scan), (&after, &scan, &named)] {
             std::fs::write(&bib, text).unwrap();
             let lock = store.lock().unwrap();
-            store.note(UNFINISHED, &change).unwrap();
+            open(&store, &bib, &files, []);
             std::fs::rename(missing, linked).unwrap();
             drop(lock);
             let text = with_full_path(text, linked);
             std::fs::write(&bib, &text).unwrap();
-            settle_all(&store);
+            store.settle();
             assert_eq!(std::fs::read(linked).unwrap(), b"atlas");
             assert_eq!(std::fs::read(missing).unwrap(), b"atlas");
             assert_eq!(std::fs::read_to_string(&bib).unwrap(), text);
-            assert!(store.notes(UNFINISHED).is_empty());
-            assert!(change.settle().is_empty());
+            assert!(store.notes(OPEN).is_empty());
+            assert!(follow(&bib, &files).is_empty());
             // The full path may itself be the missing name.
             std::fs::remove_file(linked).unwrap();
-            assert!(change.settle().is_empty());
+            assert!(follow(&bib, &files).is_empty());
             assert_eq!(std::fs::read(linked).unwrap(), b"atlas");
             std::fs::remove_file(missing).unwrap();
         }
@@ -735,12 +623,9 @@ mod tests {
             from: "scan.pdf".into(),
             to: "new.pdf".into(),
         };
-        let change = Unfinished {
-            bib,
-            files: vec![(file, Traits::read(&new).unwrap())],
-        };
+        let files = vec![(file, Traits::read(&new).unwrap())];
         let refused = || {
-            let left = change.settle();
+            let left = follow(&bib, &files);
             assert_eq!(left.len(), 1);
             assert_eq!(left[0].name, "new.pdf");
             assert_eq!(left[0].conflict, Some("scan.pdf"));
@@ -797,15 +682,12 @@ mod tests {
             (format!("~/{up}{}", new.strip_prefix("/").unwrap().display()), false),
         ] {
             std::fs::write(&new, "atlas").unwrap();
-            let change = Unfinished {
-                bib: bib.clone(),
-                files: vec![(renamed.clone(), Traits::read(&new).unwrap())],
-            };
+            let files = vec![(renamed.clone(), Traits::read(&new).unwrap())];
             let text = format!("@book{{lee,file={{papers/old.pdf}}}}\n@book{{vale,file={{{path}}}}}\n");
             std::fs::write(&bib, &text).unwrap();
             let store = Proposals::beside(&base.join("settings.json"));
             let lock = store.lock().unwrap();
-            store.note(UNFINISHED, &change).unwrap();
+            open(&store, &bib, &files, []);
             drop(lock);
             let message = store.interrupted(ibis_core::contract::Language::English).unwrap();
             if direct {
@@ -823,10 +705,10 @@ mod tests {
             assert!(store.interrupted(ibis_core::contract::Language::English).is_none());
             // Only the missing name is wanted, through the linked folder.
             std::fs::write(&bib, "@book{other,file={alias/old.pdf}}").unwrap();
-            let refused = change.settle_with(|_, _| Err(std::io::ErrorKind::Unsupported.into()));
+            let refused = follow_with(&bib, &files, |_, _| Err(std::io::ErrorKind::Unsupported.into()));
             assert_eq!(refused.len(), 1);
             assert!(!refused[0].taken && new.exists() && !old.exists());
-            assert!(change.settle().is_empty());
+            assert!(follow(&bib, &files).is_empty());
             assert!(old.exists() && !new.exists());
             std::fs::remove_file(&old).unwrap();
         }
@@ -847,56 +729,17 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn the_file_an_undo_checked_is_the_one_it_moves() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let folder = tempfile::tempdir().unwrap();
-        let [name, next, backup] = ["new.pdf", "next", "backup"].map(|name| folder.path().join(name));
-        dated(&name, "ours", 1);
-        let ours = Traits::read(&name).unwrap();
-        let file = RenamedFile {
-            key: "lee2026".into(),
-            from: "old.pdf".into(),
-            to: "new.pdf".into(),
-        };
-        let bib = folder.path().join("refs.bib");
-        let change = Unfinished {
-            bib: bib.clone(),
-            files: vec![(file, ours.clone())],
-        };
-        std::fs::write(kept(&backup), serde_json::to_vec(&change).unwrap()).unwrap();
-        // A sync service swaps the file for another and back, again and again.
-        let done = AtomicBool::new(false);
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                while !done.load(Ordering::Relaxed) {
-                    for (text, day) in [("other", 2), ("ours", 1)] {
-                        dated(&next, text, day);
-                        std::fs::rename(&next, &name).unwrap();
-                    }
-                }
-            });
-            let wrong = (0..3000)
-                .filter_map(|_| reversed(&bib, &backup, &Cancellation::default()).ok())
-                .filter(|back| !back[0].1.agrees(&ours))
-                .count();
-            done.store(true, Ordering::Relaxed);
-            assert_eq!(wrong, 0);
-        });
-    }
-
-    #[cfg(unix)]
-    #[test]
     fn a_file_that_cannot_be_read_now_is_not_known_by_its_time() {
         use std::os::unix::fs::PermissionsExt;
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("new.pdf");
         std::fs::write(&path, "ours").unwrap();
         let ours = Traits::read(&path).unwrap();
-        assert!(ours.again(&path).is_some());
+        assert!(ours.still(&path));
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
         // An administrator reads it all the same.
         if std::fs::read(&path).is_err() {
-            assert!(ours.again(&path).is_none());
+            assert!(!ours.still(&path));
             assert!(Traits::read(&path).is_err());
         }
     }
@@ -905,17 +748,15 @@ mod tests {
     fn a_broken_note_is_reported_once_and_kept_out_of_recovery() {
         let dir = tempfile::tempdir().unwrap();
         let store = Proposals::beside(&dir.path().join("settings.json"));
-        for prefix in [UNFINISHED, super::super::saved::ATTACHMENTS] {
-            let lock = store.lock().unwrap();
-            let path = store.note(prefix, &()).unwrap();
-            std::fs::write(&path, "{").unwrap();
-            drop(lock);
-            settle_all(&store);
-            let restart = || store.interrupted(ibis_core::contract::Language::English);
-            assert!(restart().is_some());
-            assert!(store.notes(prefix).is_empty());
-            assert!(restart().is_none());
-        }
+        let lock = store.lock().unwrap();
+        store.put_note(OPEN, "0123456789abcdef", &()).unwrap();
+        std::fs::write(store.dir().join("changing-0123456789abcdef.json"), "{").unwrap();
+        drop(lock);
+        store.settle();
+        let restart = || store.interrupted(ibis_core::contract::Language::English);
+        assert!(restart().is_some());
+        assert!(store.notes(OPEN).is_empty());
+        assert!(restart().is_none());
     }
 
     #[test]
@@ -931,18 +772,15 @@ mod tests {
             from: "scan.pdf".into(),
             to: "new.pdf".into(),
         };
-        let change = Unfinished {
-            bib: bib.clone(),
-            files: vec![(file, Traits::read(&new).unwrap())],
-        };
+        let files = vec![(file, Traits::read(&new).unwrap())];
         let lock = store.lock().unwrap();
-        store.note(UNFINISHED, &change).unwrap();
+        open(&store, &bib, &files, []);
         drop(lock);
         let restart = || store.interrupted(ibis_core::contract::Language::English);
         assert!(restart().unwrap().contains("maps.bib"));
         assert!(restart().is_none());
         std::fs::write(&bib, LEE).unwrap();
-        settle_all(&store);
+        store.settle();
         assert!(base.join("scan.pdf").exists());
         assert!(restart().unwrap().contains("maps.bib"));
         assert!(restart().is_none());
@@ -963,11 +801,8 @@ mod tests {
             from: "scan.pdf".into(),
             to: "new.pdf".into(),
         };
-        let change = Unfinished {
-            bib,
-            files: vec![(file, Traits::read(&new).unwrap())],
-        };
-        assert!(!change.settle().is_empty());
+        let files = vec![(file, Traits::read(&new).unwrap())];
+        assert!(!follow(&bib, &files).is_empty());
         assert!(new.exists());
     }
 
@@ -985,8 +820,7 @@ mod tests {
         dated(&scan, "other", 1);
         let store = Proposals::beside(&base.join("settings.json"));
         let _lock = store.lock().unwrap();
-        let result = rename_and(&store, &bib, files, || Ok(()), |_| None);
-        assert!(result.is_err());
+        assert!(rename(&bib, &files, false).1.is_err());
         assert_eq!(std::fs::read_to_string(scan).unwrap(), "other");
     }
 
@@ -1011,12 +845,9 @@ mod tests {
             from: "scan.pdf".into(),
             to: "Élan.pdf".into(),
         };
-        let change = Unfinished {
-            bib: bib.clone(),
-            files: vec![(file, Traits::read(&new).unwrap())],
-        };
+        let files = vec![(file, Traits::read(&new).unwrap())];
         std::fs::write(&bib, format!("{LEE}@book{{other,file={{e\u{301}LAN.pdf}}}}")).unwrap();
-        change.settle();
+        follow(&bib, &files);
         assert!(new.exists());
     }
 
@@ -1032,7 +863,7 @@ mod tests {
         let files = noted(&bib, files, &Cancellation::default()).unwrap();
         let store = Proposals::beside(&base.join("settings.json"));
         let lock = store.lock().unwrap();
-        store.note(UNFINISHED, &Unfinished { bib, files }).unwrap();
+        open(&store, &bib, &files, []);
         drop(lock);
         std::fs::write(&scan, "other").unwrap();
         let message = store.interrupted(ibis_core::contract::Language::English).unwrap();

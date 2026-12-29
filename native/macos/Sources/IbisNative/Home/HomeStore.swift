@@ -402,7 +402,7 @@ final class HomeStore: ObservableObject {
     }
 
     func hideHistory() {
-        guard library?.lists.contains(where: { $0.id != .addedByAi && $0.count > 0 }) == true else { return }
+        guard library?.lists.contains(where: { $0.id == .cited && $0.count > 0 }) == true else { return }
         updateCited()
     }
 
@@ -933,7 +933,7 @@ final class HomeStore: ObservableObject {
         reviewing = nil
         switch receipt.undo {
         case let .manuscript(token):
-            run(.undoRename(path: receipt.document, token: token), in: .thisDocument)
+            run(.undoRename(change: token), in: .thisDocument)
         case let .bibliography(change):
             let destination = HomeSection.thisDocument
             busy = true
@@ -1083,8 +1083,8 @@ final class HomeStore: ObservableObject {
             default: break
             }
             if case .undoRename = work { receipt = nil }
-            if let undo = report.undo {
-                receipt = ChangeReceipt(text: undo.text, document: undo.path, undo: .manuscript(undo.token))
+            if let undo = report.undo, let document = document?.path {
+                receipt = ChangeReceipt(text: undo.label, document: document, undo: .manuscript(undo.change))
             }
             if case .upload = work {
                 uploadEnded(report, problem: nil)

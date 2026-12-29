@@ -84,6 +84,7 @@ export const deadlineMs = {
   "picker/change-format": 20000,
   "picker/forms": 10000,
   "picker/deliver": 10000,
+  "picker/pick": 10000,
   "write/lookup": 10000,
   "picker/delivery-receipt": 180000,
   "bib/run": 20000,

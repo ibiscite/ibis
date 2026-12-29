@@ -54,6 +54,8 @@ pub enum WriteProblem {
     ZoteroReadOnly,
     /// Two `.bib` files define one `@string` differently, so they cannot be merged.
     StringConflict,
+    /// Copied out of their `.bib` file, some entries would say something else.
+    WouldChange,
     /// Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.
     KeptByBetterBibtex,
     /// The file the person chose is now reached through a link, or leads elsewhere.
@@ -66,9 +68,32 @@ pub enum WriteProblem {
     NoSafeRename,
     /// The library was not changed, and files renamed for it could not be named back.
     NotPutBack,
+    /// A merge changed some of its files, and they could not be put back yet.
+    MergeHalfway,
 }
 
 impl WriteProblem {
+    /// Whether the same try can work later: a drive, a program or another save
+    /// was in the way. Otherwise what it was for has changed for good.
+    pub fn can_pass(self) -> bool {
+        matches!(
+            self,
+            Self::StoreUnreadable
+                | Self::NotSaved
+                | Self::Unreadable
+                | Self::BackupFailed
+                | Self::NotWritten
+                | Self::NotPutBack
+                | Self::MergeHalfway
+                | Self::NotOpen
+                | Self::Cancelled
+                | Self::EditsDisabled
+                | Self::ZoteroAuthorization
+                | Self::ZoteroWrite
+                | Self::ZoteroReadOnly
+        )
+    }
+
     /// The one mapping from a write refusal to its message and fix.
     pub fn problem(self) -> Problem {
         self.about(None)
@@ -118,6 +143,7 @@ impl WriteProblem {
             | Self::NotWritten
             | Self::NotDownloaded
             | Self::NotPutBack
+            | Self::MergeHalfway
             | Self::ZoteroWrite
             | Self::LookupUnavailable => R::Retry,
             Self::Decided | Self::Cancelled | Self::FilesReplaced | Self::NoSafeRename => R::Close,
@@ -136,7 +162,8 @@ impl WriteProblem {
             | Self::SameUnread
             | Self::Repeated
             | Self::Unreadable
-            | Self::StringConflict => R::ReviewLibrary,
+            | Self::StringConflict
+            | Self::WouldChange => R::ReviewLibrary,
             Self::AddingDisabled | Self::ZoteroAuthorization => R::ReviewLibrary,
         };
         let code = super::wire_name(self);
@@ -154,7 +181,7 @@ impl WriteProblem {
         match self {
             Self::TooMany => info = info.argument("count", MAX_PENDING.to_string()),
             Self::TooLarge => info = info.argument("kib", (MAX_PROPOSAL_BYTES / 1024).to_string()),
-            Self::NotPutBack | Self::FilesReplaced => info = info.argument("files", ""),
+            Self::NotPutBack | Self::MergeHalfway | Self::FilesReplaced => info = info.argument("files", ""),
             Self::NotClosed | Self::SameUnread => info = info.argument("line", "none"),
             _ => {}
         }

@@ -239,7 +239,8 @@ text means; it is not certification of every writing app.
 | Markdown, Quarto, R Markdown (RStudio, Positron), Obsidian | Pandoc keys | Matching bibliography when building the document, or the [Ibis filter](#pandoc-quarto-and-obsidian). |
 | LaTeX (TeXShop, TeXstudio, Texifier), Overleaf | BibLaTeX, Natbib or LaTeX keys | Matching project `.bib`. |
 | Typst | Typst keys | Matching bibliography. |
-| Google Docs, Pages, Notion, email | Formatted text | Paste into the document or message. |
+| Google Docs | Citations that update, or formatted text | The [Ibis sidebar](../plugins/google-docs/README.md) in the document, or paste. |
+| Pages, Notion, email | Formatted text | Paste into the document or message. |
 | Zotero RTF/ODF Scan add-on | `scannable-cite` markers | References read from Zotero; the separate RTF/ODF Scan add-on, not Zotero's built-in RTF Scan, reads these five-field markers. Not yet qualified end to end. |
 
 Use **Choose Document for Citations** in the picker to select a saved LaTeX,

@@ -313,6 +313,21 @@ impl<'a, 's> Resolver<'a, 's> {
             .copied()
     }
 
+    /// The entries that the fields of entry `i` called `names` name.
+    pub(super) fn linked(&self, i: usize, names: &[&str]) -> Vec<usize> {
+        let entry = &self.entries[i];
+        let fields = entry.fields.iter().filter(|field| names.contains(&field.name.as_str()));
+        fields
+            .flat_map(|field| {
+                let value = self.expand(&field.name, &field.parts, entry.macro_epoch, &mut Vec::new(), false);
+                super::convert::literal_value(&value)
+                    .split(',')
+                    .filter_map(|key| self.find(key.trim()))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
     fn macro_id(&self, name: &str, epoch: usize) -> Option<usize> {
         let versions = self.macros.get(name)?;
         let end = versions.partition_point(|&id| id < epoch);
