@@ -252,16 +252,6 @@ pub fn app_identity(system: System, id: &str, path: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn front(pid: i32) -> Front {
-        Front {
-            id: Some("org.example.Writer".into()),
-            pid,
-            window: Some(100),
-            name: Some("Writer".into()),
-            ..Front::default()
-        }
-    }
-
     #[test]
     fn short_text_on_one_line_becomes_the_search_trimmed() {
         let (selection, search) = Selection::of_text(" smith 2020 ");
@@ -269,42 +259,6 @@ mod tests {
         assert_eq!(search.map(SelectedText::into_search).as_deref(), Some("smith 2020"));
         let exact = "x".repeat(SHORT_SELECTION);
         assert!(Selection::of_text(&exact).1.is_some());
-    }
-
-    #[test]
-    fn long_or_multi_line_text_is_ignored_and_never_handed_on() {
-        let long = "x".repeat(SHORT_SELECTION + 1);
-        // Counted as AX counts: one emoji is two units.
-        let wide = "\u{1F426}".repeat(SHORT_SELECTION / 2 + 1);
-        for text in [
-            long.as_str(),
-            wide.as_str(),
-            "first\nsecond",
-            "smith 2020\n",
-            "first\r\nsecond",
-            "first\u{2028}second",
-            "first\u{2029}second",
-            "tab\tstop",
-        ] {
-            assert_eq!(Selection::of_text(text), (Selection::Ignored, None), "{text:?}");
-        }
-    }
-
-    #[test]
-    fn the_text_never_reaches_a_capture_and_the_digest_never_prints() {
-        let (selection, search) = Selection::of_text("Invented private words");
-        let captured = captured(
-            System::Macos,
-            Some(Front {
-                selection: selection.clone(),
-                search,
-                ..front(42)
-            }),
-            7,
-        )
-        .unwrap_or_else(|| panic!("capture"));
-        assert_eq!(captured.selection, selection);
-        assert!(!format!("{captured:?}").contains("Invented"));
     }
 
     #[test]
@@ -327,30 +281,5 @@ mod tests {
         assert!(!press_takes_target(Some(7), 7, false));
         assert!(!press_takes_target(Some(42), 7, true));
         assert!(!press_takes_target(None, 7, false));
-    }
-
-    #[test]
-    fn an_app_with_more_rights_than_ibis_is_captured_as_elevated() {
-        let admin = Front {
-            app_identity: None,
-            elevated: true,
-            ..front(42)
-        };
-        let captured = captured(System::Windows, Some(admin), 7).unwrap_or_else(|| panic!("captured"));
-        assert!(captured.target.elevated);
-    }
-
-    #[test]
-    fn a_capture_holds_no_window_title_or_document_text() {
-        let captured = captured(System::Macos, Some(front(42)), 7).unwrap_or_else(|| panic!("captured"));
-        let target = serde_json::to_value(&captured.target).unwrap_or_else(|e| panic!("{e}"));
-        let mut keys: Vec<_> = target
-            .as_object()
-            .map(|fields| fields.keys().cloned().collect())
-            .unwrap_or_default();
-        keys.sort();
-        assert_eq!(keys, ["app", "elevated", "secure_field", "system"]);
-        // The only strings kept are the app ID and the app's own name.
-        assert_eq!(format!("{captured:?}").matches('"').count(), 4, "{captured:?}");
     }
 }

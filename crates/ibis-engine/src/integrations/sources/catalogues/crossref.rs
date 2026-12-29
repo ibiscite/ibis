@@ -208,10 +208,20 @@ pub(super) fn update_kind(kind: &str) -> Option<UpdateKind> {
     }
 }
 
+/// The works Crossref lists for a grant.
+pub(super) struct Granted {
+    pub choices: Vec<LookupChoice>,
+    /// Works it sent that don't show this number and funder, or can't be used.
+    pub unmatched: usize,
+    /// Whether these are all the works it found.
+    pub complete: bool,
+}
+
 /// Crossref's award.number filter can match approximately. Verify the
 /// deposited number and, when requested, the DOI on that same funder.
 /// <https://github.com/CrossRef/rest-api-doc#dot-filters>
-pub(super) fn by_grant(http: &Http, grant: &grant::Grant) -> Result<Vec<LookupChoice>, EngineError> {
+/// Only a whole answer with an empty list says that there are none.
+pub(super) fn by_grant(http: &Http, grant: &grant::Grant) -> Result<Granted, EngineError> {
     // Long contributor lists can exceed the metadata body limit. Keep
     // the limit and the same filter, reducing only the number of works.
     let mut sizes = ["100", "20", "5"].into_iter().peekable();
@@ -228,18 +238,26 @@ pub(super) fn by_grant(http: &Http, grant: &grant::Grant) -> Result<Vec<LookupCh
             );
         match metadata(http, &endpoint, JSON) {
             Err(error) if error.code == ErrorCode::ResourceLimit && sizes.peek().is_some() => continue,
+            // A missing page or an empty body is not Crossref's answer about a grant.
+            Err(error) if error.code == ErrorCode::NotFound => return Err(service()),
             result => break result?,
         }
     };
     let message = &reply["message"];
     let items = message["items"].as_array().ok_or_else(service)?;
+    let total = message["total-results"].as_u64().ok_or_else(service)?;
+    let mut unmatched = 0;
     let mut seen = BTreeSet::new();
     let mut choices = Vec::new();
     for item in items.iter().take(100) {
+        if item["type"] == "grant" {
+            continue;
+        }
         let Some(doi) = item["DOI"].as_str().and_then(public_doi) else {
+            unmatched += 1;
             continue;
         };
-        if item["type"] == "grant" || seen.contains(&doi) {
+        if seen.contains(&doi) {
             continue;
         }
         let mut grants = Vec::new();
@@ -271,6 +289,7 @@ pub(super) fn by_grant(http: &Http, grant: &grant::Grant) -> Result<Vec<LookupCh
             }
         }
         if grants.is_empty() {
+            unmatched += 1;
             continue;
         }
         let mut work = item.clone();
@@ -283,6 +302,7 @@ pub(super) fn by_grant(http: &Http, grant: &grant::Grant) -> Result<Vec<LookupCh
             work["ISBN"] = json!(isbn);
         }
         let Ok(record) = normalize_record(work, &doi) else {
+            unmatched += 1;
             continue;
         };
         seen.insert(doi);
@@ -292,16 +312,11 @@ pub(super) fn by_grant(http: &Http, grant: &grant::Grant) -> Result<Vec<LookupCh
             grants,
         });
     }
-    if choices.is_empty() {
-        if message["total-results"]
-            .as_u64()
-            .is_some_and(|total| total > items.len() as u64)
-        {
-            return Err(EngineError::new(ErrorCode::ResourceLimit));
-        }
-        return Err(not_found());
-    }
-    Ok(choices)
+    Ok(Granted {
+        choices,
+        unmatched,
+        complete: total <= items.len() as u64,
+    })
 }
 
 fn search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {

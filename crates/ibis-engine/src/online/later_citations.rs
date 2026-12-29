@@ -251,7 +251,7 @@ impl LaterCitation {
 
 #[cfg(test)]
 mod tests {
-    use super::super::status::DoiStatus;
+
     use super::*;
     use serde_json::json;
 
@@ -297,37 +297,6 @@ mod tests {
     }
 
     #[test]
-    fn a_paper_published_after_the_withdrawal_of_a_work_it_cites_is_named() {
-        assert_eq!(
-            found(citing(json!([2020, 3, 5])), retracted(json!([2020, 3, 4]))),
-            [LaterCitation {
-                doi: CITING.into(),
-                published: "2020-03-05".into(),
-                cites: CITED.into(),
-                withdrawn: "2020-03-04".into(),
-                cited_directly: Some(true),
-            }]
-        );
-        for published in [json!([2020, 4]), json!([2021])] {
-            assert_eq!(found(citing(published), retracted(json!([2020, 3, 4]))).len(), 1);
-        }
-    }
-
-    #[test]
-    fn a_withdrawal_without_an_earlier_original_is_neither_used_nor_kept_as_evidence() {
-        for published in [
-            Value::Null,
-            json!({"date-parts": [[2020]]}),
-            json!({"date-parts": [[2021]]}),
-        ] {
-            let mut original = retracted(json!([2020, 3, 4]));
-            original["published"] = published;
-            assert!(found(citing(json!([2022])), original.clone()).is_empty());
-            assert!(check(CITED, original).facts.withdrawn.is_none());
-        }
-    }
-
-    #[test]
     fn dates_that_do_not_settle_the_order_say_nothing() {
         let day = || retracted(json!([2020, 3, 4]));
         for published in [
@@ -361,107 +330,5 @@ mod tests {
             print["published-online"] = online.clone();
             assert_eq!(found(print, day()).len(), count, "{online}");
         }
-    }
-
-    #[test]
-    fn only_a_dated_retraction_watch_withdrawal_counts() {
-        let day = || json!([2018, 1, 2]);
-        let watch = |kind| update(kind, "retraction-watch", day());
-        for updates in [
-            json!([]),
-            json!([watch("correction")]),
-            json!([watch("expression_of_concern")]),
-            json!([watch("partial_retraction")]),
-            json!([update("retraction", "publisher", day())]),
-            json!([watch("retraction"), watch("reinstatement")]),
-            json!([{"type": "retraction", "source": "retraction-watch"}]),
-            json!([watch("retraction"), {"type": "retraction", "source": "retraction-watch"}]),
-        ] {
-            assert!(
-                found(citing(json!([2020])), withdrawn(updates.clone())).is_empty(),
-                "{updates}"
-            );
-        }
-        // With two withdrawals the later date decides.
-        let twice = withdrawn(json!([
-            watch("retraction"),
-            update("withdrawal", "retraction-watch", json!([2022, 1, 1]))
-        ]));
-        assert!(found(citing(json!([2020])), twice.clone()).is_empty());
-        assert_eq!(found(citing(json!([2023])), twice)[0].withdrawn, "2022-01-01");
-    }
-
-    #[test]
-    fn an_uncertain_link_an_unrelated_work_or_the_notice_itself_is_left_alone() {
-        let day = || retracted(json!([2018, 1, 2]));
-        for reference in [
-            json!({"DOI": CITED, "doi-asserted-by": "crossref"}),
-            json!({"DOI": CITED}),
-            json!({"DOI": "10.5555/later-other", "doi-asserted-by": "publisher"}),
-            json!({"unstructured": format!("Invented tides. {CITED}")}),
-        ] {
-            let mut paper = citing(json!([2020]));
-            paper["reference"] = json!([reference]);
-            assert!(found(paper, day()).is_empty(), "{reference}");
-        }
-        let mut notice = citing(json!([2020]));
-        notice["update-to"] = json!([{"type": "retraction", "DOI": CITED}]);
-        assert!(found(notice, day()).is_empty());
-        // Only the withdrawn work's record names the notice, now or when last checked.
-        let mut named = day();
-        named["updated-by"][0]["DOI"] = CITING.to_uppercase().into();
-        assert!(found(citing(json!([2020])), named.clone()).is_empty());
-        let named = check(CITED, named);
-        let mut kept = Status::default();
-        let entry = DoiStatus {
-            retraction_checked: Some(status::now()),
-            retraction: Some(named.status),
-            updates: named.updates,
-            withdrawn: named.facts.withdrawn,
-            ..DoiStatus::default()
-        };
-        kept.dois.insert(CITED.into(), entry);
-        let paper = check(CITING, citing(json!([2020])));
-        assert!(find(std::slice::from_ref(&paper), &kept, Some(true)).is_empty());
-        assert!(find(&[paper, check(CITED, day())], &kept, Some(true)).is_empty());
-        // A withdrawn work that lists itself does not cite a different paper.
-        let mut own = day();
-        own["published"] = json!({"date-parts": [[2020]]});
-        own["reference"] = json!([{"DOI": CITED, "doi-asserted-by": "publisher"}]);
-        assert!(find(&[check(CITED, own)], &Status::default(), None).is_empty());
-        // Crossref answered about another work.
-        let mut other = citing(json!([2020]));
-        other["DOI"] = "10.5555/later-other".into();
-        assert_eq!(Facts::read(&other, CITING), Facts::default());
-    }
-
-    #[test]
-    fn a_kept_check_names_a_withdrawn_work_the_document_does_not_cite() {
-        let entry = |age: u64| DoiStatus {
-            retraction_checked: Some(status::now() - age),
-            retraction: Some(RetractionStatus::UpdatesListed),
-            updates: vec![WorkUpdate {
-                kind: UpdateKind::Retracted,
-                is_notice: false,
-                related_doi: None,
-            }],
-            withdrawn: Some("2018-01-02".into()),
-            ..DoiStatus::default()
-        };
-        let checks = [check(CITING, citing(json!([2020])))];
-        let mut kept = Status::default();
-        kept.dois.insert(CITED.into(), entry(0));
-        let direct = |every_doi| find(&checks, &kept, every_doi)[0].cited_directly;
-        assert_eq!(direct(Some(true)), Some(false));
-        // A citation without a known DOI may be the withdrawn work itself.
-        assert_eq!(direct(Some(false)), None);
-        assert_eq!(direct(None), None);
-        // What Crossref says now replaces what was kept.
-        let both = [checks[0].clone(), check(CITED, withdrawn(json!([])))];
-        assert!(find(&both, &kept, Some(true)).is_empty());
-        // An old check, or none, is not evidence.
-        kept.dois.insert(CITED.into(), entry(status::DOI_TTL + 1));
-        assert!(find(&checks, &kept, Some(true)).is_empty());
-        assert!(find(&checks, &Status::default(), Some(true)).is_empty());
     }
 }

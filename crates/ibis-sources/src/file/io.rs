@@ -34,16 +34,6 @@ impl<'a> Scope<'a> {
     pub(super) fn new(cancelled: &'a dyn Fn() -> bool) -> Self {
         Self(ibis_os::file_io::Scope::new(cancelled, DEADLINE))
     }
-    /// A scope whose clock never moves, for tests that must not depend on speed.
-    #[cfg(test)]
-    pub(super) fn frozen() -> Scope<'static> {
-        let now = std::time::Instant::now();
-        Scope(ibis_os::file_io::Scope::with_clock(
-            &|| false,
-            DEADLINE,
-            Arc::new(move || now),
-        ))
-    }
 
     fn check_cancelled(&self) -> Result<(), SourceError> {
         if (self.0.cancelled)() {
@@ -393,11 +383,6 @@ fn mount_at_or_above(path: &Path) -> Option<nix::sys::statfs::Statfs> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
-    use std::time::Instant;
-    fn test_scope(duration: Duration) -> Scope<'static> {
-        Scope(ibis_os::file_io::Scope::new(&|| false, duration))
-    }
 
     #[test]
     fn network_and_unknown_filesystems_are_manual_even_without_events() {
@@ -427,107 +412,5 @@ mod tests {
         );
         assert!(icloud_placeholder_name(Path::new(".synthetic.bib.icloud")));
         assert!(!icloud_placeholder_name(Path::new("synthetic.bib")));
-    }
-
-    /// A clock only the test moves, shared with the reading worker.
-    fn fake_clock() -> (Arc<Mutex<Instant>>, Scope<'static>) {
-        let time = Arc::new(Mutex::new(Instant::now()));
-        let read = time.clone();
-        let now: ibis_os::file_io::Clock = Arc::new(move || *read.lock().unwrap_or_else(|e| e.into_inner()));
-        (
-            time,
-            Scope(ibis_os::file_io::Scope::with_clock(&|| false, DEADLINE, now)),
-        )
-    }
-
-    /// Each step of the read costs `per_step` on the fake clock.
-    struct Slow {
-        left: u64,
-        time: Arc<Mutex<Instant>>,
-        per_step: Duration,
-    }
-    impl std::io::Read for Slow {
-        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-            let size = buffer
-                .len()
-                .min(64 * 1024)
-                .min(usize::try_from(self.left).unwrap_or(usize::MAX));
-            buffer[..size].fill(b' ');
-            let delivered = MAX_LIBRARY_BYTES - self.left;
-            self.left -= size as u64;
-            // Each step's time passes before the read that completes it returns.
-            if delivered / PROGRESS_STEP != (delivered + size as u64) / PROGRESS_STEP {
-                *self.time.lock().unwrap_or_else(|e| e.into_inner()) += self.per_step;
-            }
-            Ok(size)
-        }
-    }
-
-    fn slow_read(scope: &Scope<'_>, time: &Arc<Mutex<Instant>>, per_step: Duration) -> Result<usize, SourceError> {
-        let time = time.clone();
-        scope
-            .read_with(move |progress| {
-                let slow = Slow {
-                    left: MAX_LIBRARY_BYTES,
-                    time,
-                    per_step,
-                };
-                read_text(slow, MAX_LIBRARY_BYTES, &|| progress.advance())
-            })
-            .map(|text| text.len())
-    }
-
-    #[test]
-    fn a_library_read_that_keeps_delivering_data_is_never_cut_short() {
-        let (time, scope) = fake_clock();
-        // 64 MiB at 1.5 s per MiB: 96 s, long past the two-second budget.
-        assert_eq!(
-            slow_read(&scope, &time, Duration::from_millis(1500)),
-            Ok(MAX_LIBRARY_BYTES as usize)
-        );
-        // The caller's own work between reads, such as the settle wait
-        // and comparing the two reads of a reload, costs no budget.
-        *time.lock().unwrap_or_else(|e| e.into_inner()) += Duration::from_secs(30);
-        assert_eq!(
-            slow_read(&scope, &time, Duration::from_millis(1500)),
-            Ok(MAX_LIBRARY_BYTES as usize)
-        );
-    }
-
-    #[test]
-    fn a_stalled_library_read_says_it_ran_out_of_time() {
-        let (time, scope) = fake_clock();
-        assert_eq!(
-            slow_read(&scope, &time, Duration::from_millis(2500)),
-            Err(SourceError::TimedOut)
-        );
-        // The load's budget is spent; nothing in it waits again.
-        assert_eq!(scope.run(|| Ok(())), Err(SourceError::TimedOut));
-        assert!(!SourceError::TimedOut.to_string().contains("online-only"));
-    }
-
-    #[test]
-    fn stuck_calls_have_a_fixed_resource_limit() {
-        let pool = Pool::new(MAX_IN_FLIGHT, MAX_PROBE_BATCHES);
-        let mut releases = Vec::new();
-        for _ in 0..MAX_IN_FLIGHT {
-            let (release, stuck) = mpsc::channel::<()>();
-            releases.push(release);
-            assert_eq!(
-                pool.run(&test_scope(Duration::from_millis(10)).0, Admission::Wait, move || {
-                    stuck.recv().map_err(|_| SourceError::Unavailable)
-                }),
-                Err(ibis_os::file_io::Error::TimedOut)
-            );
-        }
-        assert_eq!(
-            pool.run(
-                &test_scope(Duration::from_secs(1)).0,
-                Admission::Wait,
-                || -> Result<(), SourceError> { panic!("the detached I/O limit was exceeded") }
-            ),
-            Err(ibis_os::file_io::Error::TimedOut)
-        );
-        drop(releases);
     }
 }

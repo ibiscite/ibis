@@ -2,7 +2,6 @@
 use super::*;
 use crate::write::{self, WriteProblem, change};
 use ibis_core::contract::Fingerprint;
-use ibis_os::sync::MutexExt;
 
 /// What Undo takes back, and the words for it, as the open library shows it.
 pub(super) fn offered(settings: &Path, engine: Option<&crate::Engine>, words: Words) -> Option<UndoOffer> {
@@ -49,8 +48,8 @@ fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) ->
 impl Work {
     pub(in crate::home) fn change_library(&self, change: HomeLibraryChange) -> Result<HomeResult, String> {
         use HomeLibraryChange::*;
-        let read = |inputs, why, decided| {
-            self.read_intake(inputs, why, decided)
+        let read = |inputs| {
+            self.read_intake(inputs, None, Default::default())
                 .map_err(|error| self.words.error(error))
         };
         match change {
@@ -63,56 +62,13 @@ impl Work {
                     return self.read_merge(path.into());
                 }
                 let inputs = intake::Inputs::given(paths, String::new()).map_err(|error| self.words.error(error))?;
-                read(inputs, None, Default::default())
+                read(inputs)
             }
             ReadMerge { path } => self.read_merge(path.into()),
-            MergeDetails { revision, id } => self.merge_details(revision, id),
-            ToggleMerge { revision, id } => self.toggle_merge(revision, id),
-            PreviewMergeText { revision, path } => self.merge_text(revision, path.map(PathBuf::from)),
-            ApplyMerge { revision } => self.apply_merge(revision),
             ReadIntake { paths, text } => {
                 let inputs = intake::Inputs::given(paths, text).map_err(|error| self.words.error(error))?;
-                read(inputs, None, Default::default())
+                read(inputs)
             }
-            ReviewTitles {
-                revision,
-                picks,
-                titles,
-            } => {
-                let (inputs, decided) = self
-                    .intake
-                    .recover_lock()
-                    .as_ref()
-                    .ok_or_else(|| self.words.error(stale()))?
-                    .titled(revision, &picks, &titles)
-                    .map_err(|_| self.words.get("picker-flag-needs-title"))?;
-                read(inputs, None, decided)
-            }
-            LookUpIntake {
-                revision,
-                picks,
-                titles,
-            } => {
-                let (mut inputs, mut decided) = self.again(revision, &picks)?;
-                decided.drafts(titles);
-                inputs.online = true;
-                read(inputs, None, decided)
-            }
-            SaveIntake { revision, picks } => match self.save_intake(revision, &picks) {
-                Err(error) if error.kind() == WriteProblem::Changed => {
-                    // Something changed since the review: show it again as it is now.
-                    let (mut inputs, decided) = self.again(revision, &picks)?;
-                    inputs.send_nothing();
-                    // A file edit can reach the writer before its watcher has
-                    // published the new edition for this comparison.
-                    self.engine.read_changed_files(&self.cancel);
-                    let mut why = vec![self.words.get("intake-changed")];
-                    why.extend(self.words.pdfs_stay(error.pdfs()));
-                    read(inputs, Some(why.join(" ")), decided)
-                }
-                Err(error) => Err(self.words.problem(error.into())),
-                Ok(saved) => saved,
-            },
             Save { draft, library } => self.save_new(draft, library),
             AttachPdf {
                 item,
@@ -123,14 +79,6 @@ impl Work {
             } => self.attach_pdf(item, (title, author, year), Path::new(&path)),
             Undo { change } => self.take_back(&change),
         }
-    }
-
-    fn again(&self, revision: u64, picks: &[usize]) -> Result<(intake::Inputs, intake::Decisions), String> {
-        let pending = self.intake.recover_lock();
-        let again = pending.as_ref().map(|proposal| proposal.again(revision, picks));
-        again
-            .unwrap_or_else(|| Err(stale()))
-            .map_err(|error| self.words.error(error))
     }
 
     fn save_new(&self, draft: RecordDraft, library: Option<LibraryId>) -> Result<HomeResult, String> {

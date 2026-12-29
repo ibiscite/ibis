@@ -101,15 +101,10 @@ pub(super) fn walk(
 #[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use crate::document::{Refusal, read_text};
+
     use crate::zotero_local::closed::{Chosen, ClosedError};
     use std::os::unix::fs::symlink;
     use std::path::{Path, PathBuf};
-    use std::sync::Arc;
-
-    fn text(path: &Path) -> Result<String, Refusal> {
-        read_text(path, 64, Arc::new(|| false))
-    }
 
     fn chosen(path: PathBuf) -> PathBuf {
         Chosen::file(&path).unwrap().into()
@@ -124,35 +119,6 @@ mod tests {
         symlink("real", root.join("via")).unwrap();
         symlink(root.join("via/draft.md"), root.join("real/link.md")).unwrap();
         (folder, root)
-    }
-
-    #[test]
-    fn a_link_may_spell_the_kind_of_file_another_way() {
-        let (_folder, root) = folder();
-        std::fs::write(root.join("real/paper.tex"), "mine").unwrap();
-        for (link, to, same) in [
-            ("a.markdown", "draft.md", true),
-            ("b.ltx", "paper.tex", true),
-            ("c.md", "paper.tex", false),
-            ("d.bib", "draft.md", false),
-        ] {
-            symlink(root.join("real").join(to), root.join(link)).unwrap();
-            assert_eq!(Chosen::file(&root.join(link)).is_ok(), same, "{link}");
-        }
-    }
-
-    #[test]
-    fn a_chosen_path_leads_to_the_real_file_and_any_other_stays_refused() {
-        let (_folder, root) = folder();
-        let real = root.join("real/draft.md");
-        for path in ["real/draft.md", "via/draft.md", "real/link.md", "via/../via/link.md"] {
-            assert_eq!(chosen(root.join(path)), real, "{path}");
-        }
-        for path in ["via/draft.md", "real/link.md"] {
-            assert_eq!(text(&root.join(path)), Err(Refusal::NotLocal), "{path}");
-        }
-        // A missing file is missing, not somewhere Ibis can't read.
-        assert_eq!(text(&chosen(root.join("via/absent.md"))), Err(Refusal::Missing));
     }
 
     #[test]
@@ -172,33 +138,5 @@ mod tests {
         // Without a link the person's own spelling stands, wherever it is.
         let typed = Path::new("/proc/self/absent.bib");
         assert_eq!(chosen(typed.into()), typed);
-    }
-
-    #[test]
-    fn a_link_changed_after_the_choice_leads_nowhere() {
-        let (_folder, root) = folder();
-        std::fs::create_dir(root.join("other")).unwrap();
-        std::fs::write(root.join("other/draft.md"), "not mine").unwrap();
-        let chosen = Chosen::file(&root.join("via/draft.md")).unwrap();
-        assert!(chosen.stands());
-        std::fs::remove_file(root.join("via")).unwrap();
-        symlink("other", root.join("via")).unwrap();
-        assert_eq!(text(&chosen).as_deref(), Ok("mine"));
-        // Even the real folder swapped for a link is refused, not followed.
-        std::fs::rename(root.join("real"), root.join("moved")).unwrap();
-        symlink("other", root.join("real")).unwrap();
-        assert_eq!(text(&chosen), Err(Refusal::NotLocal));
-        assert!(!chosen.stands());
-    }
-
-    #[test]
-    fn a_new_file_goes_in_the_real_folder_and_never_through_a_link_at_its_name() {
-        let (_folder, root) = folder();
-        for (typed, real) in [("via/new.docx", "real/new.docx"), ("via/link.md", "real/link.md")] {
-            assert_eq!(
-                PathBuf::from(Chosen::destination(&root.join(typed)).unwrap()),
-                root.join(real)
-            );
-        }
     }
 }

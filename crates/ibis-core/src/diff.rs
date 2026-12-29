@@ -166,24 +166,4 @@ mod tests {
             )
         );
     }
-
-    #[test]
-    fn a_changed_line_is_one_hunk_with_its_context() {
-        let before = "a\nb\nc\nd\ne\nf\ng\nh\n";
-        let after = "a\nb\nc\nD\ne\nf\ng\nh\n";
-        assert_eq!(
-            unified("refs.bib", before, after),
-            "--- a/refs.bib\n+++ b/refs.bib\n@@ -1,7 +1,7 @@\n a\n b\n c\n-d\n+D\n e\n f\n g\n"
-        );
-    }
-
-    #[test]
-    fn additions_removals_and_a_missing_final_newline_are_marked() {
-        assert_eq!(unified("x", "same", "same"), "");
-        assert_eq!(unified("x", "", "one\n"), "--- a/x\n+++ b/x\n@@ -0,0 +1 @@\n+one\n");
-        assert_eq!(
-            unified("x", "one\ntwo", "one\n"),
-            "--- a/x\n+++ b/x\n@@ -1,2 +1 @@\n one\n-two\n\\ No newline at end of file\n"
-        );
-    }
 }

@@ -138,13 +138,9 @@ struct HomeContent: View {
         .dropDestination(for: String.self, isEnabled: store.section == .library && !store.busy) { strings, _ in
             store.queueFiles(.readIntake(paths: [], text: strings.joined(separator: "\n")))
         }
-        .sheet(isPresented: $store.showingMerge, onDismiss: store.resumeFiles) {
-            MergeReviewSheet(store: store)
-        }
-        .sheet(isPresented: $store.addingReference, onDismiss: store.resumeFiles) {
-            if let words = store.model?.words {
-                IntakeReviewSheet(store: store, words: words).id(store.intake?.revision)
-            }
+        .sheet(isPresented: $store.showingSheet, onDismiss: store.resumeFiles) {
+            if let card = store.card { HomeCardSheet(store: store, card: card) }
+            else if store.addingReference, let words = store.model?.words { AddReferenceSheet(store: store, words: words) }
             else { ProgressView().padding() }
         }
         .sheet(isPresented: Binding { store.sharing != nil } set: { if !$0 { store.sharing = nil } }) {

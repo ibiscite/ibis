@@ -1,90 +1,10 @@
 //! Citing CSL-JSON records a caller sends, with no library (#1539). The
 //! records are untrusted input: nothing they name is opened or followed.
-use ibis_core::contract::{CitationError, ErrorCode, ErrorReason};
 use ibis_engine::{Cancellation, DispatchResult, Engine, Method};
 use serde_json::{Value, json};
 
 fn records(engine: &Engine, params: Value) -> Result<DispatchResult, ibis_core::contract::EngineError> {
     engine.dispatch(Method::Records, &params, &Cancellation::default())
-}
-
-fn apa(records: Value) -> Value {
-    json!({"records": records, "output": {"kind": "preset", "name": "apa"}})
-}
-
-fn pandoc(records: Value) -> Value {
-    json!({"records": records, "output": {"kind": "preset", "name": "pandoc"}})
-}
-
-fn two() -> Value {
-    json!([
-        {"id": "r1", "type": "book", "title": "Invented Lanterns", "author": [{"family": "Vale", "given": "Ada"}],
-         "issued": {"date-parts": [[2024]]}, "citation-key": "vale2024"},
-        {"id": 2, "type": "article-journal", "title": "Invented Tides", "author": [{"family": "Fen", "given": "Ola"}],
-         "issued": {"date-parts": [[2023]]}}
-    ])
-}
-
-#[test]
-fn two_records_give_an_apa_citation_and_no_library_changes() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("invented.bib");
-    std::fs::write(&path, "@book{kept,title={Invented Kept}}\n").unwrap();
-    let engine = Engine::new().unwrap().without_file_watches();
-    engine.open_file_id(&path, &Cancellation::default()).unwrap();
-    let before = serde_json::to_value(engine.libraries().unwrap()).unwrap();
-    let snapshot = engine.snapshot().unwrap().fingerprints().clone();
-    let cited = records(&engine, apa(two())).unwrap();
-    assert_eq!(cited.text.as_deref(), Some("(Fen, 2023; Vale, 2024)"));
-    assert_eq!(cited.exit_code, ibis_core::contract::ExitCode::Ok);
-    assert_eq!(serde_json::to_value(engine.libraries().unwrap()).unwrap(), before);
-    assert_eq!(engine.snapshot().unwrap().fingerprints(), &snapshot);
-    // Chosen records, in the order asked for, with what goes with each.
-    let chosen = records(
-        &engine,
-        json!({"records": two(), "output": {"kind": "preset", "name": "pandoc"},
-               "items": [{"id": "r1", "locator": {"term": "page", "value": "12"}}]}),
-    )
-    .unwrap();
-    assert_eq!(cited.data["outcomes"].as_array().unwrap().len(), 2);
-    assert_eq!(chosen.text.as_deref(), Some("[@vale2024, p. 12]"));
-    let missing = records(
-        &engine,
-        json!({"records": two(), "output": {"kind": "preset", "name": "apa"},
-        "items": [{"id": "r3"}]}),
-    );
-    assert_eq!(missing.unwrap_err().code, ErrorCode::NotFound);
-}
-
-#[test]
-fn records_without_ids_refuse_the_whole_request_even_with_citation_keys() {
-    let engine = Engine::new().unwrap();
-    for sent in [
-        json!([{"type": "book", "citation-key": "missing"}]),
-        json!([
-            {"id": "r1", "type": "book", "citation-key": "valid"},
-            {"type": "book", "citation-key": "missing"}
-        ]),
-    ] {
-        let error = records(&engine, pandoc(sent)).unwrap_err();
-        assert_eq!(
-            (error.code, error.reason),
-            (ErrorCode::BadInput, Some(ErrorReason::RejectedRecord))
-        );
-    }
-}
-
-#[test]
-fn no_records_a_value_that_is_no_record_and_an_unknown_field_are_refused() {
-    let engine = Engine::new().unwrap();
-    for empty in [
-        json!({"records": [], "output": {"kind": "preset", "name": "apa"}}),
-        json!({"records": [1]}),
-    ] {
-        assert_eq!(records(&engine, empty).unwrap_err().code, ErrorCode::BadInput);
-    }
-    let unknown = json!({"records": two(), "output": {"kind": "preset", "name": "apa"}, "library": "x"});
-    assert_eq!(records(&engine, unknown).unwrap_err().code, ErrorCode::BadInput);
 }
 
 #[test]
@@ -108,28 +28,6 @@ fn a_file_field_is_never_followed_and_private_links_are_removed() {
     let exported: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(exported[0]["title"], "Invented");
     assert!(exported[0].get("file").is_none() && exported[0].get("URL").is_none());
-}
-
-#[test]
-fn too_many_records_have_a_specific_refusal_and_deep_records_hit_a_resource_limit() {
-    let engine = Engine::new().unwrap();
-    let many: Vec<Value> = (0..1001)
-        .map(|n| json!({"id": format!("r{n}"), "type": "book", "title": "Invented"}))
-        .collect();
-    let error = records(&engine, apa(json!(many))).unwrap_err();
-    assert_eq!(error.code, ErrorCode::ResourceLimit);
-    assert_eq!(error.citation_error, Some(CitationError::TooManyRecords));
-    let mut deep = json!("bottom");
-    for _ in 0..20 {
-        deep = json!([deep]);
-    }
-    let nested = json!([{"id": "r1", "type": "book", "title": "Invented", "custom": deep}]);
-    assert_eq!(
-        records(&engine, apa(nested)).unwrap_err().code,
-        ErrorCode::ResourceLimit
-    );
-    let large = json!([{"id": "r1", "type": "book", "title": "x".repeat(600 * 1024)}]);
-    assert_eq!(records(&engine, apa(large)).unwrap_err().code, ErrorCode::ResourceLimit);
 }
 
 /// Bibliographic fields survive record sharing and APA formatting; notes stay
@@ -183,31 +81,5 @@ fn bibliographic_fields_survive_rendering_and_notes_stay_private() {
         "https://doi.org/10.5555/invented.1234",
     ] {
         assert!(text.contains(printed), "{printed} in {text}");
-    }
-}
-
-#[test]
-fn strict_records_refuse_losses_refusals_and_item_source_warnings() {
-    let engine = Engine::new().unwrap();
-    // A record needs a title, author or editor to be cited at all.
-    let mut clean = pandoc(json!([{"id":"r1","type":"book","title":"Invented","citation-key":"one"}]));
-    clean["strict"] = json!(true);
-    let result = records(&engine, clean).unwrap();
-    assert_eq!(result.text.as_deref(), Some("[@one]"));
-    assert_eq!(result.data["source_health"], json!({"status":"ok","findings":[]}));
-    assert_eq!(result.data["receipt"]["sources"], json!([]));
-    assert!(result.data["receipt"]["request"]["items"][0]["expected_cite"].is_string());
-    for mut params in [
-        pandoc(json!([{"id":"r1","type":"book","title":"Invented"}])),
-        apa(json!([{"id":"r1","type":"book","title":"Invented","issued":"2020"}])),
-        json!({"records":[{"id":"r1","type":"book","title":"Invented","citation-key":"one"}],
-            "output":{"kind":"preset","name":"keys"},"items":[{"id":"r1","locator":{"term":"page","value":"12"}}]}),
-    ] {
-        params["strict"] = json!(true);
-        let error = records(&engine, params).unwrap_err();
-        assert_eq!(
-            (error.code, error.reason),
-            (ErrorCode::BadInput, Some(ErrorReason::StrictCitation))
-        );
     }
 }

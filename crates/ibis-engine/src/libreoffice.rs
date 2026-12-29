@@ -15,6 +15,7 @@ use ibis_core::contract::{
 };
 use ibis_os::atomic_file::{AtomicFile, create_private};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -465,12 +466,22 @@ fn extension() -> Vec<u8> {
     zip.finish().map(std::io::Cursor::into_inner).unwrap_or_default()
 }
 
-/// Ibis's release number plus the add-on revision. The revision lets Settings
-/// offer an update to the secure add-on even within the same Ibis release.
+/// Ibis's release number, then a number made from the add-on's files, so any
+/// change to them has Settings offer an update, even within the same release.
 fn version() -> String {
+    static FILES_NUMBER: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| {
+        let mut hash = Sha256::new();
+        for text in FILES.iter().flat_map(|(name, text)| [name, text]) {
+            hash.update(text.len().to_le_bytes());
+            hash.update(text);
+        }
+        let hash = hash.finalize();
+        // LibreOffice reads each part of a version as a positive number.
+        u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]]) >> 1
+    });
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.16")
+    format!("{release}.{}", *FILES_NUMBER)
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
