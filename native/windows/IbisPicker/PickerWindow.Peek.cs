@@ -96,6 +96,7 @@ public sealed partial class PickerWindow
             {
                 peekDetails = rendered;
                 ShowPeek(row, rendered);
+                demo?.Record(DemoEvent.Peek);
             }
         });
         _ = ReadPeekTile(row, request, origin);

@@ -42,7 +42,8 @@ fn run(account: Account<'_>, action: Action<'_>) -> Result<Option<String>, Secre
     async_io::block_on(future::or(
         async {
             async_io::Timer::after(Duration::from_secs(seconds)).await;
-            Err(SecretError::Unavailable)
+            // A slow store is still a store: what it keeps isn't known.
+            Err(SecretError::Failed)
         },
         async { operate(&Connection::session().await?, account, action).await },
     ))

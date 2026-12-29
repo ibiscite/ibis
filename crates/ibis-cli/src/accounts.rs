@@ -14,11 +14,11 @@ use crate::human::cli;
 
 pub(crate) fn command() -> Command {
     Command::new("accounts")
-        .about("Save, list or forget the tokens of online services, such as CourtListener's")
+        .about("Save, list or forget the tokens for CourtListener, Zenodo and GitHub Gist")
         .after_help(
             "A token is kept in this computer's password store and never shown again.\n\n\
-             Examples:\n  ibis accounts list\n  ibis accounts save courtlistener\n  ibis accounts save courtlistener < token.txt\n  \
-             ibis accounts forget courtlistener",
+             Examples:\n  ibis accounts list\n  ibis accounts save courtlistener\n  ibis accounts save gist < token.txt\n  \
+             ibis accounts forget gist",
         )
         .arg(
             Arg::new("action")

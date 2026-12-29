@@ -317,10 +317,8 @@ private struct DemoRoot: View {
                 }
                 .accessibilityLabel(text("look-text-size"))
                 .accessibilityValue(document.scale.label)
-                if let start = declaration.present {
-                    Button(text(document.presenting ? declaration.endPresentation : start)) {
-                        present(!document.presenting)
-                    }
+                Button(text(document.presenting ? declaration.endPresentation : declaration.present)) {
+                    present(!document.presenting)
                 }
                 if !document.presenting { Button(text(declaration.end), action: end) }
             }

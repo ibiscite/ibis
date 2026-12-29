@@ -259,12 +259,12 @@ try
     var model = await engine.HomeModelAsync(new(engine.InterfaceLanguage), token);
     string manuscript = Path.Combine(home.FullName, "draft.md");
     File.WriteAllText(manuscript, "[@lantern]");
-    var packWork = new HomeWorkShare(new(false, false, false, false), new HomePackSourceDocument(manuscript));
+    var packWork = new HomeWorkPrepareShare(new HomeShareChoice(Way: HomeShareAs.Pack), new HomePackSourceDocument(manuscript));
     var reviewPack = await engine.RunHomeAsync(packWork, token, file);
-    if (reviewPack.Result is not HomeResultPack { Pack.Handoff: { } pack } || !File.Exists(pack.Path))
+    if (reviewPack.Result is not HomeResultShare { Share.Handoff: { Files: [var file0] } pack } || !File.Exists(file0.Path))
         throw new Exception($"Missing staged pack: {reviewPack.Status}");
-    if (pack.Uploads is not [])
-        throw new Exception("Uploading rests until after the first release.");
+    if (pack.Uploads is not [{ Confirmation: null, Review.Length: > 0 }])
+        throw new Exception("An upload was offered without an account.");
     var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
     if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
         || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
@@ -350,7 +350,7 @@ try
         throw new Exception("The Library receipt must undo the chosen changes.");
     await CheckSameDocument(engine, home.FullName, token);
     engine.Dispose();
-    if (File.ReadAllBytes(pack.Path).Length == 0)
+    if (File.ReadAllBytes(file0.Path).Length == 0)
         throw new Exception("The delayed recipient lost its staged pack.");
 }
 finally
