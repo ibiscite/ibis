@@ -111,7 +111,9 @@ suite in Quick check alone. Its `Checks` stays red until it is marked ready and 
 has run.
 
 GitHub is often out of Macs. On our own Mac, `scripts/dev.sh check pull NUMBER` builds
-and tests a pull request from this repository, joined with main, and marks its commit;
+and tests a pull request from this repository, joined with main, and marks its commit. It
+lets other builds in between its steps, and leaves out the core tests when GitHub's "Test
+Mac core" has passed them;
 `Checks` then needs no Mac from GitHub. Without that mark a dropped Mac job passes with
 a warning, unless the change can stop the Mac app from compiling
 (`scripts/verify.py --needs-swift`): then Retry Mac asks twice more, and `Checks` stays
