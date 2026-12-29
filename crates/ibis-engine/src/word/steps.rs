@@ -69,6 +69,11 @@ pub trait Document {
     /// Carries out the engine's steps in order. Each field keeps its code and
     /// text. A refusal means that none was carried out.
     fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem>;
+
+    /// Bind the measured move targets to the reading used to plan them.
+    fn check_places(&self, _snapshot: &Snapshot) -> Result<(), Problem> {
+        Ok(())
+    }
     /// Starts (`true`) or ends one Undo step around a command's writes, where
     /// the app can group them.
     fn undo_step(&mut self, _open: bool) -> Result<(), Problem> {
@@ -403,6 +408,7 @@ impl Steps<'_, '_> {
             snapshot.check(&self.document.read()?)?;
         }
         let mut places = self.document.places(answer.notes, &answer.move_fields)?;
+        self.document.check_places(snapshot)?;
         // A kept result keeps all its formatting in Word. A note can
         // leave only as a whole, including every field it contains.
         let mut measured = snapshot.clone();
@@ -440,7 +446,9 @@ impl Steps<'_, '_> {
     fn insert(mut self, snapshot: &Snapshot, code: &str, set: &FieldSet) -> Result<Outcome, Problem> {
         let bibliography = matches!(set, FieldSet::Bibliography);
         self.document.capture_placement(bibliography)?;
-        if !bibliography && let Some(id) = self.document.selected_citation(snapshot)? {
+        if matches!(set, FieldSet::ResolvedCitation(_))
+            && let Some(id) = self.document.selected_citation(snapshot)?
+        {
             let field = snapshot.fields.iter().find(|f| f.id == id).ok_or(Problem::Changed)?;
             if field.held {
                 return Err(Problem::Refused("kept-held".into()));

@@ -350,7 +350,7 @@ pub struct Edit {
 }
 
 impl Edit {
-    pub(super) fn new(edit: &FieldEdit, old_text: &str) -> Self {
+    pub fn new(edit: &FieldEdit, old_text: &str) -> Self {
         let mut spans = Vec::new();
         let mut offset = 0;
         for (index, runs) in edit.paragraphs.iter().enumerate() {

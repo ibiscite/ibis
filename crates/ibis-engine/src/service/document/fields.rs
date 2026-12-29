@@ -342,22 +342,23 @@ impl Field {
         self.review().issues.contains(&"manual")
     }
 
-    /// Whether what is asked of this citation gives it other papers than it has.
-    /// `now` is the citation as it would be written.
-    fn changes_papers(&self, now: &Map<String, Value>) -> bool {
-        // A new citation's field has none yet.
-        let Some(cited) = self.set.as_ref().and_then(|_| Field::cited(&self.code)) else {
-            return false;
-        };
-        let now = now.get("citationItems").and_then(Value::as_array);
-        now.is_none_or(|now| {
-            now.len() != cited.len()
-                || now.iter().zip(&cited).any(|(item, was)| {
-                    let uris = item.get("uris").and_then(Value::as_array);
-                    let mut uris = uris.into_iter().flatten().filter_map(Value::as_str);
-                    !uris.any(|uri| was.addresses.iter().any(|address| address == uri))
-                })
-        })
+    // Identical URIs do not mean an identical citation: pages, affixes and
+    // order can change. Only a no-op correction can keep a protected result.
+    fn replaces_citation(&self, now: &Map<String, Value>) -> bool {
+        match &self.set {
+            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) => true,
+            Some(FieldSet::Correct { cites, .. }) => {
+                let Some(Read::Citation { json, .. }) = Read::parse(&self.code) else {
+                    return true;
+                };
+                is_unsorted(&json) != is_unsorted(now)
+                    || json.get("citationItems").and_then(Value::as_array).map(Vec::len) != Some(cites.len())
+                    || cites.iter().enumerate().any(|(i, cite)| {
+                        !matches!(cite, CorrectedCite::Kept { index, was, now } if *index == i && was == now)
+                    })
+            }
+            _ => false,
+        }
     }
 
     fn damaged(&self) -> bool {
@@ -1290,11 +1291,18 @@ fn refresh(
                 } else if field.held {
                     Some(KeptReason::Held)
                 } else {
-                    kept_reason(&old, &field.text, new)
+                    // An explicit Swap can rebuild a truncated instruction. A
+                    // readable citation without plainCitation still owns its text.
+                    let swap = matches!(field.set, Some(FieldSet::Citation(_))) && Read::parse(&field.code).is_none();
+                    let fresh = swap
+                        || field.set == Some(FieldSet::Restore)
+                        || new && (inserting || field.text == plain && field.repaired());
+                    kept_reason(&old, &field.text, fresh)
                 };
-                // Wording that stays must not come to stand over another paper.
+                // Only a new placeholder has no previous reference to protect.
                 if let Some(reason) = kept_as
-                    && field.changes_papers(&json)
+                    && !inserting
+                    && field.replaces_citation(&json)
                 {
                     let id = field.id.clone();
                     return Ok(Err(if reason == KeptReason::Held {

@@ -392,9 +392,26 @@ impl Word {
         Ok(Reading { bound, facts, fields })
     }
 
+    pub(crate) fn begin(&mut self) -> Result<()> {
+        let (bound, pending) = self.read_bound(1, |s, b| {
+            let d = b.doc()?;
+            let mut pending = Vec::new();
+            for i in 1..=s.count(b"w112", &d)? {
+                let var = item(b"w112", i, &d)?;
+                let name = s.shown(b"pnam", &var)?;
+                if matches!(name.as_str(), "IBIS_TRACK" | "IBIS_MOVE" | "IBIS_EDIT") {
+                    pending.push((name, s.shown(b"1550", &var)?));
+                }
+            }
+            Ok(pending)
+        })?;
+        self.bound = Some(bound);
+        self.recover(pending)
+    }
+
     pub(crate) fn read_ahead(&mut self, with_app: bool) -> Result<()> {
-        self.bound = Some(self.read_bound(1, |_, _| Ok(()))?.0);
         self.capture(false)?;
+        self.offered = with_app;
         if with_app {
             self.ahead = Some(self.reading(16)?);
         }

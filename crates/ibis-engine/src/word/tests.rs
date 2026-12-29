@@ -619,6 +619,17 @@ fn the_selected_field_is_the_only_one_replaced_and_a_stale_preview_writes_nothin
     }
     let before = paper.fields.clone();
     paper.selected = Some("b2".into());
+    let mut late = paper.clone();
+    run(
+        &mut late,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    )
+    .unwrap();
+    assert_eq!(&late.fields[..2], &before);
+    assert_eq!(late.fields.len(), 3);
     let item = serde_json::json!({
         "id": "urn:ibis:marsh", "type": "book", "title": "Marsh",
         "author": [{"family": "Marsh"}], "issued": {"date-parts": [[2017]]}
