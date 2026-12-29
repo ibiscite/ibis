@@ -7,7 +7,6 @@ use crate::request::{UploadRequest, UploadTo};
 use crate::service::accounts::{self, ServiceAccount};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::home::HomeUploadOffer;
-use ibis_core::contract::settings::SettingsAccount;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, FingerprintWriter};
 use ibis_os::secrets::Account;
 use schemars::JsonSchema;
@@ -152,7 +151,7 @@ impl UploadPlan {
             let Some(key) = read(account.store).transpose() else {
                 continue;
             };
-            let gist = account.purpose == SettingsAccount::GistToken;
+            let gist = account.name == "gist";
             let destination = words.get(account.label);
             let label = words.with(
                 if gist { "home-upload-gist" } else { "home-upload-draft" },
@@ -255,7 +254,7 @@ impl UploadPlan {
             .filter(|key| Fingerprint::of_bytes(key.as_bytes()) == *expected)
             .ok_or_else(changed)?;
         let title = super::pack_word("app-share-page-title");
-        let gist = account.purpose == SettingsAccount::GistToken;
+        let gist = account.name == "gist";
         let mut files = Vec::new();
         let result = if gist {
             let mut texts = Vec::new();
@@ -296,7 +295,7 @@ impl UploadPlan {
                 copies.push((name.to_owned(), copy));
                 files.push(name.to_owned());
             }
-            let sandbox = account.purpose == SettingsAccount::ZenodoSandboxToken;
+            let sandbox = account.name == "zenodo-sandbox";
             zenodo::draft(engine, token.trim(), sandbox, &title, &description, copies, cancel).map(|draft| {
                 if draft.complete {
                     (UploadState::Complete, "home-uploaded-zenodo", draft.link)
@@ -355,10 +354,10 @@ impl Engine {
         if request.pack.destination.is_some() {
             return Err(ErrorCode::BadInput.into());
         }
-        let purpose = match request.to {
-            UploadTo::Zenodo => SettingsAccount::ZenodoToken,
-            UploadTo::ZenodoSandbox => SettingsAccount::ZenodoSandboxToken,
-            UploadTo::Gist => SettingsAccount::GistToken,
+        let name = match request.to {
+            UploadTo::Zenodo => "zenodo",
+            UploadTo::ZenodoSandbox => "zenodo-sandbox",
+            UploadTo::Gist => "gist",
         };
         let words = Words(ibis_core::contract::Language::default());
         let mut review = PackReview::default();
@@ -367,9 +366,7 @@ impl Engine {
             .source_health;
         let mut plan = review.upload;
         let only = |account: Account| {
-            let named = accounts::UPLOADS
-                .iter()
-                .any(|a| a.purpose == purpose && a.store == account);
+            let named = accounts::UPLOADS.iter().any(|a| a.name == name && a.store == account);
             if named { read(account) } else { Ok(None) }
         };
         let offer = plan
