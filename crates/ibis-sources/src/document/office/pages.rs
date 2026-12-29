@@ -151,6 +151,7 @@ impl Source {
             narrative: cited.narrative,
             cites: cited.cites.clone(),
             quote: None,
+            quote_unclear: false,
         };
         let (bytes, text, locator) = page_replacement(TextKind::Markdown, before, &cited, pages, &|| false)?;
         Some(Planned {
