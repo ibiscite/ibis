@@ -9,7 +9,7 @@ pub(super) enum Message {
         number: u64,
         text: String,
     },
-    Press(PickerPress, u64),
+    Press(PickerPress),
     Done(PickerDone),
     Native(Turn, u64),
     Preview(
@@ -21,7 +21,6 @@ pub(super) enum Message {
 
 enum Incoming {
     News(Event),
-    Task(Arc<PickerTaskNews>, Option<u64>),
     Native(io::Result<Reply>, Request),
     Failed(String),
 }
@@ -34,6 +33,7 @@ enum Request {
     Email,
     History,
     Preference,
+    FinishWelcome,
     Recent(u64),
     Other,
 }
@@ -50,6 +50,7 @@ impl Request {
             Turn::ReadSettings | Turn::Discover => Self::Settings,
             Turn::ChangeSettings(Change::SetUnpaywallEmail { .. }) => Self::Email,
             Turn::ChangeSettings(Change::ClearHistory {}) => Self::History,
+            Turn::ChangeSettings(Change::FinishWelcome{..}) => Self::FinishWelcome,
             Turn::ChangeSettings(_) => Self::Preference,
             _ => Self::Other,
         }
@@ -61,25 +62,11 @@ impl Request {
 async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: UnboundedSender<Incoming>) {
     let Some(mut news) = stream.changes.take() else { return };
     let mut opening = None;
-    // Drain news before dispatching the next press. Bind its clipboard
-    // guard here, before the news or the task can wait behind GTK work.
-    // Task news has no press id. Only the opening and stream order link it
-    // to a press, so a task deferred past a later RPC remains ambiguous.
-    let mut origin: Option<(u64, u64)> = None;
     loop {
         let message = match select(Box::pin(news.recv()), Box::pin(rx.recv())).await {
             Either::Left((Some(events), _)) => {
                 for event in events {
-                    let item = match event {
-                        Event::Task { task } => {
-                            let count = origin
-                                .filter(|(opening, _)| *opening == task.opening)
-                                .map(|(_, count)| count);
-                            Incoming::Task(task, count)
-                        }
-                        event => Incoming::News(event),
-                    };
-                    if tx.send(item).is_err() {
+                    if tx.send(Incoming::News(event)).is_err() {
                         return;
                     }
                 }
@@ -93,13 +80,7 @@ async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: U
                 let Some(opening) = opening else { continue };
                 stream.request_picker_typed(&PickerTyped { opening, number, text })
             }
-            Message::Press(press, count) => {
-                let heard = stream.request_picker_press(&press);
-                if heard.is_ok() && !matches!(press.what, PickerTouch::Leave {}) {
-                    origin = Some((press.opening, count));
-                }
-                heard
-            }
+            Message::Press(press) => stream.request_picker_press(&press),
             Message::Done(done) => stream.request_picker_done(&done),
             Message::Native(turn, count) => {
                 let kind = if matches!(turn, Turn::CopyRecent(..)) {
@@ -110,7 +91,6 @@ async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: U
                 let result = stream.turn(turn);
                 if let Ok(Reply::Opened(opened, _)) = &result {
                     opening = Some(opened.revision);
-                    origin = None;
                 }
                 if tx.send(Incoming::Native(result, kind)).is_err() {
                     return;
@@ -145,14 +125,14 @@ impl Picker {
                 runtime.block_on(transport(stream, rx, tx));
             }
         });
-        let (tasks, mut work) = mpsc::unbounded_channel::<(Arc<PickerTaskNews>, Option<u64>)>();
+        let (tasks, mut work) = mpsc::unbounded_channel::<Arc<PickerTaskNews>>();
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            while let Some((task, count)) = work.recv().await {
+            while let Some(task) = work.recv().await {
                 let Some(picker) = weak.upgrade().filter(|p| p.connected(id)) else {
                     return;
                 };
-                picker.task(&task, count).await;
+                picker.task(&task).await;
             }
         });
         let weak = Rc::downgrade(self);
@@ -163,8 +143,8 @@ impl Picker {
                 };
                 match item {
                     Incoming::News(Event::Scene { scene }) => picker.draw(scene),
-                    Incoming::Task(task, count) => {
-                        let _ = tasks.send((task, count));
+                    Incoming::News(Event::Task {task}) => {
+                        let _ = tasks.send(task);
                     }
                     Incoming::News(Event::Settings { .. }) => picker.native(Turn::ReadSettings),
                     Incoming::News(Event::Opened { opening }) if Some(opening.revision) == picker.opening.get() => {
@@ -182,6 +162,7 @@ impl Picker {
             }
         });
         self.open(summoned, false);
+        self.native(Turn::ReadSettings);
     }
 
     fn connected(&self, id: u64) -> bool {
@@ -209,7 +190,7 @@ impl Picker {
     }
 
     pub(super) fn press(&self, at: Drawn, what: PickerTouch) {
-        self.send(Message::Press(at.press(what), at.clipboard));
+        self.send(Message::Press(at.press(what)));
     }
 
     pub(super) fn summoned(self: &Rc<Self>) {
@@ -248,6 +229,10 @@ impl Picker {
     }
 
     fn reply(self: &Rc<Self>, result: io::Result<Reply>, kind: Request) {
+        if matches!(kind, Request::FinishWelcome) && let Some(view)=self.welcome.get() {
+            let status=result.as_ref().map(|_|()).map_err(|e|e.to_string());
+            view.finish_reply(status.as_ref().map(|_|()).map_err(String::as_str));
+        }
         if matches!(kind, Request::Email)
             && let Some(view) = self.settings.get()
         {
@@ -337,9 +322,7 @@ impl Picker {
 
     fn opened(self: &Rc<Self>, opened: PickerOpenResult, completing: bool) {
         self.opening.set(Some(opened.revision));
-        self.delivery
-            .enabled
-            .set(opened.tray_paste.as_ref().is_some_and(|paste| paste.enabled));
+        self.delivery.enabled.set(opened.paste_enabled);
         self.placement.preference.set(Some(opened.picker_placement));
         self.apply_picker_preferences(opened.picker_size, opened.search_icon);
         self.apply_look(opened.appearance, opened.accent, opened.density, opened.text_size);

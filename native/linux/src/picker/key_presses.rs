@@ -30,7 +30,7 @@ impl Picker {
                 .search
                 .root()
                 .and_downcast::<adw::ApplicationWindow>()
-                .is_some_and(|w| w.visible_dialog().is_some())
+                .is_some_and(|w| w.visible_dialog().is_some() || gtk::prelude::GtkWindowExt::focus(&w).is_some_and(|f|f.ancestor(gtk::Popover::static_type()).is_some()))
         {
             return if repeat && matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) {
                 Stop

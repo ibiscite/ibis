@@ -176,6 +176,8 @@ fn scene(number: u64, count: usize) -> PickerScene {
             count: None,
         }),
         format: "Lantern".into(),
+        format_button: None,
+        search_tools: vec![],
         says: vec![],
         panel: None,
         buttons: vec![
@@ -242,32 +244,33 @@ fn a_click_finishing_after_a_redraw_names_its_own_scene() {
     assert_eq!(picker.results.row_at_index(0).unwrap(), original);
     pointer.emit_by_name::<()>("released", &[&1, &5., &y]);
     assert!(
-        matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:1,what:PickerTouch::Row{row:0}},n)) if n==count)
+        matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:1,clipboard_guard:Some(n),what:PickerTouch::Row{row:0}})) if n==count)
     );
     button.emit_clicked();
     assert!(
-        matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:1,what:PickerTouch::Button{id,on:None}},n)) if id=="Send" && n==count)
+        matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:1,clipboard_guard:Some(n),what:PickerTouch::Button{id,on:None}})) if id=="Send" && n==count)
     );
     pointer.emit_by_name::<()>("pressed", &[&1, &5., &y]);
     pointer.emit_by_name::<()>("released", &[&1, &5., &y]);
-    let Ok(Message::Press(press, later)) = rx.try_recv() else {
+    let Ok(Message::Press(press)) = rx.try_recv() else {
         panic!("missing second click")
     };
     assert_eq!(press.scene, 2);
     assert_eq!(press.what, PickerTouch::Row { row: 0 });
-    assert!(later > count);
+    assert!(press.clipboard_guard.is_some_and(|later| later > count));
     // The earlier click's work can wait behind the newer press. The
     // clipboard changed between them, so the earlier copy must fail.
     let copy = PickerTaskNews {
         opening: 8,
         id: DeliveryId::try_from("b".repeat(32)).unwrap(),
+        clipboard_guard:Some(count),
         task: PickerTask::Copy {
             text: "Lanterns".into(),
             html: None,
             rtf: None,
         },
     };
-    glib::MainContext::default().block_on(picker.task(&copy, Some(count)));
+    glib::MainContext::default().block_on(picker.task(&copy));
     assert!(matches!(
         rx.try_recv(),
         Ok(Message::Done(PickerDone {
@@ -285,7 +288,7 @@ fn a_click_finishing_after_a_redraw_names_its_own_scene() {
             let _ = picker.key(gdk::Key::Return, code, mods);
         }
         assert!(
-            matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:2,what:PickerTouch::Button{id:pressed,on:None}},_)) if pressed==id)
+            matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:2,what:PickerTouch::Button{id:pressed,on:None},..})) if pressed==id)
         );
         assert!(rx.try_recv().is_err());
     }
@@ -314,6 +317,7 @@ fn typing_and_preedit_survive_a_late_field_assignment() {
     assert_eq!(picker.search.text(), "V");
     let text = picker.search.delegate().and_downcast::<gtk::Text>().unwrap();
     text.emit_by_name::<()>("preedit-changed", &[&"あ"]);
+    assert!(matches!(rx.try_recv(),Ok(Message::Press(PickerPress{what:PickerTouch::Composing{},..}))));
     show(2, 1, 2);
     assert_eq!(picker.search.text(), "V");
     text.emit_by_name::<()>("preedit-changed", &[&""]);
@@ -483,6 +487,7 @@ fn return_variants_use_the_drawn_buttons_once_even_if_marked_repeatable() {
                 PickerPress {
                     opening: 8,
                     scene: 7,
+                    clipboard_guard: Some(0),
                     what: PickerTouch::Button {
                         id: id.into(),
                         on: None
@@ -503,14 +508,15 @@ fn a_repeated_task_closes_only_once_and_answers_once() {
     let task = PickerTaskNews {
         opening: 8,
         id: DeliveryId::try_from("a".repeat(32)).unwrap(),
+        clipboard_guard:None,
         task: PickerTask::Close {},
     };
     window.present();
-    glib::MainContext::default().block_on(picker.task(&task, None));
+    glib::MainContext::default().block_on(picker.task(&task));
     assert!(!window.is_visible());
     assert!(matches!(rx.try_recv(),Ok(Message::Done(PickerDone{id,outcome:PickerOutcome::Done{}})) if id==task.id));
     window.present();
-    glib::MainContext::default().block_on(picker.task(&task, None));
+    glib::MainContext::default().block_on(picker.task(&task));
     assert!(window.is_visible());
     assert!(rx.try_recv().is_err());
     window.destroy();
@@ -546,6 +552,7 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
         next.panel = Some(PickerPanel::Details {
             reference,
             forms: vec![],
+            examples:None,
             close: "Keep".into(),
         });
         picker.draw(Arc::new(next));
@@ -567,8 +574,8 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     assert_eq!(focus(), field);
     entry.insert_text("1", &mut 1);
     assert!(matches!(rx.try_recv(),Ok(Message::Press(PickerPress{
-        opening:8,scene:2,what:PickerTouch::Details{reference:1,details}
-    },_)) if details.locator.as_ref().is_some_and(|l|l.value=="114")));
+        opening:8,scene:2,what:PickerTouch::Details{reference:1,details,control:ibis_core::contract::picker::PickerDetailControl::LocatorValue,locator_kind:LocatorTerm::Page},..
+    })) if details.locator.as_ref().is_some_and(|l|l.value=="114")));
     window.destroy();
 }
 
@@ -600,11 +607,13 @@ fn a_menu_and_a_paper_keep_focus_and_scroll_when_news_arrives() {
                     about: None,
                     groups: vec![PickerButtonGroup { label: None, buttons }],
                     marked: None,
+                    preview:None,
                 }
             } else {
                 PickerPanel::Paper {
                     item: next.sections[0].rows[0].id.clone(),
                     close: "Keep".into(),
+                    buttons:vec![],
                     paper: Box::new(PickerPeek {
                         sentence: None,
                         menu: vec![],

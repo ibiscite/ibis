@@ -1,6 +1,7 @@
 //! Panels replace the list except for Paper, which opens alongside it.
 use super::*;
 use ibis_core::contract::citation::{CitationForm, Locator};
+use ibis_core::contract::picker::PickerDetailControl;
 
 impl Picker {
     pub(super) fn draw_panel(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
@@ -62,6 +63,7 @@ impl Picker {
                 about,
                 groups,
                 marked,
+                ..
             }) => {
                 if let Some(old) = old
                     && let Some(PickerPanel::Menu {
@@ -69,6 +71,7 @@ impl Picker {
                         about: old_about,
                         groups: old_groups,
                         marked: old_marked,
+                        ..
                     }) = previous
                     && let Some(body) = contents(&self.panel)
                 {
@@ -106,6 +109,7 @@ impl Picker {
                 reference,
                 forms,
                 close,
+                ..
             }) => {
                 if let Some(item) = scene.citation.as_ref().and_then(|c| c.references.get(*reference)) {
                     // Keep the IM context, selection and caret in the native editor on echoes.
@@ -384,7 +388,6 @@ impl Picker {
         form.set_model(Some(&gtk::StringList::new(&names)));
         let current = entry.details.form.unwrap_or_default();
         form.set_selected(forms.iter().position(|option| option.form == current).unwrap_or(0) as u32);
-        // Always in the list: the other fields read it, so without it their changes would be lost.
         form.set_visible(names.len() > 1);
     }
 
@@ -426,6 +429,8 @@ impl Picker {
         rows.append(&form);
         fields.append(&rows);
 
+        // A reply for a previous keystroke can still be on screen. Name
+        // exactly the field that changed so the engine can merge this edit.
         let weak = Rc::downgrade(self);
         let changed = Rc::new(glib::clone!(
             #[weak]
@@ -438,7 +443,7 @@ impl Picker {
             kind,
             #[weak]
             form,
-            move || {
+            move |control: PickerDetailControl| {
                 let Some(picker) = weak.upgrade() else { return };
                 if picker.composing.get() || picker.assigning.get() || locator.root().is_none() {
                     return;
@@ -451,40 +456,65 @@ impl Picker {
                 let Some(item) = scene.citation.as_ref().and_then(|c| c.references.get(*reference)) else {
                     return;
                 };
+                let locators = picker.locators.borrow();
+                let selected = locators.get(kind.selected() as usize);
+                let locator_kind = selected.map_or(item.locator_kind, |option| option.term);
                 let mut details = item.details.clone();
-                if let Some(term) = picker.locators.borrow().get(kind.selected() as usize) {
-                    locator.set_title(&term.name);
-                    details.locator = (!locator.text().is_empty()).then(|| Locator {
-                        term: term.term,
-                        value: locator.text().into(),
-                    });
-                }
-                details.prefix = (!before.text().is_empty()).then(|| before.text().into());
-                details.suffix = (!after.text().is_empty()).then(|| after.text().into());
-                if let Some(choice) = forms
-                    .iter()
-                    .filter(|choice| picker.forms.borrow().iter().any(|f| &f.form == *choice))
-                    .nth(form.selected() as usize)
-                {
-                    details.form = (*choice != CitationForm::Normal).then_some(*choice);
+                let value = |field: &adw::EntryRow| {
+                    let text = field.text();
+                    (!text.is_empty()).then(|| text.into())
+                };
+                match control {
+                    PickerDetailControl::LocatorKind => {
+                        let Some(option) = selected else { return };
+                        locator.set_title(&option.name);
+                        if let Some(page) = &mut details.locator {
+                            page.term = locator_kind;
+                        }
+                    }
+                    PickerDetailControl::LocatorValue => {
+                        details.locator = value(&locator).map(|value| Locator {
+                            term: locator_kind,
+                            value,
+                        });
+                    }
+                    PickerDetailControl::Prefix => details.prefix = value(&before),
+                    PickerDetailControl::Suffix => details.suffix = value(&after),
+                    PickerDetailControl::ShowAs => {
+                        let names = picker.forms.borrow();
+                        let Some(choice) = forms
+                            .iter()
+                            .filter(|choice| names.iter().any(|f| &f.form == *choice))
+                            .nth(form.selected() as usize)
+                        else {
+                            return;
+                        };
+                        details.form = (*choice != CitationForm::Normal).then_some(*choice);
+                    }
                 }
                 picker.press(
                     Drawn::new(scene, picker.clipboard_changes.get()),
                     PickerTouch::Details {
                         reference: *reference,
+                        control,
+                        locator_kind,
                         details,
                     },
                 );
             }
         ));
-        for field in [&locator, &before, &after] {
+        for (field, control) in [
+            (&locator, PickerDetailControl::LocatorValue),
+            (&before, PickerDetailControl::Prefix),
+            (&after, PickerDetailControl::Suffix),
+        ] {
             self.watch_preedit(field);
             let changed = changed.clone();
-            field.connect_changed(move |_| changed());
+            field.connect_changed(move |_| changed(control));
         }
         let choose = changed.clone();
-        kind.connect_selected_notify(move |_| choose());
-        form.connect_selected_notify(move |_| changed());
+        kind.connect_selected_notify(move |_| choose(PickerDetailControl::LocatorKind));
+        form.connect_selected_notify(move |_| changed(PickerDetailControl::ShowAs));
         locator
     }
 }

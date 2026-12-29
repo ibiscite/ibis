@@ -31,10 +31,12 @@ impl Picker {
                 self.shelf_home.append(&card);
                 card
             });
-        if !previous.is_some_and(|c| same_preview(c, citation)) {
+        if !previous.is_some_and(|c| same_preview(c, citation))
+            || old.is_some_and(|old| !reply::same_buttons(old, scene, citation.add_page.iter().map(|p| &p.button)))
+        {
             let preview = card.first_child().and_downcast::<gtk::Box>().unwrap();
             clear(&preview);
-            draw_preview(&preview, citation);
+            draw_preview(self, &preview, scene, citation);
             for problem in citation.references.iter().filter_map(|r| r.problem.as_deref()) {
                 let issue = label(problem);
                 issue.add_css_class("error");
@@ -151,7 +153,7 @@ fn same_preview(a: &PickerCitationLine, b: &PickerCitationLine) -> bool {
     fn page(p: &PickerCitationLine) -> impl PartialEq + '_ {
         p.add_page
             .as_ref()
-            .map(|p| (&p.before, &p.label, &p.after, &p.description))
+            .map(|p| (&p.before, &p.label, &p.after, &p.description, &p.button))
     }
     a.text == b.text
         && a.display == b.display
@@ -166,7 +168,7 @@ fn same_preview(a: &PickerCitationLine, b: &PickerCitationLine) -> bool {
             .eq(b.references.iter().filter_map(|r| r.problem.as_ref()))
 }
 
-fn draw_preview(card: &gtk::Box, citation: &PickerCitationLine) {
+fn draw_preview(picker: &Rc<Picker>, card: &gtk::Box, scene: &PickerScene, citation: &PickerCitationLine) {
     if let Some(text) = &citation.replaces {
         card.append(&label(text));
     }
@@ -181,14 +183,35 @@ fn draw_preview(card: &gtk::Box, citation: &PickerCitationLine) {
     preview.set_hexpand(true);
     preview.set_lines(2);
     preview.set_ellipsize(pango::EllipsizeMode::End);
-    if let Some(page) = &citation.add_page {
+    if let Some(page) = &citation.add_page
+        && scene.buttons.iter().any(|b| b.id == page.button)
+    {
+        // A link keeps the page in the exact place and style of the formatted
+        // runs. Handle it locally so GTK never hands it to a browser.
         preview.set_markup(&format!(
-            "{}{}{}",
+            r##"{}<a href="#" title="{}">{}</a>{}"##,
             runs_markup(page.before.iter()),
+            glib::markup_escape_text(&page.description),
             glib::markup_escape_text(&page.label),
             runs_markup(page.after.iter())
         ));
-        preview.set_tooltip_text(Some(&page.description));
+        let down = picker.pointer_scene(&preview);
+        let weak = Rc::downgrade(picker);
+        let id = page.button.clone();
+        preview.connect_activate_link(move |_, _| {
+            if let Some(picker) = weak.upgrade()
+                && let Some(at) = down.take().or_else(|| picker.drawn())
+            {
+                picker.press(
+                    at,
+                    PickerTouch::Button {
+                        id: id.clone(),
+                        on: None,
+                    },
+                );
+            }
+            glib::Propagation::Stop
+        });
     } else if let Some(markup) = citation.display.as_ref().and_then(|tree| display_markup(tree, text)) {
         preview.set_markup(&markup);
     }

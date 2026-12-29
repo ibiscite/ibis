@@ -55,10 +55,8 @@ impl Picker {
                 #[weak(rename_to = picker)]
                 self,
                 move || {
-                    if !picker.closed.get() && window.is_visible() {
-                        if picker.search.is_sensitive() {
-                            gtk::prelude::GtkWindowExt::set_focus(&window, Some(&picker.search));
-                        }
+                    if !picker.closed.get() && window.is_visible() && picker.search.is_sensitive() {
+                        gtk::prelude::GtkWindowExt::set_focus(&window, Some(&picker.search));
                     }
                 }
             ));
@@ -173,7 +171,11 @@ impl Picker {
     }
 
     pub(super) fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {
+        let was_enabled = self.delivery.enabled.get();
         self.delivery.configured(state);
+        if was_enabled != self.delivery.enabled.get() {
+            self.paste_changed();
+        }
         tray::settings(state);
         crate::keys::set_home(&state.home_shortcuts);
         crate::preview_window::forget_keys();
@@ -229,12 +231,35 @@ impl Picker {
             glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
-                move |keyboard| {
-                    picker.delivery.finish_request(keyboard);
-                    picker.update_paste_access();
-                }
+                move |keyboard| picker.finish_paste_request(keyboard)
             ),
         );
+    }
+
+    pub(super) fn finish_paste_request(&self, keyboard: Option<Rc<crate::portal::Keyboard>>) {
+        let was_ready = self.paste_ready();
+        self.delivery.finish_request(keyboard);
+        self.update_paste_access();
+        if was_ready != self.paste_ready() {
+            self.paste_changed();
+        }
+    }
+
+    // Opening already supplied the original target. Only report a change
+    // for that same target, never a switch to another window.
+    fn paste_changed(&self) {
+        if self.editor.borrow().is_none()
+            && let Some(at) = self.drawn()
+            && self.opening.get() == Some(at.opening)
+        {
+            self.press(
+                at,
+                PickerTouch::Front {
+                    paste_ready: self.paste_ready(),
+                    copy: None,
+                },
+            );
+        }
     }
 
     pub(super) fn update_paste_access(&self) {

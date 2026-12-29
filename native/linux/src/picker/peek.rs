@@ -75,6 +75,7 @@ impl Picker {
             item,
             paper: peek,
             close,
+            ..
         }) = &scene.panel
         else {
             return;

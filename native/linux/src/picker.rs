@@ -119,6 +119,7 @@ impl Drawn {
         PickerPress {
             opening: self.opening,
             scene: self.scene,
+            clipboard_guard: Some(self.clipboard),
             what,
         }
     }

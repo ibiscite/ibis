@@ -3,7 +3,7 @@
 use super::*;
 
 impl Picker {
-    pub(super) async fn task(self: &Rc<Self>, news: &PickerTaskNews, count: Option<u64>) {
+    pub(super) async fn task(self: &Rc<Self>, news: &PickerTaskNews) {
         if !self.tasks.borrow_mut().insert(news.id.clone()) {
             return;
         }
@@ -14,7 +14,7 @@ impl Picker {
                 _ => PickerOutcome::Failed {},
             }
         } else {
-            self.perform(&news.task, count).await
+            self.perform(&news.task, news.clipboard_guard).await
         };
         // A chooser may outlive the transport that requested it.
         if connection != self.process.borrow().as_ref().map(Process::id) {
@@ -108,13 +108,18 @@ impl Picker {
                         let _ = finish.send(keyboard);
                     });
                     if let Ok(keyboard) = answer.await {
-                        self.delivery.finish_request(keyboard);
-                        self.update_paste_access();
+                        self.finish_paste_request(keyboard);
                     }
                 }
                 self.delivery.available()
             }
-            PickerTask::Permission { .. } => false,
+            PickerTask::Permission { .. }
+            | PickerTask::Capture { .. }
+            | PickerTask::Home { .. }
+            | PickerTask::ChooseLibrary {}
+            | PickerTask::CheckDocument {}
+            | PickerTask::Help {}
+            | PickerTask::PracticeComplete { .. } => false,
         };
         if ok {
             PickerOutcome::Done {}

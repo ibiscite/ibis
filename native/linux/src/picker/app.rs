@@ -404,7 +404,6 @@ impl PickerApplication {
         app.add_action(&document);
         // The picker steps aside for the Ibis window, as on the Mac and Windows.
         for (name, list) in [
-            ("cited-since-opening", Some(HomeLibraryListId::CitedSinceOpening {})),
             ("review-ai-additions", Some(HomeLibraryListId::AddedByAi {})),
             ("add-reference", None),
         ] {
@@ -852,17 +851,16 @@ impl PickerApplication {
             look_up: Box::new(move |clue, file| {
                 if let (Some(state), Some(app)) = (lookup.upgrade(), application.upgrade()) {
                     state.show(&app, file, None, false);
-                    if let Some(window) = state.window.borrow().as_ref() {
-                        if let ibis_core::contract::picker::PickerIntent::LookupPdf { path } = clue
-                            && let Some(at) = window.picker.drawn()
-                        {
-                            window.picker.press(
-                                at,
-                                PickerTouch::Drop {
-                                    what: PickerDropped::File { path },
-                                },
-                            );
-                        }
+                    if let Some(window) = state.window.borrow().as_ref()
+                        && let ibis_core::contract::picker::PickerIntent::LookupPdf { path } = clue
+                        && let Some(at) = window.picker.drawn()
+                    {
+                        window.picker.press(
+                            at,
+                            PickerTouch::Drop {
+                                what: PickerDropped::File { path },
+                            },
+                        );
                     }
                 }
             }),

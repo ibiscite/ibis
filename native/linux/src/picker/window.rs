@@ -215,7 +215,11 @@ impl Picker {
             let weak = Rc::downgrade(self);
             text.connect_preedit_changed(move |_, preedit| {
                 let Some(picker) = weak.upgrade() else { return };
-                picker.composing.set(!preedit.is_empty());
+                // A held Return must stop even before the input method commits text.
+                if !picker.composing.replace(!preedit.is_empty()) && !preedit.is_empty()
+                    && let Some(at)=picker.drawn() {
+                    picker.press(at,PickerTouch::Composing {});
+                }
                 // GTK commits the preedit after clearing it. Let that change take its
                 // typing number before considering a replacement queued during composition.
                 if preedit.is_empty() {
