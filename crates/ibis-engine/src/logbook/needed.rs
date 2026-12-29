@@ -6,7 +6,8 @@ use crate::write::{self, Proposals, change};
 use ibis_core::contract::{MAX_TEXT_BYTES, TextKind};
 use ibis_core::syntax::manuscript;
 use ibis_sources::bibtex_edit::{BibFile, Name, Need};
-use std::collections::{BTreeSet, HashSet};
+use ibis_sources::document;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -15,21 +16,42 @@ use std::time::{Duration, Instant};
 const MAX_DOCUMENTS: usize = 2_000;
 const LIMIT: Duration = Duration::from_secs(10);
 
-/// What the project's documents cite.
+/// What the project's documents say of the keys asked for, in small letters.
 pub(super) struct Cited {
-    documents: Vec<(String, HashSet<String>)>,
-    /// Some document couldn't be read whole.
-    unread: bool,
+    said: BTreeMap<String, Why>,
+    /// Some document that couldn't be read whole.
+    unread: Option<String>,
+}
+
+enum Kind {
+    Text(TextKind),
+    Office,
+}
+
+impl Kind {
+    fn of(path: &Path) -> Option<Self> {
+        let name = path.file_name()?.to_str()?;
+        // Word's note that a document is open, and what a Mac adds on foreign drives.
+        if name.starts_with("~$") || name.starts_with("._") {
+            return None;
+        }
+        let office = || document::Kind::of(path).map(|_| Self::Office);
+        TextKind::of(path).map(Self::Text).or_else(office)
+    }
 }
 
 impl Cited {
     /// By the documents of the `.bib` at `path`: those that an earlier change
-    /// names, the texts in its folder, and what they include.
-    pub fn around(files: &Proposals, path: &Path) -> Self {
+    /// names, those in its folder, and what they include.
+    pub fn around(files: &Proposals, path: &Path, keys: impl IntoIterator<Item = String>) -> Self {
+        let keys: BTreeSet<String> = keys.into_iter().map(|key| key.to_lowercase()).collect();
         let mut cited = Self {
-            documents: Vec::new(),
-            unread: false,
+            said: BTreeMap::new(),
+            unread: None,
         };
+        if keys.is_empty() {
+            return cited;
+        }
         let mut seen = BTreeSet::new();
         // The include of a LaTeX file is found from the folder of the first one.
         let mut pending: Vec<(PathBuf, PathBuf)> = Vec::new();
@@ -40,14 +62,14 @@ impl Cited {
         let named = change::documents_of(files, path).into_iter();
         let noted = files.logbook().documents_with(&Document::Bib { path: path.into() });
         let cites = |path: &PathBuf| path.extension().is_none_or(|kind| !kind.eq_ignore_ascii_case("bib"));
-        let documents = named.chain(noted).filter(cites);
-        documents.filter(|path| path.exists()).for_each(&mut add);
+        // One that isn't there can be on a drive that is away.
+        named.chain(noted).filter(cites).for_each(&mut add);
         match path.parent().map(std::fs::read_dir) {
             Some(Ok(entries)) => {
                 let paths = entries.flatten().map(|entry| entry.path());
-                paths.filter(|path| TextKind::of(path).is_some()).for_each(&mut add);
+                paths.filter(|path| Kind::of(path).is_some()).for_each(&mut add);
             }
-            _ => cited.unread = true,
+            _ => cited.unread = Some(write::place(path.parent().unwrap_or(path))),
         }
         let until = Instant::now() + LIMIT;
         let stop = move || Instant::now() > until;
@@ -55,63 +77,137 @@ impl Cited {
             if !seen.insert(path.clone()) {
                 continue;
             }
+            let place = write::place(&path);
             if seen.len() > MAX_DOCUMENTS || stop() {
-                cited.unread = true;
+                cited.unread = Some(place);
                 break;
             }
-            let read = TextKind::of(&path).and_then(|kind| {
-                let bytes = ibis_sources::document::read(&path, MAX_TEXT_BYTES as u64, Arc::new(stop)).ok()?;
-                Some((kind, bytes))
-            });
-            let Some((kind, bytes)) = read else {
-                cited.unread = true;
+            let read = match Kind::of(&path) {
+                Some(Kind::Text(kind)) => text(kind, &path, &root, &mut pending, &stop),
+                Some(Kind::Office) => office(&path, &stop),
+                None => None,
+            };
+            let Some((cites, rest, whole)) = read else {
+                cited.unread = Some(place);
                 continue;
             };
-            // A key is plain text in every old encoding too.
-            let text = String::from_utf8_lossy(&bytes);
-            let scan = manuscript::scan(kind, &text, &stop);
-            cited.unread |= !scan.complete() || !scan.problems.is_empty() || scan.unresolved_includes;
-            for name in scan.unread_files {
-                let folder = match kind {
-                    TextKind::Typst if name.starts_with('/') => &root,
-                    TextKind::Typst => path.parent().unwrap_or(&root),
-                    _ => &root,
-                };
-                let mut include = folder.join(name.trim_start_matches('/'));
-                if kind == TextKind::Latex && include.extension().is_none() {
-                    include.set_extension("tex");
-                }
-                pending.push((include, root.clone()));
+            if !whole {
+                cited.unread = Some(place.clone());
             }
-            let cites = scan.citations.into_iter().flat_map(|cited| cited.cites);
-            let keys = cites.map(|cite| cite.key.to_lowercase()).collect();
-            cited.documents.push((write::place(&path), keys));
+            for key in &keys {
+                if cites.contains(key) {
+                    cited.said.insert(key.clone(), Why::Used(place.clone()));
+                } else if stands(&rest, key) {
+                    let why = || Why::CantTell(Some(place.clone()));
+                    cited.said.entry(key.clone()).or_insert_with(why);
+                }
+            }
         }
         cited
     }
 
-    fn need(&self, key: &str) -> Option<Need> {
-        let key = key.to_lowercase();
-        let by = self.documents.iter().find(|(_, keys)| keys.contains(&key));
-        by.map(|(place, _)| Need::By(place.clone()))
-            .or_else(|| self.unread.then_some(Need::CantTell))
+    pub(super) fn need(&self, key: &str) -> Option<Why> {
+        let said = self.said.get(&key.to_lowercase()).cloned();
+        said.or_else(|| self.unread.clone().map(|place| Why::CantTell(Some(place))))
     }
+}
+
+/// The keys a document cites as Ibis reads it, all its words outside comments,
+/// both in small letters, and whether it was read whole.
+type Said = (HashSet<String>, String, bool);
+
+fn text(
+    kind: TextKind,
+    path: &Path,
+    root: &Path,
+    pending: &mut Vec<(PathBuf, PathBuf)>,
+    stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static),
+) -> Option<Said> {
+    let bytes = document::read(path, MAX_TEXT_BYTES as u64, Arc::new(stop.clone())).ok()?;
+    let utf16 = |unit: fn([u8; 2]) -> u16| {
+        let units: Vec<_> = bytes.as_chunks::<2>().0.iter().map(|pair| unit(*pair)).collect();
+        String::from_utf16_lossy(&units)
+    };
+    // A key is plain text in every other old encoding.
+    let text = match bytes.get(..2) {
+        Some([0xff, 0xfe]) => utf16(u16::from_le_bytes),
+        Some([0xfe, 0xff]) => utf16(u16::from_be_bytes),
+        _ => String::from_utf8_lossy(&bytes).into_owned(),
+    };
+    let scan = manuscript::scan(kind, &text, stop);
+    let whole = scan.complete() && scan.problems.is_empty() && !scan.unresolved_includes;
+    for name in scan.unread_files {
+        let folder = match kind {
+            TextKind::Typst if name.starts_with('/') => root,
+            TextKind::Typst => path.parent().unwrap_or(root),
+            _ => root,
+        };
+        let name = match kind {
+            TextKind::Typst => name.trim_start_matches('/'),
+            _ => &name,
+        };
+        let mut include = folder.join(name);
+        if kind == TextKind::Latex && include.extension().is_none() {
+            include.set_extension("tex");
+        }
+        pending.push((include, root.into()));
+    }
+    let cites = scan.citations.into_iter().flat_map(|cited| cited.cites);
+    let keys = cites.map(|cite| cite.key.to_lowercase()).collect();
+    Some((keys, manuscript::uncommented(kind, &text, stop)?.to_lowercase(), whole))
+}
+
+fn office(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Said> {
+    let reader = crate::service::document_reader()?;
+    let bytes = document::read(path, document::MAX_OFFICE_BYTES, Arc::new(stop.clone())).ok()?;
+    let scan = reader.scan_office(&bytes, stop).ok()?;
+    let text = reader.office_text(&bytes, stop).ok()?;
+    let cites = scan.citations.iter().chain(&scan.aside.citations);
+    let keys = cites.flat_map(|cited| cited.cites.iter().map(|cite| cite.key.to_lowercase()));
+    let words = text.paragraphs.into_iter().map(|paragraph| paragraph.text);
+    let words: Vec<_> = words.chain(text.aside).collect();
+    // Markers in a header or a deletion are named there, as places.
+    let whole = scan.left.is_empty() && scan.problems.is_empty() && scan.aside.problems.is_empty();
+    Some((keys.collect(), words.join("\n").to_lowercase(), whole))
+}
+
+/// Whether `key` stands in `text` as a word of its own.
+fn stands(text: &str, key: &str) -> bool {
+    let letter = |c: char| c.is_alphanumeric() || c == '_';
+    // `cedar-east` is another key.
+    let goes_on = |mut chars: std::iter::Rev<std::str::Chars<'_>>| match chars.next() {
+        Some('-') => chars.next().is_some_and(letter),
+        next => next.is_some_and(letter),
+    };
+    !key.is_empty()
+        && text.match_indices(key).any(|(at, _)| {
+            let mut after = text[at + key.len()..].chars();
+            let on = match after.next() {
+                Some('-') => after.next().is_some_and(letter),
+                next => next.is_some_and(letter),
+            };
+            !on && !goes_on(text[..at].chars().rev())
+        })
 }
 
 /// Why `names` can't go from the list, of which `rest` would stay.
 pub(super) fn why(names: &[Name], rest: &BibFile<'_>, cited: &Cited) -> Option<Why> {
     let need = |name: &Name| {
-        let document = || match name {
+        let document = match name {
             Name::Key(key) => cited.need(key),
             Name::Macro(_) | Name::None => None,
         };
-        rest.needs(name).or_else(document)
+        let list = rest.needs(name).map(|need| match need {
+            Need::By(by) => Why::Used(by),
+            Need::CantTell => Why::CantTell(None),
+        });
+        [list, document]
     };
-    let mut needs: Vec<_> = names.iter().filter_map(need).collect();
-    // Who it is says more than that nobody can tell.
-    needs.sort_by_key(|need| matches!(need, Need::CantTell));
-    needs.into_iter().next().map(|need| match need {
-        Need::By(by) => Why::Used(by),
-        Need::CantTell => Why::CantTell,
+    // Who it is says more than that nobody can tell, and where more than nothing.
+    let needs = names.iter().flat_map(need).flatten();
+    needs.min_by_key(|why| match why {
+        Why::Used(_) => 0,
+        Why::CantTell(Some(_)) => 1,
+        _ => 2,
     })
 }
