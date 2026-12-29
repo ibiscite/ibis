@@ -1,4 +1,4 @@
-//! What an ability answers: rows, or a change to say yes to. Every window draws these rows the same way, the command
+//! What an ability answers: rows, a change to say yes to, or files to send. Every window draws these rows the same way, the command
 //! line prints them, and `--json` gives them whole. No ability has a type of its own here.
 use super::{Fingerprint, ItemRef};
 use schemars::JsonSchema;
@@ -49,6 +49,7 @@ pub struct ShownFact {
 pub enum AbilityAnswer {
     Rows(ShownRows),
     Change(ShownChange),
+    Send(ShownSend),
 }
 
 /// A change to a person's documents, made from nothing but its steps.
@@ -77,4 +78,20 @@ pub struct ShownEdit {
     /// None where nothing stands.
     pub before: Option<String>,
     pub after: Option<String>,
+}
+
+/// What would be sent. Reading this sends nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShownSend {
+    /// Who would receive which files, or why nothing can be sent.
+    pub message: String,
+    /// An account is ready to receive them. Only a person can then say yes, in the app or at a terminal.
+    pub ready: bool,
+    pub files: Vec<PackFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PackFile {
+    pub path: String,
+    pub bytes: u64,
 }

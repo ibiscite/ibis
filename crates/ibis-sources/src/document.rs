@@ -155,9 +155,14 @@ pub struct LiveCitation {
     /// `text` is what the citation shows.
     pub place: OfficePlace,
     pub works: Vec<LiveWork>,
-    /// The words of a quotation just before it, in its paragraph.
+    /// The words of a quotation just before it, in its own paragraph. Of the
+    /// first citation in a note that quotes nothing itself, the words just
+    /// before the note's number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
+    /// The words before the note's number may or may not be the ones it cites.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quote_unclear: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -908,6 +913,7 @@ mod tests {
                 ..Cite::default()
             }],
             quote: None,
+            quote_unclear: false,
         };
         let answer = |citations| Manuscript {
             citations,
