@@ -68,7 +68,7 @@ use input_fence::{InputPress, PendingPost, PostDesk, PostRequest, check_input_si
 #[cfg(test)]
 use keys::{PasteEvent, PasteKeys};
 #[cfg(test)]
-use queries::{PasswordQueries, QueryWorker, display_name};
+use queries::PasswordQueries;
 #[cfg(test)]
 use tickets::{TicketDesk, deliver_ticket};
 
@@ -676,10 +676,10 @@ pub fn deliver_copy(last: &LastTarget, setting: impl Fn() -> Option<bool>, token
 }
 
 /// Linux captures no target, so it only copies.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 struct CopyOnly;
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 impl Desk for CopyOnly {
     type Window = HostWindow;
 

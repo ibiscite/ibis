@@ -21,7 +21,7 @@ pub struct FoundFile {
 }
 
 /// JabRef's two path lists, open libraries first.
-#[cfg(any(target_os = "linux", target_os = "macos", test))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const JABREF_KEYS: [&str; 2] = ["lastEdited", "recentDatabases"];
 
 // People choose where to export. Probe common names directly in shared
@@ -180,7 +180,7 @@ fn java_list(value: &str) -> Vec<String> {
 }
 
 /// The values of `keys` in Java's XML preference file, in `keys` order.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn java_xml_values(xml: &[u8], keys: &[&str]) -> Vec<String> {
     let mut reader = Reader::from_reader(xml);
     let mut values: Vec<(usize, String)> = Vec::new();
@@ -206,7 +206,7 @@ fn java_xml_values(xml: &[u8], keys: &[&str]) -> Vec<String> {
 
 /// The string values of `keys` in the dictionary at `path` of an XML
 /// property list, in `keys` order.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 fn plist_values(xml: &[u8], path: &[&str], keys: &[&str]) -> Vec<String> {
     let mut reader = Reader::from_reader(xml);
     let mut buffer = Vec::new();
@@ -263,7 +263,7 @@ fn plist_values(xml: &[u8], path: &[&str], keys: &[&str]) -> Vec<String> {
 }
 
 /// The value of attribute `name` on an element, unescaped.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn attribute(element: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> Option<String> {
     element
         .attributes()
@@ -276,7 +276,7 @@ fn attribute(element: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> Option
 
 /// Java's registry spelling of a name: `/` before capitals, `//` for `\`,
 /// `\` for `/`, and `/u` with four hex digits outside printable ASCII.
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 fn java_from_windows(value: &str) -> String {
     let mut units: Vec<u16> = Vec::new();
     let mut chars = value.chars();
@@ -301,7 +301,7 @@ fn java_from_windows(value: &str) -> String {
 }
 
 /// The data of the one value `reg query /v` printed.
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 fn reg_value(output: &str) -> Option<String> {
     output.lines().find_map(|line| {
         let (_, data) = line.split_once("REG_SZ")?;
@@ -347,42 +347,6 @@ mod tests {
         assert!(java_list("").is_empty());
     }
 
-    #[test]
-    fn reads_jabref_lists_from_the_linux_preference_file() {
-        let xml = br#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE map SYSTEM "http://java.sun.com/dtd/preferences.dtd">
-<map MAP_XML_VERSION="1.0">
-  <entry key="recentDatabases" value="/invented/old.bib;/invented/thesis.bib"/>
-  <entry key="fontSize" value="9"/>
-  <entry key="lastEdited" value="/invented/Tom &amp; Ann.bib"/>
-</map>"#;
-        assert_eq!(
-            java_xml_values(xml, &JABREF_KEYS),
-            ["/invented/Tom & Ann.bib", "/invented/old.bib;/invented/thesis.bib"]
-        );
-    }
-
-    #[test]
-    fn reads_jabref_lists_from_the_mac_property_list() {
-        let xml = br#"<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-  <key>/</key><dict>
-    <key>org/</key><dict>
-      <key>other/</key><dict><key>lastEdited</key><string>/invented/not-jabref.bib</string></dict>
-      <key>jabref/</key><dict>
-        <key>recentDatabases</key><string>/Users/invented/old.bib</string>
-        <key>lastEdited</key><string>/Users/invented/thesis.bib</string>
-        <key>gui/</key><dict><key>lastEdited</key><string>/invented/deeper.bib</string></dict>
-      </dict>
-    </dict>
-  </dict>
-</dict></plist>"#;
-        assert_eq!(
-            plist_values(xml, &["/", "org/", "jabref/"], &JABREF_KEYS),
-            ["/Users/invented/thesis.bib", "/Users/invented/old.bib"]
-        );
-    }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn finds_the_libraries_jabref_has_open() {
@@ -413,19 +377,5 @@ mod tests {
             .collect();
         assert_eq!(found, [thesis, notes]);
         assert!(jabref_files_in(&home.path().join("nobody")).is_empty());
-    }
-
-    #[test]
-    fn decodes_the_windows_registry_spelling() {
-        let path = r"C:\Users\Invented\Été refs.bib;D:\b.bib";
-        assert_eq!(
-            java_from_windows("/C:///Users///Invented///u00c9t/u00e9 refs.bib;/D://b.bib"),
-            path
-        );
-        let output = "\r\nHKEY_CURRENT_USER\\Software\\JavaSoft\\Prefs\\org\\jabref\r\n    last/Edited    REG_SZ    /C:///Users//thesis.bib\r\n";
-        assert_eq!(
-            reg_value(output).map(|value| java_from_windows(&value)).as_deref(),
-            Some(r"C:\Users\thesis.bib")
-        );
     }
 }

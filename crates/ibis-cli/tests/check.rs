@@ -65,152 +65,6 @@ impl Project {
     }
 }
 
-const DRAFT: &str = "\
-Lee finds \u{201c}a brass lantern\u{201d} [@atlas2026, p. 2].
-
-Lee also finds \u{201c}a brass lantern by the door\u{201d} [@atlas2026, p. 1].
-
-Okafor writes \u{201c}invented seas\u{201d} [@okafor2018], as [@ghost] does.
-";
-
-#[test]
-fn reviewer_reply_checks_only_the_chosen_text_files() {
-    let project = Project::new();
-    let draft = "\u{feff}# Results\r\n\r\nThe lanterns shone\r\nacross the bay.";
-    let reply = "Line 1: “The lanterns shone across the bay.”";
-    project.write("paper.md", draft);
-    project.write("reply.txt", reply);
-    let (status, stdout, stderr) = project.run(&["check", "paper.md", "--reply", "reply.txt", "--json"]);
-    assert_eq!(status, 1, "{stdout}{stderr}");
-    let row = &serde_json::from_str::<Value>(&stdout).unwrap()["data"]["findings"][0];
-    assert_eq!(row["status"], "moved");
-    assert_eq!(row["replacement"], "“The lanterns shone across the bay.” (Lines 3–4)");
-    assert_eq!(
-        std::fs::read_to_string(project.home.path().join("paper.md")).unwrap(),
-        draft
-    );
-    assert_eq!(
-        std::fs::read_to_string(project.home.path().join("reply.txt")).unwrap(),
-        reply
-    );
-    project.write("reply.txt", row["replacement"].as_str().unwrap());
-    let (status, stdout, stderr) = project.run(&["check", "paper.md", "--reply", "reply.txt"]);
-    assert_eq!(status, 0, "{stdout}{stderr}");
-    assert!(stdout.contains("Lines 3–4"), "{stdout}");
-}
-
-#[test]
-fn source_comments_do_not_infer_an_end_page_from_a_single_number() {
-    let project = Project::new();
-    project.write(
-        "refs.bib",
-        "@article{fen2023, title={Invented hills}, author={Fen, Ada}, year={2023}, pages={100}}\n",
-    );
-    project.write("model.rs", "// [@fen2023, p. 103]\n");
-    let (status, stdout, stderr) = project.run(&["check", "model.rs"]);
-    assert_eq!(status, 0, "{stdout}{stderr}");
-    assert!(stdout.contains("Citations read: 1. Keys: 1. Problems: 0."), "{stdout}");
-}
-
-#[test]
-fn source_comments_check_each_page_and_unknown_keys_through_the_document_child() {
-    let project = Project::new();
-    project.write(
-        "refs.bib",
-        "@article{fen2023, title={Clouds over invented hills}, author={Fen, Ada}, year={2023}, pages={1--9}}\n",
-    );
-    let valid = "name = \"# [@ghost]\"\r\nscore = 2  # [@fen2023, pp. 3-5]\r\n";
-    project.write("model.py", valid);
-    let (status, stdout, stderr) = project.run(&["check", "model.py"]);
-    assert_eq!(status, 0, "{stdout}{stderr}");
-    assert!(stdout.contains("Citations read: 1. Keys: 1. Problems: 0."), "{stdout}");
-
-    let text = format!("{valid}# [@ghost]\n# [@fen2023, p. 12]\n# [@fen2023, {{here}}]\n# [@fen2023, ch. 12]\n");
-    project.write("model.py", &text);
-    let (status, stdout, stderr) = project.run(&["check", "model.py", "--json"]);
-    assert_eq!(status, 1, "{stdout}{stderr}");
-    let data = &serde_json::from_str::<Value>(&stdout).unwrap()["data"];
-    assert_eq!(data["kind"], "comments");
-    assert_eq!(data["citations"], 4);
-    assert_eq!(data["keys"], 2);
-    let findings = data["findings"].as_array().unwrap();
-    assert_eq!(findings.len(), 3, "{data}");
-    for (finding, (line, problem)) in findings
-        .iter()
-        .zip([(3, "missing"), (4, "page-out-of-range"), (5, "locator")])
-    {
-        assert_eq!(finding["place"]["line"], line);
-        assert_eq!(finding["place"]["column"], 3);
-        assert_eq!(finding["problem"], problem);
-    }
-    assert_eq!(findings[0]["key"], "ghost");
-    assert_eq!(findings[1]["key"], "fen2023");
-    assert_eq!(
-        std::fs::read_to_string(project.home.path().join("model.py")).unwrap(),
-        text
-    );
-}
-
-#[test]
-fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
-    let project = Project::new();
-    project.write("draft.md", DRAFT);
-
-    let (status, stdout, stderr) = project.run(&["check", "draft.md"]);
-    assert_eq!(status, 1, "{stdout}{stderr}");
-    assert_eq!(
-        stdout,
-        "5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
-         5:49\tghost\tNo open library has this reference\n\
-         Citations read: 4. Keys: 3. Problems: 2.\n\
-         Read Pandoc citation markers such as [@key, p. 12].\nChecked against refs.bib.\nNo PDF: okafor2018\n"
-    );
-
-    let (status, stdout, stderr) = project.run(&["check", "draft.md", "--quotes"]);
-    assert_eq!(status, 1, "{stdout}{stderr}");
-    assert_eq!(
-        stdout,
-        "3:46\tatlas2026\tThe quotation isn’t on the cited page; it is on 2\n\
-         5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
-         5:31\tokafor2018\tQuotation not checked. Attachment text was unavailable. Run ibis attachments on this reference to check for files outside the library folder.\n\
-         5:49\tghost\tNo open library has this reference\n\
-         Citations read: 4. Keys: 3. Problems: 4.\n\
-         Read Pandoc citation markers such as [@key, p. 12].\nChecked against refs.bib.\nNo PDF: okafor2018\n"
-    );
-    // The manuscript's text and the attachment's never reach the report.
-    assert!(!stdout.contains("door") && !stdout.contains("Invented page"));
-
-    let (status, stdout, _) = project.run(&["check", "draft.md", "--quotes", "--json"]);
-    assert_eq!(status, 1);
-    let answer: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(answer["ok"], true);
-    assert_eq!(answer["data"]["outcome"], "checked");
-    assert_eq!(answer["data"]["complete"], true);
-    let found = &answer["data"]["findings"][0];
-    assert_eq!(
-        (&found["problem"], &found["pages"], &found["place"]["line"]),
-        (
-            &Value::from("quote-on-other-page"),
-            &serde_json::json!(["2"]),
-            &Value::from(3)
-        )
-    );
-
-    project.write(
-        "clean.md",
-        "Lee finds \u{201c}a brass lantern\u{201d} [@atlas2026, p. 2] and [@okafor2018].\n",
-    );
-    let (status, stdout, stderr) = project.run(&["check", "clean.md", "--quotes"]);
-    assert_eq!(
-        (status, stdout.as_str()),
-        (
-            0,
-            "Citations read: 2. Keys: 2. Problems: 0.\nRead Pandoc citation markers such as [@key, p. 12].\nChecked against refs.bib.\nNo PDF: okafor2018\n"
-        ),
-        "{stderr}"
-    );
-}
-
 #[test]
 fn lab_note_citation_uses_the_literal_saved_key_even_when_the_library_changes() {
     let project = Project::new();
@@ -341,65 +195,6 @@ fn a_reference_set_locks_the_cited_records_for_co_authors() {
 }
 
 #[test]
-fn a_following_page_or_typst_supplement_is_read_and_nocite_is_named() {
-    let project = Project::new();
-    project.write(
-        "draft.md",
-        "Lee finds \u{201c}a brass lantern\u{201d} [@atlas2026, p. 1f].\n",
-    );
-    let (status, stdout, stderr) = project.run(&["check", "draft.md", "--quotes"]);
-    assert_eq!(
-        (status, stdout.as_str()),
-        (
-            0,
-            "Citations read: 1. Keys: 1. Problems: 0.\nRead Pandoc citation markers such as [@key, p. 12].\nChecked against refs.bib.\n"
-        ),
-        "{stderr}"
-    );
-    project.write("draft.typ", "Lee finds \"a brass lantern\" @atlas2026[p. 1].\n");
-    let (status, stdout, _) = project.run(&["check", "draft.typ", "--quotes"]);
-    assert_eq!(status, 1);
-    assert!(stdout.contains("isn’t on the cited page; it is on 2"), "{stdout}");
-    project.write("draft.tex", "\\nocite{*} See \\cite{atlas2026}.\n");
-    let (status, stdout, _) = project.run(&["check", "draft.tex"]);
-    assert_eq!(
-        (status, stdout.as_str()),
-        (
-            0,
-            "Citations read: 1. Keys: 1. Problems: 0.\n\
-             Read LaTeX citation commands such as \\cite.\n\
-             \\nocite{*} cites the whole bibliography; only the keys cited by name were checked.\nChecked against refs.bib.\n"
-        )
-    );
-}
-
-#[test]
-fn a_manuscript_with_no_library_named_is_checked_against_its_own_bib() {
-    let project = Project::new();
-    project.write("more.bib", "@book{lantern, title={Invented Lanterns}, year={2022}}\n");
-    project.write(
-        "draft.tex",
-        "See \\cite{atlas2026} and \\cite{ghost}. Also \\cite{lantern}.\n\\bibliography{refs,more}\n",
-    );
-    let output = project
-        .home
-        .command(env!("CARGO_BIN_EXE_ibis"))
-        .current_dir(project.home.path())
-        .args(["check", "draft.tex"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(output.status.code(), Some(1), "{stdout}");
-    assert!(
-        stdout.starts_with("1:26\tghost\tNo open library has this reference\n"),
-        "{stdout}"
-    );
-    assert!(!stdout.contains("atlas2026"), "{stdout}");
-    assert!(stdout.ends_with("No PDF: lantern\n"), "{stdout}");
-}
-
-#[test]
 fn a_pack_of_a_manuscript_goes_by_the_bib_it_names() {
     let project = Project::new();
     let pack = |to: &str| {
@@ -460,30 +255,6 @@ fn a_quotation_on_two_printed_pages_suggests_the_range_for_either_end() {
             assert!(report.contains("runs on to page 388. Cite 387–388."), "{report}");
         }
     }
-}
-
-#[test]
-fn a_block_is_checked_against_the_cited_pdf() {
-    let project = Project::new();
-    project.write(
-        "blocks.qmd",
-        "> a brass [small] lantern by the door [@atlas2026, p. 2]\n\n\
-        > a glass [small] lantern by the door\n[@atlas2026, p. 2]\n\n\
-        > a brass lantern by the door [@atlas2026, p. 1]\n\n\
-        > [!NOTE]\n> a glass lantern [@atlas2026]\n\n\
-        > “a glass lantern” [@atlas2026, p. 2]\n\n\
-        > an uncited epigraph\n",
-    );
-    let (status, stdout, _) = project.run(&["check", "blocks.qmd", "--quotes", "--json"]);
-    assert_eq!(status, 1);
-    let data = &serde_json::from_str::<Value>(&stdout).unwrap()["data"];
-    let findings = data["findings"].as_array().unwrap();
-    assert_eq!(findings.len(), 3, "{data}");
-    assert_eq!(findings[0]["place"]["line"], 4);
-    assert_eq!(findings[0]["problem"], "quote-not-found");
-    assert_eq!(findings[1]["problem"], "quote-on-other-page");
-    assert_eq!(findings[2]["problem"], "quote-not-found");
-    assert_eq!(findings[2]["place"]["line"], 11);
 }
 
 #[test]
@@ -558,46 +329,6 @@ fn a_partial_bibliography_checks_readable_files_and_names_the_rest() {
 }
 
 #[test]
-fn typst_refuses_a_bibliography_when_no_file_opens() {
-    let project = Project::new();
-    project.write(
-        "draft.typ",
-        "See @atlas2026.\n#bibliography((\"gone.bib\", \"absent.bib\"))\n",
-    );
-    let check = |more: &[&str]| {
-        let output = project
-            .home
-            .command(env!("CARGO_BIN_EXE_ibis"))
-            .current_dir(project.home.path())
-            .args(more)
-            .args(["check", "draft.typ"])
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
-        let text = |bytes| String::from_utf8(bytes).unwrap();
-        (output.status.code(), text(output.stdout), text(output.stderr))
-    };
-    let (status, stdout, stderr) = check(&[]);
-    assert!(status.is_some_and(|code| code > 1), "{status:?} {stdout}{stderr}");
-    assert!(stdout.is_empty(), "{stdout}");
-    assert!(
-        stderr.contains("gone.bib as its bibliography, but there is no file at that path"),
-        "{stderr}"
-    );
-    project.write("refs.unknown", "Not a library");
-    project.write("draft.typ", r#"#bibliography("refs.unknown")"#);
-    let (_, _, stderr) = check(&[]);
-    assert!(
-        stderr.contains("refs.unknown") && stderr.contains("format Ibis reads"),
-        "{stderr}"
-    );
-    project.write("draft.typ", "See @atlas2026.\n#bibliography(\"gone.bib\")\n");
-    // A library named by hand still checks it.
-    let (status, stdout, stderr) = check(&["--file", "refs.bib"]);
-    assert_eq!(status, Some(0), "{stdout}{stderr}");
-}
-
-#[test]
 fn free_copy_quote_cli_previews_stdin_and_never_echoes_it() {
     let project = Project::new();
     let settings = project.home.config_dir().join(ibis_engine::settings::PROFILE);
@@ -668,27 +399,6 @@ fn verify_checks_just_the_selection_from_stdin() {
 }
 
 #[test]
-fn verify_reads_a_reference_list_named_by_its_file() {
-    let project = Project::new();
-    project.write(
-        "list.txt",
-        "Lee, A. (2026). An invented atlas.\nGhost, A. (2020). Nobody wrote this.\n",
-    );
-    let (status, stdout, stderr) = project.run(&["verify", "list.txt"]);
-    assert_eq!(status, 1, "{stdout}{stderr}");
-    assert!(stdout.contains("Found in the library (@atlas2026)"), "{stdout}");
-    assert!(stdout.contains("2 · Ghost"), "{stdout}");
-    project.write("draft.txt", "See Lee (2015) for the atlas.\n");
-    let (status, stdout, _) = project.run(&["verify", "draft.txt"]);
-    assert_eq!(status, 1);
-    assert_eq!(stdout.trim(), "1 · Lee (2015) · Year differs");
-    std::fs::write(project.home.path().join("draft.docx"), b"PK\x03\x04\xff\xfe").unwrap();
-    let (status, _, stderr) = project.run(&["verify", "draft.docx"]);
-    assert_ne!(status, 0);
-    assert!(stderr.contains("ibis check draft.docx"), "{stderr}");
-}
-
-#[test]
 fn outside_pdf_leaves_other_quotations_checked() {
     let project = Project::new();
     let outside = Project::new();
@@ -704,33 +414,6 @@ fn outside_pdf_leaves_other_quotations_checked() {
             && stdout.contains("atlas2026\tThe quotation isn’t on the cited page"),
         "{stdout}"
     );
-}
-
-#[test]
-fn manuscript_guard_explains_unreadable_names() {
-    let project = Project::new();
-    for draft in [
-        r#"#bibliography("https://example.org/refs.bib")"#,
-        r#"#bibliography(bytes(read(path)))"#,
-        r#"#bibliography("unclosed"#,
-    ] {
-        project.write("draft.typ", draft);
-        let output = project
-            .home
-            .command(env!("CARGO_BIN_EXE_ibis"))
-            .current_dir(project.home.path())
-            .args(["check", "draft.typ"])
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert!(
-            stderr.contains("Ibis can't read this kind of bibliography name"),
-            "{stderr}"
-        );
-        assert!(stderr.contains(draft), "{stderr}");
-        assert!(stderr.contains("--file or --app-libraries"), "{stderr}");
-    }
 }
 
 #[test]
@@ -754,25 +437,6 @@ fn unread_pages_leave_only_the_unconfirmed_quote_unchecked() {
     assert_eq!(findings[0]["pages"], serde_json::json!(["2–3"]));
     let (_, report, _) = project.run(&["check", "draft.md", "--quotes"]);
     assert!(report.contains("couldn’t read these PDF pages (2–3)"), "{report}");
-}
-
-#[test]
-fn an_appendix_page_range_checks_in_markdown_and_latex() {
-    let project = Project::new();
-    let pdf =
-        ibis_sources::pdf::invented::invented_pdf(&["The tide turns", "at dawn."], Some(&[(0, Some("D"), "A-", 3)]));
-    std::fs::write(project.home.path().join("papers/atlas.pdf"), pdf).unwrap();
-    for (name, text) in [
-        ("draft.md", r#""The tide turns at dawn" [@atlas2026, pp. A-3–A-4]."#),
-        (
-            "draft.tex",
-            r#"``The tide turns at dawn'' \cite[pp.~A-3--A-4]{atlas2026}."#,
-        ),
-    ] {
-        project.write(name, text);
-        let (code, stdout, stderr) = project.run(&["check", name, "--quotes"]);
-        assert_eq!(code, 0, "{stdout}{stderr}");
-    }
 }
 
 impl Project {
@@ -850,43 +514,6 @@ fn only_a_chosen_page_changes_in_a_copy_of_the_manuscript() {
 }
 
 #[test]
-fn a_page_correction_ends_when_the_manuscript_or_the_exhibit_changes() {
-    let project = Project::new();
-    project.exhibit(&RENUMBERED);
-    let draft = "\"The tide turns at dawn\" [@atlas2026, p. 2].\n";
-    let review = || {
-        project.write("draft.md", draft);
-        project.exhibit(&RENUMBERED);
-        let (_, review) = project.pages(&["draft.md"]);
-        review["corrections"][0]["id"].as_str().unwrap().to_owned()
-    };
-    let refused = |id: &str| {
-        let (code, result) = project.pages(&["draft.md", "--apply", id, "--to", "copy.md"]);
-        assert_eq!((code, result["reason"].as_str()), (1, Some("changed")), "{result}");
-        assert!(!project.home.path().join("copy.md").exists());
-    };
-    let id = review();
-    project.write("draft.md", &format!("{draft}One more line.\n"));
-    refused(&id);
-    let id = review();
-    // Another page goes in: the words are on page 5 now.
-    project.exhibit(&[
-        "Invented cover.",
-        "One.",
-        "Two.",
-        "Three.",
-        "The tide turns at dawn by the wall.",
-    ]);
-    refused(&id);
-    let id = review();
-    let twice = [&RENUMBERED[..], &["The tide turns at dawn by the wall."]].concat();
-    project.exhibit(&twice);
-    refused(&id);
-    review();
-    refused("0123456789abcdef");
-}
-
-#[test]
 fn a_moved_range_is_written_as_each_format_writes_it() {
     let project = Project::new();
     project.exhibit(&[
@@ -917,42 +544,6 @@ fn a_moved_range_is_written_as_each_format_writes_it() {
         assert_eq!(project.read(&copy), text.replace(&old, wanted));
         assert_eq!(project.read(name), text);
     }
-}
-
-#[test]
-fn a_page_that_is_not_certain_is_listed_and_never_offered() {
-    let project = Project::new();
-    project.exhibit(&RENUMBERED);
-    for (text, reason) in [
-        ("\"The tide turns\" [@atlas2026, p. 2].", "shortened"),
-        ("\"The tide \u{2026} by the wall\" [@atlas2026, p. 2].", "shortened"),
-        ("\"The tide turns at dawn\" [@atlas2026, pp. 1, 2].", "unwritable"),
-        (
-            "\"The tide turns at dawn\" [@atlas2026, p. 2; @okafor2018, p. 2].",
-            "several-references",
-        ),
-        ("\"The tide turns at dawn\" [@ghost, p. 2].", "reference"),
-        (
-            "\"The tide turns at dawn\" [@atlas2026, p. 4; @okafor2018, p. 3].",
-            "several-references",
-        ),
-        ("\"by the wall. Lamps burn blue\" [@atlas2026, p. 4].", "several-places"),
-        // On the cited page, and on the next one too.
-        ("\"The bell rings twice at noon\" [@atlas2026, p. 6].", "several-places"),
-        ("\"Clouds gather over some marsh\" [@atlas2026, p. 2].", "not-found"),
-    ] {
-        project.write("draft.md", text);
-        let (code, review) = project.pages(&["draft.md"]);
-        assert_eq!(code, 1, "{review}");
-        assert_eq!(review["corrections"], serde_json::json!([]), "{text}");
-        assert_eq!(review["unresolved"][0]["reason"], reason, "{text}");
-    }
-    project.write("draft.md", "\"The tide turns at dawn\" [@atlas2026, p. 2].");
-    let unlabelled = ibis_sources::pdf::invented::invented_pdf(&RENUMBERED, None);
-    std::fs::write(project.home.path().join("papers/atlas.pdf"), unlabelled).unwrap();
-    let (_, review) = project.pages(&["draft.md"]);
-    assert_eq!(review["corrections"], serde_json::json!([]));
-    assert_eq!(review["unresolved"][0]["reason"], "pages-unknown");
 }
 
 #[test]

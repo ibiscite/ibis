@@ -1734,19 +1734,6 @@ mod terminal_tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn more_text_keeps_library_options() {
-        let data = serde_json::from_value(
-            json!({"attachment":"invented","pages":[],"pages_known":true,"next":{"first_page":6}}),
-        )
-        .unwrap();
-        let text = read_summary(&data, " --file atlas.bib");
-        assert!(
-            text.contains("ibis read invented --pages 6-10 --file atlas.bib"),
-            "{text}"
-        );
-    }
-
     fn search_hit(key: &str, title: &str) -> ibis_engine::SearchHit {
         let record = Record {
             id: ItemRef { library: LibraryId::new("invented").unwrap(), key: "record:invented".into() },

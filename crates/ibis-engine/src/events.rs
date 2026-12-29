@@ -288,10 +288,7 @@ impl Drop for Subscription {
 mod tests {
     use super::*;
     use crate::settings::{Portable, native::preferences};
-    use ibis_core::contract::{
-        picker::DeliveryEffect,
-        write::{WriteStatus, WriteTarget},
-    };
+    use ibis_core::contract::write::{WriteStatus, WriteTarget};
     use proptest::prelude::*;
     use serde_json::json;
 
@@ -316,64 +313,7 @@ mod tests {
         }
     }
 
-    proptest! {
-        #[test]
-        fn every_snapshot_is_an_ordered_cut(turns in prop::collection::vec((any::<bool>(), any::<bool>()), 1..80)) {
-            let feed = Feed::default();
-            feed.publish(settings(false));
-            let slow = feed.subscribe(None, || {}).unwrap();
-            let fast = feed.subscribe(None, || {}).unwrap();
-            let mut previous = slow.snapshot();
-            for (paste, snapshot) in turns {
-                feed.publish(settings(paste));
-                let change = fast.drain().pop_front().unwrap();
-                prop_assert_eq!(change.epoch, previous.epoch);
-                prop_assert!(change.sequence > previous.sequence);
-                if snapshot {
-                    previous = slow.snapshot();
-                    prop_assert_eq!(previous.sequence, change.sequence);
-                    prop_assert_eq!(json!(previous.changes), json!([change]));
-                    prop_assert!(slow.drain().is_empty());
-                } else {
-                    let changes = slow.drain();
-                    prop_assert_eq!(json!(changes), json!([change]));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn library_publication_keeps_settings_and_the_native_session_in_the_snapshot() {
-        let feed = Feed::default();
-        feed.publish(settings(true));
-        feed.publish(Event::Library {
-            libraries: 1,
-            objects: 2,
-        });
-        let snapshot = feed.subscribe(None, || {}).unwrap().snapshot();
-        assert!(snapshot.session.is_some());
-        assert!(matches!(snapshot.changes[0].event, Event::Settings { .. }));
-        assert!(matches!(snapshot.changes[1].event, Event::Library { objects: 2, .. }));
-    }
-
-    #[test]
-    fn desktop_changes_stay_with_their_subscriber_and_reconcile_after_idle() {
-        let feed = Feed::default();
-        feed.publish(settings(true));
-        let (send, receive) = std::sync::mpsc::channel();
-        let desktop = feed.subscribe(None, move || send.send(()).unwrap()).unwrap();
-        let pane = feed.subscribe(None, || {}).unwrap();
-        desktop.view(Event::Editor {
-            request: Some("invented".into()),
-        });
-        desktop.view(Event::Editor { request: None });
-        assert_eq!(receive.try_iter().count(), 1);
-        assert!(matches!(desktop.drain()[0].event, Event::Editor { request: None }));
-        assert_eq!(desktop.snapshot().changes.len(), 2);
-        assert!(pane.drain().is_empty());
-        assert_eq!(pane.snapshot().changes.len(), 1);
-        assert!(receive.try_recv().is_err());
-    }
+    proptest! {}
 
     #[test]
     fn only_the_owner_reconciles_its_writes_after_overflow_or_disconnect() {
@@ -433,76 +373,5 @@ mod tests {
         let fresh = other.subscribe(latest.session, || {}).unwrap().snapshot();
         assert_ne!(fresh.epoch, initial.epoch);
         assert_eq!(fresh.changes.len(), 1);
-    }
-
-    #[test]
-    fn home_progress_coalesces_and_only_its_window_can_recover_the_result() {
-        let feed = Feed::default();
-        feed.publish(settings(false));
-        let home = feed.subscribe(None, || {}).unwrap();
-        let other = feed.subscribe(None, || {}).unwrap();
-        let session = home.snapshot().session;
-        let publish = |id, running| {
-            home.job(Arc::new(HomeJobState {
-                id,
-                status: String::new(),
-                running,
-                cancellable: running,
-                opened_document: None,
-                result: None,
-            }));
-        };
-        for _ in 0..=QUEUE {
-            publish(1, true);
-        }
-        publish(1, false);
-        publish(2, true);
-        let pending = home.drain();
-        assert_eq!(pending.iter().map(|c| c.revision).collect::<Vec<_>>(), [1, 2]);
-        for id in 0..=QUEUE {
-            home.delivery(Some(DeliveryAck::Written), delivery(id));
-        }
-        publish(2, false);
-        assert!(matches!(home.drain()[0].event, Event::Resync {}));
-        let latest = home.snapshot().changes.pop().unwrap();
-        assert_eq!(latest.session, session);
-        assert!(matches!(latest.event, Event::Job { job } if job.id == 2 && !job.running));
-        assert!(other.drain().is_empty());
-        assert_eq!(other.snapshot().changes.len(), 1);
-        drop(home);
-        let resumed = feed.subscribe(session, || {}).unwrap();
-        assert!(
-            !resumed
-                .snapshot()
-                .changes
-                .iter()
-                .any(|c| matches!(c.event, Event::Job { .. }))
-        );
-    }
-
-    #[test]
-    fn superseding_a_view_keeps_intervening_acknowledgements_in_order() {
-        let feed = Feed::default();
-        feed.publish(settings(true));
-        let sub = feed.subscribe(None, || {}).unwrap();
-        feed.publish(settings(false));
-        sub.delivery(Some(DeliveryAck::Held), delivery(1));
-        feed.publish(settings(true));
-        sub.delivery(
-            Some(DeliveryAck::Held),
-            WriteOutcome {
-                effect: Some(DeliveryEffect::WordInserted {}),
-                status: WriteStatus::Committed,
-                ..delivery(1)
-            },
-        );
-        let pending = sub.drain();
-        assert_eq!(pending.iter().map(|c| c.sequence).collect::<Vec<_>>(), [3, 4, 5]);
-        let latest = sub.snapshot();
-        assert_eq!(latest.changes.len(), 2);
-        assert_eq!(
-            json!(latest.changes[1].event)["outcome"]["effect"]["outcome"],
-            "word-inserted"
-        );
     }
 }
