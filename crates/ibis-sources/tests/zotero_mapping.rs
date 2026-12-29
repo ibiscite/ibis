@@ -7,8 +7,7 @@ use serde_json::json;
 
 #[test]
 fn differential_against_pinned_zotero_covers_every_bibliographic_type() {
-    let cases: Vec<serde_json::Value> =
-        serde_json::from_str(include_str!("../../../fixtures/zotero/mapping/cases.json")).unwrap();
+    let cases = crate::support::mapping::cases().unwrap();
     let schema: serde_json::Value = serde_json::from_str(include_str!("../vendor/zotero/schema.json")).unwrap();
     let mut covered = std::collections::BTreeSet::new();
     let mut differences = Vec::new();

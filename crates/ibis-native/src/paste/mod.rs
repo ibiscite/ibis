@@ -43,7 +43,7 @@ pub mod macos;
 #[cfg(all(test, target_os = "windows"))]
 #[allow(clippy::panic, clippy::unwrap_used)]
 mod notepad_test;
-#[cfg(any(target_os = "windows", test, feature = "fixtures"))]
+#[cfg(any(target_os = "windows", test))]
 pub mod queries;
 #[cfg(any(target_os = "windows", test))]
 pub mod tickets;
@@ -54,7 +54,7 @@ pub mod windows;
 mod windows_clipboard;
 
 pub use capture::Captured;
-#[cfg(any(target_os = "linux", test))]
+#[cfg(test)]
 use capture::Front;
 #[cfg(any(target_os = "macos", test))]
 use capture::Selection;
@@ -90,22 +90,8 @@ impl PolicyProof {
     }
 }
 
-/// Match the exact write, never its text. Native probes provide a pasteboard
-/// count, a clipboard sequence number or a local content provider identity.
-pub fn check_clipboard<T: PartialEq>(written: T, current: Option<T>) -> Result<(), CopyReason> {
-    if current == Some(written) {
-        Ok(())
-    } else {
-        Err(CopyReason::ClipboardChanged)
-    }
-}
-
-/// What the person copied after pressing Return is theirs: a citation that comes
-/// later never replaces it, nor when the count can no longer be read. Without a
-/// count from the press there is nothing to compare.
-pub fn untouched_since_press<T: PartialEq>(pressed: Option<T>, current: Option<T>) -> bool {
-    pressed.is_none() || pressed == current
-}
+mod clipboard;
+pub use clipboard::{check_clipboard, untouched_since_press};
 
 /// The system this build pastes on.
 pub const SYSTEM: System = if cfg!(target_os = "macos") {
@@ -397,7 +383,7 @@ fn write_ticket<W>(
     Ok(token)
 }
 
-#[cfg(any(target_os = "windows", test, feature = "fixtures"))]
+#[cfg(any(target_os = "windows", test))]
 impl LastTarget {
     /// Final native checks must never dispatch to the UI thread while this
     /// guard is held. Contention refuses instead of queuing input behind IPC.
@@ -541,7 +527,7 @@ impl LastTarget {
 }
 
 /// What happened to a copied citation, for the notice to word.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum Delivered {
     Pasted {
@@ -556,7 +542,7 @@ pub enum Delivered {
 
 /// Why a citation was copied: the engine's decision before pasting, or a
 /// paste that failed once it began.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum CopiedReason {
     Decided(CopyReason),
@@ -564,7 +550,7 @@ pub enum CopiedReason {
 }
 
 /// A paste that began and could not finish.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DeliveryFailure {
     /// The paste keys went down but could not be released.
@@ -668,31 +654,11 @@ pub fn deliver_copy(host: &impl macos::Host, setting: impl Fn() -> Option<bool>,
     outcome
 }
 
-/// Linux keeps no clipboard count, so its writes leave no ticket: it only copies.
-#[cfg(target_os = "linux")]
-pub fn deliver_copy(last: &LastTarget, setting: impl Fn() -> Option<bool>, token: Option<u32>) -> Delivered {
-    let ticket = last.take_ticket(token);
-    deliver(&CopyOnly, ticket.as_ref(), setting)
-}
-
-/// Linux captures no target, so it only copies.
-#[cfg(target_os = "linux")]
-struct CopyOnly;
-
-#[cfg(target_os = "linux")]
-impl Desk for CopyOnly {
-    type Window = HostWindow;
-
-    fn may_post(&self) -> bool {
-        false
+#[cfg(test)]
+fn copied(reason: &str) -> Delivered {
+    Delivered::Copied {
+        reason: serde_json::from_value(serde_json::json!(reason)).unwrap_or_else(|_| panic!("no copy reason {reason}")),
     }
-    fn frontmost(&self) -> Result<Option<Front>, CopyReason> {
-        Ok(None)
-    }
-    fn finish(&self, _: DeliveryRequest, _: &DeliveryTicket) -> PostResult {
-        PostResult::Refused
-    }
-    fn wait(&self, _: Duration) {}
 }
 
 /// The paste setting as a test's owner would answer it, every time.

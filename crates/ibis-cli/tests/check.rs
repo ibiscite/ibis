@@ -57,11 +57,7 @@ impl Project {
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
-        (
-            output.status.code().unwrap_or(-1),
-            String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(output.stderr).unwrap(),
-        )
+        crate::decode(output)
     }
 }
 

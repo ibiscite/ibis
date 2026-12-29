@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ibis_core::contract::{LibraryId, LibraryObject, Record};
+use crate::support::bib::records;
+use ibis_core::contract::{LibraryId, Record};
 use ibis_sources::zotero::{self, ZoteroItem};
 use ibis_sources::zotero_local::api::{Response, Transport, TransportError};
 use ibis_sources::zotero_source::{LiveError, ZoteroError, ZoteroSource};
@@ -160,18 +161,6 @@ fn refresh(api: &mut Api) -> Result<Arc<LoadedLibrary>, ZoteroError> {
     ZoteroSource::default()
         .refresh(api, false, &|| false)
         .map(|mut libraries| libraries.remove(0))
-}
-
-fn records(loaded: &LoadedLibrary) -> Vec<&Record> {
-    loaded
-        .snapshot
-        .objects()
-        .iter()
-        .filter_map(|item| match &item.object {
-            LibraryObject::Record(record) => Some(record),
-            _ => None,
-        })
-        .collect()
 }
 
 fn find<'a>(loaded: &'a LoadedLibrary, key: &str) -> &'a Record {

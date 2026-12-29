@@ -20,8 +20,6 @@ use std::time::Duration;
 
 #[cfg(test)]
 mod attack;
-#[cfg(test)]
-mod attack2;
 pub(crate) mod bib;
 pub(crate) mod file;
 #[cfg(test)]

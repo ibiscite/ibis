@@ -1356,20 +1356,7 @@ fn place(tail: &str) -> Result<Option<Locator>, ()> {
     place.map(Some).ok_or(())
 }
 
-const MONTHS: [&str; 12] = [
-    "january",
-    "february",
-    "march",
-    "april",
-    "may",
-    "june",
-    "july",
-    "august",
-    "september",
-    "october",
-    "november",
-    "december",
-];
+use ibis_core::citable::MONTHS;
 
 /// The first author's name and the others', in text that has nothing else.
 fn names<'t>(text: &str, year: Year<'t>) -> Option<Named<'t>> {

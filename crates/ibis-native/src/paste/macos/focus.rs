@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use ibis_core::destination::CopyReason;
 
-use super::super::capture::{OldCitation, SHORT_SELECTION, SelectedText, Selection};
+use super::super::capture::{SHORT_SELECTION, SelectedText, Selection};
 use super::diagnostics;
 
 /// How long one identity query may take, and its last three reads together.
@@ -231,32 +231,6 @@ fn read_control_selection<P: Provider>(
     Ok((focused, selected.0, selected.1))
 }
 
-/// A changed citation replaces only the old one (#1245). Whatever cannot prove
-/// that is "not selected": the citation stays copied and the notice says so.
-fn old_citation_selected<P: Provider>(
-    provider: &P,
-    pid: i32,
-    old: &OldCitation,
-    deadline: Instant,
-) -> Result<P::Element, CopyReason> {
-    let available = selection_budget(provider, FINAL_SELECTION_LIMIT, deadline);
-    let focused = match readable_control(provider, pid, FINAL_SELECTION_LIMIT, deadline) {
-        Err(CopyReason::SecureField | CopyReason::PasteUnavailable) => return Err(CopyReason::CitationNotSelected),
-        focused => focused?,
-    };
-    let limit = old.limit();
-    if matches!(provider.selected_length(&focused, deadline), Reply::Value(length) if length == 0 || length > limit) {
-        return Err(CopyReason::CitationNotSelected);
-    }
-    available().map_err(|_| CopyReason::CitationNotSelected)?;
-    let selected = provider.selected_text(&focused, limit, deadline);
-    available().map_err(|_| CopyReason::CitationNotSelected)?;
-    match selected {
-        Reply::Value(text) if old.is(&text) => Ok(focused),
-        _ => Err(CopyReason::CitationNotSelected),
-    }
-}
-
 /// The selection for the search, or `Unread` for the final read to settle:
 /// refused apps are never asked, and no failure here stops the picker opening.
 fn opening_selection<P: Provider>(
@@ -287,7 +261,6 @@ fn proved_control<P: Provider>(
 ) -> Result<Option<P::Element>, CopyReason> {
     match expected {
         Selection::Unknown => return Ok(None),
-        Selection::Citation(old) => return old_citation_selected(provider, pid, old, deadline).map(Some),
         Selection::Unread | Selection::Nothing | Selection::Ignored | Selection::Short(_) => {}
     }
     let (control, found, _text) = read_control_selection(provider, pid, FINAL_SELECTION_LIMIT, deadline, None)?;
@@ -572,7 +545,6 @@ mod tests {
         selected_length: Cell<Option<usize>>,
         selected: RefCell<Reply<String>>,
         selection_reads: RefCell<Vec<&'static str>>,
-        selection_delay: Duration,
     }
 
     impl Fake {
@@ -612,7 +584,6 @@ mod tests {
                 selected_length: Cell::new(None),
                 selected: RefCell::new(Reply::Unsupported),
                 selection_reads: RefCell::default(),
-                selection_delay: Duration::ZERO,
             }
         }
 
@@ -712,8 +683,6 @@ mod tests {
         }
         fn selected_text(&self, _: &u32, limit: usize, _: Instant) -> Reply<String> {
             self.selection_reads.borrow_mut().push("text");
-            self.clock.set(self.clock.get() + self.selection_delay);
-            self.elapsed.set(self.elapsed.get() + self.selection_delay);
             match &*self.selected.borrow() {
                 Reply::Value(text) if text.encode_utf16().count() > limit => Reply::TooLong,
                 Reply::Value(text) => Reply::Value(text.clone()),
@@ -843,41 +812,6 @@ mod tests {
         assert_eq!(check(&Fake::selecting(""), &Selection::Nothing), Ok(()));
         let unread = Fake::new();
         assert_eq!(check(&unread, &opened), Err(CopyReason::PasteUnavailable));
-    }
-
-    #[test]
-    fn a_changed_citation_replaces_only_the_old_citation_proved_selected() {
-        let old = OldCitation::of("(Smith, 2020, p. 12)");
-        let check = |fake: &Fake| {
-            proved_control(
-                fake,
-                42,
-                &Selection::Citation(old.clone()),
-                fake.now() + SELECTION_LIMIT,
-            )
-            .map(|_| ())
-        };
-        assert_eq!(check(&Fake::selecting("(Smith, 2020, p. 12)")), Ok(()));
-        assert_eq!(check(&Fake::selecting("(Smith,\u{a0}2020, p.\u{a0}12)")), Ok(()));
-        for fake in [
-            Fake::selecting(""),
-            Fake::selecting("(Jones, 2021)"),
-            Fake::new(),
-            Fake {
-                selected: RefCell::new(Reply::Failed),
-                ..Fake::new()
-            },
-            Fake {
-                password: Reply::Value(true),
-                ..Fake::selecting("(Smith, 2020, p. 12)")
-            },
-            Fake {
-                selection_delay: FINAL_SELECTION_LIMIT,
-                ..Fake::selecting("(Smith, 2020, p. 12)")
-            },
-        ] {
-            assert_eq!(check(&fake), Err(CopyReason::CitationNotSelected));
-        }
     }
 
     #[test]

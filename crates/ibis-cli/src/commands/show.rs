@@ -75,6 +75,10 @@ pub(super) fn show<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             (json!({"item":{"by":"key","value":key}}), Some(key))
         }
     };
+    if method == Method::Highlights {
+        params["style"] = json!(args.get_one::<String>("style"));
+        params["from"] = json!(args.get_one::<u32>("from"));
+    }
     if method == Method::ZoteroLink {
         params["target"] = if args.get_flag("pdf") {
             json!({"kind":"pdf","page":args.get_one::<u32>("page"),"attachment":args.get_one::<String>("attachment")})
@@ -83,12 +87,15 @@ pub(super) fn show<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         };
     }
     let mut result = dispatch(engine, method, &params, cancel).map_err(|error| match &key {
-        _ if matches!(
-            error.reason,
-            Some(
-                ErrorReason::ZoteroReferenceNeeded | ErrorReason::ZoteroPdfMissing | ErrorReason::ZoteroPdfChoiceNeeded
-            )
-        ) =>
+        _ if matches!(method, Method::Show | Method::ZoteroLink)
+            && matches!(
+                error.reason,
+                Some(
+                    ErrorReason::ZoteroReferenceNeeded
+                        | ErrorReason::ZoteroPdfMissing
+                        | ErrorReason::ZoteroPdfChoiceNeeded
+                )
+            ) =>
         {
             Failure::from(error)
         }

@@ -4,28 +4,13 @@
 
 use std::path::{Path, PathBuf};
 
-use ibis_core::{
-    citable::CitableFields,
-    contract::{ItemRef, LibraryObject, Record},
-    ris,
-};
+use crate::support::bib::records;
+use ibis_core::{citable::CitableFields, contract::ItemRef, ris};
 use ibis_sources::{LoadedLibrary, SourceError, SourceWarning, WarningCause, WarningCode};
 use serde_json::{Value, json};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(name)
-}
-
-fn records(library: &LoadedLibrary) -> Vec<&Record> {
-    library
-        .snapshot
-        .objects()
-        .iter()
-        .filter_map(|item| match &item.object {
-            LibraryObject::Record(record) => Some(record),
-            _ => None,
-        })
-        .collect()
 }
 
 /// What a citation reads from each record, without its identity, by title.

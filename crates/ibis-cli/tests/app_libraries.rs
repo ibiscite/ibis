@@ -50,11 +50,7 @@ impl Home {
 
     fn run(&self, args: &[&str]) -> (i32, String, String) {
         let output = self.command(args).stdin(Stdio::null()).output().unwrap();
-        (
-            output.status.code().unwrap_or(-1),
-            String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(output.stderr).unwrap(),
-        )
+        crate::decode(output)
     }
 }
 

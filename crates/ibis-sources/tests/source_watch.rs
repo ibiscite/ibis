@@ -3,19 +3,8 @@
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use ibis_core::contract::{LibraryObject, Record};
+use crate::support::bib::records;
 use ibis_sources::LoadedLibrary;
-fn records(library: &LoadedLibrary) -> Vec<&Record> {
-    library
-        .snapshot
-        .objects()
-        .iter()
-        .filter_map(|item| match &item.object {
-            LibraryObject::Record(record) => Some(record),
-            _ => None,
-        })
-        .collect()
-}
 use ibis_sources::{SourceError, SourceWatch};
 
 fn next(rx: &Receiver<Result<LoadedLibrary, SourceError>>) -> Result<LoadedLibrary, SourceError> {

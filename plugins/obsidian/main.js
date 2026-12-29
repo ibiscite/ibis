@@ -5323,15 +5323,7 @@ class IbisPlugin extends Plugin {
         if (found) menu.addItem((item) => item.setTitle(word("openNoteFor", { key: `@${found.key}` })).setIcon("file-text").onClick(() => openNoteAtCursor(this)));
       }),
     );
-    // Each note as the chosen style prints it, for the last few texts read.
-    this.written = new Map();
-    this.parts = new Map();
-    this.registerMarkdownPostProcessor((el, ctx) => renderCitations(this, el, ctx));
-    // A live reference list: a code block named ibis-bibliography.
-    this.blocks = new Set();
-    this.registerMarkdownCodeBlockProcessor(BLOCK, (source, el, ctx) => ctx.addChild(new Bibliography(this, el, source, ctx.sourcePath)));
-    const preview = livePreview(this);
-    if (preview) this.registerEditorExtension(preview);
+    this.readOnly();
     this.tab = new IbisSettings(this);
     this.addSettingTab(this.tab);
     this.registerView(VIEW, (leaf) => new ReferencesView(leaf, this));
@@ -5429,10 +5421,7 @@ class IbisPlugin extends Plugin {
     }
   }
 
-  /**
-   * On a phone or tablet: each citation and live reference list as a
-   * computer with Ibis last read the note, which data.json brings over.
-   */
+  // Citations and live reference lists. Mobile reads the last desktop result from data.json.
   readOnly() {
     this.written = new Map();
     this.parts = new Map();

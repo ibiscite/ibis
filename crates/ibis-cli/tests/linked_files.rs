@@ -285,7 +285,7 @@ fn every_file_an_ai_app_can_name_is_one_the_link_tests_try() {
         "url",
         "value",
     ];
-    let tools: Vec<Value> = serde_json::from_str(include_str!("../../../fixtures/mcp-tools.json")).unwrap();
+    let tools = ibis::mcp::tool_list();
     let mut named = BTreeSet::new();
     for tool in &tools {
         let schema = &tool["inputSchema"];

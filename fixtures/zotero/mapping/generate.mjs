@@ -10,8 +10,8 @@ import path from "node:path";
 import vm from "node:vm";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const vendor = path.resolve(here, "../../../crates/ibis-sources/vendor/zotero");
-const manifest = JSON.parse(await readFile(path.join(vendor, "manifest.json"), "utf8"));
+export const vendor = path.resolve(here, "../../../crates/ibis-sources/vendor/zotero");
+export const manifest = JSON.parse(await readFile(path.join(vendor, "manifest.json"), "utf8"));
 process.env.TZ = manifest.oracleProfile.timeZone;
 for (const { out, sha256 } of manifest.files) {
   const bytes = await readFile(path.join(vendor, out));
@@ -53,7 +53,7 @@ for (const file of ["schema.js", "date.js", "utilities_item.js", "cite.js"]) {
 zotero.Schema.init(schema);
 zotero.Date.init(JSON.parse(await readFile(path.join(vendor, "dateFormats.json"), "utf8")));
 const system = new zotero.Cite.System({});
-const cases = [];
+export const cases = [];
 let serial = 0;
 function add(name, fields) {
   const item = { key: `S${String(++serial).padStart(7, "0")}`, itemType: "book", ...fields };
@@ -208,11 +208,18 @@ add("formatted-particle2026", { title: "Invented <i>orchid</i> atlas", date: "20
 add("formatted-nonlatin2024", { title: "合成の記録", date: "2024", publisher: "架空出版", citationKey: "nonlatin2024", creators: [{ creatorType: "author", firstName: "花子", lastName: "例" }] });
 add("formatted-corporate", { title: "Invented field guide", publisher: "Imaginary Press", citationKey: "corporate", creators: [{ creatorType: "author", name: "Synthetic Institute" }] });
 add("formatted-ranges2023", { itemType: "journalArticle", title: "Invented mineral observations", date: "2023", publicationTitle: "Journal of Imagined Samples", volume: "4", issue: "2", pages: "101-109", citationKey: "ranges2023", creators: [{ creatorType: "author", firstName: "Noor", lastName: "Example" }] });
-const output = `${JSON.stringify(cases, null, 2)}\n`;
+const bytes = JSON.stringify(cases);
+const record = {
+  count: cases.length,
+  sha256: createHash("sha256").update(bytes).digest("hex"),
+  examples: cases.filter(({ name }) => ["date-profile-May 3rd, 2026", "extra-era-review", "formatted-particle2026"].includes(name)),
+};
+const output = `${JSON.stringify(record, null, 2)}\n`;
 const outputPath = path.join(here, "cases.json");
-if (process.argv.includes("--check")) {
-  if (await readFile(outputPath, "utf8") !== output) throw new Error("Zotero differential fixture drift");
-} else {
+const main = process.argv[1] === fileURLToPath(import.meta.url);
+if (main && process.argv.includes("--update")) {
   await writeFile(outputPath, output);
+} else if (await readFile(outputPath, "utf8") !== output) {
+  throw new Error("Zotero differential fixture drift");
 }
-console.log(`${cases.length} invented Zotero mapping fixtures; ${schema.itemTypes.length - 3} bibliographic item types`);
+if (main && process.argv.includes("--json")) process.stdout.write(bytes);
