@@ -3,7 +3,7 @@ mod projection;
 mod record;
 use super::out::{self, Out};
 use crate::{DispatchResult, Response};
-use ibis_core::contract::ability::{AbilityAnswer, ShownChange};
+use ibis_core::contract::ability::{AbilityAnswer, ShownChange, ShownSend};
 use ibis_core::contract::write::Claim;
 pub(super) use ibis_core::model::is_hidden;
 use ibis_core::{
@@ -221,6 +221,7 @@ fn summary_reply(
         Reply::Ability(data) => {
             let shown = match &data.value {
                 AbilityAnswer::Rows(shown) => shown,
+                AbilityAnswer::Send(shown) => return Some(send_preview(shown)),
                 AbilityAnswer::Change(shown) => return Some(format!("{}\n{}", change(shown, out), change_end(shown))),
             };
             let row = |row: &ibis_core::contract::ability::ShownRow| {
@@ -278,7 +279,6 @@ fn summary_reply(
         | Reply::CorrectPages(_)
         | Reply::ReferenceSet(_)
         | Reply::Share(_)
-        | Reply::Upload(_)
         | Reply::ExportBib(_)
         | Reply::Fields(_)
         | Reply::Placement(_)
@@ -359,18 +359,18 @@ pub(super) fn share_report(
 }
 
 /// Who would receive which files, and their size together.
-pub(super) fn upload_preview(upload: &ibis_engine::UploadResult) -> String {
-    let mut text = crate::terminal_display(&upload.message);
-    if upload.ready {
-        let total = upload.files.iter().map(|file| file.bytes).sum();
+pub(super) fn send_preview(send: &ShownSend) -> String {
+    let mut text = crate::terminal_display(&send.message);
+    if send.ready {
+        let total = send.files.iter().map(|file| file.bytes).sum();
         text.push('\n');
-        text.push_str(&cli("cli-upload-size", &[("size", &size(total))]));
+        text.push_str(&cli("cli-send-size", &[("size", &size(total))]));
     }
     text
 }
 
-/// What became of an upload, and the page to look at.
-pub(super) fn uploaded(sent: &ibis_engine::Uploaded) -> String {
+/// What became of it, and the page to look at.
+pub(super) fn sent(sent: &ibis_engine::abilities::sending::SendDone) -> String {
     format!("{}\n{}", crate::terminal_display(&sent.message), field(&sent.link))
 }
 
@@ -1125,6 +1125,7 @@ fn check_finding(finding: &Finding, show_revision: bool) -> String {
         | DocumentProblem::QuotePageRange
         | DocumentProblem::QuotePageUnknown
         | DocumentProblem::QuoteBeginning
+        | DocumentProblem::QuoteUnclear
         | DocumentProblem::QuoteUnchecked => finding
             .quote_message(field, cli)
             .unwrap_or_else(|| cli("cli-check-quote-unchecked", &[])),

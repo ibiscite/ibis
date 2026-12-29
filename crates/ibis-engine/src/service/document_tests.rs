@@ -1297,6 +1297,7 @@ fn a_live_citation_never_names_another_work_that_got_its_key() {
             locator: None,
         }],
         quote: None,
+        quote_unclear: false,
     };
     let named = |engine: &Engine| {
         let mut manuscript = Manuscript::default();

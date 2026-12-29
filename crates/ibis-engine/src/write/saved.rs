@@ -289,7 +289,7 @@ impl crate::Engine {
             }
             Ok(())
         };
-        let step = logbook::bib::step(&file.resolved, &before, &after)?;
+        let step = logbook::bib::step(&file.resolved, Some(&before), &after)?;
         let name = pdf.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let plan = logbook::Change::by_person("attach-pdf", name, vec![step])?;
         let token = super::bib::publish(&store, &file, &before, plan, cancel, check)?;
@@ -446,7 +446,7 @@ pub(super) fn steps(
 ) -> Result<Vec<logbook::Step>, WriteError> {
     let base = file.resolved.parent().ok_or(WriteProblem::Invalid)?;
     let mut steps = Vec::new();
-    let mut list = logbook::bib::step(&file.resolved, before, after)?;
+    let mut list = logbook::bib::step(&file.resolved, Some(before), after)?;
     for (name, print, bytes) in copies {
         let path = joined(base, &name).ok_or(WriteProblem::Invalid)?;
         let mut input = output::input(&path, None);
@@ -476,26 +476,6 @@ pub(super) fn steps(
 /// Whether the PDF at `name`, from the folder `base`, is the one `expected`.
 pub(super) fn holds(base: &Path, name: &str, expected: &Fingerprint) -> bool {
     inside(base, name).and_then(|path| fingerprint(&path)).as_ref() == Some(expected)
-}
-
-/// The PDFs `after` attaches that `before` did not and that are there, from the
-/// folder of `bib`: what an undo leaves.
-pub(super) fn left(bib: &Path, before: &str, after: &str) -> Vec<String> {
-    let (Ok(old), Ok(new)) = (BibFile::for_adding(before), BibFile::for_adding(after)) else {
-        return Vec::new();
-    };
-    let named = |file| -> BTreeSet<String> {
-        let values = tools::field_values(file, "file").into_iter();
-        values
-            .flat_map(|(_, value)| file_tokens(value))
-            .filter_map(|token| token.relative)
-            .collect()
-    };
-    let old = named(&old);
-    named(&new)
-        .into_iter()
-        .filter(|file| !old.contains(file) && file.to_lowercase().ends_with(".pdf") && beside(bib, file))
-        .collect()
 }
 
 /// Whether the file at `relative` from the folder of `bib` is there.
@@ -637,7 +617,15 @@ mod tests {
             let target = super::super::Target::real(&bib);
             let steps = steps(&target, "", after, pdfs).unwrap();
             let plan = logbook::Change::by_person("import", "Import".into(), steps).unwrap();
-            files.logbook().begin(plan).unwrap();
+            let book = files.logbook();
+            let id = book.begin(plan).unwrap();
+            let first = book.start(&id, 0).unwrap();
+            if fs::read_to_string(&bib).unwrap() == after {
+                book.ended(&first, logbook::State::Done).unwrap();
+                let second = book.start(&id, 1).unwrap();
+                book.ended(&second, logbook::State::Done).unwrap();
+                book.start(&id, 2).unwrap();
+            }
         };
         fs::write(&bib, "").unwrap();
         begin();

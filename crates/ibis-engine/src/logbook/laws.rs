@@ -12,6 +12,15 @@ trait Rig {
     const COUNT: usize = 1;
     const MARKED: bool = true;
     fn arrange(dir: &Path, i: usize) -> Site;
+    fn partial(t: &Trial, id: &Fingerprint) {
+        let s = &t.sites[0];
+        s.edit();
+        s.elsewhere();
+        let left = s.all().replace(&s.second, &s.back);
+        assert_eq!(t.undo(id).unwrap(), ["a0"], "name changed spot {:?}", s.path);
+        assert_eq!(s.all(), left, "keep both edits {:?}", s.path);
+        assert!(t.undo(id).is_err(), "second Undo {:?}", s.path);
+    }
 }
 
 // The expected contents come from the fixture, never from Carrier::look.
@@ -109,6 +118,33 @@ fn paper(path: PathBuf, first: &str, second: &str) -> Site {
     }
 }
 
+struct Removing;
+struct Renaming;
+struct Creating;
+
+const ABSENT: &str = "<no file>";
+const LIST: &str = "@book{a0,title={Lake}}\n@book{b0,title={Bay}}\n";
+
+fn list(dir: &Path, before: Option<&str>, after: &str) -> Site {
+    let path = dir.join("paper.bib");
+    if let Some(old) = before {
+        fs::write(&path, old).unwrap();
+    }
+    Site {
+        step: bib::step(&path, before, after).unwrap(),
+        path,
+        old: before.unwrap_or(ABSENT).into(),
+        written: after.into(),
+        back: String::new(),
+        second: String::new(),
+        read: |p| match fs::read_to_string(p) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => ABSENT.into(),
+            text => text.unwrap(),
+        },
+        save: |p, s| fs::write(p, s).unwrap(),
+    }
+}
+
 impl Rig for Latex {
     fn arrange(dir: &Path, _: usize) -> Site {
         paper(dir.join("paper.tex"), r"\cite[Lake]{lake}", r"\cite[Bay]{bay}")
@@ -154,6 +190,62 @@ impl Rig for Merge {
     }
 }
 
+impl Rig for Removing {
+    fn arrange(dir: &Path, _: usize) -> Site {
+        let mut s = list(
+            dir,
+            Some("@book{old,title={Hill}}\n@book{a0,title={Lake}}\n@string{bay={Bay}}\n@preamble{{Note}}\n"),
+            "@book{old,title={Hill}}\n@preamble{{Note}}\n",
+        );
+        assert_eq!(s.step.edits.len(), 2);
+        assert!(s.step.edits.iter().all(|e| e.after.is_none()));
+        assert_eq!(s.step.edits[0].at.as_deref(), Some("@book{old,title={Hill}}"));
+        s.second = "@string{bay={Bay}}\n".into();
+        s
+    }
+    fn partial(t: &Trial, id: &Fingerprint) {
+        let s = &t.sites[0];
+        let other = s.all() + "@book{a0,title={Sea}}\n";
+        s.put(&other);
+        assert_eq!(t.undo(id).unwrap(), ["a0"]);
+        assert_eq!(s.all(), other.replace("@preamble", &format!("{}@preamble", s.second)));
+    }
+}
+
+impl Rig for Renaming {
+    fn arrange(dir: &Path, _: usize) -> Site {
+        let before = LIST.replace("a0", "lake").replace("b0", "bay");
+        let mut s = list(dir, Some(&before), LIST);
+        assert_eq!(s.step.edits.len(), 2);
+        s.second = "@book{b0,title={Bay}}".into();
+        s
+    }
+    fn partial(t: &Trial, id: &Fingerprint) {
+        let s = &t.sites[0];
+        s.edit();
+        s.elsewhere();
+        let left = s.all().replace("b0", "bay");
+        assert_eq!(t.undo(id).unwrap(), ["a0"]);
+        assert_eq!(s.all(), left);
+    }
+}
+
+impl Rig for Creating {
+    fn arrange(dir: &Path, _: usize) -> Site {
+        let s = list(dir, None, LIST);
+        assert_eq!(s.step.edits.len(), 1);
+        assert!(s.step.edits[0].spot.is_empty() && s.step.edits[0].before.is_none());
+        s
+    }
+    fn partial(t: &Trial, id: &Fingerprint) {
+        let s = &t.sites[0];
+        s.elsewhere();
+        let left = s.all();
+        assert!(t.undo(id).is_err());
+        assert_eq!(s.all(), left);
+    }
+}
+
 struct Invented<const N: usize = 1, const SHOW: bool = true>;
 #[derive(Default)]
 struct Page {
@@ -195,6 +287,7 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
             document: Document::Invented { path: path.clone() },
             edits: edits.into(),
             relies: vec![],
+            created: None,
             mark: Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes()),
         };
         Site {
@@ -240,23 +333,26 @@ impl Carrier for Memory<'_> {
             })
         })
     }
-    fn mark(&self, _: &[Move<'_>]) -> Result<Fingerprint, WriteError> {
-        page(self.0, |p| {
-            Ok(Fingerprint::of_bytes(format!("back from {}", p.words).as_bytes()))
-        })
-    }
-    fn needed(&self, _: &Proposals, going: &[&Edit]) -> Result<Vec<(usize, Why)>, WriteError> {
+    fn review(&self, _: &Proposals, moves: &[Move<'_>], _: Option<&Path>) -> Result<Review, WriteError> {
         page(self.0, |p| {
             if p.words.contains("unreadable") {
                 return Err(WriteProblem::Unreadable.into());
             }
             let used = |edit: &Edit| p.words.contains(&format!("use {}\n", edit.spot));
-            let used = going.iter().enumerate().filter(|(_, edit)| used(edit));
-            Ok(used.map(|(place, _)| (place, Why::Used("theirs".into()))).collect())
+            let used = moves.iter().enumerate().filter(|(_, m)| used(m.edit));
+            Ok(Review {
+                mark: Fingerprint::of_bytes(format!("back from {}", p.words).as_bytes()),
+                input: None,
+                needed: used.map(|(place, _)| (place, Why::Used("theirs".into()))).collect(),
+            })
         })
     }
-    fn carry_out(&self, order: &Order<'_>, check: &dyn Fn() -> Result<(), WriteError>) -> Result<(), WriteError> {
-        check()?;
+    fn carry_out(
+        &self,
+        order: &Order<'_>,
+        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+    ) -> Result<(), WriteError> {
+        check(None)?;
         let moves = order.moves(&Document::Invented { path: self.0.into() })?;
         page(self.0, |p| {
             for m in moves {
@@ -339,20 +435,21 @@ impl Carrier for Watch<'_> {
     fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError> {
         self.1.print(spot)
     }
-    fn mark(&self, moves: &[Move<'_>]) -> Result<Fingerprint, WriteError> {
-        self.1.mark(moves)
-    }
-    fn needed(&self, files: &Proposals, going: &[&Edit]) -> Result<Vec<(usize, Why)>, WriteError> {
+    fn review(&self, files: &Proposals, moves: &[Move<'_>], basis: Option<&Path>) -> Result<Review, WriteError> {
         self.at("used");
-        let used = self.1.needed(files, going);
+        let review = self.1.review(files, moves, basis);
         self.at("asked");
-        used
+        review
     }
-    fn carry_out(&self, order: &Order<'_>, check: &dyn Fn() -> Result<(), WriteError>) -> Result<(), WriteError> {
+    fn carry_out(
+        &self,
+        order: &Order<'_>,
+        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+    ) -> Result<(), WriteError> {
         self.at("carry");
-        let done = self.1.carry_out(order, &|| {
+        let done = self.1.carry_out(order, &|file| {
             self.at("check");
-            let result = check();
+            let result = check(file);
             self.at("checked");
             result
         });
@@ -387,6 +484,19 @@ fn made<R: Rig>() -> (Trial, Fingerprint) {
     let id = t.make();
     (t, id)
 }
+
+#[test]
+fn undo_preserves_a_parent_linked_after_the_scan() {
+    let (t, id) = made::<Bib>();
+    t.hook(0, "carry", |path| {
+        let text = fs::read_to_string(path).unwrap();
+        fs::write(path, text + "@inbook{child,crossref={a0}}\n").unwrap();
+    });
+    let _ = t.undo(&id);
+    let text = t.sites[0].all();
+    assert!(text.contains("crossref={a0}") && text.contains("@book{a0,"), "{text}");
+}
+
 fn stop(_: &Path) {
     resume_unwind(Box::new(()))
 }
@@ -541,17 +651,16 @@ fn check<R: Rig>() {
         stops::<R>(back, power);
     }
     let (t, id) = made::<R>();
-    let s = &t.sites[0];
-    s.edit();
-    s.elsewhere();
-    let left = s.all().replace(&s.second, &s.back);
-    assert_eq!(t.undo(&id).unwrap(), ["a0"], "name changed spot {:?}", s.path);
-    assert_eq!(s.all(), left, "keep both edits {:?}", s.path);
-    assert!(t.undo(&id).is_err(), "second Undo {:?}", s.path);
+    R::partial(&t, &id);
 
     let t = trial::<R>();
     let s = t.sites.last().unwrap();
-    s.put(&s.added().replace("Lake", "Sea"));
+    let changed = s.added().replace("Lake", "Sea");
+    if changed == s.added() {
+        s.put(&(changed + "@book{a0,title={Sea}}\n"));
+    } else {
+        s.put(&changed);
+    }
     let all = || t.sites.iter().map(Site::all).collect::<Vec<_>>();
     let before = all();
     assert!(t.book.make(&t.files.lock().unwrap(), t.change(), &|| Ok(())).is_err());
@@ -565,7 +674,7 @@ fn check<R: Rig>() {
             .document
             .carrier()
             .unwrap()
-            .carry_out(&all_of(s, &permit), &|| Ok(()));
+            .carry_out(&all_of(s, &permit), &|_| Ok(()));
         assert!(done.is_err(), "wrote over a changed spot, back={back} {:?}", s.path);
         assert_eq!(all(), before, "changed before writing, back={back} {:?}", s.path);
     }
@@ -583,9 +692,35 @@ fn documents() {
     check::<Markdown>();
     check::<Merge>();
     check::<Typst>();
+    check::<Removing>();
+    check::<Renaming>();
+    check::<Creating>();
     check::<Invented>();
     check::<Invented<3>>();
     check::<Invented<1, false>>();
+}
+
+#[test]
+fn a_stopped_merge_waits_for_the_drive_until_the_person_lets_go() {
+    let t = trial::<Merge>();
+    t.hook(1, "carry", stop);
+    stopped(|| t.make());
+    let list = &t.sites[0];
+    let draft = &t.sites[1];
+    fs::remove_file(&draft.path).unwrap();
+    t.twice();
+    let [(id, path)] = &t.book.waiting_files()[..] else {
+        panic!("missing offer")
+    };
+    assert_eq!(*path, list.path);
+    assert_eq!(t.book.begin(t.change()).unwrap_err().kind(), WriteProblem::MergeHalfway);
+    assert!(t.book.let_go(path, Some(&Fingerprint::of_bytes(b"another"))).is_err());
+    assert!(t.book.let_go(path, Some(id)).unwrap().contains(&draft.path));
+    t.twice();
+    assert_eq!(t.states(id), [Done, Unknown, NotDone]);
+    assert_eq!(list.all(), list.written);
+    assert!(!draft.path.exists());
+    assert_eq!(t.sites[2].all(), t.sites[2].old);
 }
 
 #[test]
@@ -613,19 +748,37 @@ fn a_stop_after_an_item_may_have_reached_zotero_never_repeats_it() {
 fn every_record_prefix() {
     let (t, id) = made::<Bib>();
     let s = &t.sites[0];
-    t.hook(0, "carried", stop);
+    // Keep the original object until the swap. Rewriting its words
+    // into the replacement would be someone else's identical save.
+    t.hook(0, "carry", stop);
     stopped(|| t.undo(&id));
     let open = t.book.place(&id);
-    assert_eq!(s.all(), s.old, "before cutting Undo {open:?}");
+    let record = t.book.record(&id).unwrap();
+    assert_eq!(s.all(), s.added(), "before cutting Undo {open:?}");
     let turning = fs::read(&open).unwrap().len();
     t.book.add(&id, &said(0, vec![TakenBack; 2]), false).unwrap();
     let bytes = fs::read(&open).unwrap();
-    let head = bytes.iter().position(|b| *b == b'\n').unwrap();
+    let ends: Vec<_> = (0..bytes.len()).filter(|n| bytes[*n] == b'\n').collect();
+    let head = ends[0]; // A line ends the one before it first.
     for n in (0..=bytes.len()).filter(|n| *n + 1 >= head || n % 32 == 0) {
         let back = n > turning;
+        let started = bytes[..n]
+            .split(|b| *b == b'\n')
+            .any(|line| matches!(serde_json::from_slice(line), Ok(Line::Step {is, ..}) if is.contains(&Started)));
         let words = if back { s.old.clone() } else { s.added() };
-        s.put(&words);
         fs::write(&open, &bytes[..n]).unwrap();
+        if n == turning + 1 {
+            let step = record.asked(0);
+            let permit = permit(&id, &record, 0, true);
+            let mut order = step.order(&permit, &record.states[0]);
+            order.input = Some(s.step.mark.clone());
+            step.document
+                .carrier()
+                .unwrap()
+                .carry_out(&order, &|_| permit.check())
+                .unwrap();
+            assert_eq!(s.all(), s.old);
+        }
         let why = format!("{open:?} byte {n}");
         if n < head {
             let news = t.news();
@@ -637,7 +790,17 @@ fn every_record_prefix() {
         drop(t.files.lock().unwrap());
         assert_eq!(s.all(), words, "no replay {why}");
         if n >= head {
-            assert_eq!(t.states(&id), [if back { TakenBack } else { Done }], "claims {why}");
+            assert_eq!(
+                t.states(&id),
+                [if back {
+                    TakenBack
+                } else if started {
+                    Done
+                } else {
+                    NotDone
+                }],
+                "claims {why}"
+            );
             fs::remove_file(t.book.place(&id)).unwrap();
         }
     }
@@ -715,7 +878,7 @@ fn one_writer_and_no_late_answer() {
     p.until = 0;
     let s = &t.sites[0];
     let c = s.step.document.carrier().unwrap();
-    assert!(c.carry_out(&all_of(s, &p), &|| p.check()).is_err(), "late write");
+    assert!(c.carry_out(&all_of(s, &p), &|_| p.check()).is_err(), "late write");
     t.book.ended(&p, Done).unwrap();
     assert_eq!(t.states(&id), [Started], "late Done");
     t.twice();
@@ -890,4 +1053,94 @@ pub(crate) fn before_write(files: &Locked, step: Step) {
     when(path, "carry", stop);
     let plan = Change::by_person("import", "Import".into(), vec![step]).unwrap();
     stopped(|| files.logbook().make(files, plan, &|| Ok(())).unwrap());
+}
+
+#[test]
+fn an_unstarted_change_cannot_undo_a_coauthors_identical_save() {
+    // The first step of a change, and a later one after a stop between the two.
+    for later in [false, true] {
+        let mut t = trial::<Bib>();
+        if later {
+            let folder = t.sites[0].path.with_file_name("later");
+            fs::create_dir(&folder).unwrap();
+            t.sites.push(Bib::arrange(&folder, 1));
+        }
+        let id = t.book.begin(t.change()).unwrap();
+        if later {
+            let permit = t.book.start(&id, 0).unwrap();
+            t.sites[0].put(&t.sites[0].added());
+            t.book.ended(&permit, Done).unwrap();
+        }
+        let theirs = t.sites.last().unwrap();
+        theirs.put(&theirs.added());
+        t.twice();
+        let _ = t.undo(&id);
+        assert_eq!(theirs.all(), theirs.added(), "later step: {later}");
+        if later {
+            assert_eq!(t.sites[0].all(), t.sites[0].old, "the step that was done");
+        }
+    }
+}
+
+#[test]
+fn creating_never_takes_another_files_name_or_identity() {
+    for theirs in ["", LIST] {
+        let t = trial::<Creating>();
+        let s = &t.sites[0];
+        let lock = t.files.lock().unwrap();
+        let made = t.book.make(&lock, t.change(), &|| {
+            s.put(theirs);
+            Ok(())
+        });
+        assert_eq!(made.unwrap_err().kind(), WriteProblem::Changed);
+        assert_eq!(s.all(), theirs);
+        assert!(t.book.undoable().is_empty());
+    }
+    let (t, id) = made::<Creating>();
+    let s = &t.sites[0];
+    fs::rename(&s.path, s.path.with_extension("aside")).unwrap();
+    s.put(LIST);
+    t.twice();
+    let claims = t.book.undo(&t.files.lock().unwrap(), &id, &Default::default()).unwrap();
+    assert_eq!(claims[0].is, Became::Changed);
+    assert_eq!(s.all(), LIST);
+}
+
+#[test]
+fn removing_checks_the_users_that_would_remain() {
+    let mut t = trial::<Removing>();
+    let s = &mut t.sites[0];
+    let old = s
+        .old
+        .replace("@preamble", "@inbook{child,crossref={a0},publisher=bay}\n@preamble");
+    *s = list(s.path.parent().unwrap(), Some(&old), &s.written);
+    assert_eq!(s.step.edits.len(), 3);
+    let id = t.make();
+    let s = &t.sites[0];
+    s.put("@preamble{{Note}}\n% New ending\n");
+    t.undo(&id).unwrap();
+    assert_eq!(
+        s.all(),
+        concat!(
+            "@preamble{{Note}}\n% New ending\n\n",
+            "@book{a0,title={Lake}}\n@string{bay={Bay}}\n@inbook{child,crossref={a0},publisher=bay}"
+        )
+    );
+
+    let t = trial::<Removing>();
+    let s = &t.sites[0];
+    for user in ["@inbook{child,crossref={a0}}", "@book{child,publisher=bay}"] {
+        let theirs = format!("{}{user}\n", s.old);
+        s.put(&theirs);
+        assert!(t.book.make(&t.files.lock().unwrap(), t.change(), &|| Ok(())).is_err());
+        assert_eq!(s.all(), theirs);
+    }
+    let t = trial::<Removing>();
+    let s = &t.sites[0];
+    t.hook(0, "checked", |p| {
+        let text = fs::read_to_string(p).unwrap();
+        fs::write(p, text + "@inbook{child,crossref={a0}}\n").unwrap();
+    });
+    assert!(t.book.make(&t.files.lock().unwrap(), t.change(), &|| Ok(())).is_err());
+    assert!(s.all().starts_with(&s.old));
 }

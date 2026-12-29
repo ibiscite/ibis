@@ -182,7 +182,7 @@ impl Engine {
                 pdf: None,
                 change: None,
             });
-            let step = crate::logbook::bib::step(&file.resolved, &before, &after)?;
+            let step = crate::logbook::bib::step(&file.resolved, Some(&before), &after)?;
             let mut plan = bib::plan(("edit-field", "home-review-changes"), vec![step])?;
             writing.answer(&mut plan);
             let made = settings::with_delivery_settings(settings, |saved| {
@@ -206,7 +206,7 @@ impl Engine {
                 if saved.and_then(agent_access::edit_library).as_ref() != Some(&file.library) {
                     return Err(WriteProblem::NotOpen.into());
                 }
-                let undone = change::undo_locked(store, &file.path, change, cancel)?;
+                let undone = undo::undo_locked(store, &file.path, change, cancel)?;
                 if undone.refused() {
                     return Err(WriteProblem::Changed.into());
                 }

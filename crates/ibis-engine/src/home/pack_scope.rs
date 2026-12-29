@@ -10,7 +10,7 @@ impl Job {
         if share.acknowledge != Some(revision) {
             return None;
         }
-        next.upload = self.upload.take();
+        next.sending = self.sending.take();
         self.withheld.take()
     }
 }

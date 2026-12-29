@@ -1,7 +1,6 @@
 //! The online accounts whose tokens this computer's password store keeps for
 //! Ibis. A token goes in and is never shown again.
 use crate::service::accounts::{self, ServiceAccount};
-use ibis_core::contract::settings::SettingsAccount as Purpose;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 
 /// Where the token a service gets is kept.
@@ -23,23 +22,14 @@ pub struct SavedAccount {
     pub manage: &'static str,
 }
 
-const fn name(account: &ServiceAccount) -> &'static str {
-    match account.purpose {
-        Purpose::ZenodoToken => "zenodo",
-        Purpose::ZenodoSandboxToken => "zenodo-sandbox",
-        Purpose::GistToken => "gist",
-        _ => "courtlistener",
-    }
-}
-
 /// The names [`save`] and [`forget`] take.
 pub fn names() -> Vec<&'static str> {
-    accounts::offered().map(|account| name(&account)).collect()
+    accounts::offered().map(|account| account.name).collect()
 }
 
 fn named(wanted: &str) -> Result<ServiceAccount, EngineError> {
     accounts::offered()
-        .find(|account| name(account) == wanted)
+        .find(|account| account.name == wanted)
         .ok_or_else(|| ErrorCode::BadInput.into())
 }
 
@@ -64,7 +54,7 @@ pub fn list() -> Result<Vec<SavedAccount>, EngineError> {
                 Err(error) => return Err(error),
             };
             Ok(SavedAccount {
-                name: name(&account),
+                name: account.name,
                 token,
                 manage: account.manage,
             })

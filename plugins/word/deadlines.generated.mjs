@@ -47,7 +47,6 @@ export const deadlineMs = {
   "trials": 10000,
   "typed-citations": 10000,
   "undo": 20000,
-  "upload": 900000,
   "verify": 60000,
   "zotero-link": 10000,
   "picker/hello": 200000,

@@ -1,7 +1,7 @@
 //! One key renamed where a manuscript cites it, or one citation
 //! written where a `[cite: …]` mark stands.
 use super::Locked;
-use super::{Proposals, Target, WriteError, WriteProblem, bib, change};
+use super::{Proposals, Target, WriteError, WriteProblem, bib};
 use crate::Cancellation;
 use crate::chosen::Chosen;
 use crate::logbook::{self, text};
@@ -277,7 +277,6 @@ fn make(
     step: logbook::Step,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
-    change::may_write(store, &target.resolved)?;
     let name = target.path.file_name().unwrap_or_default().to_string_lossy();
     let title = crate::catalogue::say(
         crate::catalogue::language(),

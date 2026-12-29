@@ -9,7 +9,7 @@
 pub(super) mod merge;
 pub use super::files::RenamedFile;
 pub use super::saved::FreePdf;
-use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, change, files, saved};
+use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, saved, undo};
 use crate::chosen::Chosen;
 use crate::request::{BibRequest, EntryFields, PersonName};
 use crate::{Cancellation, Engine};
@@ -831,8 +831,8 @@ impl Engine {
         path: &Path,
         token: &Fingerprint,
         cancel: &Cancellation,
-    ) -> Result<change::Undone, WriteError> {
-        change::undo(&self.project_store()?, path, token, cancel)
+    ) -> Result<undo::Undone, WriteError> {
+        undo::undo(&self.project_store()?, path, token, cancel)
     }
 
     /// Answer one [`BibRequest`].
@@ -883,14 +883,14 @@ impl Engine {
                     bib_path(&path)?;
                 }
                 Ok(match self.undo_bib_file(&path, token, cancel) {
-                    Ok(change::Undone { pdfs, claims }) => BibResult::Undone { pdfs, claims },
+                    Ok(undo::Undone { pdfs, claims }) => BibResult::Undone { pdfs, claims },
                     Err(error) => refused(error),
                 })
             }
             BibRequest::Keep { path } => {
                 let path = std::path::absolute(path).map_err(|_| bad_input())?;
                 Ok(
-                    match self.project_store().and_then(|store| change::let_go(&store, &path)) {
+                    match self.project_store().and_then(|store| undo::let_go(&store, &path)) {
                         Ok(files) => BibResult::Kept {
                             files: files.iter().map(|path| super::place(path)).collect(),
                         },
@@ -921,7 +921,13 @@ impl Engine {
                     Err(problem) => return Ok(refused_in(&text, bib::problem(problem))),
                 };
                 let document = std::path::absolute(document).map_err(|_| bad_input())?;
-                let keys = self.manuscript_keys(&document, cancel)?;
+                let cited = self.manuscript_citations(&document, cancel)?;
+                let mut seen = BTreeSet::new();
+                let keys: Vec<_> = cited
+                    .places
+                    .into_iter()
+                    .filter_map(|(key, _)| seen.insert(key.clone()).then_some(key))
+                    .collect();
                 let (after, missing) = match tools::extract(&file, &keys) {
                     Ok(extracted) => extracted,
                     Err(problem) => return Ok(refused_in(&text, bib::problem(problem))),
@@ -936,6 +942,11 @@ impl Engine {
                     String::new()
                 };
                 let plan = Plan {
+                    entries: Some(("extract", "home-local-save")),
+                    inputs: vec![
+                        (path, Fingerprint::of_bytes(text.as_bytes())),
+                        (document, cited.fingerprint),
+                    ],
                     after,
                     missing,
                     skipped,
@@ -1017,8 +1028,16 @@ impl Engine {
                 if ((*files || *pdfs) && keys.is_some()) || (*files && *pdfs) {
                     return Err(bad_input());
                 }
-                plan.entries =
-                    (keys.is_none() && !sort && !files && !pdfs).then_some(("fix-entries", "home-review-changes"));
+                if !files && !pdfs {
+                    let action = if keys.is_some() {
+                        "rekey"
+                    } else if *sort {
+                        "sort"
+                    } else {
+                        "fix-entries"
+                    };
+                    plan.entries = Some((action, "home-review-changes"));
+                }
                 if let Some(pattern) = keys {
                     let file = BibFile::read(before).map_err(|_| bad_input())?;
                     let (renames, mut kept) = renames(path, &file, *pattern)?;
@@ -1260,7 +1279,7 @@ impl Engine {
         if before == plan.after && !create && plan.texts.is_empty() {
             return Ok(BibResult::Preview(change));
         }
-        if !plan.inputs.is_empty() {
+        if plan.entries.is_none() && !plan.inputs.is_empty() {
             let merged = merge::Merged {
                 after: plan.after,
                 texts: plan.texts,
@@ -1276,8 +1295,40 @@ impl Engine {
         }
         if let Some(action) = plan.entries {
             let written = self.project_store().and_then(|store| {
-                let target = bib::target(Chosen::saved(path))?;
-                bib::save(&store.lock()?, &target, before, &plan.after, action, cancel, || Ok(()))
+                use crate::logbook::{self, Document, Relied};
+                let target = if create {
+                    new_target(path)?
+                } else {
+                    bib::target(Chosen::saved(path))?
+                };
+                let mut step = logbook::bib::step(&target.resolved, (!create).then_some(before), &plan.after)?;
+                if let [(source, list), (draft, text)] = plan.inputs.as_slice() {
+                    step.relies = vec![
+                        Relied {
+                            document: Document::Bib { path: source.clone() },
+                            spot: String::new(),
+                            print: Some(list.clone()),
+                        },
+                        Relied {
+                            document: Document::Text { path: draft.clone() },
+                            spot: String::new(),
+                            print: Some(text.clone()),
+                        },
+                    ];
+                }
+                let plan = bib::plan(action, vec![step])?;
+                let store = store.lock()?;
+                if create {
+                    bib::create_plan(&store, &target.resolved, plan, || {
+                        super::cancelled(cancel)?;
+                        if new_target(path)? != target {
+                            return Err(WriteProblem::LinkMoved.into());
+                        }
+                        Ok(())
+                    })
+                } else {
+                    bib::publish(&store, &target, before, plan, cancel, || Ok(()))
+                }
             });
             return Ok(written.map_or_else(refused, |undo| {
                 change.undo = Some(undo);
@@ -1308,7 +1359,7 @@ impl Engine {
         };
         let written = self
             .project_store()
-            .and_then(|store| write(&store, path, before, &after, create, alongside, cancel));
+            .and_then(|store| write(&store, path, before, &after, alongside, cancel));
         match written {
             Ok(undo) => {
                 change.undo = undo;
@@ -1367,24 +1418,15 @@ fn write(
     path: &Path,
     before: &str,
     after: &str,
-    create: bool,
     alongside: Alongside<'_>,
     cancel: &Cancellation,
 ) -> Result<Option<Fingerprint>, WriteError> {
-    let target = if create {
-        new_target(path)?
-    } else {
-        bib::target(Chosen::saved(path))?
-    };
-    let mut plan = change::Plan::edit(&target, before, after);
-    if create {
-        plan.edits[0].before = None;
-    }
+    let target = bib::target(Chosen::saved(path))?;
     // Before the lock: reading many PDFs must not hold up another save.
     match alongside {
         Alongside::Renamed(renamed) if !renamed.is_empty() => {
             let names = files::noted(path, renamed.to_vec(), cancel)?;
-            let step = crate::logbook::bib::step(&target.resolved, before, after)?;
+            let step = crate::logbook::bib::step(&target.resolved, Some(before), after)?;
             let mut change = bib::plan(("rename-pdfs", "home-review-changes"), vec![step])?;
             change.renamed = names;
             return bib::publish(&store.lock()?, &target, before, change, cancel, || Ok(())).map(Some);
@@ -1403,9 +1445,16 @@ fn write(
             return bib::publish(&store.lock()?, &target, before, change, cancel, || Ok(())).map(Some);
         }
     }
-    let store = store.lock()?;
-    let undo = change::write(&store, plan, |_| Ok(()), || Ok(()), cancel)?;
-    Ok((!create || change::still_undoes(&store, path, &undo)).then_some(undo))
+    bib::save(
+        &store.lock()?,
+        &target,
+        before,
+        after,
+        ("tidy", "home-review-changes"),
+        cancel,
+        || Ok(()),
+    )
+    .map(Some)
 }
 
 #[cfg(test)]
@@ -1595,7 +1644,7 @@ mod tests {
                 from: "scan.pdf".into(),
                 to: "Lee.pdf".into(),
             };
-            let step = crate::logbook::bib::step(&path, &entry("scan.pdf"), &entry("Lee.pdf")).unwrap();
+            let step = crate::logbook::bib::step(&path, Some(&entry("scan.pdf")), &entry("Lee.pdf")).unwrap();
             let mut change = bib::plan(("rename-pdfs", "home-review-changes"), vec![step]).unwrap();
             change.renamed = files::noted(&path, vec![renamed], &Cancellation::default()).unwrap();
             let book = store.logbook();
@@ -1849,7 +1898,7 @@ mod tests {
             .windows(2)
             .zip(alongside)
             .map(|(pair, alongside)| {
-                write(&store, &path, &pair[0], &pair[1], false, alongside, &cancel)
+                write(&store, &path, &pair[0], &pair[1], alongside, &cancel)
                     .unwrap_or_else(|error| panic!("{error:?}"))
                     .expect("a replacement has a backup")
             })
@@ -1857,15 +1906,15 @@ mod tests {
         for (at, undo) in undos.iter().enumerate().rev() {
             // An earlier change waits for the later one to be undone.
             if let Some(earlier) = at.checked_sub(1) {
-                assert!(change::undo(&store, &path, &undos[earlier], &cancel).is_err());
+                assert!(undo::undo(&store, &path, &undos[earlier], &cancel).is_err());
             }
-            let left = change::undo(&store, &path, undo, &cancel).unwrap_or_else(|error| panic!("{at}: {error:?}"));
+            let left = undo::undo(&store, &path, undo, &cancel).unwrap_or_else(|error| panic!("{at}: {error:?}"));
             assert_eq!(left.pdfs, if at == 2 { vec!["free.pdf"] } else { vec![] });
             assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), texts[at]);
             assert!(dir.join("free.pdf").exists());
             assert_eq!(dir.join("Atlas.pdf").exists(), at > 1);
             assert_eq!(dir.join("scan.pdf").exists(), at <= 1);
-            assert!(change::undo(&store, &path, undo, &cancel).is_err());
+            assert!(undo::undo(&store, &path, undo, &cancel).is_err());
         }
     }
 
@@ -2304,6 +2353,13 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&to).unwrap(), written);
         std::fs::remove_file(&to).unwrap();
         std::fs::rename(original, &to).unwrap();
+        let later = dir.join("later.md");
+        std::fs::write(&later, "[@vale2024]").unwrap();
+        assert!(
+            matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { claims, .. }) if Claim::none_back(&claims))
+        );
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), written);
+        std::fs::remove_file(later).unwrap();
         // Exercise a changed creation time even when NTFS tunnelling is off.
         #[cfg(windows)]
         {

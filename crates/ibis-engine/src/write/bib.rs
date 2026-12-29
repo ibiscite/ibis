@@ -1,5 +1,5 @@
 //! Bounded reads and byte-preserving writes for bibliography files.
-use super::{Locked, Target, WriteError, WriteProblem, change};
+use super::{Locked, Target, WriteError, WriteProblem};
 use crate::Cancellation;
 use crate::chosen::Chosen;
 use crate::logbook;
@@ -27,7 +27,7 @@ fn read_sync(path: &Path) -> Result<String, WriteError> {
     read_file(&std::fs::File::open(path).map_err(|_| WriteProblem::Unreadable)?)
 }
 
-pub(super) fn read_file(file: &std::fs::File) -> Result<String, WriteError> {
+pub(crate) fn read_file(file: &std::fs::File) -> Result<String, WriteError> {
     let mut bytes = Vec::new();
     file.take(ibis_sources::MAX_LIBRARY_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -40,7 +40,7 @@ pub(super) fn read_file(file: &std::fs::File) -> Result<String, WriteError> {
 
 /// One writer for each file: Better BibTeX would replace a change to `file`,
 /// a canonical path it exports to.
-pub(super) fn ours(file: &Path) -> Result<(), WriteProblem> {
+pub(crate) fn ours(file: &Path) -> Result<(), WriteProblem> {
     if ibis_sources::zotero_source::kept_by_better_bibtex(file) {
         return Err(WriteProblem::KeptByBetterBibtex);
     }
@@ -75,7 +75,7 @@ pub(super) fn save(
     cancel: &Cancellation,
     check: impl Fn() -> Result<(), WriteProblem>,
 ) -> Result<Fingerprint, WriteError> {
-    let step = logbook::bib::step(&target.resolved, before, after)?;
+    let step = logbook::bib::step(&target.resolved, Some(before), after)?;
     let plan = plan(action, vec![step])?;
     publish(store, target, before, plan, cancel, check)
 }
@@ -93,7 +93,6 @@ pub(super) fn publish(
     cancel: &Cancellation,
     check: impl Fn() -> Result<(), WriteProblem>,
 ) -> Result<Fingerprint, WriteError> {
-    change::may_write(store, &target.resolved)?;
     logbook::file::settle_beside(store, &target.resolved)?;
     check_write(target, before, cancel)?;
     let copies: Vec<_> = plan
@@ -124,9 +123,7 @@ pub(super) fn publish(
         check_write(target, before, cancel)?;
         if !backed_up.replace(true) {
             let backup = store.back_up(target, before)?;
-            if super::requests::prune_backups(&backup) > 0 {
-                change::forget_without_backups(store);
-            }
+            super::requests::prune_backups(&backup);
         }
         Ok(())
     };
@@ -232,4 +229,29 @@ pub(super) fn token(path: &Path, before: &str, after: &str) -> Fingerprint {
         ]
         .concat(),
     )
+}
+
+pub(super) fn create(
+    store: &Locked,
+    path: &Path,
+    after: &str,
+    action: (&str, &str),
+    check: impl Fn() -> Result<(), WriteError>,
+) -> Result<Fingerprint, WriteError> {
+    let step = logbook::bib::step(path, None, after)?;
+    create_plan(store, path, plan(action, vec![step])?, check)
+}
+
+pub(super) fn create_plan(
+    store: &Locked,
+    path: &Path,
+    plan: logbook::Change,
+    check: impl Fn() -> Result<(), WriteError>,
+) -> Result<Fingerprint, WriteError> {
+    logbook::file::settle_beside(store, path)?;
+    let receipt = store.logbook().make(store, plan, &check)?;
+    if !ibis_core::contract::write::Claim::all_done(&receipt.claims) {
+        return Err(WriteProblem::NotWritten.into());
+    }
+    Ok(receipt.change)
 }

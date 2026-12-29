@@ -155,7 +155,7 @@ fn attachment_menu_opens_and_saves_the_selected_file_and_refuses_stale_choices()
         Final:final/table.csv:text/csv;absent.md;https://example.invalid/online.pdf}}",
     )
     .unwrap();
-    let engine = Engine::new().unwrap();
+    let engine = Engine::new().unwrap().with_online_settings(root.join("settings.json"));
     engine.open_file_id(&library, &Cancellation::default()).unwrap();
     let mut picker = session(&engine, "apa");
     let shown = act(&mut picker, &engine, json!({"intent":"type","query":"atlas"}));
@@ -229,7 +229,7 @@ fn an_attachment_without_a_pdf_can_be_saved_but_executables_cannot_be_launched()
         "@book{atlas,title={Invented Atlas},file={:notes.exe:text/plain;script.txt;alias.txt}}",
     )
     .unwrap();
-    let engine = Engine::new().unwrap();
+    let engine = Engine::new().unwrap().with_online_settings(root.join("settings.json"));
     engine.open_file_id(&library, &Cancellation::default()).unwrap();
     let mut picker = session(&engine, "apa");
     let shown = act(&mut picker, &engine, json!({"intent":"type","query":"atlas"}));

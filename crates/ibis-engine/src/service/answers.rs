@@ -5,8 +5,8 @@ use super::{
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest,
     PlacementResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply,
-    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, UploadResult, ZoteroLinkResult, error,
-    health, plain_title, plan_placement,
+    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, error, health,
+    plain_title, plan_placement,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
@@ -276,7 +276,8 @@ pub(crate) fn outline(engine: &Engine, request: OutlineRequest, cancel: &Cancell
 
 pub(crate) fn ability(engine: &Engine, request: AbilityRequest, cancel: &Cancellation) -> Checked<AbilityAnswer> {
     let shown = engine.ability(&request, crate::catalogue::language(), cancel)?;
-    checked(shown, ExitCode::Ok)
+    let ready = !matches!(&shown.value, AbilityAnswer::Send(send) if !send.ready);
+    checked(shown, ExitCode::from_check(ready))
 }
 
 pub(crate) fn highlights(
@@ -320,12 +321,6 @@ pub(crate) fn share(engine: &Engine, request: ShareRequest, cancel: &Cancellatio
     let result = engine.share(&request, cancel)?;
     // A reference left out of a file it was asked for is a finding.
     let exit_code = ExitCode::from_check(result.value.complete());
-    checked(result, exit_code)
-}
-
-pub(crate) fn upload(engine: &Engine, request: UploadRequest, cancel: &Cancellation) -> Checked<UploadResult> {
-    let result = engine.upload(&request, cancel)?;
-    let exit_code = ExitCode::from_check(result.value.ready);
     checked(result, exit_code)
 }
 

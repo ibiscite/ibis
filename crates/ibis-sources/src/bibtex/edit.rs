@@ -116,7 +116,7 @@ fn joined(parts: &[Part<'_>], strings: &HashMap<String, Option<Vec<Part<'_>>>>, 
 }
 
 /// Whether the body of an entry can be read once it has a key.
-fn lacks_key(body: &str) -> bool {
+pub(super) fn lacks_key(body: &str) -> bool {
     let after = if body.trim_start().starts_with(',') { "" } else { "," };
     field_spans(body).is_none()
         && field_spans(&format!("key{after}{body}")).is_some_and(|(_, fields)| !fields.is_empty())
@@ -293,11 +293,14 @@ impl<'a> BibFile<'a> {
     fn needs_key(&self, key: &str) -> Option<Need> {
         let strings = self.strings();
         let mut unread = self.unread.iter().any(|(_, text)| names(text, key));
+        let lower = key.to_lowercase();
         for entry in &self.entries {
             let links = entry.fields.iter().filter(|field| LINKS.contains(&field.name.as_str()));
             for link in links {
                 match joined(&link.parts, &strings, 0) {
-                    Some(value) if names(&value, key) => return Some(Need::By(entry.key.clone())),
+                    Some(value) if value.split(',').any(|name| name.trim().to_lowercase() == lower) => {
+                        return Some(Need::By(entry.key.clone()));
+                    }
                     Some(_) => {}
                     None => unread = true,
                 }
@@ -345,6 +348,21 @@ impl<'a> BibFile<'a> {
     /// Whether another entry has `key` as an alias, or a comment an entry with it.
     pub fn key_shared(&self, key: &str) -> bool {
         self.scan.shared(key)
+    }
+
+    /// The aliases and their owners, after resolving the list's abbreviations.
+    /// An unresolved list could name any key.
+    pub fn aliases(&self) -> Option<Vec<(String, String)>> {
+        let mut aliases = Vec::new();
+        let mut strings = None;
+        for entry in &self.entries {
+            for ids in entry.fields.iter().filter(|field| field.name == "ids") {
+                let value = joined(&ids.parts, strings.get_or_insert_with(|| self.strings()), 0)?;
+                let keys = value.split(',').map(str::trim).filter(|key| !key.is_empty());
+                aliases.extend(keys.map(|key| (key.to_owned(), entry.key.clone())));
+            }
+        }
+        Some(aliases)
     }
 
     /// Every name in the file: keys, `ids` aliases and `@string`s.

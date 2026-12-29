@@ -81,7 +81,7 @@ impl Tried {
 
 /// The spots that Undo left, or an error when it left all.
 pub(super) fn stays(claims: Result<Vec<Claim>, WriteError>) -> Result<Vec<String>, WriteError> {
-    let undone = crate::write::change::Undone {
+    let undone = crate::write::undo::Undone {
         claims: claims?,
         ..Default::default()
     };
@@ -152,7 +152,7 @@ fn equal_words_alone_are_unknown_and_nobody_touches_them() {
         .document
         .carrier()
         .unwrap()
-        .carry_out(&order, &|| Ok(()))
+        .carry_out(&order, &|_| Ok(()))
         .unwrap();
     (tried.someone)(None);
     let left = (tried.all)();
@@ -254,9 +254,14 @@ fn a_list_changes_by_entry_string_or_as_a_whole() {
             format!("{press}\n{sea}\n{sky}\n"),
             vec![""],
         ),
+        (
+            format!("{old}\n{sky}\n% Keep this\n{press}\n@preamble{{{{Note}}}}\n"),
+            format!("{old}\n% Keep this\n@preamble{{{{Note}}}}\n"),
+            vec!["sky", "@string{press}"],
+        ),
         (format!("% A note\n{old}\n{sea}\n"), format!("{old}\n"), vec![""]),
     ] {
-        let step = bib::step(Path::new("invented.bib"), &before, &after).unwrap();
+        let step = bib::step(Path::new("invented.bib"), Some(&before), &after).unwrap();
         assert_eq!(
             step.edits.iter().map(|edit| edit.spot.as_str()).collect::<Vec<_>>(),
             spots,
@@ -277,7 +282,7 @@ fn a_list_changes_by_entry_string_or_as_a_whole() {
 fn an_entry_without_a_key_gets_one_only_while_it_is_the_only_one() {
     let keyless = "@article{, title={Reeds}}\n";
     let keyed = "@article{reeds, title={Reeds}}\n";
-    let step = bib::step(Path::new("invented.bib"), keyless, keyed).unwrap();
+    let step = bib::step(Path::new("invented.bib"), Some(keyless), keyed).unwrap();
     let go = |text: &str, back| {
         let moves: Vec<_> = step.edits.iter().map(|edit| Move { edit, back }).collect();
         bib::moved(text, &moves)
@@ -296,7 +301,7 @@ fn undo_leaves_a_string_that_something_else_uses() {
     };
     let before = (tried.all)();
     let added = "@string{press = {Shore}}\n\n@book{sky,title={Sky},publisher=press}";
-    tried.step = bib::step(&path, &before, &format!("{before}\n\n{added}\n")).unwrap();
+    tried.step = bib::step(&path, Some(&before), &format!("{before}\n\n{added}\n")).unwrap();
     let id = tried.make().unwrap();
     let theirs = "@book{sea,title={Sea},publisher = PRESS}\n";
     std::fs::write(&path, (tried.all)() + theirs).unwrap();

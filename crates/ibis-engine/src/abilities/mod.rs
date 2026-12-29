@@ -4,18 +4,22 @@
 //! To take an ability out, delete its folder. What it changed can still be undone.
 //!
 //! An ability reads and plans. It never writes: [`changes`] shows its plan, gets a
-//! person's yes and makes it.
+//! person's yes and makes it. One that sends files declares its services, and
+//! [`sending`] does the same for them.
 use crate::health::Checked;
 use crate::home::Words;
 use crate::logbook::Step;
-use crate::request::AbilityRequest;
+use crate::request::{AbilityRequest, ItemSelector};
 use crate::service::reading::Marked;
 use crate::write::{WriteProblem, project};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::ability::{AbilityAnswer, AbilityOffer, ShownRows};
 use ibis_core::contract::{EngineError, ErrorCode, Language, LibraryId, Record};
+use ibis_sources::project::other_doi;
+use std::collections::BTreeSet;
 
 pub mod changes;
+pub mod sending;
 
 include!(concat!(env!("OUT_DIR"), "/abilities.rs"));
 
@@ -31,7 +35,21 @@ pub struct Ability {
     /// What an AI app is told it is for. Without it no AI app gets it. An app can
     /// only ask for a change: a person says yes in Ibis.
     pub for_apps: Option<&'static str>,
-    run: fn(&Known) -> Result<Checked<Answer>, EngineError>,
+    pub(crate) run: Run,
+}
+
+/// What it does when it is asked.
+pub(crate) enum Run {
+    /// Reads, then lists something or plans a change.
+    Plan(fn(&Known) -> Result<Checked<Answer>, EngineError>),
+    /// Sends a prepared pack to a service, after a person's yes. AI apps never get it.
+    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
+    Send(&'static sending::Sends),
+}
+
+/// Every ability that sends a pack.
+pub(crate) fn sends() -> impl Iterator<Item = &'static sending::Sends> {
+    ALL.iter().filter_map(|ability| ability.sends())
 }
 
 /// What a person or an app names when they start an ability.
@@ -41,6 +59,8 @@ pub enum Takes {
     Project,
     /// References from the open libraries.
     Works,
+    /// A pack of references, and the service it goes to.
+    Pack,
 }
 
 #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
@@ -106,15 +126,23 @@ impl Known<'_> {
         &self.works
     }
 
-    /// The step that brings `works` into the project, each under its own key.
-    /// What an AI app asked for is marked so in the entry.
-    pub(crate) fn adding(&self, works: &[&Record]) -> Result<project::Adding, EngineError> {
-        Ok(project::adding(
-            &self.project()?.file,
-            works,
-            self.app.is_some(),
-            self.cancel,
-        )?)
+    /// The step that brings the works into the project, each once and under its
+    /// own key, and the keys of those it has. What an AI app asked for is marked
+    /// so in the entry.
+    pub(crate) fn adding(&self) -> Result<project::Adding, EngineError> {
+        let file = &self.project()?.file;
+        let mut there = Vec::new();
+        let mut new: Vec<&Record> = Vec::new();
+        for work in &self.works {
+            match project::held(file, work)? {
+                Some(key) => there.push(key.to_owned()),
+                None if new.iter().any(|other| other_doi(other, work) == Some(false)) => {}
+                None => new.push(work),
+            }
+        }
+        let mut adding = project::adding(file, &new, self.app.is_some(), self.cancel)?;
+        adding.there.extend(there);
+        Ok(adding)
     }
 
     /// One of the ability's words, in the reader's language.
@@ -141,6 +169,13 @@ pub fn find(id: &str) -> Option<&'static Ability> {
 }
 
 impl Ability {
+    pub fn sends(&self) -> Option<&'static sending::Sends> {
+        match self.run {
+            Run::Plan(_) => None,
+            Run::Send(sends) => Some(sends),
+        }
+    }
+
     pub(crate) fn offer(&self, words: Words) -> AbilityOffer {
         AbilityOffer {
             id: self.id.to_owned(),
@@ -158,6 +193,14 @@ impl Engine {
         language: Language,
         cancel: &Cancellation,
     ) -> Result<Checked<AbilityAnswer>, EngineError> {
+        if find(&request.id).is_some_and(|ability| ability.sends().is_some()) {
+            // A request can only ask what would go out. The yes needs the review itself.
+            let review = self.review_send(request, cancel)?;
+            return Ok(Checked {
+                value: AbilityAnswer::Send(review.preview),
+                source_health: review.source_health,
+            });
+        }
         let Checked { value, source_health } = self.run_ability(request, language, None, cancel)?;
         let value = match value {
             Answer::Rows(_) if request.yes.is_some() => return Err(ErrorCode::BadInput.into()),
@@ -179,20 +222,30 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Checked<Answer>, EngineError> {
         let ability = find(&request.id).ok_or(ErrorCode::Usage)?;
+        let Run::Plan(run) = ability.run else {
+            return Err(ErrorCode::BadInput.into());
+        };
         let takes = |what| ability.takes.contains(&what);
         if takes(Takes::Project) != request.project.is_some()
             || takes(Takes::Works) == request.items.is_empty()
             || request.items.len() > MAX_WORKS
+            || request.send.is_some()
         {
             return Err(ErrorCode::BadInput.into());
         }
         cancel.check()?;
+        if request.yes.is_some() {
+            // It is for what the libraries hold now, not when they were opened.
+            for library in self.libraries_of(&request.items)? {
+                let _ = self.reload_libraries(Some(&library), cancel);
+            }
+        }
         let project = request.project.as_deref();
         let project = project
             .map(|name| self.project_named(name, app.is_some()))
             .transpose()?;
         let works = request.items.iter().map(|item| self.record_of(item));
-        (ability.run)(&Known {
+        run(&Known {
             engine: self,
             words: Words(language),
             cancel,
@@ -200,6 +253,11 @@ impl Engine {
             project,
             works: works.collect::<Result<_, _>>()?,
         })
+    }
+
+    fn libraries_of(&self, items: &[ItemSelector]) -> Result<BTreeSet<LibraryId>, EngineError> {
+        let records = items.iter().map(|item| Ok(self.record_of(item)?.id.library));
+        records.collect()
     }
 
     /// A project by the name a person gave it. A person may also name a `.bib`;
@@ -246,6 +304,9 @@ fn an_ability_keeps_everything_about_it_in_its_folder() {
             "{} is also a method",
             ability.id
         );
+        let sends = ability.sends().is_some();
+        assert_eq!(sends, ability.takes == [Takes::Pack], "{} sends a pack", ability.id);
+        assert!(!sends || ability.for_apps.is_none(), "an app could send {}", ability.id);
     }
     assert!(find("").is_none());
 }

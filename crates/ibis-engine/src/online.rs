@@ -5,7 +5,6 @@ pub mod catalogue_search;
 mod download;
 pub(crate) mod find;
 mod free_copy;
-pub(crate) mod gist;
 mod grant;
 pub(crate) mod grant_report;
 pub(crate) mod http;
@@ -23,7 +22,6 @@ pub(crate) mod shared_bib;
 mod software;
 pub(crate) mod status;
 pub(crate) mod university;
-pub(crate) mod zenodo;
 
 include!(concat!(env!("OUT_DIR"), "/catalogues.rs"));
 

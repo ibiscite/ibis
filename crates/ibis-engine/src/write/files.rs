@@ -553,7 +553,7 @@ mod tests {
     use crate::write::Proposals;
 
     fn open(store: &Proposals, bib: &Path, names: &[(RenamedFile, Traits)]) {
-        let step = logbook::bib::step(bib, LEE, &LEE.replace("scan.pdf", &names[0].0.to)).unwrap();
+        let step = logbook::bib::step(bib, Some(LEE), &LEE.replace("scan.pdf", &names[0].0.to)).unwrap();
         let mut change = logbook::Change::by_person("rename-pdfs", "Rename".into(), vec![step]).unwrap();
         change.renamed = names.to_vec();
         let book = store.logbook();

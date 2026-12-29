@@ -1064,13 +1064,18 @@ impl Text {
         use crate::logbook::text;
         let target = manuscript::target(&self.path)?;
         let places: Vec<_> = self.changes.iter().map(|(i, to)| (*i, to.as_str())).collect();
-        text::following(
+        let mut step = text::following(
             &target.resolved,
             &self.before,
             &self.after,
             text::Change::Keys(&places),
             list,
-        )
+        )?;
+        let file = super::super::place(&target.resolved);
+        for edit in &mut step.edits {
+            edit.spot = format!("{file} ({})", edit.spot);
+        }
+        Ok(step)
     }
 }
 
@@ -1137,7 +1142,7 @@ impl Merged {
         let mut steps = Vec::new();
         let list = &targets[0];
         if self.after != before {
-            steps.push(logbook::bib::step(&list.resolved, before, &self.after)?);
+            steps.push(logbook::bib::step(&list.resolved, Some(before), &self.after)?);
         }
         for text in &self.texts {
             let list = steps
@@ -1158,7 +1163,7 @@ impl Merged {
         check()?;
         for step in &mut steps {
             let path = step.document.file().ok_or(WriteProblem::Invalid)?;
-            change::may_write(&files, path)?;
+
             step.document.carrier()?.settle(&files)?;
             if ibis_os::atomic_file::has_other_name(path).map_err(|_| WriteProblem::Unreadable)? {
                 return Err(WriteProblem::HardLink.into());

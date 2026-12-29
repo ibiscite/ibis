@@ -126,7 +126,7 @@ fn zotero_keeps_what_it_took_before_a_refusal_and_undo_takes_back_only_that() {
     items.lock().unwrap()[0].2 += 40;
     engine.undo_named(&settings, batch.undo.as_ref(), &cancel).unwrap_err();
     assert_eq!(there(&items), ["Invented Atlas"]);
-    assert!(change::offer(&Proposals::beside(&settings), &batch.undo.unwrap()).is_none());
+    assert!(undo::offer(&Proposals::beside(&settings), &batch.undo.unwrap()).is_none());
 }
 
 #[test]

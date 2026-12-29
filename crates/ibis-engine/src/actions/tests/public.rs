@@ -142,6 +142,13 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             );
         }
         ActionId::Bib => {
+            let path = dir.join("keyless.bib");
+            fs::write(&path, "\n@book{, title={Lanterns}}\n@book{, title={Broken}").unwrap();
+            let checked = answer(public(json!({"action": "check", "path": path})));
+            assert_eq!(
+                checked.data["findings"],
+                json!([{"code":"missing-key","line":2}, {"code":"malformed","line":3}])
+            );
             let before = fs::read_to_string(file).unwrap();
             let data = answer(public(json!({
                 "action": "replace", "path": file, "find": "Lantern",
@@ -223,7 +230,7 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
                     json!({"path":draft,"edit":{"action":"zotero-collection","library":library,"confirm":confirm}}),
                 )
                 .unwrap_err();
-                assert_eq!(err.refusal, Some(crate::write::WriteProblem::LibraryKind));
+                assert_eq!(err.refusal, Some(crate::write::WriteProblem::CollectionNeedsZotero));
             }
         }
         ActionId::Entry => {

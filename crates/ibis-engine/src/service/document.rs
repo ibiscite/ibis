@@ -328,6 +328,7 @@ impl Finding {
             QuotePageRange => "check-quote-page-range",
             QuotePageUnknown if !self.pages.is_empty() => "check-quote-one-label",
             QuotePageUnknown => "cli-check-quote-page-unknown",
+            QuoteUnclear => "check-quote-unclear",
             QuoteBeginning if self.pages.is_empty() => "check-quote-beginning",
             QuoteBeginning => "check-quote-beginning-page",
             QuoteUnchecked if !self.pages.is_empty() => "check-quote-unread-pages",
@@ -435,6 +436,8 @@ pub enum Problem {
     QuotePageUnknown,
     /// No full match and at least one page or attachment could not be checked, or none was available.
     QuoteUnchecked,
+    /// It is not certain which quotation the citation is for, so its page was not checked.
+    QuoteUnclear,
     /// A quotation is cited without a page or other locator, which every
     /// common style asks for.
     QuoteWithoutLocator,
@@ -615,6 +618,7 @@ fn add_live(
             live: Some(cited.place.text),
             narrative: false,
             quote: cited.quote,
+            quote_unclear: cited.quote_unclear,
         });
     }
     manuscript.citations.sort_by_key(|cited| cited.place);
@@ -1379,6 +1383,7 @@ impl Engine {
                     narrative: cited.narrative,
                     cites: cited.cites.clone(),
                     quote: cited.quote.clone(),
+                    quote_unclear: false,
                 })
                 .collect(),
             problems: (office.problems.iter())
@@ -1824,10 +1829,16 @@ impl Engine {
         Ok(closest
             .into_iter()
             .zip(passed.into_iter().zip(doubts))
-            .map(|(closest, (passed, doubt))| match closest {
+            .zip(citations)
+            .map(|((closest, (passed, doubt)), cited)| match closest {
                 Some((finding, doubt)) => CheckedQuote::Problem(Box::new(finding), doubt),
                 None if passed => CheckedQuote::Passed { doubt },
-                None => CheckedQuote::Unlooked,
+                None => (cited.cites.iter())
+                    .find(|cite| cited.quote_unclear && cite.locator.is_some())
+                    .map_or(CheckedQuote::Unlooked, |cite| {
+                        let finding = Finding::new(Some(cited.place), Some(cite.key.clone()), Problem::QuoteUnclear);
+                        CheckedQuote::Problem(Box::new(finding), None)
+                    }),
             })
             .collect())
     }

@@ -599,7 +599,7 @@ impl<'a> Connection<'a> {
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
                 let store = crate::write::Proposals::beside(&self.settings);
                 let project = self.owner().additions.offers(&request.undo);
-                let offer = crate::write::change::offer(&store, &request.undo).filter(|_| project.is_some());
+                let offer = crate::write::undo::offer(&store, &request.undo).filter(|_| project.is_some());
                 // The Library may have taken it back already.
                 let gone = offer.is_none();
                 let result = match offer {
@@ -745,7 +745,7 @@ impl<'a> Connection<'a> {
                     text,
                 } = &request
                 {
-                    self.engine.change_account(*account, text.as_deref())?;
+                    self.engine.change_account(account, text.as_deref())?;
                     return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
                 }
                 if let SettingsChangeRequest::AskZotero {} = &request {

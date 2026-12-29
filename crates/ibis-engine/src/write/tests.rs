@@ -689,7 +689,7 @@ fn stopped_batch(store: &Proposals, proposal: &Proposal, with: &str) {
     let Destination::Bibtex { file, .. } = &proposal.target else {
         panic!("a library")
     };
-    let step = crate::logbook::bib::step(&file.resolved, BIB, with).unwrap();
+    let step = crate::logbook::bib::step(&file.resolved, Some(BIB), with).unwrap();
     crate::logbook::laws::before_write(&store.lock().unwrap(), step);
 }
 
@@ -1627,7 +1627,7 @@ fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
         (&theirs, &newer, &newer, true),
     ] {
         fs::write(&path, &before).unwrap();
-        let step = crate::logbook::bib::step(&path, &before, &after).unwrap();
+        let step = crate::logbook::bib::step(&path, Some(&before), &after).unwrap();
         crate::logbook::laws::before_write(&store.lock().unwrap(), step);
         // As it stood when Ibis stopped.
         fs::write(&aside, came_out).unwrap();
