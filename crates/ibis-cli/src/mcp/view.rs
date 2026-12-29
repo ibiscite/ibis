@@ -100,12 +100,6 @@ pub fn reference(id: &ItemRef) -> String {
     id.opaque_reference()
 }
 
-/// A ref as search returns it: the record, then a short check of what it said then.
-#[cfg(test)]
-pub(super) fn checked(base: String, fingerprint: &str) -> String {
-    format!("{base}#{}", &fingerprint[..fingerprint.len().min(CHECK_LENGTH)])
-}
-
 /// Reads a ref into the record it names and the check it carries, if any.
 pub(super) fn parse<'a>(
     reference: &'a str,

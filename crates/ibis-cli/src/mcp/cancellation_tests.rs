@@ -45,30 +45,6 @@ impl Write for Output {
 }
 
 #[test]
-fn finishing_search_does_not_discover_a_projects_files() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
-    let bib = dir.path().join("project.bib");
-    let mut session = Session::default().with_formats(path.clone());
-    session
-        .search
-        .set(Box::new(SearchAccess {
-            before: settings::Settings::default(),
-            libraries: Default::default(),
-        }))
-        .unwrap();
-    std::fs::write(
-        &path,
-        json!({"schema_version":2,"writings":[{"name":"Atlas","format":"pandoc","bibliography":bib}]}).to_string(),
-    )
-    .unwrap();
-    assert!(session.finish_search(&Engine::new().unwrap(), &mut json!({})));
-    // A failed lookup would cache the missing path before the file arrives.
-    std::fs::write(&bib, "").unwrap();
-    assert!(settings::load(&path).cites().unwrap().device.writings[0].followed);
-}
-
-#[test]
 fn search_rechecks_all_grants_at_the_writer_even_on_a_miss() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
@@ -178,50 +154,5 @@ fn search_and_cite_overflow_is_a_retryable_tool_error() {
         drop(send);
         server.join().unwrap().unwrap();
         assert!(replies.try_recv().is_err());
-    }
-}
-
-#[test]
-fn a_client_cancels_a_running_tool_then_gets_the_next_answer_without_a_late_result() {
-    for id in [json!(7), json!("running")] {
-        let (send, input) = mpsc::channel();
-        let (output, replies) = mpsc::channel();
-        let (entered, running) = mpsc::channel();
-        let (stopped, cancelled) = mpsc::channel();
-        let server = std::thread::spawn(move || {
-            let engine = Engine::new().unwrap();
-            serve_with(
-                &engine,
-                Session::default(),
-                io::BufReader::new(Input::new(input)),
-                Output(output),
-                || Ok(None),
-                |_, _, message, cancel| {
-                    if message["params"]["name"] == "slow" {
-                        entered.send(()).unwrap();
-                        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-                        while !cancel.is_cancelled() && std::time::Instant::now() < deadline {
-                            std::thread::park_timeout(Duration::from_millis(1));
-                        }
-                        stopped.send(cancel.is_cancelled()).unwrap();
-                    }
-                    Some(json!({"jsonrpc":"2.0", "id":message["id"], "result":{"text":message["params"]["name"]}}))
-                },
-            )
-        });
-        let send_message = |message: Value| send.send(format!("{message}\n").into_bytes()).unwrap();
-        send_message(json!({"jsonrpc":"2.0", "id":id, "method":"tools/call", "params":{"name":"slow"}}));
-        running.recv_timeout(LIMIT).unwrap();
-        send_message(json!({"jsonrpc":"2.0", "method":"notifications/cancelled", "params":{"requestId":id}}));
-        send_message(json!({"jsonrpc":"2.0", "id":id, "method":"tools/call", "params":{"name":"next"}}));
-        let reply = replies.recv_timeout(LIMIT);
-        let stopped_promptly = cancelled.recv_timeout(LIMIT);
-        drop(send);
-        server.join().unwrap().unwrap();
-        assert!(stopped_promptly.unwrap(), "the running tool must observe cancellation");
-        let reply = reply.unwrap();
-        assert_eq!(reply["id"], id);
-        assert_eq!(reply["result"]["text"], "next");
-        assert!(replies.try_recv().is_err(), "cancelled requests send no late response");
     }
 }

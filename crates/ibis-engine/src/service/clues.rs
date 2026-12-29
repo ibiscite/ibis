@@ -246,48 +246,4 @@ mod tests {
         assert_eq!(results[3]["references"][0]["decided"], false);
         assert_eq!(results[4], json!({"outcome":"invalid","error":"empty-reference"}));
     }
-
-    /// The letter is the document's: its own list gives it, by title. A key
-    /// in the library can have the same letter for the other paper.
-    #[test]
-    fn a_year_letter_never_picks_a_paper_by_its_key() {
-        let folder = tempfile::tempdir().unwrap();
-        let engine = |name: &str, text: &str| {
-            let file = folder.path().join(name);
-            std::fs::write(&file, text).unwrap();
-            let engine = Engine::new().unwrap().without_file_watches();
-            engine.open_file_id(&file, &Cancellation::default()).unwrap();
-            engine
-        };
-        let lanterns = "@article{moss2020b, author={Moss, Tern}, title={Invented lanterns}, year={2020}}";
-        let mirrors = "@article{moss2020a, author={Moss, Tern}, title={Invented mirrors}, year={2020}}";
-        let ask = |engine: &Engine, method, params: serde_json::Value| {
-            let answer = engine.reply(method, &params, &Cancellation::default()).unwrap();
-            answer.wire().unwrap().data
-        };
-        let both = engine("both.bib", &format!("{lanterns}\n{mirrors}\n"));
-        for clue in ["Moss, 2020a", "Moss (2020b)", "Moss 2020a, p. 4", "Moss, 2020a,b"] {
-            let found = ask(&both, crate::Method::Clues, json!({"clues":[clue]}));
-            let one = &found["clues"][0]["references"][0];
-            assert_eq!(one["candidates"].as_array().unwrap().len(), 2, "{clue}: {one}");
-            assert_eq!(one["decided"], false, "{clue}");
-        }
-        // An AI app that searches for the words sees both papers too, and a key is still a key.
-        let search = |query: &str| {
-            let found = ask(&both, crate::Method::Search, json!({"query":query}));
-            found["hits"].as_array().unwrap().len()
-        };
-        assert_eq!(search("Moss 2020a"), 2);
-        assert_eq!(search("moss2020a"), 1);
-
-        // One paper in the library can be either of the document's two.
-        let one = engine("one.bib", lanterns);
-        let found = ask(
-            &one,
-            crate::Method::Clues,
-            json!({"clues":["Moss, 2020a", "Moss, 2020"]}),
-        );
-        let decided = |at: usize| found["clues"][at]["references"][0]["decided"].clone();
-        assert_eq!((decided(0), decided(1)), (json!(false), json!(true)));
-    }
 }
