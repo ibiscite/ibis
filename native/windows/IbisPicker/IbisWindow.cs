@@ -764,7 +764,7 @@ public sealed partial class IbisWindow : Window
         }
     }
 
-    private async Task<HomeResult?> JobAsync(PickerEngine client, HomeWork work, string? libraryFile = null)
+    private async Task<HomeResult?> JobAsync(PickerEngine client, HomeWork work, string? libraryFile = null, Action<HomeJobState>? preparing = null)
     {
         var token = closing.Token;
         var source = libraryGeneration;
@@ -787,6 +787,7 @@ public sealed partial class IbisWindow : Window
                 showedDocument = true;
             }
             if (state.Running) JobStatus.Text = state.Status;
+            if (state.Running && state.Result is HomeResultCard) preparing?.Invoke(state);
             canCancel = state.Cancellable;
             RefreshControls();
         }

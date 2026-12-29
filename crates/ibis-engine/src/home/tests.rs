@@ -280,8 +280,16 @@ fn a_change_waits_on_a_card_for_the_project_and_the_yes_and_can_be_undone() {
         act,
         typed: vec![],
     };
-    let second = card(run(answer(
+    let same = card(run(answer(
         &first,
+        CardAct::Set {
+            row: "0".into(),
+            on: false,
+        },
+    )));
+    assert_eq!(ticked(&same), ticked(&first));
+    let second = card(run(answer(
+        &same,
         CardAct::Set {
             row: "1".into(),
             on: true,
@@ -2902,10 +2910,13 @@ fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
     let changes = fixture.changes.clone();
     let session = &mut fixture.jobs;
     let mut finish = |id, saved: Result<HomeResult, String>| {
-        let work = HomeWork::LibraryChange {
-            change: HomeLibraryChange::Undo {
-                change: Fingerprint::of_bytes(b"invented"),
+        let work = HomeWork::Card {
+            revision: 7,
+            act: CardAct::Press {
+                button: CardRole::More,
+                file: Some("draft.md".into()),
             },
+            typed: vec![],
         };
         session.next = id;
         session.state.recover_lock().last = Some(Job::new(
@@ -3735,7 +3746,13 @@ mod merge {
     }
 
     fn open(revision: u64, id: usize) -> HomeWork {
-        answer(revision, CardAct::Open { row: id.to_string() })
+        answer(
+            revision,
+            CardAct::Open {
+                row: id.to_string(),
+                open: true,
+            },
+        )
     }
 
     fn press(revision: u64, button: CardRole, file: Option<String>) -> HomeWork {
@@ -4069,7 +4086,13 @@ mod merge {
             assert!(text.contains(value), "{text}")
         }
         assert!(!text.contains("Trees"));
-        let closed = f.compare(show(open.revision));
+        let closed = f.compare(answer(
+            open.revision,
+            CardAct::Open {
+                row: id.to_string(),
+                open: false,
+            },
+        ));
         assert!(closed.lines.iter().all(|l| l.details.as_ref().unwrap().is_empty()));
         fs::write(&path, "@book{b,title={Trees}}").unwrap();
         let fresh = f.compare(show(closed.revision));

@@ -1213,6 +1213,7 @@ impl Home {
                 return;
             }
             match answer {
+                Ok(_) if home.preparing_card() && !home.library.saves.borrow().is_empty() => home.end(destination),
                 Ok(state) => home.complete(state, work, destination),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => {
@@ -1259,6 +1260,7 @@ impl Home {
                 return Ok(job);
             }
             let id = job.id;
+            self.card_progress(&job);
             self.job.replace(Some(job.clone()));
             self.show_busy();
             'waiting: loop {
@@ -1777,6 +1779,7 @@ impl Home {
             dialog.set_can_close(true);
             dialog.set_sensitive(true);
             if let Some(message) = self.messages.borrow_mut()[slot(destination)].take() {
+                error.add_css_class("error");
                 sheet_problem(&error, &message);
             }
         }

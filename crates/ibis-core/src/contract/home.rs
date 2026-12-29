@@ -287,7 +287,8 @@ pub enum HomeWork {
     },
     /// Answer the card on screen.
     Card {
-        /// The card the person saw.
+        /// The exact revision for a press. For an edit, the first revision
+        /// of the card (base), so another edit can arrive during a redraw.
         revision: u64,
         act: CardAct,
         /// What was typed on it and not sent yet.
@@ -464,6 +465,7 @@ pub struct HomeJobState {
     /// and retained even if the check fails or is cancelled.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opened_document: Option<HomeDocument>,
+    /// While running, a card here can still answer edits. Its presses wait.
     pub result: Option<HomeResult>,
 }
 
@@ -840,6 +842,8 @@ pub struct RecordWords {
 /// draws it once for every kind. A report can keep its card while a sheet opens.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeCard {
+    /// Stable while these are the same decisions, including during preparation.
+    pub base: u64,
     pub revision: u64,
     pub heading: String,
     /// Read it out when the card arrives.
@@ -948,6 +952,7 @@ pub enum CardAct {
     },
     Open {
         row: String,
+        open: bool,
     },
     Press {
         button: CardRole,

@@ -380,6 +380,7 @@ final class HomeStore: ObservableObject {
         libraryTask?.cancel()
         overviewTask?.cancel()
         dropTask?.cancel()
+        pendingEdits.removeAll()
         pendingLibraryFiles.removeAll()
         Task { [engine] in await engine.closeHome() }
     }
@@ -520,10 +521,26 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    /// Act on the card on screen. An older one does nothing.
+    private var pendingEdits: [HomeWork] = []
+
+    var preparingCard: Bool {
+        if case .card = job?.result { return job?.running == true }
+        return false
+    }
+
+    /// A press confirms exactly this revision. An edit can overtake a lookup.
     func answer(_ act: CardAct, typed: [String: String] = [:], revision: UInt64) {
-        guard card?.revision == revision else { return }
-        run(.card(act: act, revision: revision, typed: typed.map { CardTyped(row: $0.key, text: $0.value) }), in: .library)
+        guard let card else { return }
+        if case .press = act, card.revision != revision { return }
+        let work = HomeWork.card(act: act, revision: revision, typed: typed.map { CardTyped(row: $0.key, text: $0.value) })
+        if busy {
+            guard preparingCard else { return }
+            if case .press = act { return }
+            pendingEdits.append(work)
+            cancel()
+        } else {
+            run(work, in: .library)
+        }
     }
 
     private var recordReply: ((RecordForm?) -> Void)?
@@ -1073,6 +1090,7 @@ final class HomeStore: ObservableObject {
     private func complete(_ answer: HomeJobState, work: HomeWork, section destination: HomeSection,
                           checkOnlineAfterChoosing: Bool) {
         guard !retired else { return close() }
+        if !pendingEdits.isEmpty { return end(section: destination) }
         guard let result = answer.result else {
             if case .send = work {
                 sendEnded(nil, problem: answer.status.isEmpty ? nil : answer.status)
@@ -1203,7 +1221,9 @@ final class HomeStore: ObservableObject {
         refreshing = false
         job = nil
         task = nil
-        if let fixes = report?.fixes {
+        if !pendingEdits.isEmpty {
+            run(pendingEdits.removeFirst(), in: .library)
+        } else if let fixes = report?.fixes {
             preview(in: destination, fixes)
         } else if sharing?.again == true {
             prepareShare()

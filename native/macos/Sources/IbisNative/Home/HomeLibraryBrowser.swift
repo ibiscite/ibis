@@ -58,7 +58,7 @@ struct HomeLibraryBrowser: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 if store.section == .library, store.libraryPane == .card, let card = store.libraryCard, !store.busy {
-                    store.run(.card(act: .refresh, revision: card.revision, typed: []), in: .library)
+                    store.run(.card(act: .refresh, revision: card.base, typed: []), in: .library)
                 }
             }
             .onChange(of: store.libraryPane) { old, pane in

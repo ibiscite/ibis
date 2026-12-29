@@ -327,7 +327,7 @@ try
         throw new Exception("The dropped list did not show what it holds.");
     var extra = returned.Rows.Single(row => row.Title?.Contains("Reeds") == true);
     if (extra is not { Tick.On: true, More: { Lines: null } } || !extra.Title!.Contains("extra")
-        || await CardJob(returned.Revision, new CardActOpen(extra.Id)) is not HomeResultCard { Card: var expanded }
+        || await CardJob(returned.Revision, new CardActOpen(true, extra.Id)) is not HomeResultCard { Card: var expanded }
         || expanded.Rows.Single(row => row.Id == extra.Id).More?.Lines?.Any(text => text.Contains("Reeds")) != true)
         throw new Exception("The new paper must show its fields on request.");
     if (await CardJob(expanded.Revision, new CardActSet(false, extra.Id)) is not HomeResultCard { Card: var chosen }

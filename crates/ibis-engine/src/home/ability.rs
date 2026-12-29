@@ -7,6 +7,7 @@ use ibis_core::contract::write::Claim;
 
 #[derive(Clone)]
 pub(super) struct Proposed {
+    pub base: u64,
     pub revision: u64,
     request: AbilityRequest,
     /// The projects it could go to. The chosen one is in the request.
@@ -16,6 +17,7 @@ pub(super) struct Proposed {
 /// The Library pane can remain open behind a decision sheet.
 pub(super) type Page = Arc<Mutex<Option<Reading>>>;
 pub(super) struct Reading {
+    base: u64,
     request: AbilityRequest,
     shown: ShownRows,
     revision: u64,
@@ -64,6 +66,7 @@ impl Reading {
         }
         HomeResult::Page {
             card: Box::new(HomeCard {
+                base: self.base,
                 revision: self.revision,
                 heading: shown.title.clone(),
                 message: shown.notice.clone(),
@@ -251,6 +254,7 @@ impl Work {
             }
         }
         self.propose(Proposed {
+            base: 0,
             revision: 0,
             request,
             projects,
@@ -261,7 +265,7 @@ impl Work {
         let mut page = self.page.recover_lock();
         let reading = page
             .as_mut()
-            .filter(|p| p.revision == revision && p.shown.only_notes.is_some())?;
+            .filter(|p| (p.base == revision || p.revision == revision) && p.shown.only_notes.is_some())?;
         if row != "filter" || option > 1 {
             return None;
         }
@@ -271,12 +275,12 @@ impl Work {
     }
 
     pub(super) fn refresh_page(&self, revision: u64) -> Result<HomeResult, String> {
-        let (request, comments) = self
+        let (request, comments, base) = self
             .page
             .recover_lock()
             .as_ref()
-            .filter(|p| p.revision == revision)
-            .map(|p| (p.request.clone(), p.comments))
+            .filter(|p| p.base == revision || p.revision == revision)
+            .map(|p| (p.request.clone(), p.comments, p.base))
             .ok_or_else(|| self.card_ended())?;
         let result = self
             .engine
@@ -285,12 +289,19 @@ impl Work {
         let AbilityAnswer::Rows(shown) = result.value else {
             return Err(self.card_ended());
         };
-        self.show_page(request, shown, comments)
+        self.show_page(request, shown, comments, Some(base))
     }
 
-    fn show_page(&self, request: AbilityRequest, shown: ShownRows, comments: bool) -> Result<HomeResult, String> {
+    fn show_page(
+        &self,
+        request: AbilityRequest,
+        shown: ShownRows,
+        comments: bool,
+        base: Option<u64>,
+    ) -> Result<HomeResult, String> {
         let revision = offers::revision().map_err(|error| self.words.error(error))?;
         let reading = Reading {
+            base: base.unwrap_or(revision),
             request,
             shown,
             revision,
@@ -303,10 +314,14 @@ impl Work {
 
     pub(super) fn answer_ability(&self, mut held: Proposed, act: &CardAct) -> Result<HomeResult, String> {
         match act {
-            CardAct::Set { row, on: true } => {
+            CardAct::Set { row, on } => {
                 let project = row.parse().ok().and_then(|row: usize| held.projects.get(row));
-                held.request.project = Some(project.ok_or_else(|| self.card_ended())?.clone());
-                // The yes was for the other one.
+                let project = project.ok_or_else(|| self.card_ended())?;
+                // Exactly one project. Clicking the selected one keeps it selected.
+                if *on {
+                    held.request.project = Some(project.clone());
+                }
+                // A new preview needs its own yes.
                 held.request.yes = None;
                 self.propose(held)
             }
@@ -323,7 +338,7 @@ impl Work {
         let agreed = held.request.yes.is_some();
         let ran = self.engine.ability(&held.request, self.words.0, &self.cancel);
         let change = match ran.map_err(|error| self.words.error(error))?.value {
-            AbilityAnswer::Rows(rows) => return self.show_page(held.request, rows, false),
+            AbilityAnswer::Rows(rows) => return self.show_page(held.request, rows, false, None),
             AbilityAnswer::Change(change) => change,
             // The Share sheet offers those, with a pack.
             AbilityAnswer::Send(_) => return Err(self.card_ended()),
@@ -350,6 +365,9 @@ impl Work {
         held.request.yes = change.yes.clone();
         // A press is only for the card it was made on.
         held.revision = offers::revision().map_err(|error| self.words.error(error))?;
+        if held.base == 0 {
+            held.base = held.revision;
+        }
         let card = self.change_card(&held, &change);
         *self.card.recover_lock() = Some(Held::Ability(Box::new(held)));
         Ok(HomeResult::Card { card: Box::new(card) })
@@ -383,6 +401,7 @@ impl Work {
         buttons.push(card::button(CardRole::Cancel, self.words.get("home-cancel"), true));
         let chosen = rows.iter().find(|row| row.tick.is_some_and(|tick| tick.on));
         HomeCard {
+            base: held.base,
             revision: held.revision,
             heading: change.title.clone(),
             message: (!change.notices.is_empty()).then(|| change.notices.join(" ")),
@@ -439,7 +458,7 @@ fn reading_week_filters_the_shown_marks_and_keeps_the_links() {
         _ => panic!("expected a page"),
     };
     let all = page(
-        work.show_page(AbilityRequest::of("reading-week"), shown.clone(), false)
+        work.show_page(AbilityRequest::of("reading-week"), shown.clone(), false, None)
             .unwrap(),
     );
     assert_eq!(all.rows.len(), 3);
@@ -467,7 +486,10 @@ fn reading_week_filters_the_shown_marks_and_keeps_the_links() {
     );
     assert_eq!(filter(noted.revision, 0).rows.len(), 3);
     shown.rows.pop();
-    let none = page(work.show_page(AbilityRequest::of("reading-week"), shown, true).unwrap());
+    let none = page(
+        work.show_page(AbilityRequest::of("reading-week"), shown, true, None)
+            .unwrap(),
+    );
     assert_eq!(none.message.as_deref(), Some("This week"));
     assert_eq!(none.rows[1].details, ["Nothing here"]);
 }

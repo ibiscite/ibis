@@ -234,6 +234,7 @@ struct State {
 }
 
 struct Job {
+    prepared: Option<(card::Pending, Box<library::intake::Proposal>)>,
     withheld: Option<HomeResult>,
     sending: Option<crate::abilities::sending::SendPlan>,
     reviewed: Option<Arc<crate::service::PackedDocument>>,
@@ -295,6 +296,7 @@ fn writes(work: &HomeWork) -> bool {
 impl Job {
     fn new(id: u64, words: Words, changes: Arc<Subscription>, replaceable: bool, writes: bool) -> Self {
         Self {
+            prepared: None,
             withheld: None,
             sending: None,
             reviewed: None,
@@ -363,6 +365,17 @@ impl Progress {
         self.update(|job, memory| {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
+            let preparing = state.result.take().is_some();
+            if matches!(result, Ok(HomeResult::Card { .. }))
+                && let Some((held, mut proposal)) = job.prepared.take()
+            {
+                let mut held = held.recover_lock();
+                if preparing && let Some(card::Held::Intake(mut previous)) = held.take() {
+                    previous.previous = None;
+                    proposal.previous = Some(previous);
+                }
+                *held = Some(card::Held::Intake(proposal));
+            }
             // The held card already has this revision. A late Cancel must still
             // deliver it so the next press can name it.
             match result {
@@ -439,11 +452,11 @@ impl Session {
         let share = matches!(request.work, PrepareShare { .. });
         let checks_document = read || matches!(request.work, UndoRename { .. } | Offered { .. } | Answered { .. });
         let checks_library = matches!(request.work, CheckLibrary {});
-        if state
-            .last
-            .as_ref()
-            .is_some_and(|job| job.state.running && !(replaceable && job.replaceable && (job.share || !share)))
-        {
+        if state.last.as_ref().is_some_and(|job| {
+            job.state.running
+                && !card::supersedes(&request.work, &job.state)
+                && !(replaceable && job.replaceable && (job.share || !share))
+        }) {
             return Err(ErrorCode::BadInput.into());
         }
         let id = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
@@ -558,6 +571,12 @@ impl Session {
                 session: Arc::downgrade(&self.state),
             },
         };
+        if work.start_card(&request.work, &mut job) {
+            self.next = id;
+            let job = state.last.insert(job);
+            job.publish();
+            return Ok((*job.state).clone());
+        }
         let clears_document = match &target {
             Some(target) => target.ends_report(),
             None => offered && (checks_document || matches!(request.work, ChooseDocument { .. })),
@@ -684,7 +703,14 @@ impl Session {
         if job.state.cancellable {
             let current = Arc::make_mut(&mut job.state);
             current.cancellable = false;
-            current.status = job.words.get("home-cancelling");
+            if matches!(current.result, Some(HomeResult::Card { .. })) {
+                current.result = None;
+                current.running = false;
+                current.status = job.words.get("home-cancelled");
+                job.prepared = None;
+            } else {
+                current.status = job.words.get("home-cancelling");
+            }
             job.cancel.cancel();
             job.publish();
         }

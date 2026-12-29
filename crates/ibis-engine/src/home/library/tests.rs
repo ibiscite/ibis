@@ -2625,3 +2625,97 @@ fn chosen_link_waits_in_its_intake_row() {
     assert!(first.rows[0].reason.contains("privatepass?token=quiet"));
     assert!(!first.rows[0].reason.contains("#memo"));
 }
+
+/// Stop between preparing and publishing to try both orders without a timer or a server.
+#[test]
+fn card_intake_edits_overtake_a_lookup_without_selecting_a_different_work() {
+    use crate::home::{Job, Progress};
+    use std::sync::Arc;
+    for published in [false, true] {
+        let mut page = Page::new("");
+        let first = page.pasted("@book{atlas,title={Invented atlas}}");
+        let changes = Arc::new(crate::events::Feed::default().subscribe(|| {}).unwrap());
+        page.session.card = page.work.card.clone();
+        {
+            let mut pending = page.work.card.recover_lock();
+            let Some(Held::Intake(held)) = pending.as_mut() else {
+                panic!()
+            };
+            held.review.look_up = Some("Look up".into());
+        }
+        let button = HomeWork::Card {
+            revision: first.revision,
+            act: CardAct::Press {
+                button: CardRole::More,
+                file: None,
+            },
+            typed: vec![],
+        };
+        let mut job = Job::new(1, page.work.words, changes.clone(), false, true);
+        let stop = job.cancel.clone();
+        assert!(!page.work.start_card(&button, &mut job));
+        let Some(HomeResult::Card { card }) = &job.state.result else {
+            panic!("missing busy card")
+        };
+        assert!(job.state.running && !main(card).enabled);
+        page.session.state.recover_lock().last = Some(job);
+        page.session.next = 1;
+        let progress = Progress {
+            id: 1,
+            session: Arc::downgrade(&page.session.state),
+        };
+        page.work.progress = progress.clone();
+        let next = page.change(ReadIntake {
+            paths: vec![],
+            text: "@book{tide,title={Different tide}}".into(),
+        });
+        if published {
+            progress.finish(Ok(next.clone()), |_, _| {});
+        }
+        let edit = HomeWork::Card {
+            revision: first.revision,
+            act: CardAct::Set {
+                row: "0".into(),
+                on: false,
+            },
+            typed: vec![],
+        };
+        let start = |session: &mut crate::home::Session, work| {
+            session
+                .start(
+                    HomeStartRequest {
+                        work,
+                        language: Language::English,
+                        library_file: None,
+                    },
+                    crate::Engine::new,
+                    page.work.settings.clone(),
+                    changes.clone(),
+                )
+                .unwrap()
+        };
+        let changed = start(&mut page.session, edit.clone());
+        assert!(!changed.running && stop.is_cancelled());
+        progress.finish(Ok(next), |_, _| {});
+        let again = start(&mut page.session, edit);
+        let Some(HomeResult::Card { card }) = again.result else {
+            panic!("{}", again.status)
+        };
+        assert!(card.rows[0].title.as_deref().unwrap().contains("atlas"));
+        assert!(!card.rows[0].tick.unwrap().on);
+        assert_ne!(card.revision, first.revision);
+        assert!(
+            page.work
+                .answer_card(
+                    first.revision,
+                    CardAct::Press {
+                        button: CardRole::Main,
+                        file: None
+                    },
+                    &[]
+                )
+                .is_err()
+        );
+        assert!(page.text().is_empty());
+    }
+}

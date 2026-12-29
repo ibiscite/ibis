@@ -105,6 +105,8 @@ impl Inputs {
 }
 
 pub(in crate::home) struct Proposal {
+    pub(in crate::home) base: u64,
+    pub(in crate::home) previous: Option<Box<Self>>,
     pub(super) review: Review,
     /// The library the review names and compares with: nothing is saved elsewhere.
     library: Option<LibraryId>,
@@ -517,6 +519,8 @@ impl Work {
             pdfs: HashMap::new(),
             known: Known::default(),
             proposal: Proposal {
+                base: 0,
+                previous: None,
                 review: Review {
                     revision: crate::home::offers::revision()?,
                     heading: String::new(),
@@ -606,9 +610,10 @@ impl Work {
                 |name| self.words.with("intake-save-to", &[("library", &name)]),
             ),
         };
+        proposal.base = proposal.revision();
         let card = proposal.card(self.words, None);
         // Until here an earlier card stays valid, so a cancelled read loses nothing.
-        *self.card.recover_lock() = Some(Held::Intake(Box::new(proposal)));
+        self.hold_intake(proposal);
         Ok(HomeResult::Card { card: Box::new(card) })
     }
 }
@@ -1491,22 +1496,55 @@ impl Proposal {
         &mut self,
         words: Words,
         index: usize,
-        on: Option<bool>,
+        act: &CardAct,
         typed: &[CardTyped],
     ) -> Option<HomeCard> {
         let next = crate::home::offers::revision().ok()?;
         let row = self.review.rows.get_mut(index)?;
-        if let Some(on) = on {
-            if row.state == State::Blocked {
-                return None;
+        let focus = match act {
+            CardAct::Set { on, .. } if row.state != State::Blocked => {
+                row.state = if *on { State::Ticked } else { State::Unticked };
+                Some(index)
             }
-            row.state = if on { State::Ticked } else { State::Unticked };
-        } else {
-            row.open = !row.open;
-        }
+            CardAct::Open { open, .. } if !row.details.is_empty() || !row.comparison.is_empty() => {
+                row.open = *open;
+                None
+            }
+            _ => return None,
+        };
+        self.previous = None;
         self.review.revision = next;
         self.typed(typed);
-        Some(self.card(words, on.map(|_| index)))
+        let mut card = self.card(words, focus);
+        card.focus = focus.map(|n| n.to_string());
+        Some(card)
+    }
+
+    pub(in crate::home) fn preparing(
+        &mut self,
+        words: Words,
+        revision: u64,
+        act: &CardAct,
+        typed: &[CardTyped],
+    ) -> Option<HomeCard> {
+        let CardAct::Press { button, file: None } = act else {
+            return None;
+        };
+        if revision != self.revision() {
+            return None;
+        }
+        match button {
+            CardRole::More if self.review.look_up.is_some() => {}
+            CardRole::Main if self.review.rows.iter().any(Row::awaits_title) => {}
+            _ => return None,
+        }
+        self.typed(typed);
+        let mut card = self.card(words, None);
+        card.focus = None;
+        for button in &mut card.buttons {
+            button.enabled = button.role == CardRole::Cancel;
+        }
+        Some(card)
     }
 
     /// Keep what was typed, whatever the answer to it is.
@@ -1547,6 +1585,7 @@ impl Proposal {
         let limit = many.then(|| review.limit_message.clone());
         let message: Vec<_> = limit.into_iter().chain(review.message.clone()).collect();
         HomeCard {
+            base: self.base,
             revision: review.revision,
             heading: review.heading.clone(),
             message: (!message.is_empty()).then(|| message.join(" · ")),

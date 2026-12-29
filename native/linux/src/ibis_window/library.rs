@@ -721,7 +721,7 @@ impl Home {
                 && home.section.get() == HomeSection::Library
                 && !home.busy.get()
             {
-                let revision = home.library.page.borrow().as_ref().map(|card| card.revision);
+                let revision = home.library.page.borrow().as_ref().map(|card| card.base);
                 if let Some(revision) = revision {
                     home.run(HomeWork::Card {
                         revision,

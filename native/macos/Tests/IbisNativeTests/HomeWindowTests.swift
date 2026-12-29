@@ -194,7 +194,7 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(papers.count, 320)
         let row = try XCTUnwrap(papers.first)
         XCTAssertNil(try XCTUnwrap(row.more).lines)
-        store.answer(.open(row: row.id), revision: card.revision)
+        store.answer(.open(open: true, row: row.id), revision: card.revision)
         func lines() -> [String]? { store.card?.rows.first { $0.id == row.id }?.more?.lines }
         try await eventually { !store.busy && lines()?.isEmpty == false }
         XCTAssertTrue(lines()?.joined().contains("Invented parcel") == true)

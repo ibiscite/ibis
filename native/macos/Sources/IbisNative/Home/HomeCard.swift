@@ -15,11 +15,12 @@ struct HomeCardView: View {
 
     private func answer(_ act: CardAct) {
         left = focused
-        if case .press = act { pressed = true }
+        if case .press = act { pressed = true } else { pressed = false }
+        let key = pressed ? card.revision : card.base
         if inline {
-            store.run(.card(act: act, revision: card.revision, typed: typed.map { CardTyped(row: $0.key, text: $0.value) }), in: section)
+            store.run(.card(act: act, revision: key, typed: typed.map { CardTyped(row: $0.key, text: $0.value) }), in: section)
         } else {
-            store.answer(act, typed: typed, revision: card.revision)
+            store.answer(act, typed: typed, revision: key)
         }
     }
 
@@ -91,13 +92,18 @@ struct HomeCardView: View {
             if let input = row.input {
                 TextField(input.label, text: Binding(
                     get: { typed[row.id] ?? input.value },
-                    set: { typed[row.id] = $0 }
+                    set: { text in
+                        typed[row.id] = text
+                        if store.preparingCard, let tick = row.tick {
+                            answer(.set(on: tick.on, row: row.id))
+                        }
+                    }
                 ))
                 .focused($focused, equals: row.id)
             }
             if let more = row.more {
                 DisclosureGroup(isExpanded: Binding(get: { more.lines != nil }, set: { open in
-                    if open == (more.lines == nil) { answer(.open(row: row.id)) }
+                    if open == (more.lines == nil) { answer(.open(open: open, row: row.id)) }
                 })) {
                     ForEach((more.lines ?? []).indices, id: \.self) { index in
                         Text(more.lines?[index] ?? "").textSelection(.enabled)
@@ -143,7 +149,9 @@ struct HomeCardView: View {
     private var sheet: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
             Text(card.heading).font(.headline).textSelection(.enabled)
-            if let message = store.messages[.library] ?? card.message {
+            if store.preparingCard, let status = store.job?.status {
+                Text(status)
+            } else if let message = store.messages[.library] ?? card.message {
                 Text(message).textSelection(.enabled)
             }
             ScrollViewReader { place in
@@ -155,7 +163,10 @@ struct HomeCardView: View {
                 }
                 .defaultFocus($focused, card.focus)
                 .onChange(of: card.revision) {
-                    typed = [:]
+                    typed = typed.filter { id, text in
+                        guard let input = card.rows.first(where: { $0.id == id })?.input else { return false }
+                        return input.value != text
+                    }
                     if pressed, let first = card.rows.first { place.scrollTo(first.id, anchor: .top) }
                     if let focus = card.focus {
                         left = focus
@@ -167,7 +178,7 @@ struct HomeCardView: View {
                     if !busy { focused = left }
                 }
             }
-            .disabled(store.busy)
+            .disabled(store.job != nil && !store.preparingCard)
             .frame(minHeight: 260, idealHeight: 440)
             HStack {
                 ForEach(card.buttons.filter { $0.role == .back || $0.role == .more }, id: \.self) { button in
