@@ -367,16 +367,16 @@ impl Field {
 
     /// A new citation's field that stayed when Ibis was stopped before it wrote
     /// the citation. It cites nothing, whatever Word shows in it, and is left alone.
-    fn never_written(&self) -> bool {
-        self.set.is_none() && matches!(Read::parse(&self.code), Some(Read::Citation { json, .. }) if json.is_empty())
+    fn placeholder(&self) -> bool {
+        matches!(Read::parse(&self.code), Some(Read::Citation { json, .. }) if json.is_empty())
     }
 
     /// Whether what is asked of this field gives it a reference again. A new
     /// citation's field has nothing in it yet to repair.
     fn repaired(&self) -> bool {
-        let new = matches!(Read::parse(&self.code), Some(Read::Citation { json, .. })
-            if json.is_empty());
-        !new && matches!(self.set, Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_))) && self.damaged()
+        !self.placeholder()
+            && matches!(self.set, Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)))
+            && self.damaged()
     }
 
     fn review(&self) -> FieldReview {
@@ -733,7 +733,8 @@ impl Engine {
         let damaged = request.damaged_beside_a_repair();
         let mut request = Cow::Borrowed(request);
         let writer = request.app == FieldsApp::Libreoffice;
-        let abandoned = |field: &Field| (!writer || field.text.is_empty()) && field.never_written();
+        let abandoned =
+            |field: &Field| field.set.is_none() && (!writer || field.text.is_empty()) && field.placeholder();
         if !damaged.is_empty() || request.fields.iter().any(abandoned) {
             request
                 .to_mut()
@@ -785,6 +786,13 @@ fn refresh(
     if (request.current_library && count != 0) || (review && count != 1) {
         return Err(error(ErrorCode::BadInput));
     }
+    if let Some(field) = request
+        .fields
+        .iter()
+        .find(|field| field.set.is_some() && !field.text.is_empty() && field.placeholder())
+    {
+        return Ok(Err(FieldsRefusal::KeptEdited(field.id.clone())));
+    }
     let codes = request.fields.iter().map(|field| field.code.as_str());
     let settled = settled(request.app, request.prefs.as_deref(), codes);
     let unstyled = settled.is_none();
@@ -834,8 +842,7 @@ fn refresh(
     let inserting = count == 1
         && request.fields.iter().any(|field| {
             matches!(field.set, Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)))
-                && (field.code.trim().is_empty()
-                    || matches!(Read::parse(&field.code), Some(Read::Citation { json, .. }) if json.is_empty()))
+                && (field.code.trim().is_empty() || field.placeholder())
         });
     let safe = inserting && resolved.independent_citations();
     let request = if (request.app == FieldsApp::Libreoffice || inserting)

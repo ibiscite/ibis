@@ -550,7 +550,17 @@ impl Steps<'_, '_> {
             }
             let answer = match planned.and_then(|planned| projected.reuse(&next, &id, self.app, code, planned)) {
                 Some(answer) => answer,
-                None => self.ask(&next, Some((&id, set)))?,
+                None => {
+                    // Only the placeholder we just made can have known, nonempty
+                    // marker text (Windows). Keep the real text for the write check.
+                    let mut fresh = next.clone();
+                    if self.document.shown().is_some()
+                        && let Some(field) = fresh.fields.iter_mut().find(|field| field.id == id)
+                    {
+                        field.text.clear();
+                    }
+                    self.ask(&fresh, Some((&id, set)))?
+                }
             };
             store(self.document, &next, &answer, Some(&id))
         })();

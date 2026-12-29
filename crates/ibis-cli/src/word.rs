@@ -206,20 +206,8 @@ pub(super) fn run(
         .then(|| action.get_one::<PathBuf>("test-certificate"))
         .flatten();
     #[cfg(target_os = "macos")]
-    if matches!(name, "insert" | "bibliography" | "refresh") || name == "steps" && action.get_flag("mac-writer") {
-        let folder = folder()?;
-        return ibis_os::paths::private_folder(&folder)
-            .and_then(|()| ibis_os::atomic_file::open_private(&folder.join("word-writer.lock")))
-            .and_then(|lock| {
-                ibis_sources::adapter::with_writer_lock(lock, || {
-                    if name == "steps" {
-                        plugin_write(input).map_err(|p| unavailable(&p.sentence()))
-                    } else {
-                        edit(engine, matches, args, defaults, matches.get_flag("json"), input, output)
-                    }
-                })
-            })
-            .map_err(|_| unavailable(&Problem::Changed.sentence()))?;
+    if name == "steps" && action.get_flag("mac-writer") {
+        return plugin_write(input).map_err(|p| unavailable(&p.sentence()));
     }
     if name == "steps" {
         return steps(&Libraries::new(engine, matches, defaults), input, output);
@@ -263,7 +251,7 @@ pub(super) fn run(
             report(status, None, json, output)?;
             Ok(ExitCode::Ok)
         }
-        #[cfg(windows)]
+        #[cfg(any(target_os = "macos", windows))]
         "insert" | "bibliography" | "refresh" => edit(engine, matches, args, defaults, json, input, output),
         "serve" => {
             // The pane is interface, so it speaks the app's language; the
@@ -336,26 +324,31 @@ fn plugin_write(input: &mut impl BufRead) -> Result<ExitCode, Problem> {
     }
     let batch: Batch = serde_json::from_reader(input).map_err(|_| Problem::Changed)?;
     let mut word = desktop::Word::front(None, None)?;
-    word.begin()?;
-    let doc = word.read()?;
-    if doc.name != batch.name {
-        return Err(Problem::Switched);
+    word.writing(|word| {
+        let doc = word.read()?;
+        if doc.name != batch.name {
+            return Err(Problem::Switched);
+        }
+        let edits = batch
+            .edits
+            .iter()
+            .map(|(edit, text)| {
+                if !doc
+                    .fields
+                    .iter()
+                    .any(|f| f.id == edit.id && f.code == edit.expect && &f.text == text)
+                {
+                    return Err(Problem::Changed);
+                }
+                Ok(document::Edit::new(edit, text))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        word.write(batch.prefs.as_deref().map(document::pref_pieces).as_deref(), &edits)?;
+        Ok(())
+    })?;
+    if let Some(message) = word.notice() {
+        eprintln!("{message}");
     }
-    let edits = batch
-        .edits
-        .iter()
-        .map(|(edit, text)| {
-            if !doc
-                .fields
-                .iter()
-                .any(|f| f.id == edit.id && f.code == edit.expect && &f.text == text)
-            {
-                return Err(Problem::Changed);
-            }
-            Ok(document::Edit::new(edit, text))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    word.write(batch.prefs.as_deref().map(document::pref_pieces).as_deref(), &edits)?;
     Ok(ExitCode::Ok)
 }
 
@@ -464,17 +457,12 @@ fn edit(
         .then(|| action.get_one::<PathBuf>("style-window"))
         .flatten();
     #[cfg(target_os = "macos")]
-    let word = desktop::Word::front(
+    let mut word = desktop::Word::front(
         target.map(PathBuf::as_path),
         with_app
             .then(|| action.get_one::<String>("window-title").map(String::as_str))
             .flatten(),
     );
-    #[cfg(target_os = "macos")]
-    let mut word = word.and_then(|mut word| {
-        word.begin()?;
-        Ok(word)
-    });
     // Capture once, before reading the picker's reply. A failed opening must
     // never be retried against wherever the cursor happens to be on Return.
     #[cfg(target_os = "macos")]
@@ -606,7 +594,10 @@ fn edit(
             && !json
             && let Some(style) = &style
         {
-            let (outcome, offer) = document::restore::restyle(&mut word, path, style, &mut fields)?;
+            let (outcome, offer) = word.writing(|word| document::restore::restyle(word, path, style, &mut fields))?;
+            if let Some(message) = word.notice() {
+                writeln!(output, "{message}").map_err(|_| Problem::Changed)?;
+            }
             if let Some(offer) = offer {
                 // The picker's private pipe: one record separator offers a
                 // return. Only an explicit click sends R. EOF dismisses it.
@@ -615,14 +606,32 @@ fn edit(
                 }
                 let mut choice = [0];
                 if input.read_exact(&mut choice).is_ok() && choice == *b"R" {
-                    return offer.apply(&mut word, &mut fields);
+                    return word.writing(|word| offer.apply(word, &mut fields));
                 }
                 dismissed = true;
             }
             return Ok(outcome);
         }
         let look = Look::new(style.as_deref(), restyle);
-        document::run(&mut word, ibis_engine::FieldsApp::Word, command, &look, &mut fields)
+        let run =
+            |word: &mut desktop::Word| document::run(word, ibis_engine::FieldsApp::Word, command, &look, &mut fields);
+        #[cfg(windows)]
+        return run(&mut word);
+        #[cfg(target_os = "macos")]
+        {
+            let result = word.writing(run);
+            if let Some(message) = word.notice() {
+                if let Ok(mut outcome) = result {
+                    outcome.warning = Some(match outcome.warning {
+                        Some(old) => format!("{message} {old}"),
+                        None => message,
+                    });
+                    return Ok(outcome);
+                }
+                eprintln!("{message}");
+            }
+            result
+        }
     }) {
         // The app puts what happened, unread, in the picker's receipt.
         result if with_app => {
