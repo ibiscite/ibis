@@ -408,6 +408,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `dead-link-check` | `dead_link_check` |
 | `archive-link` | `archive_link` |
 | `new-works` | — |
+| `carry` | — |
 | `grant-report` | — |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
@@ -557,6 +558,14 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--since DATE` | The first day of publication to include, as YYYY-MM-DD. |
 | `--label NAME` | Your name for this draft in the result. The file's name without one. Never sent. |
 
+**`ibis carry`**: Bring along the papers a paragraph copied from another text cites, and settle keys that mean two papers
+
+| Option | Does |
+| --- | --- |
+| `DOCUMENT` | The LaTeX, Markdown or Typst text the paragraph was pasted into |
+| `--from FILE` | The text it was copied from |
+| `--confirm TOKEN` | Write exactly what the preview with this token showed. |
+
 **`ibis grant-report`**: Papers that name a grant and are missing from a report on it
 
 | Option | Does |
@@ -591,6 +600,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--sort` | Sort entries by key |
 | `--rename-files` | Rename attached files in the .bib file's folder after their references, such as Lee 2026 - Title.pdf |
 | `--free-pdfs` | Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online) |
+| `--missing-keys` | Give entries without a citation key one in the file's own pattern; until then no library has them |
 | `--dois` | Tidy DOIs, and add ones Crossref finds by exact title and year (online) |
 | `--names` | Write authors' full given names where ORCID has them (online) |
 | `--yes` | Write the change without asking |
@@ -846,6 +856,14 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `METHOD` | The public action to run, as listed by ibis doctor --json |
 | `--params JSON` | The method's parameters as one JSON object |
 | `--stdin` | Read method parameters from stdin |
+
+**`ibis add-to-project`**: Add references from the open libraries to a project's .bib file, each under its own citation key. Shows the entries first; one Undo takes them out.
+
+| Option | Does |
+| --- | --- |
+| `PROJECT` | A project saved in Ibis, or its .bib file |
+| `KEY…` | Citation keys from the open libraries |
+| `--yes` | Make the change without asking |
 
 **`ibis reading-week`**: Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark.
 
@@ -1117,6 +1135,20 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | Option | Does |
 | --- | --- |
 | `COMMAND` | The command to explain, such as cite |
+
+#### About `ibis add-to-project`
+
+Add references to a project's own `.bib` file. Name a project you saved in Ibis, or the
+file itself, and the citation keys:
+
+```sh
+ibis add-to-project thesis.bib vale2024lanterns fen2023clouds
+```
+
+Ibis shows the new entries first and asks. `--yes` adds them without asking. A reference that
+is already there, also under another key, stays as it is. Nothing else in the file changes.
+`ibis undo` with the token it prints takes the new entries out again, as long as nobody
+changed or cited them.
 
 #### About `ibis reading-week`
 
@@ -1854,6 +1886,26 @@ collection it would make from the references a manuscript cites, and which of
 them are not in Zotero. Add the printed `--confirm TOKEN` to make it. The
 `--undo TOKEN` printed then moves the collection to Zotero’s trash; its items
 stay. A collection someone has renamed or added to since is left alone.
+
+### Entries without a citation key
+
+An entry such as `@article{, title={…}}` is left out of a library, because
+nothing can cite it. `ibis bib check refs.bib` names its line, and
+`ibis bib fix refs.bib --missing-keys` shows a key for each in the file's own
+pattern, never one another reference has, and writes them once you agree. In
+the window, **Check Library** names each such entry with **Give It a Key…**.
+
+### A copied paragraph
+
+`ibis carry chapter2.md --from chapter1.md` looks for lines with citations that
+stand in both texts, in LaTeX, Markdown or Typst. A paper those lines cite that
+the second text's own `.bib` lacks is added to it, with the entry as the first
+`.bib` writes it. A key that names another paper there gets a new one, changed
+in the copied lines alone; a paper that is there under another key is cited by
+that key. Nothing is written until you add the printed `--confirm TOKEN`, and
+`ibis bib undo FILE.bib TOKEN` takes both files back at once. In the
+window, choose **Bring Citations from Another Text…** after checking the text.
+The second text has to name exactly one `.bib`.
 
 ### A project's own bibliography
 

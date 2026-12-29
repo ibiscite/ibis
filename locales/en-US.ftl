@@ -1992,6 +1992,8 @@ drop-unsupported = Ibis can’t use this file. Drop a document, a PDF or a libra
 drop-on-library = To add these references, open the Library and drop the file there.
 home-report-changed = This report is out of date. Check the document again.
 home-bib-damaged-at = The entry at line { $line } can’t be read, so Ibis leaves the file alone. Fix it, then try again.
+home-bib-keyless-at = The entry at line { $line } has no citation key, so it is left out of your library.
+home-give-keys = Give It a Key…
 home-check-document-help = Check citations in a document or in Python and Rust comments.
 home-reveal-file-help = Select the document in its folder.
 home-open-link-help = Open the link in your browser.
@@ -2397,6 +2399,48 @@ home-new-works-ask = { $count ->
    *[other] Find newer works that cite the same references as “{ $label }”? OpenAlex gets the { $count } DOIs below and the dates to search, never the document, its name or your label.
 }
 home-new-works-searching = Looking for new related works…
+# Citations that came along with a copied paragraph. $file is a .bib file, $title and $here are titles, $key and $now citation keys.
+carry-none = No line with a citation stands in both documents. Copy the paragraph first, and leave it as it was.
+carry-right = { $count ->
+    [one] The copied line cites the right papers in { $file }.
+   *[other] All { $count } copied lines cite the right papers in { $file }.
+}
+carry-add = { $count ->
+    [one] Add 1 paper to { $file }.
+   *[other] Add { $count } papers to { $file }.
+}
+carry-change = { $count ->
+    [one] Change keys on 1 copied line.
+   *[other] Change keys on { $count } copied lines.
+}
+carry-added = { $count ->
+    [one] Added 1 paper to { $file }.
+   *[other] Added { $count } papers to { $file }.
+}
+carry-changed = { $count ->
+    [one] Changed keys on 1 copied line.
+   *[other] Changed keys on { $count } copied lines.
+}
+carry-clash = “{ $key }” is “{ $here }” here. The copied lines mean “{ $title }”, so they cite it as “{ $now }”.
+carry-other-key = “{ $title }” is “{ $now }” here, not “{ $key }”.
+carry-unknown = The other document’s bibliography doesn’t have { $keys } either.
+cli-carry-confirm = To do this, add --confirm { $token }
+cli-carry-undo = To take it back: ibis bib undo { $file } { $token }
+home-carry = Bring Citations from Another Text…
+home-carry-help = After you paste a paragraph from another text, add the papers it cites and fix keys that name another paper here.
+home-carry-ask = Which text did you copy from? Ibis looks for lines with citations that stand in both.
+home-carry-found = { $count ->
+    [one] { $document }: 1 copied line
+   *[other] { $document }: { $count } copied lines
+}
+home-carry-file = The other text
+home-carry-no-file = Enter the full path of a LaTeX, Markdown or Typst file.
+home-carry-show = Show What Changes
+home-carry-show-help = See which papers and keys change. Nothing is written yet.
+home-carry-do = Bring Citations Along
+home-carry-do-help = Write both files as shown. One Undo takes everything back.
+home-carry-done = The copied lines in { $document } cite the right papers.
+home-carry-line = Line { $line }: { $after }
 # A report on a grant, compared with the papers Crossref lists for the award number.
 home-grant-report = Compare with a Grant…
 home-grant-report-help = See which papers that name a grant are missing from this document.

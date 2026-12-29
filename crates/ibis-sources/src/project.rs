@@ -99,7 +99,7 @@ impl std::fmt::Debug for ProjectBibliography {
 }
 
 impl ProjectBibliography {
-    fn from_text(path: &Path, text: &str) -> Result<Self, ProjectProblem> {
+    pub fn from_text(path: &Path, text: &str) -> Result<Self, ProjectProblem> {
         let keys = scan::scan(text.trim_start_matches('\u{feff}'));
         let loaded = file::parse_for_project(path, text).map_err(ProjectProblem::from)?;
         let records = loaded
@@ -118,6 +118,15 @@ impl ProjectBibliography {
             keys,
             records,
             digest: digest(text),
+        })
+    }
+
+    /// The one work citing `key` means: its own entry's, or that of the only
+    /// entry which names it in `ids`.
+    pub fn work(&self, key: &str) -> Option<&Record> {
+        self.records.get(key).or_else(|| {
+            let mut others = self.records.values().filter(|record| record.answers_to(key));
+            others.next().filter(|_| others.next().is_none())
         })
     }
 
