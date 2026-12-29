@@ -7,6 +7,33 @@ import XCTest
 
 final class PickerTests: XCTestCase {
     @MainActor
+    func testPickerSafetyRequiresTheSameDocumentAndCommittedInput() {
+        typealias Document = SceneDriver.DocumentIdentity
+        let first = Document(file: URL(filePath: "/Invented/one.txt"), title: nil)
+        XCTAssertNotEqual(first, Document(file: URL(filePath: "/Invented/two.txt"), title: nil))
+        XCTAssertNotEqual(Document(file: nil, title: "One"), Document(file: nil, title: "Two"))
+        for name in ["insertNewline:", "cancelOperation:", "insertLineBreak:"] {
+            XCTAssertFalse(CitationWindow.pickerCommand(NSSelectorFromString(name), marked: true))
+            XCTAssertTrue(CitationWindow.pickerCommand(NSSelectorFromString(name), marked: false))
+        }
+        XCTAssertFalse(CitationWindow.pickerCommand(NSSelectorFromString("insertText:"), marked: false))
+    }
+
+    @MainActor
+    func testPickerSafetyWaitsForPasteAndReportsAnInterveningCopyAsUnknown() async {
+        for lost in [false, true] {
+            var count = 12
+            var waited = false
+            let receipt = await SceneDriver.waitForPaste(current: { count == 12 }, wait: {
+                waited = true
+                if lost { count += 1 }
+            })
+            XCTAssertTrue(waited)
+            XCTAssertEqual(receipt, lost ? .unknown(uncertainty: .noAnswer) : .pasteSent)
+        }
+    }
+
+    @MainActor
     func testResultRowSpeaksAvailableDatesAfterTheByline() {
         for date in [nil, "read 2025-03-04"] as [String?] {
             let row = PickerRow(about: nil, authorCount: 2, authors: ["Jon Aster", "Lena Brook"],

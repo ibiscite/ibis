@@ -96,6 +96,11 @@ impl Session {
         let Some(s) = self.screens.iter().find(|s| s.number == number) else {
             return Press::Cancel;
         };
+        let chooses = matches!(&touch, PickerTouch::Button { id, .. } if id != "escape")
+            || matches!(touch, PickerTouch::Mark { .. });
+        if chooses && s.filter.as_deref() != self.menu.as_ref().map(Menu::filter) {
+            return Press::Cancel;
+        }
         match touch {
             PickerTouch::Selected { text }
                 if s.typing == 0 && !text.trim().is_empty() && crate::picker::details::accepts_query(&text) =>
@@ -213,6 +218,9 @@ impl Session {
                 close: None,
             });
         };
+        if let Some(words) = self.excerpt.as_ref().and_then(|e| e.before()) {
+            message(words, vec![]);
+        }
         if let Some(reason) = self.refused {
             message(say(reason), vec![]);
         } else if let Some(change) = &self.correction {
@@ -262,7 +270,32 @@ impl Session {
             );
         }
         for status in screen.status.iter().chain(status) {
-            message(status.text.clone(), vec![]);
+            if status.cause == PickerProblemKind::NoCitationKey
+                && let Some(token) = self.key_offer()
+            {
+                let keys = &self.known.keys;
+                let text = if let [one] = keys.as_slice()
+                    && let Some(title) = status.subject.as_deref()
+                {
+                    crate::catalogue::say(language, "picker-key-offer", &[("title", title), ("key", &one.key)])
+                } else {
+                    let names = keys.iter().map(|k| k.key.as_str()).collect::<Vec<_>>().join(", ");
+                    crate::catalogue::count_with(language, "picker-keys-offer", keys.len(), &[("keys", &names)])
+                        .unwrap_or_else(|| status.text.clone())
+                };
+                message(
+                    text,
+                    vec![button(
+                        "save-keys",
+                        say("picker-save-citation-keys"),
+                        vec![],
+                        None,
+                        Press::SaveKeys(token),
+                    )],
+                );
+            } else {
+                message(status.text.clone(), vec![]);
+            }
         }
         let unavailable = self
             .person
@@ -275,6 +308,29 @@ impl Session {
             && let Some(text) = crate::catalogue::count_in(language, "picker-citation-missing", unavailable)
         {
             message(text, vec![]);
+        }
+        if self.proposals > 0
+            && self.menu.is_none()
+            && self.panel.is_none()
+            && self.review.is_none()
+            && self.paper.is_none()
+            && let Some(text) = crate::catalogue::count_in(language, "ai-add-to-confirm", self.proposals)
+        {
+            let review = button(
+                "review-proposals",
+                say("picker-native-review-additions"),
+                vec![],
+                None,
+                Press::Command(ibis_core::contract::picker::PickerActionId::ReviewAiAdditions),
+            );
+            says.push(PickerSay {
+                outside: None,
+                id: self.proposals as u64,
+                text,
+                buttons: vec![review],
+                kind: PickerSayKind::Offer,
+                close: None,
+            });
         }
         if let Some(text) = &self.confirmation {
             says.push(PickerSay {
@@ -594,7 +650,70 @@ impl Session {
                 count: None,
             }
         });
-        let clue = if let Some(fact) = &self.fact
+        let hint = self.fact.as_ref().and_then(|fact| self.known.hint(fact, language));
+        let clue = if let Some(doc) = self.suggested_document() {
+            let check = button(
+                "document-library",
+                say(if doc.file().is_some() {
+                    "picker-manuscript-use"
+                } else {
+                    "preview-open"
+                }),
+                vec![],
+                None,
+                Press::Inspect(doc.clone()),
+            );
+            let hide = button("dismiss-clue", say("picker-dismiss"), vec![], None, Press::DismissClue);
+            Some(PickerClue {
+                title: doc.title(language),
+                detail: doc
+                    .file()
+                    .and_then(|p| p.file_name())
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                buttons: vec![check, hide],
+            })
+        } else if let Some(known::Hint::NewPdf(pdf)) = hint {
+            let mut actions = vec![];
+            if self.save_entry {
+                actions.push(button(
+                    "review-pdf",
+                    say("picker-add-reference"),
+                    vec![],
+                    None,
+                    Press::ReviewPdf(pdf.clone()),
+                ));
+            }
+            actions.push(button(
+                "dismiss-clue",
+                say("picker-dismiss"),
+                vec![],
+                None,
+                Press::DismissClue,
+            ));
+            Some(PickerClue {
+                title: pdf.record["title"].as_str().unwrap_or_default().to_owned(),
+                detail: if self.save_entry {
+                    say("picker-online-attachment")
+                } else {
+                    say("picker-save-unavailable")
+                },
+                buttons: actions,
+            })
+        } else if let Some(known::Hint::Message(text)) = hint {
+            Some(PickerClue {
+                title: text.clone(),
+                detail: String::new(),
+                buttons: vec![button(
+                    "dismiss-clue",
+                    say("picker-dismiss"),
+                    vec![],
+                    None,
+                    Press::DismissClue,
+                )],
+            })
+        } else if let Some(fact) = &self.fact
             && let Some(row) = self.known.clue(fact, language)
         {
             let (label, detail) = match fact {
@@ -631,6 +750,36 @@ impl Session {
                 detail: text.clone(),
                 buttons: vec![search, hide],
             })
+        } else if !self.repeats.is_empty()
+            && self.person.field.is_empty()
+            && self.person.draft.is_empty()
+            && self.correction.is_none()
+            && self.refused.is_none()
+            && self.menu.is_none()
+            && self.sent().is_none()
+            && self.unknown().is_none()
+            && self.review.is_none()
+            && self.paper.is_none()
+        {
+            let actions = self
+                .repeats
+                .iter()
+                .enumerate()
+                .map(|(at, (label, draft))| {
+                    button(
+                        &format!("cited-{at}"),
+                        label.clone(),
+                        vec![],
+                        None,
+                        Press::Reopen(draft.clone()),
+                    )
+                })
+                .collect();
+            Some(PickerClue {
+                title: say("picker-cited-heading"),
+                detail: String::new(),
+                buttons: actions,
+            })
         } else {
             None
         };
@@ -643,7 +792,11 @@ impl Session {
             if let Some(record) = &rows.entry {
                 let save = button(
                     "save-entry",
-                    say("picker-online-confirm-save"),
+                    say(if self.zotero {
+                        "picker-online-zotero"
+                    } else {
+                        "picker-online-confirm-save"
+                    }),
                     vec![],
                     None,
                     Press::Review(record.clone()),
@@ -702,17 +855,27 @@ impl Session {
                 close: escape.clone(),
             });
         }
-        if let Some((_, preview)) = &self.review {
+        if let Some((_, preview, _)) = &self.review {
             let confirm = button(
                 "confirm-save",
-                say("picker-online-confirm-save"),
+                say(if self.zotero {
+                    "picker-online-zotero"
+                } else {
+                    "picker-online-confirm-save"
+                }),
                 vec![],
                 None,
                 Press::Confirm(preview.changes.confirm.clone()),
             );
             panel = Some(PickerPanel::Ask {
-                title: say("picker-online-bibtex"),
-                text: vec![preview.contents.clone()],
+                title: say(if self.zotero {
+                    "picker-online-zotero"
+                } else {
+                    "picker-online-bibtex"
+                }),
+                text: std::iter::once(preview.contents.clone())
+                    .chain(preview.attachment.clone())
+                    .collect(),
                 changes: Some(preview.changes.clone()),
                 sends: None,
                 buttons: vec![confirm, escape.clone()],

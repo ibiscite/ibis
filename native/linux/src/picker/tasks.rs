@@ -66,11 +66,13 @@ impl Picker {
                 true
             }
             PickerTask::Home { page } => {
-                if page != "library" {
-                    return PickerOutcome::Failed {};
-                }
+                let action = match page.as_str() {
+                    "library" => "app.ibis-window",
+                    "added-by-ai" => "app.review-ai-additions",
+                    _ => return PickerOutcome::Failed {},
+                };
                 self.step_aside(&window);
-                self.search.activate_action("app.ibis-window", None).is_ok()
+                self.search.activate_action(action, None).is_ok()
             }
             PickerTask::Help {} => {
                 self.show_key_help(&window);

@@ -222,7 +222,7 @@ public sealed partial class PickerWindow
             Grid.GetRow(NoticeBar) != Grid.GetRow(Results))
             throw new InvalidOperationException("The receipt takes the reminder's place and leaves the list where it is.");
 
-        Draw(Scene(buttons: [more, off], panel: new PickerPanelMenu([new(["more", "format"], "Everything")], "Actions", Marked: "format")));
+        Draw(Scene(buttons: [more, off], panel: new PickerPanelMenu("", [new(["more", "format"], "Everything")], "Actions", Marked: "format")));
         if (MenuArea.Visibility != Visibility.Visible || Results.Visibility != Visibility.Collapsed || MenuList.Items.Count != 3 ||
             MenuList.SelectedItem is not ListViewItem { Tag: "format" })
             throw new InvalidOperationException("The choices lie over the list, with the engine's mark.");

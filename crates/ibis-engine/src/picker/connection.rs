@@ -4,6 +4,7 @@ mod acting;
 mod citation;
 mod delivering;
 
+pub(super) mod document;
 mod history;
 mod library;
 mod opening;
@@ -932,6 +933,8 @@ impl<'a> Connection<'a> {
         }
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
+        let manuscript = choice.and_then(|saved| self.accepted_manuscript(&request, saved));
+        let suggested = choice.and_then(|saved| document::Manuscript::offer(&request, saved));
         let mut writer_style = None;
         let writer_binding = request.writer_token.take().map_or(WriterBinding::Ordinary, |token| {
             let fresh = request.summoned.unwrap_or(!request.resume);
@@ -944,7 +947,7 @@ impl<'a> Connection<'a> {
                 })
             } else if self.writer_binding.token() == Some(token.as_str()) {
                 writer_style = self.writer_style.take();
-                self.history_document.clone()
+                Some(self.history_document.clone())
             } else {
                 None
             };
@@ -960,22 +963,30 @@ impl<'a> Connection<'a> {
             {
                 return WriterBinding::Unverified;
             }
-            request.history_document = document.filter(|doc| {
-                asked.is_none()
-                    && choice.is_some_and(|saved| saved.portable.recent_citations() && saved.portable.word_fields())
-                    && captured.as_ref().is_none_or(|native| native.identity == doc.identity)
-            });
-            if request.history_document.is_some() {
+            if let Some(document) = document
+                && asked.is_none()
+                && choice.is_some_and(|saved| saved.portable.word_fields())
+                && !captured
+                    .as_ref()
+                    .zip(document.as_ref())
+                    .is_some_and(|(native, doc)| native.identity != doc.identity)
+            {
+                request.history_document =
+                    document.filter(|_| choice.is_some_and(|saved| saved.portable.recent_citations()));
                 WriterBinding::Verified(token)
             } else {
                 WriterBinding::Unverified
             }
         });
-        let selection = super::open_library_setting(&request, choice)?.map(|source| {
-            let mut selection = Selection::new(source, choice);
-            selection.explicit = request.file.is_some();
-            selection
-        });
+        let selection = if let Some(file) = manuscript.as_ref().and_then(document::Manuscript::file) {
+            Some(Selection::file(file.to_owned()))
+        } else {
+            super::open_library_setting(&request, choice)?.map(|source| {
+                let mut selection = Selection::new(source, choice);
+                selection.explicit = request.file.is_some();
+                selection
+            })
+        };
         let join = self
             .loading
             .as_ref()
@@ -1037,6 +1048,8 @@ impl<'a> Connection<'a> {
             self.read_library(selection.as_ref(), request.reload)?
         };
         let mut opening = Opening {
+            suggested,
+            manuscript,
             writer_change: asked,
             language: request.language,
             presentation: request.presentation,

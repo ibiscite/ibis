@@ -94,6 +94,14 @@ pub enum PickerTouch {
     CitationHere {
         citation: String,
     },
+    /// Review a match on the marked work. The engine verifies the attachment
+    /// and the words and supplies the printed label. This never sends.
+    Passage {
+        attachment: String,
+        pdf_page: u32,
+        words: String,
+        quoting: bool,
+    },
     Browser {
         url: String,
     },
@@ -361,13 +369,15 @@ pub enum PickerSayKind {
 pub enum PickerPanel {
     /// Commands, formats or files to choose from. Typing filters them, arrows move.
     Menu {
+        /// The exact filter for these results. Only activate them while the field still agrees.
+        filter: String,
         title: String,
         /// The paper it acts on.
         about: Option<String>,
         groups: Vec<PickerButtonGroup>,
         /// The marked button.
         marked: Option<String>,
-        preview: Option<super::picker::PickerFormatPreviewResult>,
+        preview: Option<Box<super::picker::PickerFormatPreviewResult>>,
     },
     /// The fields of one reference of the citation.
     Details {

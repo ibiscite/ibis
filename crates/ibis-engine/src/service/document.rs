@@ -2246,7 +2246,7 @@ mod authorities;
 mod copy;
 mod fields;
 mod placement;
-pub(crate) use fields::field_record;
+pub(crate) use fields::{bibliography_heading, field_record};
 pub use placement::{
     CitationPlace, MoveStep, PlacementRequest, PlacementResult, SpacedCitation, WordInsertion, WordParagraph,
     WordPlacement, WordSelection, WordStep, citation_spaces, plan_placement, plan_word_placement,
@@ -2268,6 +2268,7 @@ pub use pages::{
     UnresolvedReason,
 };
 mod own_bibliography;
+pub(crate) use own_bibliography::sibling_bibliography;
 pub use own_bibliography::{BibliographyName, bibliography_files};
 mod reference_set;
 mod revision;

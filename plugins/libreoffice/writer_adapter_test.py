@@ -114,17 +114,35 @@ class WriterOpeningTest(unittest.TestCase):
         self.menu["insert_for"]("c" * 32, "3100", "2", opening)
         self.edit.assert_called_once_with("insert", "c" * 32, document=self.document)
 
+    def test_an_unsaved_opening_cannot_follow_another_model(self):
+        self.document.hasLocation.return_value = False
+        self.menu["add_citation"]()
+        opening = json.loads(self.launch.call_args.kwargs["input"])
+        self.assertIsNone(opening["document"])
+        other = Mock(RuntimeUID="second")
+        self.context.getDocument.return_value = other
+        self.controller.getModel.return_value = other
+        self.menu["insert_for"]("a" * 32, "2", "1", opening["token"])
+        self.edit.assert_not_called()
+        self.context.getDocument.return_value = self.document
+        self.controller.getModel.return_value = self.document
+        self.menu["insert_for"]("b" * 32, "2", "1", opening["token"])
+        self.edit.assert_called_once_with("insert", "b" * 32, document=self.document)
+
     def test_unsaved_remote_missing_and_conflicting_documents_have_no_scope(self):
         for location in ["", "https://example.org/notes.odt", "file://server/notes.odt",
                          self.file.with_name("Missing.odt").as_uri(), "file:relative.odt"]:
             self.document.getLocation.return_value = location
             self.menu["add_citation"]()
-            self.assertEqual(self.launch.call_args.args[0], ["ibis", "toggle"])
-            self.assertIsNone(self.front.opening)
+            self.assertIsNone(json.loads(self.launch.call_args.kwargs["input"])["document"])
+            self.assertIsNone(self.front.opening[2])
         self.document.getLocation.return_value = self.file.as_uri()
+        self.launch.reset_mock()
+        self.menu["add_citation"].__globals__.update(say=Mock(), WORDS={"open-first": "Choose a document"})
         self.controller.getModel.return_value = Mock(RuntimeUID="another")
         self.menu["add_citation"]()
         self.assertIsNone(self.front.opening)
+        self.launch.assert_not_called()
         self.menu["change_citation"]()
         self.edit.assert_called_once_with("change")
         self.assertEqual(self.launch.call_args.args[0], ["ibis", "toggle"])

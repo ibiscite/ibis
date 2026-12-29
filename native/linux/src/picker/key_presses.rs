@@ -75,9 +75,14 @@ impl Picker {
             return Proceed;
         }
         // A menu's main button supersedes the citation shortcut behind it.
-        if let Some(PickerPanel::Menu { groups, marked, .. }) = &scene.panel
+        if let Some(PickerPanel::Menu { groups, marked, filter, .. }) = &scene.panel
             && mods.is_empty()
         {
+            if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::Up | gdk::Key::Down)
+                && self.filter.text().as_str() != filter.as_str()
+            {
+                return Stop;
+            }
             let focused = focus
                 .as_ref()
                 .filter(|f| f.is_ancestor(&self.panel) && f.is::<gtk::Button>())

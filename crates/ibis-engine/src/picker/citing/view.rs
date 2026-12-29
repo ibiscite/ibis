@@ -51,12 +51,14 @@ pub(in crate::picker) struct Shown {
     pub tokens: Vec<Token>,
     pub rows: Vec<Option<usize>>,
     pub panel: Option<u64>,
+    pub filter: Option<String>,
 }
 
 /// What a press that cites would take. Two are the same only when all of it is: a page or
 /// signal typed later is the one thing that may differ, so it is not in here.
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::picker) struct Offer {
+    pub excerpt: Option<Arc<super::Excerpt>>,
     pub works: Vec<Work>,
     pub front: super::Front,
     pub style: Option<String>,
@@ -200,6 +202,15 @@ impl Session {
             let original = cites.remove(0).details;
             cites[0].replacing(original);
         }
+        if let Some(for_page) = &self.excerpt
+            && let Some(label) = for_page.printed.as_deref()
+            && let Some(cite) = cites
+                .iter_mut()
+                .find(|c| c.row.id == for_page.item && c.row.cite == for_page.cite)
+        {
+            cite.details.locator = crate::picker::page_locator(label);
+            cite.page_proposed = false;
+        }
         cites
     }
 
@@ -258,7 +269,17 @@ impl Session {
                 Some(work)
             })
             .collect::<Option<_>>()?;
+        if let Some(quote) = &self.excerpt
+            && works
+                .iter()
+                .filter(|w| w.item == quote.item && w.cite == quote.cite)
+                .count()
+                != 1
+        {
+            return None;
+        }
         (!works.is_empty()).then(|| Offer {
+            excerpt: self.excerpt.clone(),
             works,
             front: self.known.front.clone(),
             keep_order: self.person.draft.keep_order,
@@ -364,6 +385,7 @@ impl Session {
                 tokens: citation.iter().map(|cite| cite.token.clone()).collect(),
                 bindings: Vec::new(),
                 panel: self.panel,
+                filter: self.menu.as_ref().map(|menu| menu.filter().to_owned()),
                 rows: shown
                     .into_iter()
                     .flat_map(|r| &r.sections)

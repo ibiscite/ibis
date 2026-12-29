@@ -77,6 +77,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             self?.chooseLibrary(missing: missing, fromPicker: true)
         }, defaults: OwnPreferences.store)
         panel.openReader = { [weak self] request in self?.showPreview(request, fromPicker: true) }
+        panel.showShortcuts = { [weak self] in
+            self?.activateAppWindow()
+            self?.settings.show(.shortcuts)
+        }
+        panel.reviewAdditions = { [weak self] in self?.showHome(list: .addedByAi) }
         panel.openSettings = { [weak self] in self?.showSettings() }
         panel.openHome = { [weak self] references in self?.showHome(references: references) }
         store.didDeliver = { [weak self] in

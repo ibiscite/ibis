@@ -63,12 +63,27 @@ impl Picker {
                 about,
                 groups,
                 marked,
+                preview,
                 ..
             }) => {
+                let mut lines: Vec<_> = about.iter().cloned().collect();
+                if let Some(preview) = preview
+                    && let (Some(sample), Some(citation)) = (&preview.sample, &preview.citation)
+                {
+                    if let Some(mark) = &sample.note_mark {
+                        lines.push(format!("{}{mark}{}\n{mark} {}", sample.before, sample.after, citation.text));
+                    } else {
+                        lines.push(format!("{} {}{}", sample.before, citation.text, sample.after));
+                    }
+                    if let Some(entry) = &preview.entry {
+                        lines.push(sample.heading.clone().unwrap_or_else(|| entry.label.clone()));
+                        lines.push(entry.text.clone());
+                    }
+                }
+                let description = lines.join("\n");
                 if let Some(old) = old
                     && let Some(PickerPanel::Menu {
                         title: old_title,
-                        about: old_about,
                         groups: old_groups,
                         marked: old_marked,
                         ..
@@ -78,15 +93,15 @@ impl Picker {
                     if title != old_title {
                         body.first_child().and_downcast::<gtk::Label>().unwrap().set_text(title);
                     }
-                    if about != old_about {
+                    {
                         let detail = body
                             .first_child()
                             .unwrap()
                             .next_sibling()
                             .and_downcast::<gtk::Label>()
                             .unwrap();
-                        detail.set_text(about.as_deref().unwrap_or_default());
-                        detail.set_visible(about.is_some());
+                        detail.set_text(&description);
+                        detail.set_visible(!description.is_empty());
                     }
                     if old_groups != groups || marked != old_marked || !reply::same_menu(old, scene, groups) {
                         let menu = body.last_child().and_downcast::<gtk::Box>().unwrap();
@@ -96,9 +111,9 @@ impl Picker {
                 }
                 let body = panel_box();
                 body.append(&heading(title));
-                let detail = label(about.as_deref().unwrap_or_default());
+                let detail = label(&description);
                 detail.add_css_class("dim-label");
-                detail.set_visible(about.is_some());
+                detail.set_visible(!description.is_empty());
                 body.append(&detail);
                 let menu = column();
                 self.groups(&menu, scene, groups, None, marked.as_deref(), None);

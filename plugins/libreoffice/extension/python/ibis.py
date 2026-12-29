@@ -481,7 +481,7 @@ def insert(*args, opening=None):
         return
     document = writer_document()
     saved = saved_document(document)
-    if saved and front.opening == (opening, document.RuntimeUID, saved):
+    if active_model(document) and front.opening == (opening, document.RuntimeUID, saved):
         edit("insert", token, document=document)
 
 
@@ -586,14 +586,20 @@ def save_for_word(*_):
         say(failed or WORDS["unfinished" if unfinished else "word-held"])
 
 
+def active_model(document):
+    """The active Writer model has a runtime identity even before its first save."""
+    try:
+        frame = XSCRIPTCONTEXT.getDesktop().getActiveFrame()  # noqa: F821
+        controller = frame.getController() if frame else None
+        return bool(document and document.RuntimeUID and controller and controller.getModel() == document)
+    except (AttributeError, DisposedException):
+        return False
+
+
 def saved_document(document):
     """Never infer a file from a title or the only window left open."""
     try:
-        if document is None or not document.hasLocation() or not document.RuntimeUID:
-            return None
-        frame = XSCRIPTCONTEXT.getDesktop().getActiveFrame()  # noqa: F821
-        controller = frame.getController() if frame else None
-        if not controller or controller.getModel() != document:
+        if not active_model(document) or not document.hasLocation():
             return None
         location = urlsplit(document.getLocation())
         if (location.scheme != "file" or location.netloc or location.query or location.fragment
@@ -621,14 +627,14 @@ def add_citation(*_):
     front = watch_front(XSCRIPTCONTEXT.getComponentContext(), document)  # noqa: F821
     front.opening = None
     saved = saved_document(document)
-    if saved:
+    if active_model(document):
         token = secrets.token_hex(16)
         front.document = document.RuntimeUID
         front.opening = (token, front.document, saved)
         properties = read_prefs(document.getDocumentProperties().getUserDefinedProperties())
         open_picker({"token": token, "document": saved, "properties": properties})
     else:
-        open_picker()
+        say(WORDS["open-first"])
 
 
 def open_picker(opening=None):

@@ -385,6 +385,10 @@ impl Additions {
         }
     }
 
+    pub(crate) fn awaiting_confirmation(&self) -> usize {
+        self.0.state.recover_lock().awaiting_confirmation
+    }
+
     pub fn set_awaiting_confirmation(&self, count: usize) {
         self.0.state.recover_lock().awaiting_confirmation = count;
     }

@@ -5,6 +5,8 @@ pub(crate) mod bib;
 pub mod bibtools;
 pub(crate) mod carry;
 pub(crate) mod change;
+mod citation_keys;
+pub(crate) use citation_keys::{SuggestedKey, offer as key_offer};
 mod edit;
 mod files;
 mod folder;

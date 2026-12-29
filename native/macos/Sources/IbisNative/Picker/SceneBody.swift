@@ -127,12 +127,11 @@ struct SceneBody: View {
 
     @ViewBuilder private func panelView(_ panel: PickerPanel, in scene: PickerScene) -> some View {
         switch panel {
-        case let .menu(_, groups, marked, preview, _):
-            if let sample = preview?.citation {
-                Text(verbatim: sample.text).lineLimit(3).textSelection(.enabled)
-            }
-            if let entry = preview?.entry {
-                Text(verbatim: entry.text).lineLimit(3).textSelection(.enabled)
+        case let .menu(_, _, groups, marked, preview, _):
+            if let page = preview?.sample, let citation = preview?.citation {
+                ScrollView {
+                    PickerSamplePage(sample: page, citation: citation, entry: preview?.entry)
+                }.frame(maxHeight: 176)
             }
             ScrollViewReader { proxy in
                 ScrollView {

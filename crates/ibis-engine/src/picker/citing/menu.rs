@@ -8,7 +8,15 @@ use ibis_core::contract::settings::PickerSize;
 
 pub(super) enum Menu {
     Commands(String, Option<String>),
-    Formats(PickerFormatMenu),
+    Formats(Box<PickerFormatMenu>, String),
+}
+
+impl Menu {
+    pub(super) fn filter(&self) -> &str {
+        match self {
+            Self::Commands(text, _) | Self::Formats(_, text) => text,
+        }
+    }
 }
 
 impl Session {
@@ -23,15 +31,15 @@ impl Session {
             .or(self.known.front.format.as_deref())
     }
 
-    pub(in crate::picker) fn show_formats(&mut self, menu: PickerFormatMenu) -> Vec<Out> {
-        self.menu = Some(Menu::Formats(menu));
+    pub(in crate::picker) fn show_formats(&mut self, menu: PickerFormatMenu, query: String) -> Vec<Out> {
+        self.menu = Some(Menu::Formats(Box::new(menu), query));
         let mut out = vec![];
         self.ask_panels(&mut out);
         out
     }
 
     fn sample_asked(&self) -> Option<known::CitationAsked> {
-        let Menu::Formats(menu) = self.menu.as_ref()? else {
+        let Menu::Formats(menu, _) = self.menu.as_ref()? else {
             return None;
         };
         let mut asked = self.citation_asked(self.citation())?;
@@ -62,7 +70,11 @@ impl Session {
     pub(super) fn run_command(&mut self, id: Id, out: &mut Vec<Out>) {
         use Id::*;
         let task = match id {
+            KeyboardHelp => PickerTask::Help {},
             Settings => PickerTask::Settings { page: None },
+            ReviewAiAdditions if self.proposals > 0 => PickerTask::Home {
+                page: "added-by-ai".into(),
+            },
             OpenIbisWindow => PickerTask::Home { page: "library".into() },
             ChooseLibrary => PickerTask::ChooseLibrary {},
             Reload => PickerTask::Reload {},
@@ -188,7 +200,9 @@ impl Session {
                     checked = Some(scene.size == PickerSize::Large);
                     Some(Press::Command(id))
                 }
-                Settings | OpenIbisWindow | ChooseLibrary | ResetPosition if !pane => Some(Press::Command(id)),
+                KeyboardHelp | Settings | OpenIbisWindow | ChooseLibrary | ResetPosition if !pane => {
+                    Some(Press::Command(id))
+                }
                 WhyFormat if self.person.draft.style.is_some() || self.why.is_some() => Some(Press::Command(id)),
                 DeliverBibliography if !pane && self.correction.is_none() => (ready
                     && self.known.citation_now().is_some_and(|c| c.bibliography.is_some()))
@@ -281,7 +295,7 @@ impl Session {
                     .filter(|id| groups.iter().any(|group| group.buttons.contains(id)));
                 say("palette-actions-title")
             }
-            Menu::Formats(formats) => {
+            Menu::Formats(formats, _) => {
                 let mut option = |key: String, label: String, press: Press, checked: Option<bool>| {
                     scene.buttons.push(PickerButton {
                         id: key.clone(),
@@ -357,11 +371,12 @@ impl Session {
         scene.format_button = None;
         scene.main = marked.clone();
         scene.panel = Some(PickerPanel::Menu {
+            filter: menu.filter().to_owned(),
             title,
             about,
             groups,
             marked,
-            preview: self.sample_asked().and_then(|q| self.known.sample(&q)),
+            preview: self.sample_asked().and_then(|q| self.known.sample(&q)).map(Box::new),
         });
     }
 }

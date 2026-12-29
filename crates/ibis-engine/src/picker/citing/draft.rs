@@ -33,14 +33,24 @@ pub(in crate::picker) enum Edit {
         order: Vec<u64>,
         keep: bool,
     },
+    Recall(Box<Edit>, bool),
     Style(Option<String>),
 }
 
 impl Edit {
+    pub(super) fn restores(&self, stale: &impl Fn(&KeptItem) -> bool) -> bool {
+        match self {
+            Self::Insert(items) => items.iter().any(|(_, i)| stale(&i.kept)),
+            Self::Recall(edit, _) | Self::Replace(_, edit) => edit.restores(stale),
+            _ => false,
+        }
+    }
+
     /// These references are in a document now: no step brings them back. False when
     /// nothing is left to do.
     pub fn forget(&mut self, gone: &[u64]) -> bool {
         match self {
+            Self::Recall(edit, _) => edit.forget(gone),
             Self::Insert(items) => {
                 items.retain(|(_, item)| !gone.contains(&item.occurrence));
                 !items.is_empty()
@@ -72,6 +82,10 @@ impl Draft {
     /// Make the edit and give the one that takes it back. None when it changes nothing.
     pub fn apply(&mut self, edit: Edit) -> Option<Edit> {
         Some(match edit {
+            Edit::Recall(edit, keep) => {
+                let inverse = self.apply(*edit)?;
+                Edit::Recall(Box::new(inverse), std::mem::replace(&mut self.keep_order, keep))
+            }
             Edit::Replace(names, insert) => {
                 let before = self.apply(Edit::Take(names))?;
                 let Some(Edit::Take(added)) = self.apply(*insert) else {
