@@ -573,6 +573,15 @@ pub(crate) struct SearchTurn<'a> {
     pub sentences: bool,
 }
 
+/// How this process reads documents, for what has no [`Engine`] at hand.
+static DOCUMENTS: std::sync::OnceLock<ibis_sources::document::DocumentReader> = std::sync::OnceLock::new();
+
+pub(crate) fn document_reader() -> Option<ibis_sources::document::DocumentReader> {
+    #[cfg(test)]
+    let _ = DOCUMENTS.set(ibis_sources::document::DocumentReader::in_process());
+    DOCUMENTS.get().cloned()
+}
+
 #[derive(Clone)]
 pub struct Engine {
     pub(crate) shared: Arc<Shared>,
@@ -855,7 +864,9 @@ impl Engine {
     /// an `ibis` executable started as `ibis __document` for each file.
     /// The engine never parses a document itself.
     pub fn with_document_reader(mut self, program: std::path::PathBuf) -> Self {
-        self.documents = Some(ibis_sources::document::DocumentReader::new(program));
+        let reader = ibis_sources::document::DocumentReader::new(program);
+        let _ = DOCUMENTS.set(reader.clone());
+        self.documents = Some(reader);
         self
     }
     /// Read documents in this process: tests only.
