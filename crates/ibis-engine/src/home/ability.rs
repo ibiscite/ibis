@@ -308,7 +308,7 @@ impl Work {
             .engine
             .run_ability(&request, self.words.0, Origin::Window(None), &self.cancel)
             .map_err(|error| self.words.error(error))?;
-        let AbilityAnswer::Rows(shown) = result.value else {
+        let Answer::Rows(shown) = result.value else {
             return Err(self.card_ended());
         };
         self.show_page(request, shown, comments, Some(base))
