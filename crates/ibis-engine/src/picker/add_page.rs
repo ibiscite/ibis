@@ -22,7 +22,7 @@ pub(super) fn find(
     language: Language,
     lookup: Option<&Arc<Snapshot>>,
 ) -> Option<PickerAddPage> {
-    let at = page_at.unwrap_or_else(|| entries.len().saturating_sub(1));
+    let at = page_at?;
     let last = entries.get(at)?;
     if last.details.locator.is_some() || last.locator_kind != LocatorTerm::Page {
         return None;

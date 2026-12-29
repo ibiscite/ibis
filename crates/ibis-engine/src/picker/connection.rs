@@ -119,6 +119,7 @@ pub struct Connection<'a> {
     _history_files: Option<watches::Files>,
     site: Option<AppId>,
     runner: Option<runner::Runner>,
+    last_search: String,
     pub delivery_fence: Option<&'a (dyn Fn() -> io::Result<Option<ibis_os::atomic_file::FileLock>> + Sync)>,
     home: crate::home::Session,
     /// Whose last known references the Library window shows.
@@ -205,6 +206,7 @@ impl<'a> Connection<'a> {
             _history_files: None,
             site: None,
             runner: None,
+            last_search: String::new(),
             delivery_fence: None,
             home: crate::home::Session::default(),
             last_known: None,
@@ -1064,6 +1066,7 @@ impl<'a> Connection<'a> {
                         .and_then(|loading| loading.opening.as_ref())
                         .is_some_and(|opening| opening.reload)),
             restore: request.resume,
+            summoned: !request.reload && request.summoned.unwrap_or(!request.resume),
             continuing,
             app_run: request.app_run,
         };

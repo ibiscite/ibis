@@ -423,7 +423,11 @@ fn typing_and_preedit_survive_a_late_field_assignment() {
     show(1, 0, 1);
     assert_eq!(picker.search.text(), "V");
     let text = picker.search.delegate().and_downcast::<gtk::Text>().unwrap();
+    picker
+        .pending_drag
+        .replace(Some(("previous".into(), gtk::GestureDrag::new())));
     text.emit_by_name::<()>("preedit-changed", &[&"あ"]);
+    assert!(picker.pending_drag.borrow().is_none());
     assert!(matches!(
         rx.try_recv(),
         Ok(Message::Press(PickerPress {

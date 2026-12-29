@@ -1,5 +1,7 @@
 //! The ordered side of a picker connection. Workers only answer questions.
 //! Only this thread changes the session, publishes scenes and hands out tasks.
+mod questions;
+
 use super::*;
 use crate::method::Deadline;
 use crate::picker::correction::Correction;
@@ -105,7 +107,7 @@ impl Runner {
             Some(Correction::Field { snapshot, .. }) => Some(snapshot.clone()),
             _ => None,
         };
-        let work = move || {
+        questions::start(cancel.clone(), move || {
             let _speaking = crate::catalogue::speak(language);
             // Preparing a ticket replaces the previous one. A cancelled writer
             // must never publish after its successor, even in the engine cache.
@@ -121,8 +123,7 @@ impl Runner {
             if !cancel.is_cancelled() && send.send((job, answer)).is_ok() {
                 wake();
             }
-        };
-        std::thread::spawn(work);
+        });
     }
 
     fn capture(&mut self, cx: &Connection<'_>, fact: PickerDocument, writer: bool) {
@@ -870,10 +871,12 @@ impl Runner {
                 return None;
             }
             let copy = prepared.result().copy_content(items.len())?;
+            let rich = !self.session.controls.plain_references
+                || prepared.request_form() != ibis_core::contract::CitationForm::BibliographyOnly;
             Some(ibis_core::contract::picker::PickerDragResult {
                 text: copy.text.to_owned(),
-                html: copy.html.map(str::to_owned),
-                rtf: copy.rtf.map(str::to_owned),
+                html: copy.html.filter(|_| rich).map(str::to_owned),
+                rtf: copy.rtf.filter(|_| rich).map(str::to_owned),
             })
         })
         .ok()?
@@ -1474,11 +1477,29 @@ impl Connection<'_> {
                 .field
                 .retype(earlier.session.person.field.text(), 0, opening.language);
         }
+        // Keep only the person's own search, in this picker, across completed
+        // citations. Never replace an unfinished draft or a document edit.
+        if !session.controls.remember_search {
+            self.last_search.clear();
+        }
+        let recall = opening.summoned
+            && !self.last_search.is_empty()
+            && !self.sample
+            && !self.memory_only_draft
+            && self.choose.is_none()
+            && document.is_none()
+            && session.person.field.is_empty()
+            && session.person.draft.is_empty()
+            && session.correction.is_none()
+            && sent.is_none();
+        if recall {
+            session.person.field.retype(&self.last_search, 0, opening.language);
+        }
         let set = (!session.person.field.is_empty()).then(|| PickerSetText {
             id: crate::picker::next_offer(),
             after: 0,
             text: session.person.field.text().to_owned(),
-            selected: false,
+            selected: recall,
         });
         // Library reading and processor construction can run in parallel.
         // Key formats leave the formatter worker unstarted.
@@ -1705,6 +1726,15 @@ impl Connection<'_> {
                 && let Some(source) = self.source().cloned()
             {
                 self.start_check(&source);
+            }
+            if r.session.controls.remember_search
+                && !self.sample
+                && !self.memory_only_draft
+                && self.choose.is_none()
+                && r.session.correction.is_none()
+                && typed.number > r.session.person.field.number()
+            {
+                self.last_search.clone_from(&typed.text);
             }
             r.step(
                 self,

@@ -359,17 +359,32 @@ impl Session {
         })
     }
 
+    fn page_offer(&self, cites: &[Cite]) -> Option<usize> {
+        let at = self
+            .person
+            .focus
+            .as_ref()
+            .and_then(|target| cites.iter().position(|c| &c.token == target))
+            .or_else(|| cites.len().checked_sub(1))?;
+        let item = &cites[at].row.id;
+        let quoted = self
+            .known
+            .rows_now(&self.person)
+            .is_some_and(|r| r.quoted.contains(item))
+            || self.excerpt.as_ref().is_some_and(|e| e.item == *item);
+        let mut works = self.repeats.iter().flat_map(|(_, d)| &d.items).peekable();
+        let usual = works.peek().is_some()
+            && works.clone().filter(|i| i.details.locator.is_some()).count() * 2 >= works.count();
+        (self.controls.always_add_page || quoted || usual).then_some(at)
+    }
+
     /// The question for the citation as it stands, once its papers are settled.
     pub(super) fn citation_asked(&self, cites: Vec<Cite>) -> Option<CitationAsked> {
         let draft = &self.person.draft;
         let front = &self.known.front;
         Some(CitationAsked {
             lookup: self.unsaved_hit.clone(),
-            page_at: self
-                .person
-                .focus
-                .as_ref()
-                .and_then(|target| cites.iter().position(|c| &c.token == target)),
+            page_at: self.page_offer(&cites),
             cites: cites.into_iter().map(Asked).collect(),
             format: self.current_style()?.to_owned(),
             form: front.form,

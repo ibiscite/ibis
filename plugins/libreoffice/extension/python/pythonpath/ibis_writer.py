@@ -427,15 +427,16 @@ def part(text, start, skip, size):
 
 def restore_weight(cursor, original, bold):
     """Keep the weight on unchanged words, never on a replacement name."""
-    from difflib import SequenceMatcher
-    current = cursor.String
-    for old, new, count in SequenceMatcher(None, original, current, autojunk=False).get_matching_blocks():
-        start = length(original[:old])
-        end = start + length(original[old:old + count])
+    # A character diff could turn bold Vale into partly bold Hale.
+    before, after = (re.findall(r"\w+|\W", text) for text in (original, cursor.String))
+    for old, new, count in SequenceMatcher(None, before, after).get_matching_blocks():
+        start = length("".join(before[:old]))
+        end = start + length("".join(before[old:old + count]))
+        shift = length("".join(after[:new])) - start
         for offset, text, weight in bold:
             low, high = max(start, offset), min(end, offset + length(text))
             if low < high:
-                span = part(cursor.getText(), cursor.getStart(), length(current[:new]) + low - start, high - low)
+                span = part(cursor.getText(), cursor.getStart(), low + shift, high - low)
                 span.CharWeight = weight
 
 

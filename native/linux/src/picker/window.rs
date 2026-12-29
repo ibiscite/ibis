@@ -253,11 +253,12 @@ impl Picker {
             self.install_text_keys(&text);
             text.connect_preedit_changed(move |_, preedit| {
                 let Some(picker) = weak.upgrade() else { return };
-                // A held Return must stop even before the input method commits text.
+                // Stop a drag and a held Return before the input method commits text.
                 if !picker.composing.replace(!preedit.is_empty())
                     && !preedit.is_empty()
                     && let Some(at) = picker.drawn()
                 {
+                    picker.cancel_drag();
                     picker.press(at, PickerTouch::Composing {});
                 }
                 // GTK commits the preedit after clearing it. Let that change take its

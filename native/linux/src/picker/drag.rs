@@ -36,7 +36,6 @@ impl Picker {
     pub(super) fn cancel_drag(&self) {
         self.pending_drag.take();
         if let Some(drag) = self.active_drag.upgrade() {
-            self.active_drag.set(None);
             drag.emit_by_name::<()>("cancel", &[&gdk::DragCancelReason::UserCancelled]);
         }
     }
@@ -72,6 +71,7 @@ impl Picker {
                 && widget.drag_check_threshold(0, 0, dx as i32, dy as i32)
                 && let Some((at, row)) = start.take()
                 && let Some(picker) = weak.upgrade()
+                && !picker.composing.get()
                 && picker.drawn() == Some(at)
                 && picker
                     .scene
@@ -124,7 +124,8 @@ impl Picker {
         let weak = Rc::downgrade(self);
         let finish = move |drag: &gdk::Drag, success| {
             if let Some(picker) = weak.upgrade() {
-                if picker.active_drag.upgrade().as_ref() != Some(drag) && success {
+                // A late cancellation belongs to this drag alone.
+                if picker.active_drag.upgrade().as_ref() != Some(drag) {
                     return;
                 }
                 picker.active_drag.set(None);

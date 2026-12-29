@@ -250,6 +250,7 @@ pub(in crate::picker) struct Rows {
     pub source: Option<Arc<ibis_core::contract::Snapshot>>,
     /// The words that found the last part's papers.
     pub words: String,
+    pub quoted: Vec<ItemRef>,
     passages: Option<(crate::service::PassageRequest, u64)>,
     fallback: Option<crate::picker::near::Sample>,
     pub entry: Option<Entry>,
@@ -346,6 +347,7 @@ impl Rows {
             scopes: vec![],
             disclosure: None,
             passages: found.passages,
+            quoted: found.evidence.quoted,
             fallback: found.sample,
             words: found.words.trim().to_owned(),
             picks: Arc::new(picks),

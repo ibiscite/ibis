@@ -12,6 +12,7 @@ pub(super) struct Opening {
     pub(super) presentation: Option<PickerPresentation>,
     pub(super) reload: bool,
     pub(super) restore: bool,
+    pub(super) summoned: bool,
     pub(super) continuing: bool,
     pub(super) app_run: Option<String>,
 }

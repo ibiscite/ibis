@@ -454,6 +454,7 @@ fn an_unreadable_record_restores_the_shelf_and_warns_instead_of_sending() {
 #[test]
 fn a_pane_inserts_the_reviewed_page_in_its_documents_style() {
     let rig = Switching::new();
+    rig.file("settings.json", r#"{"always_add_page":true}"#);
     let mut p = books(&rig);
     let opening = p.open_with(json!({"language":"en-US","presentation":{"word_pane":true}}));
     let first = p.scene();
@@ -2525,6 +2526,29 @@ fn choosing_another_bib_requires_review_of_that_file() {
     p.press(&first, button("confirm-save"), 1);
     let _ = p.scene();
     assert!(!std::fs::read_to_string(path).unwrap().contains("Northern Caves"));
+}
+
+#[test]
+fn remembered_search_is_selected_and_never_replaces_new_typing() {
+    let rig = Switching::new();
+    rig.file(
+        "settings.json",
+        r#"{"remember_search":true,"commands_in_search":false}"#,
+    );
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "settings");
+    assert!(!p.scene().footer.iter().any(|id| id == "cmd-Settings"));
+    p.type_in(opening, 2, "atlas");
+    p.type_in(opening, 1, "tide");
+    assert!(p.scene().citation.as_ref().unwrap().add_page.is_none());
+    let again = p.open(false);
+    let scene = p.scene();
+    let recalled = scene.field.set.as_ref().unwrap();
+    assert!(recalled.selected && recalled.text == "atlas" && recalled.after == 0);
+    p.type_in(again, 1, "tide");
+    p.press(&scene, button("cite"), 1);
+    assert_eq!(p.scene().citation.as_ref().unwrap().references[0].label, "Tide Tables");
 }
 
 #[test]
