@@ -101,6 +101,7 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
         let step = Step {
             document: Document::Invented { path: path.clone() },
             edits: edits.into(),
+            relies: vec![],
             mark: Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes()),
         };
         Site {
@@ -134,6 +135,16 @@ impl Carrier for Memory<'_> {
             now: step.edits.iter().map(|e| p.now(e)).collect(),
             marked: p.mark.as_ref() == Some(&step.mark),
         }))
+    }
+    fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError> {
+        let of = |text: &str| Fingerprint::of_bytes(text.as_bytes());
+        page(self.0, |p| {
+            let mut lines = p.words.split_inclusive('\n');
+            Ok(match spot {
+                "" => Some(of(&p.words)),
+                _ => lines.find(|s| s.starts_with(&format!("{spot} "))).map(of),
+            })
+        })
     }
     fn mark(&self, _: &[Move<'_>]) -> Result<Fingerprint, WriteError> {
         page(self.0, |p| {
@@ -226,6 +237,9 @@ impl Carrier for Watch<'_> {
         self.at("looked");
         seen
     }
+    fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError> {
+        self.1.print(spot)
+    }
     fn mark(&self, moves: &[Move<'_>]) -> Result<Fingerprint, WriteError> {
         self.1.mark(moves)
     }
@@ -287,6 +301,8 @@ fn stopped<T>(f: impl FnOnce() -> T) {
 impl Trial {
     fn change(&self) -> Change {
         Change {
+            action: "invent".into(),
+            title: "Invent".into(),
             proposed_by: None,
             answers: None,
             yes: Fingerprint::of_bytes(b"shown"),
@@ -310,7 +326,7 @@ impl Trial {
             Ok(())
         };
         let lock = self.files.lock().unwrap();
-        self.book.make(&lock, self.change(), &check).unwrap()
+        self.book.make(&lock, self.change(), &check).unwrap().change
     }
     fn undo(&self, id: &Fingerprint) -> Result<Vec<String>, WriteError> {
         let lock = self.files.lock().unwrap();

@@ -3,6 +3,7 @@ use super::*;
 use crate::abilities::{self, Ability, Takes};
 use crate::home::card::Held;
 use ibis_core::contract::ability::{AbilityOffer, ShownChange, ShownEdit};
+use ibis_core::contract::write::Claim;
 
 #[derive(Clone)]
 pub(super) struct Proposed {
@@ -75,9 +76,13 @@ impl Work {
         };
         if agreed {
             *self.card.recover_lock() = None;
+            let whole = Claim::all_done(&change.claims);
             return Ok(HomeResult::LibraryChanged {
-                problem: false,
-                message: self.words.with("home-change-made", &[("change", &change.title)]),
+                problem: !whole,
+                message: match whole {
+                    true => self.words.with("home-change-made", &[("change", &change.title)]),
+                    false => crate::catalogue::left(Some(self.words.0), &[], &change.claims).unwrap_or_default(),
+                },
                 items: Vec::new(),
                 undo: change.made.and_then(|made| self.undoable(&made)),
             });
