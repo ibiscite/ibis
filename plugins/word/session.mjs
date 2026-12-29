@@ -1,4 +1,6 @@
 // The Word pane's picker session: the same turns the desktop pickers send.
+import { TimedOut } from "./client.mjs";
+import { deadlineMs } from "./deadlines.generated.mjs";
 
 export async function excelSelection(office, nowhere) {
   const cells = await new Promise((resolve, reject) => office.context.document.getSelectedDataAsync(
@@ -106,17 +108,96 @@ export function pickerSession(opening, call, unavailable, { follow }) {
     queue = turn.catch(() => {});
     return turn;
   }
+  function press(scene, what) {
+    if (!scene || scene.opening !== connection?.opening) return Promise.reject(Error(unavailable));
+    return send(connection, "picker/press", {opening: scene.opening, scene: scene.number, what});
+  }
+
+  // Either the reply or its drawing can arrive first. A pending drawing is
+  // followed by a refusal or by the drawing after the delivery's receipt.
+  function act(scene, what) {
+    const link = connection;
+    if (!link || link.controller.signal.aborted || link.action) return Promise.reject(Error(unavailable));
+    return new Promise((resolve, reject) => {
+      const signal = link.controller.signal;
+      const failed = () => reject(Error(unavailable));
+      signal.addEventListener("abort", failed, {once: true});
+      let first;
+      const action = link.action = {
+        check() {
+          const next = link.latest;
+          if (first == null || !next || next.number < first || next.pane === "pending"
+              || next.searching || next.citation?.writing) return;
+          if (action.error) reject(action.error);
+          else resolve(next);
+        },
+        timer: setTimeout(() => {
+          // Retire this stream. A delayed task must never write on a retry.
+          link.controller.abort();
+        }, deadlineMs["picker/press"]),
+        failed,
+      };
+      press(scene, what).then(reply => {
+        first = reply.scene;
+        if (first == null) failed();
+        else action.check();
+      }, error => {
+        reject(error);
+        link.controller.abort();
+      });
+    }).then(async next => {
+      if (link.action.written) await view.written?.(link.action.result);
+      return next;
+    }).finally(() => {
+      clearTimeout(link.action.timer);
+      link.controller.signal.removeEventListener("abort", link.action.failed);
+      link.action = null;
+    });
+  }
+
+  async function deliver(link, delivery) {
+    // Leave time for picker/done. A late formatting answer cannot start a
+    // write, and a write Word might have made must never be offered as safe to retry.
+    const budget = deadlineMs["picker/done"] - 1000;
+    const until = performance.now() + budget;
+    let started = false, over = false, timer;
+    const begin = () => {
+      if (over || performance.now() >= until || link !== connection || link.controller.signal.aborted)
+        throw new TimedOut(unavailable);
+      const previous = started;
+      started = true;
+      return () => { started = previous; };
+    };
+    try {
+      const expired = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new TimedOut(unavailable)), budget);
+      });
+      const result = await Promise.race([view.write(delivery, begin), expired]);
+      if (link.action) Object.assign(link.action, {written: true, result});
+      return {outcome: delivery.word ? "word-inserted" : "paste-sent"};
+    } catch (error) {
+      if (started) error.unconfirmed = true;
+      const failure = !started && error instanceof TimedOut ? new NothingAdded(unavailable) : error;
+      if (link.action) link.action.error = failure;
+      else view.failed(failure);
+      return started ? {outcome:"unknown", uncertainty:"no-answer"} : {outcome:"write-failed"};
+    } finally {
+      over = true;
+      clearTimeout(timer);
+    }
+  }
+
   async function listen(link) {
     const response = await follow(link.session, link.controller.signal);
     if (!response.ok || !response.body) throw Error(unavailable);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
-    while (link === connection) {
+    while (link === connection && !link.controller.signal.aborted) {
       const {value, done} = await reader.read();
       if (done) throw Error(unavailable);
       buffer += value;
       if (buffer.length > 16 * 1024 * 1024) throw Error(unavailable);
-      while (buffer.includes("\n") && link === connection) {
+      while (buffer.includes("\n") && link === connection && !link.controller.signal.aborted) {
         const end = buffer.indexOf("\n");
         const event = JSON.parse(buffer.slice(0,end));
         buffer = buffer.slice(end+1);
@@ -128,28 +209,20 @@ export function pickerSession(opening, call, unavailable, { follow }) {
             link.set = set.id;
             view.assign(set);
           }
+          link.latest = scene;
           view.draw(scene);
+          link.action?.check();
         }
         if (event.kind !== "task" || event.task.opening !== link.opening || link.received.has(event.task.id)) continue;
         const {id,task} = event.task;
         link.received.add(id);
         let outcome = {outcome:"done"};
         if (task.task === "deliver") {
-          let started = false;
-          const begin = () => {
-            if (link !== connection || link.controller.signal.aborted) throw Error(unavailable);
-            started = true;
-            return () => { started = false; };
-          };
-          let effect;
-          try {
-            await view.write(task.delivery,begin);
-            effect = {outcome:task.delivery.word ? "word-inserted" : "paste-sent"};
-          } catch (error) {
-            view.failed(error);
-            effect = started ? {outcome:"unknown", uncertainty:"no-answer"} : {outcome:"stopped"};
+          if (link.action) {
+            clearTimeout(link.action.timer);
+            link.action.timer = setTimeout(() => link.controller.abort(), deadlineMs["picker/done"] * 2);
           }
-          outcome = {outcome:"delivered",effect};
+          outcome = {outcome: "delivered", effect: await deliver(link, task.delivery)};
         } else if (task.task === "chosen") view.choose(task.works);
         else if (task.task === "reload") { await open(); return; }
         else if (task.task === "close") view.assign({text:""});
@@ -168,18 +241,15 @@ export function pickerSession(opening, call, unavailable, { follow }) {
       if (link !== connection) return;
       link.controller.abort();
       connection = null;
-      view.failed(Error(unavailable));
+      if (!link.action) view.failed(Error(unavailable));
     });
     return result;
   }
   return {
     open, watch: handlers => {view=handlers;},
     close: () => {connection?.controller.abort();connection=null;},
-    type: text => send(connection, "picker/typed", {opening:connection.opening,number:++connection.typed,text}),
-    press: (scene,what) => {
-      if (!scene || scene.opening !== connection?.opening) return Promise.reject(Error(unavailable));
-      return send(connection,"picker/press",{opening:scene.opening,scene:scene.number,what});
-    },
+    type: text => !connection ? Promise.reject(Error(unavailable)) : send(connection, "picker/typed", {opening:connection.opening,number:++connection.typed,text}),
+    press, act,
   };
 }
 
@@ -194,7 +264,7 @@ export async function afterRepair(message, rescan, failed) {
   }
 }
 
-/** The time for a citation ran out before anything was written. Unless `retire` is set, the session and its citation stay. */
+/** The time for a citation ran out before anything was written. */
 export class NothingAdded extends Error {
   code = "nothing-added";
 }

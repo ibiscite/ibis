@@ -526,14 +526,14 @@ export function mountPane(page, office, word, host, platform) {
 
   // The picker's search, rows and keys over one engine session. The Cite
   // view and Swap's search for a replacement draw the same rows.
-  function pickerView(session, box, list, empty, {choose, chooseLabel, shown, write}) {
+  function pickerView(session, box, list, empty, {choose, chooseLabel, shown, write, written}) {
     const input = box.control;
     const clear = box.querySelector("fluent-button");
     let scene, pendingInput;
     const filter = element("input", "picker-filter");
     filter.type = "search";
     filter.hidden = true;
-    box.after(filter);
+
     filter.addEventListener("input", event => {
       if (!event.isComposing) void press({touch: "filter", text: filter.value});
     });
@@ -553,12 +553,22 @@ export function mountPane(page, office, word, host, platform) {
     const press = (what, drawn = scene) => session.press(drawn, what).catch(showError);
     const click = (id, on, drawn = scene) => {
       if (id !== "escape" && drawn?.panel?.panel === "menu" && drawn.panel.filter !== filter.value) return;
-      return id && press({touch:"button", id, on}, drawn);
+      if (!id || busy) return;
+      const what = {touch:"button", id, on};
+      if (["cite", "cite-row", "again", "add"].includes(id)) {
+        const trigger = choose ? box : id === "add" ? addButton : insert;
+        return perform(trigger, async () => {
+          const next = choose ? await session.act(drawn, what) : await citePress(drawn, what);
+          if (next?.says[0]?.outside) showError(Error(next.says[0].outside));
+        }, () => input);
+      }
+      return press(what, drawn);
     };
     function draw(next) {
       scene = next;
       const menu = scene.panel?.panel === "menu";
       if (menu && filter.hidden) {
+        box.after(filter);
         filter.value = "";
         filter.hidden = false;
         filter.setAttribute("aria-label", scene.panel.title);
@@ -566,6 +576,7 @@ export function mountPane(page, office, word, host, platform) {
         filter.focus();
       } else if (!menu && !filter.hidden) {
         filter.hidden = true;
+        filter.remove();
         input.focus();
       }
       if (pendingInput !== undefined) {
@@ -611,7 +622,7 @@ export function mountPane(page, office, word, host, platform) {
       shown?.(scene,rows()[scene.marked]);
     }
     session.watch({
-      draw, write, failed:showError,
+      draw, write, written, failed:showError,
       assign: set => {
         if (composing() || pendingInput !== undefined) return;
         box.value = set.text;
@@ -632,7 +643,7 @@ export function mountPane(page, office, word, host, platform) {
     input.addEventListener("compositionstart", () => {if(scene) void press({touch:"composing"});});
     clear.onclick=()=>{box.value="";search();input.focus();};
     input.addEventListener("keydown", event => {
-      if (!scene || composing() || event.isComposing || event.keyCode===229) return;
+      if (busy || !scene || composing() || event.isComposing || event.keyCode===229) return;
       if (["ArrowDown","ArrowUp"].includes(event.key)) {
         event.preventDefault();
         void press({touch:"move",steps:event.key==="ArrowDown"?1:-1});
@@ -837,7 +848,7 @@ export function mountPane(page, office, word, host, platform) {
   // The engine's citation: what Return cites, and the references added to it.
   const preview = get("preview");
   const notes = get("picker-notes");
-  let edited, styleOpening;
+  let edited, editedLocator, styleOpening;
   function showCitation(scene, highlighted) {
     const refs = scene.citation?.references ?? [];
     get("basket-items").replaceChildren(...refs.flatMap((ref,reference) => {
@@ -891,7 +902,14 @@ export function mountPane(page, office, word, host, platform) {
     }
     edited=ref?.id;
     options.hidden=!ref;
-    get("locator").hidden = !ref;
+    const target = refs.at(-1);
+    const inline = !scene.panel && target && !target.added;
+    if (!ref && (editedLocator !== target?.id || !inline)) {
+      citeLocator.set(null);
+      if (inline) citeLocator.label(target.label);
+    }
+    editedLocator = inline ? target.id : undefined;
+    get("locator").hidden = !ref && !inline;
     more.disabled = !refs.length || (!!scene.panel && !ref);
     more.setAttribute("aria-expanded",String(!!ref));
     insert.disabled=!scene.main || !!scene.panel;
@@ -911,12 +929,32 @@ export function mountPane(page, office, word, host, platform) {
     shown:showCitation,
     async write({action,word,text,before},beginWrite) {
       if(action!=="send-to-editor") throw Error(words.unavailable);
-      const result=word ? await writeDocument("insert",citationValues(word),before,beginWrite)
-        : await withWord(async doc=>{await doc.type((before??"")+text,beginWrite);return {written:1,kept:[]};});
+      return word ? writeDocument("insert",citationValues(word),before,beginWrite)
+        : withWord(async doc=>{await doc.type((before??"")+text,beginWrite);return {written:1,kept:[]};});
+    },
+    written(result) {
       report(result);
-      void relist();
+      return relist();
     },
   });
+  async function citePress(scene, what) {
+    // The inline page belongs to the last typed reference. Opening Details
+    // stages that reference, so Add is finished when the panel closes.
+    const locator = citeLocator.read();
+    if (scene.pane !== "passage" && editedLocator && locator && ["add", "cite"].includes(what.id)) {
+      const reference = scene.citation.references.length - 1;
+      const item = scene.citation.references[reference].item;
+      const editing = await cite.act(scene, {touch:"button", id:"details", on:{at:"reference", reference}});
+      if (editing.panel?.panel !== "details" || editing.panel.reference !== reference ||
+          !sameItem(editing.citation.references[reference].item, item)) throw Error(words.unavailable);
+      const changed = await cite.act(editing, {touch:"details", reference, control:"locator-value",
+        locator_kind:locator.term, details:{locator}});
+      scene = await cite.act(changed, {touch:"button", id:"escape"});
+      if (what.id === "add") return scene;
+      if (scene.main !== "cite") throw Error(words.unavailable);
+    }
+    return cite.act(scene, what);
+  }
   function formatIn(id) {
     if(id && library.state()) void library.press({touch:"document-style",id});
   }
@@ -1080,8 +1118,17 @@ export function mountPane(page, office, word, host, platform) {
           return;
         }
         const excerpt = quoting ? shown.replace(/^…|…$/g, "") : quote;
+        const drawn = library.state();
         closePdf();
-        void library.press({ touch: "passage", attachment, pdf_page: physical, words: excerpt, quoting });
+        void perform(insert, async () => {
+          const checked = await cite.act(drawn, {
+            touch: "passage", cite: work, attachment, pdf_page: physical, words: excerpt, quoting,
+          });
+          if (checked.pane !== "passage" || checked.main !== "cite") {
+            throw Error(checked.says[0]?.text ?? words.passageMoved);
+          }
+          await citePress(checked, {touch:"button", id:"cite"});
+        }, () => query.control);
       });
       review.disabled = !physical;
       review.setAttribute("size", "small");
@@ -1278,6 +1325,9 @@ export function mountPane(page, office, word, host, platform) {
     form.append(actions);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
+      // Return in a replacement search belongs to that picker. Fluent also
+      // submits its enclosing form before the chosen work arrives.
+      if (busy || closeSearch && !event.submitter) return;
       const revised = references.map(({ read }) => read());
       if (revised.includes(null)) return showError(Error(words.refusals["unreadable-field"]));
       if (revised.length === citation.items.length && revised.every(({ kept }) => kept && JSON.stringify(kept.now) === JSON.stringify(kept.was))) {

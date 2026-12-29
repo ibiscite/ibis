@@ -252,6 +252,7 @@ fn allowed(frame: &Value) -> bool {
             p["what"]["touch"].as_str(),
             Some(
                 "document-style"
+                    | "passage"
                     | "button"
                     | "mark"
                     | "filter"

@@ -94,3 +94,78 @@ test("search only receives the committed IME text in either WebView event order"
   input.oncompositionend();
   assert.deepEqual(sent, ["海", "海岸"]);
 });
+
+function paneSession(write) {
+  let push;
+  const body = new ReadableStream({start(controller) {
+    push = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+  }});
+  const receipts = [];
+  const pane = pickerSession(() => ({}), async (_, {frame}) => {
+    if (frame.method === "picker/done") receipts.push(frame.params.outcome.effect);
+    return {jsonrpc:"2.0", id:frame.id, result:{revision:1, scene:3}};
+  }, "offline", {follow: async () => ({ok:true,body})});
+  pane.watch({draw() {}, failed: assert.fail, write});
+  const press = () => pane.act({opening:1, number:1}, {touch:"button",id:"cite"});
+  const draw = (number, state) => push({kind:"scene", scene:{opening:1, number, pane:state, field:{}}});
+  const task = () => push({kind:"task", task:{opening:1, id:"first", task:{task:"deliver",delivery:{word:{}}}}});
+  return {pane, press, draw, task, receipts};
+}
+
+test("Insert waits through the task and its receipt, even when an earlier drawing is still in flight", async () => {
+  const written = Promise.withResolvers();
+  const {pane, press, draw, task, receipts} = paneSession(async (_, begin) => { begin(); await written.promise; });
+  await pane.open();
+  let busy = true;
+  const done = press().finally(() => { busy = false; });
+  draw(2);
+  draw(3, "pending");
+  await new Promise(setImmediate);
+  assert.ok(busy);
+  await assert.rejects(press(), /offline/);
+  task();
+  await new Promise(setImmediate);
+  assert.ok(busy);
+  written.resolve();
+  await new Promise(setImmediate);
+  assert.deepEqual(receipts, [{outcome:"word-inserted"}]);
+  assert.ok(busy);
+  draw(4);
+  await done;
+  assert.equal(busy, false);
+  pane.close();
+});
+
+test("a refused press ends without a task", async () => {
+  const {pane, press, draw} = paneSession(assert.fail);
+  await pane.open();
+  const done = press();
+  draw(3, "pending");
+  draw(4);
+  assert.equal((await done).number, 4);
+  pane.close();
+});
+
+test("an expired Word write cannot start late and a write already begun stays uncertain", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  for (const started of [false, true]) {
+    let late;
+    const {pane, press, draw, task, receipts} = paneSession(async (_, begin) => {
+      late = begin;
+      if (started) begin();
+      await new Promise(() => {});
+    });
+    await pane.open();
+    const done = press();
+    draw(3, "pending");
+    task();
+    await new Promise(setImmediate);
+    t.mock.timers.tick(19000);
+    await new Promise(setImmediate);
+    assert.throws(late, {code:"timed-out"});
+    assert.equal(receipts[0].outcome, started ? "unknown" : "write-failed");
+    draw(4);
+    await assert.rejects(done, started ? {unconfirmed:true} : {code:"nothing-added"});
+    pane.close();
+  }
+});

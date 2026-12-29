@@ -185,6 +185,15 @@ impl Session {
     }
 
     fn arrived(&mut self, sent: &Sent, out: &mut Vec<Out>) {
+        // A pane keeps its draft and recent choices in this opening only.
+        if self.known.front.pane {
+            let recent = std::sync::Arc::make_mut(&mut self.known.recent);
+            for work in sent.offer.works.iter().rev() {
+                recent.retain(|item| item != &work.item);
+                recent.insert(0, work.item.clone());
+            }
+            recent.truncate(20);
+        }
         self.excerpt = None;
         if self.correction.is_some() {
             self.refused = Some("picker-corrected");

@@ -158,6 +158,14 @@ impl Runner {
         });
     }
 
+    fn heard(&self) -> PickerHeard {
+        let scene = self.news.iter().rev().find_map(|event| match event {
+            Event::Scene { scene } if self.session.known.front.pane => Some(scene.number),
+            _ => None,
+        });
+        PickerHeard { scene }
+    }
+
     pub(super) fn draw(&mut self) {
         let scene = self.session.scene(
             if self.document.is_none() {
@@ -1250,8 +1258,9 @@ impl Connection<'_> {
             );
             r.draw();
         }
+        let heard = r.heard();
         self.runner = Some(r);
-        Ok(PickerHeard {})
+        Ok(heard)
     }
 
     pub(super) fn pressed(&mut self, press: PickerPress) -> Result<PickerHeard, EngineError> {
@@ -1260,7 +1269,7 @@ impl Connection<'_> {
             press.what,
             PickerTouch::Manager { .. } | PickerTouch::Shown { .. } | PickerTouch::Used { .. }
         ) {
-            return Ok(PickerHeard {});
+            return Ok(PickerHeard::default());
         }
         let mut r = self.runner.take().ok_or(ErrorCode::BadInput)?;
         if press.opening == r.session.opening {
@@ -1286,12 +1295,12 @@ impl Connection<'_> {
                     r.draw();
                 }
                 self.runner = Some(r);
-                return Ok(PickerHeard {});
+                return Ok(PickerHeard::default());
             }
             if r.document.is_some() && matches!(press.what, PickerTouch::Selected { .. }) {
                 r.initial = Some(press);
                 self.runner = Some(r);
-                return Ok(PickerHeard {});
+                return Ok(PickerHeard::default());
             }
             if !self.sample && self.editor.is_none() && self.choose.is_none() && !r.session.known.front.pane {
                 let fact = match &press.what {
@@ -1359,18 +1368,16 @@ impl Connection<'_> {
             } else {
                 match press.what {
                     PickerTouch::Passage {
+                        cite,
                         attachment,
                         pdf_page,
                         words,
                         quoting,
-                    } => Press::Excerpt(r.session.review_excerpt(
-                        &self.engine,
-                        press.scene,
-                        attachment,
-                        pdf_page,
-                        words,
-                        quoting,
-                    )),
+                    } => Press::Excerpt(
+                        r.session
+                            .review_excerpt(&self.engine, press.scene, attachment, pdf_page, words, quoting)
+                            .filter(|review| cite.as_ref().is_none_or(|seen| seen == &review.cite)),
+                    ),
                     what => r.session.resolve(press.scene, what),
                 }
             };
@@ -1412,8 +1419,9 @@ impl Connection<'_> {
                 }
             }
         }
+        let heard = r.heard();
         self.runner = Some(r);
-        Ok(PickerHeard {})
+        Ok(heard)
     }
 
     pub(super) fn done(&mut self, done: PickerDone) -> Result<PickerHeard, EngineError> {
@@ -1531,7 +1539,8 @@ impl Connection<'_> {
                 r.receipt(self, sent.order, outcome);
             }
         }
+        let heard = r.heard();
         self.runner = Some(r);
-        Ok(PickerHeard {})
+        Ok(heard)
     }
 }

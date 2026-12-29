@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn only_one_native_task_can_own_the_delivery_fence() {
         let root = tempfile::tempdir().unwrap();
-        let address = Address(root.path().join("invented.sock"));
+        let address = Address(root.path().join("run/invented.sock"));
         address.prepare().unwrap();
         let fence = address.lock("delivery").unwrap().unwrap();
         assert!(address.lock("delivery").unwrap().is_none());

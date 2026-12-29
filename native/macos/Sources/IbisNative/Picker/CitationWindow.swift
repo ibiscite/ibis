@@ -78,6 +78,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         bodyView.setContentHuggingPriority(.defaultLow, for: .vertical)
         bodyView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         contentView = stack
+        initialFirstResponder = field
         center()
         closing = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
             .sink { [weak self] _ in
@@ -303,7 +304,17 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             interpreting = event
             defer { interpreting = nil }
             super.sendEvent(event)
-        } else if !handle(event, scene) { super.sendEvent(event) }
+        } else if !handle(event, scene) {
+            // A button can have keyboard focus after Tab. Give typing back
+            // to Search before AppKit interprets the key, including its first letter.
+            if scene.panel == nil, field.currentEditor() == nil, !(firstResponder is NSTextView),
+               event.modifierFlags.intersection([.command, .control, .function]).isEmpty,
+               let text = event.characters, !text.isEmpty,
+               text.rangeOfCharacter(from: .controlCharacters.union(.whitespacesAndNewlines)) == nil {
+                focusSearch()
+            }
+            super.sendEvent(event)
+        }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {

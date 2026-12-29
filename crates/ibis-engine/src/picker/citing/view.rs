@@ -160,7 +160,10 @@ impl Session {
         let place = |pick: &Pick| rows.picks.iter().position(|row| row.row.id == pick.row.id);
         match &part.choice {
             // The recent papers of an empty search wait to be pointed at.
-            None => rows.first().filter(|_| !part.text.trim().is_empty()).map(|_| 0),
+            None => rows
+                .first()
+                .filter(|_| !part.text.trim().is_empty() || self.known.front.pane && field.parts().len() > 1)
+                .map(|_| 0),
             Some(choice) => {
                 let moved_on = matches!(choice, Choice::Chosen { words, .. } if *words != rows.words);
                 place(choice.pick()).or_else(|| rows.first().filter(|_| moved_on).map(|_| 0))
@@ -206,6 +209,10 @@ impl Session {
             }
             let marked = || Some(&rows.picks[self.marked(rows)?]);
             let pick = if at + 1 == parts.len() {
+                // A recent paper offered after a separator joins only on an explicit choice.
+                if part.text.trim().is_empty() && part.choice.is_none() && self.excerpt.is_none() {
+                    continue;
+                }
                 marked()
             } else {
                 part.choice.as_ref().map(Choice::pick)

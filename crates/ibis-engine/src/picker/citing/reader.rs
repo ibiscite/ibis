@@ -177,13 +177,10 @@ impl Session {
             return None;
         }
         let row = &screen.picks.get(screen.marked?)?.row;
-        if self
-            .citation()
-            .iter()
-            .filter(|c| c.row.id == row.id && c.row.cite == row.cite)
-            .count()
-            != 1
-        {
+        let cites = self.citation();
+        let mut matches = cites.iter().filter(|c| c.row.id == row.id);
+        let existing = matches.next();
+        if matches.next().is_some() || existing.is_some_and(|c| c.row.cite != row.cite) {
             return None;
         }
         let (words, printed) = engine.picker_excerpt(

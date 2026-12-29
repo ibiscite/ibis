@@ -4965,4 +4965,4 @@ home-share-unresolved = { $count ->
     [one] Ibis couldn’t find one cited reference.
    *[other] Ibis couldn’t find { $count } cited references.
 }
-picker-format-save-failed = The default format could not be saved. Reopen the picker to check the current setting.
+picker-format-save-failed = The default format couldn’t be saved. Reopen the picker to check the current setting.

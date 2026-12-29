@@ -240,6 +240,25 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testTypingFromAPickerButtonReturnsToSearchWithTheFirstLetter() async throws {
+        let (fixture, panel) = try await pickerWindow()
+        defer { panel.dismiss(); withExtendedLifetime(fixture) {} }
+        try await eventually { panel.field.currentEditor() != nil }
+        final class FooterButton: NSButton {
+            override var acceptsFirstResponder: Bool { true }
+        }
+        let button = FooterButton(title: "Actions", target: nil, action: nil)
+        panel.contentView?.addSubview(button)
+        XCTAssertTrue(panel.makeFirstResponder(button))
+        XCTAssertTrue(panel.firstResponder === button)
+        try send("s", key: 1, to: panel)
+        try await eventually {
+            panel.field.currentEditor() != nil && panel.firstResponder === panel.field.currentEditor()
+                && panel.field.stringValue == "s" && panel.store.scene?.field.typed == 1 && panel.store.settled
+        }
+    }
+
+    @MainActor
     func testCheckLibraryAndReloadReturnToTheSameCitation() async throws {
         let (fixture, panel) = try await pickerWindow()
         defer { panel.dismiss(); withExtendedLifetime(fixture) {} }

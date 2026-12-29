@@ -97,6 +97,9 @@ pub enum PickerTouch {
     /// Review a match on the marked work. The engine verifies the attachment
     /// and the words and supplies the printed label. This never sends.
     Passage {
+        /// The work whose PDF the pane displayed, before the review press.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cite: Option<super::Fingerprint>,
         attachment: String,
         pdf_page: u32,
         words: String,
@@ -176,12 +179,27 @@ pub enum PickerDropped {
 /// Typing and presses are answered by the next scene.
 #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct PickerHeard {}
+pub struct PickerHeard {
+    /// The pane waits for at least this drawing on its separate change stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<u64>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerPaneState {
+    /// A held press or a delivery still awaiting its receipt.
+    Pending,
+    /// The marked paper and its passage have been checked together.
+    Passage,
+}
 
 /// Everything the picker shows. Each scene replaces the one before; one with a lower
 /// number than the drawn one is late and is dropped.
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerScene {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<PickerPaneState>,
     pub opening: u64,
     pub number: u64,
     pub field: PickerFieldText,

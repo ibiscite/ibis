@@ -897,6 +897,13 @@ impl Session {
             };
         }
         let mut scene = PickerScene {
+            pane: if !front.pane {
+                None
+            } else if self.held.is_some() || matches!(self.delivery, Delivery::Out(_)) {
+                Some(PickerPaneState::Pending)
+            } else {
+                self.excerpt.as_ref().map(|_| PickerPaneState::Passage)
+            },
             opening: self.opening,
             number: s.number,
             field: PickerFieldText {

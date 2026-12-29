@@ -345,7 +345,14 @@ impl Known {
             sort: person.sort,
             language,
             library: self.library?,
-            recent: if person.field.is_empty() {
+            recent: if person.field.is_empty()
+                || self.front.pane
+                    && person
+                        .field
+                        .parts()
+                        .last()
+                        .is_some_and(|part| part.text.trim().is_empty())
+            {
                 self.recent.clone()
             } else {
                 Arc::default()

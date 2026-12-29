@@ -99,15 +99,38 @@ fn picker(s: &mut Session<'_>, file: &str) -> Value {
         ShellMethod::Type,
         json!({"opening":result.revision,"number":1,"text":"lantern"}),
     );
+    use ibis_core::contract::events::Event;
+    use ibis_core::contract::picking::PickerTask;
     let until = Instant::now() + Duration::from_secs(5);
+    let mut picked = None;
     loop {
         for event in s.connection.drain_changes() {
-            if let ibis_core::contract::events::Event::Scene { scene } = event
-                && scene.field.typed == 1
-                && let Some(line) = &scene.citation
-                && line.text.is_some()
-            {
-                return json!(line.references[0].item);
+            match event {
+                Event::Scene { scene } if picked.is_none() && scene.field.typed == 1 && scene.main.is_some() => {
+                    let line = scene.citation.as_ref().unwrap();
+                    picked = Some((json!(line.references[0].item), line.text.clone().unwrap()));
+                    s.run(
+                        ShellMethod::Press,
+                        json!({
+                            "opening":scene.opening,"scene":scene.number,"what":{"touch":"button","id":"copy"}
+                        }),
+                    );
+                }
+                Event::Task { task } => {
+                    let PickerTask::Deliver { delivery } = &task.task else {
+                        panic!("expected delivery")
+                    };
+                    let (item, preview) = picked.unwrap();
+                    assert_eq!(delivery.text, preview);
+                    s.run(
+                        ShellMethod::Done,
+                        json!({
+                            "id":task.id,"outcome":{"outcome":"delivered","effect":{"outcome":"copied"}}
+                        }),
+                    );
+                    return item;
+                }
+                _ => {}
             }
         }
         assert!(Instant::now() < until);

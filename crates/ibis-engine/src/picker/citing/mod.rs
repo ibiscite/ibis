@@ -100,7 +100,7 @@ struct Held {
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::picker) struct Excerpt {
     item: ItemRef,
-    cite: ibis_core::contract::Fingerprint,
+    pub(in crate::picker) cite: ibis_core::contract::Fingerprint,
     attachment: String,
     physical: u32,
     words: String,
@@ -662,6 +662,18 @@ impl Session {
         }
         match press {
             Press::Excerpt(excerpt) => {
+                if let Some(passage) = &excerpt
+                    && let Some(page) = passage.printed.as_deref()
+                    && self.citation().iter().any(|c| {
+                        c.row.id == passage.item
+                            && !c.page_proposed
+                            && c.details.locator.is_some()
+                            && c.details.locator != crate::picker::page_locator(page)
+                    })
+                {
+                    self.notice = Some(crate::catalogue::say(self.language, "word-pane-already-added", &[]));
+                    return;
+                }
                 self.excerpt = excerpt;
                 if self.excerpt.is_none() {
                     self.notice = Some(crate::catalogue::say(self.language, "word-pane-passage-moved", &[]));
