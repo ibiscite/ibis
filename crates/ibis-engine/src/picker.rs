@@ -24,6 +24,8 @@ mod actions;
 mod add_page;
 mod announcements;
 pub mod assistant;
+#[allow(dead_code, reason = "the picker moves to it now")]
+mod citing;
 pub(crate) mod commands;
 pub mod connection;
 pub(crate) mod correction;
@@ -150,7 +152,7 @@ fn open_result(
     source: Option<&settings::LibrarySetting>,
     read: LibraryRead,
     language: Language,
-    session: impl FnOnce(&PickerFormatScope, PickerOpening) -> PickerState,
+    revision: u64,
 ) -> PickerOpenResult {
     let (error, loading) = match read {
         LibraryRead::Read(error) => (error, false),
@@ -275,59 +277,10 @@ fn open_result(
             ))
         })
     });
-    let problem_detail = error.zip(source).and_then(|(error, source)| {
-        if library.as_ref()?.condition != PickerLibraryCondition::Unreadable {
-            return None;
-        }
-        if error.reason == Some(ErrorReason::ZoteroUpdateNeeded) {
-            return None;
-        }
-        // Zotero runs without sharing: name the one setting that lets Ibis read it.
-        if matches!(source, LibrarySetting::Zotero(_)) && error.reason == Some(ErrorReason::ZoteroSharingOff) {
-            return Some(crate::catalogue::say(language, "picker-native-zotero-sharing-off", &[]));
-        }
-        let load = match source {
-            LibrarySetting::Bibtex(_) => crate::library::LoadError::File(error),
-            LibrarySetting::Zotero(_) => crate::library::LoadError::Zotero(error),
-            LibrarySetting::ZoteroWeb(_) => crate::library::LoadError::ZoteroWeb(error),
-            LibrarySetting::SharedBib(_) => crate::library::LoadError::SharedBib(error),
-        };
-        let reason = crate::catalogue::say(language, load.message_id(), &[]);
-        let mut chars = reason.chars();
-        let first = chars.next()?;
-        let sentence = format!("{}{}", first.to_uppercase(), chars.as_str());
-        Some(crate::catalogue::say(
-            language,
-            "picker-native-library-unreadable-detail",
-            &[("reason", sentence.trim_end_matches('.'))],
-        ))
-    });
-    let (format_scope, app, editor_form) = match destination {
-        Destination::App { app, site } => (format_scope::for_destination(settings, app, site), app, None),
-        Destination::Editor(request) => (format_scope::for_editor(request), None, Some(request.form)),
+    let format_scope = match destination {
+        Destination::App { app, site } => format_scope::for_destination(settings, app, site),
+        Destination::Editor(request) => format_scope::for_editor(request),
     };
-    let state = session(
-        &format_scope,
-        PickerOpening {
-            editor_form,
-            document_format: None,
-            explicit_library: false,
-            library: library.clone(),
-            problem: problem.clone(),
-            problem_detail,
-            target_app: app.cloned(),
-            reference_list: None,
-            history_document: None,
-            cited: Vec::new(),
-            cited_in: None,
-            history_epoch: Default::default(),
-            paste_refusal: None,
-            writer_ready: false,
-            writer_binding: WriterBinding::Ordinary,
-            corrects: false,
-            presentation: PickerPresentation::default(),
-        },
-    );
     PickerOpenResult {
         tray_library: settings::declaration::tray_library(
             language,
@@ -340,12 +293,11 @@ fn open_result(
             .cites()
             .ok()
             .map(|saved| settings::declaration::tray_paste(language, saved.portable.paste())),
-        revision: state.revision,
+        revision,
         first_run: source.is_none() && loaded.cites().is_ok_and(|saved| saved.first_run()),
         libraries: library.into_iter().collect(),
         status: problem.into_iter().collect(),
         format_scope,
-        state,
         formats: picker_formats(language),
         details_tab_order: vec![
             PickerDetailControl::LocatorKind,
@@ -372,7 +324,8 @@ fn open_result(
                 short_name: crate::catalogue::say(language, &catalogue::id("locator-short", term), &[]),
             })
             .collect(),
-        paste_enabled: editor_form.is_none() && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
+        paste_enabled: matches!(destination, Destination::App { .. })
+            && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
         manuscript_extensions: TextKind::ALL
             .into_iter()
             .flat_map(TextKind::extensions)

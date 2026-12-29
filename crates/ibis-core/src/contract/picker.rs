@@ -54,11 +54,6 @@ pub struct PickerOpenRequest {
     /// draft refreshes the current window, and a request to start over opens it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summoned: Option<bool>,
-    /// Answer typing and moving with the rows first, leaving the citation
-    /// `preview_pending`. It follows as a `picker` change, so the shell must
-    /// be subscribed. A client that wants every reply complete leaves it off.
-    #[serde(default)]
-    pub rows_first: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -74,7 +69,7 @@ pub struct PickerOpenResult {
     /// Saved preference, independent of the active editor's delivery policy.
     pub tray_paste: Option<TrayPaste>,
     /// Stable from library/open to its ibis/libraryChanged completion. The
-    /// picker state's own revision continues advancing as the person types.
+    /// first scene follows this reply, numbered within the opening.
     pub revision: u64,
     /// The same Welcome decision as settings/read, suppressed for explicit files.
     pub first_run: bool,
@@ -102,8 +97,6 @@ pub struct PickerOpenResult {
     pub search_icon: SearchIcon,
     /// Where the picker opens on a display without a remembered move.
     pub picker_placement: OpeningPlacement,
-    /// The session as it opens, drawn before the first key.
-    pub state: PickerState,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -996,17 +989,6 @@ pub struct DeliveryReceipt {
     pub counts_for_login: bool,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerDeliveryReceiptRequest {
-    pub delivery: DeliveryId,
-    pub effect: DeliveryEffect,
-    /// What `ibis word insert --with-app` answered, passed on unread, or the
-    /// shell's own refusal before it asked.
-    #[serde(default)]
-    pub word: Option<WordInsertion>,
-}
-
 /// What became of a citation held for Word.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
@@ -1257,12 +1239,12 @@ pub struct PickerPlace {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerAddPage {
     pub before: Vec<DisplayRun>,
-    /// Pressing it opens the page field of `target`, as the Page command does.
+    /// Opens the page field of this reference.
     pub label: String,
     pub after: Vec<DisplayRun>,
     /// What a screen reader says for the word.
     pub description: String,
-    pub target: PickerEditTarget,
+    pub button: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -643,12 +643,7 @@ impl<'a> Connection<'a> {
         };
         let source = selection.source.clone();
         let library = self.take_up(selection, completion.read);
-        let mut result = self.finish_open(Some(&source), library, &mut opening, Some(revision));
-        if let Some(here) = self.here.take() {
-            self.session.cursor_at(&self.engine, here);
-            result.state = self.session.state(&self.engine);
-        }
-        Some(result)
+        Some(self.finish_open(Some(&source), library, &mut opening, Some(revision)))
     }
 
     /// On a failed refresh, only a complete matching publication may stay.

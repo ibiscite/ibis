@@ -421,9 +421,6 @@ macro_rules! rows {
                     "turn": Turn::$turn,
                     "deadline": Deadline::$deadline,
                     "deadline_ms": Deadline::$deadline.millis(),
-                    "minimum": (Self::$shell == Self::DeliveryReceipt).then(crate::picker::delivery::minimum),
-                    "held_failure": (Self::$shell == Self::DeliveryReceipt).then_some("wordInsertFailed"),
-                    "ack": (Turn::$turn == Turn::Held).then(|| schema_for!(DeliveryAck)),
                     "news": (Self::$shell == Self::ChangesSubscribe).then(|| schema_for!(ibis_core::contract::events::Event)),
                     "docs": concat!($($shell_doc),+).trim(),
                     "params": Self::$shell.params_schema(),
@@ -1043,8 +1040,6 @@ rows! {
         Press "picker/press": PickerPress => PickerHeard { turn: Change, deadline: Change }
         /// What became of a task.
         Done "picker/done": PickerDone => PickerHeard { turn: Change, deadline: Change }
-        /// One intent to the picker session.
-        Act "picker/act": PickerIntent => PickerState { turn: Change, deadline: Change }
         /// The session again, with the format scope its destination has now.
         Format "picker/format": PickerFormatRequest => PickerState { action: PickerFormat, turn: Read, deadline: Read }
         /// Filter the picker catalogue for the current destination.
@@ -1097,14 +1092,10 @@ rows! {
         ChangeFormat "picker/change-format": PickerChangeFormatRequest => PickerState { action: ChangeFormat, turn: Change, deadline: Change }
         /// The citation forms of one reference in a preview.
         Forms "picker/forms": PickerFormsRequest => FormDetails { action: Forms, turn: Read, deadline: Read }
-        /// Copy or paste the previewed citation; held open until the shell's native write ends.
-        Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { action: Deliver, turn: Held, deadline: Delivery }
         /// Ask the open app's picker for one citation for a Google document.
         Pick "picker/pick": PickerPickRequest => PickerPickResult { turn: Change, deadline: Read }
         /// Reconcile one operation after a lost reply, without repeating it.
         WriteLookup "write/lookup": ibis_core::contract::write::WriteLookup => ibis_core::contract::write::WriteResolution { turn: Read, deadline: Read }
-        /// The receipt for the native effect, in the picker's words.
-        DeliveryReceipt "picker/delivery-receipt": PickerDeliveryReceiptRequest => ibis_core::contract::picker::DeliveryReceipt { turn: Change, deadline: HeldWrite }
         /// Change a .bib file as a report or the overview offers: shown as one change set, applied when confirmed and undone exactly.
         Bib "bib/run": HomeChange => HomeChangeResult { action: RunBib, turn: Change, deadline: Change }
         /// Undo the latest unchanged append to a saved project's bibliography.
@@ -1229,9 +1220,6 @@ pub enum Turn {
     Read,
     /// Changes the session or settings: sent once, never again.
     Change,
-    /// A delivery, held open from its grant until the shell acknowledges its
-    /// native write; sent once, never again.
-    Held,
 }
 
 pub trait ShellVisitor {

@@ -1,0 +1,192 @@
+//! The references on the shelf, and edits to them.
+use super::view::Cite;
+use crate::picker::draft::{KeptItem, PickerDraft};
+use crate::service::verification::ConfirmedWork;
+use ibis_core::contract::picker::{PickerDetails, PickerRow};
+
+#[derive(Default)]
+pub(in crate::picker) struct Draft {
+    pub items: Vec<Item>,
+    /// Cited in this order, whatever the style would do.
+    pub keep_order: bool,
+    /// A format for this citation only.
+    pub style: Option<String>,
+    last_occurrence: u64,
+}
+
+#[derive(Clone)]
+pub(in crate::picker) struct Item {
+    /// Its name in this session. The same paper can stand here twice.
+    pub occurrence: u64,
+    pub kept: KeptItem,
+    /// The row it was added from. A citation from an earlier start has none until its papers are read.
+    pub row: Option<PickerRow>,
+}
+
+/// One step of undo. It names what it changes, so everything else stays as it is by then.
+pub(in crate::picker) enum Edit {
+    /// Each at its place, in order.
+    Insert(Vec<(usize, Item)>),
+    Take(Vec<u64>),
+    Order {
+        order: Vec<u64>,
+        keep: bool,
+    },
+    Style(Option<String>),
+}
+
+impl Edit {
+    /// These references are in a document now: no step brings them back. False when
+    /// nothing is left to do.
+    pub fn forget(&mut self, gone: &[u64]) -> bool {
+        match self {
+            Self::Insert(items) => {
+                items.retain(|(_, item)| !gone.contains(&item.occurrence));
+                !items.is_empty()
+            }
+            Self::Take(names) => {
+                names.retain(|name| !gone.contains(name));
+                !names.is_empty()
+            }
+            Self::Order { .. } | Self::Style(_) => true,
+        }
+    }
+}
+
+impl Draft {
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn next_occurrence(&mut self) -> u64 {
+        self.last_occurrence += 1;
+        self.last_occurrence
+    }
+
+    pub fn order(&self) -> Vec<u64> {
+        self.items.iter().map(|item| item.occurrence).collect()
+    }
+
+    /// Make the edit and give the one that takes it back. None when it changes nothing.
+    pub fn apply(&mut self, edit: Edit) -> Option<Edit> {
+        Some(match edit {
+            Edit::Insert(items) => {
+                let names = items.iter().map(|(_, item)| item.occurrence).collect::<Vec<_>>();
+                for (at, item) in items {
+                    // Several added at one place keep their order.
+                    let mut at = at.min(self.items.len());
+                    while self
+                        .items
+                        .get(at)
+                        .is_some_and(|there| there.occurrence < item.occurrence && names.contains(&there.occurrence))
+                    {
+                        at += 1;
+                    }
+                    self.items.insert(at, item);
+                }
+                (!names.is_empty()).then_some(Edit::Take(names))?
+            }
+            Edit::Take(names) => {
+                let mut taken = Vec::new();
+                let mut at = 0;
+                let items = std::mem::take(&mut self.items);
+                for item in items {
+                    if names.contains(&item.occurrence) {
+                        taken.push((at, item));
+                    } else {
+                        self.items.push(item);
+                    }
+                    at += 1;
+                }
+                (!taken.is_empty()).then_some(Edit::Insert(taken))?
+            }
+            Edit::Order { order, keep } => {
+                let before = Edit::Order {
+                    order: self.order(),
+                    keep: self.keep_order,
+                };
+                let place = |item: &Item| order.iter().position(|name| *name == item.occurrence);
+                self.items.sort_by_key(|item| place(item).unwrap_or(usize::MAX));
+                let same = matches!(&before, Edit::Order { order, .. } if *order == self.order());
+                if same && self.keep_order == keep {
+                    return None;
+                }
+                self.keep_order = keep;
+                before
+            }
+            Edit::Style(style) => {
+                if self.style == style {
+                    return None;
+                }
+                Edit::Style(std::mem::replace(&mut self.style, style))
+            }
+        })
+    }
+
+    /// The order with one reference moved.
+    pub fn moved(&self, occurrence: u64, steps: i32) -> Option<Vec<u64>> {
+        let mut order = self.order();
+        let from = order.iter().position(|name| *name == occurrence)?;
+        let to = from.saturating_add_signed(steps as isize).min(order.len() - 1);
+        let name = order.remove(from);
+        order.insert(to, name);
+        (from != to).then_some(order)
+    }
+
+    fn item(&mut self, occurrence: u64) -> Option<&mut Item> {
+        self.items.iter_mut().find(|item| item.occurrence == occurrence)
+    }
+
+    pub fn set_details(&mut self, occurrence: u64, details: PickerDetails) -> bool {
+        let details = crate::picker::session::tidy(details);
+        self.item(occurrence).is_some_and(|item| {
+            let changed = item.kept.details != details;
+            item.kept.page_proposed &= item.kept.details.locator == details.locator;
+            item.kept.details = details;
+            changed
+        })
+    }
+
+    /// What was typed for a reference that is here already.
+    pub fn set_typed(&mut self, occurrence: u64, cite: &Cite) -> bool {
+        self.item(occurrence).is_some_and(|item| {
+            let changed = item.kept.details != cite.details;
+            item.kept.details = cite.details.clone();
+            item.kept.page_proposed = cite.page_proposed;
+            changed
+        })
+    }
+
+    /// The person means the record that stands at this reference's address now.
+    pub fn accept(&mut self, occurrence: u64, row: &PickerRow) -> bool {
+        self.item(occurrence).is_some_and(|item| {
+            item.kept.item = row.id.clone();
+            item.kept.work = ConfirmedWork::shown(row);
+            item.kept.origin = Default::default();
+            item.row = Some(row.clone());
+            true
+        })
+    }
+
+    pub fn restore(&mut self, kept: PickerDraft) {
+        self.keep_order = kept.keep_order;
+        self.style = kept.held;
+        for kept in kept.items {
+            let occurrence = self.next_occurrence();
+            self.items.push(Item {
+                occurrence,
+                kept,
+                row: None,
+            });
+        }
+    }
+
+    pub fn kept(&self) -> PickerDraft {
+        PickerDraft {
+            items: self.items.iter().map(|item| item.kept.clone()).collect(),
+            keep_order: self.keep_order,
+            held: self.style.clone(),
+            waiting: None,
+        }
+    }
+}

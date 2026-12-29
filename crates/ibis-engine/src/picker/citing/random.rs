@@ -1,0 +1,342 @@
+//! Random typing, presses on old and new screens, answers in any order and reloads.
+use super::*;
+use crate::{Cancellation, Engine};
+use ibis_core::destination::{AppId, System};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+/// A session over the real search. Answers come when the test asks for them.
+pub(super) struct Desk {
+    folder: tempfile::TempDir,
+    engine: Engine,
+    pub session: Session,
+    jobs: Vec<(u64, Question)>,
+    typed: u64,
+    readings: u64,
+    drawn: crate::picker::Entries,
+    pub saved: Option<PickerDraft>,
+    pub orders: Vec<Order>,
+    last: u64,
+}
+
+pub(super) fn app(id: &str) -> AppId {
+    AppId {
+        system: System::Macos,
+        id: id.into(),
+    }
+}
+
+impl Desk {
+    pub fn new(library: &str) -> Self {
+        let mut desk = Self {
+            folder: tempfile::tempdir().unwrap(),
+            engine: Engine::new().unwrap(),
+            session: Session::new(1, Language::English, Vec::new()),
+            jobs: Vec::new(),
+            typed: 0,
+            readings: 0,
+            drawn: Default::default(),
+            saved: None,
+            orders: Vec::new(),
+            last: 0,
+        };
+        desk.reload(library);
+        desk.input(Input::Front(Front {
+            app: Some(app("com.apple.TextEdit")),
+            pastes: true,
+            format: Some("apa".into()),
+            ..Front::default()
+        }));
+        desk.settle();
+        desk
+    }
+
+    /// Ibis starts again over the same library.
+    pub fn restart(&mut self) {
+        self.session = Session::new(1, Language::English, Vec::new());
+        self.jobs.clear();
+        self.typed = 0;
+        self.input(Input::Library(Some(known::Library { reading: self.readings })));
+    }
+
+    fn path(&self) -> PathBuf {
+        self.folder.path().join("invented.bib")
+    }
+
+    pub fn item(&self, key: &str) -> ItemRef {
+        let snapshot = self.engine.snapshot().unwrap();
+        let mut records = snapshot.objects().iter().filter_map(|object| object.object.as_record());
+        records
+            .find(|record| record.citation_keys.iter().any(|own| own.value == key))
+            .unwrap()
+            .id
+            .clone()
+    }
+
+    pub fn input(&mut self, input: Input) {
+        for out in self.session.step(input) {
+            match out {
+                Out::Start(job, question) => self.jobs.push((job, question)),
+                Out::Stop(job) => self.jobs.retain(|(running, _)| *running != job),
+                Out::Save(kept) => self.saved = Some(kept),
+                Out::Deliver(order) => self.orders.push(order),
+                Out::SetField { text, replaces } => assert!(text.is_empty() && replaces == self.typed),
+            }
+        }
+    }
+
+    pub fn read(&mut self, library: &str) {
+        std::fs::write(self.path(), library).unwrap();
+        self.engine.open_file(&self.path(), &Cancellation::default()).unwrap();
+        self.readings += 1;
+        self.input(Input::Library(Some(known::Library { reading: self.readings })));
+    }
+
+    pub fn reload(&mut self, library: &str) {
+        self.read(library);
+        self.settle();
+    }
+
+    fn answer(&mut self, at: usize) {
+        let (job, question) = self.jobs.remove(at);
+        let answer = known::answer(&self.engine, &mut self.drawn, &question, &Cancellation::default());
+        self.input(Input::Answer { job, answer });
+    }
+
+    pub fn screen(&mut self) -> Arc<Screen> {
+        let screen = self.session.view();
+        self.last = screen.shown.number;
+        screen
+    }
+
+    pub fn settle(&mut self) -> Arc<Screen> {
+        while !self.jobs.is_empty() {
+            self.answer(0);
+        }
+        self.screen()
+    }
+
+    pub fn type_only(&mut self, text: &str) {
+        self.typed += 1;
+        let (text, number) = (text.to_owned(), self.typed);
+        self.input(Input::Typed { text, number });
+    }
+
+    pub fn search(&mut self, text: &str) -> Arc<Screen> {
+        self.type_only(text);
+        self.settle()
+    }
+
+    pub fn press_on(&mut self, screen: u64, what: Press) {
+        self.input(Input::Press {
+            opening: 1,
+            screen,
+            what,
+        });
+    }
+
+    /// A press on the last screen that was drawn, with no answer since.
+    pub fn press_unsettled(&mut self, what: Press) -> Arc<Screen> {
+        self.press_on(self.last, what);
+        self.settle()
+    }
+
+    pub fn press(&mut self, what: Press) -> Arc<Screen> {
+        self.press_unsettled(what)
+    }
+
+    fn shelf(&self) -> Vec<u64> {
+        self.session.person.draft.order()
+    }
+}
+
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, sides: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % sides as u64) as usize
+    }
+
+    fn pick<'a, T>(&mut self, from: &'a [T]) -> Option<&'a T> {
+        (!from.is_empty()).then(|| &from[self.roll(from.len())])
+    }
+}
+
+const TITLES: [&str; 6] = [
+    "Quartz Atlas",
+    "Quartz Census",
+    "Tide Tables",
+    "Lantern Makers",
+    "Tide Quartz",
+    "Salt Roads",
+];
+const WORDS: [&str; 9] = [
+    " quartz", " tide", " vale", " salt", " nothing", ", p. 4", "; ", "; ", " see",
+];
+
+fn library(dice: &mut Dice) -> String {
+    let mut text = String::new();
+    for key in 0..TITLES.len() {
+        if dice.roll(6) > 0 {
+            let title = if dice.roll(8) == 0 {
+                TITLES[dice.roll(TITLES.len())]
+            } else {
+                TITLES[key]
+            };
+            text += &format!(
+                "@book{{key{key}, title={{{title}}}, author={{Vale, Mira}}, year={{20{}}}}}\n",
+                10 + key
+            );
+        }
+    }
+    text + "@book{always, title={Salt}, author={Reed, Una}, year={1999}}\n"
+}
+
+/// How many references were added on the way.
+fn run(seed: u64) -> usize {
+    let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let first = library(&mut dice);
+    let mut desk = Desk::new(&first);
+    let mut screens = vec![desk.screen()];
+    let mut text = String::new();
+    // What the last citing press may put on the shelf.
+    let mut allowed: Option<Offer> = None;
+    let mut added = 0;
+    let mut cites = false;
+    // The shelf as each order left.
+    let mut sent: HashMap<u64, Vec<u64>> = HashMap::new();
+    for step in 0..60 {
+        let shelf = desk.shelf();
+        let field = desk.session.person.field.text().to_owned();
+        let mut took_out = false;
+        let mut answered = false;
+        let orders = desk.orders.len();
+        let mut arrived = Vec::new();
+        match dice.roll(10) {
+            0..=1 => {
+                match dice.roll(5) {
+                    0 | 1 => text = WORDS[dice.roll(4)].trim().to_owned(),
+                    2 => _ = text.pop(),
+                    _ => text += WORDS[dice.roll(WORDS.len())],
+                }
+                desk.type_only(&text);
+                allowed = None;
+                cites = false;
+            }
+            2..=5 if !desk.jobs.is_empty() => {
+                let at = dice.roll(desk.jobs.len());
+                desk.answer(at);
+                answered = true;
+            }
+            // Late, lost and repeated receipts, for any order there was.
+            7 if !desk.orders.is_empty() && dice.roll(2) == 0 => {
+                let order = desk.orders[desk.orders.len() - 1 - dice.roll(desk.orders.len().min(3))].id;
+                let outcome = match dice.roll(3) {
+                    0 => Outcome::Unknown,
+                    1 => Outcome::NotWritten(crate::picker::refresh_failed(Language::English, None)),
+                    _ => {
+                        arrived = sent.get(&order).cloned().unwrap_or_default();
+                        Outcome::Arrived
+                    }
+                };
+                desk.input(Input::Receipt { order, outcome });
+            }
+            6 if dice.roll(3) == 0 => desk.read(&library(&mut dice)),
+            _ => {
+                // Mostly the newest screen, sometimes an old one.
+                let back = if dice.roll(4) == 0 {
+                    dice.roll(screens.len().min(8))
+                } else {
+                    0
+                };
+                let screen = screens[screens.len() - 1 - back].clone();
+                let rows: Vec<_> = screen.shown.picks.iter().map(|pick| pick.row.id.clone()).collect();
+                let token = dice.pick(&screen.citation).map(|cite| cite.token.clone());
+                let press = match (dice.roll(16), dice.pick(&rows), token) {
+                    (0..=2, ..) => Press::Move(dice.roll(7) as i32 - 3),
+                    (3, Some(row), _) => Press::Choose(row.clone()),
+                    (4, _, Some(token)) => Press::Remove(token),
+                    (5, ..) => Press::Backspace,
+                    (6, _, Some(Token::Added(occurrence))) => Press::Reorder(occurrence, dice.roll(3) as i32 - 1),
+                    (7, ..) => Press::Undo,
+                    (8, ..) => Press::Redo,
+                    (9, _, Some(Token::Added(occurrence))) => Press::AcceptChanged(occurrence),
+                    (10, Some(row), _) => Press::CiteRow(row.clone(), Way::Main),
+                    (11..=13, ..) => Press::Cite(Way::Main),
+                    (14, ..) => Press::Again(dice.roll(2) == 0),
+                    _ => Press::Add,
+                };
+                took_out = matches!(
+                    press,
+                    Press::Remove(_) | Press::Backspace | Press::Undo | Press::Redo | Press::Again(false)
+                );
+                cites = matches!(press, Press::Cite(_) | Press::CiteRow(..) | Press::Again(true));
+                allowed = matches!(press, Press::Add)
+                    .then(|| screen.shown.offer.clone())
+                    .flatten();
+                let brings_back = matches!(press, Press::Undo | Press::Redo);
+                desk.press_on(screen.shown.number, press.clone());
+                if brings_back {
+                    screens.push(desk.screen());
+                    text = desk.session.person.field.text().to_owned();
+                    continue;
+                }
+            }
+        }
+        let place = format!("seed {seed}, step {step}");
+        let now = desk.shelf();
+        if !took_out {
+            assert!(
+                shelf.iter().all(|name| now.contains(name) || arrived.contains(name)),
+                "{place}: a reference went by itself"
+            );
+        }
+        if now.iter().any(|name| !shelf.contains(name)) {
+            added += now.len() - shelf.len();
+            let offer = allowed
+                .take()
+                .unwrap_or_else(|| panic!("{place}: something was added without a press"));
+            let screen = desk.session.citation();
+            let works: Vec<_> = offer.works.iter().map(|work| &work.item).collect();
+            let got: Vec<_> = screen.iter().map(|cite| &cite.row.id).collect();
+            assert_eq!(got, works, "{place}: not what the pressed screen offered");
+        } else if answered && allowed.is_none() {
+            assert_eq!(
+                desk.session.person.field.text(),
+                field,
+                "{place}: an answer changed the search"
+            );
+        }
+        if let Some(order) = desk.orders.get(orders) {
+            assert!(cites, "{place}: a citation went without a press");
+            assert_eq!(desk.orders.len(), orders + 1, "{place}: two at once");
+            assert!(sent.insert(order.id, now).is_none(), "{place}: one order went twice");
+        }
+        text = desk.session.person.field.text().to_owned();
+        if dice.roll(3) > 0 {
+            screens.push(desk.screen());
+        }
+    }
+    // With everything answered, the screen and a press agree.
+    let settled = desk.settle();
+    if let Some(offer) = settled.shown.offer.clone() {
+        let after = desk.press(Press::Add);
+        let got: Vec<_> = after.citation.iter().map(|cite| cite.row.id.clone()).collect();
+        assert_eq!(
+            got,
+            offer.works.into_iter().map(|work| work.item).collect::<Vec<_>>(),
+            "seed {seed}"
+        );
+        assert_eq!(after.shown.added.len(), after.citation.len(), "seed {seed}");
+    }
+    added + sent.len()
+}
+
+#[test]
+fn nothing_goes_wrong_in_random_sessions() {
+    let added: usize = (1..=40).map(run).sum();
+    assert!(added > 60, "the sessions hardly added anything: {added}");
+}

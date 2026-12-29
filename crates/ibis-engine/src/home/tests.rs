@@ -1534,12 +1534,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     };
     let mut connection = Connection::new(services, Access::Private { paste: false }, fixture.settings.clone()).unwrap();
     let turn = |connection: &mut Connection, method: ShellMethod, params| match connection
-        .answer(
-            method,
-            &params,
-            Instant::now() + method.deadline().duration(),
-            |_| unreachable!(),
-        )
+        .answer(method, &params, Instant::now() + method.deadline().duration())
         .unwrap()
     {
         Turned::Reply(reply) => reply.unwrap(),
@@ -1649,12 +1644,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     let cancel = ShellMethod::HomeCancel;
     assert!(matches!(
         connection
-            .answer(
-                cancel,
-                &json!({"id":2}),
-                Instant::now() + cancel.deadline().duration(),
-                |_| unreachable!(),
-            )
+            .answer(cancel, &json!({"id":2}), Instant::now() + cancel.deadline().duration(),)
             .unwrap(),
         Turned::Reply(Err(_))
     ));
@@ -1703,12 +1693,7 @@ fn undo_of_a_corrected_key_outlives_the_window() {
         Connection::new(services, Access::Private { paste: false }, fixture.settings.clone()).unwrap()
     };
     let turn = |window: &mut Connection, method: ShellMethod, params| match window
-        .answer(
-            method,
-            &params,
-            Instant::now() + method.deadline().duration(),
-            |_| unreachable!(),
-        )
+        .answer(method, &params, Instant::now() + method.deadline().duration())
         .unwrap()
     {
         Turned::Reply(reply) => reply.unwrap(),

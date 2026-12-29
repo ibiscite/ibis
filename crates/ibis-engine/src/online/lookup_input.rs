@@ -629,6 +629,28 @@ fn catalogue(text: &str) -> Option<Result<Route, EngineError>> {
     (url.is_some() || id.starts_with("FR Doc.")).then(|| Err(input()))
 }
 
+/// Local parsing only, after the end of a complete pasted entry.
+pub(crate) fn pasted_title(text: &str) -> Option<String> {
+    let text = text.trim();
+    let format = pasted_format(text)?;
+    match format {
+        "reference.bib"
+            if text.starts_with('@')
+                && text.contains('=')
+                && text.ends_with(['}', ')'])
+                && text.matches('{').count() == text.matches('}').count() =>
+        {
+            ()
+        }
+        "reference.ris" if text.lines().last()?.trim_start().starts_with("ER") => (),
+        "reference.csljson" => (),
+        _ => return None,
+    }
+    let data = pasted(format, text).ok()?;
+    let title = data.get("title")?.as_str()?.trim();
+    (!title.is_empty()).then(|| title.to_owned())
+}
+
 fn pasted(format: &str, text: &str) -> Result<Value, EngineError> {
     let text = if format.ends_with("csljson") {
         let parsed: Value = serde_json::from_str(text).map_err(|_| input())?;

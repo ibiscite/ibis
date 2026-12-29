@@ -35,6 +35,9 @@ pub struct PickerTyped {
 pub struct PickerPress {
     pub opening: u64,
     pub scene: u64,
+    /// Opaque native change count at key-down. No clipboard contents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clipboard_guard: Option<u64>,
     pub what: PickerTouch,
 }
 
@@ -55,7 +58,21 @@ pub enum PickerTouch {
     /// Backspace in an empty search field.
     Backspace {},
     /// Fields of one reference, after each change.
-    Details { reference: usize, details: PickerDetails },
+    Details {
+        reference: usize,
+        control: super::picker::PickerDetailControl,
+        locator_kind: LocatorTerm,
+        details: PickerDetails,
+    },
+    /// Cancel a waiting key without sending unfinished text.
+    Composing {},
+    /// The style read from this pane's own document, including an unsaved one.
+    DocumentStyle { id: String },
+    /// The same captured destination regained or lost paste capability.
+    Front {
+        paste_ready: bool,
+        copy: Option<crate::destination::CopyReason>,
+    },
     /// A reference was dragged this many places in the citation.
     Reorder { reference: usize, steps: i32 },
     /// The page shown in the reader, to cite it.
@@ -119,6 +136,8 @@ pub struct PickerScene {
     pub citation: Option<PickerCitationLine>,
     /// The name of the format, for its button.
     pub format: String,
+    pub format_button: Option<String>,
+    pub search_tools: Vec<String>,
     /// What was done or went wrong, the most important first. Show the first; the
     /// others wait.
     pub says: Vec<PickerSay>,
@@ -186,6 +205,10 @@ pub struct PickerButtonGroup {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerRowMenuPlace {
     pub rows: Vec<usize>,
+    /// Inline controls, double click and modifier click, all with a Row spot.
+    pub inline: Vec<String>,
+    pub activate: Option<String>,
+    pub toggle: Option<String>,
     pub groups: Vec<PickerButtonGroup>,
 }
 
@@ -278,17 +301,20 @@ pub enum PickerPanel {
         groups: Vec<PickerButtonGroup>,
         /// The marked button.
         marked: Option<String>,
+        preview: Option<super::picker::PickerFormatPreviewResult>,
     },
     /// The fields of one reference of the citation.
     Details {
         reference: usize,
         forms: Vec<CitationForm>,
+        examples: Option<super::draft::FormDetails>,
         close: String,
     },
     /// A paper beside the list.
     Paper {
         item: ItemRef,
         paper: Box<PickerPeek>,
+        buttons: Vec<String>,
         close: String,
     },
     /// A question before something is saved or leaves the computer.
@@ -310,12 +336,29 @@ pub enum PickerPanel {
 pub struct PickerTaskNews {
     pub opening: u64,
     pub id: DeliveryId,
+    /// Echo from the initiating press. Compare before any clipboard write.
+    /// On mismatch do nothing and report Stopped. Guard paste and restoration
+    /// separately with the change count returned by your own write.
+    pub clipboard_guard: Option<u64>,
     pub task: PickerTask,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "task", rename_all = "kebab-case")]
 pub enum PickerTask {
+    Capture {
+        source: PickerCapture,
+    },
+    Home {
+        page: String,
+    },
+    ChooseLibrary {},
+    CheckDocument {},
+    Help {},
+    PracticeComplete {
+        citation: String,
+        items: Vec<ItemRef>,
+    },
     Deliver {
         delivery: Box<PickerHandOver>,
     },
@@ -361,6 +404,15 @@ pub enum PickerTask {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
+pub enum PickerCapture {
+    Clipboard,
+    Selection,
+    Screen,
+    Photo,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
 pub enum PickerPermission {
     Paste,
     ScreenRecording,
@@ -368,7 +420,9 @@ pub enum PickerPermission {
     Files,
 }
 
-/// The citation to put in the document. A paste closes the window first, unless it
+/// The citation to put in the document. In a pane, SendToEditor means insert
+/// into that document using the live field if present, otherwise the text.
+/// A paste closes the window first, unless it
 /// stays; where the paste can't be done any more, copy the text and say why.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerHandOver {
@@ -402,6 +456,10 @@ pub enum PickerOutcome {
         /// What `ibis word insert` answered, unread.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         word: Option<WordInsertion>,
+    },
+    /// Text supplied by the requested capture.
+    Text {
+        text: String,
     },
     /// After a file dialog. None when it was cancelled.
     Chosen {

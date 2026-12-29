@@ -24,6 +24,7 @@ pub(super) mod again;
 mod drag;
 mod enter;
 mod notice;
+pub(super) use notice::left_out;
 mod online;
 pub(crate) mod palette;
 pub(crate) mod peek;
@@ -33,10 +34,10 @@ pub(super) mod surface;
 mod why_format;
 use ibis_core::search::query::{filter_tokens, without_filters};
 use notice::{NoticeCandidates, NoticeOpening, NoticeProjection};
-pub use notice::{NoticeMemory, today};
+pub use notice::NoticeMemory;
 use suggestion::{SuggestionCard, SuggestionRead};
 
-fn tidy(mut details: PickerDetails) -> PickerDetails {
+pub(super) fn tidy(mut details: PickerDetails) -> PickerDetails {
     let keep = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
     details.locator = details.locator.filter(|locator| !locator.value.trim().is_empty());
     details.prefix = keep(details.prefix);
@@ -120,7 +121,7 @@ struct DetailRow {
 
 /// Compare the words independently of the library: it may no longer hold
 /// the original paper. A partly typed page still belongs to that paper.
-fn detail_words(text: &str, labels: &[(String, LocatorTerm)]) -> String {
+pub(super) fn detail_words(text: &str, labels: &[(String, LocatorTerm)]) -> String {
     let text = text.trim();
     let text = text
         .rsplit_once(',')
@@ -773,16 +774,7 @@ impl PickerSession {
     /// The app never took the citation. It stays here, with a button to send it again.
     pub(super) fn not_taken(&mut self, reason: &str) {
         self.forget_preview();
-        let cause = PickerProblemKind::NotTaken;
-        self.not_taken = Some(PickerStatus {
-            kind: cause.kind(),
-            cause,
-            text: reason.to_owned(),
-            fix: Some(PickerFix::DeliverAgain),
-            subject: None,
-            item: None,
-            occurrence: None,
-        });
+        self.not_taken = Some(not_taken(reason));
     }
 
     pub(super) fn last_search(&self) -> Option<&str> {
@@ -4249,14 +4241,7 @@ impl PickerSession {
             .rendered
             .as_ref()
             .filter(|_| screen.preview.is_some())
-            .and_then(|cached| {
-                let mut add_page = cached.add_page.clone()?;
-                let entry = entries
-                    .iter()
-                    .find(|entry| entry.edit_target.index == add_page.target.index)?;
-                add_page.target = entry.edit_target.clone();
-                Some(add_page)
-            });
+            .and_then(|cached| cached.add_page.clone());
         if let Some(shown) = &screen.preview {
             let line = PickerShownPreview {
                 text: shown.text.clone(),
@@ -4358,7 +4343,7 @@ impl PickerSession {
 }
 
 /// Films, songs and broadcasts are cited by time and laws by section; the rest start at a page.
-fn locator_kind(row: &PickerRow, details: &PickerDetails) -> LocatorTerm {
+pub(super) fn locator_kind(row: &PickerRow, details: &PickerDetails) -> LocatorTerm {
     if let Some(locator) = &details.locator {
         return locator.term;
     }
@@ -4444,6 +4429,19 @@ fn bound_format_preview(line: &mut PickerPeekText) {
         node.blocks.retain(|block| block.end <= node.content.len());
         !node.content.is_empty()
     });
+}
+
+pub(super) fn not_taken(reason: &str) -> PickerStatus {
+    let cause = PickerProblemKind::NotTaken;
+    PickerStatus {
+        kind: cause.kind(),
+        cause,
+        text: reason.to_owned(),
+        fix: Some(PickerFix::DeliverAgain),
+        subject: None,
+        item: None,
+        occurrence: None,
+    }
 }
 
 fn moved(rows: &[ItemRef], highlight: Option<&ItemRef>, step: i32) -> Option<ItemRef> {
