@@ -117,8 +117,7 @@ struct Reader {
     handle_key: RefCell<Option<ibis_core::contract::Fingerprint>>,
     reference: RefCell<Option<ibis_core::contract::ItemRef>>,
     title: gtk::Label,
-    authors: gtk::Label,
-    year: gtk::Label,
+    byline: gtk::Label,
     change_selection: gtk::Box,
     split: adw::OverlaySplitView,
     scroll: gtk::ScrolledWindow,
@@ -651,14 +650,12 @@ pub fn open(
         .css_classes(["heading"])
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .build();
-    let byline = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
-    byline.add_css_class("caption");
-    byline.add_css_class("dim-label");
-    byline.set_halign(gtk::Align::Center);
-    let authors = gtk::Label::builder().ellipsize(gtk::pango::EllipsizeMode::End).build();
-    let year = gtk::Label::new(None);
-    byline.append(&authors);
-    byline.append(&year);
+    let byline = gtk::Label::builder()
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["caption", "dim-label"])
+        .visible(false)
+        .build();
+    heading.set_valign(gtk::Align::Center);
     heading.append(&title);
     heading.append(&byline);
     header.set_title_widget(Some(&heading));
@@ -784,6 +781,10 @@ pub fn open(
         .build();
     let previous_page = button("go-up-symbolic", "preview-previous-page");
     let next_page = button("go-down-symbolic", "preview-next-page");
+    // One page, or none, has nowhere to go.
+    for arrow in [&previous_page, &next_page] {
+        go_to.bind_property("visible", arrow, "visible").sync_create().build();
+    }
     toolbar.append(&previous_page);
     toolbar.append(&go_to);
     toolbar.append(&next_page);
@@ -834,8 +835,7 @@ pub fn open(
         handle_key: RefCell::default(),
         reference: RefCell::default(),
         title,
-        authors,
-        year,
+        byline,
         change_selection,
         split,
         scroll,
@@ -1211,6 +1211,8 @@ impl Reader {
             reader.pages_field.row.set_visible(true);
             reader.resize();
             reader.position.set_visible(opened.pages > 1);
+            // Over a narrow window it would cover the page.
+            reader.split.set_show_sidebar(!reader.split.is_collapsed());
             reader.refresh_citation();
             candidate.present();
             reader.print.set_sensitive(true);
@@ -1369,7 +1371,8 @@ impl Reader {
         if let Some(window) = self.window.upgrade().filter(|window| !window.is_visible()) {
             window.present();
         }
-        self.indicator.set_text("");
+        self.position.set_visible(false);
+        self.split.set_show_sidebar(false);
         let state = adw::StatusPage::builder()
             .title(message)
             .icon_name("document-open-symbolic")
