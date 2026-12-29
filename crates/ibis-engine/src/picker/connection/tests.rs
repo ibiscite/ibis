@@ -1666,6 +1666,35 @@ fn zotero_keys_are_written_only_for_the_exact_offer_and_an_unchanged_library() {
 }
 
 #[test]
+fn a_project_key_taken_after_preview_stops_return_and_drag_even_without_a_doi() {
+    for owner in ["atlas", "shore,ids={other,atlas}"] {
+        let rig = Switching::new();
+        let app = ibis_core::destination::AppId::named("com.invented.writer", crate::SYSTEM);
+        let project = rig.file("project.bib", "% Original\n");
+        let source = rig.file("source.bib", "@book{atlas,title={Island Atlas}}");
+        let settings = json!({"schema_version":2,
+            "writings":[{"name":"Paper","format":"pandoc","bibliography":project}],
+            "writing_apps":{(crate::app_context::app_key(&app)):"Paper"}});
+        std::fs::write(&rig.settings, settings.to_string()).unwrap();
+        let mut p = rig.picker();
+        let opening = p.open_with(json!({"language":"en-US","file":source,"app":app.id}));
+        p.type_in(opening, 1, "atlas");
+        let scene = p.scene();
+        assert_eq!(scene.citation.as_ref().unwrap().text.as_deref(), Some("[@atlas]"));
+        let taken = format!("@book{{{owner},title={{Misty Shore}},doi={{10.5555/shore}}}}");
+        std::fs::write(&project, &taken).unwrap();
+        p.press(&scene, json!({"touch":"drag","provider":"held","row":0}), 1);
+        let (next, tasks) = p.settle();
+        assert!(tasks.is_empty(), "drag with {owner}");
+        p.press(&next, button("cite"), 2);
+        let (refused, tasks) = p.settle();
+        assert!(tasks.is_empty(), "Return with {owner}");
+        assert!(!refused.says.is_empty());
+        assert_eq!(std::fs::read_to_string(&project).unwrap(), taken);
+    }
+}
+
+#[test]
 fn a_drag_checks_the_project_and_source_again_for_both_the_row_and_the_citation() {
     let rig = Switching::new();
     let app = ibis_core::destination::AppId::named("com.invented.writer", crate::SYSTEM);

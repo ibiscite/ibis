@@ -664,11 +664,20 @@ pub(super) fn checked_project(
         && let Some(path) = writing.and_then(|w| w.bibliography.as_deref())
     {
         let read = additions.current(path);
-        if !citation.project_evidence(&read, |_, _| {}).can_copy() {
-            return Err(ibis_core::contract::CitationError::ConflictingKey.into());
-        }
         if !read.current_complete() {
             return Err(ErrorCode::SourceUnavailable.into());
+        }
+        // A picker sends without another review. Apply the bibliography writer's
+        // key check before the paste, including ids and records without DOIs.
+        for record in citation.records() {
+            let key = record.citation_key().ok().flatten().ok_or(ErrorCode::BadInput)?;
+            match read.check(key, Some(record)) {
+                crate::KeyCheck::In { .. } | crate::KeyCheck::Missing => {}
+                crate::KeyCheck::MayNameAnother {
+                    doubt: crate::Doubt::Fields, ..
+                } if read.record(key).is_some_and(|held| !ibis_sources::project::another_work(held, record)) => {}
+                _ => return Err(ibis_core::contract::CitationError::ConflictingKey.into()),
+            }
         }
         Some(read)
     } else {

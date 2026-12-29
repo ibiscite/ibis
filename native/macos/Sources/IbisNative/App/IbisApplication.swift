@@ -912,7 +912,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         statusMenu.projectReferences = open
         guard let notice, notice.id > projectNotice else { return }
         projectNotice = notice.id
-        NoticeHUD.shared.show(notice.text)
+        NoticeHUD.shared.show(SettingsDeclaration.text("picker-project-notice"))
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
@@ -983,15 +983,16 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             Task {
                 do {
                     let content = try await systemActions.citation(.recent(copy: copy))
-                    if content.copy(using: token) { NoticeHUD.shared.show(content.text) }
+                    if content.copy(using: token) { NoticeHUD.shared.show(PickerWords.text(.copied)) }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case let .undoProjectAppend(append):
             Task {
                 do {
                     let result = try await engine.requestPickerProjectUndo(.init(language: PickerWords.language, undo: append.change))
-                    NoticeHUD.shared.show(result.message)
-                } catch { NoticeHUD.shared.show(pickerError(error)) }
+                    NoticeHUD.shared.show(result.undone ? SettingsDeclaration.text("picker-online-undone")
+                                                        : SettingsDeclaration.text("picker-project-notice"))
+                } catch { NoticeHUD.shared.show(SettingsDeclaration.text("picker-project-notice")) }
             }
         case let .decideProject(request):
             // Adding answers with a notice of its own.
@@ -1000,7 +1001,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     if let query = try await engine.requestPickerProjectDecide(request).query {
                         _ = openFromSystem(.picker(query))
                     }
-                } catch { NoticeHUD.shared.show(pickerError(error)) }
+                } catch { NoticeHUD.shared.show(SettingsDeclaration.text("picker-project-notice")) }
             }
         case .allowPaste:
             PermissionHelper.shared.show(ifEnabled: menuState.paste?.enabled == true)

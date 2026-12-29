@@ -228,10 +228,12 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const previewWords = (language) => Object.fromEntries(Object.entries(gtkWords[language])
     .filter(([id]) => id.startsWith("preview-") || id.startsWith("reader-")));
   const macWords = settingsWords("macos");
+  const projectNotices = ["picker-project-notice", "picker-online-undone"];
   for (const [language, words] of Object.entries(macWords)) {
     Object.assign(words, Object.fromEntries(Object.entries(previewWords(language))
       .filter(([id, value]) => id.startsWith("preview-") && !/\{\s*\$/.test(value))));
     words["settings-detail-select"] = gtkWords[language]["settings-detail-select"];
+    for (const id of projectNotices) words[id] = gtkWords[language][id];
   }
   const settingsSchema = JSON.parse(made("settings-schema.json"));
   const pickerWords = JSON.parse(made("picker-words.json"));
@@ -252,7 +254,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const windowsWords = settingsWords("windows");
   for (const [language, words] of Object.entries(windowsWords)) {
     Object.assign(words, previewWords(language));
-    for (const id of ["picker-project-notice", "picker-online-undone"]) words[id] = gtkWords[language][id];
+    for (const id of projectNotices) words[id] = gtkWords[language][id];
     for (const id of new Set([...WINDOWS_PICKER_WORDS, ...minimum])) {
       const label = pickerWords[language][id];
       if (typeof label !== "string" || (Object.hasOwn(words, id) && words[id] !== label)) {
