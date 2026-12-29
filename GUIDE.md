@@ -5,7 +5,11 @@
 Use Rust from `rust-toolchain.toml`, Node 26, Python 3 and
 [`cargo-nextest`](https://nexte.st/docs/installation/pre-built-binaries/).
 Mac needs Xcode 27 or later, Windows needs .NET 10 and the Visual Studio C++
-tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev` (or `nix develop`).
+tools. The [Linux app](native/linux/README.md#build-and-verify) needs GTK 4.22 and
+libadwaita 1.9 or later. On Ubuntu 26.04 install `libgtk-4-dev` and
+`libadwaita-1-dev`, or use `nix develop`. With older libraries, `scripts/dev.sh`
+uses Docker for builds, checks and screenshots. Run the interactive app on a
+desktop with both libraries installed.
 
 ## Develop
 
