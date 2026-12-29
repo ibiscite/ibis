@@ -306,7 +306,7 @@ impl Work {
             .ok_or_else(|| self.card_ended())?;
         let result = self
             .engine
-            .ability(&request, self.words.0, &self.cancel)
+            .run_ability(&request, self.words.0, Origin::Window(None), &self.cancel)
             .map_err(|error| self.words.error(error))?;
         let AbilityAnswer::Rows(shown) = result.value else {
             return Err(self.card_ended());
