@@ -19,6 +19,10 @@ final class SceneDriver: ObservableObject {
     var smallSurprises = false
     var libraryComing = false
     var didDeliver: (() -> Void)?
+    var showCited: (() -> Void)?
+    var checkLibrary: (() -> Void)?
+    var checkDocument: ((URL) -> Void)?
+    var addReference: (() -> Void)?
     var didReceiveDelivery: ((String, DeliveryEffect) -> Void)?
     var practiceProgress: ((PracticeProgress) -> Void)?
     var practiceCompleted: ((String, [CitationItem]) -> Void)?
@@ -340,10 +344,52 @@ final class SceneDriver: ObservableObject {
         case .resetPosition: window?.place(reset: true)
         case .close: window?.dismiss(forDelivery: true)
         case .chooseLibrary: window?.chooseLibrary(nil)
+        case let .saveFile(name, replace, title):
+            let dialog = NSSavePanel()
+            dialog.title = title
+            dialog.nameFieldStringValue = name
+            let response = await dialog.begin()
+            if response == .OK, let url = dialog.url, replace || !FileManager.default.fileExists(atPath: url.path) {
+                outcome = .chosen(path: url.path)
+            } else { outcome = .chosen(path: nil) }
+        case let .chooseFile(extensions, title):
+            let dialog = NSOpenPanel()
+            dialog.title = title
+            dialog.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
+            let response = await dialog.begin()
+            outcome = .chosen(path: response == .OK ? dialog.url?.path : nil)
         case .help: window?.showShortcuts?()
         case .settings: window?.openSettings?()
         case .home("added-by-ai"): window?.reviewAdditions?()
         case .home("library"): window?.openHome?([])
+        case .home("cited-since-opening"): showCited?()
+        case .home("check-library"): checkLibrary?()
+        case .home("add-reference"): addReference?()
+        case let .word(command, format):
+            guard let window, window.isVisible, !window.changedTarget, !window.suspended,
+                  let target = window.target, let destination = window.word else { outcome = .failed; break }
+            let generation = openingGeneration
+            window.orderOut(nil)
+            target.activate()
+            for _ in 0..<25 where !target.isActive { try? await Task.sleep(for: .milliseconds(20)) }
+            guard generation == openingGeneration, !window.changedTarget, destination.active != nil else {
+                NoticeHUD.shared.show(SettingsDeclaration.text("picker-word-not-done"))
+                outcome = .failed
+                break
+            }
+            WordPane.shared.document(command, format: format, destination: destination) { NoticeHUD.shared.show($0) }
+        case .checkDocument:
+            let dialog = NSOpenPanel()
+            dialog.allowedContentTypes = (catalog?.documentExtensions ?? []).compactMap { UTType(filenameExtension: $0) }
+            if await dialog.begin() == .OK, let path = dialog.url, news.opening == scene?.opening {
+                checkDocument?(path)
+            }
+        case .capture(.clipboard):
+            let board = NSPasteboard.general
+            if let guardCount = news.clipboardGuard, guardCount == UInt64(board.changeCount),
+               let text = board.string(forType: .string), guardCount == UInt64(board.changeCount) {
+                outcome = .text(text: text)
+            } else { outcome = .failed }
         case let .chosen(works):
             window?.dismiss(forDelivery: true)
             window?.openHome?(works.map(\.item))
@@ -357,9 +403,21 @@ final class SceneDriver: ObservableObject {
                references.contains(where: { $0.id == item }) {
                 read(PreviewOpenRequest(target: .item(item), printed: printed, words: words, peek: scene.number))
             } else { outcome = .failed }
-        case let .open(_, uri):
-            if let url = URL(string: uri), ["https", "http", "file", "zotero"].contains(url.scheme ?? "") {
-                if !NSWorkspace.shared.open(url) { outcome = .failed }
+        case .permission(.paste): PermissionHelper.shared.show()
+        case let .permission(permission):
+            let pane = switch permission {
+            case .automation: "Privacy_Automation"
+            case .files: "Privacy_FilesAndFolders"
+            case .screenRecording: "Privacy_ScreenCapture"
+            default: ""
+            }
+            if pane.isEmpty || !NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!) {
+                outcome = .failed
+            }
+        case let .open(page, uri):
+            if var target = URLComponents(string: uri), ["https", "http", "file", "zotero"].contains(target.scheme ?? "") {
+                if target.scheme == "file", let page { target.fragment = "page=\(page)" }
+                if target.url.map({ NSWorkspace.shared.open($0) }) != true { outcome = .failed }
             } else { outcome = .failed }
         default: outcome = .failed
         }

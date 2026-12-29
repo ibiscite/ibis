@@ -68,10 +68,15 @@ impl Picker {
             PickerTask::Home { page } => {
                 let action = match page.as_str() {
                     "library" => "app.ibis-window",
+                    "add-reference" => "app.add-reference",
+                    "cited-since-opening" => "app.cited-since-opening",
+                    "check-library" => "app.check-library",
                     "added-by-ai" => "app.review-ai-additions",
                     _ => return PickerOutcome::Failed {},
                 };
-                self.step_aside(&window);
+                if page != "check-library" {
+                    self.step_aside(&window);
+                }
                 self.search.activate_action(action, None).is_ok()
             }
             PickerTask::Help {} => {
@@ -169,10 +174,24 @@ impl Picker {
                 self.delivery.available()
             }
             PickerTask::Drag { provider, content } => self.start_drag(provider, content),
-            PickerTask::Permission { .. }
-            | PickerTask::Capture { .. }
-            | PickerTask::CheckDocument {}
-            | PickerTask::Chosen { .. } => false,
+            PickerTask::Capture { source: PickerCapture::Clipboard } => {
+                if count == Some(self.clipboard_changes.get())
+                    && let Ok(Some(text)) = self.search.clipboard().read_text_future().await
+                    && count == Some(self.clipboard_changes.get())
+                {
+                    return PickerOutcome::Text { text: text.to_string() };
+                }
+                false
+            }
+            PickerTask::CheckDocument {} => {
+                let _outside = Outside::new(self);
+                match chosen(gtk::FileDialog::new().open_future(Some(&window)).await) {
+                    PickerOutcome::Chosen { path: Some(path) } => self.search.activate_action("app.open-document", Some(&path.to_variant())).is_ok(),
+                    PickerOutcome::Chosen { path: None } => true,
+                    _ => false,
+                }
+            }
+            PickerTask::Word { .. } | PickerTask::Permission { .. } | PickerTask::Capture { .. } | PickerTask::Chosen { .. } => false,
         };
         if ok {
             PickerOutcome::Done {}

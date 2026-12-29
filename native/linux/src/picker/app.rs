@@ -409,6 +409,7 @@ impl PickerApplication {
         // The picker steps aside for the Ibis window, as on the Mac and Windows.
         for (name, list) in [
             ("review-ai-additions", Some(HomeLibraryListId::AddedByAi {})),
+            ("cited-since-opening", Some(HomeLibraryListId::CitedSinceOpening {})),
             ("add-reference", None),
         ] {
             let action = gio::SimpleAction::new(name, None);

@@ -9,9 +9,105 @@ use ibis_core::{
 };
 use ibis_os::sync::MutexExt;
 use ibis_sources::zotero_source::ChildKind;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 impl Engine {
+    /// Complete the last scope token against the same snapshot the search uses.
+    pub(crate) fn picker_scopes(&self, query: &str) -> Option<Vec<(String, String)>> {
+        let token = ibis_core::search::query::split(query, |c| c == ';' || c.is_whitespace()).last()?;
+        let head = query.strip_suffix(token)?;
+        let (prefix, partial) = ["in:", "#", "lib:"]
+            .into_iter()
+            .find_map(|prefix| token.strip_prefix(prefix).map(|part| (prefix, part)))?;
+        if partial.ends_with(['"', '”']) && partial.chars().skip(1).any(|c| matches!(c, '"' | '”')) {
+            return None;
+        }
+        let needle = normalize(partial.trim_start_matches(['"', '“']));
+        let state = self.state().ok()?;
+        // Two places can have one name; each is its own choice. A tag is one everywhere.
+        let mut choices = BTreeSet::new();
+        let mut add = |label: &str, value: &str| {
+            if !label.is_empty() && !value.contains(['"', '“', '”']) && normalize(label).starts_with(&needle) {
+                choices.insert((label.to_owned(), value.to_owned()));
+            }
+        };
+        if prefix == "lib:" {
+            let sources = self.shared.sources.recover_lock();
+            for info in state.libraries.values() {
+                let name = library_name(info, sources.file_path(&info.id).as_deref());
+                add(&name, info.id.as_str());
+            }
+        } else {
+            for item in state.index.snapshot().objects() {
+                match (&item.object, prefix) {
+                    (LibraryObject::Collection(collection), "in:") => {
+                        add(collection.name.trim(), &qualified_id(&collection.id));
+                    }
+                    (LibraryObject::Tag(tag), "#") => add(&tag.name, &tag.name),
+                    (LibraryObject::Record(record), "#") => {
+                        if let Some(keywords) = record.csl.get("keyword").and_then(serde_json::Value::as_str) {
+                            for word in keywords.split([',', ';']) {
+                                add(word.trim(), word.trim());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let choices: Vec<_> = choices.into_iter().collect();
+        let alike = choices.chunk_by(|(one, _), (other, _)| one == other);
+        let shown = alike.flat_map(|alike| {
+            let alike = &alike[..alike.len().min(5)];
+            let places = |whole| -> Vec<_> {
+                let place = |(_, value): &(String, String)| self.scope_place(&state, prefix, value, whole);
+                alike.iter().map(place).collect()
+            };
+            // Even a name with just one row can be another collection's key.
+            let readable = match alike {
+                [(name, id)] if prefix == "in:" => unambiguous_name(&state, name, id),
+                _ => None,
+            };
+            let mut near = match alike {
+                [_] if prefix != "in:" || readable.is_some() => vec![None],
+                _ => places(false),
+            };
+            if near.iter().collect::<HashSet<_>>().len() < alike.len() {
+                near = places(true);
+            }
+            // Two libraries may themselves have the same display name.
+            if prefix == "in:" && near.iter().collect::<HashSet<_>>().len() < alike.len() {
+                for (place, (_, id)) in near.iter_mut().zip(alike) {
+                    *place = Some(
+                        place
+                            .as_ref()
+                            .map_or_else(|| id.clone(), |path| format!("{path} / {id}")),
+                    );
+                }
+            }
+            alike.iter().zip(near).map(|((name, value), place)| {
+                // A collection may be renamed or gain a namesake before
+                // this search is restored. Keep its id behind the chip.
+                let clear = match prefix {
+                    "in:" => false,
+                    "lib:" => self.libraries_named(&state, name).len() == 1,
+                    _ => true,
+                };
+                let value = if clear && !name.contains(['"', '“', '”']) {
+                    name
+                } else {
+                    value
+                };
+                (
+                    place.map_or_else(|| name.clone(), |place| format!("{name} ({place})")),
+                    format!("{head}{prefix}\"{value}\" "),
+                )
+            })
+        });
+        let shown: Vec<_> = shown.take(5).collect();
+        (!shown.is_empty()).then_some(shown)
+    }
+
     /// Where one of several places with the same name is: the collection around it or
     /// its library, and a file's folder. The whole way there when that is alike too.
     fn scope_place(&self, state: &State, prefix: &str, value: &str, whole: bool) -> Option<String> {

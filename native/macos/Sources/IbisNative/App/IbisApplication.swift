@@ -84,6 +84,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         panel.reviewAdditions = { [weak self] in self?.showHome(list: .addedByAi) }
         panel.openSettings = { [weak self] in self?.showSettings() }
         panel.openHome = { [weak self] references in self?.showHome(references: references) }
+        store.showCited = { [weak self] in self?.showHome(list: .citedSinceOpening) }
+        store.checkLibrary = { [weak self] in self?.showHome(checkLibrary: true) }
+        store.checkDocument = { [weak self] file in self?.showHome(document: file) }
+        store.addReference = { [weak self] in self?.addReference() }
         store.didDeliver = { [weak self] in
             guard let self else { return }
             if store.smallSurprises { statusMenu.dip() }

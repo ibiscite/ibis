@@ -95,6 +95,14 @@ public sealed partial class PickerWindow
             Permission: Permission,
             Home: page =>
             {
+                if (page == "cited-since-opening") return OpenIbisWindow(new HomeLibraryListIdCitedSinceOpening()) is not null;
+                if (page == "add-reference") { OpenAddReference(); return true; }
+                if (page == "check-library" && Named("cmd-CheckLibrary") is { } command &&
+                    OpenIbisWindow(checkLibrary: true) is { } window)
+                {
+                    window.CheckFromPicker(command.Label);
+                    return true;
+                }
                 if (page is not ("library" or "added-by-ai") || OpenIbisWindow() is not { } home) return false;
                 if (page == "added-by-ai") home.ReviewAiAdditions();
                 return true;
@@ -113,6 +121,24 @@ public sealed partial class PickerWindow
                     button: SettingsDeclaration.Text("choose")));
                 if (!Current() || file is null || OpenIbisWindow(checkLibrary: true) is not { } home) return false;
                 home.CheckDocument(file);
+                return true;
+            },
+            Word: async request =>
+            {
+                if (!Current() || !AppWindow.IsVisible || captureSuperseded || openedFor is not { } target ||
+                    capture != target || target.Window == 0 || suspended) return false;
+                var document = openedDocument;
+                HidePopup(returnFocus: true, forDelivery: true);
+                for (int step = 0; step < 50 && GetForegroundWindow() == Handle; step++)
+                    await Task.Delay(20, closing.Token);
+                if (!Current() || AppWindow.IsVisible || captureSuperseded || capture != target ||
+                    GetForegroundWindow() != target.Window)
+                {
+                    notificationArea?.Notify(SettingsDeclaration.Text("picker-word-not-done"));
+                    return false;
+                }
+                var report = await WordPane.DocumentAsync(request, target.Window, document?.Identity, closing.Token);
+                notificationArea?.Notify(report);
                 return true;
             },
             PracticeComplete: EndPractice,

@@ -402,6 +402,7 @@ fn native_message(language: Language, message: &Message) -> Option<String> {
 }
 
 pub(crate) struct PickerSearchResult {
+    hidden: Option<filters::Hidden>,
     passages: Option<(crate::service::PassageRequest, u64)>,
     sample: Option<near::Sample>,
     /// No complete match. The person must choose before citing a suggestion.
@@ -1615,6 +1616,7 @@ pub(crate) fn search(
     };
     status.extend(source_status(health, language));
     let mut found = PickerSearchResult {
+        hidden,
         passages,
         sample: None,
         near,

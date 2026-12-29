@@ -123,6 +123,8 @@ public sealed partial class IbisWindow
             _ = ReadLibraryAgainAsync(client, wait);
     }
 
+    internal void CheckFromPicker(string title) => RunWhenReady((client, _) => CheckLibraryAsync(client, title));
+
     private async Task CheckLibraryAsync(PickerEngine client, string title)
     {
         if (overview is not { } source)

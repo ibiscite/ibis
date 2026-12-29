@@ -1387,7 +1387,7 @@ pub struct PickerFormatScope {
 
 /// Remember or forget the format for the captured destination, if the scope
 /// the shell saw is still current.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum PickerChangeFormatRequest {
     Remember {

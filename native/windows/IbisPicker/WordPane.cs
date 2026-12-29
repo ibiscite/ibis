@@ -148,6 +148,19 @@ internal static class WordPane
         }
     }
 
+    internal static async Task<string> DocumentAsync(PickerTaskWord request, nint window,
+        string? digest, CancellationToken cancellation)
+    {
+        string action = request.Command == PickerActionId.WordBibliography ? "bibliography" : "refresh";
+        string[] style = request.Format is { } format ? ["--style", format] : [];
+        var args = WordArguments(window, digest)[3..];
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(PublicDeadlines.Fields);
+        var (status, output, errors) = await RunAsync("", limit.Token, ["word", action, .. args, .. style]);
+        string report = (status == 0 ? output : errors).Trim();
+        return report.Length > 0 ? report : SettingsDeclaration.Text(status == 0 ? "picker-word-done" : "picker-word-not-done");
+    }
+
     private static async Task<(int Status, string Output, string Errors)> RunAsync(string input, CancellationToken cancellation,
         params string[] arguments)
     {

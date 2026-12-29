@@ -614,7 +614,7 @@ static async Task CheckPickerMessages()
         ChooseFile: _ => { Run(); return Task.FromResult<string?>(null); },
         SaveFile: _ => Task.FromResult<string?>(Called() ? "test.pdf" : null),
         Settings: _ => Called(), Permission: _ => Try(), Home: _ => Called(), Chosen: _ => Called(),
-        ChooseLibrary: Try, CheckDocument: Try, PracticeComplete: _ => Called(),
+        ChooseLibrary: Try, CheckDocument: Try, Word: _ => Try(), PracticeComplete: _ => Called(),
         Reload: Run, ResetPosition: Run, Help: Run, Close: Run);
 
     foreach (var mode in new[] { "success", "failure", "retired" })

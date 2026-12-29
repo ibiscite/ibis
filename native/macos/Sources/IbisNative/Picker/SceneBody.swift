@@ -2,6 +2,9 @@ import SwiftUI
 
 struct SceneBody: View {
     @ObservedObject var driver: SceneDriver
+    @FocusState private var focusedNotice: UInt64?
+    @State private var hoveredNotice: UInt64?
+    @FocusState private var focusedReference: String?
     private var scale: PickerScale { PickerScale(driver.textSize) }
 
     var body: some View {
@@ -13,6 +16,18 @@ struct SceneBody: View {
                         HStack {
                             Text(verbatim: notice.text)
                             buttons(notice.buttons, in: scene)
+                            if let close = notice.close { button(close, in: scene) }
+                        }
+                        .focused($focusedNotice, equals: notice.id)
+                        .onHover { inside in
+                            guard notice.close != nil else { return }
+                            hoveredNotice = inside ? notice.id : nil
+                            driver.press(.pauseNotice(paused: inside || focusedNotice == notice.id, say: notice.id), on: scene)
+                        }
+                        .onChange(of: focusedNotice) { _, id in
+                            if notice.close != nil {
+                                driver.press(.pauseNotice(paused: id == notice.id || hoveredNotice == notice.id, say: notice.id), on: scene)
+                            }
                         }
                     }
                     if let panel = scene.panel { panelView(panel, in: scene) }
@@ -63,6 +78,16 @@ struct SceneBody: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                    if !scene.searchTools.isEmpty { buttons(scene.searchTools, in: scene) }
+                    if !scene.filters.isEmpty {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: DesignTokens.gapTight) {
+                                ForEach(scene.filters, id: \.button) { chip in
+                                    button(chip.button, in: scene, title: chip.label)
+                                }
+                            }
+                        }
+                    }
                     if let clue = scene.clue {
                         Text(verbatim: clue.title).font(.headline)
                         Text(verbatim: clue.detail).foregroundStyle(.secondary)
@@ -102,6 +127,7 @@ struct SceneBody: View {
 
     private func shelf(_ line: PickerCitationLine, in scene: PickerScene) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+            if let count = line.count { Text(verbatim: count).foregroundStyle(.secondary) }
             if let replaces = line.replaces { Text(verbatim: replaces).foregroundStyle(.secondary) }
             if let tree = line.display {
                 Text(CitationText.styled(tree, fallback: line.text ?? "", scale: scale)).onDrag { driver.citationDrag(scene) }
@@ -116,6 +142,14 @@ struct SceneBody: View {
                             Text(verbatim: [ref.label, ref.note].compactMap { $0 }.joined(separator: " · ")).lineLimit(1)
                             if let problem = ref.problem { Text(verbatim: problem).foregroundStyle(.red) }
                         }
+                        .focusable()
+                        .focused($focusedReference, equals: ref.id)
+                        .onTapGesture { focusedReference = ref.id }
+                        .onChange(of: focusedReference) { _, id in
+                            if id == ref.id {
+                                driver.press(.button(id: "focus-reference", on: .reference(reference: UInt64(index))), on: scene)
+                            }
+                        }
                         Spacer()
                         let choices = ref.menu.flatMap(\.buttons)
                         buttons(choices.filter { $0 != "repeat" }, in: scene, on: .reference(reference: UInt64(index)))
@@ -129,7 +163,8 @@ struct SceneBody: View {
 
     @ViewBuilder private func panelView(_ panel: PickerPanel, in scene: PickerScene) -> some View {
         switch panel {
-        case let .menu(_, _, groups, marked, preview, _):
+        case let .menu(about, _, groups, marked, preview, _):
+            if let about { Text(verbatim: about).foregroundStyle(.secondary) }
             if let page = preview?.sample, let citation = preview?.citation {
                 ScrollView {
                     PickerSamplePage(sample: page, citation: citation, entry: preview?.entry)
@@ -165,6 +200,15 @@ struct SceneBody: View {
                     Text(verbatim: paper.heading).font(.headline)
                     Text(verbatim: paper.publication.joined(separator: "\n"))
                     if let note = paper.note { Text(verbatim: note) }
+                    if paper.pending { ProgressView() }
+                    if let citation = paper.citation {
+                        Text(verbatim: citation.label).font(.headline)
+                        Text(verbatim: citation.text)
+                    }
+                    if let entry = paper.entry {
+                        Text(verbatim: entry.label).font(.headline)
+                        Text(verbatim: entry.text)
+                    }
                     if let history = paper.history { Text(verbatim: history.joined(separator: "\n")) }
                 }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }

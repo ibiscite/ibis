@@ -202,12 +202,18 @@ final class WordPane {
     /// the command's own report, or its sentence when it fails.
     func document(_ command: PickerActionId, format: String?, destination: AccessibilityWindow.WordDestination?,
                   report: @escaping @MainActor (String) -> Void) {
+        guard let binding = destination?.active, binding.path != nil || binding.title != nil else {
+            report(SettingsDeclaration.text("picker-word-not-done"))
+            return
+        }
         let process = Process()
         guard let binary, Self.writer.begin(process) else {
             report(SettingsDeclaration.text("picker-word-not-done"))
             return
         }
         var arguments = ["word", command == .wordBibliography ? "bibliography" : "refresh"]
+        if let path = binding.path { arguments += ["--document", path] }
+        if let title = binding.title { arguments += ["--window-title", title] }
         if command != .wordRefresh, let format { arguments += ["--style", format] }
         let restore = command == .wordRestyle && format != nil && destination?.savedPath != nil ? destination : nil
         if let path = restore?.savedPath { arguments += ["--style-window", path] }

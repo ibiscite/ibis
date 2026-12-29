@@ -115,6 +115,11 @@ pub enum PickerTouch {
     Shown {
         say: u64,
     },
+    /// While a receipt is hovered or contains keyboard focus.
+    PauseNotice {
+        say: u64,
+        paused: bool,
+    },
     Used {
         button: Option<String>,
         mouse: bool,
@@ -459,6 +464,11 @@ pub enum PickerTask {
     },
     ChooseLibrary {},
     CheckDocument {},
+    /// A command for the Word document the picker opened over.
+    Word {
+        command: super::picker::PickerActionId,
+        format: Option<String>,
+    },
     Help {},
     PracticeComplete {
         citation: String,

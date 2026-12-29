@@ -72,6 +72,7 @@ internal sealed record PickerOperations(
     Func<PickedWork[], bool> Chosen,
     Func<Task<bool>> ChooseLibrary,
     Func<Task<bool>> CheckDocument,
+    Func<PickerTaskWord, Task<bool>> Word,
     Func<PickerTaskPracticeComplete, bool> PracticeComplete,
     Action Reload, Action ResetPosition, Action Help, Action Close)
 {
@@ -98,6 +99,7 @@ internal sealed record PickerOperations(
             case PickerTaskPermission permission: return Finished(await Permission(permission.Permission));
             case PickerTaskHome home: return Finished(Home(home.Page));
             case PickerTaskChooseLibrary: return Finished(await ChooseLibrary());
+            case PickerTaskWord word: return Finished(await Word(word));
             case PickerTaskCheckDocument: return Finished(await CheckDocument());
             case PickerTaskPracticeComplete practice: return Finished(PracticeComplete(practice));
             case PickerTaskReload: Reload(); break;

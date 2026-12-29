@@ -585,10 +585,14 @@ fn a_pasted_entry_needs_its_own_confirmation_and_does_not_cite() {
     let saved = p.scene();
     assert!(saved.field.set.is_none() && saved.main.is_none(), "{}", json!(saved));
     assert!(
-        std::fs::read_to_string(path).unwrap().contains("Northern Caves"),
+        std::fs::read_to_string(&path).unwrap().contains("Northern Caves"),
         "{}",
         json!(saved)
     );
+    assert!(saved.buttons.iter().any(|b| b.id == "undo-entry"));
+    p.press(&saved, button("undo-entry"), 1);
+    let _ = p.scene();
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("Northern Caves"));
 }
 
 #[test]
@@ -930,6 +934,16 @@ fn a_late_selection_cannot_replace_the_persons_search() {
         Some(ibis_core::contract::picking::PickerPanel::Paper { .. })
     ));
     assert!(!paper.buttons.iter().any(|b| b.id == "cite"));
+    let Some(ibis_core::contract::picking::PickerPanel::Paper { paper, .. }) = &paper.panel else {
+        unreachable!()
+    };
+    assert!(paper.citation.is_some());
+    assert!(
+        paper
+            .entry
+            .as_ref()
+            .is_some_and(|entry| entry.text.to_lowercase().contains("tide tables"))
+    );
 }
 
 #[test]
@@ -1072,6 +1086,14 @@ fn correcting_word_previews_its_style_and_returns_each_original_reference() {
     p.open_with(json!({"language":"en-US","app":word,"presentation":{"paste_ready":true,
         "document":{"kind":"word","style":"apa","citation":serde_json::to_string(&asked).unwrap()}}}));
     let s = p.scene();
+    assert!(
+        s.citation
+            .as_ref()
+            .unwrap()
+            .references
+            .iter()
+            .all(|r| r.problem.as_deref().is_some_and(|p| p.contains("library")))
+    );
     let preview = s.citation.as_ref().and_then(|c| c.text.as_deref()).unwrap_or_default();
     assert!(
         preview.contains("1999") && preview.contains("17") && preview.contains("42"),
@@ -1882,13 +1904,21 @@ fn dropping_a_new_pdf_needs_review_of_the_same_file_and_never_changes_the_field(
         p.press(&review, button("confirm-save"), 0);
         let result = p.scene();
         assert!(result.field.set.is_none());
-        let after = std::fs::read_to_string(bib).unwrap();
+        let after = std::fs::read_to_string(&bib).unwrap();
         if changed {
             assert_eq!(after, before);
             assert!(!result.says.is_empty());
         } else {
             assert!(after.contains("Invented brass lanterns"), "{}", json!(result.says));
             assert!(after.contains(".pdf"));
+            p.press(&result, button("undo-entry"), 0);
+            let _ = p.scene();
+            assert!(
+                !std::fs::read_to_string(&bib)
+                    .unwrap()
+                    .contains("Invented brass lanterns")
+            );
+            assert!(std::path::Path::new(&path).is_file());
         }
     }
 }
@@ -2003,6 +2033,8 @@ fn only_this_document_can_stage_a_whole_previous_citation_with_its_pages() {
             "{}",
             json!(offered.clue)
         );
+        let label = &offered.buttons.iter().find(|b| b.id == "cited-0").unwrap().label;
+        assert!(label.starts_with(both.citation.as_ref().unwrap().text.as_deref().unwrap()), "{label}");
         p.press(&offered, button("cited-0"), 0);
         let staged = p.scene();
         let refs = &staged.citation.as_ref().unwrap().references;
@@ -2151,4 +2183,355 @@ fn an_expired_writer_menu_command_cannot_offer_a_fresh_insertion_or_drag() {
     assert!(p.picker.runner.as_ref().unwrap().session.refused.is_some());
     p.press(&shown, button("cite"), 1);
     assert!(p.settle().1.is_empty());
+}
+
+#[test]
+fn a_draft_resumed_over_another_app_names_the_change_and_keeps_the_page() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open_with(json!({"language":"en-US","app":"org.example.Ink"}));
+    p.type_in(opening, 1, "atlas, p. 19");
+    let typed = p.scene();
+    p.press(&typed, button("add"), 1);
+    let _ = p.scene();
+    p.open_with(json!({"language":"en-US","resume":true,"app":"org.example.Page"}));
+    let resumed = p.scene();
+    assert!(
+        resumed
+            .says
+            .iter()
+            .any(|s| s.text.contains("different app") && s.text.contains("just now"))
+    );
+    assert_eq!(
+        resumed.citation.as_ref().unwrap().references[0]
+            .details
+            .locator
+            .as_ref()
+            .unwrap()
+            .value,
+        "19"
+    );
+}
+
+#[test]
+fn undo_library_uses_only_the_live_settings_receipt() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    p.open(false);
+    let _ = p.scene();
+    let other = rig.file(
+        "other.bib",
+        "@book{other,title={Other Atlas},author={Lind, Bo},year={2022}}",
+    );
+    p.choose(&other);
+    p.open(true);
+    let switched = p.scene();
+    assert!(switched.buttons.iter().any(|b| b.id == "undo-library"));
+    p.press(&switched, button("undo-library"), 1);
+    let (_, tasks) = p.settle();
+    assert!(tasks.iter().any(|t| matches!(t.task, PickerTask::Reload {})));
+    let opening = p.open(true);
+    p.type_in(opening, 1, "tide");
+    assert_eq!(p.scene().citation.as_ref().unwrap().references[0].label, "Tide Tables");
+}
+
+#[test]
+fn add_from_details_only_takes_the_proposal_that_was_opened() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "atlas");
+    let first = p.scene();
+    p.press(&first, button("add"), 1);
+    let _ = p.scene();
+    p.type_in(opening, 2, "tide, p. 28");
+    let two = p.scene();
+    let details = |scene: &PickerScene, added: bool| {
+        let reference = scene
+            .citation
+            .as_ref()
+            .unwrap()
+            .references
+            .iter()
+            .position(|r| r.added == added)
+            .unwrap();
+        json!({"touch":"button","id":"details","on":{"at":"reference","reference":reference}})
+    };
+    p.press(&two, details(&two, true), 1);
+    let edit = p.scene();
+    p.press(&edit, button("finish-details"), 1);
+    let back = p.scene();
+    assert!(back.citation.as_ref().unwrap().references.iter().any(|r| !r.added));
+    p.press(&back, details(&back, false), 1);
+    let proposal = p.scene();
+    p.type_in(opening, 3, "tide, p. 31");
+    p.press(&proposal, button("finish-details"), 1);
+    let changed = p.scene();
+    assert!(changed.citation.as_ref().unwrap().references.iter().any(|r| !r.added));
+    p.press(&changed, details(&changed, false), 1);
+    let ready = p.scene();
+    p.press(&ready, button("finish-details"), 1);
+    let shelf = p.scene();
+    assert!(shelf.citation.as_ref().unwrap().references.iter().all(|r| r.added));
+    assert_eq!(shelf.field.set.as_ref().unwrap().after, 3);
+}
+
+#[test]
+fn choosing_a_manuscript_reviews_the_named_bib_and_rechecks_it_before_switching() {
+    for change in [false, true] {
+        let rig = Switching::new();
+        let mut p = books(&rig);
+        let path = rig.file("Ink.tex", r"\bibliography{local}");
+        rig.file("local.bib", "@book{beacon,title={Beacon Hall},year={2026}}");
+        p.open(false);
+        let scene = p.scene();
+        p.press(&scene, button("cmd-ChooseManuscript"), 1);
+        let (_, tasks) = p.settle();
+        assert!(matches!(tasks[0].task, PickerTask::ChooseFile { .. }));
+        p.call(
+            ShellMethod::Done,
+            json!({"id":tasks[0].id,"outcome":{"outcome":"chosen","path":path}}),
+        );
+        let review = p.scene();
+        assert_eq!(review.clue.as_ref().unwrap().detail, "local.bib");
+        if change {
+            rig.file("Ink.tex", r"\bibliography{other}");
+        }
+        p.press(&review, button("document-library"), 1);
+        let (_, tasks) = p.settle();
+        if change {
+            assert!(tasks.is_empty());
+        } else {
+            assert!(matches!(tasks[0].task, PickerTask::Reload {}));
+            let opening = p.open_with(json!({"language":"en-US","resume":true,"reload":true,"summoned":false}));
+            p.type_in(opening, 1, "beacon");
+            assert_eq!(
+                p.scene().citation.as_ref().unwrap().text.as_deref(),
+                Some(r"\cite{beacon}")
+            );
+            assert_eq!(
+                settings::load(&rig.settings).settings.device.document_libraries.len(),
+                1
+            );
+        }
+    }
+}
+
+#[test]
+fn checking_the_clipboard_is_local_and_a_late_capture_cannot_replace_a_search() {
+    for late in [true, false] {
+        let rig = Switching::new();
+        let mut p = books(&rig);
+        let opening = p.open(false);
+        p.type_in(opening, 1, "tide, p. 8");
+        let first = p.scene();
+        p.press(&first, button("cmd-CheckCopiedCitation"), 9);
+        let (_, tasks) = p.settle();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].clipboard_guard, Some(9));
+        assert!(matches!(
+            tasks[0].task,
+            PickerTask::Capture {
+                source: ibis_core::contract::picking::PickerCapture::Clipboard
+            }
+        ));
+        if late {
+            p.type_in(opening, 2, "atlas");
+        }
+        p.call(
+            ShellMethod::Done,
+            json!({"id":tasks[0].id,"outcome":{"outcome":"text","text":"[@atlas]"}}),
+        );
+        let (after, tasks) = p.settle();
+        assert!(tasks.is_empty());
+        assert!(after.field.set.is_none());
+        assert_eq!(after.clue.is_some(), !late);
+        assert_eq!(
+            after.citation.as_ref().unwrap().references[0].label,
+            if late { "Island Atlas" } else { "Tide Tables" }
+        );
+    }
+}
+
+#[test]
+fn the_picker_opens_the_named_library_list_without_staging_it() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "tide");
+    let mut first = p.scene();
+    for (id, expected) in [
+        ("cmd-CitedSinceOpening", "cited-since-opening"),
+        ("cmd-CheckLibrary", "check-library"),
+        ("cmd-AddReference", "add-reference"),
+    ] {
+        p.press(&first, button(id), 1);
+        let (scene, tasks) = p.settle();
+        assert!(
+            tasks
+                .iter()
+                .any(|t| matches!(&t.task, PickerTask::Home { page } if page == expected))
+        );
+        assert!(!scene.citation.as_ref().unwrap().references[0].added);
+        first = scene;
+        p.call(
+            ShellMethod::Done,
+            json!({"id":tasks[0].id,"outcome":{"outcome":"done"}}),
+        );
+    }
+}
+
+#[test]
+fn placeholder_only_takes_one_unfiltered_literal_search_and_never_a_newer_one() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let open = p.open(false);
+    for (i, query) in ["in:Private marsh", "marsh; reef", "[marsh]", "atlas"]
+        .into_iter()
+        .enumerate()
+    {
+        p.type_in(open, i as u64 + 1, query);
+        assert!(!p.scene().buttons.iter().any(|b| b.id == "cmd-LeavePlaceholder"));
+    }
+    p.type_in(open, 5, "unlisted marsh");
+    let miss = p.scene();
+    assert!(miss.buttons.iter().any(|b| b.id == "cmd-LeavePlaceholder"));
+    p.type_in(open, 6, "marsh maps, p. 42");
+    p.press(&miss, button("cmd-LeavePlaceholder"), 7);
+    let newer = p.scene();
+    p.press(&newer, button("cmd-LeavePlaceholder"), 8);
+    let (_, tasks) = p.settle();
+    assert_eq!(tasks.len(), 1);
+    let PickerTask::Deliver { delivery } = &tasks[0].task else {
+        panic!()
+    };
+    assert_eq!(delivery.text, "[cite: marsh maps, p. 42]");
+    assert!(delivery.word.is_none());
+    assert_eq!(tasks[0].clipboard_guard, Some(8));
+}
+
+#[test]
+fn why_format_offers_a_reversible_pin_and_a_way_back_to_references() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "atlas");
+    let atlas = p.scene();
+    p.press(&atlas, button("cmd-WhyFormat"), 0);
+    let menu = p.scene();
+    let label = |scene: &PickerScene| scene.buttons.iter().find(|b| b.id == "pin").unwrap().label.clone();
+    let before = label(&menu);
+    p.press(&menu, button("pin"), 0);
+    let pinned = p.scene();
+    assert_ne!(label(&pinned), before);
+    p.press(&pinned, button("pin"), 0);
+    let restored = p.scene();
+    assert_eq!(label(&restored), before);
+    p.press(&restored, button("references"), 0);
+    let back = p.scene();
+    assert!(back.panel.is_none());
+    assert_eq!(back.format, atlas.format);
+    assert_eq!(
+        back.citation.as_ref().unwrap().text,
+        atlas.citation.as_ref().unwrap().text
+    );
+}
+
+#[test]
+fn removal_names_the_work_and_a_dismissed_undo_cannot_change_a_later_edit() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "atlas, p. 9");
+    let hit = p.scene();
+    p.press(&hit, button("add"), 2);
+    let added = p.scene();
+    p.press(&added, json!({"touch":"backspace"}), 3);
+    let removed = p.scene();
+    let receipt = removed.says.first().unwrap();
+    assert!(receipt.text.contains("Island Atlas"));
+    let undo = &receipt.buttons[0];
+    for paused in [true, false] {
+        p.press(
+            &removed,
+            json!({"touch":"pause-notice","say":receipt.id,"paused":paused}),
+            3,
+        );
+    }
+    p.press(&removed, button(undo), 3);
+    let restored = p.scene();
+    assert_eq!(
+        restored.citation.as_ref().unwrap().references[0]
+            .details
+            .locator
+            .as_ref()
+            .unwrap()
+            .value,
+        "9"
+    );
+    p.press(&restored, json!({"touch":"backspace"}), 3);
+    let second = p.scene();
+    p.press(&removed, button(undo), 4);
+    let unchanged = p.scene();
+    assert_ne!(second.says.first().unwrap().id, receipt.id);
+    assert!(unchanged.citation.is_none());
+}
+
+#[test]
+fn removing_one_filter_keeps_the_other_and_never_changes_later_typing() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, r#"author:"Ann Vale" atlas type:book "#);
+    let filtered = p.scene();
+    assert_eq!(filtered.filters.len(), 2);
+    let remove = button(&filtered.filters[0].button);
+    p.press(&filtered, remove.clone(), 0);
+    let lifted = p.scene();
+    assert_eq!(lifted.field.set.as_ref().unwrap().text, "atlas type:book ");
+    assert_eq!(lifted.filters.len(), 1);
+    p.type_in(opening, 2, "tide");
+    p.press(&filtered, remove, 0);
+    let tide = p.scene();
+    // A set stays in later scenes. Only a new id could overwrite the new typing.
+    assert_eq!(tide.field.set, lifted.field.set);
+    assert_eq!(tide.field.typed, 2);
+    assert_eq!(tide.citation.as_ref().unwrap().references[0].label, "Tide Tables");
+}
+
+#[test]
+fn choosing_another_bib_requires_review_of_that_file() {
+    let rig=Switching::new();
+    let mut p=books(&rig);
+    let path=rig.file("other.bib","@book{x,title={Existing work}}");
+    let opening=p.open(false);
+    p.type_in(opening,1,"@book{newbook,title={Northern Caves},author={Vale, Jo},year={2017}}");
+    let entry=p.scene();
+    p.press(&entry,button("save-entry"),1);
+    let first=p.scene();
+    p.press(&first,button("choose-bib"),1);
+    let (_,tasks)=p.settle();
+    assert!(matches!(tasks[0].task,PickerTask::ChooseFile{..}));
+    p.call(ShellMethod::Done,json!({"id":tasks[0].id,"outcome":{"outcome":"chosen","path":path}}));
+    let other=p.scene();
+    assert!(json!(other.panel).to_string().contains("other.bib"));
+    p.press(&first,button("confirm-save"),1);
+    let _=p.scene();
+    assert!(!std::fs::read_to_string(path).unwrap().contains("Northern Caves"));
+}
+
+#[test]
+fn a_paper_named_like_a_command_keeps_return_and_commands_match_synonyms() {
+    let rig = Switching::new();
+    let mut p = rig.picker();
+    p.choose(&rig.file("actions.bib","@book{settings,title={Settings},author={Vale, Tim},year={2021}}"));
+    let opening = p.open(false);
+    p.type_in(opening, 1, "settings");
+    let results = p.scene();
+    assert_eq!(results.main.as_deref(), Some("cite"));
+    assert!(results.footer.iter().any(|id| id == "cmd-Settings"));
+    p.press(&results, button("cmd-Actions"), 0);
+    let menu = p.scene();
+    p.press(&menu, json!({"touch":"filter","text":"preferences"}),0);
+    assert_eq!(p.scene().main.as_deref(),Some("cmd-Settings"));
 }

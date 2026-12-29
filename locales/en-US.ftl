@@ -4885,3 +4885,142 @@ home-share-unresolved = { $count ->
    *[other] Ibis couldn’t find { $count } cited references.
 }
 picker-format-save-failed = The default format couldn’t be saved. Reopen the picker to check the current setting.
+picker-reference-already-added = This work is already in the citation. Choose { picker-native-repeat-reference } to add it again.
+picker-reference-has-page = This work is already in the citation with its own page. Change it there.
+picker-native-read-locator = { $term } { $value }
+picker-native-read-prefix = “{ $text }” before
+picker-native-read-more =
+    { $count ->
+        [one] then 1 more reference
+       *[other] then { $count } more references
+    }
+picker-chosen-count = { $count } chosen
+picker-works = { $count } works
+picker-token-two-authors = { $first } & { $last }
+picker-native-resumed-now = Where you left off, just now
+picker-native-resumed-minutes =
+    { $count ->
+        [one] Where you left off, 1 minute ago
+       *[other] Where you left off, { $count } minutes ago
+    }
+picker-native-resumed-other-app = Your draft is open in a different app.
+picker-delivery-waiting = Waiting for { $app }…
+picker-delivery-not-taken = Not inserted. { $app } didn’t answer. The citation is still in the picker.
+picker-editor-waiting = Citing for your editor in { $format }. Esc cancels.
+picker-docs-waiting = Citing in your Google document in { $format }. Esc cancels.
+picker-native-linux-paste-destination = the previous app
+picker-online-saved-bibtex-pdf = Reference and PDF saved to BibTeX.
+picker-online-saved-pdf = Reference and PDF saved to Zotero.
+picker-online-pdf-held =
+    { $where ->
+        [file] The PDF wasn’t added to it. In the Library, choose Attach PDF.
+        [zotero] The PDF wasn’t added to it. Add it in Zotero.
+       *[other] The PDF wasn’t added to it.
+    }
+picker-cited-now = just now
+picker-cited-minutes =
+    { $count ->
+        [one] 1 minute ago
+       *[other] { $count } minutes ago
+    }
+picker-cited-hours =
+    { $count ->
+        [one] 1 hour ago
+       *[other] { $count } hours ago
+    }
+picker-cited-days =
+    { $count ->
+        [one] 1 day ago
+       *[other] { $count } days ago
+    }
+picker-manuscript-offer = Use { $library } for { $document } and remember this choice?
+picker-manuscript-again = Use { $library } again for { $document }?
+picker-manuscript-draft = Your unfinished citation is in { $library }. Choose { $document } again to resume it.
+picker-manuscript-unavailable = Ibis couldn’t open this bibliography. Your library hasn’t changed.
+picker-why-manuscript = { $format } matches the document you chose.
+picker-only-in-document = Your library doesn’t have this work, so Ibis can’t cite it again.
+picker-key-origin = { $key } · { $sources }
+picker-key-add-in-zotero = “{ $title }” has no citation key. Add one in its Citation Key field in Zotero, or choose another format.
+picker-peek-heading = Rendered in { $format }
+picker-peek-numbered = The document supplies the in-text citation number.
+picker-peek-unavailable = The preview couldn’t be prepared.
+picker-peek-choose-format = Choose a citation format to see a preview.
+picker-online-grants = Up to 100 Crossref results · Check the funder
+picker-online-not-held = Not in your libraries yet
+picker-online-held = Already in { $library }
+picker-online-other-version = Another version is in your library
+picker-online-save-to-stage = Save this reference to add it to a draft.
+picker-online-cite-existing = Cite Existing
+picker-online-open-pdf = Open Free PDF
+picker-look-for = Look online for “{ $query }”
+picker-look-sends = Sends only “{ $query }” to { $to }.
+picker-no-matches-for = No matches for “{ $query }”
+picker-no-matches-sends = Nothing in “{ $name }” matches. { picker-online-sends }
+picker-no-matches-in-library = Nothing in “{ $name }” matches. Look it up, or try fewer words.
+picker-online-publishes = The Wayback Machine will save a copy that anyone can open, with this address: { $url }
+picker-placeholder-copy = Copy Placeholder { $mark }
+picker-placeholder-paste = Paste Placeholder { $mark }
+picker-placeholder-fill = In Word, use Find Placeholders to review matches, then Cite All.
+picker-online-save-and-copy = Save and Copy
+picker-online-save-and-cite = Save and Cite
+picker-native-copy-reference-list = Copy Reference List
+picker-native-reference-list-detail =
+    { $count ->
+        [one] The reference you cited in { $app } since Ibis opened
+       *[other] The { $count } references you cited in { $app } since Ibis opened
+    }
+picker-native-paste-reference-bibtex = Paste BibTeX of Cited References
+picker-native-copy-reference-bibtex = Copy BibTeX of Cited References
+picker-native-reference-bibtex-detail =
+    { $count ->
+        [one] BibTeX for the reference you cited in { $app } since Ibis opened, for your .bib file
+       *[other] BibTeX for the { $count } references you cited in { $app } since Ibis opened, for your .bib file
+    }
+picker-word-restyle-named = Restyle Document as { $format }
+citations-unlisted = Custom format
+picker-format-suggested = Suggested for { $app }.
+picker-format-suggestion = Suggested until you choose a format.
+picker-why-in-use = In use
+picker-why-held = You chose { $format } for this citation. { $reason }
+picker-why-alternative = Another format
+picker-why-make-default = Make Default
+picker-why-this-app = this app
+picker-format-options = Format Options
+picker-format-pin = Pin Format
+picker-format-unpin = Unpin Format
+picker-format-back-to-references = Back to References
+picker-native-format-preview = Preview
+picker-native-format-preview-unavailable = No preview available
+picker-native-forget-format = Forget format for { $app }
+picker-native-use-usual = Use { $format } again
+picker-native-format-value = Format, { $format }
+undo-removed = Removed { $reference }
+palette-removed = Reference removed.
+palette-undone = Citation edit undone.
+palette-redone = Citation edit redone.
+palette-cleared = Search cleared.
+palette-dismissed = Notice dismissed.
+palette-started-over = Citation cleared.
+palette-style-order = Using the format’s reference order.
+palette-your-order = Keeping your reference order.
+search-similar-arrived =
+    { $count ->
+        [one] One similar passage is available.
+       *[other] { $count } similar passages are available.
+    }
+picker-remove-filter = Remove { $filter }
+picker-assistant-output = { $app } proposed { $title }.
+picker-assistant-output-more = { $app } proposed { $title } and { $count } more.
+picker-assistant-insert = Review Citation
+picker-assistant-export = Save Export…
+picker-assistant-export-done = Saved the proposed export.
+picker-online-confirm-lookup = Turn on Online actions to add references? Online lookup sends the submitted identifier, URL, or search text. Ibis reads pasted legal citations on this device.
+picker-online-confirm-sends = Turn on Online actions to add references? This lookup sends “{ $query }” to { $to }.
+picker-online-confirm-pdf = Look online for { $query }? Ibis sends the identifier from the PDF to { $to }.
+picker-online-choose-bibtex = Choose a .bib File…
+picker-sort = Sort Results
+palette-no-actions = No matching commands
+palette-page-example = Select a PDF reference, then type open at page 42.
+palette-words-peek = details preview quick look info
+palette-words-settings = preferences options configure
+palette-running = { $action }…

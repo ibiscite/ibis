@@ -34,23 +34,70 @@ use ibis_core::contract::{ItemRef, Language};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+/// CSL writes entries. A citation-key format needs the records for a .bib.
+fn format_for_list(format: &str) -> Option<bool> {
+    use ibis_core::contract::{CitationForm, OutputSpec};
+    let output = crate::outputs::find(format)?;
+    match output.output {
+        OutputSpec::Csl { .. } if output.forms.contains(&CitationForm::BibliographyOnly) => Some(false),
+        OutputSpec::Key { .. } if !output.exports_records && !output.zotero_items && format != "cayw-json" => {
+            Some(true)
+        }
+        _ => None,
+    }
+}
+
+pub(in crate::picker) fn notice_id(text: &str) -> u64 {
+    text.bytes()
+        .fold(0u64, |n, c| n.wrapping_mul(31).wrapping_add(c.into()))
+}
+
 /// How many earlier screens a press may still name.
 const SCREENS: usize = 64;
+
+pub(in crate::picker) struct Review {
+    pub record: known::Entry,
+    pub preview: crate::online::AdditionPreview,
+    pub pdf:Option<known::Dropped>,
+    pub file:Option<std::path::PathBuf>,
+}
 
 pub(crate) struct Session {
     pub(super) correction: Option<super::correction::Correction>,
     pub(super) refused: Option<&'static str>,
-    pub(in crate::picker) paper: Option<(ItemRef, ibis_core::contract::picker::PickerPeek)>,
+    pub(in crate::picker) paper: Option<(
+        ibis_core::contract::picker::PickerRow,
+        ibis_core::contract::picker::PickerPeek,
+    )>,
+    pub(in crate::picker) scope: Option<ibis_core::contract::picker::PickerFormatScope>,
     pub(in crate::picker) why: Option<String>,
     pub(in crate::picker) manuscript: Option<Manuscript>,
-    fact: Option<known::Fact>,
+    pub(in crate::picker) can_choose_document: bool,
+    pub(in crate::picker) can_use_library: bool,
+    pub(in crate::picker) fact: Option<known::Fact>,
+    unsaved_hit: Option<known::Entry>,
+    enable: Option<(String,String,u64)>,
+    publish: Option<(String, u64)>,
     selection: Option<String>,
     pub(in crate::picker) zotero: bool,
     pub(in crate::picker) save_entry: bool,
+    pub(in crate::picker) library_name: Option<String>,
     pub(in crate::picker) online: bool,
+    pub(in crate::picker) output: Option<(
+        ibis_core::contract::Fingerprint,
+        ibis_core::contract::picker::PickerOutputKind,
+        String,
+    )>,
     pub(in crate::picker) proposals: usize,
+    pub(in crate::picker) project_problem: Option<ibis_core::contract::picker::ProjectOpenReference>,
+    pub(in crate::picker) removed: Option<(u64, String)>,
+    feedback: Vec<String>,
+    pub(in crate::picker) library_undo: Option<u64>,
+    pub(in crate::picker) entry_undo: Option<String>,
+    pub(in crate::picker) copied: bool,
+    pub(in crate::picker) receipt_fix: Option<ibis_core::contract::picker::PickerFix>,
     lookup: Option<(String, String)>,
-    pub(in crate::picker) review: Option<(known::Entry, crate::online::AdditionPreview, Option<known::Dropped>)>,
+    pub(in crate::picker) review: Option<Review>,
     pub(in crate::picker) excerpt: Option<Arc<Excerpt>>,
     reader: Option<(ibis_core::contract::picker::PickerRow, PickerDetails)>,
     pub opening: u64,
@@ -71,7 +118,7 @@ pub(crate) struct Session {
     pub controls: crate::picker::PickerChoices,
     pub stays: bool,
     pub fixed_style: bool,
-    panel: Option<u64>,
+    panel: Option<Token>,
     kind: Option<ibis_core::contract::LocatorTerm>,
     pub(in crate::picker) notice: Option<String>,
     pub(in crate::picker) unsaved: bool,
@@ -83,6 +130,10 @@ pub(crate) struct Session {
 #[derive(Default)]
 pub(super) struct Person {
     pub field: Field,
+    focus: Option<Token>,
+    /// Explicit edits supersede the details in this very search.
+    edited: Vec<u64>,
+    proposal: Option<(Token, PickerDetails)>,
     pub draft: Draft,
     pub sort: PickerSort,
     /// What each step back or forward does. An edit names occurrences, never a whole
@@ -139,11 +190,27 @@ pub(super) enum Input {
     Restore(PickerDraft),
 }
 
+#[derive(Clone, PartialEq)]
+pub(in crate::picker) enum Recovery {
+    Library(u64),
+    Addition(String),
+    Assistant(
+        ibis_core::contract::Fingerprint,
+        ibis_core::contract::picker::PickerOutputDecision,
+    ),
+    Project(
+        ibis_core::contract::Fingerprint,
+        ibis_core::contract::picker::ProjectReferenceDecision,
+    ),
+}
+
 /// What a press names is on its screen: a row there, or a reference of its citation.
 #[derive(Clone, PartialEq)]
 pub(super) enum Press {
     Excerpt(Option<Arc<Excerpt>>),
     RetrySave,
+    Permission(ibis_core::contract::picking::PickerPermission),
+    Recover(Recovery),
     Repeat(u64),
     Replace(u64),
     Read(usize),
@@ -153,13 +220,29 @@ pub(super) enum Press {
     Selection(String),
     Initial(String),
     Search(String),
+    Scope(String),
     Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
     DismissClue,
+    DismissNotice,
+    Enable(String,String,u64),
     Lookup(String, String),
+    CheckPdf(Box<known::Dropped>),
     ReviewPdf(known::Dropped),
     Review(known::Entry),
+    Existing(known::Entry),
+    UseHit(known::Entry),
+    OpenPdf(String),
+    CheckOnline(ibis_core::contract::picker::PickerActionId, String),
+    Publish(String, u64),
+    Link(String),
+    Word(ibis_core::contract::picker::PickerActionId, Option<String>, Box<Front>),
+    CopyReport(String),
+    Placeholder(String, Box<Front>),
     SaveKeys(ibis_core::contract::Fingerprint),
+    ChooseBib(ibis_core::contract::Fingerprint),
     Confirm(ibis_core::contract::Fingerprint),
+    SaveAndCite(ibis_core::contract::Fingerprint, Box<Front>, String),
+    SendList(Arc<PickerDraft>, Box<Front>, String),
     Move(i32),
     Choose(ItemRef),
     /// Put what the screen offers on the shelf, and search for the next.
@@ -191,14 +274,16 @@ pub(super) enum Press {
     Formats(String),
     Filter(String),
     Mark(String),
-    Remember(String),
+    ChangeFormat(Box<ibis_core::contract::picker::PickerChangeFormatRequest>),
     StartOver,
     Command(ibis_core::contract::picker::PickerActionId),
     AddRow(usize),
     AcceptRecord(u64, ibis_core::contract::Fingerprint),
+    Focus(Token),
     OpenDetails(Token),
+    FinishDetails(Token),
     ChangeDetails(
-        u64,
+        Token,
         ibis_core::contract::picker::PickerDetailControl,
         ibis_core::contract::LocatorTerm,
         PickerDetails,
@@ -216,16 +301,20 @@ pub(super) enum Out {
     Paper(ItemRef, ibis_core::contract::Fingerprint),
     Inspect(Manuscript),
     Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
+    Recover(Recovery),
+    Enable(String,String),
     SaveKeys(Vec<crate::write::SuggestedKey>),
     SaveEntry(
         known::Entry,
         Option<ibis_core::contract::Fingerprint>,
         Option<known::Dropped>,
+        bool,
+        Option<std::path::PathBuf>,
     ),
     Start(u64, Question),
     Open(ItemRef, ibis_core::contract::Fingerprint, Option<std::num::NonZeroU32>),
     Formats(String),
-    Remember(String),
+    ChangeFormat(Box<ibis_core::contract::picker::PickerChangeFormatRequest>),
     Task(ibis_core::contract::picking::PickerTask),
     Stop(u64),
     /// Keep the citation for the next start of Ibis, or forget it when it is empty.
@@ -255,16 +344,31 @@ impl Session {
             held: None,
             delivery: Delivery::Idle,
             paper: None,
+            scope: None,
             why: None,
             manuscript: None,
+            can_choose_document: false,
+            can_use_library: false,
             fact: None,
+            unsaved_hit: None,
+            enable: None,
+            publish: None,
             selection: None,
             reader: None,
             excerpt: None,
             zotero: false,
             save_entry: false,
+            library_name: None,
             online: false,
+            output: None,
             proposals: 0,
+            project_problem: None,
+            removed: None,
+            feedback: vec![],
+            library_undo: None,
+            entry_undo: None,
+            copied: false,
+            receipt_fix: None,
             lookup: None,
             review: None,
             last_order: 0,
@@ -370,20 +474,30 @@ impl Session {
             Input::Typed { text, number } => {
                 if number > self.person.field.number() {
                     self.dismiss();
+                    self.removed = None;
+                    self.enable = None;
+                    self.publish = None;
                     self.excerpt = None;
                     self.paper = None;
                     self.manuscript = None;
                     self.fact = None;
                     self.selection = None;
+                    self.unsaved_hit = None;
                     self.lookup = None;
                     self.review = None;
                     self.menu = None;
                     self.panel = None;
+                    self.person.proposal = None;
+                    self.person.edited.clear();
+                    self.person.focus = None;
                     self.person.field.retype(&text, number, self.language);
                 }
             }
             Input::Press { opening, screen, what } => {
-                self.dismiss();
+                if !matches!(what, Press::Focus(_) | Press::Cancel) {
+                    self.removed = None;
+                    self.dismiss();
+                }
                 let screen = self.screens.iter().find(|shown| shown.number == screen).cloned();
                 if let Some(screen) = screen.filter(|_| opening == self.opening) {
                     if !cancelled {
@@ -408,8 +522,14 @@ impl Session {
             Input::Drag => (),
             Input::Reader => self.add_reader(&mut out),
             Input::Library(library) => {
+                self.enable = None;
+                self.publish = None;
+                if matches!(self.fact, Some(known::Fact::Online(..) | known::Fact::CheckPdf(_))) {
+                    self.fact = None;
+                }
                 self.excerpt = None;
                 self.paper = None;
+                self.unsaved_hit = None;
                 self.lookup = None;
                 self.review = None;
                 self.known.library = library
@@ -430,7 +550,8 @@ impl Session {
         }
         if self
             .panel
-            .is_some_and(|id| !self.person.draft.items.iter().any(|i| i.occurrence == id))
+            .as_ref()
+            .is_some_and(|token| !self.citation().iter().any(|c| c.token == *token))
         {
             self.panel = None;
         }
@@ -447,20 +568,115 @@ impl Session {
         }
     }
 
-    fn ask(&mut self, out: &mut Vec<Out>) {
+    pub(super) fn ask(&mut self, out: &mut Vec<Out>) {
         let rows = self.known.rows_asked(&self.person, self.language);
         let works = self.known.works_asked(&self.person, self.language);
         self.known.want(rows, works, out);
         if self.person.field.is_empty() {
             self.lookup = None;
+            self.unsaved_hit = None;
         }
-        self.known.lookup(self.lookup.clone(), out);
+        self.known.lookup(self.lookup.clone(), self.language, out);
         self.known.want_clue(self.fact.clone(), self.language, out);
         // The citation is written for settled papers only.
         let settled = !self.known.searching(&self.person, self.language) && !self.blocked();
         let citation = settled.then(|| self.citation_asked(self.citation())).flatten();
         self.known.want_citation(citation, out);
+        self.known.want_repeats(self.repeat_question(), out);
         self.ask_panels(out);
+    }
+
+    pub(in crate::picker) fn reviews_output(&self) -> bool {
+        self.can_use_library
+            && self.correction.is_none()
+            && self.refused.is_none()
+            && self.sent().is_none()
+            && self.person.field.is_empty()
+            && self.person.draft.is_empty()
+            && self.manuscript.is_none()
+            && self.menu.is_none()
+            && self.paper.is_none()
+            && self.review.is_none()
+    }
+
+    pub(in crate::picker) fn stage_output(&mut self, items: Vec<KeptItem>, out: &mut Vec<Out>) {
+        let items = items
+            .into_iter()
+            .map(|kept| {
+                (
+                    0,
+                    Item {
+                        occurrence: self.person.draft.next_occurrence(),
+                        kept,
+                        row: None,
+                    },
+                )
+            })
+            .collect();
+        self.edit(Edit::Insert(items), out);
+        self.ask(out);
+    }
+
+    fn repeat_question(&self) -> Option<known::Repeats> {
+        if self.repeats.is_empty() || !self.person.field.is_empty() || !self.person.draft.is_empty()
+            || self.correction.is_some() || self.refused.is_some() || self.menu.is_some() || self.sent().is_some()
+            || self.unknown().is_some() || self.review.is_some() || self.paper.is_some() {
+            return None;
+        }
+        Some((self.repeats.iter().map(|(_, draft)| draft.clone()).collect(),
+            self.current_style()?.to_owned(), self.known.front.locale.clone(), self.language, self.known.library?))
+    }
+
+    fn can_send_list(&self) -> bool {
+        self.list.is_some()
+            && self.can_use_library
+            && self.sent().is_none()
+            && self.person.field.is_empty()
+            && self.person.draft.is_empty()
+            && self.correction.is_none()
+            && self.refused.is_none()
+            && self.manuscript.is_none()
+            && self.current_style().and_then(format_for_list).is_some()
+    }
+
+    // Both actions name the exact works before asking for their preview. A change of
+    // window, typing or any other press cancels the wait just like a held Return.
+    pub(in crate::picker) fn prepare(&mut self, draft: PickerDraft, out: &mut Vec<Out>) {
+        let Some(style) = draft
+            .held
+            .as_deref()
+            .or_else(|| self.current_style())
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        if self.sent().is_some() || !self.person.draft.is_empty() || draft.items.is_empty() {
+            return;
+        }
+        self.clear_search(out);
+        let items = draft
+            .items
+            .iter()
+            .cloned()
+            .map(|kept| {
+                (
+                    0,
+                    Item {
+                        occurrence: self.person.draft.next_occurrence(),
+                        kept,
+                        row: None,
+                    },
+                )
+            })
+            .collect();
+        self.edit(
+            Edit::Recall(Box::new(Edit::Insert(items)), false, draft.held.clone()),
+            out,
+        );
+        self.held = Some(Held {
+            press: Press::SendList(Arc::new(draft), Box::new(self.known.front.clone()), style),
+            offer: None,
+        });
     }
 
     /// The next thing the person does ends a waiting press and what was said about the last.
@@ -468,6 +684,8 @@ impl Session {
         self.held = None;
         self.notice = None;
         self.confirmation = None;
+        self.copied = false;
+        self.receipt_fix = None;
         if self.failure().is_some() {
             self.delivery = Delivery::Idle;
         }
@@ -483,7 +701,7 @@ impl Session {
     /// Whether an answer this press depends on is still on its way.
     fn waits(&self, press: &Press) -> bool {
         self.known.searching(&self.person, self.language)
-            || matches!(press, Press::Cite(_) | Press::Add) && self.writing()
+            || matches!(press, Press::Cite(_) | Press::Add | Press::SendList(..)) && self.writing()
     }
 
     /// Whether what was offered then is offered now. Putting papers on the shelf sends
@@ -514,6 +732,19 @@ impl Session {
             if self.stands(&press, &offer) {
                 self.cite(&press, out);
                 self.ask(out);
+            }
+            return;
+        }
+        if let Press::SendList(draft, front, style) = press {
+            if self.known.front == *front
+                && self.current_style() == Some(&style)
+                && self.person.draft.kept() == *draft
+                && self.person.field.is_empty()
+                && self
+                    .offer()
+                    .is_some_and(|o| o.arrives.is_some() && o.works.len() == draft.items.len())
+            {
+                self.send(Way::Main, out);
             }
             return;
         }
@@ -593,9 +824,9 @@ impl Session {
     }
 
     fn suggested_document(&self) -> Option<&Manuscript> {
-        self.manuscript.as_ref().filter(|_| {
+        self.manuscript.as_ref().filter(|doc| {
             self.person.field.is_empty()
-                && self.person.draft.is_empty()
+                && (self.person.draft.is_empty() || doc.chosen)
                 && self.selection.is_none()
                 && self.fact.is_none()
                 && self.correction.is_none()
@@ -606,6 +837,24 @@ impl Session {
                 && self.sent().is_none()
                 && self.unknown().is_none()
         })
+    }
+
+    pub(in crate::picker) fn enabled(&mut self,query:String,token:String,out:&mut Vec<Out>) {
+        self.online=true;
+        self.lookup=Some((query,token));
+        self.ask(out);
+    }
+
+    fn unsaved_row(&self) -> Option<&ibis_core::contract::picker::PickerRow> {
+        let record = self.unsaved_hit.as_ref()?;
+        self.known
+            .results(self.lookup.as_ref()?)?
+            .as_ref()
+            .ok()?
+            .iter()
+            .find(|h| &h.record == record)?
+            .lookup
+            .as_ref()
     }
 
     fn key_offer(&self) -> Option<ibis_core::contract::Fingerprint> {
@@ -628,20 +877,66 @@ impl Session {
         if matches!(press, Press::Cancel) {
             return;
         }
-        if !matches!(press, Press::Cite(_) | Press::Again(_)) {
+        if matches!(press, Press::Move(_) | Press::Choose(_)) {
+            self.person.focus = None;
+        }
+        if !matches!(press, Press::Cite(_) | Press::Again(_) | Press::Focus(_)) {
             self.excerpt = None;
+        }
+        if let Some((query,token,question)) = self.enable.take() {
+            if screen.typing == self.person.field.number() && self.save_entry && !self.online &&
+                press == Press::Enable(query.clone(),token.clone(),question) &&
+                self.known.rows_now(&self.person).and_then(|r|r.disclosure.as_ref()).is_some_and(|(q,d)|q==&query && d.token()==token)
+            {
+                out.push(Out::Enable(query,token));
+            }
+            return;
+        }
+        if let Some((url, question)) = self.publish.take() {
+            if press == Press::Publish(url.clone(), question)
+                && self.online
+                && screen.typing == self.person.field.number()
+            {
+                self.fact = Some(known::Fact::Online(
+                    ibis_core::contract::picker::PickerActionId::SaveArchiveLink,
+                    url,
+                    screen.number,
+                ));
+            }
+            return;
         }
         if self.paper.take().is_some() {
             return;
         }
-        if let Some((record, preview, pdf)) = self.review.take() {
-            if let Press::Confirm(token) = press
-                && token == preview.changes.confirm
-            {
+        if let Press::ChooseBib(token)=&press {
+            if self.review.as_ref().is_some_and(|review|review.preview.changes.confirm==*token) {
+                out.push(Out::Task(ibis_core::contract::picking::PickerTask::ChooseFile {
+                    title:crate::catalogue::say(self.language,"picker-online-choose-bibtex",&[]),
+                    extensions:vec!["bib".into()]
+                }));
+            }
+            return;
+        }
+        if let Some(Review{record,preview,pdf,file}) = self.review.take() {
+            let (token, send) = match press {
+                Press::Confirm(token) => (token, false),
+                Press::SaveAndCite(token, front, format)
+                    if *front == self.known.front
+                        && self.current_style() == Some(&format)
+                        && screen.typing == self.person.field.number()
+                        && self.sent().is_none()
+                        && self.person.draft.is_empty()
+                        && self.lookup.is_some() =>
+                {
+                    (token, true)
+                }
+                _ => return,
+            };
+            if token == preview.changes.confirm {
                 if pdf.is_some() {
                     self.fact = None;
                 }
-                out.push(Out::SaveEntry(record, Some(token), pdf));
+                out.push(Out::SaveEntry(record, Some(token), pdf, send,file));
             }
             return;
         }
@@ -713,9 +1008,18 @@ impl Session {
                     && let Some(mut item) = self.person.draft.items.iter().find(|i| i.occurrence == id).cloned()
                 {
                     item.occurrence = self.person.draft.next_occurrence();
-                    item.kept.details = PickerDetails::default();
+                    let reading = self.reading();
+                    let typed = reading.count == 1
+                        && screen.typing == self.person.field.number()
+                        && screen
+                            .marked
+                            .is_some_and(|at| screen.picks[at].row.id == item.kept.item);
+                    item.kept.details = reading.first.filter(|_| typed).unwrap_or_default();
                     item.kept.page_proposed = false;
                     self.edit(Edit::Insert(vec![(self.person.draft.items.len(), item)]), out);
+                    if typed {
+                        self.clear_search(out);
+                    }
                 }
             }
             Press::Read(at) => {
@@ -779,6 +1083,20 @@ impl Session {
                     out.push(Out::Stage(fact, item, cite));
                 }
             }
+            Press::Scope(text) => {
+                let replaces = self.person.field.number();
+                if screen.typing == replaces
+                    && self.known.rows_now(&self.person).is_some_and(|rows| {
+                        rows.filters.iter().chain(&rows.scopes).any(|(_, q)| *q == text)
+                            || rows.hidden.as_ref().is_some_and(|h| h.query == text)
+                    })
+                {
+                    self.person.field.retype(&text, replaces, self.language);
+                    self.lookup = None;
+                    self.unsaved_hit = None;
+                    out.push(Out::SetField { text, replaces });
+                }
+            }
             Press::Search(text) => {
                 let replaces = self.person.field.number();
                 if screen.typing == replaces && self.selection.as_ref() == Some(&text) {
@@ -794,22 +1112,37 @@ impl Session {
                     out.push(Out::Inspect(offer));
                 }
             }
+            Press::DismissNotice => {
+                self.library_undo = None;
+                self.entry_undo = None;
+                self.feedback
+                    .push(crate::catalogue::say(self.language, "palette-dismissed", &[]));
+            }
             Press::DismissClue => {
                 self.manuscript = None;
                 self.selection = None;
                 self.fact = None;
             }
+            Press::Enable(..) => (),
+            Press::CheckPdf(pdf) => {
+                if self.online && self.person.field.is_empty() && screen.typing == self.person.field.number()
+                    && self.fact.as_ref().and_then(|f|self.known.hint(f,self.language)).is_some_and(|h|matches!(h,known::Hint::NewPdf(p) if p==pdf.as_ref()))
+                {
+                    self.fact = Some(known::Fact::CheckPdf(pdf));
+                }
+            }
             Press::Lookup(query, token) => {
-                if self.online
+                if self.save_entry
                     && self.lookup.is_none()
                     && screen.typing == self.person.field.number()
                     && self
                         .known
                         .rows_now(&self.person)
                         .and_then(|r| r.disclosure.as_ref())
-                        .is_some_and(|(q, t, _)| q == &query && t == &token)
+                        .is_some_and(|(q, d)| q == &query && d.token() == token)
                 {
-                    self.lookup = Some((query, token));
+                    if self.online { self.lookup = Some((query,token)); }
+                    else { self.enable = Some((query,token,screen.number)); }
                 }
             }
             Press::SaveKeys(token) => {
@@ -824,7 +1157,105 @@ impl Session {
                     && let Some(fact) = &self.fact
                     && matches!(self.known.hint(fact,self.language),Some(known::Hint::NewPdf(now)) if *now==pdf)
                 {
-                    out.push(Out::SaveEntry(pdf.record.clone(), None, Some(pdf)));
+                    out.push(Out::SaveEntry(pdf.record.clone(), None, Some(pdf), false,None));
+                }
+            }
+            Press::UseHit(record) => {
+                if screen.typing == self.person.field.number()
+                    && self.person.draft.is_empty()
+                    && self.sent().is_none()
+                    && self
+                        .lookup
+                        .as_ref()
+                        .and_then(|q| self.known.results(q)?.as_ref().ok())
+                        .is_some_and(|hits| hits.iter().any(|h| h.record == record && h.lookup.is_some()))
+                {
+                    self.unsaved_hit = Some(record);
+                }
+            }
+            Press::Existing(record) => {
+                if self.unsaved_row().is_some() {
+                    return;
+                }
+                if screen.typing == self.person.field.number()
+                    && let Some(row) = self
+                        .lookup
+                        .as_ref()
+                        .and_then(|q| self.known.results(q)?.as_ref().ok())
+                        .and_then(|hits| hits.iter().find(|h| h.record == record)?.held.as_ref())
+                        .cloned()
+                    && !self.person.draft.items.iter().any(|i| i.kept.item == row.id)
+                {
+                    let item = Item {
+                        occurrence: self.person.draft.next_occurrence(),
+                        kept: KeptItem::new(&row, &Default::default(), false),
+                        row: Some(row),
+                    };
+                    self.edit(Edit::Insert(vec![(self.person.draft.items.len(), item)]), out);
+                    self.lookup = None;
+                    self.clear_search(out);
+                }
+            }
+            Press::Publish(..) => (),
+            Press::CheckOnline(id, value) => {
+                if self.online
+                    && screen.typing == self.person.field.number()
+                    && self.online_target(screen, id).as_ref() == Some(&value)
+                {
+                    if id == ibis_core::contract::picker::PickerActionId::SaveArchiveLink {
+                        self.publish = Some((value, screen.number));
+                    } else {
+                        self.fact = Some(known::Fact::Online(id, value, screen.number));
+                    }
+                }
+            }
+            Press::Link(uri) => {
+                if screen.typing == self.person.field.number() && crate::online::public_link(&uri).is_some() {
+                    out.push(Out::Task(ibis_core::contract::picking::PickerTask::Open {
+                        uri,
+                        page: None,
+                    }));
+                }
+            }
+            Press::Placeholder(mark, front) => {
+                if screen.typing == self.person.field.number() {
+                    self.send_placeholder(mark, *front, out);
+                }
+            }
+            Press::Word(command, format, front) => {
+                if self.known.front == *front && self.word_format(command) == Some(format.clone()) {
+                    out.push(Out::Task(ibis_core::contract::picking::PickerTask::Word {
+                        command,
+                        format,
+                    }));
+                }
+            }
+            Press::CopyReport(text) => {
+                if self
+                    .fact
+                    .as_ref()
+                    .and_then(|fact| self.known.hint(fact, self.language))
+                    .is_some_and(|h| matches!(h,known::Hint::Report(report,_) if *report == text))
+                {
+                    out.push(Out::Task(ibis_core::contract::picking::PickerTask::Copy {
+                        text,
+                        html: None,
+                        rtf: None,
+                    }));
+                }
+            }
+            Press::OpenPdf(uri) => {
+                if screen.typing == self.person.field.number()
+                    && self
+                        .lookup
+                        .as_ref()
+                        .and_then(|q| self.known.results(q)?.as_ref().ok())
+                        .is_some_and(|hits| hits.iter().any(|h| h.pdf.as_ref() == Some(&uri)))
+                {
+                    out.push(Out::Task(ibis_core::contract::picking::PickerTask::Open {
+                        uri,
+                        page: None,
+                    }));
                 }
             }
             Press::Review(record) => {
@@ -835,16 +1266,45 @@ impl Session {
                             .lookup
                             .as_ref()
                             .and_then(|q| self.known.results(q))
-                            .is_some_and(|r| r.as_ref().is_ok_and(|v| v.contains(&record))))
+                            .is_some_and(|r| {
+                                r.as_ref()
+                                    .is_ok_and(|v| v.iter().any(|h| h.held.is_none() && h.record == record))
+                            }))
                 {
-                    out.push(Out::SaveEntry(record, None, None));
+                    out.push(Out::SaveEntry(record, None, None, false,None));
                 }
             }
-            Press::Confirm(_) => (),
+            Press::Confirm(_) | Press::ChooseBib(_) | Press::SaveAndCite(..) => (),
+            Press::SendList(draft, front, format) => {
+                if self.can_send_list()
+                    && self.list.as_ref() == Some(&draft)
+                    && self.current_style() == Some(&format)
+                    && self.known.front == *front
+                    && screen.typing == self.person.field.number()
+                {
+                    let mut prepared = (*draft).clone();
+                    if format_for_list(&format) == Some(true) {
+                        prepared.held = Some("bibtex".into());
+                    } else {
+                        for kept in &mut prepared.items {
+                            kept.details.form = Some(ibis_core::contract::CitationForm::BibliographyOnly);
+                        }
+                    }
+                    self.prepare(prepared, out);
+                }
+            }
             Press::Open(item, cite, page) => out.push(Out::Open(item, cite, page)),
             Press::Reopen(draft) => {
-                if self.person.draft.is_empty()
-                    && self.person.field.is_empty()
+                let empty = self.person.draft.is_empty() && self.person.field.is_empty();
+                let replace = self.last.as_ref() == Some(&draft)
+                    && self.sent().is_none()
+                    && screen.added == self.person.draft.order()
+                    && screen
+                        .offer
+                        .as_ref()
+                        .is_some_and(|offer| self.stands(&Press::Add, offer))
+                    && !self.reading().conflict;
+                if (empty || replace)
                     && screen.typing == self.person.field.number()
                     && self.correction.is_none()
                     && self.refused.is_none()
@@ -852,6 +1312,14 @@ impl Session {
                         || self.list.as_ref() == Some(&draft)
                         || self.repeats.iter().any(|(_, present)| present == &draft))
                 {
+                    // Materialize what would be discarded so one Undo brings it
+                    // back, including the page or signal supplied by the search.
+                    if !empty && !self.person.field.is_empty() {
+                        self.add(out);
+                        if !self.person.field.is_empty() {
+                            return;
+                        }
+                    }
                     let items = draft
                         .items
                         .iter()
@@ -867,10 +1335,23 @@ impl Session {
                             )
                         })
                         .collect();
-                    self.edit(Edit::Recall(Box::new(Edit::Insert(items)), draft.keep_order), out);
+                    let mut edit = Edit::Insert(items);
+                    if !self.person.draft.is_empty() {
+                        edit = Edit::Replace(self.person.draft.order(), Box::new(edit));
+                    }
+                    self.edit(Edit::Recall(Box::new(edit), draft.keep_order, draft.held.clone()), out);
                 }
             }
             Press::StartOver => {
+                if screen.typing == self.person.field.number() {
+                    self.feedback
+                        .push(crate::catalogue::say(self.language, "palette-started-over", &[]));
+                    for cite in self.citation() {
+                        if let Some(id) = cite.occurrence() {
+                            self.person.draft.set_typed(id, &cite);
+                        }
+                    }
+                }
                 self.edit(Edit::Take(screen.added.clone()), out);
                 if screen.typing == self.person.field.number() {
                     self.clear_search(out);
@@ -883,24 +1364,35 @@ impl Session {
                     *filter = query;
                     *marked = None;
                 }
-                Some(Menu::Formats(_, _)) => out.push(Out::Formats(query)),
+                Some(Menu::Formats(..)) => out.push(Out::Formats(query)),
                 None => (),
             },
             Press::Mark(id) => {
                 if let Some(Menu::Commands(_, marked)) = &mut self.menu {
                     *marked = Some(id.clone());
                 }
-                if let Some(Menu::Formats(menu, _)) = &mut self.menu {
-                    menu.preferred_selection = id.strip_prefix("style-").map(str::to_owned);
+                if let Some(Menu::Formats(menu, _, control)) = &mut self.menu {
+                    if let Some(style) = id.strip_prefix("style-") {
+                        menu.preferred_selection = Some(style.to_owned());
+                        *control = None;
+                    } else {
+                        *control = Some(id);
+                    }
                 }
             }
-            Press::Remember(id) => out.push(Out::Remember(id)),
+            Press::ChangeFormat(request) => out.push(Out::ChangeFormat(request)),
             Press::Command(id) => self.run_command(id, out),
             Press::Add | Press::Cite(_) => self.take(screen, press, out),
             Press::QuickAdd if screen.typing == self.person.field.number() && screen.offer.is_some() => {
                 self.take(screen, Press::Add, out)
             }
             Press::QuickAdd => self.held = Some(Held { press, offer: None }),
+            Press::Permission(permission) => {
+                out.push(Out::Task(ibis_core::contract::picking::PickerTask::Permission {
+                    permission,
+                }))
+            }
+            Press::Recover(action) => out.push(Out::Recover(action)),
             Press::RetrySave => {
                 if self.unsaved {
                     self.save(out);
@@ -933,6 +1425,9 @@ impl Session {
                 }
             }
             Press::Escape => {
+                if self.unsaved_hit.take().is_some() {
+                    return;
+                }
                 if self.panel.take().is_some() {
                     return;
                 }
@@ -942,36 +1437,47 @@ impl Session {
                     self.clear_search(out);
                 }
             }
+            Press::Focus(token) => {
+                if screen.typing == self.person.field.number() && self.citation().iter().any(|c| c.token == token) {
+                    self.person.focus = Some(token);
+                }
+            }
             Press::OpenDetails(token) => {
-                let id = match token {
-                    Token::Added(id) => Some(id),
-                    Token::Typed(_) => {
-                        if !screen
-                            .offer
-                            .as_ref()
-                            .is_some_and(|offer| self.stands(&Press::Add, offer))
+                if self.unsaved_row().is_some() {
+                    return;
+                }
+                if screen.typing == self.person.field.number()
+                    && self.citation().iter().any(|c| c.token == token)
+                    && (matches!(token, Token::Added(_))
+                        || screen.offer.as_ref().is_some_and(|o| self.stands(&Press::Add, o)))
+                {
+                    self.person.focus = Some(token.clone());
+                    self.panel = Some(token);
+                    self.kind = None;
+                }
+            }
+            Press::FinishDetails(token) => {
+                if self.panel.as_ref() == Some(&token) && screen.typing == self.person.field.number() {
+                    if matches!(token, Token::Typed(_)) {
+                        if !screen.offer.as_ref().is_some_and(|o| self.stands(&Press::Add, o))
+                            || self.reading().conflict
                         {
                             return;
                         }
-                        let Some(at) = screen.tokens.iter().position(|t| *t == token) else {
-                            return;
-                        };
                         self.add(out);
-                        self.person.draft.items.get(at).map(|i| i.occurrence)
                     }
-                };
-                self.panel = id;
-                self.kind = None;
+                    self.panel = None;
+                }
             }
-            Press::ChangeDetails(id, control, kind, details) => {
+            Press::ChangeDetails(token, control, kind, details) => {
                 use ibis_core::contract::picker::PickerDetailControl::*;
-                if self.panel != Some(id) {
+                if self.panel.as_ref() != Some(&token) {
                     return;
                 }
-                let Some(item) = self.person.draft.items.iter().find(|i| i.occurrence == id) else {
+                let Some(cite) = self.citation().into_iter().find(|c| c.token == token) else {
                     return;
                 };
-                let mut changed = item.kept.details.clone();
+                let mut changed = cite.details;
                 match control {
                     LocatorKind => {
                         self.kind = Some(kind);
@@ -989,8 +1495,16 @@ impl Session {
                     Suffix => changed.suffix = details.suffix,
                     ShowAs => changed.form = details.form,
                 }
-                if self.person.draft.set_details(id, changed) {
-                    self.save(out);
+                match token {
+                    Token::Added(id) => {
+                        if !self.person.field.is_empty() && !self.person.edited.contains(&id) {
+                            self.person.edited.push(id);
+                        }
+                        if self.person.draft.set_details(id, changed) {
+                            self.save(out);
+                        }
+                    }
+                    Token::Typed(_) => self.person.proposal = Some((token, crate::picker::details::tidy(changed))),
                 }
             }
             Press::CiteRow(item, way) => {
@@ -1024,18 +1538,20 @@ impl Session {
                 }
             }
             Press::Remove(token) => match token {
-                Token::Added(occurrence) => self.edit(Edit::Take(vec![occurrence]), out),
+                Token::Added(occurrence) => self.remove_added(occurrence, screen.number, out),
                 Token::Typed(work) => self.person.field.remove(&work.item, screen.typing),
             },
             Press::Backspace => {
                 if self.person.field.is_empty()
-                    && let Some(occurrence) = screen.added.last()
+                    && let Some(Token::Added(occurrence)) = screen.tokens.last()
                 {
-                    self.edit(Edit::Take(vec![*occurrence]), out);
+                    self.remove_added(*occurrence, screen.number, out);
                 }
             }
             Press::Reorder(occurrence, steps) => {
-                if let Some(order) = self.person.draft.moved(occurrence, steps) {
+                if screen.added == self.person.draft.order()
+                    && let Some(order) = screen.moved(occurrence, steps)
+                {
                     self.edit(Edit::Order { order, keep: true }, out);
                 }
             }
@@ -1052,6 +1568,8 @@ impl Session {
                 if let Some(edit) = self.person.undo.pop()
                     && let Some(back) = self.person.draft.apply(edit)
                 {
+                    self.feedback
+                        .push(crate::catalogue::say(self.language, "palette-undone", &[]));
                     self.person.redo.push(back);
                     self.save(out);
                 }
@@ -1060,16 +1578,47 @@ impl Session {
                 if let Some(edit) = self.person.redo.pop()
                     && let Some(back) = self.person.draft.apply(edit)
                 {
+                    self.feedback
+                        .push(crate::catalogue::say(self.language, "palette-redone", &[]));
                     self.person.undo.push(back);
                     self.save(out);
                 }
             }
             Press::Sort(sort) => self.person.sort = sort,
-            Press::ClearSearch => self.clear_search(out),
+            Press::ClearSearch => {
+                if screen.typing == self.person.field.number() {
+                    self.clear_search(out);
+                    self.feedback
+                        .push(crate::catalogue::say(self.language, "palette-cleared", &[]));
+                }
+            }
         }
     }
 
+    fn remove_added(&mut self, occurrence: u64, screen: u64, out: &mut Vec<Out>) {
+        let Some(item) = self.person.draft.items.iter().find(|i| i.occurrence == occurrence) else {
+            return;
+        };
+        let text = self
+            .shelf_row(item)
+            .map(|row| crate::catalogue::say(self.language, "undo-removed", &[("reference", &row.title)]))
+            .unwrap_or_else(|| crate::catalogue::say(self.language, "palette-removed", &[]));
+        self.edit(Edit::Take(vec![occurrence]), out);
+        self.removed = Some((screen, text));
+    }
+
     fn edit(&mut self, edit: Edit, out: &mut Vec<Out>) {
+        if let Edit::Order { keep, .. } = &edit {
+            self.feedback.push(crate::catalogue::say(
+                self.language,
+                if *keep {
+                    "palette-your-order"
+                } else {
+                    "palette-style-order"
+                },
+                &[],
+            ));
+        }
         if let Some(back) = self.person.draft.apply(edit) {
             self.person.undo.push(back);
             self.person.redo.clear();
@@ -1079,6 +1628,14 @@ impl Session {
 
     /// Everything typed that names a paper goes on the shelf, as one step.
     fn add(&mut self, out: &mut Vec<Out>) {
+        if self.unsaved_row().is_some() {
+            self.notice = Some(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
+            return;
+        }
+        let reading = self.reading();
+        if reading.conflict {
+            return;
+        }
         let mut new = Vec::new();
         let mut changed = false;
         for cite in self.citation() {
@@ -1109,6 +1666,13 @@ impl Session {
             self.edit(edit, out);
         } else if changed {
             self.save(out);
+        } else if reading.duplicate {
+            self.notice = Some(crate::catalogue::say(
+                self.language,
+                "picker-reference-already-added",
+                &[],
+            ));
+            return;
         }
         self.clear_search(out);
     }
@@ -1117,6 +1681,8 @@ impl Session {
         if self.person.field.is_empty() {
             return;
         }
+        self.person.proposal = None;
+        self.person.edited.clear();
         let replaces = self.person.field.number();
         self.person.field.clear();
         out.push(Out::SetField {
@@ -1131,7 +1697,9 @@ impl Session {
 
     /// The screen as it is now. A press can name it from here on.
     pub(super) fn view(&mut self) -> Arc<Screen> {
-        let screen = Arc::new(self.screen(self.next_screen));
+        let mut screen = self.screen(self.next_screen);
+        screen.arrange(self.screens.back());
+        let screen = Arc::new(screen);
         self.next_screen += 1;
         if self.screens.len() == SCREENS {
             self.screens.pop_front();

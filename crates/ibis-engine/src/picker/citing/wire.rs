@@ -120,6 +120,21 @@ impl Session {
             }
             PickerTouch::Browser { url } if url.len() <= 2048 => Press::Fact(known::Fact::Browser(url)),
             PickerTouch::Page { page } => Press::Fact(known::Fact::Page(page)),
+            PickerTouch::Button { ref id, .. }
+                if id.starts_with("undo-remove-") || id.starts_with("dismiss-notice-") =>
+            {
+                let Some(binding) = s.bindings.iter().find(|b| b.0 == *id) else {
+                    return Press::Cancel;
+                };
+                if self
+                    .screens
+                    .back()
+                    .is_none_or(|latest| !latest.bindings.iter().any(|b| b.0 == *id))
+                {
+                    return Press::Cancel;
+                }
+                binding.2.clone()
+            }
             PickerTouch::Button { id, on } => s
                 .bindings
                 .iter()
@@ -147,8 +162,8 @@ impl Session {
                 locator_kind,
                 details,
             } => match s.tokens.get(reference) {
-                Some(Token::Added(id)) if s.panel == Some(*id) => {
-                    Press::ChangeDetails(*id, control, locator_kind, details)
+                Some(token) if s.panel.as_ref() == Some(token) => {
+                    Press::ChangeDetails(token.clone(), control, locator_kind, details)
                 }
                 _ => Press::Cancel,
             },
@@ -200,9 +215,7 @@ impl Session {
         let mut panel = None;
         let mut says = Vec::new();
         let mut message = |text: String, buttons: Vec<String>| {
-            let id = text
-                .bytes()
-                .fold(0u64, |n, c| n.wrapping_mul(31).wrapping_add(c.into()));
+            let id = notice_id(&text);
             says.push(PickerSay {
                 outside: (text == say("picker-delivery-no-answer")
                     || text == say("picker-delivery-stopped")
@@ -230,6 +243,27 @@ impl Session {
                 message(say("picker-document-unavailable"), vec![]);
             }
         }
+        if let Some(docs) = self.known.front.editor {
+            let id = if docs {
+                "picker-docs-waiting"
+            } else {
+                "picker-editor-waiting"
+            };
+            message(crate::catalogue::say(language, id, &[("format", format)]), vec![]);
+        }
+        if let Delivery::Out(sent) = &self.delivery
+            && let Some(app) = sent.offer.front.label.as_deref()
+            && sent
+                .offer
+                .arrives
+                .as_ref()
+                .is_some_and(|a| a.action != ibis_core::contract::picker::DeliveryAction::Copy)
+        {
+            message(
+                crate::catalogue::say(language, "picker-delivery-waiting", &[("app", app)]),
+                vec![],
+            );
+        }
         if let Some(text) = &self.notice {
             message(text.clone(), vec![]);
         }
@@ -253,6 +287,41 @@ impl Session {
                 ));
             }
             message(say("picker-delivery-no-answer"), choices);
+        }
+        if self.panel.is_none() && self.menu.is_none() && self.paper.is_none() && self.review.is_none() {
+            if let Some(token) = self.library_undo {
+                message(
+                    say("settings-library-switched"),
+                    vec![button(
+                        "undo-library",
+                        say("picker-undo"),
+                        vec![],
+                        None,
+                        Press::Recover(Recovery::Library(token)),
+                    )],
+                );
+            }
+            if let Some(problem) = &self.project_problem {
+                let choices = problem
+                    .actions
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, a)| {
+                        a.decision != ibis_core::contract::picker::ProjectReferenceDecision::OpenReference
+                            || self.person.field.is_empty()
+                    })
+                    .map(|(i, a)| {
+                        button(
+                            &format!("project-{i}"),
+                            a.label.clone(),
+                            vec![],
+                            None,
+                            Press::Recover(Recovery::Project(problem.id.clone(), a.decision)),
+                        )
+                    })
+                    .collect();
+                message(problem.text.clone(), choices);
+            }
         }
         if self.unsaved && self.panel.is_none() && self.menu.is_none() && self.review.is_none() && self.paper.is_none()
         {
@@ -292,7 +361,33 @@ impl Session {
                     )],
                 );
             } else {
-                message(status.text.clone(), vec![]);
+                use ibis_core::contract::picker::PickerFix::*;
+                let action = status.fix.and_then(|fix| {
+                    let press = match fix {
+                        DeliverAgain if s.offer.as_ref()?.arrives.is_some() && self.unknown().is_none() => {
+                            Press::Cite(Way::Main)
+                        }
+                        AllowPaste => Press::Permission(PickerPermission::Paste),
+                        AllowAutomation => Press::Permission(PickerPermission::Automation),
+                        AllowFileAccess => Press::Permission(PickerPermission::Files),
+                        ReloadLibrary => Press::Command(ibis_core::contract::picker::PickerActionId::Reload),
+                        ChooseLibrary | LocateLibrary => {
+                            Press::Command(ibis_core::contract::picker::PickerActionId::ChooseLibrary)
+                        }
+                        ChooseFormat if !self.fixed_style => Press::Formats(String::new()),
+                        EditLocator | EditCitation => Press::OpenDetails(s.target.clone()?),
+                        ClearSearch => Press::ClearSearch,
+                        _ => return None,
+                    };
+                    Some(button(
+                        &format!("fix-{}", fix.label_id()),
+                        say(fix.label_id()),
+                        vec![],
+                        None,
+                        press,
+                    ))
+                });
+                message(status.text.clone(), action.into_iter().collect());
             }
         }
         let unavailable = self
@@ -306,6 +401,42 @@ impl Session {
             && let Some(text) = crate::catalogue::count_in(language, "picker-citation-missing", unavailable)
         {
             message(text, vec![]);
+        }
+        let reading = self.reading();
+        if reading.conflict {
+            message(say("picker-reference-has-page"), vec![]);
+        } else if let Some(details) = reading.first {
+            let mut parts = Vec::new();
+            if let Some(prefix) = details.prefix {
+                parts.push(crate::catalogue::say(
+                    language,
+                    "picker-native-read-prefix",
+                    &[("text", &prefix)],
+                ));
+            }
+            if let Some(locator) = details.locator {
+                let term = say(&crate::catalogue::id("locator", locator.term));
+                parts.push(crate::catalogue::say(
+                    language,
+                    "picker-native-read-locator",
+                    &[("term", &term), ("value", &locator.value)],
+                ));
+            }
+            if reading.count > 1
+                && let Some(more) = crate::catalogue::count_in(language, "picker-native-read-more", reading.count - 1)
+            {
+                parts.push(more);
+            }
+            if !parts.is_empty() {
+                says.push(PickerSay {
+                    outside: None,
+                    id: s.typing,
+                    text: parts.join(", "),
+                    buttons: vec![],
+                    kind: PickerSayKind::Offer,
+                    close: None,
+                });
+            }
         }
         if self.proposals > 0
             && self.menu.is_none()
@@ -330,12 +461,95 @@ impl Session {
                 close: None,
             });
         }
+        if let Some((id, text)) = &self.removed {
+            let undo = button(
+                &format!("undo-remove-{id}"),
+                say("picker-undo"),
+                vec![],
+                None,
+                Press::Undo,
+            );
+            says.insert(
+                0,
+                PickerSay {
+                    id: *id,
+                    text: text.clone(),
+                    outside: None,
+                    buttons: vec![undo],
+                    kind: PickerSayKind::Done,
+                    close: None,
+                },
+            );
+        }
+        if self.reviews_output()
+            && let Some((id, kind, text)) = &self.output
+        {
+            use ibis_core::contract::picker::{PickerOutputDecision, PickerOutputKind};
+            let label = say(match kind {
+                PickerOutputKind::Insert => "picker-assistant-insert",
+                PickerOutputKind::Export => "picker-assistant-export",
+            });
+            let review = button(
+                "assistant-review",
+                label,
+                vec![],
+                None,
+                Press::Recover(Recovery::Assistant(id.clone(), PickerOutputDecision::Review)),
+            );
+            let reject = button(
+                "assistant-reject",
+                say("picker-dismiss"),
+                vec![],
+                None,
+                Press::Recover(Recovery::Assistant(id.clone(), PickerOutputDecision::Reject)),
+            );
+            says.push(PickerSay {
+                id: notice_id(id.as_str()),
+                text: text.clone(),
+                outside: None,
+                buttons: vec![review],
+                kind: PickerSayKind::Offer,
+                close: Some(reject),
+            });
+        }
         if let Some(text) = &self.confirmation {
+            let mut actions = Vec::new();
+            if let Some(token) = &self.entry_undo {
+                actions.push(button(
+                    "undo-entry",
+                    say("picker-online-undo"),
+                    vec![],
+                    None,
+                    Press::Recover(Recovery::Addition(token.clone())),
+                ));
+            }
+            if self.copied
+                && self.person.draft.is_empty()
+                && self.person.field.is_empty()
+                && let Some(last) = &self.last
+            {
+                actions.push(button(
+                    "restore-copy",
+                    say("picker-reopen-last"),
+                    vec![],
+                    None,
+                    Press::Reopen(last.clone()),
+                ));
+            }
+            if self.receipt_fix == Some(ibis_core::contract::picker::PickerFix::AllowPaste) {
+                actions.push(button(
+                    "allow-paste",
+                    say("picker-allow-paste"),
+                    vec![],
+                    None,
+                    Press::Permission(PickerPermission::Paste),
+                ));
+            }
             says.push(PickerSay {
                 outside: None,
                 id: self.known.spent,
                 text: text.clone(),
-                buttons: vec![],
+                buttons: actions,
                 kind: PickerSayKind::Done,
                 close: None,
             });
@@ -490,6 +704,13 @@ impl Session {
         };
         for (reference, cite) in screen.citation.iter().enumerate() {
             let on = Some(PickerSpot::Reference { reference });
+            button(
+                "focus-reference",
+                cite.row.title.clone(),
+                vec![],
+                on,
+                Press::Focus(cite.token.clone()),
+            );
             let mut actions = vec![
                 button(
                     "details",
@@ -508,6 +729,41 @@ impl Session {
             ];
             let mut problem = None;
             let mut locator_kind = crate::picker::details::locator_kind(&cite.row, &cite.details);
+            if self.panel.as_ref() == Some(&cite.token) {
+                let finish = button(
+                    "finish-details",
+                    say("picker-details-add"),
+                    key("Return", vec![Shift]),
+                    None,
+                    Press::FinishDetails(cite.token.clone()),
+                );
+                locator_kind = self.kind.unwrap_or(locator_kind);
+                panel = Some(PickerPanel::Details {
+                    reference,
+                    forms: style
+                        .and_then(crate::outputs::find)
+                        .map(|f| f.forms.clone())
+                        .unwrap_or_default(),
+                    locators: ibis_core::contract::LocatorTerm::ALL
+                        .into_iter()
+                        .map(|term| ibis_core::contract::picker::PickerLocator {
+                            term,
+                            name: say(&crate::catalogue::id("locator", term)),
+                            short_name: say(&crate::catalogue::id("locator-short", term)),
+                        })
+                        .collect(),
+                    tab_order: {
+                        use ibis_core::contract::picker::PickerDetailControl::*;
+                        vec![LocatorKind, LocatorValue, Prefix, Suffix, ShowAs]
+                    },
+                    examples: self.examples_asked().and_then(|q| self.known.examples(&q)),
+                    close: if cite.occurrence().is_none() {
+                        finish
+                    } else {
+                        escape.clone()
+                    },
+                });
+            }
             let id = if let Some(id) = cite.occurrence() {
                 if let Some(label) = &replace {
                     actions.push(button("replace", label.clone(), vec![], on, Press::Replace(id)));
@@ -520,30 +776,6 @@ impl Session {
                         on,
                         Press::Repeat(id),
                     ));
-                }
-                if self.panel == Some(id) {
-                    locator_kind = self.kind.unwrap_or(locator_kind);
-                    panel = Some(PickerPanel::Details {
-                        reference,
-                        forms: style
-                            .and_then(crate::outputs::find)
-                            .map(|f| f.forms.clone())
-                            .unwrap_or_default(),
-                        locators: ibis_core::contract::LocatorTerm::ALL
-                            .into_iter()
-                            .map(|term| ibis_core::contract::picker::PickerLocator {
-                                term,
-                                name: say(&crate::catalogue::id("locator", term)),
-                                short_name: say(&crate::catalogue::id("locator-short", term)),
-                            })
-                            .collect(),
-                        tab_order: {
-                            use ibis_core::contract::picker::PickerDetailControl::*;
-                            vec![LocatorKind, LocatorValue, Prefix, Suffix, ShowAs]
-                        },
-                        examples: self.examples_asked().and_then(|q| self.known.examples(&q)),
-                        close: escape.clone(),
-                    });
                 }
                 match self.known.standing_of(id) {
                     Some(Standing::Changed(row)) => {
@@ -565,6 +797,9 @@ impl Session {
                     }
                     _ => (),
                 }
+                if matches!(self.known.standing_of(id), Some(Standing::DocumentOnly(_))) {
+                    problem = Some(say("picker-only-in-document"));
+                }
                 format!("added-{id}")
             } else {
                 format!("typed-{}-{}", cite.row.id.library.as_str(), cite.row.id.key)
@@ -572,7 +807,18 @@ impl Session {
             references.push(PickerReference {
                 id,
                 item: cite.row.id.clone(),
-                label: cite.row.title.clone(),
+                label: if let [first, last] = cite.row.authors.as_slice()
+                    && cite.row.author_count == 2
+                {
+                    let authors = crate::catalogue::say(
+                        language,
+                        "picker-token-two-authors",
+                        &[("first", first), ("last", last)],
+                    );
+                    format!("{authors} · {}", cite.row.title)
+                } else {
+                    cite.row.title.clone()
+                },
                 note: cite.details.locator.as_ref().map(|l| l.value.clone()),
                 added: cite.occurrence().is_some(),
                 problem,
@@ -626,7 +872,7 @@ impl Session {
                 .and_then(|_| written?.add_page.clone())
                 .filter(|_| self.panel.is_none());
             if let Some(page) = &add_page
-                && let Some(token) = s.tokens.last()
+                && let Some(token) = s.target.as_ref()
             {
                 button(
                     &page.button,
@@ -647,11 +893,17 @@ impl Session {
                     .as_ref()
                     .map(|c| crate::catalogue::say(language, "picker-replaces", &[("citation", c.text())])),
                 left_out: ready.and_then(|a| a.left_out.clone()),
-                count: None,
+                count: if s.added.len() == s.tokens.len() {
+                    crate::catalogue::count_in(language, "picker-chosen-count", s.added.len())
+                } else if s.tokens.len() > 1 {
+                    crate::catalogue::count_in(language, "picker-works", s.tokens.len())
+                } else {
+                    None
+                },
             }
         });
         let hint = self.fact.as_ref().and_then(|fact| self.known.hint(fact, language));
-        let clue = if let Some(doc) = self.suggested_document() {
+        let mut clue = if let Some(doc) = self.suggested_document() {
             let check = button(
                 "document-library",
                 say(if doc.file().is_some() {
@@ -677,6 +929,9 @@ impl Session {
         } else if let Some(known::Hint::NewPdf(pdf)) = hint {
             let mut actions = vec![];
             if self.save_entry {
+                if self.online && let Some((_,sends))=&pdf.sends {
+                    actions.push(button("lookup-pdf",sends.clone(),vec![],None,Press::CheckPdf(Box::new(pdf.clone()))));
+                }
                 actions.push(button(
                     "review-pdf",
                     say("picker-add-reference"),
@@ -701,6 +956,36 @@ impl Session {
                 },
                 buttons: actions,
             })
+        } else if let Some(known::Hint::Report(text, link)) = hint {
+            let mut actions = vec![];
+            if let Some(url) = link {
+                actions.push(button(
+                    "open-report",
+                    say("picker-row-open-link"),
+                    vec![],
+                    None,
+                    Press::Link(url.clone()),
+                ));
+            }
+            actions.push(button(
+                "copy-report",
+                say("picker-online-copy"),
+                vec![],
+                None,
+                Press::CopyReport(text.clone()),
+            ));
+            actions.push(button(
+                "dismiss-clue",
+                say("picker-dismiss"),
+                vec![],
+                None,
+                Press::DismissClue,
+            ));
+            Some(PickerClue {
+                title: text.clone(),
+                detail: link.clone().unwrap_or_default(),
+                buttons: actions,
+            })
         } else if let Some(known::Hint::Message(text)) = hint {
             Some(PickerClue {
                 title: text.clone(),
@@ -721,7 +1006,9 @@ impl Session {
                     say("picker-native-cite-highlight"),
                     page.printed.clone().unwrap_or_else(|| page.page.to_string()),
                 ),
-                known::Fact::Pdf(_) | known::Fact::Browser(_) => (say("picker-details-add"), String::new()),
+                known::Fact::CheckPdf(_) | known::Fact::Online(..) | known::Fact::Check(_) | known::Fact::Pdf(_) | known::Fact::Browser(_) => {
+                    (say("picker-details-add"), String::new())
+                }
             };
             let add = button(
                 "use-page",
@@ -735,6 +1022,30 @@ impl Session {
                 title: row.title.clone(),
                 detail,
                 buttons: vec![add, hide],
+            })
+        } else if let Some(known::Fact::Online(id, _, _)) = &self.fact {
+            let action = say(crate::picker::commands::command(*id).label);
+            Some(PickerClue {
+                title: crate::catalogue::say(language, "palette-running", &[("action", &action)]),
+                detail: String::new(),
+                buttons: vec![button("dismiss-clue",say("picker-dismiss"),vec![],None,Press::DismissClue)],
+            })
+        } else if let Some((label, url)) = self.links(&screen.shown).and_then(|l| l.flagged.as_ref())
+            && let Some(flag) = screen
+                .shown
+                .marked
+                .and_then(|i| screen.shown.picks[i].row.flag.as_ref())
+        {
+            Some(PickerClue {
+                title: flag.title.clone(),
+                detail: flag.line.clone(),
+                buttons: vec![button(
+                    "open-flag",
+                    label.clone(),
+                    vec![],
+                    None,
+                    Press::Link(url.clone()),
+                )],
             })
         } else if let Some(text) = &self.selection {
             let search = button(
@@ -750,46 +1061,102 @@ impl Session {
                 detail: text.clone(),
                 buttons: vec![search, hide],
             })
-        } else if !self.repeats.is_empty()
-            && self.person.field.is_empty()
-            && self.person.draft.is_empty()
-            && self.correction.is_none()
-            && self.refused.is_none()
-            && self.menu.is_none()
-            && self.sent().is_none()
-            && self.unknown().is_none()
-            && self.review.is_none()
-            && self.paper.is_none()
+        } else if self.can_send_list()
+            && let Some(list) = &self.list
+            && let Some(style) = self.current_style()
+            && let Some(app) = front.label.as_deref()
+            && let Some(bibtex) = format_for_list(style)
         {
-            let actions = self
-                .repeats
-                .iter()
-                .enumerate()
-                .map(|(at, (label, draft))| {
-                    button(
-                        &format!("cited-{at}"),
-                        label.clone(),
-                        vec![],
-                        None,
-                        Press::Reopen(draft.clone()),
-                    )
-                })
-                .collect();
+            let pastes =
+                front.plan(language, false, false).0.action == ibis_core::contract::picker::DeliveryAction::Paste;
+            let label = say(match (bibtex, pastes) {
+                (true, true) => "picker-native-paste-reference-bibtex",
+                (true, false) => "picker-native-copy-reference-bibtex",
+                (false, true) => "picker-native-paste-reference-list",
+                (false, false) => "picker-native-copy-reference-list",
+            });
+            let detail = crate::catalogue::count_with(
+                language,
+                if bibtex {
+                    "picker-native-reference-bibtex-detail"
+                } else {
+                    "picker-native-reference-list-detail"
+                },
+                list.items.len(),
+                &[("app", app)],
+            )
+            .unwrap_or_default();
+            let send = button(
+                "send-list",
+                label,
+                vec![],
+                None,
+                Press::SendList(list.clone(), Box::new(front.clone()), style.into()),
+            );
             Some(PickerClue {
-                title: say("picker-cited-heading"),
-                detail: String::new(),
-                buttons: actions,
+                title: say("picker-stage-list"),
+                detail,
+                buttons: vec![send],
             })
         } else {
             None
         };
+        if (clue.is_none() || clue.as_ref().is_some_and(|c| c.buttons.iter().any(|b| b == "send-list")))
+            && let Some(asked) = self.repeat_question()
+        {
+            let written = self.known.repeated(&asked);
+            let place = clue.get_or_insert_with(|| PickerClue {
+                title: say("picker-cited-heading"),
+                detail: String::new(),
+                buttons: vec![],
+            });
+            for (at, (label, draft)) in self.repeats.iter().enumerate() {
+                let name = match written.and_then(|all| all.get(at)).and_then(Option::as_ref) {
+                    Some(text) => format!("{text} · {label}"),
+                    None => label.clone(),
+                };
+                place.buttons.push(button(&format!("cited-{at}"),name,vec![],None,Press::Reopen(draft.clone())));
+            }
+        }
+        let mut filters = vec![];
+        let mut search_tools = vec![];
         let mut empty = screen.empty.clone().map(|title| PickerNothing {
             title,
             detail: None,
             buttons: vec![],
         });
         if let Some(rows) = self.known.rows_now(&self.person).filter(|_| !screen.searching) {
-            if let Some(record) = &rows.entry {
+            for (i, (label, text)) in rows.filters.iter().enumerate() {
+                let name = crate::catalogue::say(language, "picker-remove-filter", &[("filter", label)]);
+                filters.push(PickerChip {
+                    label: label.clone(),
+                    button: button(&format!("filter-{i}"), name, vec![], None, Press::Scope(text.clone())),
+                });
+            }
+            for (i, (label, text)) in rows.scopes.iter().enumerate() {
+                search_tools.push(button(
+                    &format!("scope-{i}"),
+                    label.clone(),
+                    vec![],
+                    None,
+                    Press::Scope(text.clone()),
+                ));
+            }
+            if !rows.scopes.is_empty() {
+                empty = None;
+            } else if let Some(hidden) = &rows.hidden {
+                empty = Some(PickerNothing {
+                    title: hidden.title.clone(),
+                    detail: Some(hidden.detail.clone()),
+                    buttons: vec![button(
+                        "lift-filter",
+                        hidden.label.clone(),
+                        vec![],
+                        None,
+                        Press::Scope(hidden.query.clone()),
+                    )],
+                });
+            } else if let Some(record) = &rows.entry {
                 let save = button(
                     "save-entry",
                     say(if self.zotero {
@@ -818,47 +1185,208 @@ impl Session {
                     Some(Ok(found)) if found.is_empty() => result.title = say("picker-no-matches"),
                     Some(Ok(found)) => {
                         result.title = say("picker-online-choose");
-                        for (i, record) in found.iter().enumerate() {
-                            result.buttons.push(button(
-                                &format!("review-{i}"),
-                                record["title"].as_str().unwrap_or_default().into(),
-                                vec![],
-                                None,
-                                Press::Review(record.clone()),
-                            ));
+                        let grants = found.iter().any(|h| !h.grants.is_empty());
+                        let mut notes = vec![];
+                        if grants {
+                            notes.push(say("picker-online-grants"));
+                        }
+                        if found.iter().any(|h| h.held.is_none()) {
+                            notes.push(say("picker-online-save-to-stage"));
+                        }
+                        result.detail = Some(notes.join("\n"));
+                        for (i, hit) in found.iter().enumerate() {
+                            if self.unsaved_hit.as_ref().is_some_and(|r| r != &hit.record) {
+                                continue;
+                            }
+                            let mut label = vec![hit.record["title"].as_str().unwrap_or_default().to_owned()];
+                            label.extend(hit.grants.iter().map(|g| g.line(language)));
+                            let press = if let Some(row) = &hit.held {
+                                label.push(self.library_name.as_deref().map_or_else(
+                                    || say("picker-online-held-unnamed"),
+                                    |name| crate::catalogue::say(language, "picker-online-held", &[("library", name)]),
+                                ));
+                                if label[0] != row.title {
+                                    label.push(row.title.clone());
+                                }
+                                if self.person.draft.items.iter().any(|i| i.kept.item == row.id) {
+                                    notes.push(label.join(" · "));
+                                    result.detail = Some(notes.join("\n"));
+                                    continue;
+                                }
+                                label.push(say("picker-online-cite-existing"));
+                                Press::Existing(hit.record.clone())
+                            } else {
+                                label.push(say(if hit.version {
+                                    "picker-online-other-version"
+                                } else {
+                                    "picker-online-not-held"
+                                }));
+                                if hit.lookup.is_some() && self.person.draft.is_empty() && self.unsaved_hit.is_none() {
+                                    result.buttons.push(button(
+                                        &format!("use-hit-{i}"),
+                                        label.join(" · "),
+                                        vec![],
+                                        None,
+                                        Press::UseHit(hit.record.clone()),
+                                    ));
+                                    label = vec![
+                                        say("picker-add-reference"),
+                                        hit.record["title"].as_str().unwrap_or_default().to_owned(),
+                                    ];
+                                } else {
+                                    label.insert(0, say("picker-add-reference"));
+                                }
+                                Press::Review(hit.record.clone())
+                            };
+                            result
+                                .buttons
+                                .push(button(&format!("review-{i}"), label.join(" · "), vec![], None, press));
+                            if let Some(url) = &hit.pdf {
+                                result.buttons.push(button(
+                                    &format!("pdf-{i}"),
+                                    say("picker-online-open-pdf"),
+                                    vec![],
+                                    None,
+                                    Press::OpenPdf(url.clone()),
+                                ));
+                            }
                         }
                     }
                 }
                 empty = Some(result);
-            } else if self.online
-                && let Some((query, token, sends)) = &rows.disclosure
-            {
-                let lookup = button(
-                    "lookup",
-                    say("picker-online-lookup"),
-                    vec![],
-                    None,
-                    Press::Lookup(query.clone(), token.clone()),
-                );
-                empty = Some(PickerNothing {
-                    title: say("picker-no-matches"),
-                    detail: Some(sends.clone()),
-                    buttons: vec![lookup],
-                });
+            } else if !self.person.field.is_empty() && (rows.picks.is_empty() || rows.near) {
+                let name = self.library_name.as_deref();
+                let title = crate::catalogue::say(language, "picker-no-matches-for", &[("query", &screen.shown.words)]);
+                if self.save_entry
+                    && let Some((query, disclosure)) = &rows.disclosure
+                {
+                    let lookup = button(
+                        "lookup",
+                        disclosure.say(language, "picker-look-for", &[]),
+                        vec![],
+                        None,
+                        Press::Lookup(query.clone(), disclosure.token()),
+                    );
+                    let detail = if rows.near {
+                        disclosure.say(language, "picker-look-sends", &[])
+                    } else if let Some(name) = name {
+                        disclosure.say(language, "picker-no-matches-sends", &[("name", name)])
+                    } else {
+                        disclosure.say(language, "picker-online-sends", &[])
+                    };
+                    empty = Some(PickerNothing {
+                        title,
+                        detail: Some(detail),
+                        buttons: vec![lookup],
+                    });
+                } else {
+                    let detail = name
+                        .map(|name| crate::catalogue::say(language, "picker-no-matches-in-library", &[("name", name)]));
+                    empty = Some(PickerNothing {
+                        title,
+                        detail,
+                        buttons: vec![],
+                    });
+                }
             }
         }
-        if let Some((item, paper)) = &self.paper {
+        if let Some(miss) = &mut empty
+            && self.lookup.is_none()
+            && self
+                .known
+                .rows_now(&self.person)
+                .is_some_and(|r| r.entry.is_none() && !r.near)
+            && self.can_use_library
+            && !self.person.field.is_empty()
+            && !screen.searching
+            && self.correction.is_none()
+        {
+            miss.buttons.push(button(
+                "add-reference",
+                say("picker-add-reference"),
+                vec![],
+                None,
+                Press::Command(ibis_core::contract::picker::PickerActionId::AddReference),
+            ));
+        }
+        if let Some((row, initial)) = &self.paper {
+            let mut paper = initial.clone();
+            let mut notes = vec![];
+            if self.zotero && row.citation_key.is_none() {
+                notes.push(crate::catalogue::say(
+                    language,
+                    "picker-key-add-in-zotero",
+                    &[("title", &row.title)],
+                ));
+            }
+            if let Some(asked) = self.sample_asked()
+                && let Some(output) = crate::outputs::find(&asked.format).filter(|o| !o.exports_records)
+            {
+                notes.push(crate::catalogue::say(
+                    language,
+                    "picker-peek-heading",
+                    &[("format", &crate::picker::output_name(&output, language))],
+                ));
+                paper.pending = self.known.sampling(&asked);
+                if let Some(sample) = self.known.sample(&asked) {
+                    if output.entries {
+                        notes.push(say("picker-peek-numbered"));
+                    } else {
+                        paper.citation = sample.citation;
+                    }
+                    paper.entry = sample.entry;
+                    if paper.entry.is_none() {
+                        notes.push(say(
+                            if matches!(output.output, ibis_core::contract::OutputSpec::Csl { .. }) {
+                                "picker-peek-unavailable"
+                            } else {
+                                "picker-peek-no-entry"
+                            },
+                        ));
+                    }
+                } else if !paper.pending {
+                    notes.push(say("picker-peek-unavailable"));
+                }
+            } else {
+                notes.push(say("picker-peek-choose-format"));
+            }
+            paper.note = Some(notes.join("\n"));
             panel = Some(PickerPanel::Paper {
-                item: item.clone(),
-                paper: Box::new(paper.clone()),
+                item: row.id.clone(),
+                paper: Box::new(paper),
                 buttons: vec![],
                 close: escape.clone(),
             });
         }
-        if let Some((_, preview, _)) = &self.review {
+        if let Some((query,token,question))=&self.enable && let Some((_,disclosure))=self.known.rows_now(&self.person).and_then(|r|r.disclosure.as_ref()) {
+            let enable=button("enable-online",say("picker-online-enable-lookup"),vec![],None,Press::Enable(query.clone(),token.clone(),*question));
+            panel=Some(PickerPanel::Ask{ title:say("settings-online-actions"),text:vec![say("picker-online-confirm-lookup")],
+                sends:Some(disclosure.say(language,"picker-online-confirm-sends",&[])),changes:None,buttons:vec![enable,escape.clone()]});
+        }
+        if let Some((url, question)) = &self.publish {
+            let save = button(
+                "publish-url",
+                say("picker-online-save"),
+                vec![],
+                None,
+                Press::Publish(url.clone(), *question),
+            );
+            panel = Some(PickerPanel::Ask {
+                title: say("picker-online-save"),
+                text: vec![crate::catalogue::say(
+                    language,
+                    "picker-online-publishes",
+                    &[("url", url)],
+                )],
+                changes: None,
+                sends: None,
+                buttons: vec![save, escape.clone()],
+            });
+        }
+        if let Some(Review{preview,file,..}) = &self.review {
             let confirm = button(
                 "confirm-save",
-                say(if self.zotero {
+                say(if self.zotero && file.is_none() {
                     "picker-online-zotero"
                 } else {
                     "picker-online-confirm-save"
@@ -867,19 +1395,57 @@ impl Session {
                 None,
                 Press::Confirm(preview.changes.confirm.clone()),
             );
+            let mut actions = vec![confirm];
+            actions.push(button("choose-bib",say("picker-online-choose-bibtex"),vec![],None,Press::ChooseBib(preview.changes.confirm.clone())));
+            if file.is_none() && self.lookup.is_some()
+                && self.person.draft.is_empty()
+                && self.sent().is_none()
+                && let Some(format) = self.current_style()
+            {
+                let copies =
+                    front.plan(language, false, false).0.action == ibis_core::contract::picker::DeliveryAction::Copy;
+                actions.push(button(
+                    "save-cite",
+                    say(if copies {
+                        "picker-online-save-and-copy"
+                    } else {
+                        "picker-online-save-and-cite"
+                    }),
+                    vec![],
+                    None,
+                    Press::SaveAndCite(preview.changes.confirm.clone(), Box::new(front.clone()), format.into()),
+                ));
+            }
+            actions.push(escape.clone());
             panel = Some(PickerPanel::Ask {
-                title: say(if self.zotero {
+                title: say(if self.zotero && file.is_none() {
                     "picker-online-zotero"
                 } else {
                     "picker-online-bibtex"
                 }),
                 text: std::iter::once(preview.contents.clone())
+                    .chain(file.iter().map(|p|p.display().to_string()))
                     .chain(preview.attachment.clone())
                     .collect(),
                 changes: Some(preview.changes.clone()),
                 sends: None,
-                buttons: vec![confirm, escape.clone()],
+                buttons: actions,
             });
+        }
+        if let Some(first) = says.first_mut()
+            && (self.removed.is_some()
+                || first
+                    .buttons
+                    .iter()
+                    .any(|id| id == "undo-library" || id == "undo-entry"))
+        {
+            first.close = Some(button(
+                &format!("dismiss-notice-{}", first.id),
+                say("picker-native-notice-dismiss"),
+                vec![],
+                None,
+                Press::DismissNotice,
+            ));
         }
         if !self.save_entry
             && let Some(save) = buttons.iter_mut().find(|b| b.id == "save-entry")
@@ -929,7 +1495,7 @@ impl Session {
                     })),
             empty,
             hint: screen.hint.clone(),
-            filters: vec![],
+            filters,
             clue,
             citation,
             format: self
@@ -938,7 +1504,7 @@ impl Session {
                 .map(|f| crate::picker::output_name(&f, language))
                 .unwrap_or_else(|| format.into()),
             format_button: None,
-            search_tools: vec![],
+            search_tools,
             says,
             panel,
             buttons,
@@ -952,12 +1518,26 @@ impl Session {
         if self.panel.is_none() && self.review.is_none() && self.paper.is_none() {
             self.commands(&screen, &mut scene, &mut bindings);
         }
-        if self.paper.is_some() || self.review.is_some() || matches!(scene.panel, Some(PickerPanel::Details { .. })) {
+        if self.enable.is_some() || self.publish.is_some()
+            || self.paper.is_some()
+            || self.review.is_some()
+            || matches!(scene.panel, Some(PickerPanel::Details { .. }))
+        {
             scene.main = Some(escape.clone());
-            scene
-                .buttons
-                .retain(|button| button.id == escape || button.id == "confirm-save");
-            bindings.retain(|binding| binding.0 == escape || binding.0 == "confirm-save");
+            scene.buttons.retain(|button| {
+                button.id == escape
+                    || matches!(
+                        button.id.as_str(),
+                        "enable-online" | "publish-url" | "choose-bib" | "save-cite" | "confirm-save" | "finish-details"
+                    )
+            });
+            bindings.retain(|binding| {
+                binding.0 == escape
+                    || matches!(
+                        binding.0.as_str(),
+                        "enable-online" | "publish-url" | "choose-bib" | "save-cite" | "confirm-save" | "finish-details"
+                    )
+            });
             scene.footer.clear();
             scene.row_menus.clear();
         }
@@ -969,21 +1549,58 @@ impl Session {
             .filter(|n| Some(n.id) != self.spoken_notice)
             .map(|n| n.text.clone());
         self.spoken_notice = first.map(|n| n.id);
-        if changed || moved || notice.is_some() {
+        let mut spoken = std::mem::take(&mut self.feedback);
+        if let Some(old) = before.filter(|old| old.spent == s.spent) {
+            for cite in &screen.citation {
+                if let Token::Added(id) = &cite.token
+                    && !old.added.contains(id)
+                {
+                    spoken.push(format!("{}, {}", cite.row.title, say("picker-native-cited")));
+                }
+            }
+        }
+        if changed || moved || notice.is_some() || !spoken.is_empty() {
             let results = (!scene.searching && scene.panel.is_none() && (changed || moved)).then(|| {
                 ibis_core::contract::picker::PickerResultAnnouncement {
                     count: if changed {
-                        scene.count.clone().or_else(|| screen.empty.clone())
+                        let mut count = scene.count.clone().or_else(|| screen.empty.clone());
+                        let passages = s.picks.iter().filter(|p| p.passage.is_some()).count();
+                        if passages > 0
+                            && before.is_some_and(|old| {
+                                old.typing == s.typing && old.picks.iter().all(|p| p.passage.is_none())
+                            })
+                            && let Some(line) = crate::catalogue::count_in(language, "search-similar-arrived", passages)
+                        {
+                            count = Some(count.map_or_else(|| line.clone(), |n| format!("{n}. {line}")));
+                        }
+                        count
                     } else {
                         None
                     },
-                    selection: s.marked.map(|i| s.picks[i].row.title.clone()),
+                    selection: s.marked.map(|i| {
+                        let row = &s.picks[i].row;
+                        let mut parts = vec![row.title.as_str()];
+                        parts.extend(row.authors.first().or(row.first_author.as_ref()).map(String::as_str));
+                        parts.extend(row.year.as_deref());
+                        if s.picks.iter().any(|p| {
+                            p.row.id != row.id
+                                && p.row.title == row.title
+                                && p.row.authors.first() == row.authors.first()
+                                && p.row.year == row.year
+                        }) {
+                            parts.extend(row.citation_key.as_deref());
+                        }
+                        if let Some(sentence) = &row.sentence {
+                            parts.push(&sentence.place);
+                        }
+                        parts.join(", ")
+                    }),
                     keep_count: !changed,
                     delay_ms: if changed { 250 } else { 0 },
                 }
             });
             scene.announcement = Some(ibis_core::contract::picker::PickerAnnouncement {
-                citation: vec![],
+                citation: spoken,
                 notice,
                 hint: None,
                 results,

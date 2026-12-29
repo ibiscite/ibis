@@ -80,7 +80,10 @@ impl Desk {
         for out in self.session.step(input) {
             match out {
                 Out::Start(job, question) => {
-                    assert!(!matches!(question, Question::Lookup(_)), "no press allowed online work");
+                    assert!(
+                        !matches!(question, Question::Lookup(..)),
+                        "no press allowed online work"
+                    );
                     self.jobs.push((job, question));
                 }
                 Out::Stop(job) => {
@@ -88,15 +91,17 @@ impl Desk {
                         self.late.push(self.jobs.remove(i));
                     }
                 }
-                Out::Inspect(_)
+                Out::Recover(_)
+                | Out::Inspect(_)
                 | Out::Paper(..)
                 | Out::Read(..)
                 | Out::Stage(..)
+                | Out::Enable(..)
                 | Out::SaveKeys(..)
                 | Out::SaveEntry(..)
                 | Out::Open(..)
                 | Out::Formats(_)
-                | Out::Remember(_)
+                | Out::ChangeFormat(_)
                 | Out::Task(_) => panic!("unexpected external action"),
                 Out::Save(kept) => self.saved = Some(kept),
                 Out::Deliver(order) => self.orders.push(order),
@@ -419,7 +424,7 @@ fn run(seed: u64) -> usize {
     let settled = desk.settle();
     if let Some(offer) = settled.shown.offer.clone() {
         let after = desk.press(Press::Add);
-        let got: Vec<_> = after.citation.iter().map(|cite| cite.row.id.clone()).collect();
+        let got: Vec<_> = desk.session.citation().into_iter().map(|cite| cite.row.id).collect();
         assert_eq!(
             got,
             offer.works.into_iter().map(|work| work.item).collect::<Vec<_>>(),
@@ -491,13 +496,13 @@ fn edits_keep_each_occurrence_and_its_page() {
                 pages.insert(id, details.clone());
                 desk.press(Press::OpenDetails(Token::Added(id)));
                 desk.press(Press::ChangeDetails(
-                    id,
+                    Token::Added(id),
                     PickerDetailControl::Prefix,
                     page,
                     details.clone(),
                 ));
                 desk.press(Press::ChangeDetails(
-                    id,
+                    Token::Added(id),
                     PickerDetailControl::LocatorValue,
                     page,
                     details,

@@ -434,6 +434,31 @@ impl Picker {
                     line.append(&button);
                 }
             }
+            if say.close.is_some() {
+                let weak = Rc::downgrade(self);
+                let at = Drawn::new(scene, self.clipboard_changes.get());
+                let say = say.id;
+                let state = Cell::new((false, false));
+                let update = Rc::new(move |hover: Option<bool>, focus: Option<bool>| {
+                    let (over, inside) = state.get();
+                    let next = (hover.unwrap_or(over), focus.unwrap_or(inside));
+                    state.set(next);
+                    if let Some(picker) = weak.upgrade() {
+                        picker.press(at, PickerTouch::PauseNotice { say, paused: next.0 || next.1 });
+                    }
+                });
+                let motion = gtk::EventControllerMotion::new();
+                let enter = update.clone();
+                motion.connect_enter(move |_, _, _| enter(Some(true), None));
+                let leave = update.clone();
+                motion.connect_leave(move |_| leave(Some(false), None));
+                line.add_controller(motion);
+                let focus = gtk::EventControllerFocus::new();
+                let enter = update.clone();
+                focus.connect_enter(move |_| enter(None, Some(true)));
+                focus.connect_leave(move |_| update(None, Some(false)));
+                line.add_controller(focus);
+            }
             self.notice.append(&line);
         }
     }

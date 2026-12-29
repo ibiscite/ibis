@@ -24,5 +24,6 @@
   {"kind": "task", "task": {"opening": 7, "id": "00000000000000000000000000000011", "clipboard_guard": 33, "task": {"task": "save-file", "title": "Save", "name": "invented.pdf", "replace": false}}},
   {"kind": "task", "task": {"opening": 7, "id": "00000000000000000000000000000012", "clipboard_guard": 33, "task": {"task": "settings"}}},
   {"kind": "task", "task": {"opening": 7, "id": "00000000000000000000000000000013", "clipboard_guard": 33, "task": {"task": "permission", "permission": "paste"}}},
+  {"kind": "task", "task": {"opening": 7, "id": "00000000000000000000000000000015", "clipboard_guard": 33, "task": {"task": "word", "command": "word-restyle", "format": "apa"}}},
   {"kind": "task", "task": {"opening": 7, "id": "00000000000000000000000000000014", "clipboard_guard": 33, "task": {"task": "close"}}}
 ]

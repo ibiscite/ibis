@@ -27,6 +27,16 @@ public sealed partial class PickerWindow
         BindButton(MainButton, () => MainButton.Tag as string);
         var closeNotice = TrackGesture(NoticeBar, () => scene?.Says.FirstOrDefault()?.Close);
         NoticeBar.CloseButtonClick += (_, _) => closeNotice();
+        bool over = false, focused = false;
+        void PauseReceipt()
+        {
+            if (scene?.Says.FirstOrDefault() is { Close: not null } say)
+                Press(new PickerTouchPauseNotice(over || focused, say.Id));
+        }
+        NoticeBar.PointerEntered += (_, _) => { over = true; PauseReceipt(); };
+        NoticeBar.PointerExited += (_, _) => { over = false; PauseReceipt(); };
+        NoticeBar.GotFocus += (_, _) => { focused = true; PauseReceipt(); };
+        NoticeBar.LostFocus += (_, _) => { focused = false; PauseReceipt(); };
         Layout.ActualThemeChanged += (_, _) => ShowCitation(scene?.Citation);
         ShowScene(null);
     }

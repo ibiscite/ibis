@@ -49,8 +49,9 @@ pub(in crate::picker) struct Shown {
     pub spent: u64,
     pub(super) bindings: Vec<super::wire::Binding>,
     pub tokens: Vec<Token>,
+    pub target: Option<Token>,
     pub rows: Vec<Option<usize>>,
-    pub panel: Option<u64>,
+    pub panel: Option<Token>,
     pub filter: Option<String>,
 }
 
@@ -109,6 +110,14 @@ pub(in crate::picker) struct Cite {
     pub details: PickerDetails,
     /// Ibis read the page from a highlight, and nobody typed one.
     pub page_proposed: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Reading {
+    pub duplicate: bool,
+    pub conflict: bool,
+    pub count: usize,
+    pub first: Option<PickerDetails>,
 }
 
 impl Cite {
@@ -173,7 +182,7 @@ impl Session {
 
     pub(super) fn shelf_row<'a>(&'a self, item: &'a super::Item) -> Option<&'a PickerRow> {
         match self.known.standing_of(item.occurrence) {
-            Some(Standing::Same(row)) => Some(row),
+            Some(Standing::Same(row) | Standing::DocumentOnly(row)) => Some(row),
             Some(Standing::Changed(row)) => item.row.as_ref().or(Some(row)),
             _ => item.row.as_ref(),
         }
@@ -182,6 +191,16 @@ impl Session {
     /// The citation: the shelf, then what each finished part of the search names, then
     /// the marked paper of the last part.
     pub(in crate::picker) fn citation(&self) -> Vec<Cite> {
+        self.read(&mut Reading::default())
+    }
+
+    pub(super) fn reading(&self) -> Reading {
+        let mut reading = Reading::default();
+        self.read(&mut reading);
+        reading
+    }
+
+    fn read(&self, reading: &mut Reading) -> Vec<Cite> {
         let person = &self.person;
         let mut cites: Vec<Cite> = Vec::new();
         for item in &person.draft.items {
@@ -194,6 +213,15 @@ impl Session {
                 });
             }
         }
+        if let Some(row) = self.unsaved_row() {
+            cites.push(Cite {
+                token: Token::Typed(Arc::new(Work::of(row))),
+                row: row.clone(),
+                details: Default::default(),
+                page_proposed: false,
+            });
+            return cites;
+        }
         let Some(rows) = self.known.rows_now(person) else {
             return cites;
         };
@@ -203,7 +231,7 @@ impl Session {
             let found = rows.part(at).unwrap_or(&nothing);
             if let Some(list) = &found.list {
                 for pick in list.iter().filter(|pick| !part.removed.contains(&pick.row.id)) {
-                    typed(&mut cites, pick, found, true);
+                    typed(&mut cites, pick, found, true, reading);
                 }
                 continue;
             }
@@ -218,8 +246,11 @@ impl Session {
                 part.choice.as_ref().map(Choice::pick)
             };
             if let Some(pick) = pick.filter(|pick| !part.removed.contains(&pick.row.id)) {
-                let own = part.page_for.as_ref().is_none_or(|owner| *owner == pick.row.id);
-                typed(&mut cites, pick, found, own);
+                let own = part.page_for.as_ref().is_none_or(|owner| *owner == pick.row.id)
+                    && !cites.iter().any(|c| {
+                        c.row.id == pick.row.id && c.occurrence().is_some_and(|id| person.edited.contains(&id))
+                    });
+                typed(&mut cites, pick, found, own, reading);
             }
         }
         // Typing over a single work changes that work. An explicit page wins
@@ -231,6 +262,12 @@ impl Session {
         {
             let original = cites.remove(0);
             cites[0].replacing(self, &original.row.id, original.details);
+        }
+        if let Some((token, details)) = &person.proposal
+            && let Some(cite) = cites.iter_mut().find(|c| c.token == *token)
+        {
+            cite.page_proposed &= cite.details.locator == details.locator;
+            cite.details.clone_from(details);
         }
         if let Some(for_page) = &self.excerpt
             && let Some(label) = for_page.printed.as_deref()
@@ -250,15 +287,19 @@ impl Session {
             return true;
         }
         let person = &self.person;
-        let shelf = person
-            .draft
-            .items
-            .iter()
-            .any(|item| !matches!(self.known.standing_of(item.occurrence), Some(Standing::Same(_))));
+        let shelf = person.draft.items.iter().any(|item| {
+            !matches!(
+                self.known.standing_of(item.occurrence),
+                Some(Standing::Same(_) | Standing::DocumentOnly(_))
+            )
+        });
         let Some(rows) = self.known.rows_now(person) else {
             return true;
         };
         let parts = person.field.parts();
+        if self.unsaved_row().is_some() {
+            return !person.draft.is_empty();
+        }
         shelf
             || rows.entry.is_some()
             || parts.iter().enumerate().any(|(at, part)| {
@@ -266,7 +307,8 @@ impl Session {
                 // A finished part that is empty names nothing, and asks for nothing.
                 !part.text.trim().is_empty()
                     && rows.part(at).is_none_or(|found| {
-                        found.unresolved && (last || part.choice.is_none())
+                        // Choosing a title can settle an ambiguous search, never a missing key in a list.
+                        found.unresolved && (found.list.is_some() || last || part.choice.is_none())
                             || last && found.list.is_none() && self.marked(rows).is_none()
                     })
             })
@@ -322,6 +364,12 @@ impl Session {
         let draft = &self.person.draft;
         let front = &self.known.front;
         Some(CitationAsked {
+            lookup: self.unsaved_hit.clone(),
+            page_at: self
+                .person
+                .focus
+                .as_ref()
+                .and_then(|target| cites.iter().position(|c| &c.token == target)),
             cites: cites.into_iter().map(Asked).collect(),
             format: self.current_style()?.to_owned(),
             form: front.form,
@@ -414,9 +462,15 @@ impl Session {
                 added: person.draft.order(),
                 offer,
                 spent: self.known.spent,
+                target: self
+                    .person
+                    .focus
+                    .clone()
+                    .filter(|t| citation.iter().any(|c| c.token == *t))
+                    .or_else(|| citation.last().map(|c| c.token.clone())),
                 tokens: citation.iter().map(|cite| cite.token.clone()).collect(),
                 bindings: Vec::new(),
-                panel: self.panel,
+                panel: self.panel.clone(),
                 filter: self.menu.as_ref().map(|menu| menu.filter().to_owned()),
                 rows: shown
                     .into_iter()
@@ -436,14 +490,99 @@ impl Session {
     }
 }
 
+impl Shown {
+    /// The order with one reference moved.
+    pub fn moved(&self, occurrence: u64, steps: i32) -> Option<Vec<u64>> {
+        let mut order: Vec<_> = self
+            .tokens
+            .iter()
+            .filter_map(|t| match t {
+                Token::Added(id) => Some(*id),
+                Token::Typed(_) => None,
+            })
+            .collect();
+        if order.len() != self.added.len() {
+            return None;
+        }
+        let from = order.iter().position(|name| *name == occurrence)?;
+        let to = from.saturating_add_signed(steps as isize).min(order.len() - 1);
+        let name = order.remove(from);
+        order.insert(to, name);
+        (from != to).then_some(order)
+    }
+}
+
+impl Screen {
+    /// Display order belongs to this drawing. The formatter and edit history
+    /// continue to address the original occurrences, even for repeated papers.
+    pub(super) fn arrange(&mut self, previous: Option<&Shown>) {
+        if self.keep_order || self.citation.len() < 2 {
+            return;
+        }
+        let mut ranks = vec![usize::MAX; self.citation.len()];
+        if self.writing || self.searching {
+            let Some(previous) = previous else { return };
+            for (rank, token) in previous.tokens.iter().enumerate() {
+                if let Some(i) = self.shown.tokens.iter().position(|t| t == token) {
+                    ranks[i] = rank;
+                }
+            }
+        } else if let Some(preview) = &mut self.written {
+            for (rank, owner) in preview.display.nodes.iter().filter_map(|node| node.item).enumerate() {
+                if let Some(place) = ranks.get_mut(owner) {
+                    *place = (*place).min(rank);
+                }
+            }
+            if ranks.contains(&usize::MAX) {
+                return;
+            }
+        } else {
+            return;
+        }
+        let mut indices: Vec<_> = (0..ranks.len()).collect();
+        indices.sort_by_key(|&i| ranks[i]);
+        if indices.iter().copied().eq(0..indices.len()) {
+            return;
+        }
+        let original = std::mem::take(&mut self.citation);
+        for (at, i) in indices.into_iter().enumerate() {
+            ranks[i] = at;
+            self.citation.push(original[i].clone());
+            self.shown.tokens[at] = original[i].token.clone();
+        }
+        if !self.writing
+            && !self.searching
+            && let Some(preview) = &mut self.written
+        {
+            for node in &mut preview.display.nodes {
+                node.item = node.item.and_then(|i| ranks.get(i).copied());
+            }
+        }
+    }
+}
+
 /// Put a typed paper in the citation. One that is there already takes the page typed for
 /// it, where it has none of its own and stands there once.
-fn typed(cites: &mut Vec<Cite>, pick: &Pick, found: &Found, own: bool) {
+fn typed(cites: &mut Vec<Cite>, pick: &Pick, found: &Found, own: bool, reading: &mut Reading) {
     let locator = found.locator.clone().filter(|_| own);
     let prefix = found.prefix.clone().filter(|_| own);
+    reading.count += 1;
+    reading.first.get_or_insert_with(|| PickerDetails {
+        locator: locator.clone(),
+        prefix: prefix.clone(),
+        ..PickerDetails::default()
+    });
     let mut there = cites.iter_mut().filter(|cite| cite.row.id == pick.row.id);
     if let Some(cite) = there.next() {
-        if there.next().is_none() {
+        reading.duplicate = true;
+        let single = there.next().is_none();
+        if locator.is_some()
+            && (!single || cite.details.locator.is_some() && !cite.page_proposed && locator != cite.details.locator)
+            || prefix.is_some() && (!single || cite.details.prefix.is_some() && prefix != cite.details.prefix)
+        {
+            reading.conflict = true;
+        }
+        if single {
             if locator.is_some() && (cite.details.locator.is_none() || cite.page_proposed) {
                 cite.details.locator = locator;
                 cite.page_proposed = false;
