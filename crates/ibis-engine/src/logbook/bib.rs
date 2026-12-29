@@ -10,6 +10,29 @@ use std::path::Path;
 
 pub(crate) struct Bib<'a>(pub &'a Path);
 
+/// The file and the drafts on which it was safe to act.
+#[derive(Clone)]
+pub(super) struct Input {
+    print: Fingerprint,
+    file: Fingerprint,
+    drafts: Option<needed::Drafts>,
+}
+
+impl Input {
+    /// An editor can replace the file to change other words. An exact copy
+    /// under a different identity gives no evidence of such an edit.
+    pub fn belongs(&self, step: &Step) -> bool {
+        step.created
+            .as_ref()
+            .is_some_and(|id| *id == self.file || step.mark != self.print)
+    }
+
+    fn unchanged(&self, path: &Path, file: &Path) -> bool {
+        file::identity(file).as_ref() == Some(&self.file)
+            && (file != path || self.drafts.as_ref().is_none_or(|drafts| drafts.unchanged(path)))
+    }
+}
+
 /// `text` as one spot holds it, with the space around it. The space goes with
 /// it, and says nothing about whether it is the same.
 fn kept(text: &str) -> Text {
@@ -587,17 +610,18 @@ impl Carrier for Bib<'_> {
             });
         }
         let text = write::bib::read(self.0)?;
-        let input = Some(print(&text));
+
         let removing = matches!(moves, [m] if m.back && m.edit.spot == WHOLE && m.edit.before.is_none());
         let without = if removing { String::new() } else { apply(&text, moves)? };
         let mark = if removing { file::absent() } else { print(&without) };
         if moves.iter().all(|m| !m.back && m.edit.before.is_none()) {
             return Ok(Review {
-                input,
+                input: None,
                 mark,
                 needed: vec![],
             });
         }
+        let file = file::identity(self.0).ok_or(WriteProblem::Unreadable)?;
         let rest = BibFile::for_adding(&without).map_err(write::bib::problem)?;
         let aliases = BibFile::for_adding(&text).map_err(write::bib::problem)?.aliases();
         let remaining = rest.aliases();
@@ -633,7 +657,15 @@ impl Carrier for Bib<'_> {
             let why = needed::why(names, &rest, &cited).or(relied.then_some(Why::CantTell(None)));
             needed.extend(why.map(|why| (place, why)));
         }
-        Ok(Review { input, mark, needed })
+        Ok(Review {
+            input: Some(Input {
+                print: print(&text),
+                file,
+                drafts: cited.drafts,
+            }),
+            mark,
+            needed,
+        })
     }
 
     fn carry_out(
@@ -648,10 +680,14 @@ impl Carrier for Bib<'_> {
         {
             if m.back {
                 let after = &m.edit.after.as_ref().ok_or(WriteProblem::Changed)?.print;
-                if order.input.as_ref() != Some(after) || *order.mark != file::absent() {
+                let input = order.input.as_ref().ok_or(WriteProblem::Changed)?;
+                if input.print != *after || *order.mark != file::absent() {
                     return Err(WriteProblem::Changed.into());
                 }
                 check(None)?;
+                if !input.unchanged(self.0, self.0) {
+                    return Err(WriteProblem::Changed.into());
+                }
                 return file::remove(self.0, after, order.created);
             }
             let text = words(&m.edit.after)?;
@@ -665,7 +701,9 @@ impl Carrier for Bib<'_> {
         }
         let before = write::bib::read(self.0)?;
         let input = print(&before);
-        if moves.iter().any(|m| m.back || m.edit.before.is_some()) && order.input.as_ref() != Some(&input) {
+        if moves.iter().any(|m| m.back || m.edit.before.is_some())
+            && order.input.as_ref().map(|seen| &seen.print) != Some(&input)
+        {
             return Err(WriteProblem::Changed.into());
         }
         let after = moved(&before, moves)?;
@@ -676,12 +714,21 @@ impl Carrier for Bib<'_> {
             return Err(WriteProblem::HardLink.into());
         }
         let next = print(&after);
-        if moves.iter().any(|m| m.back) && next != *order.mark {
+        let back = moves.iter().any(|m| m.back);
+        if back && next != *order.mark {
             return Err(WriteProblem::Changed.into());
         }
         let staged = file::staged(self.0, after.as_bytes(), &input, &next)?;
-        check(None)?;
+        if back {
+            check(None)?;
+        } else {
+            check(Some(
+                file::identity(staged.staged_path()).ok_or(WriteProblem::NotWritten)?,
+            ))?;
+        }
         write::bib::check_same(&Target::real(self.0), &input, &Default::default())?;
-        file::replace(self.0, staged, &input, &next)
+        file::replace_if(self.0, staged, &input, &next, |file| {
+            order.input.as_ref().is_none_or(|seen| seen.unchanged(self.0, file))
+        })
     }
 }

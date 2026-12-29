@@ -1,16 +1,16 @@
 //! Who still needs what would go from a `.bib`: the rest of the file, and each
 //! document of the project that Ibis knows, read now. What nobody can tell
 //! counts as needed.
-use super::{Document, Why};
+use super::{Document, Why, file};
 use crate::write::{self, Proposals, change};
-use ibis_core::contract::{MAX_TEXT_BYTES, TextKind};
+use ibis_core::contract::{Fingerprint, MAX_TEXT_BYTES, TextKind};
 use ibis_core::syntax::manuscript;
 use ibis_sources::bibtex_edit::{BibFile, Name, Need};
 use ibis_sources::document;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Documents read for one answer, and how long that may take.
 const MAX_DOCUMENTS: usize = 2_000;
@@ -21,6 +21,40 @@ pub(super) struct Cited {
     said: BTreeMap<String, Why>,
     /// Some document that couldn't be read whole.
     unread: Option<String>,
+    pub drafts: Option<Drafts>,
+}
+
+/// The folder can gain a draft. An include can live outside that folder.
+#[derive(Clone, Default)]
+pub(super) struct Drafts {
+    neighbours: BTreeSet<PathBuf>,
+    read: BTreeMap<PathBuf, (Fingerprint, u64, SystemTime)>,
+}
+
+fn stamp(path: &Path) -> Option<(Fingerprint, u64, SystemTime)> {
+    let info = path.symlink_metadata().ok()?;
+    Some((file::identity(path)?, info.len(), info.modified().ok()?))
+}
+
+pub(super) fn listed(entries: impl Iterator<Item = std::io::Result<PathBuf>>) -> std::io::Result<BTreeSet<PathBuf>> {
+    entries
+        .filter(|entry| entry.as_deref().map_or(true, Kind::found))
+        .collect()
+}
+
+fn neighbours(folder: &Path) -> std::io::Result<BTreeSet<PathBuf>> {
+    listed(std::fs::read_dir(folder)?.map(|entry| entry.map(|e| e.path())))
+}
+
+impl Drafts {
+    pub fn unchanged(&self, path: &Path) -> bool {
+        let Some(folder) = path.parent() else { return false };
+        neighbours(folder).is_ok_and(|now| now == self.neighbours)
+            && self
+                .read
+                .iter()
+                .all(|(path, before)| stamp(path).as_ref() == Some(before))
+    }
 }
 
 enum Kind {
@@ -79,11 +113,20 @@ impl Cited {
         let mut cited = Self {
             said: BTreeMap::new(),
             unread: None,
+            drafts: None,
         };
         if keys.is_empty() {
             return cited;
         }
-        let mut seen = BTreeSet::new();
+        let folder = path.parent().unwrap_or(path);
+        let Ok(neighbours) = neighbours(folder) else {
+            cited.unread = Some(write::place(folder));
+            return cited;
+        };
+        let mut drafts = Drafts {
+            neighbours,
+            ..Default::default()
+        };
         // The include of a LaTeX file is found from the folder of the first one.
         let mut pending: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut add = |path: PathBuf| {
@@ -95,24 +138,23 @@ impl Cited {
         let cites = |path: &PathBuf| path.extension().is_none_or(|kind| !kind.eq_ignore_ascii_case("bib"));
         // One that isn't there can be on a drive that is away.
         named.chain(noted).filter(cites).for_each(&mut add);
-        match path.parent().map(std::fs::read_dir) {
-            Some(Ok(entries)) => {
-                let paths = entries.flatten().map(|entry| entry.path());
-                paths.filter(|path| Kind::found(path)).for_each(&mut add);
-            }
-            _ => cited.unread = Some(write::place(path.parent().unwrap_or(path))),
-        }
+        drafts.neighbours.iter().cloned().for_each(add);
         let until = Instant::now() + LIMIT;
         let stop = move || Instant::now() > until;
         while let Some((path, root)) = pending.pop() {
-            if !seen.insert(path.clone()) {
+            if drafts.read.contains_key(&path) {
                 continue;
             }
             let place = write::place(&path);
-            if seen.len() > MAX_DOCUMENTS || stop() {
+            if drafts.read.len() >= MAX_DOCUMENTS || stop() {
                 cited.unread = Some(place);
                 break;
             }
+            let Some(before) = stamp(&path) else {
+                cited.unread = Some(place);
+                continue;
+            };
+            drafts.read.insert(path.clone(), before);
             let read = match Kind::of(&path) {
                 Some(Kind::Text(kind)) => text(kind, &path, &root, &mut pending, &stop),
                 Some(Kind::Office) => office(&path, &stop),
@@ -135,6 +177,7 @@ impl Cited {
                 }
             }
         }
+        cited.drafts = Some(drafts);
         cited
     }
 
@@ -156,7 +199,7 @@ fn text(
     stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static),
 ) -> Option<Said> {
     let bytes = document::read(path, MAX_TEXT_BYTES as u64, Arc::new(stop.clone())).ok()?;
-    let text = words(&bytes);
+    let text = words(&bytes)?;
     let scan = manuscript::scan(kind, &text, stop);
     let whole = scan.complete() && scan.problems.is_empty() && !scan.unresolved_includes;
     for name in scan.unread_files {
@@ -180,16 +223,20 @@ fn text(
     Some((keys, manuscript::uncommented(kind, &text, stop)?.to_lowercase(), whole))
 }
 
-fn words(bytes: &[u8]) -> String {
+fn words(bytes: &[u8]) -> Option<String> {
     let utf16 = |unit: fn([u8; 2]) -> u16| {
-        let units: Vec<_> = bytes.as_chunks::<2>().0.iter().map(|pair| unit(*pair)).collect();
-        String::from_utf16_lossy(&units)
+        let (pairs, rest) = bytes.as_chunks::<2>();
+        let units: Vec<_> = pairs.iter().copied().map(unit).collect();
+        if !rest.is_empty() {
+            return None;
+        }
+        String::from_utf16(&units).ok()
     };
-    // A key is plain text in every other old encoding.
     match bytes.get(..2) {
         Some([0xff, 0xfe]) => utf16(u16::from_le_bytes),
         Some([0xfe, 0xff]) => utf16(u16::from_be_bytes),
-        _ => String::from_utf8_lossy(bytes).into_owned(),
+        _ if bytes.contains(&0) => None,
+        _ => Some(String::from_utf8_lossy(bytes).into_owned()),
     }
 }
 
@@ -197,12 +244,19 @@ fn words(bytes: &[u8]) -> String {
 fn other(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Said> {
     let bytes = document::read(path, MAX_TEXT_BYTES as u64, Arc::new(stop.clone())).ok()?;
     let marked = matches!(bytes.get(..2), Some([0xff, 0xfe] | [0xfe, 0xff]));
-    // Pictures, data and programs hold a zero early on, a text never does.
-    let text = marked || !bytes.iter().take(8_000).any(|byte| *byte == 0);
-    let said = if text {
-        words(&bytes).to_lowercase()
-    } else {
+    // Two successive characters with alternating zeros can be unmarked UTF-16.
+    // Don't discard that draft as a binary file.
+    let binary = !marked && bytes.iter().take(8_000).any(|byte| *byte == 0);
+    let said = if binary {
+        if bytes
+            .windows(4)
+            .any(|s| matches!(s, [0, a, 0, b] | [a, 0, b, 0] if *a != 0 && *b != 0))
+        {
+            return None;
+        }
         String::new()
+    } else {
+        words(&bytes)?.to_lowercase()
     };
     Some((HashSet::new(), said, true))
 }
