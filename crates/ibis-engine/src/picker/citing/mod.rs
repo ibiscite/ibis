@@ -685,7 +685,8 @@ impl Session {
                 let (Some(mut new), None) = (typed.next(), typed.next()) else {
                     return;
                 };
-                new.replacing(self.person.draft.items[at].kept.details.clone());
+                let old = &self.person.draft.items[at].kept;
+                new.replacing(self, &old.item, old.details.clone());
                 let item = Item {
                     occurrence: self.person.draft.next_occurrence(),
                     kept: KeptItem::new(&new.row, &new.details, false),
