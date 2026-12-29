@@ -3007,6 +3007,11 @@
           "const": "no-safe-rename"
         },
         {
+          "description": "Two others saved the file while Ibis wrote. Both versions are there.",
+          "type": "string",
+          "const": "other-save"
+        },
+        {
           "description": "The library was not changed, and files renamed for it could not be named back.",
           "type": "string",
           "const": "not-put-back"
