@@ -8878,6 +8878,20 @@ fn down_without_a_matching_row_shows_the_choice_before_return_cites_it() {
 }
 
 #[test]
+fn return_right_after_typing_a_command_runs_it() {
+    let (_dir, engine) = keepers();
+    let mut picker = session(&engine, "apa");
+    let all = commands(&mut picker, &engine, "");
+    commands(&mut picker, &engine, "reload");
+    let ran = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","shown":all.revision,"run_action":true}),
+    );
+    assert!(ran.effect.is_some());
+}
+
+#[test]
 fn down_cannot_run_a_command_that_was_not_on_screen() {
     let (_dir, engine) = keepers();
     let mut picker = session(&engine, "apa");
