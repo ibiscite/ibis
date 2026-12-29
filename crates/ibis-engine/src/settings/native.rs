@@ -195,7 +195,7 @@ pub fn change_settings(
                     .change(|settings| match existing {
                         Some(existing) => writings::rename(settings, &existing, name),
                         None => {
-                            let format = outputs::or_default(settings.portable.output.as_deref()).output.clone();
+                            let format = crate::format::documents(settings).output;
                             writings::create(settings, name, format, None)
                         }
                     })
