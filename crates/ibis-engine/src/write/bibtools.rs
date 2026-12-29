@@ -15,6 +15,7 @@ use crate::request::{BibRequest, EntryFields, PersonName};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
+use ibis_core::contract::write::Claim;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, LibraryObject};
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use ibis_sources::bibtex_tools::{self as tools, Finding, FindingCode};
@@ -48,9 +49,9 @@ pub enum BibResult {
         /// PDFs the change saved, from the file's folder. They stay there.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pdfs: Vec<String>,
-        /// Entries that were changed since, and so stay.
+        /// What became of each entry. Empty when the change is taken back whole.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        stay: Vec<String>,
+        claims: Vec<Claim>,
     },
     /// Nothing was written, and why.
     Refused {
@@ -99,6 +100,7 @@ impl BibResult {
                 WriteStatus::Committed,
                 change.undo.as_ref().map(|token| token.as_str().to_owned()),
             ),
+            Self::Undone { claims, .. } if Claim::none_back(claims) => (WriteStatus::Refused, None),
             Self::Undone { .. } => (WriteStatus::Undone, None),
             Self::Refused { .. } => (WriteStatus::Refused, None),
         };
@@ -879,7 +881,7 @@ impl Engine {
                     bib_path(&path)?;
                 }
                 Ok(match self.undo_bib_file(&path, token, cancel) {
-                    Ok(change::Undone { pdfs, stay }) => BibResult::Undone { pdfs, stay },
+                    Ok(change::Undone { pdfs, claims }) => BibResult::Undone { pdfs, claims },
                     Err(error) => refused(error),
                 })
             }

@@ -1,7 +1,7 @@
 //! A `.bib` as a document of the logbook. A spot is a citation key, an
 //! `@string{name}`, or the whole file for a change that can't be told by those.
-use super::{Carrier, Document, Edit, Move, Now, Order, Seen, Step, Text};
-use crate::write::{self, Locked, Target, WriteError, WriteProblem};
+use super::{Carrier, Document, Edit, Move, Now, Order, Seen, Step, Text, Why, needed};
+use crate::write::{self, Locked, Proposals, Target, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::AtomicFile;
 use ibis_sources::bibtex_edit::{BibFile, EditProblem, Name, Piece};
@@ -17,6 +17,13 @@ fn kept(text: &str) -> Text {
         print: Fingerprint::of_bytes(text.trim().as_bytes()),
         text: Some(text.into()),
     }
+}
+
+/// What `text` gives a name to.
+fn names(text: &Option<Text>) -> Vec<Name> {
+    let text = text.as_ref().and_then(|text| text.text.as_deref());
+    let file = text.and_then(|text| BibFile::for_adding(text).ok());
+    file.map(|file| file.names()).unwrap_or_default()
 }
 
 const WHOLE: &str = "";
@@ -128,6 +135,7 @@ impl<'a> List<'a> {
             return named.next().map_or(Ok(first), |_| Err(EditProblem::Repeated));
         }
         match self.file.entry(spot) {
+            Ok(_) if self.file.key_shared(spot) => Err(EditProblem::Repeated),
             Ok(entry) => Ok(Some((entry.text(), entry.place()))),
             Err(EditProblem::NotFound) if !self.file.key_taken(spot) => Ok(None),
             Err(problem) => Err(problem),
@@ -215,6 +223,12 @@ pub(super) fn moved(list: &str, moves: &[Move<'_>]) -> Result<String, WriteError
         }
     }
     places.sort_by_key(|(place, _)| place.start);
+    // Two that stand side by side can claim the same space.
+    let mut end = 0;
+    for (place, _) in &mut places {
+        place.start = place.start.max(end);
+        end = place.end;
+    }
     let mut text = list.to_owned();
     for (place, new) in places.into_iter().rev() {
         text.replace_range(place, &new);
@@ -251,15 +265,31 @@ impl Carrier for Bib<'_> {
         })
     }
 
-    fn used(&self, going: &[&str]) -> Result<Vec<String>, WriteError> {
+    fn needed(&self, files: &Proposals, going: &[&Edit]) -> Result<Vec<(usize, Why)>, WriteError> {
+        let all = |why: Why| Ok((0..going.len()).map(|place| (place, why.clone())).collect());
+        // A later change can count on the list as it is.
+        if write::change::relied_on(files, "", &[self.0]) {
+            return all(Why::CantTell);
+        }
+        let moves: Vec<_> = going.iter().map(|edit| Move { edit, back: true }).collect();
         let text = write::bib::read(self.0)?;
-        let file = BibFile::for_adding(&text).map_err(write::bib::problem)?;
-        let strings: Vec<_> = going.iter().filter_map(|spot| string(spot)).collect();
-        let used = going.iter().filter(|spot| match string(spot) {
-            Some(name) => file.uses_string(name, going, &strings),
-            None => **spot != WHOLE && file.takes_from(spot, going),
-        });
-        Ok(used.map(|spot| (*spot).to_owned()).collect())
+        // Without them a name can still stand somewhere, for someone else.
+        let without = moved(&text, &moves).ok();
+        let rest = BibFile::for_adding(without.as_deref().unwrap_or(&text)).map_err(write::bib::problem)?;
+        let cited = needed::Cited::around(files, self.0);
+        let mut needed = Vec::new();
+        for (place, edit) in going.iter().enumerate() {
+            let [before, mut names] = [&edit.before, &edit.after].map(names);
+            names.retain(|name| !before.contains(name));
+            let why = needed::why(&names, &rest, &cited).or(without.is_none().then_some(Why::CantTell));
+            needed.extend(why.map(|why| (place, why)));
+        }
+        Ok(needed)
+    }
+
+    fn mark(&self, moves: &[Move<'_>]) -> Result<Fingerprint, WriteError> {
+        let text = moved(&write::bib::read(self.0)?, moves)?;
+        Ok(Fingerprint::of_bytes(text.as_bytes()))
     }
 
     fn carry_out(&self, order: &Order<'_>, check: &dyn Fn() -> Result<(), WriteError>) -> Result<(), WriteError> {

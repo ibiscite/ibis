@@ -444,7 +444,8 @@ refusal-merge-halfway = A merge stopped halfway, and Ibis couldn’t put it righ
     .app = Reconnect the drive if needed and close any app that has them open. If someone changed them, check that their citations match your list. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
     .cli = Reconnect the drive if needed. If that can’t be done, use ibis bib undo FILE --keep-files
 refusal-other-save = This file was saved twice while Ibis was writing. Ibis changed nothing. The second version is in the same folder, with “other save” in its name.
-refusal-newer-ibis = A newer Ibis on this computer keeps the record of changes. Update this Ibis, then try again. Nothing was changed.
+refusal-busy = Another change to this file hasn’t ended yet. Nothing was changed. Try again in a moment.
+refusal-newer-ibis = Another version of Ibis on this computer keeps the record of changes. Update Ibis, then try again. Nothing was changed.
 attachments-written = The entries are in { $file }.
 attachments-unwritten = The entries weren’t added to { $file }. Try adding them again.
 attachments-interrupted = Ibis stopped while adding PDFs to { $file }. Open the library and check the entries before trying again.
@@ -459,7 +460,7 @@ recovered-undo-ready = Undo stopped before changing { $file }. You can try again
 recovered-undo-changed = The library changed after Undo started. Check the entry in { $file }. Ibis won’t retry Undo.
 recovered-rename = Ibis checked the attachment names in { $file } after a rename stopped.
 recovered-other-save = Someone saved { $file } while Ibis was writing. Their version is in { $kept }. Check whether { $file } needs something from it.
-recovered-unknown = Ibis stopped while it added { $keys } to { $file }, and the file changed after that. Look there. Ibis won’t add or remove anything.
+recovered-unknown = Ibis stopped while it changed { $keys } in { $file }, and can’t tell whether that change is in the file. Look there. Ibis won’t add or remove anything.
 recovered-no-logbook = Ibis’s record of its changes is gone. It can’t say or undo what it changed before.
 recovered-damaged = Ibis couldn’t read a recovery note. Check your latest changes and attachments. Ibis kept the note at { $file }.
 failed-pdfs-stay = { $files ->
@@ -1627,7 +1628,6 @@ key-remove-from-citation = Remove from Citation
 row-et-al = et al.
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = Undo Bibliography Append for { $project }
-picker-project-undone = Restored the bibliography for { $project }.
 # A citation reached the document. Its references then join the project's .bib;
 # these say when they did not. $count is the number of further references.
 picker-project-missing =
@@ -2593,10 +2593,39 @@ picker-online-saved-zotero = Reference saved to Zotero.
 picker-online-saved-pdf = Reference and PDF saved to Zotero.
 picker-online-pdf-failed = Reference saved to Zotero. Zotero didn’t attach the PDF.
 picker-online-undone = Addition undone.
-undone-stay =
+# What became of parts of a change. $spots are citation keys, $by the file or key that uses them.
+claim-whole-file = the whole file
+claim-done = Wrote { $spots }.
+claim-not-done =
     { $count ->
-        [one] { $keys } was changed since, so it stays.
-       *[other] These were changed since, so they stay: { $keys }
+        [one] { $spots } wasn’t written.
+       *[other] These weren’t written: { $spots }.
+    }
+claim-taken-back = Took back { $spots }.
+claim-changed =
+    { $count ->
+        [one] { $spots } stays, because it was changed since.
+       *[other] These stay, because they were changed since: { $spots }.
+    }
+claim-used =
+    { $count ->
+        [one] { $spots } stays, because { $by } still uses it.
+       *[other] These stay, because { $by } still uses them: { $spots }.
+    }
+claim-cant-tell =
+    { $count ->
+        [one] { $spots } stays, because Ibis can’t tell whether something still uses it.
+       *[other] These stay, because Ibis can’t tell whether something still uses them: { $spots }.
+    }
+claim-gone =
+    { $count ->
+        [one] { $spots } was already gone.
+       *[other] These were already gone: { $spots }.
+    }
+claim-unknown =
+    { $count ->
+        [one] Ibis can’t tell what became of { $spots }. Look at it yourself.
+       *[other] Ibis can’t tell what became of these. Look at them yourself: { $spots }.
     }
 undone-pdfs-stay =
     { $count ->
@@ -3111,7 +3140,6 @@ cli-search-partial = No reference matches every word. Closest matches:
 cli-styles-showing = Showing { $shown } of { $total } styles; narrow it with: ibis styles WORDS
 cli-project-unreadable = Couldn’t read { $name }: { $reason }.
 cli-project-appended = Added { $count } entries to { $name }. Undo token: { $undo }
-cli-project-undone = Restored { $name } to its state before the append.
 cli-project-damaged = Couldn’t read all of { $name }: check line { $lines }.
 cli-warning-text-kept = { $subject } couldn’t be fully converted; Ibis uses the text as written
 cli-warning-date = { $subject } couldn’t be fully converted; Ibis kept the reference; check the date before citing

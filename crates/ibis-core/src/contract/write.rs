@@ -70,10 +70,52 @@ pub enum WriteProblem {
     NotPutBack,
     /// A merge changed some of its files, and they could not be put back yet.
     MergeHalfway,
-    /// The record of changes is a newer Ibis's, and this one can't follow it.
+    /// Another change to the file hasn't ended yet.
+    Busy,
+    /// The record of changes is another version's, and this one can't follow it.
     NewerIbis,
     /// Two others saved the file while Ibis wrote. Both versions are there.
     OtherSave,
+}
+
+/// What became of one part of a change. Everything a person is told of a change
+/// is made from these.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Claim {
+    /// A citation key, `@string{name}`, or empty for the whole file.
+    pub spot: String,
+    pub is: Became,
+    /// For [`Became::Used`], the document or entry that uses it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Became {
+    /// Ibis wrote it, and it stands there.
+    Done,
+    NotDone,
+    /// Ibis took it back.
+    TakenBack,
+    /// It stays: someone changed it since.
+    Changed,
+    /// It stays: something still uses it.
+    Used,
+    /// It stays: Ibis can't tell whether something uses it.
+    CantTell,
+    /// Someone else took it out before.
+    Gone,
+    /// Nobody can tell what became of it.
+    Unknown,
+}
+
+impl Claim {
+    /// Whether an Undo with these claims took nothing back. Without any claim it
+    /// took all back.
+    pub fn none_back(claims: &[Self]) -> bool {
+        !claims.is_empty() && claims.iter().all(|claim| claim.is != Became::TakenBack)
+    }
 }
 
 impl WriteProblem {
@@ -83,6 +125,7 @@ impl WriteProblem {
         matches!(
             self,
             Self::StoreUnreadable
+                | Self::Busy
                 | Self::NotSaved
                 | Self::Unreadable
                 | Self::BackupFailed
@@ -155,6 +198,7 @@ impl WriteProblem {
             | Self::FilesReplaced
             | Self::NoSafeRename
             | Self::NewerIbis
+            | Self::Busy
             | Self::OtherSave => R::Close,
             Self::TooLarge | Self::Invalid | Self::LookupNotFound => R::EditInput,
             Self::LookupOff | Self::EditsDisabled => R::ReviewSettings,

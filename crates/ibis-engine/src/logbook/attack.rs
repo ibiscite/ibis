@@ -253,23 +253,22 @@ probe!(partial, p, {
     let id = p.add(&["cedar", "oak"]);
     p.save(&(p.read() + "@inbook{chapter,crossref={cedar}}\n"));
     let left = p.undo(&id).unwrap();
-    assert_eq!(left.stay, ["cedar"]);
     assert!(!p.read().contains("@book{oak,"));
     let record = p.book.record(&id).unwrap();
-    assert_eq!(record.states[0], [State::Left(Why::Used), State::TakenBack]);
-    let words = crate::catalogue::left(Some(Language::English), &[], &left.stay).unwrap();
-    let cli = crate::catalogue::say(Language::English, "cli-project-undone", &[("name", "refs.bib")]);
-    assert!(
-        !words.contains("changed since") && !cli.contains("state before"),
-        "{cli} {words}"
+    assert_eq!(
+        record.states[0],
+        [State::Left(Why::Used("chapter".into())), State::TakenBack]
     );
+    let words = crate::catalogue::left(Some(Language::English), &[], &left.claims).unwrap();
+    let plain = words.replace(['\u{2068}', '\u{2069}'], "");
+    assert_eq!(plain, "Took back oak. cedar stays, because chapter still uses it.");
 });
 
 probe!(offer, p, {
     let id = p.add(&["cedar", "oak"]);
     let original = p.read();
     p.save(&(original + "@inbook{chapter,crossref={cedar}}\n"));
-    assert_eq!(p.undo(&id).unwrap().stay, ["cedar"]);
+    assert!(!p.undo(&id).unwrap().refused());
     p.save(&p.read().replace("@inbook{chapter,crossref={cedar}}\n", ""));
     let offered = change::offer(&p.store, &id).is_some();
     // The record still works when addressed directly.
@@ -291,11 +290,11 @@ probe!(absent, p, {
         .unwrap()
         .data
         .value;
-    assert_eq!(p.book.record(&id).unwrap().states[0], [State::Unknown]);
-    assert!(
-        !matches!(result.mutation, Some(crate::ProjectMutation::Undone { stay }) if stay.is_empty()),
-        "full Undo reported without any write"
-    );
+    assert_eq!(p.book.record(&id).unwrap().states[0], [State::Gone]);
+    let Some(crate::ProjectMutation::Undone { claims }) = result.mutation else {
+        panic!("no answer")
+    };
+    assert_eq!(claims.iter().map(|claim| claim.is).collect::<Vec<_>>(), [Became::Gone]);
 });
 
 probe!(lost, p, {
@@ -641,6 +640,7 @@ probe!(stopped_undo, p, {
         disk::rename(&p.book.place(&id), &open).unwrap();
         let line = Line::Undo {
             states: vec![vec![State::TakingBack]],
+            marks: vec![None],
             at: now(),
         };
         p.book.add(&id, &line, true).unwrap();
@@ -747,7 +747,7 @@ fn full_disk() {
     println!("FULL settled: undoable={} news={:?}", id.is_some(), p.news());
     let Some(id) = id else { return };
     fill();
-    let undo = p.undo(&id).map(|u| u.stay).map_err(|e| e.kind());
+    let undo = p.undo(&id).map(|u| u.claims).map_err(|e| e.kind());
     println!(
         "FULL undo: {undo:?} entries={} intact={}",
         p.read().matches("@book{cedar,").count(),
@@ -755,6 +755,6 @@ fn full_disk() {
     );
     free();
     drop(p.store.lock().unwrap());
-    let again = p.undo(&id).map(|u| u.stay).map_err(|e| e.kind());
+    let again = p.undo(&id).map(|u| u.claims).map_err(|e| e.kind());
     println!("FULL undo again: {again:?} same={}", p.read() == old);
 }
