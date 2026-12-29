@@ -1018,7 +1018,11 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
         (head.texts.len() > 1 || head.version != VERSION).then_some((u64::MAX, offer))
     });
     let written = store.logbook().undoable().into_iter().filter_map(|(change, record)| {
-        let Document::Bib { path } = &record.change.steps.first()?.document;
+        let path = match &record.change.steps.first()?.document {
+            Document::Bib { path } => path,
+            #[cfg(test)]
+            Document::Invented { .. } => return None,
+        };
         let offer = Offer {
             change,
             file: path.clone(),
