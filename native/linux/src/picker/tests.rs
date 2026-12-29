@@ -256,6 +256,13 @@ fn a_click_finishing_after_a_redraw_names_its_own_scene() {
     assert!(
         matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:1,clipboard_guard:Some(n),what:PickerTouch::Button{id,on:None}})) if id=="Send" && n==count)
     );
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            opening: 8, scene: 1, clipboard_guard: Some(n),
+            what: PickerTouch::Used {button: Some(id), mouse: true},
+        })) if id == "Send" && n == count
+    ));
     pointer.emit_by_name::<()>("pressed", &[&1, &5., &y]);
     pointer.emit_by_name::<()>("released", &[&1, &5., &y]);
     let Ok(Message::Press(press)) = rx.try_recv() else {
@@ -296,6 +303,15 @@ fn a_click_finishing_after_a_redraw_names_its_own_scene() {
         assert!(
             matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:2,what:PickerTouch::Button{id:pressed,on:None},..})) if pressed==id)
         );
+        if !mods.is_empty() {
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(Message::Press(PickerPress {
+                    opening: 8, scene: 2,
+                    what: PickerTouch::Used {button: Some(pressed), mouse: false}, ..
+                })) if pressed == id
+            ));
+        }
         assert!(rx.try_recv().is_err());
     }
     window.destroy();

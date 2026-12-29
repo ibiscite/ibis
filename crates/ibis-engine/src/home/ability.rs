@@ -306,9 +306,9 @@ impl Work {
             .ok_or_else(|| self.card_ended())?;
         let result = self
             .engine
-            .ability(&request, self.words.0, &self.cancel)
+            .run_ability(&request, self.words.0, Origin::Window(None), &self.cancel)
             .map_err(|error| self.words.error(error))?;
-        let AbilityAnswer::Rows(shown) = result.value else {
+        let Answer::Rows(shown) = result.value else {
             return Err(self.card_ended());
         };
         self.show_page(request, shown, comments, Some(base))
@@ -358,7 +358,10 @@ impl Work {
     /// Show what the request would change, or make it when it brings a yes.
     fn propose(&self, mut held: Proposed) -> Result<HomeResult, String> {
         let agreed = held.request.yes.is_some();
-        let ran = self.engine.ability(&held.request, self.words.0, &self.cancel);
+        let ran = self
+            .engine
+            .run_ability(&held.request, self.words.0, Origin::Window(None), &self.cancel)
+            .and_then(|answer| self.engine.answered(&held.request, answer, &self.cancel));
         let change = match ran.map_err(|error| self.words.error(error))?.value {
             AbilityAnswer::Rows(rows) => return self.show_page(held.request, rows, false, None),
             AbilityAnswer::Change(change) => change,
@@ -368,11 +371,6 @@ impl Work {
         };
         if agreed {
             *self.card.recover_lock() = None;
-            if held.request.project.is_some()
-                && let Some(made) = &change.made
-            {
-                self.remember_project(made);
-            }
             let whole = Claim::all_done(&change.claims);
             return Ok(HomeResult::LibraryChanged {
                 problem: !whole,

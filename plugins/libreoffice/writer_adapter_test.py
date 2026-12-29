@@ -259,7 +259,9 @@ class WriterAdapterTest(unittest.TestCase):
                     text.HyperLinkURL = "https://example.org/author"
                 with self.assertRaisesRegex(WriterError, "field-changed"):
                     self.writer.check()
-                self.assertTrue(self.writer.read()["fields"][0]["held"])
+                field = self.writer.read()["fields"][0]
+                self.assertTrue(field["held"])
+                self.assertEqual(field.get("move_only", False), deleted)
 
     def test_bold_follows_the_author_across_a_prefix_but_not_a_replacement(self):
         cursor = Mock()

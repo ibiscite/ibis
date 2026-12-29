@@ -985,9 +985,6 @@ impl Home {
     }
 
     fn toast_message(self: &Rc<Self>, text: &str, offer: Option<(&str, Run)>, seconds: u32) {
-        if seconds > 0 && self.warning.borrow().is_some() {
-            return;
-        }
         let toast = adw::Toast::builder()
             .title(text)
             .use_markup(false)
@@ -1003,6 +1000,7 @@ impl Home {
             });
         }
         // A newer result replaces an older one instead of waiting behind it.
+        self.warning.take();
         self.toast.dismiss_all();
         if seconds == 0 {
             self.warning.replace(Some(toast.clone()));
@@ -1187,7 +1185,7 @@ impl Home {
                     if document_check(&work) {
                         home.clear_document_report();
                     }
-                    let message = problem(&error);
+                    let message = home.lost_card(&work).unwrap_or_else(|| problem(&error));
                     if for_sheet(&work) {
                         home.share_ready(Err(message), destination);
                     } else if matches!(work, HomeWork::Send { .. }) {
@@ -2364,7 +2362,7 @@ mod tests {
         ));
         home.toast_message("Invented missing PDF", None, 0);
         home.say("Copied", None);
-        assert!(home.warning.borrow().is_some());
+        assert!(home.warning.borrow().is_none());
         assert!(
             home.clearance
                 .widgets()

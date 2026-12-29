@@ -327,7 +327,7 @@ fn return_needs_the_offer_on_that_drawing_and_carries_the_original_clipboard_cou
         sending.citation.as_ref().unwrap().text.as_deref(),
         Some(delivery.text.as_str())
     );
-    assert!(crate::delivered::Deliveries::beside(&rig.settings).contains(&task.id));
+    assert!(crate::logbook::Logbook::beside(&rig.settings).contains(&task.id));
     p.call(
         ShellMethod::Done,
         json!({"id":task.id,"outcome":{"outcome":"delivered","effect":DeliveryEffect::Stopped{}}}),
@@ -448,7 +448,9 @@ fn an_unreadable_record_restores_the_shelf_and_warns_instead_of_sending() {
     p.press(&atlas, button("add"), 1);
     assert!(p.scene().citation.as_ref().unwrap().references[0].added);
     drop(p);
-    std::fs::write(rig.settings.with_file_name("deliveries.json"), "{").unwrap();
+    let book = rig.settings.with_file_name("logbook");
+    std::fs::create_dir_all(&book).unwrap();
+    std::fs::write(book.join("deliveries"), "{").unwrap();
     let mut p = rig.picker();
     p.open_with(json!({"language":"en-US", "resume":true}));
     let back = p.scene();
@@ -913,6 +915,7 @@ fn a_repeat_has_its_own_page_and_undo_leaves_the_first_one() {
     p.press(&edit,json!({"touch":"details","reference":1,"control":"locator-value","locator_kind":"page","details":{"locator":{"term":"page","value":"12"}}}),1);
     let changed = p.scene();
     let refs = &changed.citation.as_ref().unwrap().references;
+    assert_ne!(refs[0].id, refs[1].id);
     assert_eq!(refs[0].details.locator.as_ref().unwrap().value, "7");
     assert_eq!(refs[1].details.locator.as_ref().unwrap().value, "12");
     p.press(&changed, button("escape"), 1);
@@ -943,6 +946,9 @@ fn a_late_selection_cannot_replace_the_persons_search() {
     let Some(ibis_core::contract::picking::PickerPanel::Paper { paper, .. }) = &paper.panel else {
         unreachable!()
     };
+    let source = crate::catalogue::say(None, "key-source-bibtex", &[]);
+    let key = crate::catalogue::say(None, "picker-key-origin", &[("key", "tide"), ("sources", &source)]);
+    assert!(paper.publication.contains(&key));
     assert!(paper.citation.is_some());
     assert!(
         paper
@@ -1486,6 +1492,26 @@ fn reading_a_pdf_stages_the_reviewed_page_once_and_never_delivers_on_its_own() {
         p.scene().citation.as_ref().unwrap().text.as_deref(),
         Some(text.as_str())
     );
+    // Opened again for the same work, the reader still leaves Search empty.
+    p.type_in(open, 4, "lanterns");
+    let again = p.scene();
+    assert!(again.field.set.as_ref().is_none_or(|set| set.after < 4));
+    let session = &mut p.picker.runner.as_mut().unwrap().session;
+    session
+        .stage_page(&p.picker.engine, item, crate::picker::page_locator("20"))
+        .unwrap();
+    p.picker.reader_changed();
+    let back = p.scene();
+    let set = back.field.set.as_ref().unwrap();
+    assert_eq!((set.text.as_str(), set.after), ("", 4));
+    let references = &back.citation.as_ref().unwrap().references;
+    assert_eq!(references.len(), 1);
+    assert_eq!(references[0].details.locator.as_ref().unwrap().value, "20");
+    assert!(
+        back.says
+            .iter()
+            .all(|m| m.text != crate::catalogue::say(None, "picker-reference-already-added", &[]))
+    );
 }
 
 #[test]
@@ -1968,12 +1994,9 @@ fn dropping_a_new_pdf_needs_review_of_the_same_file_and_never_changes_the_field(
             assert!(after.contains("Invented brass lanterns"), "{}", json!(result.says));
             assert!(after.contains(".pdf"));
             p.press(&result, button("undo-entry"), 0);
-            let _ = p.scene();
-            assert!(
-                !std::fs::read_to_string(&bib)
-                    .unwrap()
-                    .contains("Invented brass lanterns")
-            );
+            let undone = p.scene();
+            let left = std::fs::read_to_string(&bib).unwrap();
+            assert!(!left.contains("Invented brass lanterns"), "{}", json!(undone.says));
             assert!(std::path::Path::new(&path).is_file());
         }
     }
@@ -2350,6 +2373,36 @@ fn undo_library_uses_only_the_live_settings_receipt() {
     let opening = p.open(true);
     p.type_in(opening, 1, "tide");
     assert_eq!(p.scene().citation.as_ref().unwrap().references[0].label, "Tide Tables");
+}
+
+#[test]
+fn details_keep_the_same_reference_from_first_letter_to_shelf() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "atlas, p. 12");
+    let first = p.scene();
+    p.press(
+        &first,
+        json!({"touch":"button","id":"details","on":{"at":"reference","reference":0}}),
+        1,
+    );
+    let edit = p.scene();
+    let id = &edit.citation.as_ref().unwrap().references[0].id;
+    p.press(
+        &edit,
+        json!({"touch":"details","reference":0,"control":"prefix","locator_kind":"page","details":{"prefix":"s"}}),
+        1,
+    );
+    let typed = p.scene();
+    assert_eq!(&typed.citation.as_ref().unwrap().references[0].id, id);
+    p.press(&typed, button("finish-details"), 1);
+    let shelf = p.scene();
+    let added = &shelf.citation.as_ref().unwrap().references[0];
+    assert!(added.added);
+    assert_eq!(&added.id, id);
+    assert_eq!(added.details.prefix.as_deref(), Some("s"));
+    assert_eq!(added.details.locator.as_ref().unwrap().value, "12");
 }
 
 #[test]

@@ -37,8 +37,8 @@ impl Home {
         let config = self.home.config_dir();
         config
             .join(ibis_engine::settings::PROFILE)
-            .join("proposals")
-            .join(format!("{id}.json"))
+            .join("logbook")
+            .join(format!("waiting-{id}.json"))
     }
 
     /// MCP replies, by request id, to an initialized session sending `calls`.

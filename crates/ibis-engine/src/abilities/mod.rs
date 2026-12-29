@@ -296,6 +296,7 @@ impl Report {
 
 /// A change an ability would make.
 pub(crate) struct Plan {
+    pub undo: crate::logbook::Undo,
     pub title: String,
     pub notices: Vec<String>,
     /// Empty when there is nothing to do.
@@ -499,6 +500,15 @@ impl Ability {
 type Told = Option<(String, bool)>;
 
 impl Engine {
+    pub(crate) fn library_print(&self) -> Option<Fingerprint> {
+        let libraries = self.libraries().ok()?.libraries;
+        let ids: Vec<_> = libraries.into_iter().map(|info| info.id).collect();
+        if ids.is_empty() {
+            return None;
+        }
+        fingerprint(&ids).ok()
+    }
+
     /// Keep the private input in this process. Only the result goes back to the command.
     pub fn check_quotation(
         &self,
@@ -540,6 +550,7 @@ impl Engine {
 
     /// Run an ability for a person. A change is only shown, until the request
     /// brings back the `yes` of what was shown.
+    #[cfg(test)]
     pub(crate) fn ability(
         &self,
         request: &AbilityRequest,

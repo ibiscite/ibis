@@ -68,7 +68,7 @@ public sealed partial class PickerWindow
         SearchArea.MinHeight = LayoutTokens.PickerHeader;
         Search.MinHeight = DesignTokens.SearchHeight;
         CitationFooter.MinHeight = LayoutTokens.PickerActionRow;
-        FilterRow.Margin = EmptySearchKeys.Margin = new Thickness(TextEdge, 0, SearchArea.Padding.Right, DesignTokens.GapRelated);
+        LibraryLine.Margin = FilterRow.Margin = EmptySearchKeys.Margin = new Thickness(TextEdge, 0, SearchArea.Padding.Right, DesignTokens.GapRelated);
         CitationFooter.SizeChanged += (_, args) =>
         {
             if (args.NewSize.Width != args.PreviousSize.Width)

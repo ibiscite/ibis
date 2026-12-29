@@ -7,23 +7,19 @@ impl Picker {
     pub(crate) fn preview_client(self: &Rc<Self>) -> preview_client::Client {
         let id = self.process.borrow().as_ref().map(Process::id);
         let picker = Rc::downgrade(self);
-        let owner = picker.clone();
+        let owner = move || {
+            picker.upgrade().filter(|picker| {
+                !picker.closed.get() && id.is_some() && picker.process.borrow().as_ref().map(Process::id) == id
+            })
+        };
+        let current = owner.clone();
         preview_client::Client::new(
             id,
-            move || {
-                owner.upgrade().is_some_and(|picker| {
-                    !picker.closed.get() && id.is_some() && picker.process.borrow().as_ref().map(Process::id) == id
-                })
-            },
+            move || current().is_some(),
             move |method, params| {
-                let picker = picker.clone();
+                let owner = owner.clone();
                 Box::pin(async move {
-                    let picker = picker
-                        .upgrade()
-                        .filter(|picker| {
-                            !picker.closed.get() && picker.process.borrow().as_ref().map(Process::id) == id
-                        })
-                        .ok_or(io::ErrorKind::BrokenPipe)?;
+                    let picker = owner().ok_or(io::ErrorKind::BrokenPipe)?;
                     let (answer, reply) = tokio::sync::oneshot::channel();
                     picker.send(Message::Preview(method, params, answer));
                     drop(picker);

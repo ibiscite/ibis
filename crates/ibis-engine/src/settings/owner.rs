@@ -149,7 +149,7 @@ pub struct Owner {
     writes: Arc<AtomicU64>,
     reset: Mutex<Option<Reset>>,
     pub(crate) updates: crate::updates::Scheduler,
-    pub(crate) additions: crate::additions::Additions,
+    pub(crate) additions: crate::logbook::citations::Additions,
     pub(crate) quotes: Mutex<crate::preview::offers::Offers>,
 }
 
@@ -525,7 +525,7 @@ impl Owner {
             })
             .ok();
         Owner {
-            additions: crate::additions::Additions::new(path.clone()),
+            additions: crate::logbook::citations::Additions::new(path.clone()),
             path,
             jobs: Arc::new(Mutex::new(Queue {
                 sender: worker.as_ref().map(|_| sender),

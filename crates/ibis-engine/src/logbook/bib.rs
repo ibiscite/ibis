@@ -14,7 +14,7 @@ pub(crate) struct Bib<'a>(pub &'a Path);
 #[derive(Clone)]
 pub(super) struct Input {
     print: Fingerprint,
-    file: Fingerprint,
+    pub(super) file: Fingerprint,
     drafts: Option<needed::Drafts>,
 }
 
@@ -24,12 +24,14 @@ impl Input {
             .as_ref()
             .is_some_and(|drafts| !drafts.unchanged(path, staged))
     }
-    // After a completed edit, the path and the unchanged entry survive
-    // a restore or an editor's replacement. During this write the file
-    // reviewed must be the very one that comes out of the exchange.
+    // Check the drafts on both sides of the exchange.
     fn unchanged(&self, path: &Path, file: &Path) -> bool {
+        #[cfg(test)]
+        if file != path {
+            super::laws::at(path, "exchanged");
+        }
         file::identity(file).as_ref() == Some(&self.file)
-            && (file != path || self.drafts.as_ref().is_none_or(|drafts| drafts.unchanged(path, None)))
+            && self.drafts.as_ref().is_none_or(|drafts| drafts.unchanged(path, None))
     }
 }
 
@@ -697,7 +699,7 @@ impl Carrier for Bib<'_> {
                 if !input.unchanged(self.0, self.0) {
                     return Err(WriteProblem::Changed.into());
                 }
-                return file::remove(self.0, after, order.created);
+                return file::remove(self.0, after, order.created, |file| input.unchanged(self.0, file));
             }
             let text = words(&m.edit.after)?;
             if text.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {

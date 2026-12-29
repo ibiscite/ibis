@@ -92,6 +92,9 @@ public sealed partial class PickerWindow
             ShowResults(shown);
         ShowPrompt(shown?.Field.Prompt ?? SettingsDeclaration.Text("search"));
         ShowProgress();
+        LibraryName.Text = shown?.Library ?? "";
+        ResultCount.Text = shown?.Count ?? "";
+        LibraryLine.Visibility = Shown(LibraryName.Text.Length > 0 || ResultCount.Text.Length > 0);
         ShowButtons(SearchTools, Named(shown?.SearchTools));
         SearchTools.Visibility = Shown(SearchTools.Children.Count > 0);
         ShowFilters(shown?.Filters ?? []);
@@ -417,13 +420,12 @@ public sealed partial class PickerWindow
     }
 
     /// <summary>
-    /// The status line sits where the citation goes, so the footer stays one band. A result count gives way to
-    /// the citation and to an empty state, which say more; what the window itself has to say always shows.
+    /// What the window itself has to say sits where the citation goes, so the footer stays one band.
     /// </summary>
     private void ShowStatusLine()
     {
         bool citation = CitationPreviewButton.Visibility == Visibility.Visible;
-        string text = remark ?? (citation || EmptyLibrary.Visibility == Visibility.Visible ? "" : scene?.Count ?? "");
+        string text = remark ?? "";
         bool said = remark is not null && Status.Text != text;
         Status.Text = text;
         Status.Visibility = Shown(text.Length > 0);

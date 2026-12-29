@@ -490,7 +490,16 @@ impl Work {
         } else {
             words.counted("home-merge-apply", &[("count", count)])
         };
-        buttons.push(card::button(CardRole::Main, apply, can_apply));
+        let unknown = ibis_core::contract::write::Claim {
+            spot: change.changes.file.clone(),
+            is: ibis_core::contract::write::Became::Unknown,
+            by: None,
+            folder_asked: false,
+        };
+        buttons.push(CardButton {
+            lost: crate::catalogue::left(Some(words.0), &[], &[unknown]),
+            ..card::button(CardRole::Main, apply, can_apply)
+        });
         let ticked = selection.ticked.take().filter(|_| message.is_none());
         let card = HomeCard {
             base: if changed { selection.revision } else { selection.base() },

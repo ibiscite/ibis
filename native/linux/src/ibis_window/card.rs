@@ -18,6 +18,7 @@ pub(super) struct Sheet {
     scroll: gtk::ScrolledWindow,
     base: Cell<u64>,
     revision: Cell<u64>,
+    lost: RefCell<Vec<(CardRole, String)>>,
     /// The row that takes the keyboard once it is drawn.
     focus: RefCell<Option<String>>,
     /// A button was pressed, so the answer starts at its top.
@@ -57,6 +58,27 @@ fn check(row: &CardRow, tick: CardTick, answer: impl Fn(CardAct) + 'static) -> g
 }
 
 impl Home {
+    pub(super) fn lost_card(&self, work: &HomeWork) -> Option<String> {
+        let HomeWork::Card {
+            revision,
+            act: CardAct::Press { button, .. },
+            ..
+        } = work
+        else {
+            return None;
+        };
+        let sheet = self.library.card.borrow().clone()?;
+        if sheet.revision.get() != *revision {
+            return None;
+        }
+        let lost = sheet.lost.borrow().iter().find(|(role, _)| role == button)?.1.clone();
+        self.library.saving.take();
+        self.dismiss_card();
+        self.library.stale.set(true);
+        self.overview_stale.set(true);
+        Some(lost)
+    }
+
     pub(super) fn inline_card(self: &Rc<Self>, card: &HomeCard) -> gtk::Box {
         let part = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
         let heading = label(&card.heading);
@@ -315,6 +337,7 @@ impl Sheet {
             scroll,
             base: Cell::default(),
             revision: Cell::default(),
+            lost: RefCell::default(),
             focus: RefCell::default(),
             pressed: Cell::default(),
             typed: RefCell::default(),
@@ -544,6 +567,12 @@ impl Sheet {
         let main = card.buttons.iter().any(|button| button.role == CardRole::Main);
         self.apply.set_visible(main);
         self.dialog.set_default_widget(main.then_some(&self.apply));
+        self.lost.replace(
+            card.buttons
+                .iter()
+                .filter_map(|b| Some((b.role, b.lost.clone()?)))
+                .collect(),
+        );
         for shown in card.buttons {
             match shown.role {
                 CardRole::Main => {
@@ -626,6 +655,7 @@ mod tests {
         let role = |role, label: &str, enabled| CardButton {
             role,
             label: label.into(),
+            lost: None,
             enabled,
             ask: None,
         };

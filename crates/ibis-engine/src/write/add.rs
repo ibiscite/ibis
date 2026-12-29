@@ -41,7 +41,7 @@ impl Engine {
     pub(crate) fn add(
         &self,
         settings_path: &Path,
-        proposal: Proposal,
+        proposal: ReferenceRequest,
         review: Review,
         pdf: Option<Pdf>,
         cancel: &Cancellation,
@@ -59,7 +59,7 @@ impl Engine {
     fn add_unread(
         &self,
         settings_path: &Path,
-        proposal: Proposal,
+        proposal: ReferenceRequest,
         apart: bool,
         review: Review,
         pdf: Option<Pdf>,
@@ -73,7 +73,7 @@ impl Engine {
         let unsure: BTreeSet<String> = unsure.map(|other| other.id.clone()).collect();
         let working = store.recover(entries, settings_path, &self.zotero_root())?;
         let identity = Identity::new(&proposal.fields);
-        let same = |other: &&Proposal| {
+        let same = |other: &&ReferenceRequest| {
             other.edit.is_none()
                 && other.target.same_library(&proposal.target)
                 && identity.matches(&Identity::new(&other.fields))
@@ -81,13 +81,13 @@ impl Engine {
         // It came after all, which only this check found out. So this is the
         // next try, which a separate copy gets no second time either.
         let mut settled = working.iter().filter(|other| unsure.contains(&other.id));
-        if settled.any(|other| matches!(other.status, Status::Kept | Status::Applied) && same(&other)) {
+        if settled.any(|other| matches!(other.status, ReviewState::Kept | ReviewState::Applied) && same(&other)) {
             return Err(WriteProblem::AlreadyInLibrary.into());
         }
         // Only a person's own try goes on from theirs: an AI app's request
         // is never taken for something the person added, nor the reverse.
         let tried = working.iter().find(|other| {
-            other.status == Status::Writing
+            other.status == ReviewState::Writing
                 && other.broke_off()
                 && other.source.is_none()
                 && proposal.source.is_none()
@@ -96,9 +96,9 @@ impl Engine {
         let tried = tried.cloned();
         let mut waiting = working
             .iter()
-            .filter(|other| matches!(other.status, Status::Pending | Status::Writing));
+            .filter(|other| matches!(other.status, ReviewState::Pending | ReviewState::Writing));
         if let Some(same) = waiting.find(same).filter(|_| !apart && tried.is_none()) {
-            if same.status == Status::Pending
+            if same.status == ReviewState::Pending
                 && proposal.source.is_some()
                 && same.source == proposal.source
                 && same.fields.get("wikidata") == proposal.fields.get("wikidata")
@@ -119,7 +119,12 @@ impl Engine {
         if !apart {
             // The library here may not show yet what Ibis just added, or what
             // came only after the person said no to it.
-            let decided = |other: &&Proposal| matches!(other.status, Status::Kept | Status::Applied | Status::Rejected);
+            let decided = |other: &&ReferenceRequest| {
+                matches!(
+                    other.status,
+                    ReviewState::Kept | ReviewState::Applied | ReviewState::Rejected
+                )
+            };
             for other in working.iter().filter(decided).filter(same) {
                 plan.refuse_again(other.receipt.as_ref())?;
             }
@@ -143,7 +148,7 @@ impl Engine {
             }
         }
         let mut proposal = match tried.filter(|_| receipt.is_some()) {
-            Some(tried) => Proposal {
+            Some(tried) => ReferenceRequest {
                 id: tried.id,
                 created_ms: tried.created_ms,
                 receipt,
@@ -170,7 +175,7 @@ impl Engine {
     pub(super) fn plan_add(
         &self,
         settings_path: &Path,
-        proposal: &Proposal,
+        proposal: &ReferenceRequest,
         identity: Option<&Identity>,
         pdf: Option<Pdf>,
         cancel: &Cancellation,
@@ -254,7 +259,7 @@ impl Engine {
         &self,
         settings_path: &Path,
         store: &Locked,
-        proposal: &mut Proposal,
+        proposal: &mut ReferenceRequest,
         plan: Plan,
         group: Option<&str>,
         cancel: &Cancellation,
@@ -263,16 +268,15 @@ impl Engine {
         let status = proposal.written();
         let again = proposal.broke_off();
         let receipt = match &plan {
-            Plan::Bibtex { key, pdfs, .. } => Receipt::Bibtex {
+            Plan::Bibtex { key, pdfs, .. } => AddedTo::Bibtex {
                 key: key.clone(),
                 pdf: pdfs.first(),
                 change: None,
             },
             Plan::Zotero { client, plan } => plan.receipt(client, proposal.receipt.take())?,
         };
-        proposal.status = Status::Writing;
+        proposal.status = ReviewState::Writing;
         proposal.receipt = Some(receipt);
-        store.save(proposal)?;
         let mut made = None;
         let published = permit_commit(settings_path, proposal, |proposal| {
             cancelled(cancel)?;
@@ -290,36 +294,9 @@ impl Engine {
                     Ok(None)
                 }
                 (Destination::Zotero { route, zotero, .. }, Plan::Zotero { plan, .. }) => {
-                    let Some(Receipt::Zotero { key, attachment, .. }) = &proposal.receipt else {
-                        return Err(WriteProblem::Invalid.into());
-                    };
                     let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
                     let _writer = zotero::DirectWriter::open(settings_path, &client, *zotero)?;
-                    let step = crate::logbook::zotero::step(
-                        proposal.target.library(),
-                        key,
-                        plan.preview(proposal.target.name()).confirm,
-                        Some(&crate::logbook::zotero::addition(proposal)?),
-                        group,
-                    );
-                    let action = if group.is_some() {
-                        ("import", "home-local-import")
-                    } else {
-                        ("add-reference", "home-add-reference")
-                    };
-                    let mut change = bib::plan(action, vec![step])?;
-                    proposal.answer(&mut change);
-                    store
-                        .logbook()
-                        .send(change, |permit| {
-                            cancelled(cancel)?;
-                            client.allowed(permit, proposal.target.library(), false)?.add(
-                                plan,
-                                key,
-                                attachment.as_deref(),
-                            )
-                        })
-                        .map(Some)
+                    client.add(&store.logbook(), plan, proposal, group, cancel).map(Some)
                 }
                 _ => Err(WriteProblem::Invalid.into()),
             }
@@ -330,7 +307,7 @@ impl Engine {
         let mut attachment_saved = None;
         match published {
             Ok(Some(made)) => {
-                if let Some(Receipt::Zotero {
+                if let Some(AddedTo::Zotero {
                     version,
                     attachment,
                     attachment_version,
@@ -346,7 +323,7 @@ impl Engine {
                 }
             }
             Ok(None) => {
-                if let Some(Receipt::Bibtex { pdf, .. }) = &proposal.receipt {
+                if let Some(AddedTo::Bibtex { pdf, .. }) = &proposal.receipt {
                     attachment_saved = pdf.as_ref().map(|_| true);
                 }
             }
@@ -386,14 +363,14 @@ impl Engine {
         {
             return Err(WriteProblem::KeyTaken.into());
         }
-        let mut proposal = Proposal::by_person(destination, fields);
+        let mut proposal = ReferenceRequest::by_person(destination, fields);
         proposal.preferred_key = key;
         let AddOutcome::Added { proposal, record, .. } = self.add(settings, proposal, Review::None, None, cancel)?
         else {
             return Err(WriteProblem::AlreadyInLibrary.into());
         };
         let item = match &proposal.receipt {
-            Some(Receipt::Zotero { key, .. }) => Some(ItemRef {
+            Some(AddedTo::Zotero { key, .. }) => Some(ItemRef {
                 library,
                 key: key.clone(),
             }),
@@ -534,7 +511,7 @@ impl Engine {
                 let key = key.to_lowercase();
                 !used.contains(&key) && given.insert(key)
             });
-            let mut proposal = Proposal::by_person(destination.clone(), work.fields);
+            let mut proposal = ReferenceRequest::by_person(destination.clone(), work.fields);
             proposal.preferred_key = key;
             let identity = Identity::new(&proposal.fields);
             let mut pdfs = work.pdfs.into_iter();
@@ -554,7 +531,7 @@ impl Engine {
                 }) => {
                     batch.added += 1;
                     batch.without_pdf += pdfs.len() + usize::from(attachment_saved == Some(false));
-                    if let Some(Receipt::Zotero { key, .. }) = &proposal.receipt {
+                    if let Some(AddedTo::Zotero { key, .. }) = &proposal.receipt {
                         batch.items.push(ItemRef {
                             library: destination.library().clone(),
                             key: key.clone(),
@@ -599,7 +576,7 @@ impl Engine {
     }
 
     /// What the Undo of one addition asks for.
-    fn undo_of(&self, settings: &Path, proposal: &Proposal) -> Option<Fingerprint> {
+    fn undo_of(&self, settings: &Path, proposal: &ReferenceRequest) -> Option<Fingerprint> {
         let of_zotero = || undo::of_zotero(&Proposals::beside(settings), &proposal.id);
         proposal.change().cloned().or_else(of_zotero)
     }

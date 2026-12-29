@@ -1101,7 +1101,7 @@ pub(in crate::write) fn write(
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     let title = words("home-merge", &[]);
-    merged.save(store, list, before, "merge", title, cancel)
+    merged.save(store, list, before, None, title, cancel)
 }
 
 impl Merged {
@@ -1110,7 +1110,7 @@ impl Merged {
         store: &Proposals,
         path: &Path,
         before: &str,
-        action: &str,
+        paper: Option<&Path>,
         title: String,
         cancel: &Cancellation,
     ) -> Result<Fingerprint, WriteError> {
@@ -1128,7 +1128,7 @@ impl Merged {
         for (path, print) in &self.inputs {
             let document = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
                 Document::Bib { path: path.clone() }
-            } else if self.texts.iter().any(|text| text.path == *path) || action == "carry" && inputs.len() == 1 {
+            } else if self.texts.iter().any(|text| text.path == *path) || paper.is_some() && inputs.len() == 1 {
                 let paper = manuscript::target(path)?;
                 let path = paper.resolved.clone();
                 targets.push(paper);
@@ -1200,7 +1200,14 @@ impl Merged {
             let backup = files.back_up(target, original)?;
             super::super::requests::prune_backups(&backup);
         }
-        let plan = logbook::Change::by_person(action, title, steps)?;
+        let action = if paper.is_some() { "carry" } else { "merge" };
+        let mut plan = logbook::Change::by_person(action, title, steps)?;
+        plan.undo = logbook::Undo::List {
+            file: list.resolved.clone(),
+            paper: paper
+                .map(|path| manuscript::target(path).map(|p| p.resolved))
+                .transpose()?,
+        };
         let receipt = files.logbook().make(&files, plan, &check)?;
         if !Claim::all_done(&receipt.claims) {
             return Err(WriteError::naming(

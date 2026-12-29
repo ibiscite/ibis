@@ -67,14 +67,29 @@ fn stopping_before_publication_never_claims_an_identical_save() {
 }
 
 #[test]
-fn a_restored_copy_at_the_same_path_keeps_entry_undo() {
+fn the_offer_follows_the_same_drafts_as_undo() {
+    let p = Project::new();
+    let id = p.add();
+    let draft = p.path.with_file_name("paper.tex");
+    let offered = || p.book.can_undo(&p.files, &id);
+    assert!(offered());
+    fs::write(&draft, r"\cite{oak}").unwrap();
+    assert!(!offered());
+    fs::write(&draft, "Still writing").unwrap();
+    assert!(offered());
+    fs::write(&p.path, OAK.replace("Trees", "Woods")).unwrap();
+    assert!(!offered());
+}
+
+#[test]
+fn undo_leaves_a_restored_copy_at_the_same_path() {
     let p = Project::new();
     let id = p.add();
     let backup = p.path.with_file_name("backup.bib");
     fs::rename(&p.path, &backup).unwrap();
     fs::copy(&backup, &p.path).unwrap();
-    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
-    assert_eq!(fs::read_to_string(&p.path).unwrap(), "");
+    assert_eq!(p.undo(&id).unwrap(), Became::Changed);
+    assert_eq!(fs::read_to_string(&p.path).unwrap(), OAK);
     assert_eq!(fs::read_to_string(backup).unwrap(), OAK);
 }
 
@@ -158,22 +173,42 @@ fn binary_signatures_and_nonletters_are_not_unmarked_drafts() {
         ("index", b"SQLite format 3\0a\0b".as_slice()),
         ("finder", b"\0\0\0\x01Bud1\0a\0b"),
         ("image", b"\x89PNG\r\n\x1a\n\0a\0b"),
+        ("elf", b"\x7fELF\0a\0b"),
+        ("program", b"\xcf\xfa\xed\xfe\0a\0b"),
+        ("universal", b"\xca\xfe\xba\xbe\0a\0b"),
+        ("data", b"<stata_dta><header>\0a\0b"),
+        ("sheet", b"PK\x03\x04\0a\0b"),
+        ("object", b"X\n\0\0\0\x03\0a\0b"),
+        ("font", b"OTTO\0a\0b"),
+        ("module", b"\xa7\r\r\n\0\0\0\0\0a\0b"),
         ("numbers", b"\0!\0?\x001\x002"),
     ] {
         fs::write(p.path.with_file_name(name), bytes).unwrap();
     }
+    let mut pe = [0; 72];
+    pe[..2].copy_from_slice(b"MZ");
+    pe[60] = 64;
+    pe[64..].copy_from_slice(b"PE\0\0\0a\0b");
+    let program = p.path.with_file_name("large");
+    fs::write(&program, pe).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(program)
+        .unwrap()
+        .set_len(20 << 20)
+        .unwrap();
     assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
 }
 
 #[test]
-fn an_editor_can_replace_the_file_to_save_a_note() {
+fn an_editors_replacement_is_indistinguishable_from_another_copy() {
     let p = Project::new();
     let id = p.add();
     let new = p.path.with_file_name("editor.bib");
     fs::write(&new, format!("{OAK}% My note\n")).unwrap();
     fs::rename(new, &p.path).unwrap();
-    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
-    assert_eq!(fs::read_to_string(&p.path).unwrap(), "% My note\n");
+    assert_eq!(p.undo(&id).unwrap(), Became::Changed);
+    assert_eq!(fs::read_to_string(&p.path).unwrap(), format!("{OAK}% My note\n"));
 }
 
 #[test]
@@ -191,6 +226,28 @@ fn a_draft_saved_created_or_removed_at_the_last_check_stops_undo() {
             } else {
                 fs::write(draft, r"\cite{oak}").unwrap();
             }
+        });
+        assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::Changed);
+        assert_eq!(fs::read_to_string(&p.path).unwrap(), OAK);
+    }
+}
+
+#[test]
+fn a_citation_saved_without_changing_the_time_or_during_exchange_stops_undo() {
+    for event in ["checked", "exchanged"] {
+        let p = Project::new();
+        let id = p.add();
+        fs::write(p.path.with_file_name("paper.tex"), r"\cite{sea}").unwrap();
+        laws::when(&p.path, event, |path| {
+            let draft = path.with_file_name("paper.tex");
+            let time = fs::metadata(&draft).unwrap().modified().unwrap();
+            fs::write(&draft, r"\cite{oak}").unwrap();
+            fs::File::options()
+                .write(true)
+                .open(draft)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
         });
         assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::Changed);
         assert_eq!(fs::read_to_string(&p.path).unwrap(), OAK);
@@ -253,4 +310,58 @@ fn only_our_own_replacements_pass_on_ownership_of_a_created_file() {
     assert_eq!(p.undo(&added).unwrap(), Became::TakenBack);
     assert_eq!(p.undo(&created).unwrap(), Became::TakenBack);
     assert!(!p.path.exists());
+}
+
+#[test]
+fn no_cut_in_a_record_releases_its_file() {
+    let p = Project::new();
+    let id = p.add();
+    let path = p.book.place(&id);
+    let bytes = fs::read(&path).unwrap();
+    let change = p.change();
+    for cut in 0..bytes.len() {
+        fs::write(&path, &bytes[..cut]).unwrap();
+        let answer = p.book.begin(change.clone());
+        assert!(answer.is_err(), "byte {cut}");
+    }
+    fs::write(&path, &bytes).unwrap();
+    assert!(p.book.begin(change).is_ok());
+}
+
+#[test]
+fn a_broken_middle_line_still_holds_the_document_after_a_report() {
+    let p = Project::new();
+    let id = p.add();
+    let path = p.book.place(&id);
+    let mut bytes = fs::read(&path).unwrap();
+    let line = bytes.iter().position(|b| *b == b'\n').unwrap();
+    bytes.splice(line..line, b"\nbroken".iter().copied());
+    fs::write(&path, &bytes).unwrap();
+    assert!(p.book.record(&id).is_none());
+    p.book.tell_losses(&p.files.lock().unwrap());
+    assert!(p.book.begin(p.change()).is_err());
+    let mut other = p.change();
+    other.steps[0].document = Document::Bib {
+        path: p.path.with_file_name("other.bib"),
+    };
+    assert!(p.book.begin(other).is_ok());
+    p.book.let_go(&p.path, Some(&id)).unwrap();
+    assert!(p.book.begin(p.change()).is_ok());
+}
+
+#[test]
+fn an_unknown_document_holds_all_writes_until_acknowledged() {
+    let p = Project::new();
+    let id = p.add();
+    fs::write(p.book.place(&id), b"{").unwrap();
+    p.book.tell_losses(&p.files.lock().unwrap());
+    let mut other = p.change();
+    other.steps[0].document = Document::Bib {
+        path: p.path.with_file_name("other.bib"),
+    };
+    assert!(p.book.begin(other.clone()).is_err());
+    let held = p.book.waiting_files();
+    assert_eq!(held.len(), 1);
+    p.book.let_go(&held[0].1, Some(&id)).unwrap();
+    assert!(p.book.begin(other).is_ok());
 }

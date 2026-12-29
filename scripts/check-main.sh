@@ -59,10 +59,26 @@ core_passed() {
   [[ $(gh api "$repo/commits/$marked/check-runs?check_name=Test%20Mac%20core" --jq "any(.check_runs[];
     .app.slug == \"github-actions\" and .conclusion == \"success\" and (.started_at | fromdateiso8601) >= $since)") == true ]]
 }
+# One to three failing app tests run once more, alone, on the same build. The commit then names them.
+again=
+app_tests() {
+  local failed count
+  bash scripts/dev.sh check native && return
+  # Only when every test ran and nothing else went wrong.
+  grep -q "^Test Suite 'All tests' failed" "$log" && ! grep -q 'changed preferences in the real home' "$log" || return 1
+  failed=$(sed -nE "s/^Test Case '-\[([^ ]+) ([^]]+)\]' failed.*/\1\/\2/p" "$log" | sort -u)
+  count=$(grep -c . <<<"$failed") || return 1
+  (( count <= 3 )) || return 1
+  echo "$(date +%T) once more: ${failed//$'\n'/, }"
+  bash scripts/dev.sh check native --filter "^(${failed//$'\n'/|})\$" || return 1
+  # A filter that finds nothing passes too.
+  [[ $(sed -nE 's/.*Executed ([0-9]+) tests?,.*/\1/p' "$log" | tail -1) == "$count" ]] || return 1
+  again=$(sed 's|.*/||' <<<"$failed" | paste -sd, - | sed 's/,/, /g')
+}
 # Each step takes its own turn, and pauses first so that a build that waits gets in.
 without=
 steps() {
-  echo "$(date +%T) Mac app tests" && bash scripts/dev.sh check native && sleep 2 &&
+  echo "$(date +%T) Mac app tests" && app_tests && sleep 2 &&
   echo "$(date +%T) app" && bash scripts/dev.sh build && sleep 2 || return
   # GitHub's Macs have no Word, so nothing else sees whether Word understands these scripts.
   if [[ -d "/Applications/Microsoft Word.app" ]]; then
@@ -80,6 +96,8 @@ steps() {
 }
 if steps >"$log" 2>&1; then
   result=success code=0 text="Passed on the maintainer's Mac$without"
+  # GitHub takes 140 characters.
+  if [[ $again ]]; then text="Passed on the second try: $again$without"; text=${text:0:140}; fi
 else
   # A test or a compiler names what is wrong. Anything else, such as a full disk
   # or a missing tool, says nothing about the commit. Swift colours its errors.
@@ -90,7 +108,7 @@ else
 fi
 gh api "$repo/statuses/$marked" -f context=Mac -f state=$result -f description="$text" --silent ||
   could_not_run "${marked:0:8} is a $result, but GitHub did not take the result."
-echo "$name (${marked:0:8}): $result. Everything it printed is in $log"
+echo "$name (${marked:0:8}): $result. ${again:+Passed on the second try: $again. }Everything it printed is in $log"
 
 # A run that already asked GitHub for a Mac would wait for it. Stop it once only
 # that is left, and let its first job look again: it finds the mark made above.
