@@ -2,6 +2,7 @@
 //! the request they make, so changing a command touches one place.
 use super::*;
 
+pub(super) mod abilities;
 pub(super) mod bib;
 pub(super) mod cite;
 pub(super) mod developer;
@@ -153,7 +154,7 @@ pub(super) fn run<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         Method::UndoLookup => online::undo_lookup(run),
         Method::Styles => styles::styles(run),
         Method::Outputs | Method::IndexStatus => Ok(Step::Ask(json!({}))),
-        Method::Ability => Ok(Step::Ask(json!({"id": run.command}))),
+        Method::Ability => abilities::run(run),
         Method::Schema => developer::schema(run),
         Method::Call => developer::call(run),
     }

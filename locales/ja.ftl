@@ -3202,7 +3202,6 @@ mcp-strict-help = 欠落、拒否、出典の問題があれば処理を拒否�
 mcp-citation-hidden = 引用に非表示文字があり、そのまま返せません。出典の修正または別の出力の選択をユーザーに依頼してください。
 mcp-add-instructions = 新しい参考文献の提案には add_reference を使います。追加するたびに、ユーザーが Ibis で確認する必要があります。
 mcp-add-description = DOI、arXiv ID、ISBN、PubMed ID または CSL-JSON のフィールドを使って、新しい参考文献を提案します。カタログと一致しても、Ibis での確認を待ちます。既存の参考文献は変更されません。
-mcp-append-description = 保存済みプロジェクトの .bib ファイルに追加する文献を提案します。所有者が追加をオフにしたプロジェクトには使えません。正確なプロジェクト名と検索結果の ref を使ってください。ユーザーが Ibis で確認します。
 mcp-duplicate-id = リクエスト ID が重複しています
 mcp-cite-description = 検索結果のrefを順に引用します。位置指定は任意です。返されたテキストを変更せずに使い、通知、欠落、警告をユーザーに伝えてください。
 mcp-error-arguments = argumentsにはオブジェクトが必要です。

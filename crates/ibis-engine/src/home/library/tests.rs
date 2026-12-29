@@ -2005,7 +2005,7 @@ fn the_list_shows_what_an_ai_app_added_until_the_person_looked_at_it() {
     page.settings(json!({"ai_access":{"apps":{"codex":{"add":true}}}}));
     let stop = crate::Cancellation::default();
     let fields = json!({"type":"book","title":"Invented Harbour","issued":{"date-parts":[[2024]]}});
-    let request = crate::write::AddReference::Library {
+    let request = crate::write::AddReference {
         library: None,
         identifier: None,
         fields: fields.as_object().unwrap().clone(),
@@ -2309,7 +2309,7 @@ fn a_reused_key_shows_one_ai_review_in_this_library() {
     let stop = crate::Cancellation::default();
     let add = || {
         let settings = &page.work.settings;
-        let request = crate::write::AddReference::Library {
+        let request = crate::write::AddReference {
             library: None,
             identifier: None,
             fields: json!({"type":"book","title":"Invented Harbour","issued":{"date-parts":[[2024]]}})

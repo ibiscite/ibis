@@ -18,7 +18,7 @@ use crate::service::{
     SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, UploadResult, ZoteroLinkResult, answers,
     parameters,
 };
-use ibis_core::contract::ability::ShownRows;
+use ibis_core::contract::ability::AbilityAnswer;
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::events::{Subscribe, Subscribed};
 use ibis_core::contract::home::*;
@@ -659,7 +659,7 @@ rows! {
             palette: [],
             facts: [Repeatable, WordPane],
         }
-        /// Check keys, append missing references or undo an append in one project's own `.bib`.
+        /// Check keys against one project's own `.bib`.
         Project "project": ProjectRequest => Checked<ProjectResult> {
             action: Project,
             deadline: Change,
@@ -867,7 +867,7 @@ rows! {
             facts: [ReadsApp, Repeatable, WordPane],
         }
         /// Run one of Ibis's abilities by its name. Each is also a command of its own.
-        Ability "ability": AbilityRequest => Checked<ShownRows> {
+        Ability "ability": AbilityRequest => Checked<AbilityAnswer> {
             action: Ability,
             deadline: Inventory,
             answer: answers::ability,

@@ -564,14 +564,12 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `REPORT` | The report in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
 | `--grant NUMBER` | The award number, with ` funder:10.13039/ID` after it to require that funder. |
 
-**`ibis project`**: Check keys, append missing references or undo an append in one project's own `.bib`
+**`ibis project`**: Check keys against one project's own `.bib`
 
 | Option | Does |
 | --- | --- |
 | `BIB_FILE` | The project's own .bib file |
 | `KEY…` | Citation keys, exactly as the document uses them |
-| `--append` | Append entries for missing keys from the open libraries |
-| `--undo TOKEN` | Undo the most recent append if the bibliography is unchanged |
 
 **`ibis bib`**: Check or change a .bib file, with every change shown first and one exact undo
 
@@ -1857,24 +1855,16 @@ stay. A collection someone has renamed or added to since is left alone.
 
 ```sh
 ibis project thesis.bib vale2024lanterns fen2023clouds --file library.bib
-ibis project thesis.bib vale2024lanterns --file library.bib --append
-ibis project thesis.bib --undo TOKEN
 ibis entry vale2024lanterns --file library.bib
 ```
 
-By default `project` checks exact keys in the project's bibliography. It
+`project` checks exact keys in the project's bibliography. It
 reports in-file, missing, repeated, doubtful or
 uncheckable keys. Exit 0 means every key is present; 1 means findings. JSON
 includes status and lines. In-file is not proof of matching fields or a
 compiling document. A changing/damaged file cannot establish missing keys;
 case variants, aliases and data-only entries are not exact matches. A named
 source library also enables metadata comparison.
-
-With `--append`, Ibis adds all missing entries in one write. It preserves
-the keys, existing bytes and entry style. If the file uses classic BibTeX,
-the new entries use the field names BibDesk reads. A successful append
-returns an Undo token. `--undo` uses it while the file still matches that
-append. The bibliography must already exist.
 
 `entry` prints the original BibTeX entry and required strings/dependencies.
 It refuses unavailable originals, changed files, repeated keys and missing or
@@ -2716,7 +2706,7 @@ Settings backup/restore instructions live in
 ### Adding references and proposing edits
 
 Apps can propose references by default. Turn this off per app in
-**Settings › AI Apps**. Every new reference and project append waits for
+**Settings › AI Apps**. Every new reference and every change to a project waits for
 you to choose **Add** in Ibis, even when Online actions finds a catalogue
 match. Open **Settings › AI Apps › Review** to compare waiting requests and
 their destinations. Decide in any order. **Don’t Add** declines just that
@@ -2728,9 +2718,11 @@ for you to try again.
 | Tool | Input and result |
 | --- | --- |
 | `add_reference` | `identifier` (DOI, arXiv, ISBN or PubMed), optional CSL-JSON `fields` and the `library` id from `libraries` when several can be added to. Returns an addition ID and status. |
-| `project_append` | An existing `ref` and one of the `projects` from `libraries`. Returns an addition ID and status. |
 | `additions` | No input; what became of the connected app’s recent additions. |
 | `propose_edit` | The complete `ref` from search, a `field` of `title` or `year`, and the new plain-text `value`. Returns a request ID. |
+
+An ability that is open to apps has a tool of its own too, named after it.
+It takes one of the `projects` from `libraries`, or existing `refs`, as it needs.
 
 For a connected app, turn on **Propose edits to this library** in its
 **AI Apps** settings. The permission applies to the selected BibTeX library.

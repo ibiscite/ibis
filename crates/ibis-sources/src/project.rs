@@ -280,6 +280,16 @@ impl ProjectRead {
         self.record(key).into_iter().chain(aliases)
     }
 
+    /// The key under which the file already has the work of `record`, by its DOI.
+    pub fn key_of(&self, record: &Record) -> Option<&str> {
+        let read = self.read.as_ref()?;
+        let same = read
+            .records
+            .iter()
+            .filter(|(_, held)| other_doi(held, record) == Some(false));
+        same.map(|(key, _)| key.as_str()).min()
+    }
+
     /// `library` is the record the key came from, when it has one.
     pub fn check(&self, key: &str, library: Option<&Record>) -> KeyCheck {
         self.read

@@ -249,8 +249,12 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
         ActionId::Ability => {
             assert!(id.spec().agent.is_none());
             for ability in crate::abilities::ALL {
-                let empty = answer(public(json!({"id": ability.id}))).data;
-                assert_eq!(empty["rows"], json!([]), "{}", ability.id);
+                let alone = public(json!({"id": ability.id}));
+                if ability.takes.is_empty() {
+                    assert_eq!(answer(alone).data["rows"], json!([]), "{}", ability.id);
+                } else {
+                    assert_eq!(alone.unwrap_err().code, ErrorCode::BadInput, "{}", ability.id);
+                }
             }
             assert_eq!(public(json!({"id": "gone"})).unwrap_err().code, ErrorCode::Usage);
         }

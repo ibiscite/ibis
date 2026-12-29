@@ -11,7 +11,7 @@ use super::{
 use crate::Method;
 use crate::outputs::OutputsResult;
 use crate::request::*;
-use ibis_core::contract::ability::ShownRows;
+use ibis_core::contract::ability::AbilityAnswer;
 use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, ExitCode};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -274,8 +274,8 @@ pub(crate) fn outline(engine: &Engine, request: OutlineRequest, cancel: &Cancell
     checked(engine.outline(&request, cancel)?, ExitCode::Ok)
 }
 
-pub(crate) fn ability(engine: &Engine, request: AbilityRequest, cancel: &Cancellation) -> Checked<ShownRows> {
-    let shown = engine.ability(&request.id, crate::catalogue::language(), cancel)?;
+pub(crate) fn ability(engine: &Engine, request: AbilityRequest, cancel: &Cancellation) -> Checked<AbilityAnswer> {
+    let shown = engine.ability(&request, crate::catalogue::language(), cancel)?;
     checked(shown, ExitCode::Ok)
 }
 
