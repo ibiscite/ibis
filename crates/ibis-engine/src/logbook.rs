@@ -18,6 +18,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[cfg(test)]
+mod attack;
 pub(crate) mod bib;
 #[cfg(test)]
 mod laws;
