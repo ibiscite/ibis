@@ -27,7 +27,7 @@ internal sealed class CitationDetailsEditor
     internal StackPanel Content { get; } = new() { Width = 300, Spacing = DesignTokens.GapRelated };
 
     internal CitationDetailsEditor(ulong place, PickerReference reference, PickerRow? row, PickerLocator[] locators,
-        bool showItemType, Action<PickerDetailControl, LocatorTerm, PickerDetails> changed, Action composing)
+        bool showItemType, Action<FrameworkElement> trackText, Action<PickerDetailControl, LocatorTerm, PickerDetails> changed, Action composing)
     {
         this.place = place;
         id = reference.Id;
@@ -50,6 +50,7 @@ internal sealed class CitationDetailsEditor
             }
             var type = Themed.SecondaryText("CaptionTextBlockStyle");
             type.Text = row.KindLabel;
+            trackText(type);
             kind.Children.Add(type);
             Content.Children.Add(kind);
         }
@@ -72,6 +73,8 @@ internal sealed class CitationDetailsEditor
         AutomationProperties.SetName(form, (string)form.Header);
         Content.Children.Add(form);
         Content.Children.Add(example);
+        foreach (var element in new FrameworkElement[] { title, locatorKind, locatorValue, before, after, form, example })
+            trackText(element);
 
         locatorKind.SelectionChanged += (_, _) =>
         {
