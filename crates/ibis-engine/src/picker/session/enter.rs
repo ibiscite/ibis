@@ -463,13 +463,13 @@ impl PickerSession {
     ) -> Result<(), EngineError> {
         let words = self.query.trim().to_owned();
         let found = self.highlight.clone();
-        let before = self.added.len();
+        let before = self.draft.added.len();
         let seen = self.adds(shown, details);
         let ahead = self.opening.loading() || self.shown_as(shown).is_none_or(|screen| screen.query != self.query);
         if seen || ahead && details.is_none() && found.as_ref().is_some_and(|item| self.typed_best(item)) {
             self.add_pending(engine, false, false)?;
         }
-        if self.added.len() > before {
+        if self.draft.added.len() > before {
             self.not_added.retain(|missed| missed.words != words);
         } else if (ahead || !seen && found.is_some())
             && !words.is_empty()
@@ -491,9 +491,9 @@ impl PickerSession {
         for missed in std::mem::take(&mut self.not_added) {
             last.clone_from(&missed.words);
             let typed = missed.waits && self.act(engine, PickerIntent::Type { query: last.clone() }).is_ok();
-            let before = self.added.len();
+            let before = self.draft.added.len();
             let clear = self.highlight.as_ref().is_some_and(|item| self.typed_best(item));
-            if !typed || !clear || self.add_pending(engine, false, false).is_err() || self.added.len() == before {
+            if !typed || !clear || self.add_pending(engine, false, false).is_err() || self.draft.added.len() == before {
                 self.not_added.push(NotAdded { waits: false, ..missed });
             }
         }
@@ -505,7 +505,7 @@ impl PickerSession {
     /// Stands until each of them is on the shelf.
     pub(super) fn not_added(&self) -> Option<PickerNotice> {
         let missed = self.not_added.iter().filter(|missed| {
-            let there = |item: &ItemRef| self.added.iter().any(|entry| entry.row.id == *item);
+            let there = |item: &ItemRef| self.draft.added.iter().any(|entry| entry.row.id == *item);
             !missed.found.as_ref().is_some_and(there)
         });
         let words: Vec<_> = missed.map(|missed| missed.words.as_str()).collect();
@@ -522,7 +522,7 @@ impl PickerSession {
     pub(super) fn backspace(&mut self, shown: u64) {
         if let Some(screen) = self.shown.iter_mut().rfind(|s| s.revision == shown)
             && let Some(id) = screen.added.pop()
-            && let Some(index) = self.added.iter().position(|entry| entry.occurrence == id)
+            && let Some(index) = self.draft.added.iter().position(|entry| entry.occurrence == id)
         {
             self.remove_added(index);
         }
@@ -828,7 +828,7 @@ impl PickerSession {
     fn prepare_reference_list(&mut self, engine: &Engine) -> Result<(), EngineError> {
         let list = self.reference_list(engine).ok_or(ErrorCode::BadInput)?;
         let kind = self.reference_list_kind().ok_or(ErrorCode::BadInput)?;
-        self.save_selection_undo(Some(self.held.clone()));
+        self.save_format_undo(true);
         self.query.clear();
         self.leave_palette();
         self.palette_feedback = None;
@@ -851,7 +851,7 @@ impl PickerSession {
                 )
             });
         if kind == ReferenceListKind::Bibtex {
-            self.held = Some(REFERENCE_LIST_RECORDS.into());
+            self.draft.held = Some(REFERENCE_LIST_RECORDS.into());
         }
         self.replace_added(rows);
         if let Some(lost) = (list.lost > 0)
@@ -860,7 +860,7 @@ impl PickerSession {
         {
             self.set_remark(lost);
         }
-        self.keep_order = false;
+        self.draft.keep_order = false;
         self.prepared_reference_list = Some(list.epoch);
         Ok(())
     }

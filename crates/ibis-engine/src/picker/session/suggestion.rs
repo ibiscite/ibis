@@ -347,7 +347,7 @@ impl PickerSession {
             && !self.opening.explicit_library
             && (self.opening.ready() || self.opening.library.is_none())
             && !self.has_citation()
-            && self.held.is_none()
+            && self.draft.held.is_none()
             && self.scope().is_some_and(|scope| scope.project.is_none())
     }
 

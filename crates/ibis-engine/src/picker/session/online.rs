@@ -1108,7 +1108,7 @@ impl PickerSession {
                 let (undo, item) = self.online.undo.clone().ok_or_else(required)?;
                 let undone = engine.call::<methods::UndoLookup>(UndoRequest { undo }, cancel)?.data;
                 self.online.undo = None;
-                self.added.retain(|entry| Some(&entry.row.id) != item.as_ref());
+                self.draft.added.retain(|entry| Some(&entry.row.id) != item.as_ref());
                 // An earlier step would put back the reference that just left the library.
                 self.undo = None;
                 self.redo = None;

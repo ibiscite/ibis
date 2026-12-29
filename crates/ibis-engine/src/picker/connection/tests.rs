@@ -1979,7 +1979,9 @@ fn checking_the_library_keeps_the_live_draft_and_its_undo_history() {
         .iter()
         .find(|entry| entry.row.id == original.row.id)
         .unwrap();
-    assert_eq!(restored.details, original.details);
+    // Undo takes back what the step did. What was written by hand since then stays.
+    assert_eq!(restored.details, continued);
+    assert_ne!(undone.keep_order, returned.keep_order);
 }
 
 /// Opens the picker over a document of an invented app, or over none.

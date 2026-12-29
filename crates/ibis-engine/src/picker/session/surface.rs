@@ -31,7 +31,8 @@ impl super::PickerSession {
             return self.rows().find(|row| row.is_reference() && &row.id == item);
         }
         let item = self.chosen.as_ref()?;
-        self.added
+        self.draft
+            .added
             .iter()
             .find(|entry| &entry.row.id == item)
             .map(|entry| &entry.row)

@@ -18,6 +18,7 @@ impl PickerSession {
         }
         let base = scope.format.as_deref().and_then(outputs::find);
         let held = self
+            .draft
             .held
             .as_deref()
             .or(self.opening.document_format.as_deref())
@@ -73,7 +74,7 @@ impl PickerSession {
             ),
             FormatFrom::Editor | FormatFrom::GoogleDocs => return Err(ErrorCode::Usage.into()),
         };
-        if self.opening.document_format.is_some() && self.held.is_none() {
+        if self.opening.document_format.is_some() && self.draft.held.is_none() {
             reason = w("picker-why-manuscript", &[("format", &name(current))]);
         } else if held.is_some() {
             reason = w("picker-why-held", &[("format", &name(current)), ("reason", &reason)]);

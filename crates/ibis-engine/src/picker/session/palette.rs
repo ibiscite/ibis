@@ -63,7 +63,7 @@ impl PickerSession {
         let feedback = match &intent {
             Intent::Toggle { item, .. } if self.added_index(item, None).is_some() => "palette-removed",
             Intent::Toggle { .. } => "palette-added",
-            Intent::ToggleKeepOrder {} if self.keep_order => "palette-style-order",
+            Intent::ToggleKeepOrder {} if self.draft.keep_order => "palette-style-order",
             Intent::ToggleKeepOrder {} => "palette-your-order",
             Intent::Undo => "palette-undone",
             Intent::Redo => "palette-redone",
@@ -142,7 +142,7 @@ impl PickerSession {
             && found.is_none_or(|found| found.hidden.is_none())
             && filter_tokens(&self.query).next().is_none();
         let mut actions = if listens {
-            named(screen, &self.query, !self.added.is_empty(), language)
+            named(screen, &self.query, !self.draft.added.is_empty(), language)
         } else {
             Vec::new()
         };
