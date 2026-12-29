@@ -9,7 +9,7 @@
 //! later line says what happened since. Only the first has to reach the disk in
 //! time: without a later one, the document itself is asked what stands there.
 use crate::Cancellation;
-use crate::write::change::now;
+use crate::write::change::{self, now};
 use crate::write::{Locked, Proposals, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::write::{Became, Claim};
@@ -503,6 +503,12 @@ pub(crate) struct Logbook {
     dir: PathBuf,
 }
 
+/// No halfway merge holds a file of these steps.
+fn may_write(files: &Locked, steps: &[Step]) -> Result<(), WriteError> {
+    let mut held = steps.iter().filter_map(|step| step.document.file());
+    held.try_for_each(|file| change::may_write(files, file))
+}
+
 impl Logbook {
     pub fn beside(settings: &Path) -> Self {
         Self {
@@ -771,17 +777,18 @@ impl Logbook {
     }
 
     /// Make the change in files, which nobody else of Ibis writes to while the
-    /// caller has `_files`. `check` is the caller's last look. When one spot
+    /// caller has `files`. `check` is the caller's last look. When one spot
     /// differs, nothing starts. When one differs later, what doesn't need it
     /// goes on, and the record says what became of each step. An error means
     /// that nothing was done.
     pub fn make(
         &self,
-        _files: &Locked,
+        files: &Locked,
         change: Change,
         check: &dyn Fn() -> Result<(), WriteError>,
     ) -> Result<Fingerprint, WriteError> {
         self.known()?;
+        may_write(files, &change.steps)?;
         for step in &change.steps {
             if step
                 .document
@@ -908,6 +915,7 @@ impl Logbook {
         let ours = |edit: &Edit, state: &State| state.stands() && edit.has_way_back();
         let undoable = |record: &Record| !record.under_way() && record.undoable();
         let mut record = self.record(id).filter(undoable).ok_or(WriteProblem::Changed)?;
+        may_write(files, &record.change.steps)?;
         let was = record.states.clone();
         let steps = record.change.steps.clone();
         let mut marks = vec![None; steps.len()];
