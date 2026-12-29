@@ -92,10 +92,10 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     /// The whole page in every style the place offers, so that a change is at once.
     private func formatSheet() async {
         guard !setup.cited.isEmpty, let place = setup.place else { return }
-        let revision = setup.dips
-        for style in place.styles where setup.papers[style.output] == nil {
-            guard let paper = await paper(setup.cited, output: style.output) else { continue }
-            guard !Task.isCancelled, setup.dips == revision, !setup.cited.isEmpty else { return }
+        let cited = setup.cited
+        for style in place.styles where setup.papers[style.output]?.citations.count != cited.count {
+            guard let paper = await paper(cited, output: style.output) else { continue }
+            guard !Task.isCancelled, setup.cited == cited else { return }
             setup.papers[style.output] = paper
         }
     }
@@ -236,15 +236,15 @@ final class WelcomeSetup: ObservableObject {
                 let result = try await engine.requestWelcomeStep(WelcomeRequest(action: action, state: state))
                 try Task.checkCancellation()
                 let landedNow = result.state.cited != cited
-                if landedNow {
-                    papers.removeAll()
-                    dips += 1
-                }
+                if landedNow { papers.removeAll() }
                 problem = nil
                 withAnimation(animation) {
                     self.state = result.state
                     if result.state.question || !result.state.opening { self.sceneTime = WelcomeStage.end }
                 }
+                // Publishing dips starts the formatting task. It must see
+                // the citation that just landed, even on its first request.
+                if landedNow { dips += 1 }
                 if landedNow, let entry = cited.first(where: { $0.moment == self.step }) {
                     AccessibilityNotification.Announcement(sentence(entry.text)).post()
                 }
