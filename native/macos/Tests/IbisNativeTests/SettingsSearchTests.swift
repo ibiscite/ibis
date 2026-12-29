@@ -13,9 +13,9 @@ final class SettingsSearchTests: XCTestCase {
         _ = try await client.setPreference(.density, .string("small"))
         let model = SettingsModel(engine: client) { _ in }
         let file = fixture.root.appendingPathComponent("Invented settings.json")
-        model.backup(file, importing: true)
+        model.enter(.importSettings, file.path)
         try await eventually { !model.busy && model.problem != nil }
-        model.backup(file, importing: false)
+        model.enter(.exportSettings, file.path)
         try await eventually(observed: model.problem) { !model.busy && model.notice != nil }
         XCTAssertNil(model.problem)
         model.choose(.shortcuts)
@@ -28,9 +28,9 @@ final class SettingsSearchTests: XCTestCase {
         try fixture.identifyDaemon()
         let model = SettingsModel(engine: fixture.client()) { _ in }
         model.read()
-        model.setUnpaywallEmail("earlier@example.org")
-        model.setUnpaywallEmail("latest@example.org")
-        try await eventually { !model.busy && model.saved?.unpaywallEmail == "latest@example.org" }
+        model.enter(.unpaywallEmail, "earlier@example.org")
+        model.enter(.unpaywallEmail, "latest@example.org")
+        try await eventually { !model.busy && model.saved?.rowStates?.first { $0.row == .unpaywallEmail }?.text == "latest@example.org" }
     }
 
     func testRejectedEmailKeepsSettingsAndShowsTheReason() async throws {
@@ -43,10 +43,10 @@ final class SettingsSearchTests: XCTestCase {
         let before = model.saved
         let invalid = "invented address"
         do {
-            _ = try await engine.setUnpaywallEmail(invalid)
+            _ = try await engine.changeSettings(.enter(entry: .unpaywallEmail, text: invalid))
             XCTFail("Invalid address accepted")
         } catch let error as EngineClient.Rejected {
-            model.setUnpaywallEmail(invalid)
+            model.enter(.unpaywallEmail, invalid)
             try await eventually { !model.busy }
             XCTAssertEqual(model.saved, before)
             XCTAssertEqual(model.problem, error.data.text)
@@ -157,18 +157,18 @@ final class SettingsSearchTests: XCTestCase {
         let client = fixture.client()
         let file = fixture.root.appendingPathComponent("Invented settings.json")
         _ = try await client.setPreference(.density, .string("small"))
-        _ = try await client.backupSettings(file, importing: false)
+        _ = try await client.changeSettings(.enter(entry: .exportSettings, text: file.path))
         _ = try await client.setPreference(.density, .string("medium"))
         let model = SettingsModel(engine: client) { _ in }
 
-        model.backup(file, importing: true)
+        model.enter(.importSettings, file.path)
         try await eventually { !model.busy && model.resetUndo != nil }
         XCTAssertEqual(model.saved?.preferences.density, .small)
         model.undoReset()
         try await eventually { !model.busy && model.saved?.preferences.density == .medium }
         XCTAssertNil(model.resetUndo)
 
-        model.backup(file, importing: true)
+        model.enter(.importSettings, file.path)
         try await eventually { !model.busy && model.resetUndo != nil }
         let undo = try XCTUnwrap(model.resetUndo)
         _ = try await client.setPreference(.textSize, .string("larger"))

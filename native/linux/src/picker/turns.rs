@@ -707,7 +707,7 @@ impl Picker {
         let discovering = matches!(turn, Turn::Discover);
         let reading_settings = discovering || matches!(turn, Turn::ReadSettings);
         let copying_recent = matches!(turn, Turn::CopyRecent(..));
-        let updating_unpaywall_email = matches!(turn, Turn::ChangeSettings(Change::SetUnpaywallEmail { .. }));
+        let entering_text = matches!(turn, Turn::ChangeSettings(Change::Enter { .. }));
         let clearing_history = matches!(turn, Turn::ChangeSettings(Change::ClearHistory {}));
         let reading_format = matches!(
             turn,
@@ -1118,8 +1118,8 @@ impl Picker {
                     }
                 }
                 Ok(Reply::Settings(saved)) => {
-                    if updating_unpaywall_email && let Some(view) = picker.settings.get() {
-                        view.unpaywall_email_finished(true);
+                    if entering_text && let Some(view) = picker.settings.get() {
+                        view.text_finished(true);
                     }
                     picker.settings_saved(&saved);
                     if clearing_history {
@@ -1411,9 +1411,9 @@ impl Picker {
                         if let Some(view) = picker.welcome.get() {
                             view.unavailable();
                         }
-                    } else if updating_unpaywall_email {
+                    } else if entering_text {
                         if let Some(view) = picker.settings.get() {
-                            view.unpaywall_email_finished(false);
+                            view.text_finished(false);
                         }
                     } else if changing_preference {
                         if let Some(view) = picker.settings.get() {

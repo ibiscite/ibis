@@ -93,8 +93,8 @@ impl Welcome {
             .action_name("app.welcome-shortcut")
             .build();
         for row in &spec.ready {
-            match row.id {
-                RowId::Shortcut => {
+            match (&row.control, &row.binding) {
+                (Control::Shortcut { .. }, _) => {
                     let shown = opening_shortcut(row, words);
                     if Compositor::current() != Compositor::Hyprland {
                         shown.add_suffix(&configure);
@@ -102,12 +102,12 @@ impl Welcome {
                     ready.add(&shown);
                     shortcut = Some(shown);
                 }
-                RowId::PasteAccess => {
+                (_, Binding::Native { key: Native::PasteAccess }) => {
                     let paste = PasteAccess::new(row, words, &window, allow.clone());
                     ready.add(&paste.row);
                     access = Some(paste);
                 }
-                RowId::LoginItem => ready.add(&login::row(row, words, &window, Rc::new(|_, _| {}))),
+                (_, Binding::Native { key: Native::LoginItem }) => ready.add(&login::row(row, words, &window, Rc::new(|_, _| {}))),
                 _ => unreachable!("unhandled Ready row"),
             }
         }

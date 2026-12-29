@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn declare_project(subcommand: Command) -> Command {
+pub(super) fn declare_project(_: Method, subcommand: Command) -> Command {
     subcommand
         .after_help(
             "Each exact key is reported as in the file, missing, repeated, doubtful or not checkable.\n\
@@ -252,7 +252,7 @@ pub(super) fn verify<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     ))
 }
 
-pub(super) fn declare_import_preflight(subcommand: Command) -> Command {
+pub(super) fn declare_import_preflight(_: Method, subcommand: Command) -> Command {
     subcommand.arg(
         Arg::new("input")
             .value_name("FILE")
@@ -268,7 +268,7 @@ pub(super) fn import_preflight<R: BufRead>(run: Run<'_, R>) -> Result<Step, Fail
     Ok(Step::Ask(json!({"file":file})))
 }
 
-pub(super) fn declare_authorities(subcommand: Command) -> Command {
+pub(super) fn declare_authorities(_: Method, subcommand: Command) -> Command {
     subcommand
         .after_help(
             "Reads full case citations, Id., short forms such as Vale, 512 U.S. at 106, supra, U.S.C. and\n\
@@ -307,7 +307,7 @@ pub(super) fn authorities<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> 
     })))
 }
 
-pub(super) fn declare_trials(subcommand: Command) -> Command {
+pub(super) fn declare_trials(_: Method, subcommand: Command) -> Command {
     subcommand
         .after_help(
             "Reads registration numbers with their registry's prefix: ClinicalTrials.gov (NCT), ISRCTN,\n\
@@ -334,7 +334,7 @@ pub(super) fn trials<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     })))
 }
 
-pub(super) fn declare_format(subcommand: Command) -> Command {
+pub(super) fn declare_format(_: Method, subcommand: Command) -> Command {
     subcommand
         .arg(
             Arg::new("document")
@@ -376,7 +376,7 @@ pub(super) fn format<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     })))
 }
 
-pub(super) fn declare_correct_pages(subcommand: Command) -> Command {
+pub(super) fn declare_correct_pages(_: Method, subcommand: Command) -> Command {
     subcommand
         .arg(
             Arg::new("document")
@@ -421,7 +421,7 @@ pub(super) fn correct_pages<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure
     Ok(Step::Ask(params))
 }
 
-pub(super) fn declare_reference_set(subcommand: Command) -> Command {
+pub(super) fn declare_reference_set(_: Method, subcommand: Command) -> Command {
     subcommand
         .arg(
             Arg::new("set")

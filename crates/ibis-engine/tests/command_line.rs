@@ -66,8 +66,6 @@ const COMMANDS: &[(&str, &str)] = &[
         "settings set",
         "enable-online-lookup settings/change picker/change-format",
     ),
-    ("settings import", "settings/import"),
-    ("settings export", "settings/export"),
     ("agents", "settings/ai settings/ai-change"),
     ("obsidian", "system/integration"),
     ("repair", "system/maintenance"),

@@ -133,8 +133,8 @@ removes finished worktrees and builds nobody used for three days, and keeps the 
 On a Mac, `bash scripts/mac-main.sh --install` tests main every hour while nobody
 uses the computer, and `--uninstall` stops it.
 
-Check for 20 GB of free disk. `scripts/dev.sh` waits for its turn to build, then runs
-tests without the turn. Set `CARGO_BUILD_JOBS` to choose the worker count.
+`scripts/dev.sh` waits for its turn to build, starts nothing under 20 GB of free disk and
+ends a build under 15. A whole test suite keeps the turn; tests chosen by name don't. Set `CARGO_BUILD_JOBS` to choose the worker count.
 
 Releases: [docs/releasing.md](docs/releasing.md). AI apps:
 [docs/connect-assistants.md](docs/connect-assistants.md).

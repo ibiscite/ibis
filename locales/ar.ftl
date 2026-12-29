@@ -82,7 +82,6 @@ reason-duplicate-record = لسجلّين مرسلين مع الطلب المعر
 reason-rejected-record = سجل مرسل مع الطلب ليس CSL-JSON صالحًا، لذا لا يستشهد Ibis بأي سجل بدلًا من إسقاطه.
 reason-no-attachment-text = لا يستطيع Ibis قراءة نص هذا المرفق: لم يفهرسه Zotero، أو أنه رابط، أو أن ملفه مفقود أو تالف أو لا يستطيع Ibis قراءته.
 reason-no-pdf-text = لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.
-reason-pdf-indexing = يجهّز Ibis نص ملف PDF هذا. تحقّق من حالة فهرسة PDF، ثم افتح المرفق مجددًا.
 reason-import-format = اختر ملف BibTeX أو RIS أو EndNote XML.
 reason-no-such-pages = لا نص في هذا المرفق لتلك الصفحات، أو أن بداية صفحاته غير معروفة.
 reason-quote-not-found = لم يُعثر على هذه الكلمات معًا في صفحة PDF. تحقّق من الصياغة أو ابحث في PDF عن عبارة أقصر.
@@ -397,7 +396,6 @@ picker-format-label = تنسيق الاستشهاد
 picker-group-library = المجموعة { $id }
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = تراجع عن إلحاق قائمة المراجع لـ { $project }
-picker-project-undone = استُعيدت قائمة المراجع لـ { $project }.
 picker-project-missing =
     { $count ->
         [zero] لم يُضف «{ $title }» بعد إلى قائمة المراجع لـ { $project }.
@@ -3012,7 +3010,10 @@ home-library-kind-zotero = مكتبة Zotero
 home-library = المكتبة
 home-library-kind-file = ملف المكتبة
 home-library-checked-never = لم يُفحص بعد
-home-library-checked-today = فُحص اليوم
+home-library-checked-today = { $part ->
+    [0] فُحص اليوم
+   *[other] فُحص جزء منها اليوم
+}
 home-library-references = { $count ->
     [zero] لا مراجع
     [one] مرجع واحد
@@ -3029,13 +3030,23 @@ home-library-unread = { $count ->
     [many] تعذّرت قراءة { $count } مدخلًا
    *[other] تعذّرت قراءة { $count } مدخل
 }
-home-library-checked-days = { $count ->
-    [zero] فُحص اليوم
-    [one] فُحص أمس
-    [two] فُحص قبل يومين
-    [few] فُحص قبل { $count } أيام
-    [many] فُحص قبل { $count } يومًا
-   *[other] فُحص قبل { $count } يوم
+home-library-checked-days = { $part ->
+    [0] { $count ->
+        [zero] فُحص اليوم
+        [one] فُحص أمس
+        [two] فُحص قبل يومين
+        [few] فُحص قبل { $count } أيام
+        [many] فُحص قبل { $count } يومًا
+       *[other] فُحص قبل { $count } يوم
+    }
+   *[other] { $count ->
+        [zero] فُحص جزء منها اليوم
+        [one] فُحص جزء منها أمس
+        [two] فُحص جزء منها قبل يومين
+        [few] فُحص جزء منها قبل { $count } أيام
+        [many] فُحص جزء منها قبل { $count } يومًا
+       *[other] فُحص جزء منها قبل { $count } يوم
+    }
 }
 maintenance-repair-title = هل تريد إصلاح Ibis؟
 maintenance-repair-line = سينفّذ Ibis ما يلي:
@@ -3149,7 +3160,10 @@ home-library-checked = { $changes ->
     [many] { $changes } تغييرًا للمراجعة
    *[other] { $changes } تغيير للمراجعة
 }، { $findings ->
-    [0] لم يُعثر على شيء آخر.
+    [0] { $part ->
+        [0] لم يُعثر على شيء آخر.
+       *[other] لا نتائج أخرى فيما فُحص.
+    }
     [zero] لم يُعثر على شيء آخر.
     [one] نتيجة أخرى واحدة.
     [two] نتيجتان أخريان.
@@ -3579,8 +3593,6 @@ cli-outline-too-large = لا نص: يتجاوز حد القراءة في Ibis
 cli-outline-not-yet = لا نص: لا يستطيع Ibis قراءة الملف بعد
 cli-outline-missing = لا نص: لا ملف في الموضع المحدّد في المكتبة
 cli-outline-not-local = لا نص: ليس ملفًا محليًا عاديًا، فقد يكون رابطًا أو ملفًا على الإنترنت فقط
-cli-outline-cloud-only = لا نص: الملف متاح عبر الإنترنت فقط. نزّله هنا ثم حاول مجددًا
-cli-outline-not-downloaded = لا نص: لم ينزّل Zotero الملف. افتحه مرة في Zotero ثم حاول مجددًا
 cli-outline-not-pdf = لا نص: الملف ليس PDF
 cli-outline-damaged = لا نص: ملف PDF تالف
 cli-outline-locked = لا نص: يتطلب فتح PDF كلمة سر
@@ -3627,7 +3639,6 @@ cli-key-empty = لا يمكن ترك مفتاح الاستشهاد فارغًا.
 cli-styles-showing = المعروض { $shown } من { $total } نمط. للتضييق: ibis styles WORDS
 cli-project-unreadable = تعذّرت قراءة { $name }: { $reason }.
 cli-project-appended = أُضيفت مدخلات إلى { $name } عددها { $count }. رمز التراجع: { $undo }
-cli-project-undone = استُعيد { $name } إلى حالته قبل الإضافة.
 cli-project-damaged = تعذّرت قراءة { $name } بالكامل. تحقق من السطر { $lines }.
 cli-warning-text-kept = تعذّر تحويل { $subject } بالكامل. يستخدم Ibis النص الأصلي
 cli-warning-date = تعذّر تحويل { $subject } بالكامل. حُفظ المرجع، فتحقق من التاريخ قبل الاستشهاد

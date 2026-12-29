@@ -5096,6 +5096,47 @@ fn add_behind_a_search_stages_only_the_new_match() {
 }
 
 #[test]
+fn undo_and_redo_keep_what_was_written_by_hand_and_take_back_only_their_step() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    let edit = |picker: &mut PickerSession, state: &PickerState, page: &str| {
+        let entry = &state.citation[0];
+        let details = json!({"locator":{"term":"page","value":page}});
+        act(
+            picker,
+            &engine,
+            json!({"intent":"details","target":entry.edit_target,"details":details}),
+        )
+    };
+    let shelf = |state: &PickerState| -> Vec<(String, Option<String>)> {
+        let page = |entry: &PickerEntry| entry.details.locator.as_ref().map(|page| page.value.clone());
+        let added = state.citation.iter().filter(|entry| entry.added);
+        added.map(|entry| (entry.row.title.clone(), page(entry))).collect()
+    };
+    for words in ["vale", "fen"] {
+        typed(&mut picker, &engine, words);
+        act(&mut picker, &engine, json!({"intent":"add"}));
+    }
+    let both = picker.state(&engine);
+    let written = edit(&mut picker, &both, "17");
+    let one = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(shelf(&one), shelf(&written)[..1], "the page stays with its paper");
+    let again = act(&mut picker, &engine, json!({"intent":"redo"}));
+    assert_eq!(shelf(&again), shelf(&written));
+    // The same for a paper taken out.
+    let second = &again.citation[1];
+    let out = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"remove","item":second.row.id,"occurrence":second.edit_target.occurrence}),
+    );
+    let written = edit(&mut picker, &out, "18");
+    let back = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(shelf(&back)[0], shelf(&written)[0]);
+    assert_eq!(shelf(&back).len(), 2);
+}
+
+#[test]
 fn shift_return_ahead_of_the_screen_adds_the_one_clear_match_or_says_so() {
     let (_dir, engine) = library(vec![
         json!({"id":"garden","title":"Lantern gardens","author":[{"family":"Vale"}],"type":"book"}),

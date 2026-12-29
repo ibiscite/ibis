@@ -39,10 +39,7 @@ pub(crate) fn choices(engine: &Engine, request: ChoicesRequest, cancel: &Cancell
         .as_ref()
         .and_then(|loaded| loaded.cites().ok())
         .unwrap_or(&defaults);
-    let style = match crate::format::documents(settings).output {
-        OutputSpec::Csl { style } => style,
-        _ => crate::outputs::DEFAULT_STYLE.into(),
-    };
+    let style = crate::outputs::document_style(settings);
     let cites_as = request.app.and_then(|app| {
         let chosen = crate::format::choose(settings, Some(&AppId::named(&app, crate::SYSTEM)));
         chosen.writing.is_none().then_some(chosen.output)

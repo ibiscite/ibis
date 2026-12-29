@@ -291,7 +291,6 @@ public sealed partial class PickerWindow
             case PickerActionId.ChooseManuscript:
                 ChooseManuscript();
                 break;
-            case PickerActionId.Library:
             case PickerActionId.ChooseLibrary:
                 if (practiceOwner is { } welcome)
                 {
@@ -376,6 +375,7 @@ public sealed partial class PickerWindow
             case PickerActionId.CheckCopiedCitation:
                 CheckClipboardCitations(id);
                 break;
+            case PickerActionId.Library:
             case PickerActionId.OpenIbisWindow:
                 OpenIbisWindow();
                 break;

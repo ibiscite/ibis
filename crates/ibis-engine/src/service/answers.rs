@@ -152,6 +152,7 @@ pub(crate) fn bib(
         BibResult::Checked { findings } if !findings.is_empty() => ExitCode::Findings,
         BibResult::Preview(change) | BibResult::Applied(change) if !change.missing.is_empty() => ExitCode::Findings,
         BibResult::Refused { .. } => ExitCode::Findings,
+        BibResult::Undone { claims, .. } if ibis_core::contract::write::Claim::none_back(claims) => ExitCode::Findings,
         _ => ExitCode::Ok,
     };
     Ok(DispatchResult {

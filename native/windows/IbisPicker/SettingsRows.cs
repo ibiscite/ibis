@@ -53,10 +53,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private SettingsLibrarySourceId? fileAfterMenu;
     private bool closed;
     private int pendingPreferences;
-    private TextBox? emailField;
-    private string shownEmail = "";
-    private bool savingEmail;
-    private bool closeAfterEmail;
+    private readonly List<TextRow> texts = [];
+    private bool closeAfterText;
     private SettingsRowId? recording;
     private SettingsRowId? pendingKey;
     // General and Shortcuts both show the opening shortcut; each page has its own controls.
@@ -233,28 +231,30 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             },
             onText: text =>
             {
-                var email = new TextBox
+                var field = new TextBox
                 {
                     PlaceholderText = text.Placeholder is { } id ? Text(id) : "",
                     IsEnabled = false,
                     MinWidth = 180,
+                    InputScope = Keys(text.Typed),
                 };
-                AutomationProperties.SetName(email, label);
-                emailField = email;
-                email.KeyDown += (_, args) =>
+                AutomationProperties.SetName(field, label);
+                var line = new TextRow(row.Id, text.Entry, field);
+                texts.Add(line);
+                field.KeyDown += (_, args) =>
                 {
                     if (args.Key != Windows.System.VirtualKey.Enter)
                         return;
                     args.Handled = true;
-                    SaveEmail();
+                    Save(line);
                 };
-                email.LostFocus += (_, _) => SaveEmail();
-                preferences.Add(new PreferenceRow(row.EnabledWhen, email, _ =>
+                field.LostFocus += (_, _) => Save(line);
+                preferences.Add(new PreferenceRow(row.EnabledWhen, field, _ =>
                 {
-                    if (email.FocusState == FocusState.Unfocused && email.Text == shownEmail)
-                        email.Text = shownEmail = saved?.UnpaywallEmail ?? "";
+                    if (field.FocusState == FocusState.Unfocused && !line.Changed)
+                        line.Show(saved);
                 }));
-                card.Content = focus = email;
+                card.Content = focus = field;
             },
             onAction: action =>
             {
@@ -331,25 +331,50 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     internal bool CanClose()
     {
-        if (!savingEmail && (emailField is null || emailField.Text == shownEmail))
+        // A field that can't be saved now must not keep the window open for ever.
+        var waiting = texts.Where(line => line.Saving || line.Changed && editable && line.Field.IsEnabled).ToArray();
+        if (waiting.Length == 0)
             return true;
-        // Nothing can be saved now, and the window must not stay for ever.
-        if (!savingEmail && (!editable || emailField?.IsEnabled != true))
-            return true;
-        closeAfterEmail = true;
-        SaveEmail();
+        closeAfterText = true;
+        foreach (var line in waiting)
+            Save(line);
         return false;
     }
 
-    private void SaveEmail()
+    /// <summary>A line of text saved with Enter or when the person leaves it.</summary>
+    /// <summary>The keys a touch keyboard offers.</summary>
+    internal static InputScope Keys(SettingsTextKind typed) => new()
     {
-        if (savingEmail || closed || !editable || emailField is not { IsEnabled: true } email || email.Text == shownEmail)
+        Names =
+        {
+            new InputScopeName(typed switch
+            {
+                SettingsTextKind.Email => InputScopeNameValue.EmailSmtpAddress,
+                SettingsTextKind.Address => InputScopeNameValue.Url,
+                SettingsTextKind.Secret => InputScopeNameValue.Password,
+                _ => InputScopeNameValue.Default,
+            }),
+        },
+    };
+
+    private sealed record TextRow(SettingsRowId Row, SettingsEntry Entry, TextBox Field)
+    {
+        private string shown = "";
+        internal bool Saving { get; set; }
+        internal bool Changed => Field.Text != shown;
+        internal void Show(SettingsResult? saved) =>
+            Field.Text = shown = saved?.RowStates?.FirstOrDefault(state => state.Row == Row)?.Text ?? "";
+    }
+
+    private void Save(TextRow line)
+    {
+        if (line.Saving || closed || !editable || !line.Field.IsEnabled || !line.Changed)
             return;
-        savingEmail = true;
+        line.Saving = true;
         pendingPreferences++;
-        email.IsEnabled = false;
+        line.Field.IsEnabled = false;
         ShowProblem(null);
-        submit(this, new SettingsChangeRequestSetUnpaywallEmail(email.Text));
+        submit(this, new SettingsChangeRequestEnter(line.Entry, line.Field.Text));
     }
 
     private async void RunDialog(Func<Task> show)
@@ -933,7 +958,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (!connected)
         {
             pendingPreferences = 0;
-            savingEmail = closeAfterEmail = false;
+            closeAfterText = false;
+            foreach (var line in texts)
+                line.Saving = false;
             pendingKey = null;
             openingPending = false;
             clearingHistory = false;
@@ -997,16 +1024,17 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             finished?.Invoke(problem is null);
             ShowProblem(problem);
         }
-        else if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetAppDelivery)
+        else if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestEnter or SettingsChangeRequestSetAppDelivery)
         {
             pendingPreferences = Math.Max(0, pendingPreferences - 1);
             bool close = false;
-            if (request is SettingsChangeRequestSetUnpaywallEmail)
+            if (request is SettingsChangeRequestEnter entered && texts.Find(line => line.Entry == entered.Entry) is { } line)
             {
-                close = closeAfterEmail && problem is null;
-                savingEmail = closeAfterEmail = false;
-                if (!closed && problem is null && emailField is { } email)
-                    email.Text = shownEmail = saved?.UnpaywallEmail ?? "";
+                line.Saving = false;
+                if (!closed && problem is null)
+                    line.Show(saved);
+                close = closeAfterText && problem is null && !texts.Exists(other => other.Saving);
+                closeAfterText = closeAfterText && problem is null && !close;
             }
             if (!closed)
             {
@@ -1126,7 +1154,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     row.Show(state.Preferences);
                 bool condition = true;
                 row.EnabledWhen?.Match(onOn: on => condition = saved is { } state && Flag(state.Preferences, on.Key));
-                row.Control.IsEnabled = editable && condition && !(savingEmail && row.Control == emailField);
+                row.Control.IsEnabled = editable && condition && !texts.Exists(line => line.Saving && line.Field == row.Control);
             }
         }
         finally

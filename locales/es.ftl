@@ -104,7 +104,6 @@ reason-duplicate-record = Dos registros de la solicitud tienen el mismo identifi
 reason-rejected-record = Uno de los registros de la solicitud no es válido en CSL-JSON. Ibis no citará ninguno para evitar dejar ese registro fuera.
 reason-no-attachment-text = Ibis no puede leer el texto del adjunto. Puede ser un enlace, un archivo sin indexar en Zotero o un archivo dañado, ausente o incompatible.
 reason-no-pdf-text = Este PDF no contiene texto en el que buscar. Puede ser un documento escaneado que necesite reconocimiento óptico de caracteres (OCR).
-reason-pdf-indexing = Ibis está preparando el texto de este PDF. Comprueba el estado de la indexación y vuelve a abrir el adjunto.
 reason-import-format = Elige un archivo BibTeX, RIS o EndNote XML.
 reason-no-such-pages = El adjunto no contiene texto para esas páginas o Ibis no sabe dónde empiezan.
 reason-quote-not-found = No se han encontrado esas palabras juntas en una página del PDF. Comprueba el texto o busca un fragmento más corto.
@@ -1141,7 +1140,6 @@ key-remove-from-citation = Eliminar de la cita
 row-et-al = et al.
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = Deshacer la incorporación de referencias a la bibliografía de { $project }
-picker-project-undone = Se restauró la bibliografía de { $project }.
 picker-project-missing =
     { $count ->
         [0] «{ $title }» aún no está en la bibliografía de { $project }.
@@ -2959,7 +2957,10 @@ home-library-kind-zotero = Biblioteca de Zotero
 home-library = Biblioteca
 home-library-kind-file = Archivo de biblioteca
 home-library-checked-never = Sin comprobar
-home-library-checked-today = Comprobada hoy
+home-library-checked-today = { $part ->
+    [0] Comprobada hoy
+   *[other] Comprobada en parte hoy
+}
 home-library-references = { $count ->
     [one] Una referencia
     [many] { $count } referencias
@@ -2970,10 +2971,17 @@ home-library-unread = { $count ->
     [many] No se pueden leer { $count } entradas
    *[other] No se pueden leer { $count } entradas
 }
-home-library-checked-days = { $count ->
-    [one] Comprobada ayer
-    [many] Comprobada hace { $count } días
-   *[other] Comprobada hace { $count } días
+home-library-checked-days = { $part ->
+    [0] { $count ->
+        [one] Comprobada ayer
+        [many] Comprobada hace { $count } días
+       *[other] Comprobada hace { $count } días
+    }
+   *[other] { $count ->
+        [one] Comprobada en parte ayer
+        [many] Comprobada en parte hace { $count } días
+       *[other] Comprobada en parte hace { $count } días
+    }
 }
 maintenance-repair-title = ¿Reparar Ibis?
 maintenance-repair-line = Ibis hará lo siguiente:
@@ -3075,7 +3083,10 @@ home-library-checked = { $changes ->
     [many] { $changes } cambios por revisar
    *[other] { $changes } cambios por revisar
 }, { $findings ->
-    [0] no se encontró nada más.
+    [0] { $part ->
+        [0] no se encontró nada más.
+       *[other] nada más en lo que se comprobó.
+    }
     [one] 1 hallazgo más.
     [many] { $findings } hallazgos más.
    *[other] { $findings } hallazgos más.
@@ -3496,8 +3507,6 @@ cli-outline-too-large = sin texto: supera el tamaño que admite Ibis
 cli-outline-not-yet = sin texto: Ibis aún no puede leer este archivo
 cli-outline-missing = sin texto: falta el archivo en la ubicación indicada
 cli-outline-not-local = sin texto: no es un archivo local normal, puede ser un enlace o estar solo en línea
-cli-outline-cloud-only = sin texto: el archivo solo está en línea. Descárgalo en este equipo y reintenta
-cli-outline-not-downloaded = sin texto: Zotero no ha descargado el archivo. Ábrelo en Zotero y reintenta
 cli-outline-not-pdf = sin texto: el archivo no es PDF
 cli-outline-damaged = sin texto: PDF dañado
 cli-outline-locked = sin texto: el PDF requiere contraseña
@@ -3544,7 +3553,6 @@ cli-key-empty = La clave de cita no puede estar vacía.
 cli-styles-showing = Se muestran { $shown } de { $total } estilos. Filtra con ibis styles WORDS
 cli-project-unreadable = No se pudo leer { $name }: { $reason }.
 cli-project-appended = Se añadieron { $count } entradas a { $name }. Token para deshacer: { $undo }
-cli-project-undone = Se restauró { $name } al estado previo a la adición.
 cli-project-damaged = No se pudo leer todo { $name }. Revisa la línea { $lines }.
 cli-warning-text-kept = no se pudo convertir todo { $subject }. Ibis usa el texto original
 cli-warning-date = no se convirtió todo { $subject }. Ibis conservó la referencia. Comprueba la fecha antes de citar
