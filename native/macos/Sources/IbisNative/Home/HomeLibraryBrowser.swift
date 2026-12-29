@@ -45,8 +45,8 @@ struct HomeLibraryBrowser: View {
                     if narrow && store.libraryPane != nil { notices }
                 }
             }
-            .sheet(isPresented: $store.showingReadingWeek, onDismiss: store.closeReadingWeek) {
-                ReadingWeekSheet(store: store)
+            .sheet(item: $store.ability, onDismiss: store.closeAbility) { ability in
+                ShownRowsSheet(store: store, ability: ability)
             }
             .onChange(of: store.libraryPane) { _, pane in
                 if pane == nil, store.librarySearch?.hasFocus != true { listFocused = true }
@@ -298,8 +298,8 @@ struct HomeLibraryActions: View {
         }
         HomeReferenceActions(store: store, library: library, items: store.selectedItems, toolbar: true)
         Button(words.selectAll, action: store.selectAllLibraryItems).disabled(!library.canSelectAll)
-        if let title = words.readingWeek {
-            Button(title, action: store.showReadingWeek).disabled(store.busy)
+        ForEach(words.abilities) { ability in
+            Button(ability.title) { store.show(ability) }.disabled(store.busy)
         }
         if let undo = library.undo {
             Button(undo.label) { store.changeLibrary(.undo(change: undo.change)) }
@@ -321,33 +321,39 @@ struct HomeLibraryActions: View {
     }
 }
 
-private struct ReadingWeekSheet: View {
+extension AbilityOffer: Identifiable {}
+
+/// What an ability shows, whichever it is.
+private struct ShownRowsSheet: View {
     @ObservedObject var store: HomeStore
-    @State private var commentsOnly = false
+    let ability: AbilityOffer
+    @State private var onlyNotes = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
             HStack {
-                Text(store.library?.words.readingWeek ?? "").font(.headline)
+                Text(ability.title).font(.headline)
                 Spacer()
                 Button(PickerWords.text(.done)) { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            if let week = store.readingWeek {
-                let marks = week.marks.filter { !commentsOnly || $0.comment != nil }
-                Toggle(week.filter, isOn: $commentsOnly)
-                if let notice = week.notice { Text(notice).foregroundStyle(.secondary) }
-                if marks.isEmpty {
-                    Text(week.empty).frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let shown = store.shownRows {
+                let rows = shown.rows.filter { !onlyNotes || $0.note != nil }
+                if let label = shown.onlyNotes { Toggle(label, isOn: $onlyNotes) }
+                if let notice = shown.notice { Text(notice).foregroundStyle(.secondary) }
+                if rows.isEmpty {
+                    Text(shown.empty).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    List(marks, id: \.uri) { mark in
+                    List(Array(rows.enumerated()), id: \.offset) { _, row in
                         VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
-                            if let url = URL(string: mark.uri) {
-                                Link(destination: url) { Text(mark.reference) }
+                            if let url = row.opens.flatMap(URL.init(string:)) {
+                                Link(destination: url) { Text(row.heading) }
+                            } else {
+                                Text(row.heading)
                             }
-                            if !mark.text.isEmpty { Text(mark.text).textSelection(.enabled) }
-                            if let comment = mark.comment {
-                                Text(comment).foregroundStyle(.secondary).textSelection(.enabled)
+                            if !row.text.isEmpty { Text(row.text).textSelection(.enabled) }
+                            if let note = row.note {
+                                Text(note).foregroundStyle(.secondary).textSelection(.enabled)
                             }
                         }
                         .padding(.vertical, DesignTokens.gapRelated)
@@ -361,9 +367,9 @@ private struct ReadingWeekSheet: View {
         }
         .padding()
         .frame(minWidth: 420, idealWidth: 560, minHeight: 320, idealHeight: 520)
-        // Returning from Zotero can mean new marks on an otherwise unchanged paper.
+        // Returning from the app a row opened can mean other rows.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if store.showingReadingWeek { store.showReadingWeek() }
+            store.show(ability)
         }
     }
 }

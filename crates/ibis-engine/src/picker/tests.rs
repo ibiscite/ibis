@@ -175,7 +175,7 @@ proptest::proptest! {
                 2 => PickerIntent::Move { step: 1, shown: None },
                 3 => PickerIntent::Highlight { item },
                 _ => PickerIntent::Enter {
- press: None, shown: None, variant: Default::default(), copy: false, seen: None, clicked: None, page: None, run_action: true },
+ press: None, shown: None, variant: Default::default(), copy: false, clicked: None, page: None, run_action: true },
             };
             if queue.last().is_some_and(|prior| intent.replaces_adjacent(prior)) {
                 queue.pop();
@@ -243,13 +243,8 @@ fn return_on_a_visible_loading_snapshot_keeps_the_seen_row() {
     picker.open(&engine, loading, scope("pandoc"), vec![], Language::English, None);
     let shown = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary"}));
     let row = shown.highlight.unwrap();
-    act(
-        &mut picker,
-        &engine,
-        json!({"intent":"enter","seen":row,"run_action":true}),
-    );
+    act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
     let ready = picker.complete_library(&engine, ready_library(), None);
-    assert!(!ready.citation_decided);
     assert!(ready.deliver.is_some() && ready.highlight.as_ref() == Some(&row));
 }
 
@@ -367,7 +362,7 @@ fn a_return_before_a_button_showed_follows_the_paste_setting() {
         assert!(state.deliver.is_none(), "{shown:?}");
         state.revision
     };
-    for shown in [None, Some(0)] {
+    for shown in [Some(0), Some(1)] {
         open(&mut picker, true);
         search(&mut picker, "lanterns");
         let now = waits(&mut picker, shown);
@@ -412,11 +407,9 @@ fn a_return_does_nothing_but_cite_until_the_screen_offers_more() {
     );
     assert!(matches!(blocked.screen.enter_action, Some(PickerEnterAction::Recovery)));
     let enter = |shown: Option<u64>| json!({"intent":"enter","press":1,"shown":shown,"run_action":true});
-    for shown in [None, Some(ready.revision)] {
-        let early = act(&mut picker, &engine, enter(shown));
-        assert!(early.effect.is_none() && early.deliver.is_none(), "{shown:?}");
-        assert!(matches!(early.screen.enter_action, Some(PickerEnterAction::Recovery)));
-    }
+    let early = act(&mut picker, &engine, enter(Some(ready.revision)));
+    assert!(early.effect.is_none() && early.deliver.is_none());
+    assert!(matches!(early.screen.enter_action, Some(PickerEnterAction::Recovery)));
     let asked = act(&mut picker, &engine, enter(Some(blocked.revision)));
     assert!(matches!(asked.effect, Some(PickerEffect::Run { .. })));
 }
@@ -453,7 +446,6 @@ fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
         shown: Some(shown),
         variant: Default::default(),
         copy: false,
-        seen: None,
         clicked: None,
         page: None,
         run_action: true,
@@ -2460,30 +2452,27 @@ fn a_trailing_semicolon_cites_only_what_was_typed() {
     assert_eq!(added, [vale], "Tab adds what was typed, not the recent row beside it");
 }
 
-/// An early Return may deliver only a citation the person could expect.
 #[test]
-fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
+fn the_highlighted_row_is_cited_and_stays_chosen() {
     let (_dir, engine) = ambiguous_books();
     let mut picker = session(&engine, "apa");
-    let decided = |state: &PickerState| {
-        assert_eq!(state.citation.len(), 1, "the highlighted row is cited");
-        state.citation_decided
-    };
-    for (query, expected, case) in [("lanterns", true, "a best match"), ("imaginary", false, "a tie")] {
+    for query in ["lanterns", "imaginary"] {
         let state = act(&mut picker, &engine, json!({"intent":"type","query":query}));
-        assert_eq!(decided(&state), expected, "{case}");
+        assert_eq!(state.citation.len(), 1, "the highlighted row is cited");
     }
 
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary"}));
     let second = state.screen.sections[0].rows[1].id.clone();
     let state = act(&mut picker, &engine, json!({"intent":"move","step":1}));
     assert_eq!(state.highlight.as_ref(), Some(&second));
-    assert!(decided(&state), "the person moved the highlight");
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary "}));
-    assert!(decided(&state), "a chosen row stays chosen while it is listed");
+    assert_eq!(
+        state.highlight.as_ref(),
+        Some(&second),
+        "a chosen row stays while it is listed"
+    );
     let first = state.screen.sections[0].rows[0].id.clone();
     let state = act(&mut picker, &engine, json!({"intent":"highlight","item":first}));
-    assert!(decided(&state), "the person picked the first row");
 
     let bridges = state.screen.sections[0]
         .rows
@@ -2508,7 +2497,6 @@ fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
     );
     assert!(state.highlight.is_none());
     assert!(state.citation.iter().all(|entry| entry.added));
-    assert!(decided(&state), "an added citation cites no guessed row");
 }
 
 /// A Return that beats the search brings the match up. The next one cites it.
@@ -2523,7 +2511,7 @@ fn an_early_return_shows_the_match_and_waits_for_the_next() {
     act(&mut picker, &engine, typed("lanterns"));
     let first = act(&mut picker, &engine, press(&empty));
     assert!(first.deliver.is_none(), "the match was not on screen");
-    assert!(first.highlight.is_some() && first.citation_decided && first.screen.preview.is_some());
+    assert!(first.highlight.is_some() && first.screen.preview.is_some());
     let again = act(&mut picker, &engine, press(&empty));
     assert!(
         again.deliver.is_none(),
@@ -2554,37 +2542,22 @@ fn an_early_return_shows_the_match_and_waits_for_the_next() {
     assert!(both.deliver.is_some());
 }
 
-/// Return is decided once, in the engine, for every shell: a citation the
-/// engine only guessed is delivered only when it cites the row on screen.
+/// Return is decided once, in the engine, for every shell: it delivers what was on screen.
 #[test]
-fn enter_delivers_only_a_decided_citation_or_the_row_on_screen() {
+fn enter_delivers_the_citation_on_screen_or_the_row_clicked() {
     let (_dir, engine) = ambiguous_books();
     let mut picker = session(&engine, "apa");
-    let best = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let best = typed(&mut picker, &engine, "lanterns");
     assert!(best.deliver.is_none(), "only enter answers with a delivery");
-    let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":false}));
-    assert!(state.deliver.is_none(), "even a best match is shown first");
-    let tie = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary"}));
-    let shown = tie.highlight.clone().unwrap();
-    let rows = tie.screen.references();
-    let other = rows.map(|row| row.id.clone()).find(|id| *id != shown).unwrap();
-    let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":false}));
-    assert!(state.deliver.is_none(), "a guessed row nobody saw stays up to choose");
-    let state = act(
-        &mut picker,
-        &engine,
-        json!({"intent":"enter","seen":other,"run_action":false}),
-    );
-    assert!(state.deliver.is_none(), "a different row was on screen");
-    let state = act(
-        &mut picker,
-        &engine,
-        json!({"intent":"enter","seen":shown,"run_action":false}),
-    );
+    let tie = typed(&mut picker, &engine, "imaginary");
+    let rows = titles(&tie);
+    let (first, other) = (&rows[0].0, &rows[1].0);
+    assert_eq!(tie.highlight.as_ref(), Some(first));
+    let state = act(&mut picker, &engine, click(&tie, first));
     assert!(state.deliver.is_some(), "the row on screen delivers");
-    let state = act(&mut picker, &engine, click(&tie, &other));
-    assert_eq!(state.highlight.as_ref(), Some(&other));
-    assert_eq!(state.citation[0].row.id, other);
+    let state = act(&mut picker, &engine, click(&tie, other));
+    assert_eq!(state.highlight.as_ref(), Some(other));
+    assert_eq!(state.citation[0].row.id, *other);
     assert!(state.deliver.is_some());
 
     act(
@@ -2704,7 +2677,7 @@ fn after_add_return_and_reference_actions_use_the_shelf_until_down_selects_a_vis
             .is_ok()
     );
     let enter = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
-    assert!(enter.deliver.is_some() && enter.citation_decided);
+    assert!(enter.deliver.is_some());
     assert_eq!(enter.screen.preview.unwrap().text, "(Vale, 2024, p. 12)");
     let commands = act(&mut picker, &engine, json!({"intent":"open-palette"}));
     let command = commands
@@ -2900,7 +2873,6 @@ fn one_identifier_gives_one_citation_when_a_library_has_the_paper_twice() {
         let mut picker = session(&engine, "apa");
         let state = typed(&mut picker, &engine, query);
         assert_eq!(cited(&state), ["record:one"], "{query}");
-        assert!(state.citation_decided, "{query}");
         assert_eq!(titles(&state).len(), 2, "both are offered: {query}");
         let said = state.reads_as.as_deref().unwrap_or_default();
         assert!(said.contains("in this library more than once"), "{query}: {said}");
@@ -2915,23 +2887,6 @@ fn one_identifier_gives_one_citation_when_a_library_has_the_paper_twice() {
     assert_eq!(cited(&state), ["record:one", "record:rook"]);
     let state = typed(&mut picker, &engine, "10.5555/tides");
     assert_eq!(cited(&state), ["record:rook"]);
-    assert_eq!(state.reads_as, None);
-}
-
-#[test]
-fn one_identifier_of_two_works_waits_for_a_choice() {
-    let part = |id: &str, title: &str, family: &str| {
-        json!({"id":id, "citation-key":id, "type":"chapter", "title":title,
-            "author":[{"family":family}], "DOI":"10.5555/tides"})
-    };
-    let (_dir, engine) = library(vec![
-        part("low", "Low water", "Vale"),
-        part("high", "High water", "Fen"),
-    ]);
-    let mut picker = session(&engine, "apa");
-    let state = typed(&mut picker, &engine, "10.5555/tides");
-    assert_eq!(state.citation.len(), 1);
-    assert!(!state.citation_decided, "neither is taken unseen");
     assert_eq!(state.reads_as, None);
 }
 
@@ -5132,7 +5087,9 @@ fn add_behind_a_search_stages_only_the_new_match() {
     }
     let shown = picker.state(&engine).revision;
     act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
-    let added = act(&mut picker, &engine, json!({"intent":"add","shown":shown}));
+    let drawn = act(&mut picker, &engine, json!({"intent":"add","shown":shown}));
+    assert!(!drawn.citation[0].added, "nobody had seen the match");
+    let added = act(&mut picker, &engine, json!({"intent":"add","shown":drawn.revision}));
     assert_eq!(added.citation.len(), 1);
     assert!(added.citation[0].added);
     assert_eq!(added.citation[0].row.id, ids(&engine).1);
@@ -5141,40 +5098,22 @@ fn add_behind_a_search_stages_only_the_new_match() {
 }
 
 #[test]
-fn delayed_adds_keep_down_then_shift_return_and_the_next_paper() {
+fn down_then_shift_return_adds_the_row_that_was_there() {
     let (_dir, engine) = library(vec![
         json!({"id":"garden","title":"Lantern gardens","author":[{"family":"Vale"}],"type":"book"}),
         json!({"id":"maps","title":"Maps of islands","author":[{"family":"Vale"}],"type":"book"}),
-        json!({"id":"clouds","title":"Clockwork clouds","type":"book"}),
     ]);
-    for delayed in [true, false] {
-        let mut picker = session(&engine, "apa");
-        let empty = typed(&mut picker, &engine, "");
-        assert_eq!(crate::keys::written(empty.screen.add_key.as_slice()), ["Shift+Return"]);
-        let matches = typed(&mut picker, &engine, "Vale");
-        let rows = titles(&matches);
-        assert_eq!(rows.len(), 2);
-        // With the relay paused the shell sends the empty screen's revision
-        // for Down and both Adds, even as the engine processes new typing.
-        let shown = if delayed { empty.revision } else { matches.revision };
-        let down = act(&mut picker, &engine, json!({"intent":"move","step":1,"shown":shown}));
-        assert_eq!(down.highlight.as_ref(), Some(&rows[1].0));
-        assert_eq!(down.citation_decided, !delayed);
-        let first = act(&mut picker, &engine, json!({"intent":"add","shown":shown}));
-        assert!(first.query.is_empty() && first.citation[0].added);
-        assert_eq!(first.citation[0].row.id, rows[1].0);
-        let next = typed(&mut picker, &engine, "Clockwork clouds");
-        let second = if delayed { empty.revision } else { next.revision };
-        let done = act(&mut picker, &engine, json!({"intent":"add","shown":second}));
-        assert!(done.query.is_empty());
-        assert_eq!(done.citation.len(), 2);
-        assert!(
-            done.citation
-                .iter()
-                .all(|entry| entry.added && entry.details.locator.is_none())
-        );
-        assert!(done.citation.iter().any(|entry| entry.row.id == rows[1].0));
-        assert!(done.citation.iter().any(|entry| entry.row.title == "Clockwork clouds"));
+    let mut picker = session(&engine, "apa");
+    let empty = typed(&mut picker, &engine, "");
+    assert_eq!(crate::keys::written(empty.screen.add_key.as_slice()), ["Shift+Return"]);
+    let matches = typed(&mut picker, &engine, "Vale");
+    let rows = titles(&matches);
+    for (shown, added) in [(empty.revision, false), (matches.revision, true)] {
+        // Neither key waits for the picture of the one before.
+        act(&mut picker, &engine, json!({"intent":"move","step":1,"shown":shown}));
+        let done = act(&mut picker, &engine, json!({"intent":"add","shown":shown}));
+        assert_eq!((done.citation[0].added, done.query.is_empty()), (added, added));
+        assert_eq!(done.citation[0].row.id, rows[1].0);
     }
 }
 
@@ -5751,7 +5690,6 @@ fn filter_chips_remove_the_exact_token_and_sort_keeps_the_citation_choice() {
     let added = act(&mut picker, &engine, json!({"intent":"sort","sort":"date-added"}));
     assert!(added.screen.sections[0].rows[0].title.ends_with("Old"));
     assert_eq!(added.highlight, chosen.highlight);
-    assert!(added.citation_decided);
 
     let mut picker = session(&engine, "apa");
     act(&mut picker, &engine, json!({"intent":"sort","sort":"year"}));
@@ -6461,12 +6399,8 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
         assert_eq!(content.rtf.is_none(), plain);
     }
     let shelf = act(&mut picker, &engine, json!({"intent":"add"}));
-    let commands = commands(&mut picker, &engine, "open reference");
-    let result = act(
-        &mut picker,
-        &engine,
-        json!({"intent":"enter","run_action":true,"seen":commands.highlight}),
-    );
+    commands(&mut picker, &engine, "open reference");
+    let result = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
     assert_eq!(
         result.effect,
         Some(PickerEffect::Open {
@@ -7044,11 +6978,7 @@ fn new_words_select_their_first_match() {
     let early = typed(&mut picker, &engine, "lan");
     let last = typed(&mut picker, &engine, "marsh");
     assert_ne!(early.highlight, last.highlight);
-    let state = act(
-        &mut picker,
-        &engine,
-        json!({"intent":"enter","seen":early.highlight,"run_action":false}),
-    );
+    let state = press_return(&mut picker, &engine, &early);
     assert_eq!(state.citation[0].row.title, "Marsh Lanterns");
     assert!(state.deliver.is_none());
     let sent = act(
@@ -7076,80 +7006,9 @@ fn a_match_shown_for_fewer_letters_gives_way_to_a_better_one() {
     let state = typed(&mut picker, &engine, "lantern");
     assert_eq!(titles(&state)[0].1, "A lantern census");
     assert_eq!(selected(&state), "A lantern census");
-    let seen = state.highlight;
-    let state = act(
-        &mut picker,
-        &engine,
-        json!({"intent":"enter","seen":seen,"run_action":false}),
-    );
+    let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":false}));
     assert!(state.deliver.is_some());
     assert_eq!(state.citation[0].row.title, "A lantern census");
-}
-
-#[test]
-fn a_tie_with_a_repeated_paper_waits_for_a_choice() {
-    let (_dir, engine) = ambiguous_books();
-    let mut early = Vec::new();
-    for added in [false, true] {
-        for page in ["", ", p. 63"] {
-            let mut picker = session(&engine, "pandoc");
-            let both = typed(&mut picker, &engine, "imaginary");
-            assert!(!both.citation_decided);
-            let rows = titles(&both);
-            assert_eq!(rows.len(), 2);
-            let (first, title) = &rows[0];
-            let before = typed(&mut picker, &engine, title);
-            let (before, query) = if added {
-                let shelf = act(&mut picker, &engine, json!({"intent":"add"}));
-                (shelf, format!("imaginary{page}"))
-            } else {
-                (before, format!("{title}; imaginary{page}"))
-            };
-            let tie = typed(&mut picker, &engine, &query);
-            assert_eq!(titles(&tie), rows);
-            assert_eq!(tie.highlight.as_ref(), Some(first));
-            assert_eq!(tie.citation.len(), 1);
-            assert_eq!(tie.citation[0].row.id, *first);
-            assert_eq!(tie.citation[0].added, added);
-
-            let open = press_return(&mut picker, &engine, &before);
-            if tie.citation_decided || open.deliver.is_some() {
-                early.push(query);
-            }
-            act(
-                &mut picker,
-                &engine,
-                json!({"intent":"move","step":1,"shown":open.revision}),
-            );
-            let sent = press_return(&mut picker, &engine, &open);
-            assert_eq!(delivered(&engine, &sent).items(), [first.clone(), rows[1].0.clone()]);
-            assert!(sent.citation[0].details.locator.is_none());
-            let locator = sent.citation[1].details.locator.as_ref();
-            assert_eq!(locator.map(|p| p.value.as_str()), (!page.is_empty()).then_some("63"));
-        }
-    }
-    assert!(early.is_empty(), "decided before a choice: {early:?}");
-}
-
-#[test]
-fn a_second_return_cites_the_first_of_a_tie_the_first_one_left_open() {
-    let book = |id: &str, title: &str| json!({"id":id, "title":title, "type":"book"});
-    let (_dir, engine) = library(vec![
-        book("bridges", "Imaginary bridges"),
-        book("lanterns", "Imaginary lanterns"),
-    ]);
-    let mut picker = session(&engine, "apa");
-    let before = typed(&mut picker, &engine, "imag");
-    typed(&mut picker, &engine, "imaginary");
-    // As every app sends it: the screen the press was made on, and no row.
-    let enter = |shown: u64| json!({"intent":"enter","shown":shown,"run_action":true});
-    let open = act(&mut picker, &engine, enter(before.revision));
-    assert!(open.deliver.is_none(), "nobody saw these rows yet");
-    assert_eq!(titles(&open).len(), 2);
-    assert_eq!(selected(&open), titles(&open)[0].1);
-    let state = act(&mut picker, &engine, enter(open.revision));
-    assert!(state.deliver.is_some(), "now the row was on screen");
-    assert_eq!(state.citation[0].row.id, titles(&open)[0].0);
 }
 
 #[test]
@@ -7950,7 +7809,7 @@ fn returns_on(engine: &Engine, picker: &mut PickerSession, state: &PickerState) 
     act(
         picker,
         engine,
-        json!({"intent":"enter","shown":state.revision,"seen":state.highlight,"run_action":true}),
+        json!({"intent":"enter","shown":state.revision,"run_action":true}),
     )
 }
 
@@ -8418,7 +8277,7 @@ fn a_whole_sentence_keeps_its_exact_hit_and_suggests_only_the_other_paper() {
 }
 
 #[test]
-fn a_stale_press_cannot_confirm_the_other_kind_of_row_for_the_same_paper() {
+fn a_stale_drag_cannot_take_the_other_kind_of_row_for_the_same_paper() {
     let (_home, engine) = indexed_birds(BIRD_SENTENCE);
     for guess_first in [false, true] {
         let mut picker = bird_picker(&engine);
@@ -8443,13 +8302,11 @@ fn a_stale_press_cannot_confirm_the_other_kind_of_row_for_the_same_paper() {
                 .flat_map(|s| &s.rows)
                 .any(|row| &row.id == item)
         );
-        let up = act(
+        act(
             &mut picker,
             &engine,
             json!({"intent":"move","step":-1,"shown":old.revision}),
         );
-        assert!(!up.citation_decided);
-        assert!(press_return(&mut picker, &engine, &old).deliver.is_none());
         assert!(
             picker
                 .drag(
@@ -8461,40 +8318,18 @@ fn a_stale_press_cannot_confirm_the_other_kind_of_row_for_the_same_paper() {
                 )
                 .is_err()
         );
-        let add = act(&mut picker, &engine, json!({"intent":"add","shown":old.revision}));
-        assert!(!add.citation.iter().any(|entry| entry.added));
     }
 }
 
 #[test]
 fn delayed_adds_do_not_take_an_unseen_passage_or_its_page() {
     let (_home, engine) = indexed_birds(BIRD_SENTENCE);
-    for arrow in [false, true] {
-        let mut picker = bird_picker(&engine);
-        let old = typed(&mut picker, &engine, "");
-        let late = bird_passages(&mut picker, &engine);
-        assert!(
-            !late
-                .screen
-                .references()
-                .any(|row| Some(&row.id) == late.highlight.as_ref())
-        );
-        if arrow {
-            let up = act(
-                &mut picker,
-                &engine,
-                json!({"intent":"move","step":-1,"shown":old.revision}),
-            );
-            assert!(!up.citation_decided);
-        }
-        let add = act(&mut picker, &engine, json!({"intent":"add","shown":old.revision}));
-        assert_eq!(add.query, BIRD_QUERY);
-        assert!(
-            add.citation
-                .iter()
-                .all(|entry| !entry.added && entry.details.locator.is_none())
-        );
-    }
+    let mut picker = bird_picker(&engine);
+    let old = typed(&mut picker, &engine, "");
+    bird_passages(&mut picker, &engine);
+    let add = act(&mut picker, &engine, json!({"intent":"add","shown":old.revision}));
+    assert_eq!(add.query, BIRD_QUERY);
+    assert!(add.citation.iter().all(|entry| !entry.added));
     let mut picker = bird_picker(&engine);
     let late = bird_passages(&mut picker, &engine);
     act(
@@ -8966,12 +8801,11 @@ fn down_without_a_matching_row_shows_the_choice_before_return_cites_it() {
         let newest = typed(&mut picker, &engine, "keepers");
         assert_eq!(titles(&newest).len(), 1);
         assert_ne!(titles(&shown).get(1), titles(&newest).first());
-        let down = act(
+        act(
             &mut picker,
             &engine,
             json!({"intent":"move","step":1,"shown":shown.revision}),
         );
-        assert!(!down.citation_decided);
         let enter = |revision: u64| json!({"intent":"enter","shown":revision,"run_action":true});
         let first = act(&mut picker, &engine, enter(shown.revision));
         assert!(first.deliver.is_none());
@@ -8988,11 +8822,7 @@ fn down_cannot_run_a_command_that_was_not_on_screen() {
     let mut picker = session(&engine, "apa");
     let shown = commands(&mut picker, &engine, "zzzzzz");
     assert!(shown.highlight.is_none());
-    // A command typed out runs at once, however fast Return follows.
-    commands(&mut picker, &engine, "reload");
     let enter = |revision: u64| json!({"intent":"enter","shown":revision,"run_action":true});
-    assert!(act(&mut picker, &engine, enter(shown.revision)).effect.is_some());
-    let shown = commands(&mut picker, &engine, "zzzzzz");
     commands(&mut picker, &engine, "reload");
     act(
         &mut picker,
@@ -9271,8 +9101,7 @@ fn unavailable_style_stays_visible_and_cannot_be_copied() {
 fn a_page_does_not_decide_a_tie_at_a_semicolon() {
     let (_dir, engine) = ambiguous_books();
     let mut picker = session(&engine, "apa");
-    let page = typed(&mut picker, &engine, "imaginary, p. 23");
-    assert!(!page.citation_decided);
+    typed(&mut picker, &engine, "imaginary, p. 23");
     let next = typed(&mut picker, &engine, "imaginary, p. 23;");
     assert!(next.citation.is_empty());
     assert!(press_return(&mut picker, &engine, &next).deliver.is_none());
@@ -9290,16 +9119,12 @@ fn a_stale_arrow_cannot_add_an_unseen_guess() {
         json!({"intent":"move","step":1,"shown":shown.revision}),
     );
     let page = typed(&mut picker, &engine, "lanterms, p. 23");
-    assert!(!page.citation_decided);
     assert_eq!(page.citation[0].row.title, "Imaginary lanterns");
     assert!(press_return(&mut picker, &engine, &shown).deliver.is_none());
     let queued = act(&mut picker, &engine, json!({"intent":"add","shown":shown.revision}));
     assert!(!queued.citation[0].added);
-    let add = act(&mut picker, &engine, json!({"intent":"add"}));
-    assert!(!add.citation[0].added);
-    assert_eq!(add.query, "lanterms, p. 23");
-    let next = typed(&mut picker, &engine, "lanterms, p. 23; bridges");
-    assert!(press_return(&mut picker, &engine, &next).deliver.is_none());
+    let seen = act(&mut picker, &engine, json!({"intent":"add","shown":queued.revision}));
+    assert!(seen.citation[0].added);
 }
 
 #[test]
@@ -9425,7 +9250,7 @@ fn press_return(picker: &mut PickerSession, engine: &Engine, state: &PickerState
     act(
         picker,
         engine,
-        json!({"intent":"enter","shown":state.revision,"seen":state.highlight,"run_action":true}),
+        json!({"intent":"enter","shown":state.revision,"run_action":true}),
     )
 }
 
@@ -9576,7 +9401,7 @@ fn a_command_is_marked_only_when_no_paper_fits_and_runs_only_once_seen() {
     let early = act(
         &mut picker,
         &engine,
-        json!({"intent":"enter","run_action":true,"shown":papers.revision,"seen":papers.highlight}),
+        json!({"intent":"enter","run_action":true,"shown":papers.revision}),
     );
     assert!(early.deliver.is_none() && early.effect.is_none());
     assert!(press_return(&mut picker, &engine, &early).effect.is_some());

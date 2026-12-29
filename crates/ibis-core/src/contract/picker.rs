@@ -1844,9 +1844,8 @@ pub enum PickerIntent {
         /// How many inputs the shell had seen when this was pressed. `deliver` returns it.
         #[serde(default)]
         press: Option<u64>,
-        /// The revision on screen when Return was pressed. A match is
-        /// delivered only when that screen highlighted it, and a Copy it
-        /// showed never turns into Paste.
+        /// The revision on screen when Return was pressed. Only the citation that
+        /// screen had is delivered, and a Copy it showed never turns into Paste.
         #[serde(default)]
         shown: Option<u64>,
         #[serde(default)]
@@ -1854,10 +1853,6 @@ pub enum PickerIntent {
         /// The keys that make Return copy were down, for a key or a click alike.
         #[serde(default)]
         copy: bool,
-        /// For a pane without revisions: the highlight on screen when Return
-        /// was pressed, if the rows shown were for the current query.
-        #[serde(default)]
-        seen: Option<ItemRef>,
         /// A clicked row delivers, and a clicked command runs, only while it is there.
         #[serde(default)]
         clicked: Option<ItemRef>,
@@ -2204,10 +2199,6 @@ pub struct PickerState {
     pub reads_as: Option<String>,
     /// The citation Return delivers, in order.
     pub citation: Vec<PickerEntry>,
-    /// Return may deliver this citation before the person has seen it: it
-    /// cites no highlighted row the engine only guessed (a closest or typo
-    /// match, or one tied with the next) that the person did not choose.
-    pub citation_decided: bool,
     /// The answer to `enter`: deliver this now. A press made while the library
     /// was still opening is answered when it has.
     #[serde(skip_serializing_if = "Option::is_none")]

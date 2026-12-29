@@ -164,6 +164,15 @@ impl TypedValueParser for Targets {
     }
 }
 
+/// The engine method behind a command. Every ability is a command of its own.
+fn command_method(name: &str) -> Result<Method, ErrorCode> {
+    Method::parse(name).or_else(|unknown| {
+        ibis_engine::abilities::find(name)
+            .map(|_| Method::Ability)
+            .ok_or(unknown)
+    })
+}
+
 const ONLINE_CHECKS: [(&str, Method); 5] = [
     ("identifiers", Method::CheckIdentifiers),
     ("retractions", Method::RetractionCheck),
@@ -348,6 +357,9 @@ pub fn command() -> Command {
         if let Some(subcommand) = commands::declare(method, subcommand) {
             root = root.subcommand(subcommand);
         }
+    }
+    for ability in ibis_engine::abilities::ALL {
+        root = root.subcommand(Command::new(ability.id).about(ability.docs));
     }
     root = root
         .subcommand(
@@ -1226,7 +1238,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         return libreoffice::run(engine, matches, args, defaults, input, output).map(Execution::Stdio);
     }
     let keep_folder = name == "sources" && args.get_one::<String>("action").map(String::as_str) == Some("keep");
-    let shared = Method::parse(name).is_ok()
+    let shared = command_method(name).is_ok()
         || name == "mcp"
         || keep_folder
         || name == "settings"
@@ -1648,7 +1660,7 @@ fn open_libraries_using(
         || matches
             .subcommand_matches("reference-set")
             .is_some_and(|args| args.contains_id("collection") || args.contains_id("cited"))
-        || Method::parse(name).is_ok_and(Method::reads_app)
+        || command_method(name).is_ok_and(Method::reads_app)
         || (!transient && called.is_some_and(Method::reads_app));
     // Checking references online needs no library, so with none chosen only
     // the online services are asked. Settings that exist but fail still stop it.
@@ -1863,7 +1875,7 @@ fn run_method<R: BufRead>(
     let names = opened.names;
     let out = out::Out::configured(mode, matches);
     let cancel = Cancellation::default();
-    let method = Method::parse(name).map_err(EngineError::new)?;
+    let method = command_method(name).map_err(EngineError::new)?;
     let step = commands::run(commands::Run {
         engine,
         matches,
@@ -1875,6 +1887,7 @@ fn run_method<R: BufRead>(
         out,
         cancel: &cancel,
         method,
+        command: name,
     })?;
     let params = match step {
         commands::Step::Ask(params) => params,

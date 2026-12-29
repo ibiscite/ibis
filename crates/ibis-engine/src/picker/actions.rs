@@ -248,7 +248,6 @@ impl ScreenInput<'_> {
                             shown: None,
                             variant: DeliveryVariant::Primary,
                             copy: false,
-                            seen: None,
                             clicked: Some(super::session::palette::command_id(id)),
                             page: None,
                             run_action: true,

@@ -1,6 +1,7 @@
 //! The Ibis window's local shell contract. A job belongs to the connection
 //! that starts it. Scoped job events carry progress and the final result.
 
+use super::ability::{AbilityOffer, ShownRows};
 use super::change::ChangeSet;
 use super::{Fingerprint, ItemRef, Language, LibraryId, Place};
 use schemars::JsonSchema;
@@ -294,8 +295,10 @@ pub enum HomeWork {
         /// The system asked, and the person chose to replace the file there.
         replace: bool,
     },
-    /// Reopen the selected local Zotero libraries on a cancellable worker.
-    ReadingWeek {},
+    /// Reopen the selected library on a cancellable worker and run one ability on it.
+    Ability {
+        id: String,
+    },
     LibraryChange {
         change: HomeLibraryChange,
     },
@@ -516,8 +519,8 @@ pub struct HomeJobState {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum HomeResult {
-    ReadingWeek {
-        week: HomeReadingWeek,
+    Rows {
+        rows: ShownRows,
     },
     Share {
         share: HomeShare,
@@ -758,25 +761,8 @@ pub struct HomeLibraryWords {
     pub details: String,
     /// Shows again what the last Check Library found.
     pub check_results: String,
-    /// Available only with a local Zotero library.
-    pub reading_week: Option<String>,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeReadingWeek {
-    pub title: String,
-    pub filter: String,
-    pub empty: String,
-    pub notice: Option<String>,
-    pub marks: Vec<HomeReadingMark>,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeReadingMark {
-    pub reference: String,
-    pub text: String,
-    pub comment: Option<String>,
-    pub uri: String,
+    /// What can be done with this library, in the menu's order.
+    pub abilities: Vec<AbilityOffer>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

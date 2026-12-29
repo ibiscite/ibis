@@ -23,11 +23,11 @@ pub const SOURCE: &str = source(Language::English);
 /// A language's catalogue, bundled into every build.
 pub const fn source(language: Language) -> &'static str {
     match language {
-        Language::English => include_str!("../../../locales/en-US.ftl"),
-        Language::Arabic => include_str!("../../../locales/ar.ftl"),
-        Language::ChineseSimplified => include_str!("../../../locales/zh-Hans.ftl"),
-        Language::Spanish => include_str!("../../../locales/es.ftl"),
-        Language::Japanese => include_str!("../../../locales/ja.ftl"),
+        Language::English => include_str!(concat!(env!("OUT_DIR"), "/words/en-US.ftl")),
+        Language::Arabic => include_str!(concat!(env!("OUT_DIR"), "/words/ar.ftl")),
+        Language::ChineseSimplified => include_str!(concat!(env!("OUT_DIR"), "/words/zh-Hans.ftl")),
+        Language::Spanish => include_str!(concat!(env!("OUT_DIR"), "/words/es.ftl")),
+        Language::Japanese => include_str!(concat!(env!("OUT_DIR"), "/words/ja.ftl")),
     }
 }
 
@@ -867,31 +867,40 @@ mod tests {
     /// Every translation in `locales/`, listed in the language list or still
     /// being drafted, by tag.
     fn translations_on_disk() -> Vec<(String, String)> {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+        let folder = folders().remove(0);
         let mut found: Vec<(String, String)> = std::fs::read_dir(&folder)
             .unwrap()
             .filter_map(|entry| {
                 let path = entry.ok()?.path();
                 let tag = path.file_name()?.to_str()?.strip_suffix(".ftl")?.to_owned();
-                (tag != Language::English.tag()).then(|| Some((tag, std::fs::read_to_string(&path).ok()?)))?
+                let read = |folder: std::path::PathBuf| std::fs::read_to_string(folder.join(format!("{tag}.ftl"))).ok();
+                let words: Vec<_> = folders().into_iter().filter_map(read).collect();
+                (tag != Language::English.tag()).then(|| (tag.clone(), words.join("\n")))
             })
             .collect();
         found.sort();
         found
     }
 
-    /// Where a translation's record of its English is kept.
-    fn record_path(tag: &str) -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../locales")
-            .join(format!("{tag}.from.json"))
+    /// Where words are kept: the catalogue first, then each ability's own.
+    fn folders() -> Vec<std::path::PathBuf> {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let abilities = std::fs::read_dir(here.join("src/abilities")).unwrap();
+        std::iter::once(here.join("../../locales"))
+            .chain(
+                abilities
+                    .map(|entry| entry.unwrap().path().join("words"))
+                    .filter(|path| path.is_dir()),
+            )
+            .collect()
     }
 
     fn read_record(tag: &str) -> std::collections::BTreeMap<String, String> {
-        std::fs::read_to_string(record_path(tag))
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        folders()
+            .into_iter()
+            .filter_map(|folder| std::fs::read_to_string(folder.join(format!("{tag}.from.json"))).ok())
+            .flat_map(|text| serde_json::from_str::<std::collections::BTreeMap<_, _>>(&text).unwrap_or_default())
+            .collect()
     }
 
     /// English speaks plainly, in contractions (couldn’t, can’t, isn’t), as
@@ -998,8 +1007,16 @@ mod tests {
                         ids.clone()
                     };
                     let updated = record::recorded(SOURCE, &translation, &record, &chosen);
-                    let text = serde_json::to_string_pretty(&updated).unwrap() + "\n";
-                    std::fs::write(record_path(&tag), text).unwrap();
+                    for folder in folders() {
+                        let Ok(words) = std::fs::read_to_string(folder.join(format!("{tag}.ftl"))) else {
+                            continue;
+                        };
+                        let own = record::ids(&words);
+                        let kept: std::collections::BTreeMap<_, _> =
+                            updated.iter().filter(|(id, _)| own.contains(id)).collect();
+                        let text = serde_json::to_string_pretty(&kept).unwrap() + "\n";
+                        std::fs::write(folder.join(format!("{tag}.from.json")), text).unwrap();
+                    }
                     println!("{tag}: recorded {} messages", chosen.len());
                 }
                 other => panic!("unknown action {other:?}: stale or record"),
@@ -1141,12 +1158,9 @@ mod tests {
             assert!(!language.name().is_empty());
             let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../locales");
             let file = std::fs::read_to_string(format!("{file}/{}.ftl", language.tag()));
-            assert_eq!(
-                source(language),
-                file.unwrap_or_default(),
-                "{} is bundled",
-                language.tag()
-            );
+            // The abilities' own words follow it.
+            let whole = file.is_ok_and(|file| source(language).starts_with(&file));
+            assert!(whole, "{} is bundled", language.tag());
         }
         for (option, language) in ibis_core::contract::settings::InterfaceLanguage::OPTIONS[1..]
             .iter()
