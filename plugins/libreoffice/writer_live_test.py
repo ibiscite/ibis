@@ -1281,7 +1281,9 @@ class WriterLiveTest(unittest.TestCase):
 
     def ask_to_edit(self, index=0):
         """Edit Citation on one of the citations: what the picker opens on."""
-        self.view().gotoRange(self.within(self.mark(index), 3), False)
+        mark = self.mark(index)
+        # A single superscript has no interior caret position. Select it whole.
+        self.view().gotoRange(mark if len(mark.String) < 2 else self.within(mark, 1), False)
         opened = []
         keep, self.menu.open_picker = self.menu.open_picker, opened.append
         try:
@@ -1323,6 +1325,31 @@ class WriterLiveTest(unittest.TestCase):
         self.assertTrue(on(self.within(mark, 3)))
         self.assertTrue(on(mark))
         self.assertFalse(on(mark.getStart()) or on(mark.getEnd()) or on(self.body.getStart()))
+
+    def test_edit_selection_must_be_one_whole_citation(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" Another.")
+        self.cite(VALE)
+        first, second = self.mark(), self.mark(1)
+        before = self.everything()
+        with patch.object(self.menu, "open_picker") as opened:
+            for start, end in [(first.getStart(), second.getStart()), (self.within(first, 1), self.within(first, 4))]:
+                self.view().gotoRange(start, False)
+                self.view().gotoRange(end, True)
+                self.assertEqual(self.command("change_citation"), [self.words["not-in-citation"]])
+                opened.assert_not_called()
+                self.assertEqual(self.everything(), before)
+            self.view().gotoRange(first, False)
+            self.assertEqual(self.command("change_citation"), [])
+            opened.assert_called_once()
+            asked = opened.call_args.args[0]["correction"]
+        change = {"kept": {"index": 0, "was": {}, "now": {"locator": {"term": "page", "value": "48"}}}}
+        self.assertEqual(self.correct(asked, change), [])
+        self.assertEqual(self.mark().getString(), "(Vale, 2024, p. 48)")
+        self.assertEqual(self.mark(1).getString(), "(Vale, 2024)")
+        self.assertIn(asked["code"], before[1])
+        self.assertEqual(set(before[1]) - set(self.everything()[1]), {asked["code"]})
 
     def test_an_edited_citation_goes_back_with_every_change(self):
         self.type("Claim.")
