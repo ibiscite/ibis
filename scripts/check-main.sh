@@ -60,16 +60,26 @@ core_passed() {
     .app.slug == \"github-actions\" and .conclusion == \"success\" and (.started_at | fromdateiso8601) >= $since)") == true ]]
 }
 # Each step takes its own turn, and pauses first so that a build that waits gets in.
+without=
 steps() {
   echo "$(date +%T) Mac app tests" && bash scripts/dev.sh check native && sleep 2 &&
   echo "$(date +%T) app" && bash scripts/dev.sh build && sleep 2 || return
+  # GitHub's Macs have no Word, so nothing else sees whether Word understands these scripts.
+  if [[ -d "/Applications/Microsoft Word.app" ]]; then
+    echo "$(date +%T) scripts for Word" &&
+    bash scripts/dev.sh check tests -p ibis --lib --run-ignored all \
+      -E 'test(/^word::desktop::/) - test(compare_word_readings)' && sleep 2 || return
+  else
+    echo "The scripts for Word were not compiled: Microsoft Word is not in /Applications."
+    without=", but Word is missing there, so its scripts were not compiled"
+  fi
   if [[ ! ${IBIS_CHECK_CORE:-} ]] && core_passed; then echo "$(date +%T) GitHub has run the core tests on a Mac"; return; fi
   # The bridge's own tests ran with the app's. Leaving ibis out saves compiling its tests, which run on Linux.
   echo "$(date +%T) core tests" && bash scripts/dev.sh check tests --workspace --exclude ibis --exclude ibis-native-ffi &&
   echo "$(date +%T) done"
 }
 if steps >"$log" 2>&1; then
-  result=success code=0 text="Passed on the maintainer's Mac"
+  result=success code=0 text="Passed on the maintainer's Mac$without"
 else
   # A test or a compiler names what is wrong. Anything else, such as a full disk
   # or a missing tool, says nothing about the commit. Swift colours its errors.

@@ -504,6 +504,10 @@ mod mac {
     }
 
     fn osascript_within(time: Duration, source: &str, args: &[&str], kind: ScriptKind) -> Result<String, Problem> {
+        #[cfg(test)]
+        if compiling::only(source) {
+            return Ok(String::new());
+        }
         let mut command = Command::new("/usr/bin/osascript");
         command.arg("-").args(args);
         run_script(command, source, time, kind)
@@ -1951,6 +1955,151 @@ end run"#,
                 }
                 Ok(())
             })
+        }
+    }
+
+    /// Every script that Ibis sends to Word, compiled in Word's own terms and not
+    /// run. A script that doesn't compile does nothing, and only a Mac with Word
+    /// can tell: `scripts/dev.sh check pull` runs this there.
+    #[cfg(test)]
+    mod compiling {
+        use super::*;
+        use ibis_engine::word::restore::StyleDocument as _;
+        use ibis_engine::{FieldEdit, FieldIndent};
+        use std::cell::RefCell;
+        use std::collections::BTreeSet;
+
+        thread_local! {
+            static SCRIPTS: RefCell<Option<BTreeSet<String>>> = const { RefCell::new(None) };
+        }
+
+        /// Whether this thread only collects its scripts.
+        pub(super) fn only(source: &str) -> bool {
+            SCRIPTS.with_borrow_mut(|scripts| scripts.as_mut().map(|all| all.insert(source.to_owned())).is_some())
+        }
+
+        fn edit(id: &str, spans: &[&str], indent: bool, code_only: bool) -> Edit {
+            let expect = "ADDIN ZOTERO_ITEM CSL_CITATION {}";
+            Edit {
+                id: id.into(),
+                expect: expect.into(),
+                old_text: "(Vale, 2024)".into(),
+                code: expect.into(),
+                text: "(Fen, 2023)".into(),
+                spans: spans.iter().map(|flags| (1, 4, (*flags).to_owned())).collect(),
+                indent: indent.then_some(FieldIndent {
+                    left_points: 36,
+                    first_line_points: -36,
+                }),
+                code_only,
+                source: FieldEdit {
+                    id: id.into(),
+                    expect: expect.into(),
+                    code: expect.into(),
+                    paragraphs: Vec::new(),
+                    text: String::new(),
+                    indent: None,
+                    code_only,
+                },
+            }
+        }
+
+        #[test]
+        #[ignore = "needs Microsoft Word for Mac"]
+        fn every_script_for_word_compiles() {
+            SCRIPTS.set(Some(BTreeSet::new()));
+            let mut seen = 0;
+            // The answers are empty, so a step can stop after its script went out.
+            let mut sent = |what: &str| {
+                let now = SCRIPTS.with_borrow(|all| all.as_ref().unwrap().len());
+                assert!(now > seen, "{what} sent no script of its own");
+                seen = now;
+            };
+            let mut word = Word::front(None, None).unwrap();
+            word.bound = Some(read::Bound::invented());
+            word.track(None).unwrap();
+            sent("Track Changes");
+            assert!(word.capture(false).is_err());
+            sent("the place of the cursor");
+            word.selection = Some((
+                Selection {
+                    start: 0,
+                    end: 0,
+                    enclosing: 0,
+                    field: None,
+                },
+                WordPlacement {
+                    selection: WordSelection::Caret,
+                    paragraph: WordParagraph::default(),
+                    previous: None,
+                    next: None,
+                    outline: Vec::new(),
+                    preceding: String::new(),
+                    following: String::new(),
+                },
+            ));
+            let citation = WordInsertion::Citation {
+                code: "ADDIN ZOTERO_ITEM CSL_CITATION {}".into(),
+                footnote: false,
+                raised: false,
+            };
+            word.placeholder(citation).unwrap();
+            sent("a new field");
+            word.remove("b1", "ADDIN").unwrap();
+            sent("taking a field away");
+            let prefs = [("ZOTERO_PREF_1".to_owned(), "a".to_owned())];
+            // Text, a footnote and an endnote, with every kind of formatting.
+            let formats = ["i", "b", "c", "u", "p", "s"];
+            let edits = [
+                edit("b1", &formats, false, false),
+                edit("n1.1", &formats, true, false),
+                edit("e1.1", &[], false, true),
+            ];
+            word.write(Some(&prefs), &edits).unwrap();
+            sent("writing");
+            let ids = ["b1".to_owned(), "n1.1".into()];
+            assert!(word.places(true, &ids).is_err());
+            sent("the places of a restyle");
+            let body = moves::by_place(true, &["b1".to_owned()]);
+            let reply = format!("the way {}0{}one{}", moves::UNIT, moves::UNIT, moves::RECORD);
+            word.moving = moves::measured(&body, &reply).unwrap();
+            let step = MoveStep::ToNote {
+                id: "b1".into(),
+                remove: String::new(),
+            };
+            word.convert(&[step]).unwrap();
+            sent("moving citations");
+            let snapshot = Snapshot {
+                name: String::new(),
+                prefs: Some(String::new()),
+                fields: Vec::new(),
+                notes: 0,
+                tracked: false,
+            };
+            word.guard_style_ranges(&snapshot, true).unwrap();
+            sent("the look before going back to a style");
+            word.write(Some(&prefs), &[edit("b1", &[], false, false)]).unwrap();
+            sent("going back to a style");
+
+            let folder = tempfile::tempdir().unwrap();
+            let refused: Vec<_> = SCRIPTS
+                .take()
+                .unwrap()
+                .iter()
+                .filter_map(|source| {
+                    let script = folder.path().join("invented.applescript");
+                    std::fs::write(&script, source).unwrap();
+                    let done = Command::new("/usr/bin/osacompile")
+                        .arg("-o")
+                        .arg(folder.path().join("invented.scpt"))
+                        .arg(&script)
+                        .output()
+                        .unwrap();
+                    let said = String::from_utf8_lossy(&done.stderr);
+                    (!done.status.success()).then(|| format!("{said}\n{source}"))
+                })
+                .collect();
+            assert!(refused.is_empty(), "{}", refused.join("\n"));
         }
     }
 
