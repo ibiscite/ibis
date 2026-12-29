@@ -351,6 +351,10 @@ fn return_needs_the_offer_on_that_drawing_and_carries_the_original_clipboard_cou
     p.call(ShellMethod::Done, done.clone());
     p.call(ShellMethod::Done, done);
     assert!(p.scene().citation.is_none());
+    // Reopened before the app draws the emptied field, Search is still told to be empty.
+    p.open(false);
+    let set = p.scene().field.set.clone().unwrap();
+    assert!(set.text.is_empty() && set.after == 0);
 }
 
 #[test]
@@ -1949,17 +1953,19 @@ fn dropping_a_new_pdf_needs_review_of_the_same_file_and_never_changes_the_field(
             text: vec!["Invented brass lanterns".into()],
         };
         let answer = serde_json::to_string(&ibis_sources::pdf::Answer::Details(Box::new(said))).unwrap();
-        let program = rig.file(
-            "invented-ibis",
-            &format!("#!/bin/sh\ncat >/dev/null\necho '{answer}'\n"),
-        );
+        // The reader script contains the key "invented". Beside the .bib it
+        // would rightly count as a possible draft using the new reference.
+        let tools = crate::test_support::scratch().unwrap();
+        let program = tools.path().join("invented-ibis");
+        std::fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\necho '{answer}'\n")).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
         p.picker.engine = p
             .picker
             .engine
             .clone()
-            .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program.into()));
-        let path = rig.file("study.pdf", "%PDF-1.7\ninvented\n");
+            .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+        let pdf = "%PDF-1.7\ninvented\n";
+        let path = rig.file("study.pdf", pdf);
         let bib = rig.home.path().join("atlas.bib");
         let before = std::fs::read_to_string(&bib).unwrap();
         p.press(&first, json!({"touch":"drop","what":{"kind":"file","path":path}}), 0);
@@ -1994,8 +2000,8 @@ fn dropping_a_new_pdf_needs_review_of_the_same_file_and_never_changes_the_field(
             p.press(&result, button("undo-entry"), 0);
             let undone = p.scene();
             let left = std::fs::read_to_string(&bib).unwrap();
-            assert!(!left.contains("Invented brass lanterns"), "{}", json!(undone.says));
-            assert!(std::path::Path::new(&path).is_file());
+            assert_eq!(left, before, "{}", json!(undone.says));
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), pdf);
         }
     }
 }

@@ -1579,14 +1579,17 @@ impl Connection<'_> {
         if recall {
             session.person.field.retype(&self.last_search, 0, opening.language);
         }
-        let set =
-            (opening.returning || self.before_practice.is_some() || !session.person.field.is_empty()).then(|| {
-                PickerSetText {
-                    id: crate::picker::next_offer(),
-                    after: 0,
-                    text: session.person.field.text().to_owned(),
-                    selected: recall,
-                }
+        // The picker can be reopened before the app draws the field a finished citation emptied.
+        // Say so again, or the app takes its old words for a search this engine never had.
+        let emptied = (self.runner.as_ref()).is_some_and(|r| {
+            r.session.person.field.is_empty() && r.set.as_ref().is_some_and(|set| set.text.is_empty())
+        });
+        let set = (opening.returning || self.before_practice.is_some() || emptied || !session.person.field.is_empty())
+            .then(|| PickerSetText {
+                id: crate::picker::next_offer(),
+                after: 0,
+                text: session.person.field.text().to_owned(),
+                selected: recall,
             });
         // Library reading and processor construction can run in parallel.
         // Key formats leave the formatter worker unstarted.
