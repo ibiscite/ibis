@@ -1,5 +1,5 @@
 use super::references::record_title;
-use super::{Rename, Target, Words, Work};
+use super::{Rename, Target, Words, Work, card, offers};
 use crate::chosen::{self, Chosen};
 use crate::request::{CitedAs, ItemSelector};
 use crate::service::verification::ConfirmedWork;
@@ -15,6 +15,7 @@ use ibis_core::contract::{
 };
 use ibis_core::identifier::{public_doi, record_doi};
 use ibis_core::syntax::manuscript::comments::Source;
+use ibis_os::sync::MutexExt;
 use ibis_sources::document::{Kind, Refusal};
 use std::path::{Path, PathBuf};
 
@@ -1018,32 +1019,43 @@ impl Work {
         if !review.corrections.is_empty() {
             let name = Path::new(&document.path);
             let part = |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
-            report.corrections = Some(Box::new(HomeCorrections {
-                offer: self.offer(Target::PageCorrections {
-                    path: document.path.clone(),
-                }),
-                title: self.words.get("home-pages-title"),
-                rows: review
-                    .corrections
-                    .into_iter()
-                    .map(|found| HomeCorrection {
-                        id: found.id,
-                        text: found.quote,
-                        location: self.place(paragraphs, &found.place),
-                        line: HomeLineChange {
-                            before: found.before,
-                            after: found.after,
-                        },
-                    })
-                    .collect(),
-                save: self.words.get("home-pages-save"),
+            let rows: Vec<_> = review
+                .corrections
+                .into_iter()
+                .map(|found| CardRow {
+                    id: found.id,
+                    title: Some(found.quote),
+                    tick: Some(CardTick {
+                        on: false,
+                        enabled: true,
+                    }),
+                    details: vec![self.place(paragraphs, &found.place)],
+                    line: Some(HomeLineChange {
+                        before: found.before,
+                        after: found.after,
+                    }),
+                    ..Default::default()
+                })
+                .collect();
+            let file = HomeSave {
+                basename: format!("{}-{}", part(name.file_stem()), self.words.get("home-pages-suffix")),
+                extension: part(name.extension()),
+            };
+            let mut save = card::button(CardRole::Main, self.words.get("home-pages-save"), false);
+            save.ask = Some(CardAsk::Save {
+                file,
                 help: self.words.get("home-pages-save-help"),
-                file: HomeSave {
-                    basename: format!("{}-{}", part(name.file_stem()), self.words.get("home-pages-suffix")),
-                    extension: part(name.extension()),
-                },
+            });
+            report.card = Some(Box::new(HomeCard {
+                revision: offers::revision().map_err(|error| self.words.error(error))?,
+                heading: self.words.get("home-pages-title"),
+                message: None,
+                focus: card::first_tick(&rows),
+                rows,
+                buttons: vec![save],
             }));
         }
+        *self.pages_card.recover_lock() = report.card.as_deref().map(|card| (document.path.clone(), card.clone()));
         report
             .actions
             .push(self.action(Target::CheckDocument { path: document.path }));
@@ -1389,7 +1401,7 @@ pub(super) fn plain_report(message: String, findings: Vec<HomeFinding>) -> HomeR
         tools: None,
         message,
         form: None,
-        corrections: None,
+        card: None,
         findings,
         saved: None,
         files: Vec::new(),

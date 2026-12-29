@@ -183,7 +183,7 @@ impl Work {
 
     pub(super) fn answer_ability(&self, mut held: Proposed, act: &CardAct) -> Result<HomeResult, String> {
         match act {
-            CardAct::Tick { row } => {
+            CardAct::Set { row, on: true } => {
                 let project = row.parse().ok().and_then(|row: usize| held.projects.get(row));
                 held.request.project = Some(project.ok_or_else(|| self.card_ended())?.clone());
                 // The yes was for the other one.

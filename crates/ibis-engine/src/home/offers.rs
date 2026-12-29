@@ -58,10 +58,6 @@ pub(crate) enum Target {
     PageReview {
         path: String,
     },
-    /// The review of those pages on screen, whose ticked corrections can be saved.
-    PageCorrections {
-        path: String,
-    },
     BackToCheck {
         path: String,
     },
@@ -165,7 +161,6 @@ impl Target {
             Self::ZoteroCollection { .. }
             | Self::CompareSet { .. }
             | Self::PageReview { .. }
-            | Self::PageCorrections { .. }
             | Self::BackToCheck { .. }
             | Self::Ability { .. }
             | Self::Carry { .. }
@@ -239,6 +234,7 @@ impl Target {
 }
 
 pub(super) struct Offers {
+    pub pages: super::card::Pages,
     pub checked: Option<super::shown::Checked>,
     pub revision: u64,
     /// By number.
@@ -291,6 +287,7 @@ impl Memory {
             .map(|(number, target)| words.action(HomeOffer { revision, number }, target))
             .collect();
         self.overview = Some(Offers {
+            pages: Default::default(),
             revision,
             targets,
             saves: None,

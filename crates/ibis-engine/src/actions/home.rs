@@ -31,7 +31,6 @@ impl Words {
             ZoteroCollection { .. } => ("collection-create", "collection-create-help"),
             CompareSet { .. } => ("home-compare-set", "home-compare-set-help"),
             PageReview { .. } => ("home-pages-review", "home-pages-review-help"),
-            PageCorrections { .. } => ("home-pages-save", "home-pages-limits"),
             BackToCheck { .. } => ("home-back-to-check", "home-back-to-check-help"),
             Carry { from: None, .. } => ("home-carry", "home-carry-help"),
             Carry { confirm: None, .. } => ("home-carry-show", "home-carry-show-help"),

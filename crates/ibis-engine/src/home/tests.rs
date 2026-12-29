@@ -275,7 +275,13 @@ fn a_change_waits_on_a_card_for_the_project_and_the_yes_and_can_be_undone() {
         act,
         typed: vec![],
     };
-    let second = card(run(answer(&first, CardAct::Tick { row: "1".into() })));
+    let second = card(run(answer(
+        &first,
+        CardAct::Set {
+            row: "1".into(),
+            on: true,
+        },
+    )));
     assert_eq!(ticked(&second), [("Essay".into(), false), ("Thesis".into(), true)]);
     let shown = second.rows.last().unwrap();
     assert_eq!(shown.heading.as_deref(), Some("thesis.bib"));
@@ -3845,8 +3851,14 @@ mod merge {
         }
     }
 
-    fn tick(revision: u64, id: usize) -> HomeWork {
-        answer(revision, CardAct::Tick { row: id.to_string() })
+    fn tick(revision: u64, id: usize, on: bool) -> HomeWork {
+        answer(
+            revision,
+            CardAct::Set {
+                row: id.to_string(),
+                on,
+            },
+        )
     }
 
     fn open(revision: u64, id: usize) -> HomeWork {
@@ -3992,12 +4004,12 @@ mod merge {
         assert!(pages.enabled && !pages.taken && pages.label.contains("401-420") && pages.label.contains("401-422"));
         assert!(line("12").taken);
         assert!(line("Salt roads").taken);
-        let selected = f.compare(tick(dropped.revision, pages.id));
+        let selected = f.compare(tick(dropped.revision, pages.id, true));
         assert!(selected.lines.iter().all(|line| line.taken));
         assert!(selected.apply.contains('3'));
-        let chosen = f.compare(tick(selected.revision, line("Salt roads").id));
+        let chosen = f.compare(tick(selected.revision, line("Salt roads").id, false));
         assert!(chosen.can_apply && chosen.apply.contains('2'));
-        for change in [apply(selected.revision), tick(chosen.revision, 0)] {
+        for change in [apply(selected.revision), tick(chosen.revision, 0, false)] {
             assert!(f.run(change).result.is_none());
         }
         assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
@@ -4022,7 +4034,7 @@ mod merge {
         assert!(fresh.lines[0].taken && fresh.lines[0].label.contains("Marshes"));
         assert_eq!(fs::read_to_string(&f.library).unwrap(), LIBRARY);
         fs::write(&f.library, "@book{c,title={Roads}}").unwrap();
-        let again = f.compare(tick(fresh.revision, fresh.lines[0].id));
+        let again = f.compare(tick(fresh.revision, fresh.lines[0].id, false));
         assert!(again.message.is_some() && again.lines[0].taken);
         assert_ne!(fresh.revision, again.revision);
     }
@@ -4033,7 +4045,7 @@ mod merge {
         let path = f.path("returned.bib");
         fs::write(&path, "@book{a,title={Waves}}\n@book{b,title={Reeds}}").unwrap();
         let first = f.compare(read(path.clone()));
-        let next = f.compare(tick(first.revision, first.lines[0].id));
+        let next = f.compare(tick(first.revision, first.lines[0].id, false));
         assert!(next.can_apply && !next.lines[0].taken);
         fs::write(&path, "@book{c,title={Forests}}").unwrap();
         let stale = f.compare(apply(next.revision));
@@ -4116,7 +4128,7 @@ mod merge {
         let review = f.compare(read(path));
         let other = f.path("second.bib");
         fs::write(&other, LIBRARY).unwrap();
-        let late = f.run_from(Some(other), tick(review.revision, 1));
+        let late = f.run_from(Some(other), tick(review.revision, 1, false));
         assert!(late.result.is_none());
         let undo = f.apply_list(review.revision);
         assert!(undo.label.contains("test.bib"));
@@ -4204,6 +4216,7 @@ mod merge {
         let left = f.compare(tick(
             first.revision,
             first.lines.iter().find(|l| l.label.contains("Sky")).unwrap().id,
+            false,
         ));
         assert!(left.choose_text.is_some());
         assert_eq!(left.lines.iter().filter(|l| !l.taken).count(), 2);
@@ -4245,6 +4258,7 @@ mod merge {
         let left = f.compare(tick(
             first.revision,
             first.lines.iter().find(|l| l.label.contains("Mist")).unwrap().id,
+            false,
         ));
         assert!(left.choose_text.is_some());
         let blocked = f.run(with_text(left.revision, Some(text.clone())));
@@ -4349,7 +4363,7 @@ mod merge {
                 "{}",
                 link.label
             );
-            let blocked = f.run(tick(view.revision, link.id));
+            let blocked = f.run(tick(view.revision, link.id, true));
             assert!(
                 blocked.result.is_none() && blocked.status.contains(affected) && blocked.status.contains("attachment"),
                 "{}",
@@ -4488,6 +4502,7 @@ mod merge {
         let left = f.compare(tick(
             view.revision,
             view.lines.iter().find(|l| l.label.contains("Clouds")).unwrap().id,
+            false,
         ));
         assert!(left.lines.iter().any(|l| l.label.contains("Hill") && l.taken));
         f.apply_list(left.revision);
@@ -4541,11 +4556,11 @@ mod merge {
         .unwrap();
         let view = f.compare(read(path));
         let selected = |v: &Shown| v.lines.iter().filter(|l| l.taken).map(|l| l.id).collect::<Vec<_>>();
-        let one = f.compare(tick(view.revision, 2));
+        let one = f.compare(tick(view.revision, 2, false));
         assert_eq!(selected(&one), [1, 3]);
-        let none = f.compare(tick(one.revision, 1));
+        let none = f.compare(tick(one.revision, 1, false));
         assert!(selected(&none).is_empty() && none.message.is_some());
-        let two = f.compare(tick(none.revision, 2));
+        let two = f.compare(tick(none.revision, 2, true));
         assert_eq!(selected(&two), [1, 2]);
         assert!(two.message.is_some());
         f.apply_list(two.revision);
@@ -4579,12 +4594,12 @@ mod merge {
         )
         .unwrap();
         let first = f.compare(read(path));
-        let off = f.compare(tick(first.revision, 1));
+        let off = f.compare(tick(first.revision, 1, false));
         assert!(off.message.unwrap().contains("together"));
         assert_eq!(off.lines.iter().filter(|l| l.taken).count(), 1);
-        let on = f.compare(tick(off.revision, 2));
+        let on = f.compare(tick(off.revision, 2, true));
         assert!(on.message.unwrap().contains("together") && on.lines.iter().all(|l| l.taken));
-        let off = f.compare(tick(on.revision, 2));
+        let off = f.compare(tick(on.revision, 2, false));
         f.apply_list(off.revision);
         let text = fs::read_to_string(f.library).unwrap();
         assert!(text.contains("Reeds") && !text.contains("Trees") && !text.contains("Waves"));
@@ -4596,7 +4611,7 @@ mod merge {
         let path = f.path("other.bib");
         fs::write(&path, "@book{hill,title={Hill}}").unwrap();
         let first = f.compare(read(path));
-        let Some(HomeResult::Card { card }) = f.run(tick(first.revision, 1)).result else {
+        let Some(HomeResult::Card { card }) = f.run(tick(first.revision, 1, false)).result else {
             panic!("expected the card")
         };
         let revision = card.revision;
@@ -4619,7 +4634,7 @@ mod merge {
             matches!(&f.jobs.state.recover_lock().last.as_ref().unwrap().state.result,
             Some(HomeResult::Card{card}) if card.revision==revision)
         );
-        assert!(f.compare(tick(revision, 1)).can_apply);
+        assert!(f.compare(tick(revision, 1, true)).can_apply);
     }
 
     #[test]
@@ -4986,30 +5001,59 @@ fn page_review_is_available_even_when_the_first_check_agrees() {
 }
 
 #[cfg(unix)]
+fn select_page(fixture: &mut Fixture, card: &HomeCard, index: usize) -> Box<HomeCard> {
+    let act = CardAct::Set {
+        row: card.rows[index].id.clone(),
+        on: true,
+    };
+    let job = run_pages(
+        fixture,
+        HomeWork::Card {
+            revision: card.revision,
+            act,
+            typed: vec![],
+        },
+    );
+    let Some(HomeResult::Card { card }) = job.result else {
+        panic!("{}", job.status)
+    };
+    card
+}
+
+#[cfg(unix)]
+fn save_page(card: &HomeCard, path: &str) -> HomeWork {
+    HomeWork::Card {
+        revision: card.revision,
+        act: CardAct::Press {
+            button: CardRole::Main,
+            file: Some(path.into()),
+        },
+        typed: vec![],
+    }
+}
+
+#[cfg(unix)]
 #[test]
 fn a_moved_page_is_saved_only_when_it_is_ticked_in_the_review_on_screen() {
     let (mut fixture, action) = checked_pages();
     let path = fixture.path("brief.md");
     let draft = fs::read_to_string(&path).unwrap();
-    let save = |offer, chosen: &[&str], destination: &str| HomeWork::SaveCorrections {
-        offer,
-        chosen: chosen.iter().map(|id| (*id).to_owned()).collect(),
-        destination: destination.to_owned(),
-        replace: false,
-    };
     let copy = fixture.path("brief-pages.md");
-    // The check's own offer is not a review.
-    let early = run_pages(&mut fixture, save(action, &["0123456789abcdef"], &copy));
-    assert_eq!(early.status, Words(Language::default()).get("home-report-changed"));
-
     let review = page_report(run_pages(&mut fixture, HomeWork::Offered { offer: action }));
     assert_eq!(review.findings.len(), 1);
-    let corrections = review.corrections.unwrap();
-    assert_eq!(corrections.file.basename, "brief-pages");
-    assert_eq!(corrections.rows.len(), 2);
-    assert_eq!(corrections.rows[1].line.after, "[@lantern2026, p. 12]");
-    let chosen = [corrections.rows[1].id.as_str()];
-    let saved = page_report(run_pages(&mut fixture, save(corrections.offer, &chosen, &copy)));
+    let card = review.card.unwrap();
+    assert!(matches!(&card.buttons[0].ask, Some(CardAsk::Save {file,..}) if file.basename=="brief-pages"));
+    assert_eq!(card.buttons.len(), 1);
+    assert!(!card.buttons[0].enabled);
+    assert_eq!(card.rows.len(), 2);
+    assert!(card.rows.iter().all(|row| !row.tick.unwrap().on));
+    assert_eq!(card.rows[1].line.as_ref().unwrap().after, "[@lantern2026, p. 12]");
+    assert!(run_pages(&mut fixture, save_page(&card, &copy)).result.is_none());
+    let selected = select_page(&mut fixture, &card, 1);
+    let selected = select_page(&mut fixture, &selected, 1);
+    assert!(selected.buttons[0].enabled && selected.rows[1].tick.unwrap().on);
+    assert!(run_pages(&mut fixture, save_page(&card, &copy)).result.is_none());
+    let saved = page_report(run_pages(&mut fixture, save_page(&selected, &copy)));
     assert_eq!(saved.saved.as_deref(), Some(copy.as_str()));
     assert_eq!(fs::read_to_string(&copy).unwrap(), draft.replacen("p. 9", "p. 12", 1));
     assert_eq!(fs::read_to_string(&path).unwrap(), draft);
@@ -5017,7 +5061,7 @@ fn a_moved_page_is_saved_only_when_it_is_ticked_in_the_review_on_screen() {
     // The review stays on screen after a save, and ends with the text it read.
     fs::write(&path, format!("{draft}More.\n")).unwrap();
     let other = fixture.path("later.md");
-    let stale = run_pages(&mut fixture, save(corrections.offer, &chosen, &other));
+    let stale = run_pages(&mut fixture, save_page(&selected, &other));
     assert_eq!(stale.status, Words(Language::default()).get("home-pages-changed"));
     assert!(!Path::new(&other).exists());
 }
@@ -5029,7 +5073,7 @@ fn page_corrections_never_replace_an_existing_destination() {
 
     let (mut fixture, offer) = checked_pages();
     let review = page_report(run_pages(&mut fixture, HomeWork::Offered { offer }));
-    let corrections = review.corrections.unwrap();
+    let selected = select_page(&mut fixture, &review.card.unwrap(), 0);
     let file = fixture.path("notes.md");
     let link = fixture.path("link.md");
     let dangling = fixture.path("dangling.md");
@@ -5039,15 +5083,7 @@ fn page_corrections_never_replace_an_existing_destination() {
     symlink(&absent, &dangling).unwrap();
 
     for destination in [&file, &link, &dangling] {
-        let refused = run_pages(
-            &mut fixture,
-            HomeWork::SaveCorrections {
-                offer: corrections.offer,
-                chosen: vec![corrections.rows[0].id.clone()],
-                destination: destination.clone(),
-                replace: true,
-            },
-        );
+        let refused = run_pages(&mut fixture, save_page(&selected, destination));
         assert_eq!(
             refused.status,
             Words(Language::default()).get("home-finish-destination")
