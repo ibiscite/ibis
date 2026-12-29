@@ -123,10 +123,12 @@ async fn paste_at(
         read_reply(stream)
     })
     .await;
-    if matches!(reply, Ok(Some(text)) if text.trim() == "ok") {
-        Paste::Sent
-    } else {
-        unavailable
+    // The compositor already has the complete request. Losing its answer
+    // cannot prove that no keys were sent.
+    match reply {
+        Ok(Some(text)) if text.trim() == "ok" => Paste::Sent,
+        Ok(Some(text)) if text.contains("Ibis paste target changed") => Paste::Refused(CopyReason::TargetChanged),
+        _ => Paste::Partial,
     }
 }
 

@@ -5,10 +5,8 @@ mod delivery;
 mod demo;
 mod demo_window;
 mod desktop_focus;
-mod details;
 mod drops;
 mod engine;
-mod format;
 mod give_back;
 mod google_docs;
 mod hyprland;
@@ -22,16 +20,12 @@ mod portal;
 mod preview_client;
 mod preview_page;
 mod preview_window;
-mod quick_look;
-mod receipt;
 mod review;
 mod screen_text;
 mod settings;
 mod shortcut;
-mod suggestion;
 mod system_search;
 mod tray;
-mod verification;
 
 use adw::prelude::*;
 use compositor::Compositor;
@@ -42,30 +36,10 @@ use layout_tokens::design;
 use picker::{PickerApplication, is_picker_scheme};
 use std::process::ExitCode;
 use std::rc::Rc;
-use std::sync::OnceLock;
-use std::time::Instant;
 
 /// A system dialog the person closed is no failure.
 fn dismissed(error: &glib::Error) -> bool {
     error.matches(gtk::DialogError::Dismissed) || error.matches(gio::IOErrorEnum::Cancelled)
-}
-
-fn timing_start() -> Option<Instant> {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    ENABLED
-        .get_or_init(|| std::env::var_os("IBIS_PICKER_TIMING").is_some_and(|value| value == "1"))
-        .then(Instant::now)
-}
-
-fn timing_end(boundary: &str, started: Option<Instant>) {
-    if let Some(started) = started
-        && matches!(boundary, "input-to-rows" | "return-to-grant" | "effect-to-receipt")
-    {
-        eprintln!(
-            r#"{{"event":"picker-timing","lane":"standard","phase":"{boundary}","ms":{:.3}}}"#,
-            started.elapsed().as_secs_f64() * 1_000.0
-        );
-    }
 }
 
 /// A desktop notification; the next one with the same `id` replaces it.

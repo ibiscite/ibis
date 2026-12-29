@@ -35,6 +35,34 @@ impl Session {
         result
     }
 
+    /// Build exactly the processor the first citation will use, without
+    /// supplying a document or registering any records.
+    pub(crate) fn warm(
+        session: &mut Option<Self>,
+        output: &crate::ResolvedOutput,
+        control: &Control,
+    ) -> Result<(), FormatError> {
+        if session.is_none() {
+            *session = Some(Self::new(control)?);
+        }
+        let runtime = session.as_ref().ok_or(FormatError::Runtime)?;
+        install_interrupt(&runtime.runtime, control);
+        let style = &output.style;
+        runtime
+            .context
+            .with(|ctx| {
+                let warm: Function = ctx.globals().get("__ibisWarm")?;
+                warm.call::<_, ()>((
+                    style.rules.as_str(),
+                    output.locale.as_deref(),
+                    style.traits.numeric,
+                    style.sentence_titles,
+                    style.xml.as_ref(),
+                ))
+            })
+            .map_err(|_| FormatError::Runtime)
+    }
+
     pub(crate) fn new(control: &Control) -> Result<Self, FormatError> {
         let runtime = Runtime::new().map_err(|_| FormatError::ResourceLimit)?;
         runtime.set_memory_limit(crate::MAX_MEMORY_BYTES);

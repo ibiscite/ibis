@@ -23,8 +23,6 @@ mod staged_files;
 pub(crate) use owner::{Because, Said};
 pub(crate) use preview::pdf_changed;
 pub(crate) use staged_files::{stage_export, stage_share};
-mod clean;
-pub(crate) use clean::CleanReading;
 mod quote;
 pub use quote::{QuoteLocation, QuoteResult};
 mod image;
@@ -299,12 +297,6 @@ impl Engine {
             }
         };
         std::num::NonZeroU32::new(u32::try_from(page).ok()?)
-    }
-
-    /// Resolve a local file for an explicit native drag or save request.
-    pub(crate) fn picker_file_uri(&self, item: &ItemRef, cancel: &Cancellation) -> Option<String> {
-        let pdf = self.reference_pdf_files(item, cancel).ok()?.into_iter().next()?;
-        url::Url::from_file_path(pdf.path).ok().map(String::from)
     }
 
     pub fn zotero_link(

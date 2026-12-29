@@ -2,7 +2,7 @@
 use super::{Displayed, Target, Work};
 use crate::abilities::{ALL, Run};
 use crate::chosen::Chosen;
-use crate::picker::session::palette::Links;
+use crate::picker::links::Links;
 use crate::settings::{LibrarySetting, Settings};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject};
 use std::collections::{BTreeMap, BTreeSet};

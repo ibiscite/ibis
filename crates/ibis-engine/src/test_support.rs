@@ -1,7 +1,7 @@
 //! Private homes for engine and CLI tests.
 
 use crate::agent_apps::Home;
-use ibis_core::contract::{ItemRef, picker::PickerActionId};
+use ibis_core::contract::ItemRef;
 use ibis_core::destination::{AppId, AppPaste, System};
 use std::ffi::OsStr;
 use std::io;
@@ -53,18 +53,6 @@ pub fn cited_in(settings: &Path, app: &AppId, items: &[ItemRef]) -> io::Result<(
         ..Default::default()
     };
     learning::record(settings, context, items)
-}
-
-/// Whether the engine runs a picker command, rather than the app itself.
-pub fn engine_runs(id: PickerActionId) -> bool {
-    use crate::picker::commands::{Run, command};
-    !matches!(command(id).run, Run::Native | Run::Link(_) | Run::Deliver(_))
-}
-
-/// Whether the engine answers a picker command with a delivery.
-pub fn engine_delivers(id: PickerActionId) -> bool {
-    use crate::picker::commands::{Run, command};
-    matches!(command(id).run, Run::Deliver(_))
 }
 
 /// A scratch folder under its real path: macOS links /var, and Ibis never

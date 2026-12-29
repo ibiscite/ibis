@@ -27,10 +27,13 @@ struct Listener {
 
 impl Listener {
     /// A newer event replaces the waiting one of its kind, so the queue is
-    /// never longer than the kinds there are. How each job ended stays.
+    /// never longer than the kinds there are. How each job ended
+    /// and every task stay.
     fn push(&mut self, event: Event) {
         self.pending.retain(|old| {
-            matches!(old, Event::Job { job } if !job.running) || discriminant(old) != discriminant(&event)
+            matches!(old, Event::Job { job } if !job.running)
+                || matches!(old, Event::Task { .. })
+                || discriminant(old) != discriminant(&event)
         });
         self.pending.push_back(event);
         (self.wake)();
@@ -105,9 +108,7 @@ impl Subscription {
     /// The opening ended: what waits about it is old.
     pub(crate) fn clear_opening(&self) {
         self.with(|listener| {
-            listener
-                .pending
-                .retain(|event| !matches!(event, Event::Opened { .. } | Event::WordSuggestion { .. }));
+            listener.pending.retain(|event| !matches!(event, Event::Opened { .. }));
         });
     }
 }

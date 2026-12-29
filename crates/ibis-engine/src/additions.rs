@@ -1,7 +1,6 @@
-//! A citation reaches the document first. Its references join the project's
-//! `.bib` afterwards, here, so a slow disk or a cloud folder never holds up a
-//! Return. Nothing that delivers a citation reads a project's `.bib`: it asks
-//! [`Additions::known`] for the keys read when the picker opened.
+//! Check a project's keys before a citation leaves, reusing the opening read
+//! only while the file matches it. Missing entries join the project's `.bib`
+//! after delivery, so a slow save need not hold up another Return.
 //!
 //! Each reference has a row on disk from before its citation is granted until
 //! the file holds it, because no later check of the document finds one that is
@@ -234,10 +233,17 @@ impl Additions {
         self.0.want(path);
     }
 
-    /// The project's keys as last read, also while they are being read again;
-    /// None before the first read. Never waits.
-    pub fn known(&self, writing: &Writing) -> Option<ProjectRead> {
-        self.0.kept(writing.bibliography.as_deref()?)
+    /// The background read saves a parse only while its file still matches.
+    pub fn current(&self, path: &Path) -> ProjectRead {
+        let known = self.0.kept(path);
+        if let Some(read) = known.as_ref().filter(|read| read.is_current()) {
+            return read.clone();
+        }
+        let read = project::keys(path, known.as_ref());
+        if read.problem().is_none() {
+            self.0.keep(path, &read);
+        }
+        read
     }
 
     /// Whether this citation's keys are looked up in the project's `.bib`.
@@ -257,7 +263,7 @@ impl Additions {
         citation: &PreparedCitation,
     ) -> Result<Owed, EngineError> {
         let path = writing.bibliography.clone().ok_or(ErrorCode::BadInput)?;
-        let (file, known) = (place(&path), self.known(writing));
+        let file = place(&path);
         let mut cited = Vec::new();
         for record in citation.records() {
             let key = record.citation_key().ok().flatten().ok_or(ErrorCode::BadInput)?;
@@ -291,14 +297,12 @@ impl Additions {
         self.0
             .change(false, |rows| {
                 let taken = cited.iter().any(|(record, new)| {
-                    known.as_ref().is_some_and(|known| known.conflicts(&new.key, record))
-                        || rows
-                            .iter()
-                            .filter(|row| row.file == file && row.key == new.key)
-                            // The file itself has that key: nothing waits for it.
-                            .filter(|row| !matches!(row.trouble, Some(Trouble::Clash(_))))
-                            .filter_map(Row::record)
-                            .any(|open| other_doi(&open, record) == Some(true))
+                    rows.iter()
+                        .filter(|row| row.file == file && row.key == new.key)
+                        // The file itself has that key: nothing waits for it.
+                        .filter(|row| !matches!(row.trouble, Some(Trouble::Clash(_))))
+                        .filter_map(Row::record)
+                        .any(|open| other_doi(&open, record) == Some(true))
                 });
                 if taken {
                     refused = Some(EngineError::citation(CitationError::ConflictingKey));
@@ -319,13 +323,6 @@ impl Additions {
             }
         }
         refused.map_or(Ok(owed), Err)
-    }
-
-    /// What is open, the project in use first.
-    pub fn open(&self, project: Option<&str>) -> Option<ProjectOpenReference> {
-        let state = self.0.state.recover_lock();
-        let here = state.open.iter().find(|open| Some(open.project.as_str()) == project);
-        here.or(state.open.first()).map(|open| open.view.clone())
     }
 
     /// Do what the person chose for what they saw; nothing when it has changed
@@ -392,21 +389,20 @@ impl Additions {
         }
     }
 
-    pub fn has_desktop(&self) -> bool {
-        self.0
-            .state
-            .recover_lock()
-            .desktops
-            .iter()
-            .any(|desktop| desktop.strong_count() > 0)
-    }
-
-    pub fn awaiting_confirmation(&self) -> usize {
+    pub(crate) fn awaiting_confirmation(&self) -> usize {
         self.0.state.recover_lock().awaiting_confirmation
     }
 
     pub fn set_awaiting_confirmation(&self, count: usize) {
         self.0.state.recover_lock().awaiting_confirmation = count;
+    }
+
+    /// An external edit can move the project while its old file is being read.
+    /// Once settings are readable again, ask before writing to the new file.
+    pub(crate) fn settings_changed(&self) {
+        if !self.0.rows.recover_lock().is_empty() {
+            self.0.refresh();
+        }
     }
 
     pub fn listen(&self, desktop: &Arc<Subscription>, language: Language) {
@@ -631,9 +627,13 @@ impl Shared {
                     let Some(place) = rows.iter().position(|tried| tried.id() == id && row.file == file) else {
                         return true;
                     };
+                    // A result for the old file cannot settle the reference or
+                    // offer a retry while the project's destination is unknown.
+                    if !stands {
+                        return true;
+                    }
                     let Some((_, why)) = settled.open.iter().find(|(open, _)| *open == place) else {
-                        // Its project's new file may still lack it.
-                        return !stands;
+                        return false;
                     };
                     row.trouble = match why {
                         Unsettled::Clash(other) => Some(row.clash(other)),
@@ -779,13 +779,6 @@ impl Drop for Owed {
             shared.refresh();
         }
     }
-}
-
-/// What the picker's answer to this message carries in place of the opening.
-/// Another window can have answered it, and then the picker shows the next one.
-pub(crate) fn message(open: &ProjectOpenReference) -> u64 {
-    // A shell's number holds 53 bits.
-    u64::from_str_radix(&open.id.as_str()[..13], 16).unwrap_or_default()
 }
 
 fn list(settings: &Path) -> PathBuf {

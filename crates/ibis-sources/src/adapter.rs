@@ -76,10 +76,10 @@ pub use crate::child::{
     ClientOperation, GUARD_ARGUMENT, Termination, detach, exit_on_termination, guard_daemon_children, run_guard,
 };
 
-#[cfg(unix)]
-pub use crate::child::run_until_marker;
 #[cfg(target_os = "macos")]
 pub use crate::child::{ChildError, Limits as ChildLimits, run as run_bounded_child};
+#[cfg(unix)]
+pub use crate::child::{run_until_marker, with_writer_lock};
 
 /// The argument that makes `ibis` serve a built-in adapter: `ibis __source NAME`.
 pub const CHILD_ARGUMENT: &str = "__source";

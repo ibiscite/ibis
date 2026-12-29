@@ -68,6 +68,8 @@ fn same_live_process<P: PartialEq>(original: &P, current: Option<&P>, terminated
 /// Neither identity can be refreshed by a later delivery.
 #[derive(Clone, PartialEq, Eq)]
 struct Identity<E> {
+    // Two editor tabs may share both the window and its top-level AX surface.
+    focused: E,
     window: E,
     surface: E,
 }
@@ -202,7 +204,7 @@ fn read_control_selection<P: Provider>(
         let window = provider.read(&focused, Attribute::Window, deadline)?;
         let surface = provider.read(&focused, Attribute::TopLevel, deadline)?;
         available()?;
-        if window != expected.window || surface != expected.surface {
+        if focused != expected.focused || window != expected.window || surface != expected.surface {
             return Err(CopyReason::TargetChanged);
         }
     }
@@ -496,7 +498,11 @@ fn query<P: Provider>(
         return Err(CopyReason::PasteUnavailable);
     }
     available()?;
-    Ok(Identity { window, surface })
+    Ok(Identity {
+        focused,
+        window,
+        surface,
+    })
 }
 
 // Only the native site reader on this main thread can borrow the AX window;
@@ -878,6 +884,27 @@ mod tests {
         ] {
             assert_eq!(check(&fake), Err(CopyReason::CitationNotSelected));
         }
+    }
+
+    #[test]
+    fn a_tab_switch_cannot_keep_the_paste_identity_of_another_editor() {
+        let fake = Fake::new();
+        let original = capture_query(&fake, 42, false).unwrap();
+        fake.focused_element.set(2000);
+        let changed = capture_query(&fake, 42, false).unwrap();
+        assert_eq!(original.window, changed.window);
+        assert_eq!(original.surface, changed.surface);
+        assert!(original != changed);
+        assert!(matches!(
+            read_control_selection(
+                &fake,
+                42,
+                SELECTION_LIMIT,
+                fake.now() + SELECTION_LIMIT,
+                Some(&original)
+            ),
+            Err(CopyReason::TargetChanged)
+        ));
     }
 
     #[test]

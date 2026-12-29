@@ -51,12 +51,9 @@ pub(super) fn run(
     let json = matches.get_flag("json");
     match args.subcommand() {
         Some(("open", _)) => {
-            let opening: libreoffice::Opening =
-                serde_json::from_reader(input.take(8192)).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
-            opening.launch(|token| match token {
-                Some(token) => crate::toggle::writer(token),
-                None => crate::toggle::run(None),
-            })?;
+            let opening: libreoffice::Opening = serde_json::from_reader(input.take(ibis_os::paths::MAX_SETTINGS_BYTES))
+                .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+            opening.launch(crate::toggle::writer)?;
             Ok(ExitCode::Ok)
         }
         Some(("status", _)) => {
@@ -101,11 +98,15 @@ pub(super) fn run(
                     output: &output,
                     shown: None,
                     corrects: false,
+                    correction: None,
                     told: None,
                 };
                 let answer = change(engine, matches, defaults, name, token, &mut writer);
                 let line = match &answer {
-                    Ok(outcome) => json!({ "done": outcome, "corrected": writer.corrects, "told": writer.told }),
+                    Ok(outcome) => json!({
+                        "done": outcome, "corrected": writer.corrects, "told": writer.told,
+                        "correction": writer.correction,
+                    }),
                     Err(problem) => json!({ "failed": refusal(problem) }),
                 };
                 let written = protocol::write_frame(*output.borrow_mut(), &line)
@@ -284,6 +285,8 @@ struct Writer<'a, R, W> {
     shown: Option<Snapshot>,
     /// The picker changed a citation that was already there.
     corrects: bool,
+    /// The field for this opening, passed back to its own add-on over the private pipe.
+    correction: Option<ibis_engine::Asked>,
     /// What to say once the command is done.
     told: Option<String>,
 }
@@ -389,10 +392,10 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
             serde_json::from_value(self.ask(json!({"action":"selected"}))?).map_err(|_| Problem::Changed)?;
         let snapshot = self.read()?;
         let asked = snapshot.asked(FieldsApp::Libreoffice, &field).ok_or(Problem::Changed)?;
-        libreoffice::ask(asked).map_err(|code| match code {
-            ErrorCode::BadInput => Problem::Refused("unreadable-field".into()),
-            _ => Problem::Engine,
-        })?;
+        if !libreoffice::Opening::can_correct(&asked) {
+            return Err(Problem::Refused("unreadable-field".into()));
+        }
+        self.correction = Some(asked);
         Ok(document::Outcome::default())
     }
 

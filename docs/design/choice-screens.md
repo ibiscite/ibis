@@ -78,7 +78,7 @@ library, recent citations or the saved draft. The citation looks like a real one
 ## Library states
 
 The engine chooses the state and its words
-([`picker/actions.rs`](../../crates/ibis-engine/src/picker/actions.rs)). Each
+([`picker/connection/runner.rs`](../../crates/ibis-engine/src/picker/connection/runner.rs)). Each
 state is one card in the results area: a title, one line, then its buttons, the
 main one first. Label a button by its outcome, and never offer two buttons for
 the same place.

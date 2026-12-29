@@ -125,10 +125,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
         if ($Action -ceq 'PracticeOnPage' -and $root.Current.Name -ceq 'Ibis Picker') {
             # Gallery runs only invoke the sample action. Never press an ordinary delivery button.
-            $confirm = Find-Id 'CopyCitation'
+            $confirm = Find-Id 'PracticeConfirm'
             $preview = Find-Id 'CitationPreviewButton'
             if ($confirm -and $confirm.Current.IsEnabled -and -not $confirm.Current.IsOffscreen -and
-                $confirm.Current.Name -ceq $ReviewQuery.button -and $preview.Current.Name -ceq $ReviewQuery.preview) {
+                $preview -and -not $preview.Current.IsOffscreen -and
+                ($preview.Current.Name -creplace '^Citation: ', '' -creplace '[\u2066-\u2069]', '') -ceq $ReviewQuery.preview) {
                 $confirm.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                 return @{ ready = $true }
             }
@@ -244,17 +245,17 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
         if ($Action -ceq 'ReadFormatPreview' -and $root.Current.Name -ceq 'Ibis Picker') {
             $format = Find-Id 'FormatChooser'
-            $filter = if (Find-PopupId 'FormatOnce') { Find-Id 'Search' }
-            if (-not $filter) { return @{ open = $false; format = $format.Current.Name; ready = $format.Current.IsEnabled } }
+            $filter = Find-Id 'MenuFilter'
+            if (-not $filter -or $filter.Current.IsOffscreen) { return @{ open = $false; format = $format.Current.Name; ready = $format.Current.IsEnabled } }
             $value = $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
             if ($null -ne $ReviewQuery.query -and $value.Current.Value -cne $ReviewQuery.query) {
                 $value.SetValue($ReviewQuery.query)
             }
-            $choice = if ($ReviewQuery.choice) { Find-PopupId "FormatChoice-$($ReviewQuery.choice)" }
+            $choice = if ($ReviewQuery.choice) { Find-Id "style-$($ReviewQuery.choice)" }
             $selection = $null
             $highlight = if ($choice -and $choice.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection) -and
                              $selection.Current.IsSelected) { $choice.Current.Name }
-            $page = Find-PopupId 'FormatPreviewPage'
+            $page = Find-Id 'SampleViewport'
             $scroll = $null
             $scrollPercent = if ($page -and $page.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$scroll)) {
                 $scroll.Current.VerticalScrollPercent
@@ -351,7 +352,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
                 -not $root.Current.IsOffscreen) {
                 switch ($Action) {
-                    { $_ -in 'FormatOnce', 'DetailsAdd', 'ApplyDetails', 'CitationPreviewButton', 'CitationOptions', 'ActionsButton' } {
+                    { $_ -in 'add', 'DetailsClose', 'CitationPreviewButton', 'cmd-Actions', 'details' } {
                         $button = Find-PopupId $Action
                         if ($button -and $button.Current.IsEnabled) {
                             $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -367,7 +368,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                     }
                     'ReadPage' {
                         $page = Find-PopupItem 'Page' ([System.Windows.Automation.ControlType]::Edit)
-                        $chosen = $page -and $page.Current.HasKeyboardFocus -and -not (Find-PopupId 'FormatOnce') -and
+                        $chosen = $page -and $page.Current.HasKeyboardFocus -and -not (Find-Id 'MenuFilter') -and
                             $page.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $ReviewQuery
                     }
                     { $_ -in 'EditFirst', 'RecoverPage', 'Undo', 'Redo' } {
@@ -403,20 +404,12 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                         } elseif ($form -and -not $form.Current.IsOffscreen) { Expand-Control $form }
                     }
                     { $_ -in 'EnableKeepOrder', 'ReadKeepOrder' } {
-                        $keep = Find-PopupItem 'Keep My Order'
-                        if ($keep) {
-                            $toggle = $keep.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-                            $chosen = $toggle.Current.ToggleState -eq 'On'
-                            if ($Action -eq 'EnableKeepOrder' -and -not $chosen) {
-                                $toggle.Toggle()
+                        $keep = Find-Id 'order'
+                        if ($keep -and -not $keep.Current.IsOffscreen) {
+                            $chosen = $keep.Current.Name -ceq 'Use Style Order'
+                            if ($Action -eq 'EnableKeepOrder' -and $keep.Current.Name -ceq 'Keep My Order') {
+                                $keep.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                                 $chosen = $true
-                            }
-                        } else {
-                            # Open the card, then its own menu.
-                            $card = Find-PopupId 'CitationOptions'
-                            if (-not $card) { $card = Find-Id 'CitationPreviewButton' }
-                            if ($card -and -not $card.Current.IsOffscreen) {
-                                $card.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                             }
                         }
                     }
@@ -433,7 +426,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                     { $_ -in 'ReadBibliographyPalette', 'ReadAddPalette' } {
                         $name = if ($Action -ceq 'ReadAddPalette') { 'Add Reference' + [char]0x2026 } else { 'Deliver Bibliography Entry' }
                         # In the list: an empty library has a button with the same name.
-                        $list = Find-Named 'Search results'
+                        $list = Find-Id 'MenuList'
                         $command = if ($list) {
                             $list.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name))
                         }
@@ -492,6 +485,9 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         $focused = $a::FocusedElement
         $ownsFocus = $focused -and $focused.Current.ProcessId -eq $Owner -and $focused.Current.HasKeyboardFocus
         $search = Find-Id 'Search'
+        $filter = Find-Id 'MenuFilter'
+        $inMenu = $filter -and -not $filter.Current.IsOffscreen
+        if ($inMenu) { $search = $filter }
         if ($search -and $search.Current.ControlType.ProgrammaticName -ceq 'ControlType.Edit' -and
             -not $search.Current.IsOffscreen -and $search.Current.IsEnabled) {
             $evidence.search = $true
@@ -510,8 +506,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         # Any other owned control reports only its AutomationId and control type.
         if ($ownsFocus) {
             $evidence.focus = 'other'
-            $known = @('Search', 'ActionsButton', 'Results', 'FormatChooser', 'EmptyPrimary',
-                'CitationPreviewButton', 'CopyCitation')
+            $known = @('Search', 'cmd-Actions', 'add', 'MenuFilter', 'MenuList', 'Results', 'FormatChooser', 'EmptyPrimary',
+                'CitationPreviewButton', 'MainButton')
             $ancestor = $focused
             $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
             for ($depth = 0; $ancestor -and $depth -lt 20; $depth++) {
@@ -531,7 +527,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps', 'Reference Actions', 'Start Over', 'Deliver Bibliography Entry',
             'Invented lamp survey', 'Invented lantern census', 'Quartzite atlas', 'A quartz census', 'Basalt notes, east', 'Basalt notes, west', 'Invented pebble ledger')
         $headings = @('Best matches', 'Closest matches', 'Cited here recently', 'Recently added', 'Pasted list')
-        $list = Find-Named 'Search results'
+        $list = if ($inMenu) { Find-Id 'MenuList' } else { Find-Named 'Search results' }
         if ($list -and -not $list.Current.IsOffscreen) {
             $evidence.results = $true
             foreach ($item in $list.FindAll($descendants, $any)) {
@@ -551,7 +547,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
         }
 
-        $details = Find-Id 'DetailsAdd'
+        $details = Find-Id 'DetailsClose'
         $evidence.details = [bool]($details -and -not $details.Current.IsOffscreen)
         $preview = Find-Id 'CitationPreviewButton'
         if ($preview -and -not $preview.Current.IsOffscreen) {

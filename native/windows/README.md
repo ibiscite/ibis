@@ -6,16 +6,14 @@ use Down and Up to move between the two matches. The preview follows the
 highlight. The engine supplies notices in English. When a citation is ready,
 the button names the app that was in front when the picker opened, such as
 **Paste into Notepad**. Press Return or choose it to paste the highlighted
-citation there: the picker hides, the app comes back and receives one Ctrl+V.
-Press Alt+Return to copy instead. When pasting is off, there is no app, or
-Settings make that app copy-only, the notice says why and Return copies. A paste
-that cannot be proven safe at the last moment, such as when the window changed
-or the clipboard was overwritten, only copies and says why in a Windows
-notification. If the selected citation form is unsupported, the notice explains
+citation there. The picker hides and the app receives one Ctrl+V.
+With the default shortcuts, Ctrl+C copies the citation when you have no text selected.
+Alt+Return opens the page or locator. When pasting is off or the target only
+allows copying, Return copies. A clipboard change before delivery stops the write.
+If the selected citation form is unsupported, the notice explains
 the problem and delivery is disabled. If a library fails to open, the status
-line names it. A copy clears the search and shows a localized Ctrl+V
-instruction. Rust checks the displayed citation and writes the clipboard; the
-paste checks live in `crates/ibis-native-ffi/src/windows.rs`.
+line names it. Rust checks the displayed citation and writes the clipboard.
+The paste checks live in `crates/ibis-native-ffi/src/windows.rs`.
 Use the format button in the citation bar to choose a format for this
 citation. The highlight stays on the same result. Use **Use default format**
 to restore the engine's usual format.
@@ -30,10 +28,9 @@ onto the picker. The connected library is available in search and reopens on
 the next launch. Clicking outside dismisses the picker when **Keep Window Open**
 is off. Escape clears a typed search first and dismisses the picker when the
 search is empty. Alt+F4 quits the picker. Search uses the Ibis mark
-and follows Windows text size and contrast settings. Results put the date
-at the trailing edge and leave it blank when the source has no date.
+and follows Windows text size and contrast settings. The byline includes the date when available.
 
-Open **Settings** beside Search or press Ctrl+, when the picker is active.
+Open **Settings** from the notification-area menu or press Ctrl+, when the picker is active.
 The window has [the same pages as on every system](../../docs/design/settings.md#native-settings). Under Libraries, use
 **Choose Library…** to open a bibliography. If a replacement is refused or
 you cancel, Ibis keeps the current source and returns keyboard focus to the
@@ -93,9 +90,9 @@ front and can resume a recently dismissed draft.
 The picker sends and decodes every engine call through `EngineContract.g.cs`,
 which each build makes from the engine's method schemas. For an editor, run
 `node scripts/gen.mjs --native`. The
-contract test opens an invented library with the real private picker. It
-checks that the client can call the engine again before the Word write,
-that the write is still unconfirmed then, and that its receipt reaches disk.
+contract tests read the picker scenes and tasks in the fixture, check one
+answer per task, then open an invented library with the private engine.
+Use `--picker-messages` alone to run the picker fixture checks without an engine.
 
 ```powershell
 cargo build --locked -p ibis

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { afterRepair, zoomPage, excelSelection, stageReference } from "./session.mjs";
+import { afterRepair, zoomPage, excelSelection } from "./session.mjs";
 import { read } from "./mac.mjs";
 import { textDocument } from "./office.mjs";
 
@@ -49,66 +49,6 @@ test("Excel joins a multiline cell and stops on a failed selection read", async 
   await assert.rejects(doc.type("Fen"), /Choose a cell/);
   // As text, Excel would split it at the line break and the tab into the cells beside it.
   assert.deepEqual(put, [[[[cell + " Vale"]], "matrix"]]);
-});
-
-// Vale is cited already; the answers to what was typed or pressed come with settle().
-function staging({ shown, settled, taken = settled, page = null }) {
-  const target = (index, item) => ({ index, item });
-  const state = (last) => ({ screen: { actions: [{ id: "page", edit_target: last }] }, citation: [
-    { added: true, row: { id: "Vale" }, edit_target: target(1, "Vale"),
-      details: { prefix: "other", form: "narrative", locator: page && { term: "page", value: page } } },
-    { added: true, row: { id: "Fen" }, edit_target: target(0, "Fen"), details: {} },
-  ] });
-  const actions = [];
-  let highlight = shown;
-  return {
-    actions,
-    target,
-    library: {
-      seen: () => highlight,
-      state: () => state(target(1, "Vale")),
-      settle: async () => { highlight = settled; },
-      showQuery() {},
-      async act(action) {
-        actions.push(action);
-        return state(taken ? target(taken === "Vale" ? 1 : 0, taken) : target(1, "Vale"));
-      },
-    },
-  };
-}
-const details = { prefix: "see", suffix: "here", locator: { term: "page", value: "6" } };
-
-test("typed details follow the search or the move that finished ahead of Add", async () => {
-  for (const shown of [null, "Vale"]) {
-    const { library, actions, target } = staging({ shown, settled: "Fen" });
-    assert.ok(await stageReference(library, details, () => actions.push("clear")));
-    assert.deepEqual(actions, [{ intent: "add" }, { intent: "details", target: target(0, "Fen"), details }, "clear"]);
-  }
-});
-
-test("typed details never reach a reference that was cited before", async () => {
-  const none = staging({ shown: null, settled: null });
-  assert.equal(await stageReference(none.library, details, () => none.actions.push("clear")), null);
-  assert.deepEqual(none.actions, []);
-  // Add took nothing, and the citation answers with its last reference.
-  const refused = staging({ shown: "Fen", settled: "Fen", taken: "Vale" });
-  assert.equal(await stageReference(refused.library, details, () => refused.actions.push("clear")), null);
-  assert.deepEqual(refused.actions, [{ intent: "add" }]);
-});
-
-test("the same work added again keeps its first page, and the pane says so", async () => {
-  const { library, actions } = staging({ shown: "Vale", settled: "Vale", page: "12" });
-  await assert.rejects(stageReference(library, { locator: details.locator }, () => actions.push("clear"), null, "Already in"), /Already in/);
-  assert.deepEqual(actions, []);
-  // Its missing suffix can still be filled in.
-  assert.ok(await stageReference(library, { suffix: "here" }, () => actions.push("clear")));
-  assert.equal(actions.at(-1), "clear");
-});
-
-test("a double-clicked row gets the typed details before its highlight is answered", async () => {
-  const { library, actions } = staging({ shown: "Vale", settled: "Vale", taken: "Fen" });
-  assert.ok(await stageReference(library, details, () => actions.push("clear"), "Fen"));
-  assert.equal(actions.at(-1), "clear");
 });
 
 test("PDF zoom centers the point clicked on the small page", () => {

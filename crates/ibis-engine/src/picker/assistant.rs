@@ -3,8 +3,10 @@
 
 use crate::Engine;
 use crate::settings::{agent_access, backup, load, read_regular_bytes, writer_lock};
-use ibis_core::contract::picker::{PickerOutputDecision, PickerOutputKind};
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryObject};
+use ibis_core::contract::picker::PickerOutputKind;
+use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef, LibraryObject};
+#[cfg(test)]
+use ibis_core::contract::{ErrorReason, picker::PickerOutputDecision};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -20,6 +22,7 @@ pub(super) struct Pending {
     pub items: Vec<ItemRef>,
 }
 
+#[cfg(test)]
 impl Pending {
     /// The proposal as the picker shows it. The new `id` names the references'
     /// details too, so a decision never covers later ones.
@@ -106,6 +109,7 @@ pub fn propose(
     Ok(id)
 }
 
+#[cfg(test)]
 pub(super) fn next(engine: &Engine, path: &Path) -> Option<Pending> {
     let pending = read(&file(path)).ok()?;
     if pending.is_empty() {
@@ -119,6 +123,7 @@ pub(super) fn next(engine: &Engine, path: &Path) -> Option<Pending> {
         .find_map(|proposal| proposal.shown(engine))
 }
 
+#[cfg(test)]
 pub(super) fn decide<T>(
     engine: &Engine,
     path: &Path,

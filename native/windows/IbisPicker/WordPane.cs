@@ -68,7 +68,7 @@ internal static class WordPane
         string? status = null;
         try
         {
-            using var startup = new CancellationTokenSource(EngineMethods.PickerDeliveryReceipt.DeadlineMs);
+            using var startup = new CancellationTokenSource(EngineMethods.PickerDone.DeadlineMs);
             var output = child.StandardOutput;
             string? header = await output.ReadLineAsync(startup.Token);
             if (header is not null && header.StartsWith("Content-Length: ", StringComparison.Ordinal) &&
@@ -124,26 +124,6 @@ internal static class WordPane
         StartServer();
     }
 
-    /// <summary>The receipt the picker gives for a paste held for Word: nothing was written yet, and the citation
-    /// goes in as a live field after delivery.</summary>
-    internal const uint Held = PickerEngine.WordHeld;
-
-    /// <summary>The citation the cursor is in, for the picker to open on. The helper only reads: without a citation
-    /// on its input it ends after this line.</summary>
-    internal static async Task<string?> CitationHereAsync(nint window, string? documentDigest, CancellationToken cancellation)
-    {
-        var (_, output, _) = await RunAsync("", cancellation, WordArguments(window, documentDigest, "--offer-citation"));
-        try
-        {
-            using var offer = JsonDocument.Parse(output);
-            return offer.RootElement.TryGetProperty("citation", out var citation) ? citation.GetString() : null;
-        }
-        catch (Exception error) when (error is JsonException or InvalidOperationException)
-        {
-            return null;
-        }
-    }
-
     private static string[] WordArguments(nint window, string? documentDigest, params string[] more)
     {
         // Word's COM property exposes the HWND as a signed 32-bit integer.
@@ -166,39 +146,6 @@ internal static class WordPane
         {
             return new WordInsertionUnconfirmed();
         }
-    }
-
-    /// <summary>A picker command on the front Word document. A bibliography in a document with no style yet, and a
-    /// restyle, use the picker's format. Returns the command's own report, or its sentence when it fails.</summary>
-    internal static async Task<string> DocumentAsync(PickerActionId id, string? format)
-    {
-        var arguments = new List<string> { "word", id == PickerActionId.WordBibliography ? "bibliography" : "refresh" };
-        if (id != PickerActionId.WordRefresh && format is not null)
-            arguments.AddRange(["--style", format]);
-        var (status, output, errors) = await RunAsync([.. arguments]);
-        if (status != 0)
-            return Explain(errors) ?? SettingsDeclaration.Text("picker-word-not-done");
-        string report = string.Join(' ', output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-        return report.Length == 0 ? SettingsDeclaration.Text("picker-word-done") : report;
-    }
-
-    /// <summary>The command's own sentence, without the program's name in front.</summary>
-    private static string? Explain(string errors)
-    {
-        string? last = errors.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault();
-        return last is null ? null : last.StartsWith("ibis: ", StringComparison.Ordinal) ? last[6..] : last;
-    }
-
-    private static async Task<(int Status, string Output, string Errors)> RunAsync(params string[] arguments)
-    {
-        using var deadline = new CancellationTokenSource(PublicDeadlines.Fields);
-        try
-        {
-            var result = await RunAsync("", deadline.Token, arguments);
-            if (!deadline.IsCancellationRequested) return result;
-        }
-        catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
-        return (-1, "", SettingsDeclaration.Text("timedOut"));
     }
 
     private static async Task<(int Status, string Output, string Errors)> RunAsync(string input, CancellationToken cancellation,

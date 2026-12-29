@@ -684,6 +684,8 @@ def journey_main(args):
                 native.text(JOURNEY_QUERY)
                 wait_for(lambda: native.ibis_focused(JOURNEY_QUERY), "the search holds the typed query")
             wait_for(lambda: native.ibis_shows(JOURNEY_TITLE), "the invented reference is found")
+            wait_for(lambda: native.ibis_shows(JOURNEY_CITATION) and native.textedit_paste_offer() != "unknown",
+                     "the citation and its TextEdit action are both shown")
             offer = native.textedit_paste_offer()
             report["textedit_paste_offer"] = offer
             if offer in {"accessibility-required", "paste-permission-required"}:
@@ -704,6 +706,8 @@ def journey_main(args):
                 native.text(JOURNEY_QUERY)
                 wait_for(lambda: native.ibis_focused(JOURNEY_QUERY) and native.ibis_shows(JOURNEY_TITLE),
                          "the original reference after correcting the query")
+                wait_for(lambda: native.ibis_shows(JOURNEY_CITATION) and native.textedit_paste_offer() == "paste",
+                         "the corrected search offers to paste the citation")
                 look(native.picture)
                 attempt.next("cite")
             prime_clipboard(native)
@@ -746,6 +750,8 @@ def journey_main(args):
         native.text(JOURNEY_QUERY)
         wait_for(lambda: native.ibis_focused(JOURNEY_QUERY), "the search holds the typed query")
         wait_for(lambda: native.ibis_shows(JOURNEY_TITLE), "the invented reference is found again")
+        wait_for(lambda: native.ibis_shows(JOURNEY_CITATION) and native.ibis_shows("Copy Citation"),
+                 "the exact citation is offered for copying")
         prime_clipboard(native)
         native.key("Return")
 

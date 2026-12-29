@@ -1,6 +1,6 @@
 //! Word's four-byte names come from its scripting dictionary.
 use super::apple_events::*;
-use super::{DocField, Problem, Snapshot, Word, revision_state};
+use super::{DocField, Document, Problem, Snapshot, Word, revision_state};
 type Key = &'static [u8; 4];
 const FIELD: Key = b"w170";
 const NOTES: [Key; 2] = [b"w156", b"w157"];
@@ -44,7 +44,7 @@ impl Sender {
 pub(super) struct Bound {
     pid: i32,
     pub(super) name: String,
-    file: String,
+    pub(super) file: String,
     pub(super) window: String,
 }
 
@@ -106,7 +106,7 @@ impl Bound {
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
-struct Survey {
+pub(super) struct Survey {
     fields: i32,
     notes: [Vec<(i32, i32)>; 2],
     tracked: bool,
@@ -125,6 +125,10 @@ impl Survey {
                 .iter()
                 .zip(&self.revisions[1..])
                 .all(|(notes, n)| notes.is_empty() || *n == Some(0))
+    }
+
+    pub(super) fn body_only(&self) -> bool {
+        self.notes.iter().all(Vec::is_empty)
     }
 
     fn snapshot(self, name: String, fields: Vec<DocField>) -> Snapshot {
@@ -266,7 +270,7 @@ fn jobs(facts: &Survey) -> Vec<Field> {
     }
     jobs
 }
-fn fields(s: &Sender, b: &Bound, facts: &Survey) -> Result<Vec<DocField>> {
+fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<DocField>> {
     // None asks for the slower per-field check in this story only.
     let mut plans = [None, None, None];
     for (i, n) in facts.revisions.into_iter().enumerate() {
@@ -314,6 +318,9 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey) -> Result<Vec<DocField>> {
             return Ok(None);
         }
         let at = match (job.story, begin) {
+            // In a single story field order already is document order. The
+            // placement search also measured the caret in these units.
+            (0, _) if ordinal && facts.body_only() => job.index,
             (0, Some(start)) => start,
             (0, None) => s.position(START, &c)?,
             _ => job.at,
@@ -369,10 +376,11 @@ impl Word {
     }
 
     fn reading(&self, width: usize) -> Result<Reading> {
-        let (bound, (facts, fields)) = self.read_bound(width, |s, b| {
+        let ordinal = self.preceding_fields.is_some() && self.body_point().is_some();
+        let (bound, (facts, fields)) = self.read_bound(width, move |s, b| {
             let attempt = |s: &Sender| {
                 let before = survey(s, b)?;
-                let rows = fields(s, b, &before);
+                let rows = fields(s, b, &before, ordinal);
                 before.finish(survey(s, b)?, rows)
             };
             if let Some(ready) = attempt(s)? {
@@ -384,40 +392,98 @@ impl Word {
         Ok(Reading { bound, facts, fields })
     }
 
-    pub(crate) fn read_ahead(&mut self) {
-        self.ahead = self.reading(16).ok();
+    pub(super) fn interrupted(&mut self) -> Result<bool> {
+        let (bound, pending) = self.read_bound(1, |s, b| {
+            let d = b.doc()?;
+            for i in 1..=s.count(b"w112", &d)? {
+                if s.shown(b"pnam", &item(b"w112", i, &d)?)? == "IBIS_WRITING" {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })?;
+        self.bound = Some(bound);
+        Ok(pending)
     }
 
-    /// Reads ahead, and says which citation the cursor is in. Return looks at both again.
-    pub(crate) fn citation_at_cursor(&mut self) -> Option<ibis_engine::Asked> {
-        self.read_ahead();
-        let ahead = self.ahead.as_ref()?;
+    pub(crate) fn read_ahead(&mut self, with_app: bool) -> Result<()> {
+        self.bound = Some(self.read_bound(1, |_, _| Ok(()))?.0);
+        self.capture(false)?;
+        self.offered = with_app;
+        if with_app {
+            // Part of a citation, or more than one, must not become an insertion
+            // at its far end when the picker cannot offer a correction.
+            let (selection, _) = self.selection.as_ref().ok_or(Problem::Selection)?;
+            let cited = selection.field.is_some() || selection.enclosing != 0;
+            if selection.start != selection.end && cited && selection.citation().is_none() {
+                return Err(Problem::Selection);
+            }
+            self.ahead = Some(self.reading(16)?);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn offer(&self) -> (Option<ibis_engine::Asked>, Option<String>) {
+        let Some(ahead) = &self.ahead else {
+            return (None, None);
+        };
         let snapshot = ahead
             .facts
             .clone()
             .snapshot(ahead.bound.name.clone(), ahead.fields.clone());
-        self.bound = Some(ahead.bound.clone());
-        self.capture(false).ok()?;
-        let start = self.selection.take()?.0.citation()? + 1;
-        snapshot.citation_at(start)
+        let here = self.selected_citation(&snapshot).ok().flatten().and_then(|id| {
+            let field = snapshot.fields.iter().find(|field| field.id == id)?;
+            snapshot.asked(ibis_engine::FieldsApp::Word, field)
+        });
+        (here, snapshot.style(ibis_engine::FieldsApp::Word))
     }
 
     pub(super) fn snapshot(&mut self) -> Result<Snapshot> {
         let reading = if let Some(ahead) = self.ahead.take() {
-            self.bound = Some(ahead.bound.clone());
-            self.capture(false)?;
-            if ahead.facts.can_reuse() && self.read_bound(16, survey)?.1 == ahead.facts {
+            if self.read_bound(16, survey)?.1 != ahead.facts {
+                return Err(Problem::Changed);
+            }
+            if ahead.facts.can_reuse() {
                 ahead
             } else {
-                // The cursor context was captured against a stale reading.
-                self.selection = None;
-                self.reading(16)?
+                let current = self.reading(16)?;
+                if current.facts != ahead.facts || current.fields != ahead.fields {
+                    return Err(Problem::Changed);
+                }
+                current
             }
         } else {
             self.reading(16)?
         };
         self.bound = Some(reading.bound.clone());
+        self.last = self.opening.as_ref().map(|_| reading.facts.clone());
         Ok(reading.facts.snapshot(reading.bound.name, reading.fields))
+    }
+
+    // The survey includes story text, note positions, counts and preferences.
+    // A code-only edit need not change any of them. Check those codes too.
+    pub(super) fn confirm_insertion(&self, snapshot: &Snapshot) -> Result<bool> {
+        let Some(last) = &self.last else {
+            return Ok(false);
+        };
+        if !last.can_reuse() || !last.body_only() || snapshot.fields.len() != last.fields as usize {
+            return Ok(false);
+        }
+        let codes: Vec<_> = snapshot.fields.iter().map(|row| row.code.clone()).collect();
+        let (_, facts) = self.read_bound(16, move |s, b| {
+            s.many(codes.len(), |s, i| {
+                let code = prop(b"2469", &item(FIELD, i as i32 + 1, &b.doc()?)?)?;
+                if s.content(&code)? != codes[i] {
+                    return Err(Problem::Changed);
+                }
+                Ok(())
+            })?;
+            survey(s, b)
+        })?;
+        if &facts != last {
+            return Err(Problem::Changed);
+        }
+        Ok(true)
     }
 }
 

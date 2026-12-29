@@ -216,44 +216,6 @@ export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, { p
       "]",
     ].join("\n"),
     ...types.map(({ name, shape }) => declaration(name, shape, decodable.has(name))),
-    ...rowActions.map(([fact, actions]) => [
-      "extension PickerRowAction {",
-      `    var ${fieldName(fact)}: Bool { [${actions.map((wire) => "." + fieldName(wire)).join(", ")}].contains(self) }`,
-      "}",
-    ].join("\n")),
-    [
-      "extension PickerIntent {",
-      "    var isPassive: Bool {",
-      "        switch self {",
-      ...passive.map(([variant, guards]) => {
-        const name = fieldName(variant[0].toLowerCase() + variant.slice(1));
-        if (!guards.length) return `        case .${name}: true`;
-        const fields = types.find(({ name }) => name === "PickerIntent").shape.variants
-          .find(({ wire }) => fieldName(wire) === name).fields;
-        const match = fields.map(({ wire }) => {
-          const value = guards.find(([key]) => key === wire)?.[1];
-          return value ? "." + fieldName(value[0].toLowerCase() + value.slice(1)) : "_";
-        });
-        return `        case .${name}(${match.join(", ")}): true`;
-      }),
-      "        default: false",
-      "        }",
-      "    }",
-      "    func replacesAdjacent(_ earlier: PickerIntent) -> Bool {",
-      "        switch (self, earlier) {",
-      ...adjacent.map(({ wire, fields, keys }) => {
-        const name = fieldName(wire);
-        if (!keys.length) return `        case (.${name}, .${name}): true`;
-        const pattern = (prefix) => `.${name}(${fields.map(({ wire }) =>
-          keys.includes(wire) ? prefix + fieldName(wire) : "_").join(", ")})`;
-        return `        case let (${pattern("next_")}, ${pattern("prior_")}):\n` +
-          "            " + keys.map((key) => `next_${fieldName(key)} == prior_${fieldName(key)}`).join(" && ");
-      }),
-      "        default: false",
-      "        }",
-      "    }",
-      "}",
-    ].join("\n"),
     "",
   ].join("\n\n");
 }

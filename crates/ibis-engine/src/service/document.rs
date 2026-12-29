@@ -2252,7 +2252,7 @@ mod authorities;
 mod copy;
 mod fields;
 mod placement;
-pub(crate) use fields::field_record;
+pub(crate) use fields::{bibliography_heading, field_record};
 pub use placement::{
     CitationPlace, MoveStep, PlacementRequest, PlacementResult, SpacedCitation, WordInsertion, WordParagraph,
     WordPlacement, WordSelection, WordStep, citation_spaces, plan_placement, plan_word_placement,
@@ -2261,7 +2261,7 @@ mod format;
 mod marks;
 mod missing;
 mod pages;
-pub(crate) use fields::{Cited as CitedInField, bibliography_heading};
+pub(crate) use fields::Cited as CitedInField;
 pub use fields::{
     CorrectedCite, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal,
     FieldsRequest, FieldsResult, KeptField, KeptReason, ReviewRequest,

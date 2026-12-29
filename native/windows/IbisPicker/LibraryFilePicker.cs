@@ -65,23 +65,23 @@ internal static partial class LibraryFilePicker
     }
 
     /// Where to save a copy of a file, suggesting `filename`.
-    internal static SaveDestination? SaveCopy(Window owner, string filename)
+    internal static SaveDestination? SaveCopy(Window owner, string filename, string title = "")
     {
         string extension = Path.GetExtension(filename).TrimStart('.');
         if (extension.Length == 0)
             extension = "pdf";
-        return Save(owner, [extension], new NewFile("", filename, extension.ToUpperInvariant()));
+        return Save(owner, [extension], new NewFile(title, filename, extension.ToUpperInvariant()));
     }
 
-    internal static string? Pick(Window owner, string[] extensions, string? missing, bool save = false, string? button = null, string? name = null) =>
-        PickFiles(owner, extensions, missing, save, button, name: name).SingleOrDefault();
+    internal static string? Pick(Window owner, string[] extensions, string? missing, bool save = false, string? button = null, string? name = null, string? title = null) =>
+        PickFiles(owner, extensions, missing, save, button, name: name, title: title).SingleOrDefault();
 
     internal static string[] PickMany(Window owner, string[] extensions, string button) =>
         PickFiles(owner, extensions, null, false, button, multiple: true);
 
     // The Common Item Dialog lets recovery start at an arbitrary folder on Windows App SDK 1.8.
     private static string[] PickFiles(Window owner, string[] extensions, string? initialPath, bool save, string? button,
-        NewFile? newFile = null, bool multiple = false, Action<string>? overwrite = null, string? name = null)
+        NewFile? newFile = null, bool multiple = false, Action<string>? overwrite = null, string? name = null, string? title = null)
     {
         var dialog = save ? (IFileDialog)new FileSaveDialog() : (IFileDialog)new FileOpenDialog();
         try
@@ -101,7 +101,8 @@ internal static partial class LibraryFilePicker
             }
             else
             {
-                dialog.SetOkButtonLabel(button ?? SettingsDeclaration.Text("openLibrary"));
+                if (title is not null) dialog.SetTitle(title);
+                else dialog.SetOkButtonLabel(button ?? SettingsDeclaration.Text("openLibrary"));
                 if (name is not null)
                     dialog.SetFileName(name);
             }
@@ -113,7 +114,7 @@ internal static partial class LibraryFilePicker
                 SetShareFilters(dialog, types, patterns);
                 dialog.SetFileTypeIndex((uint)newFile.SelectedType + 1);
             }
-            else SetFilter(dialog, newFile is null ? patternLabel : $"{newFile.Format} ({patternLabel})", string.Join(";", patterns));
+            else if (patterns.Length > 0) SetFilter(dialog, newFile is null ? patternLabel : $"{newFile.Format} ({patternLabel})", string.Join(";", patterns));
             if (save)
                 dialog.SetDefaultExtension(extensions[newFile?.SelectedType ?? 0]);
 

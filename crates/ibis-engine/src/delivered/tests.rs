@@ -50,8 +50,15 @@ fn a_file_a_power_cut_damaged_does_not_stop_later_deliveries() -> io::Result<()>
         let deliveries = deliveries_in(&directory);
         fs::write(directory.path().join("deliveries.json"), cut)?;
         assert!(!deliveries.contains(&id('a')));
+        // What it said is unknown, also once a new file has begun. What is collected later is not.
+        let mark = Fingerprint::of_bytes(b"collected");
+        let before = SystemTime::now() - Duration::from_secs(1);
+        assert_eq!(deliveries.whereabouts(&mark, before), Whereabouts::Unknown);
         assert!(deliveries.claim(&id('a'), WriteTarget::Clipboard)?);
         assert!(!deliveries.claim(&id('a'), WriteTarget::Clipboard)?);
+        assert_eq!(deliveries.whereabouts(&mark, before), Whereabouts::Unknown);
+        let later = SystemTime::now() + Duration::from_secs(1);
+        assert_eq!(deliveries.whereabouts(&mark, later), Whereabouts::NotSent);
     }
     Ok(())
 }
@@ -123,13 +130,14 @@ fn only_a_citation_that_may_be_in_a_document_is_held_back() -> io::Result<()> {
     let deliveries = deliveries_in(&directory);
     let before = SystemTime::now() - Duration::from_secs(1);
     let mark = |seed: char| Fingerprint::of_bytes(&[seed as u8]);
-    let held = |seed| deliveries.may_be_in_a_document(&mark(seed), before);
+    let held = |seed| deliveries.whereabouts(&mark(seed), before) == Whereabouts::Sent;
     assert!(deliveries.claim(&id('d'), WriteTarget::Document)?);
     assert!(!held('d'));
     deliveries.send(&id('d'), Some(mark('d')))?;
     assert!(held('d'));
     // What was collected and saved after it is another citation, even with the same papers.
-    assert!(!deliveries.may_be_in_a_document(&mark('d'), SystemTime::now() + Duration::from_secs(1)));
+    let later = SystemTime::now() + Duration::from_secs(1);
+    assert_eq!(deliveries.whereabouts(&mark('d'), later), Whereabouts::NotSent);
     // Another citation was not delivered by it, such as one kept while an editor asked.
     assert!(!held('c'));
     // Ibis took it back from Writer.

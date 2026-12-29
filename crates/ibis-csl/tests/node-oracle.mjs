@@ -88,9 +88,9 @@ try {
   assert.equal(list.rtf, undefined);
   assert.equal(compare(1, { cites: [{ id: "1" }] }).status, "refused");
   assert.equal(compare(1, { items: items.slice(0, 1) }).status, "refused");
-  // A late numeric range discards any earlier entries already serialized.
-  const article = { ...items[0], type: "article-journal", "container-title": "Journal", page: "1-9" };
-  assert.equal(compare(3, { items: [article, items[1]] }).status, "rendered");
+  // Each output collapses its own numeric ranges in the same entry.
+  const article = { ...items[0], type: "article-journal", "container-title": "Journal", volume: "45", issue: "6", page: "401-428" };
+  assert.equal(compare(1, { items: [article, items[1]] }).status, "rendered");
   // The id alone cannot opt a local style into reuse.
   assert.equal(compare(3, {}, true, apa.replace('line-spacing="2"', 'line-spacing="3"')).layout.line_spacing, 3);
 } finally {

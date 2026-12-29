@@ -124,11 +124,8 @@ public sealed partial class PickerWindow
                 };
             }
 
-            // The tools can disappear without changing the size of the search row.
-            FrameworkElement[] controls = SearchTools.Visibility == Visibility.Visible
-                ? [Search, ClipboardTool, ScreenSearchTool, LibraryTool] : [Search];
             RectInt32[] regions = SearchArea.Visibility == Visibility.Visible && SearchArea.ActualWidth > 0
-                ? [Bounds(SearchArea), .. controls.Where(control => control.IsHitTestVisible).Select(Bounds)]
+                ? [Bounds(SearchArea), Bounds(Search)]
                 : [];
             if (previous.SequenceEqual(regions))
                 return;

@@ -1,6 +1,6 @@
 //! Resolve a specific, readable attachment without running any text extractor.
 use super::*;
-use crate::picker::session::palette::Links;
+use crate::picker::links::Links;
 use crate::preview::{PreviewAttachment, PreviewError, PreviewSource, PreviewTarget, Tried};
 use ibis_sources::pdf::LocalPdf;
 use std::sync::Mutex;
@@ -32,44 +32,6 @@ impl Engine {
             item: ItemSelector::Id(item.clone()),
             attachment: Some(preview_id(item, &owner, &listed, Some(&path))),
         })
-    }
-
-    /// External viewers take a file and physical page, or Zotero's own link.
-    pub(crate) fn passage_pdf(
-        &self,
-        item: &ItemRef,
-        wanted: &Fingerprint,
-        zotero: bool,
-        page: Option<std::num::NonZeroU32>,
-        cancel: &Cancellation,
-    ) -> Result<String, EngineError> {
-        let state = self.state()?;
-        let parent = state.index.snapshot().get(item).ok_or(ErrorCode::NotFound)?;
-        let owner = self.owner(&state, parent)?;
-        let locate = self.attachment_resolver(&owner, parent, Reach::Open, cancel)?;
-        for listed in self.listed(&state, &owner, parent)? {
-            cancel.check()?;
-            if !listed.is_pdf() || listed.link_only {
-                continue;
-            }
-            let path = if zotero { None } else { locate(&listed).ok().flatten() };
-            if &preview_id(item, &owner, &listed, path.as_deref()) != wanted {
-                continue;
-            }
-            let uri = if zotero {
-                state
-                    .libraries
-                    .get(&item.library)
-                    .and_then(|info| info.zotero)
-                    .and_then(|library| ibis_sources::zotero_local::open::pdf_uri(library, &listed.key, page))
-            } else {
-                path.and_then(|p| ibis_sources::openable_file(&p))
-                    .and_then(|p| url::Url::from_file_path(p).ok())
-                    .map(String::from)
-            };
-            return uri.ok_or_else(|| error(ErrorCode::NotFound));
-        }
-        Err(error(ErrorCode::NotFound))
     }
 
     pub(crate) fn preview_snapshot(

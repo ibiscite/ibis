@@ -1,4 +1,4 @@
-//! Shows the engine's answer: the results, the citation and the words around them.
+//! A whole picker screen, including all the targets of its pointer events.
 
 use super::*;
 
@@ -36,649 +36,713 @@ impl Picker {
         adjustment.set_value(adjustment.value() + f64::from(top));
     }
 
-    /// The result rows wholly in view, top to bottom: the rows Alt+1 to 9 reach.
-    pub(super) fn visible_rows(&self) -> Vec<gtk::ListBoxRow> {
-        let Some(view) = self.results.ancestor(gtk::ScrolledWindow::static_type()) else {
-            return Vec::new();
-        };
-        let height = view.height() as f32;
-        std::iter::successors(self.results.first_child(), |row| row.next_sibling())
-            .filter_map(|row| row.downcast::<gtk::ListBoxRow>().ok())
-            .filter(|row| row.is_visible() && self.row_id(row).is_some_and(|item| !self.is_command(&item)))
-            .filter(|row| {
-                row.compute_bounds(&view)
-                    .is_some_and(|bounds| bounds.y() >= -1.0 && bounds.y() + bounds.height() <= height + 1.0)
-            })
-            .collect()
-    }
-
-    pub(super) fn row_id(&self, row: &gtk::ListBoxRow) -> Option<ItemRef> {
-        if !self.accept_row_input.get() {
-            return None;
-        }
-        self.rows.borrow().get(row.index() as usize).map(|row| row.id.clone())
-    }
-
-    /// The row runs a command rather than standing for a reference.
-    pub(super) fn is_command(&self, item: &ItemRef) -> bool {
-        self.rows
-            .borrow()
-            .iter()
-            .any(|row| row.command.is_some() && row.id == *item)
-    }
-
-    /// `selected`: the next key replaces it.
-    pub(super) fn apply_reply_query(&self, query: &str, selected: bool) {
-        if !self.composing.get() && !self.search_queued() && self.format.reference_query() != query {
-            self.format.dismiss();
-            self.applying_query.set(true);
-            self.search.set_text(query);
-            if selected {
-                self.select_search();
-            } else {
-                self.search.set_position(-1);
-            }
-            self.applying_query.set(false);
-        }
-    }
-
-    pub(super) fn update_empty_actions(&self) {
-        self.empty_actions.set_visible(
-            self.sample_button.get_visible()
-                || self.choose_library.get_visible()
-                || self.empty_others.iter().any(|button| button.get_visible()),
-        );
-    }
-
-    pub(super) fn show_scopes(self: &Rc<Self>, choices: &[PickerScopeSuggestion]) {
-        let focused = self
-            .scopes
-            .focus_child()
-            .and_downcast::<gtk::Button>()
-            .and_then(|b| b.label());
-        while let Some(child) = self.scopes.first_child() {
-            self.scopes.remove(&child);
-        }
-        let shown = self.revision.get();
-        for (index, choice) in choices.iter().enumerate() {
-            let button = gtk::Button::with_label(&choice.label);
-            button.add_css_class("flat");
-            if let Some(label) = button.child().and_downcast::<gtk::Label>() {
-                label.set_xalign(0.0);
-                label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            }
-            button.connect_clicked(glib::clone!(
-                #[weak(rename_to = picker)]
-                self,
-                move |_| {
-                    if !picker.composing.get() {
-                        picker.search.grab_focus_without_selecting();
-                        picker.enqueue(Input::Edit(PickerIntent::CompleteScope { shown, index }));
-                    }
-                }
-            ));
-            self.scopes.append(&button);
-            if focused.as_deref() == Some(choice.label.as_str()) {
-                button.grab_focus();
-            }
-        }
-        self.scopes.set_visible(!choices.is_empty());
-    }
-
-    /// The filters of the search `query`, each with a cross that takes it away.
-    pub(super) fn show_filters(self: &Rc<Self>, query: &str, filters: &[PickerFilter]) {
-        // The keys go back to the search before the button that has them goes away.
-        if self.filters.focus_child().is_some() {
-            self.search.grab_focus_without_selecting();
-        }
-        while let Some(child) = self.filters.first_child() {
-            self.filters.remove(&child);
-        }
-        for filter in filters {
-            let name = gtk::Label::new(Some(&filter.label));
-            name.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            name.set_max_width_chars(32);
-            let content = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
-            content.append(&name);
-            content.append(&gtk::Image::from_icon_name("window-close-symbolic"));
-            let button = gtk::Button::builder()
-                .child(&content)
-                .tooltip_text(&filter.remove)
-                .build();
-            button.update_property(&[gtk::accessible::Property::Label(&filter.remove)]);
-            let (query, start) = (query.to_owned(), filter.start);
-            button.connect_clicked(glib::clone!(
-                #[weak(rename_to = picker)]
-                self,
-                move |_| {
-                    if !picker.composing.get() {
-                        picker.search.grab_focus_without_selecting();
-                        picker.enqueue(Input::Edit(PickerIntent::RemoveFilter {
-                            query: query.clone(),
-                            start,
-                        }));
-                    }
-                }
-            ));
-            self.filters.append(&button);
-        }
-        self.filters.set_visible(!filters.is_empty());
-    }
-
-    pub(super) fn discard_effect(&self, effect: Option<PickerEffect>) {
-        // Forget an unseen opening before another queued Read can replace it.
-        if matches!(effect, Some(PickerEffect::Reading { value }) if !value.turned) {
-            self.pending
-                .borrow_mut()
-                .push_front(Input::Edit(PickerIntent::CloseReading {}));
-        }
-    }
-
-    pub(super) fn present_reply(
-        self: &Rc<Self>,
-        mut state: PickerState,
-        stream: Stream,
-        rows_started: Option<Instant>,
-    ) {
-        if let Some(demo) = crate::demo_window::current() {
-            demo.observe(&state);
-        }
-        self.escape_steps
-            .replace(std::mem::take(&mut state.screen.escape_steps));
-        self.stay_rules.replace(std::mem::take(&mut state.screen.stay_rules));
-        self.keep_open.set(state.screen.keep_open);
-        self.pin.set_active(state.screen.keep_open);
-        self.pin.set_visible(state.screen.keep_open);
-        self.screen_size.set(Some(state.screen.size));
-        if let Some(change) = state.announcement.take() {
-            self.announce_change(&state.query, change);
-        }
-        if self.format.reference_query() != state.query {
-            self.discard_effect(state.effect.take());
-            self.fit_frame();
-            self.resume_turns(stream);
+    pub(super) fn draw(self: &Rc<Self>, scene: Arc<PickerScene>) {
+        if self.opening.get() != Some(scene.opening)
+            || self
+                .scene
+                .borrow()
+                .as_ref()
+                .is_some_and(|old| old.opening == scene.opening && old.number >= scene.number)
+        {
             return;
         }
-
-        if self.format.confirm(&state) {
-            self.queue_format_read(Input::FormatMenu);
+        let old = self.scene.replace(Some(scene.clone()));
+        preview_window::picker_changed();
+        if let Some(demo) = crate::demo_window::current() {
+            demo.observe(old.as_deref(), &scene);
         }
-        self.search_prompt.replace(state.screen.search_prompt.clone());
-        if self.revision.replace(state.revision) != state.revision {
-            preview_window::picker_changed();
+        if self.picker_size.replace(scene.size) != scene.size {
+            self.fit_frame();
         }
-        self.show_scopes(state.screen.scope_suggestions.as_deref().unwrap_or_default());
-        self.show_filters(&state.query, &state.screen.filters);
-        self.show_citation_menu(&state.screen.actions);
-        self.row_actions.replace(state.screen.actions.clone());
-        self.lookup_sends.replace(state.screen.lookup_sends.take());
-        self.row_menu_target.replace(state.screen.row_menu_target.take());
-        self.row_menus.replace(std::mem::take(&mut state.screen.row_menus));
-        self.pastes
-            .set(state.screen.delivery_plan.action == DeliveryAction::Paste);
-        let empty = state.screen.empty.as_ref();
-        let pressed: Option<gtk::Widget> = (self.search.root())
-            .and_then(|root| root.focus())
-            .filter(|focus| focus.is_ancestor(&self.empty_card));
-        let primary = empty.and_then(|empty| empty.primary.as_ref()).map(|action| action.id);
-        let recovery = primary.filter(|_| matches!(state.screen.enter_action, Some(PickerEnterAction::Recovery)));
-        if !self.practice.get() {
-            // Keep the card's primary first, even when Return belongs to the footer.
-            let style = |button: &gtk::Button, action: Option<PickerActionId>| {
-                if action.is_some() && action == primary {
-                    self.empty_actions.reorder_child_after(button, None::<&gtk::Widget>);
+        // A replacement engine has no record of the search still in GtkEntry.
+        // Send it once unless this opening supplies its own text or the person
+        // has already typed into the new opening.
+        if old.is_none()
+            && scene.field.set.is_none()
+            && self.typed.get() == 0
+            && !self.search.text().is_empty()
+            && !self.composing.get()
+        {
+            self.send_text();
+        }
+        self.assign_field();
+        self.set_status("");
+        if old.is_none() {
+            self.above.set_visible(true);
+            self.shelf_home.set_visible(true);
+            self.notice.set_visible(true);
+            self.footer.set_visible(true);
+        }
+        let old = old.as_deref().filter(|s| s.opening == scene.opening);
+        if !old.is_some_and(|s| {
+            s.filters == scene.filters
+                && s.search_tools == scene.search_tools
+                && s.clue == scene.clue
+                && inline_info(s) == inline_info(&scene)
+                && same_buttons(
+                    s,
+                    &scene,
+                    scene
+                        .filters
+                        .iter()
+                        .map(|c| &c.button)
+                        .chain(&scene.search_tools)
+                        .chain(scene.clue.iter().flat_map(|c| &c.buttons)),
+                )
+        }) {
+            self.draw_above(&scene);
+        }
+        if !self.search.is_mapped() {
+            for message in &scene.says {
+                if let Some(text) = &message.outside
+                    && !old.is_some_and(|s| s.says.iter().any(|m| m.id == message.id))
+                {
+                    crate::notify("picker-delivery", text);
                 }
-                if action.is_some() && action == recovery {
+            }
+        }
+        self.draw_rows(&scene, old);
+        self.draw_citation(&scene, old);
+        if !old.is_some_and(|s| {
+            s.says.first() == scene.says.first()
+                && same_buttons(
+                    s,
+                    &scene,
+                    scene
+                        .says
+                        .first()
+                        .into_iter()
+                        .flat_map(|say| say.buttons.iter().chain(&say.close)),
+                )
+        }) {
+            self.draw_notice(&scene);
+        }
+        if !old.is_some_and(|s| {
+            s.format == scene.format
+                && s.format_button == scene.format_button
+                && s.main == scene.main
+                && s.footer == scene.footer
+                && same_buttons(
+                    s,
+                    &scene,
+                    scene.footer.iter().chain(&scene.main).chain(&scene.format_button),
+                )
+        }) {
+            self.draw_footer(&scene, old);
+        }
+        self.draw_panel(&scene, old);
+        // The menu has its own input method and cursor. Filtering must
+        // never change the citation search or consume a typing number.
+        if let Some(PickerPanel::Menu { title, .. }) = &scene.panel {
+            if self.filter.placeholder_text().as_deref() != Some(title) {
+                self.filter.set_placeholder_text(Some(title));
+                self.filter.update_property(&[gtk::accessible::Property::Label(title)]);
+            }
+            if !self.filter.is_child_visible() {
+                self.filter.set_text("");
+                self.fields.set_visible_child(&self.filter);
+                self.filter.grab_focus();
+            }
+        } else if self.filter.is_child_visible() {
+            self.fields.set_visible_child(&self.search);
+            if !self.composing.get() && !matches!(scene.panel, Some(PickerPanel::Details { .. })) {
+                self.search.grab_focus_without_selecting();
+            }
+        }
+        if let Some(change) = scene.announcement.as_ref() {
+            self.announce_change(&self.search.text(), change);
+        }
+        // The capture belongs to this open reply. Only a drawing can
+        // receive it, and typing or composition takes precedence.
+        if !scene.searching
+            && let Some(page) = self.reader_page.take()
+            && self.typed.get() == 0
+            && !self.composing.get()
+            && self.search.is_mapped()
+        {
+            self.press(
+                Drawn::new(&scene, self.clipboard_changes.get()),
+                PickerTouch::Page { page: *page },
+            );
+        }
+    }
+
+    fn draw_above(self: &Rc<Self>, scene: &PickerScene) {
+        clear(&self.above);
+        if !scene.search_tools.is_empty() {
+            let tools = bar();
+            self.actions(scene, &tools, &scene.search_tools);
+            if tools.first_child().is_some() {
+                self.above.append(&tools);
+            }
+        }
+        if !scene.filters.is_empty() {
+            let line = adw::WrapBox::builder()
+                .child_spacing(design::GAP_TIGHT)
+                .line_spacing(design::GAP_TIGHT)
+                .build();
+            for chip in &scene.filters {
+                if let Some(button) = self.button(scene, &chip.button, None) {
+                    button.set_label(&chip.label);
+                    button.add_css_class("pill");
+                    line.append(&button);
+                }
+            }
+            self.above.append(&line);
+        }
+        if let Some(clue) = &scene.clue {
+            let line = bar();
+            let words = column();
+            words.set_hexpand(true);
+            words.append(&heading(&clue.title));
+            words.append(&label(&clue.detail));
+            line.append(&words);
+            self.actions(scene, &line, &clue.buttons);
+            self.above.append(&line);
+        }
+        if inline_info(scene).is_some() {
+            let line = bar();
+            heading_info(&line, scene);
+            self.above.append(&line);
+        }
+        let gap = if self.above.first_child().is_some() {
+            design::GAP_RELATED
+        } else {
+            0
+        };
+        self.above.set_margin_top(gap);
+        self.above.set_margin_bottom(gap);
+    }
+
+    pub(super) fn result_at(&self, x: f64, y: f64) -> Option<usize> {
+        // A nested button owns its sequence. It must not select or drag the row.
+        if self.row_menu_open.get()
+            || self
+                .results
+                .pick(x, y, gtk::PickFlags::DEFAULT)
+                .is_some_and(|hit| hit.is::<gtk::Button>() || hit.ancestor(gtk::Button::static_type()).is_some())
+        {
+            return None;
+        }
+        Some(self.results.row_at_y(y as i32)?.index() as usize)
+    }
+
+    pub(super) fn bind_results(self: &Rc<Self>) {
+        self.bind_drag(&self.results);
+        // A press belongs to the list. Even the row under it can change
+        // before release. Save the hit and its scene together on pointer down.
+        let tap = gtk::GestureClick::new();
+        tap.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let hit = Rc::new(Cell::new(None));
+        let down = hit.clone();
+        let weak = Rc::downgrade(self);
+        tap.connect_pressed(move |tap, n, x, y| {
+            down.set(weak.upgrade().and_then(|picker| {
+                let results = &picker.results;
+                if tap
+                    .current_event_device()
+                    .is_some_and(|d| d.source() == gdk::InputSource::Touchscreen)
+                {
+                    results.add_css_class("ibis-touched");
+                }
+                let row = picker.result_at(x, y)?;
+                let scene = picker.scene.borrow();
+                let scene = scene.as_deref()?;
+                let id = row_menu(scene, row).and_then(|menu| {
+                    if tap.current_event_state().contains(gdk::ModifierType::CONTROL_MASK) {
+                        menu.toggle.as_ref()
+                    } else if n == 2 {
+                        menu.activate.as_ref()
+                    } else {
+                        None
+                    }
+                });
+                let what = match id {
+                    Some(id) => PickerTouch::Button {
+                        id: id.clone(),
+                        on: Some(PickerSpot::Row { row }),
+                    },
+                    None => PickerTouch::Row { row },
+                };
+                Some((picker.drawn()?, what))
+            }));
+        });
+        let cancel = hit.clone();
+        tap.connect_cancel(move |_, _| cancel.set(None));
+        let weak = Rc::downgrade(self);
+        tap.connect_released(move |tap, _, _, _| {
+            if let Some((at, what)) = hit.take()
+                && let Some(picker) = weak.upgrade()
+            {
+                tap.set_state(gtk::EventSequenceState::Claimed);
+                picker.press(at, what);
+            }
+        });
+        self.results.add_controller(tap);
+        let motion = gtk::EventControllerMotion::new();
+        motion.connect_motion(|motion, _, _| {
+            if motion
+                .current_event_device()
+                .is_some_and(|d| d.source() == gdk::InputSource::Mouse)
+                && let Some(results) = motion.widget()
+            {
+                results.remove_css_class("ibis-touched");
+            }
+        });
+        self.results.add_controller(motion);
+
+        // GTK parents and measures section widgets inside its header callback.
+        let weak = Rc::downgrade(self);
+        self.results.set_header_func(move |row, _| {
+            let Some(picker) = weak.upgrade() else { return };
+            let scene = picker.scene.borrow();
+            let header = scene
+                .as_deref()
+                .and_then(|scene| row_header(scene, row.index() as usize));
+            row.set_header(header.as_ref());
+        });
+    }
+
+    pub(super) fn item_icons(self: &Rc<Self>, show: bool) {
+        if self.show_item_type.replace(show) != show
+            && let Some(scene) = self.scene.borrow().as_deref()
+        {
+            self.draw_rows(scene, None);
+        }
+    }
+
+    fn draw_rows(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
+        let mut previous = old.into_iter().flat_map(|s| &s.sections).flat_map(|s| &s.rows);
+        let mut index = 0;
+        for row in scene.sections.iter().flat_map(|s| &s.rows) {
+            let place = index;
+            index += 1;
+            let mark = cited(scene, row);
+            let menu = row_menu(scene, place);
+            let on = PickerSpot::Row { row: place };
+            if previous.next() == Some(row)
+                && old.is_some_and(|old| {
+                    cited(old, row) == mark
+                        && row_menu(old, place) == menu
+                        && menu.is_none_or(|menu| {
+                            same_menu(old, scene, &menu.groups) && same_buttons(old, scene, menu.inline.iter())
+                        })
+                })
+            {
+                continue;
+            }
+            if let Some(view) = self.results.row_at_index(place as i32) {
+                self.results.remove(&view);
+            }
+            let view = if row.command.is_some() {
+                command_row(row)
+            } else {
+                let icon = self
+                    .show_item_type
+                    .get()
+                    .then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
+                let (view, trailing) = reference_row(row, mark, icon, mark.is_some());
+                if mark.is_some() {
+                    let check = gtk::Image::from_icon_name("object-select-symbolic");
+                    check.add_css_class("accent");
+                    check.set_tooltip_text(Some(&word("picker-native-cited")));
+                    trailing.append(&check);
+                }
+                if let Some(menu) = menu.filter(|m| !m.inline.is_empty()) {
+                    let actions = bar();
+                    actions.add_css_class("ibis-row-actions");
+                    for id in &menu.inline {
+                        if let Some(button) = self.button(scene, id, Some(on)) {
+                            button.set_focusable(false);
+                            button.add_css_class("flat");
+                            if menu.toggle.as_ref() == Some(id)
+                                && scene
+                                    .buttons
+                                    .iter()
+                                    .find(|b| &b.id == id)
+                                    .is_some_and(|b| b.symbol.is_none())
+                            {
+                                button.set_icon_name(if mark.is_some() {
+                                    "list-remove-symbolic"
+                                } else {
+                                    "list-add-symbolic"
+                                });
+                                button.add_css_class("circular");
+                            }
+                            actions.append(&button);
+                        }
+                    }
+                    trailing.append(&actions);
+                }
+                view
+            };
+            view.set_focusable(false);
+            view.set_activatable(false);
+            if let Some(menu) = menu.filter(|m| !m.groups.is_empty()) {
+                self.row_menu(scene, &view, &menu.groups, on);
+            }
+            self.results.insert(&view, place as i32);
+        }
+        while let Some(extra) = self.results.row_at_index(index as i32) {
+            self.results.remove(&extra);
+        }
+        if !old.is_some_and(|s| headers(s).eq(headers(scene)) && info(s) == info(scene)) {
+            self.results.invalidate_headers();
+        }
+        let selected = scene.marked.and_then(|i| self.results.row_at_index(i as i32));
+        if self.results.selected_row() == selected && old.is_some_and(|s| s.marked == scene.marked) {
+            return;
+        }
+        if let Some(row) = selected {
+            self.results.select_row(Some(&row));
+            self.search
+                .update_relation(&[gtk::accessible::Relation::ActiveDescendant(row.upcast_ref())]);
+            let weak = row.downgrade();
+            self.results.add_tick_callback(glib::clone!(
+                #[weak(rename_to=picker)]
+                self,
+                #[upgrade_or]
+                glib::ControlFlow::Break,
+                move |_, _| {
+                    if let Some(row) = weak.upgrade()
+                        && row.is_selected()
+                    {
+                        picker.reveal_row(&row);
+                    }
+                    glib::ControlFlow::Break
+                }
+            ));
+        } else {
+            self.results.unselect_all();
+            self.search.reset_relation(gtk::AccessibleRelation::ActiveDescendant);
+        }
+    }
+
+    fn draw_notice(self: &Rc<Self>, scene: &PickerScene) {
+        clear(&self.notice);
+        if let Some(say) = scene.says.first() {
+            let line = bar();
+            line.add_css_class("ibis-action-row");
+            let text = label(&say.text);
+            text.set_hexpand(true);
+            if say.kind == PickerSayKind::Problem {
+                text.add_css_class("error")
+            }
+            line.append(&text);
+            for id in say.buttons.iter().chain(&say.close) {
+                if let Some(button) = self.button(scene, id, None) {
+                    line.append(&button);
+                }
+            }
+            self.notice.append(&line);
+        }
+    }
+
+    fn draw_footer(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
+        let format = self.footer.first_child().and_downcast::<gtk::Box>().unwrap_or_else(|| {
+            let slot = bar();
+            slot.set_hexpand(true);
+            self.footer.prepend(&slot);
+            slot
+        });
+        if let Some(id) = &scene.format_button
+            && let Some(button) = self.place_button(&format, None, scene, id, None, old)
+        {
+            button.add_css_class("flat");
+            while let Some(other) = button.next_sibling() {
+                format.remove(&other);
+            }
+        } else {
+            let mark = format.first_child().and_downcast::<gtk::Label>().unwrap_or_else(|| {
+                clear(&format);
+                let mark = label("");
+                mark.add_css_class("dim-label");
+                mark.add_css_class("ibis-format-mark");
+                mark.set_wrap(false);
+                mark.set_ellipsize(pango::EllipsizeMode::End);
+                format.append(&mark);
+                mark
+            });
+            if mark.text() != scene.format {
+                mark.set_text(&scene.format);
+            }
+        }
+        let mut last: gtk::Widget = format.upcast();
+        for id in scene.footer.iter().chain(&scene.main) {
+            if let Some(button) = self.place_button(&self.footer, Some(&last), scene, id, None, old) {
+                if scene.main.as_ref() == Some(id) {
                     button.add_css_class("suggested-action");
                 } else {
                     button.remove_css_class("suggested-action");
+                    if let Some(data) = scene.buttons.iter().find(|b| &b.id == id)
+                        && let Some(icon) = &data.symbol
+                        && button.icon_name().as_deref() != Some(icon)
+                    {
+                        button.set_icon_name(icon);
+                        if let Some(key) = data.keys.first() {
+                            button.set_tooltip_text(Some(&format!("{}  {}", data.label, keys::shown(key))));
+                        }
+                    }
                 }
-            };
-            let sample = empty
-                .and_then(|empty| empty.primary.as_ref())
-                .filter(|primary| primary.id == PickerActionId::Practice);
-            self.sample_button.set_visible(sample.is_some());
-            if let Some(sample) = sample {
-                self.sample_button.set_label(&sample.label);
-            }
-            let offered: Vec<&PickerAction> = empty
-                .into_iter()
-                .flat_map(|empty| [empty.primary.as_ref(), empty.secondary.as_ref()])
-                .flatten()
-                .filter(|action| action.id != PickerActionId::Practice)
-                .collect();
-            let choose = offered
-                .iter()
-                .find(|action| matches!(action.id, PickerActionId::ChooseLibrary | PickerActionId::LocateLibrary));
-            self.choose_library.set_visible(choose.is_some());
-            if let Some(action) = choose {
-                self.choose_library.set_label(&action.label);
-                self.locating.set(action.id == PickerActionId::LocateLibrary);
-                self.choose_library.set_sensitive(action.enabled);
-            }
-            style(&self.choose_library, choose.map(|action| action.id));
-            style(&self.sample_button, sample.map(|action| action.id));
-            // The engine's other choices, such as Open Library and Clear Search.
-            let mut others = offered
-                .iter()
-                .copied()
-                .filter(|action| choose.is_none_or(|choose| choose.id != action.id));
-            for (button, slot) in self.empty_others.iter().zip(&self.empty_other_actions) {
-                let other = others.next();
-                button.set_visible(other.is_some());
-                slot.replace(other.cloned());
-                if let Some(action) = other {
-                    button.set_label(&action.label);
-                    button.set_sensitive(action.enabled);
-                }
-                style(button, other.map(|action| action.id));
-            }
-        } else {
-            self.choose_library.remove_css_class("suggested-action");
-        }
-        self.update_empty_actions();
-        self.copy_keys.replace(
-            action(&state.screen, PickerActionId::Copy)
-                .into_iter()
-                .flat_map(|copy| &copy.keys)
-                .map(Binding::from)
-                .collect(),
-        );
-        self.add_key.replace(state.screen.add_key.as_ref().map(Binding::from));
-        // Escape's steps stay with Escape, and the keys in `keys::ACTIONS` are the app's.
-        // Every other command a person may give a key runs from that key here.
-        let escape = Binding::parse("Escape");
-        self.action_keys.replace(
-            state
-                .screen
-                .actions
-                .iter()
-                .filter(|action| action.enabled)
-                .filter(|action| {
-                    matches!(
-                        action.id,
-                        PickerActionId::OpenReference | PickerActionId::FocusFooter | PickerActionId::RowMenu
-                    ) || (ibis_engine::keys::rebindable(action.id, ibis_core::destination::System::Linux)
-                        && action.id != PickerActionId::Copy
-                        && !keys::ACTIONS.iter().any(|(id, _)| *id == action.id))
-                })
-                .map(|action| {
-                    let keys = action
-                        .keys
-                        .iter()
-                        .map(Binding::from)
-                        .filter(|key| Some(key) != escape.as_ref())
-                        .collect();
-                    (action.id, keys)
-                })
-                .collect(),
-        );
-        self.submit_keys.replace(
-            action(&state.screen, PickerActionId::Deliver)
-                .into_iter()
-                .flat_map(|deliver| &deliver.keys)
-                .map(Binding::from)
-                .collect(),
-        );
-        self.online_result.replace(
-            state
-                .screen
-                .notice
-                .as_ref()
-                .filter(|notice| matches!(notice.kind, PickerNoticeKind::OnlineResult))
-                .filter(|_| action(&state.screen, PickerActionId::CopyOnlineResult).is_some_and(|copy| copy.enabled))
-                .map(|notice| {
-                    notice
-                        .copies
-                        .as_ref()
-                        .map_or(&notice.text, |copies| &copies.copy_text)
-                        .clone()
-                }),
-        );
-        if let Some(review) = state
-            .screen
-            .addition
-            .as_ref()
-            .and_then(|addition| addition.review.as_ref())
-        {
-            let save_on_return = matches!(state.screen.enter_action, Some(PickerEnterAction::ConfirmAddition));
-            let cites = state.screen.preview.as_ref().map(|preview| &preview.text);
-            let cites = cites.or(state.screen.shown_preview.as_ref().map(|shown| &shown.text));
-            self.review_addition(review, cites.map(String::as_str), save_on_return);
-        }
-        self.show_places(&state.screen);
-        // The palette takes the frame: no preview strip or action row beside it.
-        self.details_button.set_visible(
-            !self.practice.get()
-                && state.palette.is_none()
-                && !self.format.is_open()
-                && (state.screen.preview.is_some()
-                    || state.screen.shown_preview.is_some()
-                    || state.screen.chosen_label.is_some()),
-        );
-        let added = state.citation.iter().filter(|entry| entry.added).count();
-        self.reference_count.set_visible(added > 1);
-        if added > 1 {
-            self.reference_count.set_text(&added.to_string());
-            self.reference_count.set_tooltip_text(
-                catalogue::text("picker-native-reference-count", None, &[("count", &added.to_string())]).as_deref(),
-            );
-        }
-        self.repeat_reference.replace(state.screen.repeat_reference.take());
-        self.shelf.replace(state.screen.shelf.take());
-        self.peek_target
-            .replace(state.screen.peek_target.take().filter(Row::is_reference));
-        self.update_citation(state.citation);
-        self.offered_forms.replace(state.forms);
-        let palette = state.palette.is_some();
-        self.palette.replace(state.palette);
-        self.update_search_header();
-        let notice = state
-            .screen
-            .notice
-            .take()
-            .filter(|notice| empty.is_none_or(|empty| empty.title != notice.text));
-        let visible = self.search.is_mapped()
-            && self.welcome.get().is_none_or(|view| !view.is_visible())
-            && self.settings.get().is_none_or(|view| !view.is_visible());
-        if let Some(notice) = &notice
-            && let Some(prompt) = notice.prompt
-            && visible
-            && self.shown_notice.get() != Some((notice.opening, prompt))
-        {
-            self.shown_notice.set(Some((notice.opening, prompt)));
-            self.pending
-                .borrow_mut()
-                .push_back(Input::Ask(Turn::NoticeShown(notice.opening, prompt)));
-        }
-        self.show_notice_controls(notice.as_ref());
-        self.schedule_notice_refresh(notice.as_ref());
-        let notice = notice.map(|notice| notice.text);
-        let (rows, heads) = section_rows(std::mem::take(&mut state.screen.sections), &state.query);
-        let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
-        self.accept_row_input.set(false);
-        // An added row shows a check, as on the Mac.
-        let marked: Vec<(ItemRef, Option<String>)> = self
-            .entries
-            .borrow()
-            .iter()
-            .filter(|entry| entry.added)
-            .map(|entry| (entry.row.id.clone(), entry.note.clone()))
-            .collect();
-        let show_type = self.show_item_type.get();
-        let results_changed = *self.rows.borrow() != rows
-            || *self.section_heads.borrow() != heads
-            || *self.marked.borrow() != marked
-            || self.shown_item_type.get() != show_type
-            || self.shown_practice.get() != self.practice.get();
-        if results_changed {
-            self.shown_item_type.set(show_type);
-            self.shown_practice.set(self.practice.get());
-            if palette {
-                self.results.add_css_class("ibis-commands");
-            } else {
-                self.results.remove_css_class("ibis-commands");
-            }
-            while let Some(row) = self.results.row_at_index(0) {
-                self.results.remove(&row);
-            }
-            self.section_heads.replace(heads);
-            for row in &rows {
-                if row.command.is_some() {
-                    self.results.append(&command_row(row, &self.row_actions.borrow()));
-                } else {
-                    let mark = marked.iter().find(|(id, _)| *id == row.id);
-                    self.results.append(&self.result_row(row, mark, show_type));
-                }
-            }
-            self.rows.replace(rows);
-            self.marked.replace(marked);
-        }
-        let row = highlight.and_then(|index| self.results.row_at_index(index as i32));
-        self.results.select_row(row.as_ref());
-        if self.peek_enabled.get() {
-            self.show_peek();
-        }
-        self.accept_row_input.set(true);
-        if !self.format.is_open() {
-            if let Some(row) = &row {
-                self.search
-                    .update_relation(&[gtk::accessible::Relation::ActiveDescendant(row.upcast_ref())]);
-            } else {
-                self.search.reset_relation(gtk::AccessibleRelation::ActiveDescendant);
+                last = button.upcast();
             }
         }
-        if let Some(row) = row {
-            self.reveal_row(&row);
+        while let Some(extra) = last.next_sibling() {
+            self.footer.remove(&extra);
         }
-
-        // The highlighted command’s refusal belongs to this band alone.
-        let hint = state
-            .reads_as
-            .as_deref()
-            .filter(|text| Some(*text) != notice.as_deref())
-            .or_else(|| state.screen.empty_search_hint.as_ref().map(|hint| hint.text.as_str()));
-        if self.hint.text() != hint.unwrap_or_default() {
-            self.hint.set_text(hint.unwrap_or_default());
-            self.hint.set_visible(hint.is_some());
-        }
-        if let Some(keys) = &state.screen.empty_search_hint
-            && visible
-            && self.hint.is_mapped()
-            && self.shown_search_hint.get() != Some(keys.opening)
-        {
-            self.shown_search_hint.set(Some(keys.opening));
-            self.pending
-                .borrow_mut()
-                .push_back(Input::Ask(Turn::NoticeShown(keys.opening, NoticePrompt::FirstKeysTip)));
-        }
-        self.set_status(notice.as_deref().unwrap_or_default());
-        let empty_title = empty.map(|empty| empty.title.as_str());
-        let icon = empty.map(|empty| match empty.kind {
-            PickerEmptyKind::Loading => "content-loading-symbolic",
-            PickerEmptyKind::PracticeOffer | PickerEmptyKind::PracticeSearch => "ibis-quote-symbolic",
-            PickerEmptyKind::Missing => "folder-open-symbolic",
-            PickerEmptyKind::Unreadable => "dialog-warning-symbolic",
-            PickerEmptyKind::NoMatches => "system-search-symbolic",
-            PickerEmptyKind::NewLibrary => "folder-open-symbolic",
-        });
-        self.empty_icon.set_icon_name(icon);
-        self.empty_card
-            .set_visible(empty_title.is_some_and(|title| !title.is_empty()));
-        // A pressed button that goes away, such as Look Up Online, leaves the keys to the search.
-        if pressed.is_some_and(|button| !button.is_visible()) {
-            self.search.grab_focus_without_selecting();
-        }
-        self.empty_title.set_text(empty_title.unwrap_or_default());
-        self.empty_title.set_visible(empty_title.is_some());
-        let detail = state
-            .screen
-            .empty
-            .as_ref()
-            .and_then(|empty| empty.detail.as_deref())
-            .filter(|detail| notice.as_deref() != Some(*detail));
-        // A hint with nothing to press is a line of text, not a card that looks like a button.
-        let card = detail.is_some()
-            || empty.is_some_and(|empty| empty.primary.is_some() || !matches!(empty.kind, PickerEmptyKind::NewLibrary));
-        for class in ["card", "ibis-state-card"] {
-            if card {
-                self.empty_card.add_css_class(class);
-            } else {
-                self.empty_card.remove_css_class(class);
-            }
-        }
-        self.empty_icon.set_visible(card);
-        self.empty_detail.set_text(detail.unwrap_or_default());
-        self.empty_detail.set_visible(detail.is_some());
-        self.empty_detail.set_tooltip_text(detail);
-        let pending = !self.practice.get() && state.screen.preview_pending;
-        // While the engine formats the highlighted row's citation, the last one stays in place.
-        // A reviewed addition shows the key it will have.
-        let shown = match (&state.screen.preview, &state.screen.shown_preview) {
-            (Some(preview), _) => Some((&preview.display, preview.text.as_str())),
-            (None, Some(shown)) if !self.practice.get() => Some((&shown.display, shown.text.as_str())),
-            _ => None,
-        };
-        let preview_text = shown.map_or_else(
-            || state.screen.chosen_label.as_deref().unwrap_or_default(),
-            |(_, text)| text,
-        );
-        // Italic titles and other styling show as they will paste, as on the Mac.
-        match shown.and_then(|(display, text)| display_markup(display, text)) {
-            Some(markup) => self.preview.set_markup(&markup),
-            None => self.preview.set_text(preview_text),
-        }
-        let warnings = state.screen.preview.as_ref().map(|preview| {
-            preview
-                .warnings
-                .iter()
-                .map(|warning| warning.text.as_str())
-                .collect::<Vec<_>>()
-                .join("\n")
-        });
-        let warnings = warnings.as_deref().unwrap_or_default();
-        self.preview
-            .set_tooltip_text((!warnings.is_empty()).then_some(warnings));
-        let loss = state.screen.left_out.as_deref().unwrap_or_default();
-        self.left_out.set_text(loss);
-        self.left_out.set_visible(!loss.is_empty());
-        let old = state.screen.replaces.as_deref().unwrap_or_default();
-        self.replaces.set_text(old);
-        self.replaces.set_visible(!old.is_empty());
-        let spoken = joined([old, preview_text, loss], " ");
-        self.details_button.update_property(&[
-            gtk::accessible::Property::Label(&spoken),
-            gtk::accessible::Property::Description(warnings),
-        ]);
-        if let Some(app) = gio::Application::default().and_downcast::<gtk::Application>() {
-            for (id, name) in keys::ACTIONS {
-                let accels: Vec<String> = action(&state.screen, id)
-                    .map(|action| action.keys.iter().filter_map(keys::accelerator).collect())
-                    .unwrap_or_default();
-                let accels: Vec<&str> = accels.iter().map(String::as_str).collect();
-                app.set_accels_for_action(name, &accels);
-            }
-        }
-        let copy = action(&state.screen, PickerActionId::Copy);
-        let lookup = state.screen.lookup_line.as_deref();
-        self.lookup_line.set_text(lookup.unwrap_or_default());
-        if let Some(online) = action(&state.screen, PickerActionId::LookupOnline).filter(|_| lookup.is_some()) {
-            self.copy.set_label(&online.short_label);
-        } else if let Some(deliver) = action(&state.screen, PickerActionId::Deliver) {
-            self.copy.set_label(&deliver.label);
-        }
-        let ticket = state
-            .screen
-            .preview
-            .clone()
-            .filter(|_| copy.is_some_and(|copy| copy.enabled));
-        // Return waits for a citation still being formatted, so its button stays.
-        let deliverable = ticket.is_some() || pending;
-        self.copy.set_sensitive(deliverable || lookup.is_some());
-        let bar = !self.practice.get() && state.screen.show_action_row;
-        let delivers = deliverable && matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver));
-        self.copy.set_visible(bar && (delivers || lookup.is_some()));
-        self.details_copy.set_sensitive(copy.is_some_and(|copy| copy.enabled));
-        self.footer_shown.set(bar || self.practice.get() && !palette);
-        self.update_footer();
-        let offered = state.suggestion.as_ref().filter(|_| !self.practice.get());
-        self.suggestion.update(offered);
-        self.fit_frame();
-        self.ticket.replace(ticket);
-        self.preview_pending.set(pending);
-        if let Some((item, input)) = self.menu_after_preview.take() {
-            self.pending.borrow_mut().push_front(Input::ShowRowMenu {
-                expected: Some(item),
-                input,
-            });
-        }
-        self.stream.set(Some(stream));
-        if let Some(effect) = state.effect {
-            self.perform_effect(effect, None);
-        }
-        timing_end("input-to-rows", rows_started);
-        self.next();
     }
 
-    pub(super) fn update_footer(&self) {
-        self.update_search_tools();
-        let in_format = self.format.is_open();
-        let in_details = self.details_open.borrow().is_some();
-        let practice = self.practice.get();
-        self.scopes
-            .set_visible(!in_format && !in_details && self.scopes.first_child().is_some());
-        self.filters
-            .set_visible(!in_format && !in_details && self.filters.first_child().is_some());
-        self.lookup_line
-            .set_visible(!in_format && !self.lookup_line.text().is_empty());
-        self.footer.set_visible(!in_format && self.footer_shown.get());
-        self.format.footer.set_visible(in_format);
-        self.format.button.set_visible(!in_details && !practice);
-        self.commands.set_visible(!in_details && !practice);
-        self.add_reference.set_visible(in_details);
-        self.details_copy.set_visible(in_details && self.pastes.get());
+    pub(super) fn actions(self: &Rc<Self>, scene: &PickerScene, line: &gtk::Box, ids: &[String]) {
+        for id in ids {
+            if let Some(button) = self.button(scene, id, None) {
+                line.append(&button);
+            }
+        }
     }
 
-    fn result_row(
+    // Reorder existing widgets in place so focus and pointer grabs stay native.
+    pub(super) fn place_button(
         self: &Rc<Self>,
-        row: &Row,
-        mark: Option<&(ItemRef, Option<String>)>,
-        show_type: bool,
-    ) -> gtk::ListBoxRow {
-        let icon = show_type.then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
-        let (view, trailing) = reference_row(row, mark.and_then(|(_, note)| note.as_deref()), icon, mark.is_some());
-        view.set_focusable(false);
-        if self.practice.get() || !row.is_reference() {
-            return view;
-        }
-        let check = gtk::Image::from_icon_name("object-select-symbolic");
-        check.add_css_class("accent");
-        if mark.is_some() {
-            let cited = word("picker-native-cited");
-            check.set_tooltip_text(Some(&cited));
-            check.update_property(&[gtk::accessible::Property::Label(&cited)]);
-        } else {
-            check.set_opacity(0.0);
-            check.set_accessible_role(gtk::AccessibleRole::Presentation);
-        }
-        trailing.append(&check);
-        let actions = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
-        actions.add_css_class("ibis-row-actions");
-        let named = |key| word_with(key, &[("name", &row.title)]);
-        let toggle = if mark.is_some() {
-            row_action("list-remove-symbolic", &named("picker-remove-named"))
-        } else {
-            row_action("list-add-symbolic", &named("picker-add-named"))
+        line: &gtk::Box,
+        after: Option<&gtk::Widget>,
+        scene: &PickerScene,
+        id: &String,
+        on: Option<PickerSpot>,
+        old: Option<&PickerScene>,
+    ) -> Option<gtk::Button> {
+        let data = scene.buttons.iter().find(|b| &b.id == id)?;
+        let next = match after {
+            Some(w) => w.next_sibling(),
+            None => line.first_child(),
         };
-        toggle.set_focusable(false);
-        let item = row.id.clone();
-        toggle.connect_clicked(glib::clone!(
-            #[weak(rename_to = picker)]
-            self,
-            move |_| picker.enqueue(Input::Edit(PickerIntent::Toggle {
-                item: item.clone(),
-                target: None
-            }))
-        ));
-        let peek = row_action("view-reveal-symbolic", &named("picker-peek-named"));
-        peek.set_focusable(false);
-        peek.connect_clicked(glib::clone!(
-            #[weak(rename_to = picker)]
-            self,
-            #[weak]
-            view,
-            move |_| {
-                if picker.results.selected_row().as_ref() == Some(&view) {
-                    picker.toggle_peek();
-                } else {
-                    picker.peek_enabled.set(true);
-                    picker.results.select_row(Some(&view));
-                }
+        let existing = std::iter::successors(next.clone(), gtk::Widget::next_sibling)
+            .filter_map(|w| w.downcast::<gtk::Button>().ok())
+            .find(|b| b.widget_name() == *id);
+        if let Some(button) = existing {
+            if old.is_none_or(|o| !same_buttons(o, scene, std::iter::once(id))) {
+                paint_button(&button, scene, data);
             }
-        ));
-        actions.append(&toggle);
-        actions.append(&peek);
-        trailing.append(&actions);
-        view
+            if Some(button.upcast_ref()) != next.as_ref() {
+                line.reorder_child_after(&button, after);
+            }
+            Some(button)
+        } else {
+            let button = self.button(scene, id, on)?;
+            line.insert_child_after(&button, after);
+            Some(button)
+        }
+    }
+
+    pub(super) fn button(
+        self: &Rc<Self>,
+        scene: &PickerScene,
+        id: &str,
+        on: Option<PickerSpot>,
+    ) -> Option<gtk::Button> {
+        let data = scene.buttons.iter().find(|b| b.id == id)?;
+        let button = gtk::Button::new();
+        button.set_hexpand(false);
+        button.set_focus_on_click(false);
+        button.set_widget_name(id);
+        paint_button(&button, scene, data);
+        let down = self.pointer_scene(&button);
+        let weak = Rc::downgrade(self);
+        button.connect_clicked(move |button| {
+            if let Some(picker) = weak.upgrade()
+                && let Some(at) = down.take().or_else(|| picker.drawn())
+            {
+                picker.press(
+                    at,
+                    PickerTouch::Button {
+                        id: button.widget_name().into(),
+                        on,
+                    },
+                );
+            }
+            if let Some(pop) = button
+                .ancestor(gtk::Popover::static_type())
+                .and_downcast::<gtk::Popover>()
+            {
+                pop.popdown()
+            }
+        });
+        Some(button)
+    }
+
+    pub(super) fn pointer_scene(self: &Rc<Self>, widget: &impl IsA<gtk::Widget>) -> Rc<Cell<Option<Drawn>>> {
+        // Keyboard and accessibility activation have no pointer sequence.
+        let down = Rc::new(Cell::new(None));
+        let tap = gtk::GestureClick::new();
+        tap.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(self);
+        let start = down.clone();
+        tap.connect_pressed(move |_, _, _, _| start.set(weak.upgrade().and_then(|p| p.drawn())));
+        let cancel = down.clone();
+        tap.connect_cancel(move |_, _| cancel.set(None));
+        let end = down.clone();
+        tap.connect_released(move |_, _, _, _| {
+            let end = end.clone();
+            glib::idle_add_local_once(move || end.set(None));
+        });
+        widget.add_controller(tap);
+        down
+    }
+}
+
+fn paint_button(button: &gtk::Button, scene: &PickerScene, data: &PickerButton) {
+    let line = bar();
+    if data.checked == Some(true) {
+        line.append(&gtk::Image::from_icon_name("object-select-symbolic"));
+    } else if let Some(icon) = &data.symbol {
+        line.append(&gtk::Image::from_icon_name(icon));
+    }
+    let narrow = in_footer(scene, &data.id);
+    let title = label(if scene.format_button.as_ref() == Some(&data.id) {
+        &scene.format
+    } else if narrow {
+        data.short.as_deref().unwrap_or(&data.label)
+    } else {
+        &data.label
+    });
+    if narrow || scene.format_button.as_ref() == Some(&data.id) {
+        title.set_wrap(false);
+        title.set_ellipsize(pango::EllipsizeMode::End);
+    }
+    title.set_hexpand(true);
+    line.append(&title);
+    if let Some(key) = data.keys.first()
+        && scene.format_button.as_ref() != Some(&data.id)
+    {
+        let key = gtk::Label::new(Some(&keys::shown(key)));
+        if !narrow {
+            key.add_css_class("dim-label");
+        }
+        key.add_css_class("caption");
+        line.append(&key);
+    }
+    button.set_child(Some(&line));
+    button.update_property(&[gtk::accessible::Property::Label(&data.label)]);
+    button.set_tooltip_text(
+        data.off
+            .as_deref()
+            .or(data.description.as_deref())
+            .or(Some(&data.label)),
+    );
+    button.remove_css_class("dim-label");
+    if data.off.is_some() {
+        button.add_css_class("dim-label");
+    }
+}
+
+pub(super) fn column() -> gtk::Box {
+    gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED)
+}
+pub(super) fn bar() -> gtk::Box {
+    gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED)
+}
+pub(super) fn clear(container: &gtk::Box) {
+    while let Some(child) = container.first_child() {
+        container.remove(&child);
+    }
+}
+pub(super) fn label(text: &str) -> gtk::Label {
+    gtk::Label::builder()
+        .label(text)
+        .xalign(0.)
+        .wrap(true)
+        .wrap_mode(pango::WrapMode::WordChar)
+        .build()
+}
+pub(super) fn heading(text: &str) -> gtk::Label {
+    let title = label(text);
+    title.add_css_class("heading");
+    title.set_accessible_role(gtk::AccessibleRole::Heading);
+    title
+}
+
+fn in_footer(scene: &PickerScene, id: &String) -> bool {
+    scene.footer.contains(id) || scene.main.as_ref() == Some(id)
+}
+
+pub(super) fn same_buttons<'a>(
+    old: &PickerScene,
+    scene: &PickerScene,
+    mut ids: impl Iterator<Item = &'a String>,
+) -> bool {
+    ids.all(|id| {
+        in_footer(old, id) == in_footer(scene, id)
+            && (old.main.as_ref() == Some(id)) == (scene.main.as_ref() == Some(id))
+            && (scene.format_button.as_ref() != Some(id) || old.format == scene.format)
+            && old.buttons.iter().find(|b| &b.id == id) == scene.buttons.iter().find(|b| &b.id == id)
+    })
+}
+
+pub(super) fn same_menu(old: &PickerScene, scene: &PickerScene, groups: &[PickerButtonGroup]) -> bool {
+    same_buttons(old, scene, groups.iter().flat_map(|g| &g.buttons))
+}
+
+fn row_menu(scene: &PickerScene, index: usize) -> Option<&PickerRowMenuPlace> {
+    scene.row_menus.iter().find(|menu| menu.rows.contains(&index))
+}
+
+fn cited<'a>(scene: &'a PickerScene, row: &Row) -> Option<&'a str> {
+    scene
+        .citation
+        .as_ref()?
+        .references
+        .iter()
+        .find(|item| item.added && item.item == row.id)
+        .map(|item| item.note.as_deref().unwrap_or_default())
+}
+
+fn headers(scene: &PickerScene) -> impl Iterator<Item = impl PartialEq + '_> {
+    scene
+        .sections
+        .iter()
+        .map(|s| (s.rows.len(), s.heading, s.kind, &s.title, &s.word, &s.more))
+}
+
+fn info(scene: &PickerScene) -> (Option<&str>, Option<&str>, bool) {
+    (scene.hint.as_deref(), scene.count.as_deref(), scene.searching)
+}
+
+fn inline_info(scene: &PickerScene) -> Option<(Option<&str>, Option<&str>, bool)> {
+    (!scene.sections.iter().any(|s| s.heading && !s.rows.is_empty()) && info(scene) != (None, None, false))
+        .then(|| info(scene))
+}
+
+fn row_header(scene: &PickerScene, mut index: usize) -> Option<gtk::Box> {
+    let mut first = true;
+    for section in scene.sections.iter().filter(|s| !s.rows.is_empty()) {
+        if index == 0 && section.heading {
+            let line = bar();
+            line.set_margin_end(design::GAP_GROUP);
+            let title = section_header(section.kind, section.title.as_deref().or(section.word.as_deref()));
+            title.set_hexpand(true);
+            title.set_ellipsize(pango::EllipsizeMode::End);
+            line.append(&title);
+            if first {
+                heading_info(&line, scene);
+            }
+            if let Some(more) = &section.more {
+                line.append(&label(more));
+            }
+            return Some(line);
+        }
+        index = index.checked_sub(section.rows.len())?;
+        first &= !section.heading;
+    }
+    None
+}
+
+fn heading_info(line: &gtk::Box, scene: &PickerScene) {
+    for text in scene.hint.iter().chain(&scene.count) {
+        let caption = label(text);
+        caption.add_css_class("caption");
+        caption.add_css_class("dim-label");
+        line.append(&caption);
+    }
+    if scene.searching {
+        line.append(&gtk::Spinner::builder().spinning(true).build());
     }
 }

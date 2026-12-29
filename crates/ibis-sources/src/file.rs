@@ -294,6 +294,12 @@ impl SourceSnapshot {
         self.text.clone()
     }
 
+    /// Compare the resolved place and bytes without parsing the source again.
+    pub(crate) fn matches(path: &Path, digest: &Fingerprint) -> bool {
+        Self::read_with(path, || {}, &io::Scope::new(&|| false))
+            .is_ok_and(|read| plain_disk(read.source_path()) == plain_disk(path) && read.revision().digest() == digest)
+    }
+
     /// The bytes read.
     pub fn size(&self) -> usize {
         self.text.len()

@@ -300,7 +300,7 @@ impl Home {
                     Ok(DroppedFiles::OpenDocument { path }) => return home.open(path),
                     Ok(DroppedFiles::LookUpPdf { path }) => {
                         let library = home.library_file.borrow().clone();
-                        return (home.hooks.look_up)(PickerIntent::LookupPdf { path }, library);
+                        return (home.hooks.look_up)(path, library);
                     }
                     Ok(DroppedFiles::Refused { text }) => text,
                     Ok(DroppedFiles::OpenLibrary { .. }) => word("picker-native-request-failed"),
