@@ -1185,8 +1185,9 @@ fn copy_access(path: &Path, file: &File) -> io::Result<()> {
     use windows_sys::Win32::{
         Foundation::LocalFree,
         Security::{
-            Authorization::{GetSecurityInfo, SE_FILE_OBJECT, SetSecurityInfo},
-            DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+            Authorization::{GetSecurityInfo, SE_FILE_OBJECT},
+            DACL_SECURITY_INFORMATION, GetSecurityDescriptorControl, PROTECTED_DACL_SECURITY_INFORMATION,
+            SE_DACL_PROTECTED, SetKernelObjectSecurity, UNPROTECTED_DACL_SECURITY_INFORMATION,
         },
         Storage::FileSystem::READ_CONTROL,
     };
@@ -1195,7 +1196,6 @@ fn copy_access(path: &Path, file: &File) -> io::Result<()> {
     }
     let old = File::options().access_mode(READ_CONTROL).open(path)?;
     let mut descriptor = null_mut();
-    let mut list = null_mut();
     // SAFETY: both handles stay open and the list lives in the descriptor
     // returned by GetSecurityInfo until LocalFree below.
     unsafe {
@@ -1205,28 +1205,39 @@ fn copy_access(path: &Path, file: &File) -> io::Result<()> {
             DACL_SECURITY_INFORMATION,
             null_mut(),
             null_mut(),
-            &mut list,
+            null_mut(),
             null_mut(),
             &mut descriptor,
         );
         if error != 0 {
             return Err(io::Error::from_raw_os_error(error.cast_signed()));
         }
-        let error = SetSecurityInfo(
-            file.as_raw_handle(),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-            null_mut(),
-            null_mut(),
-            list,
-            null_mut(),
-        );
+        // Copy the descriptor directly. Rebuilding the list as protected
+        // would turn inherited grants into permanent ones.
+        let mut control = 0;
+        let mut revision = 0;
+        let result = if GetSecurityDescriptorControl(descriptor, &mut control, &mut revision) == 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            let inheritance = if control & SE_DACL_PROTECTED == 0 {
+                UNPROTECTED_DACL_SECURITY_INFORMATION
+            } else {
+                PROTECTED_DACL_SECURITY_INFORMATION
+            };
+            if SetKernelObjectSecurity(
+                file.as_raw_handle(),
+                DACL_SECURITY_INFORMATION | inheritance,
+                descriptor,
+            ) == 0
+            {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        };
         LocalFree(descriptor);
-        if error != 0 {
-            return Err(io::Error::from_raw_os_error(error.cast_signed()));
-        }
+        result
     }
-    Ok(())
 }
 
 /// Create a new file with Unix mode 0600 and otherwise default security.
@@ -1462,10 +1473,22 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("invented.bib");
         fs::write(&path, "seen")?;
-        let acl = |path: &Path| -> io::Result<Vec<u8>> {
+        let acl = |path: &Path| -> io::Result<Vec<String>> {
             let output = Command::new("icacls").arg(path).output()?;
             assert!(output.status.success());
-            Ok(output.stdout)
+            let text = String::from_utf8_lossy(&output.stdout);
+            let entries: Vec<_> = text
+                .lines()
+                .take_while(|line| !line.trim().is_empty())
+                .map(|line| {
+                    line.strip_prefix(path.to_string_lossy().as_ref())
+                        .unwrap_or(line)
+                        .trim()
+                        .to_owned()
+                })
+                .collect();
+            assert!(entries.iter().any(|line| line.contains("(DENY)")), "{text}");
+            Ok(entries)
         };
         assert!(
             Command::new("icacls")
@@ -1474,10 +1497,22 @@ mod tests {
                 .status()?
                 .success()
         );
-        let before = acl(&path)?;
-        let staged = AtomicFile::export(&path, b"ours")?;
-        staged.replace()?;
-        assert_eq!(acl(&path)?, before);
+        for protected in [false, true] {
+            if protected {
+                assert!(
+                    Command::new("icacls")
+                        .arg(&path)
+                        .arg("/inheritance:d")
+                        .status()?
+                        .success()
+                );
+            }
+            let before = acl(&path)?;
+            let staged = AtomicFile::export(&path, b"ours")?;
+            assert_eq!(acl(&staged.temporary.path)?, before);
+            staged.replace()?;
+            assert_eq!(acl(&path)?, before);
+        }
         Ok(())
     }
 
