@@ -165,6 +165,7 @@ fn pieces(
 #[derive(Serialize, Deserialize)]
 struct At {
     original: Fingerprint,
+    written: Fingerprint,
     before: usize,
     after: usize,
     was: Fingerprint,
@@ -298,11 +299,13 @@ pub(crate) fn step(path: &Path, before: &str, after: &str, change: Change<'_>) -
         from = end;
     }
     let original = print(before);
+    let written = print(after);
     let mut edits = Vec::new();
     let mut names = std::collections::BTreeSet::new();
     for piece in join(pieces) {
         let at = At {
             original: original.clone(),
+            written: written.clone(),
             before: piece.old.start,
             after: piece.new.start,
             was: old.stamp(piece.old.clone())?,
@@ -329,7 +332,7 @@ pub(crate) fn step(path: &Path, before: &str, after: &str, change: Change<'_>) -
     Ok(Step {
         document: Document::Text { path: path.into() },
         edits,
-        mark: print(after),
+        mark: written,
     })
 }
 
@@ -341,13 +344,13 @@ struct Found<'a> {
     there: Fingerprint,
 }
 
-fn found<'a>(text: &str, file: &Fingerprint, mark: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>> {
+fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>> {
     let at: At = serde_json::from_str(edit.at.as_deref()?).ok()?;
     let before = edit.before.as_ref()?.text.as_deref()?;
     let after = edit.after.as_ref()?.text.as_deref()?;
     let (now, start) = if file == &at.original {
         (Now::Before, at.before)
-    } else if file == mark {
+    } else if file == &at.written {
         (Now::After, at.after)
     } else {
         locate(text, before, after)?
@@ -367,17 +370,11 @@ fn found<'a>(text: &str, file: &Fingerprint, mark: &Fingerprint, edit: &'a Edit)
     })
 }
 
-fn moved(
-    path: &Path,
-    text: &str,
-    file: &Fingerprint,
-    mark: &Fingerprint,
-    moves: &[Move<'_>],
-) -> Result<String, WriteError> {
+fn moved(path: &Path, text: &str, file: &Fingerprint, moves: &[Move<'_>]) -> Result<String, WriteError> {
     let old = Read::of(path, text)?;
     let mut places = Vec::new();
     for m in moves {
-        let place = found(text, file, mark, m.edit).ok_or(Changed)?;
+        let place = found(text, file, m.edit).ok_or(Changed)?;
         if place.now != if m.back { Now::After } else { Now::Before } {
             return Err(Changed.into());
         }
@@ -428,7 +425,7 @@ impl Carrier for Paper<'_> {
             .edits
             .iter()
             .map(|edit| {
-                let Some(place) = found(&text, &file, &step.mark, edit) else {
+                let Some(place) = found(&text, &file, edit) else {
                     return Ok(Now::Changed);
                 };
                 Ok(if read.stamp(place.range)? == place.here {
@@ -444,15 +441,20 @@ impl Carrier for Paper<'_> {
         })
     }
 
-    fn used(&self, _: &[&str]) -> Result<Vec<String>, WriteError> {
+    fn needed(&self, _: &write::Proposals, _: &[&Edit]) -> Result<Vec<(usize, super::Why)>, WriteError> {
         Ok(Vec::new())
+    }
+
+    fn mark(&self, moves: &[Move<'_>]) -> Result<Fingerprint, WriteError> {
+        let text = write::bib::read(self.0)?;
+        Ok(print(&moved(self.0, &text, &print(&text), moves)?))
     }
 
     fn carry_out(&self, order: &Order<'_>, check: &dyn Fn() -> Result<(), WriteError>) -> Result<(), WriteError> {
         let moves = order.moves(&Document::Text { path: self.0.into() })?;
         let text = write::bib::read(self.0)?;
         let file = print(&text);
-        let after = moved(self.0, &text, &file, order.mark, moves)?;
+        let after = moved(self.0, &text, &file, moves)?;
         let staged = AtomicFile::new(self.0, after.as_bytes())
             .and_then(AtomicFile::stored)
             .map_err(|_| WriteProblem::NotWritten)?;
@@ -517,8 +519,43 @@ mod tests {
             let files = Proposals::beside(&self.path.with_file_name("settings.json"));
             let offer = change::offer(&files, id).unwrap();
             assert_eq!(offer.file, self.path);
-            change::undo(&files, &self.path, id, &Default::default()).map(|undone| undone.stay)
+            logbook::tests::stays(change::undo(&files, &self.path, id, &Default::default()).map(|undone| undone.claims))
         }
+    }
+
+    #[test]
+    fn an_unfinished_citation_or_include_elsewhere_does_not_prevent_a_fix() {
+        for (name, text) in [
+            ("a.md", "See [@lake].\n\nLater [@unfinished"),
+            ("a.tex", "\\cite{lake}\\input{chapter}\n\\cite{unfinished"),
+            ("a.typ", "@lake\n#include \"chapter.typ\""),
+        ] {
+            let t = Trial::new(name, text);
+            let id = t.rename(1, "lake", "river");
+            assert_eq!(t.read(), text.replace("lake", "river"));
+            t.undo(&id).unwrap();
+            assert_eq!(t.read(), text);
+        }
+    }
+
+    #[test]
+    fn a_mark_before_an_unclosed_bracket() {
+        let original = "[cite: Maps]\n\nLater [@unfinished";
+        let t = Trial::new("a.md", original);
+        let fill = manuscript::Fill {
+            place: ibis_core::contract::Place {
+                line: 1,
+                column: 1,
+                aside: false,
+            },
+            words: "Maps",
+            citation: "[@lake]",
+            keys: &["lake".into()],
+        };
+        let id = manuscript::fill(&t.files, &t.path, &fill, &print(original), &Default::default()).unwrap();
+        assert_eq!(t.read(), "[@lake]\n\nLater [@unfinished");
+        t.undo(&id).unwrap();
+        assert_eq!(t.read(), original);
     }
 
     #[test]
