@@ -3,6 +3,7 @@
 a document is opened or saved (Jobs.xcu): a Word file's fields become Writer's
 marks in the open document, and are fields again in the Word file it saves."""
 
+from contextlib import suppress
 from html import unescape
 from itertools import count
 from pathlib import Path
@@ -15,7 +16,7 @@ import unohelper
 from com.sun.star.lang import XServiceInfo
 from com.sun.star.task import XJob
 from ibis_build import FORMATS, WORDS
-from ibis_session import Lent, message_box, once, run
+from ibis_session import Lent, message_box, once, remember_list, run, update_list
 from ibis_writer import Writer, from_word, has_marks, says_marks
 
 NAME = "org.ibiscite.ibis.Files"
@@ -24,7 +25,10 @@ lent = {}  # What each document has lent to the file being saved, by the documen
 
 def shown(context, document):
     # A second window comes later, and what was pasted meanwhile can wait for a command.
-    if document.isReadonly() or document.getUndoManager().isUndoPossible() or not from_word(document):
+    if document.isReadonly() or document.getUndoManager().isUndoPossible():
+        return
+    if not from_word(document):
+        remember_list(document)
         return
     # Opening is no change of the person's to save or undo.
     modified = document.isModified()
@@ -38,7 +42,14 @@ def shown(context, document):
         message_box(context, document, WORDS["file-kept"])
 
 
+def before_save(context, document):
+    # An unreadable document must not stop the save or its Word conversion.
+    with suppress(Exception):
+        update_list(document)
+
+
 def saving(context, document):
+    before_save(context, document)
     if format_of(document) == "word" and says_marks(document):
         held = lent[document.RuntimeUID] = Lent(document)
         # Writer writes the file now whatever happened, over the last one that was live.
@@ -120,6 +131,7 @@ def format_of(document):
 EVENTS = {
     "OnViewCreated": shown,
     "OnSave": saving,
+    "OnSaveAs": before_save,
     "OnSaveDone": saved,
     "OnSaveFailed": lambda context, document: saved(context, document, modified=True),
     "OnSaveAsDone": saved_as,

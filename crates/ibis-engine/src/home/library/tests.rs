@@ -5,6 +5,13 @@ use HomeLibraryChange::*;
 use ibis_core::contract::Language;
 use ibis_os::sync::MutexExt;
 
+#[test]
+fn the_type_filter_names_cases_even_outside_the_editors_types() {
+    let words = Words(Language::English);
+    assert_eq!(fields::type_label(words, "legal_case"), "Legal case");
+    assert_eq!(fields::type_label(words, "invented"), "invented");
+}
+
 /// A Home window on an invented `.bib`, which it opens as the person chose it.
 struct Page {
     dir: tempfile::TempDir,

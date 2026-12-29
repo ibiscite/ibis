@@ -6,6 +6,7 @@ to read the document, place an empty field, write fields or take one out.
 Everything one command changes is one step in Edit › Undo."""
 
 from contextlib import nullcontext, suppress
+from hashlib import sha256
 from itertools import chain
 import json
 import os
@@ -18,8 +19,8 @@ import time
 import unohelper
 from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK, BUTTONS_YES_NO, DEFAULT_BUTTON_NO
 from com.sun.star.awt.MessageBoxType import INFOBOX, QUERYBOX
-from com.sun.star.document import XDocumentEventListener, XUndoManagerListener
-from ibis_writer import Writer, WriterError, seen
+from com.sun.star.document import XDocumentEventListener, XUndoAction, XUndoManagerListener
+from ibis_writer import BIBLIOGRAPHY, CITATION, Writer, WriterError, seen
 # Ibis writes this module when it builds the add-on: the words shown in Writer,
 # in the person's Ibis language (the rest come from `ibis`), and the `ibis`
 # that built it, the one program this add-on runs.
@@ -67,6 +68,60 @@ def message_box(context, document, text, question=False):
 told = set()  # What each document's person was told, which once is enough for.
 
 
+# Only fingerprints, never a reference to the document or a copy of its text.
+listed = {}
+
+
+def inventory(document):
+    lists = [name for name in document.getTextSections().getElementNames() if name.startswith(BIBLIOGRAPHY)]
+    if len(lists) != 1 or '"ibisText":' not in lists[0]:
+        return None
+    marks = [name for name in document.getReferenceMarks().getElementNames() if name.startswith("ZOTERO_ITEM ")]
+    if any(not name.startswith(CITATION) or '"ibisStyle":' not in name for name in marks):
+        return None
+    return sha256(lists[0].encode()).digest(), {sha256(name.encode()).digest() for name in marks}
+
+
+class UndoList(unohelper.Base, XUndoAction):
+    """The next save must compare with the list Undo or Redo brought back."""
+
+    Title = ""
+
+    def __init__(self, uid, before, after):
+        self.uid, self.before, self.after = uid, before, after
+
+    def undo(self):
+        listed[self.uid] = self.before
+
+    def redo(self):
+        listed[self.uid] = self.after
+
+
+def remember_list(document, step=None):
+    """Take a baseline on opening and after a successful Ibis edit, never on typing."""
+    with suppress(Exception):
+        uid = document.RuntimeUID
+        before = listed.pop(uid, None)
+        current = inventory(document)
+        if step and current != before:
+            step.manager.addUndoAction(UndoList(uid, before, current))
+        if current:
+            listed[uid] = current
+
+
+def update_list(document):
+    before = listed.get(document.RuntimeUID)
+    if not before or document.isReadonly() or document.RecordChanges:
+        return
+    now = inventory(document)
+    # A different list, a new mark or a changed code needs an explicit update.
+    if now and now[0] == before[0] and now[1] < before[1]:
+        writer = Writer(document)
+        with writer.still():
+            if not writer.look_over().word:
+                run(writer, "save", title=WORDS["step-refresh"])
+
+
 def once(document, key):
     """Whether this is the first time to say it about the document."""
     first = (document.RuntimeUID, key) not in told
@@ -98,6 +153,7 @@ class Front(unohelper.Base, XDocumentEventListener):
             self.opening = None
         if event.EventName == "OnUnload":
             seen.pop(document, None)
+            listed.pop(document, None)
             told.difference_update({entry for entry in told if entry[0] == document})
 
     def disposing(self, _):
@@ -311,10 +367,11 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
                 if moved is not None:
                     moved(*message["moved"])
             elif "action" in message:
+                editing = message.pop("corrected", False)
                 if step is None and message["action"] in ("placeholder", "convert", "mark", "write"):
                     # A late insert gets no actions and leaves Undo alone.
-                    step = Step(writer.document, title)
-                    if command == "typed" and not step.alone:
+                    step = Step(writer.document, WORDS["step-change"] if editing else title)
+                    if command in ("typed", "save") and not step.alone:
                         failed = "failed"
                         break
                 name = message.pop("action")
@@ -349,6 +406,8 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
     finally:
         watchdog.cancel()
         if step:
+            if not failed and command != "to-word":
+                remember_list(writer.document, step)
             failed = step.end(failed)
         if done and command == "insert":
             # Only now is the citation there to stay, and the picker may say so.

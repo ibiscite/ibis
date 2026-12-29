@@ -492,6 +492,62 @@ class WriterLiveTest(unittest.TestCase):
         self.assertFalse(self.preferences["journal_abbreviations"])
         self.assertEqual(prefs(), xml)
 
+    def numbered_list(self):
+        self.type("First.")
+        self.cite(VALE, style="ieee")
+        self.type(" Second.")
+        self.cite(FEN)
+        self.type(" My last words.")
+        self.command("add_bibliography")
+
+    def test_save_after_a_deletion_updates_only_the_live_list_and_numbers_as_one_undo(self):
+        self.numbered_list()
+        self.save_as("numbers.odt")
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        before = self.body.getString()
+        self.assertIn("[2]", before)
+        self.files.saving(self.context, self.document)
+        self.assertEqual(self.mark().getString(), "[1]")
+        self.assertIn("My last words.", self.body.getString())
+        self.assertNotIn("Lanterns", self.listed())
+        self.assertIn("Clouds", self.listed())
+        undo = self.document.getUndoManager()
+        self.assertEqual(undo.getCurrentUndoActionTitle(), self.words["step-refresh"])
+        undo.undo()
+        self.assertEqual(self.body.getString(), before)
+        undo.redo()
+        self.assertNotIn("Lanterns", self.listed())
+        undo.undo()
+        undo.undo()
+        self.body.createTextCursorByRange(self.mark(1)).setString("")
+        self.files.saving(self.context, self.document)
+        self.assertIn("Lanterns", self.listed())
+        self.assertNotIn("Clouds", self.listed())
+
+    def test_save_skips_delayed_updates_and_an_edited_list(self):
+        self.numbered_list()
+        self.restyle(delay_updates=True)
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        unchanged = self.body.getString()
+        self.files.before_save(self.context, self.document)
+        self.assertEqual(self.body.getString(), unchanged)
+        self.document.getUndoManager().undo()
+        self.restyle(delay_updates=False)
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        self.within(self.document.getTextSections().getByIndex(0).getAnchor(), 4).setString("!")
+        unchanged = self.body.getString()
+        self.files.before_save(self.context, self.document)
+        self.assertEqual(self.body.getString(), unchanged)
+
+    def test_save_leaves_citations_without_a_list_alone(self):
+        self.type("First.")
+        self.cite(VALE, style="ieee")
+        self.type(" Second.")
+        self.cite(FEN)
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        self.files.before_save(self.context, self.document)
+        self.assertEqual(self.mark().getString(), "[2]")
+
     def test_other_citations_wait_when_updates_are_delayed(self):
         self.type("Claim.")
         self.cite(VALE, style="ieee")
@@ -1058,10 +1114,13 @@ class WriterLiveTest(unittest.TestCase):
     def test_an_edited_citation_goes_back_with_every_change(self):
         self.type("Claim.")
         self.cite(VALE)
+        undo = self.document.getUndoManager()
+        self.assertEqual(undo.getCurrentUndoActionTitle(), self.menu.WORDS["step-insert"])
         held = self.items()[0]
         now = {"locator": {"term": "page", "value": "41"}, "prefix": "see ", "suffix": " and after", "form": "year-only"}
         asked = self.ask_to_edit()
         self.assertEqual(self.correct(asked, {"kept": {"index": 0, "was": {}, "now": now}}, {"new": FEN}), [])
+        self.assertEqual(undo.getCurrentUndoActionTitle(), self.menu.WORDS["step-change"])
         self.assertEqual(self.document.getReferenceMarks().Count, 1)
         text = self.mark().getString()
         for part in ("see 2024", "p. 41", "and after", "Fen, 2023"):

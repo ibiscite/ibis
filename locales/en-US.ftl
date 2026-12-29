@@ -831,6 +831,7 @@ settings-preview-panel-words = preview panel citation bibliography peek quick lo
 settings-file = Settings file
 settings-file-line = Every setting lives in one text file you can edit.
 settings-file-open = Open Settings File
+settings-file-launch-failed = Ibis couldn’t open the settings file. Open it in a text editor at this location.
 settings-file-unreadable = Ibis can’t use this file until it’s mended: { $reason }
 settings-file-unknown = Ibis doesn’t use these settings, so it leaves them as they are: { $names }.
 settings-file-sync-copies = A sync service made a copy of this file: { $names }. Ibis uses only settings.json. Check the copy for changes you want, then delete it.
@@ -888,6 +889,7 @@ settings-library-reload-line = Read the latest references from your library.
 settings-zotero-profile = Zotero profile
 settings-zotero-profile-line = Choose the library Ibis reads when Zotero is closed.
 settings-zotero-profile-default = Ask when needed
+settings-zotero-profiles-unavailable = Ibis couldn’t find or read local Zotero profiles. Check that Zotero is installed and has been opened once.
 settings-zotero-groups = Zotero libraries and groups
 settings-zotero-groups-line = Choose which Zotero libraries to search.
 settings-zotero-personal = My Library
@@ -1749,6 +1751,7 @@ row-item-type =
         [dataset] Dataset
         [entry-dictionary] Entry
         [entry-encyclopedia] Entry
+        [legal_case] Legal case
         [manuscript] Manuscript
         [paper-conference] Paper
         [patent] Patent
@@ -2288,7 +2291,7 @@ settings-found-title = Found on This Computer
 settings-welcome-writing-title = Where do you write?
 settings-welcome-writing-word = Word
 settings-welcome-writing-word-line = For editable citations without the pane, turn on paste and Editable citations in Word. On Mac, allow Ibis to control Word.
-settings-welcome-writing-writer-line = Install the Ibis extension and restart LibreOffice to insert editable citations.
+settings-welcome-writing-writer-line = Use the Ibis menu in Writer to insert editable citations.
 settings-welcome-writing-google-docs = Google Docs
 settings-welcome-writing-anywhere-line = Finished text in your style, in any app. It stays as you put it in.
 settings-welcome-finish = Done
