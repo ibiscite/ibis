@@ -151,7 +151,6 @@ pub struct Owner {
     pub(crate) updates: crate::updates::Scheduler,
     pub(crate) additions: crate::additions::Additions,
     pub(crate) quotes: Mutex<crate::preview::offers::Offers>,
-
 }
 
 /// How long an Undo receipt shows, as docs/patterns.md sets it for every
@@ -901,9 +900,7 @@ impl Owner {
         let pending = self.reset.recover_lock();
         let pending = pending.as_ref()?;
         pending.receipt(settings)?;
-        matches!(pending.change, UndoableSettings::Library { .. }).then_some(LibraryUndo {
-            token: pending.token,
-        })
+        matches!(pending.change, UndoableSettings::Library { .. }).then_some(LibraryUndo { token: pending.token })
     }
 
     /// A read returns the live receipt while the choice a reversible edit wrote is current.

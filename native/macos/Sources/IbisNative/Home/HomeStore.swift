@@ -29,6 +29,7 @@ final class HomeStore: ObservableObject {
     @Published var ability: AbilityOffer?
     @Published private(set) var shownRows: ShownRows?
     private var abilityRunning = false
+    private var asked: AbilityOffer?
     private var libraryTask: Task<Void, Never>?
     private var selectingAll = false
     private var pendingLibraryFiles: [HomeLibraryChange] = []
@@ -622,8 +623,17 @@ final class HomeStore: ObservableObject {
         shownRows = nil
         messages[.library] = nil
         ability = offer
+        asked = nil
         abilityRunning = true
-        run(.ability(id: offer.id), in: .library)
+        run(.ability(id: offer.id, items: []), in: .library)
+    }
+
+    /// Most of these answer with a card, so no sheet opens before the answer.
+    func start(_ offer: AbilityOffer, on items: [ItemRef]) {
+        guard !busy else { return }
+        messages[.library] = nil
+        asked = offer
+        run(.ability(id: offer.id, items: items), in: .library)
     }
 
     func closeAbility() {
@@ -1066,7 +1076,7 @@ final class HomeStore: ObservableObject {
                 throw LinkError.changed
             } catch {
                 guard !Task.isCancelled, let self else { return }
-                if case .upload = work { uploadEnded(nil, problem: model?.words.uploadUnknown) }
+                if case .send = work { sendEnded(nil) }
                 else if work.isShareWork { shareEnded(.failure(.init(text: problem(error)))) }
                 else { messages[destination] = problem(error) }
                 if destination == .thisDocument, document == nil { messages[self.section] = messages[destination] }
@@ -1079,8 +1089,8 @@ final class HomeStore: ObservableObject {
                           checkOnlineAfterChoosing: Bool) {
         guard !retired else { return close() }
         guard let result = answer.result else {
-            if case .upload = work {
-                uploadEnded(nil, problem: answer.status.isEmpty ? model?.words.uploadUnknown : answer.status)
+            if case .send = work {
+                sendEnded(nil, problem: answer.status.isEmpty ? nil : answer.status)
             }
             else if work.isShareWork { shareEnded(.failure(.init(text: answer.status))) }
             else { messages[destination] = answer.status }
@@ -1109,8 +1119,8 @@ final class HomeStore: ObservableObject {
             if let undo = report.undo, let document = document?.path {
                 receipt = ChangeReceipt(text: undo.label, document: document, undo: .manuscript(undo.change))
             }
-            if case .upload = work {
-                uploadEnded(report, problem: nil)
+            if case .send = work {
+                sendEnded(report)
             } else {
                 let earlier = reports[destination]
                 reports[destination] = report
@@ -1150,6 +1160,7 @@ final class HomeStore: ObservableObject {
             addingReference = false
             card = next
         case let .rows(rows):
+            if ability == nil { ability = asked }
             if ability != nil { shownRows = rows }
         case let .read(item): openPreview?(item)
         case let .recordProblems(form):
@@ -1281,7 +1292,7 @@ final class HomeStore: ObservableObject {
 private extension HomeWork {
     var isShareWork: Bool {
         switch self {
-        case .prepareShare, .acknowledgeShare, .upload: true
+        case .prepareShare, .acknowledgeShare, .send: true
         default: false
         }
     }

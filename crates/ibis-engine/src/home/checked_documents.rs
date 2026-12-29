@@ -36,6 +36,12 @@ impl CheckedDocuments {
         }
     }
 
+    /// Their places, the newest first.
+    pub(super) fn paths(&self) -> Vec<String> {
+        let documents = self.0.recover_lock();
+        documents.iter().map(|document| document.path.clone()).collect()
+    }
+
     pub(crate) fn show(&self, language: Language, item: &ItemRef, peek: &mut PickerPeek) {
         let titles = self.titles(item);
         if titles.is_empty() {

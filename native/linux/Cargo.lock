@@ -1295,6 +1295,7 @@ dependencies = [
  "objc2-core-graphics",
  "rustix",
  "security-framework",
+ "serde_json",
  "system-configuration",
  "windows-sys 0.61.2",
  "zbus",

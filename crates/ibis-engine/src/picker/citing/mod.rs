@@ -37,14 +37,14 @@ use std::sync::Arc;
 const SCREENS: usize = 64;
 
 pub(crate) struct Session {
-    pub(in crate::picker) paper: Option<(ItemRef,ibis_core::contract::picker::PickerPeek)>,
+    pub(in crate::picker) paper: Option<(ItemRef, ibis_core::contract::picker::PickerPeek)>,
     pub(in crate::picker) why: Option<String>,
     fact: Option<known::Fact>,
     selection: Option<String>,
     pub(in crate::picker) save_entry: bool,
     pub(in crate::picker) online: bool,
-    lookup: Option<(String,String)>,
-    pub(in crate::picker) review: Option<(known::Entry,crate::online::AdditionPreview)>,
+    lookup: Option<(String, String)>,
+    pub(in crate::picker) review: Option<(known::Entry, crate::online::AdditionPreview)>,
     reader: Option<(ibis_core::contract::picker::PickerRow, PickerDetails)>,
     pub opening: u64,
     language: Language,
@@ -121,14 +121,14 @@ pub(super) enum Input {
 pub(super) enum Press {
     RetrySave,
     Repeat(u64),
-    Paper(ItemRef,ibis_core::contract::Fingerprint),
+    Paper(ItemRef, ibis_core::contract::Fingerprint),
     Fact(known::Fact),
     Selection(String),
     Initial(String),
     Search(String),
-    Stage(known::Fact,ItemRef,ibis_core::contract::Fingerprint),
+    Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
     DismissClue,
-    Lookup(String,String),
+    Lookup(String, String),
     Review(known::Entry),
     Confirm(ibis_core::contract::Fingerprint),
     Move(i32),
@@ -180,9 +180,9 @@ pub(super) enum Press {
 
 /// What the caller does.
 pub(super) enum Out {
-    Paper(ItemRef,ibis_core::contract::Fingerprint),
-    Stage(known::Fact,ItemRef,ibis_core::contract::Fingerprint),
-    SaveEntry(known::Entry,Option<ibis_core::contract::Fingerprint>),
+    Paper(ItemRef, ibis_core::contract::Fingerprint),
+    Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
+    SaveEntry(known::Entry, Option<ibis_core::contract::Fingerprint>),
     Start(u64, Question),
     Open(ItemRef, ibis_core::contract::Fingerprint, Option<std::num::NonZeroU32>),
     Formats(String),
@@ -211,7 +211,15 @@ impl Session {
             next_screen: 1,
             held: None,
             delivery: Delivery::Idle,
-            paper:None,why:None,fact:None,selection:None,reader: None, save_entry:false, online:false, lookup:None,review:None,
+            paper: None,
+            why: None,
+            fact: None,
+            selection: None,
+            reader: None,
+            save_entry: false,
+            online: false,
+            lookup: None,
+            review: None,
             last_order: 0,
             menu: None,
             last: None,
@@ -275,7 +283,11 @@ impl Session {
             Input::Typed { text, number } => {
                 if number > self.person.field.number() {
                     self.dismiss();
-                    self.paper=None; self.fact=None;self.selection=None;self.lookup = None; self.review = None;
+                    self.paper = None;
+                    self.fact = None;
+                    self.selection = None;
+                    self.lookup = None;
+                    self.review = None;
                     self.menu = None;
                     self.panel = None;
                     self.person.field.retype(&text, number, self.language);
@@ -298,7 +310,12 @@ impl Session {
                 }
             }
             Input::Reader => self.add_reader(&mut out),
-            Input::Library(library) => { self.paper=None; self.lookup = None; self.review = None; self.known.library = library },
+            Input::Library(library) => {
+                self.paper = None;
+                self.lookup = None;
+                self.review = None;
+                self.known.library = library
+            }
             Input::Front(front) => {
                 // A press meant for one app never reaches another.
                 if front != self.known.front {
@@ -336,9 +353,12 @@ impl Session {
         let rows = self.known.rows_asked(&self.person, self.language);
         let works = self.known.works_asked(&self.person, self.language);
         self.known.want(rows, works, out);
-        if self.person.field.is_empty() { self.lookup=None; self.review=None; }
-        self.known.lookup(self.lookup.clone(),out);
-        self.known.want_clue(self.fact.clone(),self.language,out);
+        if self.person.field.is_empty() {
+            self.lookup = None;
+            self.review = None;
+        }
+        self.known.lookup(self.lookup.clone(), out);
+        self.known.want_clue(self.fact.clone(), self.language, out);
         // The citation is written for settled papers only.
         let settled = !self.known.searching(&self.person, self.language) && !self.blocked();
         let citation = settled.then(|| self.citation_asked(self.citation())).flatten();
@@ -446,10 +466,14 @@ impl Session {
     }
 
     fn press(&mut self, screen: &Shown, press: Press, out: &mut Vec<Out>) {
-        if self.paper.take().is_some(){return;}
-        if let Some((record,preview)) = self.review.take() {
-            if let Press::Confirm(token) = press && token == preview.changes.confirm {
-                out.push(Out::SaveEntry(record,Some(token)));
+        if self.paper.take().is_some() {
+            return;
+        }
+        if let Some((record, preview)) = self.review.take() {
+            if let Press::Confirm(token) = press
+                && token == preview.changes.confirm
+            {
+                out.push(Out::SaveEntry(record, Some(token)));
             }
             return;
         }
@@ -457,67 +481,107 @@ impl Session {
             return;
         }
         match press {
-            Press::Repeat(id)=>{
-                if screen.added.contains(&id) && screen.offer.as_ref().is_some_and(|o|self.stands(&Press::Add,o))
-                    && let Some(mut item)=self.person.draft.items.iter().find(|i|i.occurrence==id).cloned() {
-                    item.occurrence=self.person.draft.next_occurrence();
-                    item.kept.details=PickerDetails::default();
-                    item.kept.page_proposed=false;
-                    self.edit(Edit::Insert(vec![(self.person.draft.items.len(),item)]),out);
+            Press::Repeat(id) => {
+                if screen.added.contains(&id)
+                    && screen.offer.as_ref().is_some_and(|o| self.stands(&Press::Add, o))
+                    && let Some(mut item) = self.person.draft.items.iter().find(|i| i.occurrence == id).cloned()
+                {
+                    item.occurrence = self.person.draft.next_occurrence();
+                    item.kept.details = PickerDetails::default();
+                    item.kept.page_proposed = false;
+                    self.edit(Edit::Insert(vec![(self.person.draft.items.len(), item)]), out);
                 }
             }
-            Press::Paper(item,cite)=>out.push(Out::Paper(item,cite)),
+            Press::Paper(item, cite) => out.push(Out::Paper(item, cite)),
             Press::Fact(fact) => {
-                if screen.typing==self.person.field.number() && self.person.field.is_empty(){ self.fact=Some(fact); }
+                if screen.typing == self.person.field.number() && self.person.field.is_empty() {
+                    self.fact = Some(fact);
+                }
             }
             Press::Initial(text) => {
-                if self.person.field.number()==0 && self.person.field.is_empty() && self.person.draft.is_empty() {
-                    self.person.field.retype(&text,0,self.language);
-                    out.push(Out::SetField{text,replaces:0});
+                if self.person.field.number() == 0 && self.person.field.is_empty() && self.person.draft.is_empty() {
+                    self.person.field.retype(&text, 0, self.language);
+                    out.push(Out::SetField { text, replaces: 0 });
                 }
             }
             Press::Selection(text) => {
-                if screen.typing==self.person.field.number() && self.person.field.is_empty(){self.selection=Some(text);}
+                if screen.typing == self.person.field.number() && self.person.field.is_empty() {
+                    self.selection = Some(text);
+                }
             }
-            Press::Stage(fact,item,cite) => {
-                if screen.typing==self.person.field.number() && self.fact.as_ref()==Some(&fact)
-                    && self.known.clue(&fact,self.language).is_some_and(|r|r.id==item && r.cite==cite) {
-                    self.fact=None;
-                    out.push(Out::Stage(fact,item,cite));
+            Press::Stage(fact, item, cite) => {
+                if screen.typing == self.person.field.number()
+                    && self.fact.as_ref() == Some(&fact)
+                    && self
+                        .known
+                        .clue(&fact, self.language)
+                        .is_some_and(|r| r.id == item && r.cite == cite)
+                {
+                    self.fact = None;
+                    out.push(Out::Stage(fact, item, cite));
                 }
             }
             Press::Search(text) => {
-                let replaces=self.person.field.number();
-                if screen.typing==replaces && self.selection.as_ref()==Some(&text) {
-                    self.selection=None; self.fact=None;
-                    self.person.field.retype(&text,replaces,self.language);
-                    out.push(Out::SetField{text,replaces});
+                let replaces = self.person.field.number();
+                if screen.typing == replaces && self.selection.as_ref() == Some(&text) {
+                    self.selection = None;
+                    self.fact = None;
+                    self.person.field.retype(&text, replaces, self.language);
+                    out.push(Out::SetField { text, replaces });
                 }
             }
-            Press::DismissClue=>{self.selection=None; self.fact=None;}
-            Press::Lookup(query,token) => {
-                if self.online && self.lookup.is_none() && screen.typing == self.person.field.number()
-                    && self.known.rows_now(&self.person).and_then(|r| r.disclosure.as_ref())
-                        .is_some_and(|(q,t,_)| q == &query && t == &token) {
-                    self.lookup=Some((query,token));
+            Press::DismissClue => {
+                self.selection = None;
+                self.fact = None;
+            }
+            Press::Lookup(query, token) => {
+                if self.online
+                    && self.lookup.is_none()
+                    && screen.typing == self.person.field.number()
+                    && self
+                        .known
+                        .rows_now(&self.person)
+                        .and_then(|r| r.disclosure.as_ref())
+                        .is_some_and(|(q, t, _)| q == &query && t == &token)
+                {
+                    self.lookup = Some((query, token));
                 }
             }
             Press::Review(record) => {
-                if self.save_entry && screen.typing == self.person.field.number()
-                    && (self.known.rows_now(&self.person).and_then(|r|r.entry.as_ref())==Some(&record)
-                     || self.lookup.as_ref().and_then(|q|self.known.results(q)).is_some_and(|r|r.as_ref().is_ok_and(|v|v.contains(&record)))) {
-                    out.push(Out::SaveEntry(record,None));
+                if self.save_entry
+                    && screen.typing == self.person.field.number()
+                    && (self.known.rows_now(&self.person).and_then(|r| r.entry.as_ref()) == Some(&record)
+                        || self
+                            .lookup
+                            .as_ref()
+                            .and_then(|q| self.known.results(q))
+                            .is_some_and(|r| r.as_ref().is_ok_and(|v| v.contains(&record))))
+                {
+                    out.push(Out::SaveEntry(record, None));
                 }
             }
             Press::Confirm(_) => (),
             Press::Open(item, cite, page) => out.push(Out::Open(item, cite, page)),
             Press::Reopen(draft) => {
-                if self.person.draft.is_empty() && self.person.field.is_empty()
+                if self.person.draft.is_empty()
+                    && self.person.field.is_empty()
                     && (self.last.as_ref() == Some(&draft) || self.list.as_ref() == Some(&draft))
                 {
-                    let items = draft.items.iter().cloned().map(|kept| (0, Item {
-                        occurrence: self.person.draft.next_occurrence(), kept, row: None,
-                    })).collect();
+                    let items = draft
+                        .items
+                        .iter()
+                        .cloned()
+                        .map(|kept| {
+                            (
+                                0,
+                                Item {
+                                    occurrence: self.person.draft.next_occurrence(),
+                                    kept,
+                                    row: None,
+                                },
+                            )
+                        })
+                        .collect();
                     self.edit(Edit::Insert(items), out);
                 }
             }
@@ -530,12 +594,17 @@ impl Session {
             Press::Formats(query) => out.push(Out::Formats(query)),
             Press::Commands => self.menu = Some(Menu::Commands(String::new(), None)),
             Press::Filter(query) => match &mut self.menu {
-                Some(Menu::Commands(filter, marked)) => { *filter = query; *marked = None; },
+                Some(Menu::Commands(filter, marked)) => {
+                    *filter = query;
+                    *marked = None;
+                }
                 Some(Menu::Formats(_)) => out.push(Out::Formats(query)),
                 None => (),
             },
             Press::Mark(id) => {
-                if let Some(Menu::Commands(_, marked)) = &mut self.menu { *marked = Some(id.clone()); }
+                if let Some(Menu::Commands(_, marked)) = &mut self.menu {
+                    *marked = Some(id.clone());
+                }
                 if let Some(Menu::Formats(menu)) = &mut self.menu {
                     menu.preferred_selection = id.strip_prefix("style-").map(str::to_owned);
                 }
@@ -547,7 +616,11 @@ impl Session {
                 self.take(screen, Press::Add, out)
             }
             Press::QuickAdd => self.held = Some(Held { press, offer: None }),
-            Press::RetrySave => { if self.unsaved { self.save(out); } }
+            Press::RetrySave => {
+                if self.unsaved {
+                    self.save(out);
+                }
+            }
             Press::Cancel => (),
             Press::AddRow(at) => {
                 if let Some(pick) = screen.picks.get(at)

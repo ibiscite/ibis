@@ -82,7 +82,7 @@ final class EngineClientTests: XCTestCase {
                 *) exit 10 ;;
               esac
               result='{"kind":"started","job":14}'
-              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"preview","job":14,"reply":{"kind":"open","value":{"doc":4,"identity":"tides","handle_key":"quote","cite_enabled":false,"pages":9,"title":"Tides","zotero":false,"anchor":{"place":{"page":8,"y":2500},"revision":"spring"}}}}}' ;;
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"preview","job":14,"reply":{"kind":"open","value":{"doc":4,"identity":"tides","handle_key":"quote","pages":9,"title":"Tides","menu":[{"action":"share","title":"Share","with":["none","text"]}],"anchor":{"place":{"page":8,"y":2500},"revision":"spring"}}}}}' ;;
             *'"preview/cancel"'*)
               case "$request" in
                 *'"job":7'*) touch cancelled ;;
@@ -93,7 +93,7 @@ final class EngineClientTests: XCTestCase {
               esac
               result='{"kind":"empty"}' ;;
             *atlas.pdf*)
-              result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","cite_enabled":true,"pages":9,"title":"Atlas","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
+              result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","pages":9,"title":"Atlas","menu":[{"action":"share","title":"Share","with":["none","text"]}],"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
             *'"query":"ebb"'*)
               result='{"kind":"hits","value":{"review":false,"done":true,"searched_pages":9,"hits":[{"place":{"page":7,"y":0},"rects":[{"top":1,"left":1,"right":20,"bottom":20}],"snippet":"ebb"}]}}' ;;
             *'"printed":"hold"'*)
@@ -105,18 +105,18 @@ final class EngineClientTests: XCTestCase {
             *'"preview/place"'*|*'"preview/close"'*)
               result='{"kind":"empty"}' ;;
             *'"preview/page"'*'"page":8'*|*'"page":8'*'"preview/page"'*)
-              result='{"kind":"page","value":{"page":8,"width":612000,"height":792000,"rotation":0,"label":"xv","adds":true,"cite_label":"Cite","short":"xv","indicator":"Page xv of 9","description":"Page xv"}}' ;;
+              result='{"kind":"page","value":{"page":8,"width":612000,"height":792000,"rotation":0,"label":"xv","menu":[{"action":"share","title":"Share","with":["none","text"]}],"cite_label":"Cite","short":"xv","indicator":"Page xv of 9","description":"Page xv"}}' ;;
             *'"preview/page"'*)
               [ -e remembered ] || exit 5
-              result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","adds":true,"cite_label":"Cite","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}}' ;;
+              result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","menu":[{"action":"share","title":"Share","with":["none","text"]}],"cite_label":"Cite","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}}' ;;
             *'"preview/highlights"'*)
               result='{"kind":"highlights","value":{"highlights":[]}}' ;;
             *'"preview/words"'*|*'"preview/outline"'*)
               result='{"kind":"empty"}' ;;
             *'"preview/keys"'*)
-              result='{"kind":"keys","commands":[{"action":"share","cites":false,"needs":"page","title":"Share"}],"shortcuts":[{"id":"cite-page","key":{"key":"Return","modifiers":[]},"label":"Return","title":"Cite"}]}' ;;
+              result='{"kind":"keys","shortcuts":[{"id":"cite-page","key":{"key":"Return","modifiers":[]},"label":"Return","title":"Cite"},{"id":"open-preview","key":{"key":"Return","modifiers":["command"]},"label":"Command Return","title":"Open PDF"}]}' ;;
             *passages.pdf*)
-              result='{"kind":"open","value":{"doc":3,"identity":"passages","handle_key":"passages","cite_enabled":true,"pages":9,"title":"Passages","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
+              result='{"kind":"open","value":{"doc":3,"identity":"passages","handle_key":"passages","pages":9,"title":"Passages","menu":[{"action":"share","title":"Share","with":["none","text"]}],"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
             *'"preview/select"'*)
               case "$request" in
                 *'"mode":"word"'*) result='{"kind":"empty"}' ;;
@@ -128,9 +128,9 @@ final class EngineClientTests: XCTestCase {
                   fi ;;
               esac ;;
             *loose.pdf*)
-              result='{"kind":"open","value":{"doc":2,"identity":"loose","handle_key":"loose","cite_enabled":true,"link_label":"Link","pages":9,"title":"loose.pdf","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
+              result='{"kind":"open","value":{"doc":2,"identity":"loose","handle_key":"loose","link_label":"Link","pages":9,"title":"loose.pdf","menu":[{"action":"share","title":"Share","with":["none","text"]}],"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
             *'"preview/link"'*)
-              result='{"kind":"linked","doc":2,"reference":{"library":"atlas","key":"tides"},"resume":true,"title":"Tides","zotero":false}' ;;
+              result='{"kind":"linked","doc":2,"reference":{"library":"atlas","key":"tides"},"resume":true,"title":"Tides","menu":[{"action":"share","title":"Share","with":["none","text"]}]}' ;;
             *'"preview/act"'*'"doc":3'*|*'"doc":3'*'"preview/act"'*)
               # Report the request without opening a share sheet or writing the clipboard.
               action=$(printf '%s' "$request" | sed -n 's/.*"action":"\([^"]*\)".*/\1/p')
@@ -154,7 +154,7 @@ final class EngineClientTests: XCTestCase {
                 *'"doc":2'*) result='{"kind":"link","value":{"cancel_label":"Cancel","confirm_enabled":true,"confirm_label":"Link","count_label":"","create_enabled":true,"create_label":"Create","create_selected":true,"doc":2,"empty":"","query":"","rows":[],"search_label":"Find","title":"Link","turn":1}}' ;;
                 *'"text":"xiv"'*)
                   touch remembered
-                  result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","adds":true,"cite_label":"Cite","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}],"value":{"kind":"added","next":"deliver"}}' ;;
+                  result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","menu":[{"action":"share","title":"Share","with":["none","text"]}],"cite_label":"Cite","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}],"value":{"kind":"added","next":"deliver"}}' ;;
                 *'"text":"chap."'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"page","problem":"Not a page number"}}' ;;
                 *) exit 6 ;;
               esac ;;
@@ -213,7 +213,7 @@ final class EngineClientTests: XCTestCase {
             request: PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("passages.pdf"))),
             connectedPicker: connected, citeAdded: { _ in added() })
         reader.open()
-        try await eventually { reader.isReady && !reader.commands.joined().isEmpty }
+        try await eventually { reader.isReady && reader.openKey != nil }
         return reader
     }
 
@@ -233,7 +233,8 @@ final class EngineClientTests: XCTestCase {
         XCTAssertTrue(reason.contains("selected passage"))
         reader.act(.open)
         try await eventually { reader.status != reason }
-        reader.run(share)
+        XCTAssertFalse(reader.allows(share))
+        reader.act(.share)
         XCTAssertEqual(reader.status, reason)
         reader.setSelection(nil)
         reader.run(share)
@@ -347,7 +348,7 @@ final class EngineClientTests: XCTestCase {
         view.mouseDown(with: try mouse(.leftMouseDown, in: view))
         reader.act(.share)
         view.removeFromSuperview()
-        XCTAssertFalse(reader.allows(.init(action: .copy, cites: false, needs: .text, title: "Copy")))
+        XCTAssertFalse(reader.allows(.init(action: .copy, title: "Copy", with: [.text])))
         reader.setSelection(passage())
         reader.cite()
         try await eventually(observed: reader.status) { reader.status == "cite 41" }
@@ -449,8 +450,7 @@ final class EngineClientTests: XCTestCase {
         let window = NSWindow()
         for action in [PreviewAction.copy, .copyWithCitation, .citeSelection] {
             reader.setSelection(passage())
-            let command = PreviewWireCommand(action: action, cites: action != .copy,
-                                             needs: action == .citeSelection ? .selection : .text, title: action.rawValue)
+            let command = PreviewWireCommand(action: action, title: action.rawValue, with: [.text])
             XCTAssertTrue(reader.allows(command))
             reader.run(command)
             try await eventually(observed: reader.status) { reader.status == "\(action.rawValue) 41" }
@@ -470,7 +470,7 @@ final class EngineClientTests: XCTestCase {
         try await eventually(observed: reader.status) { reader.status == "share 41" && reader.pages == "xv" }
         reader.cite()
         try await eventually(observed: reader.status) { reader.status == "cite 41" }
-        reader.run(PreviewWireCommand(action: .citeSelection, cites: true, needs: .selection, title: "Cite Selection"))
+        reader.run(PreviewWireCommand(action: .citeSelection, title: "Cite Selection", with: [.area, .text]))
         try await eventually(observed: reader.status) { reader.status == "cite-selection 41" }
     }
 

@@ -227,9 +227,12 @@ impl People {
 
     fn picker(&mut self) -> Shown {
         let opened = self.picker.call("library/open", json!({"language":"en-US"}));
-        if opened["libraries"][0]["condition"] != "ready" { return None; }
+        if opened["libraries"][0]["condition"] != "ready" {
+            return None;
+        }
         let opening = &opened["revision"];
-        self.picker.call("picker/typed", json!({"opening":opening,"number":1,"text":"invented"}));
+        self.picker
+            .call("picker/typed", json!({"opening":opening,"number":1,"text":"invented"}));
         let scene = self.picker.drawing(opening, 1, false);
         let references = Value::Array(picker_references(&scene).cloned().collect());
         Some(works(&references, ("/title", "/year")))

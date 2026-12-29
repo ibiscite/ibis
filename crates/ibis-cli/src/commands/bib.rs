@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn declare_bib(subcommand: Command) -> Command {
+pub(super) fn declare_bib(_: Method, subcommand: Command) -> Command {
     let yes = || {
         Arg::new("yes")
             .long("yes")
@@ -67,6 +67,9 @@ pub(super) fn declare_bib(subcommand: Command) -> Command {
             .arg(Arg::new("free-pdfs").long("free-pdfs").action(ArgAction::SetTrue)
                 .conflicts_with_all(["key-style", "rename-files"])
                 .help("Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online)"))
+            .arg(Arg::new("missing-keys").long("missing-keys").action(ArgAction::SetTrue)
+                .conflicts_with("key-style")
+                .help("Give entries without a citation key one in the file's own pattern; until then no library has them"))
             .arg(Arg::new("dois").long("dois").action(ArgAction::SetTrue)
                 .help("Tidy DOIs, and add ones Crossref finds by exact title and year (online)"))
             .arg(Arg::new("names").long("names").action(ArgAction::SetTrue)
@@ -249,6 +252,7 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             params["sort"] = json!(args.get_flag("sort"));
             params["files"] = json!(args.get_flag("rename-files"));
             params["pdfs"] = json!(args.get_flag("free-pdfs"));
+            params["missing_keys"] = json!(args.get_flag("missing-keys"));
             params["set"] = json!(suggested_fixes(engine, &path, args, cancel)?);
         }
         "replace" => {

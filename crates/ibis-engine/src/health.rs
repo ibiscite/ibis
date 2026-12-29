@@ -127,6 +127,15 @@ pub struct Checked<T> {
     pub source_health: SourceHealth,
 }
 
+impl<T> Checked<T> {
+    pub(crate) fn map<U>(self, to: impl FnOnce(T) -> U) -> Checked<U> {
+        Checked {
+            value: to(self.value),
+            source_health: self.source_health,
+        }
+    }
+}
+
 /// Stable verdicts, without client wording or a second library state model.
 pub fn classify(info: &LibraryInfo) -> (&'static str, &'static str) {
     match (info.refresh_error, info.warnings_total) {

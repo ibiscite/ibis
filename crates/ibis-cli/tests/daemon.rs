@@ -4,6 +4,9 @@
 mod agreement;
 mod maintenance_home;
 mod private_home;
+#[path = "private_home/project_ability.rs"]
+mod project_ability;
+use project_ability::changes_a_project;
 mod readiness;
 mod shell_replies;
 #[cfg(target_os = "linux")]
@@ -1016,8 +1019,10 @@ impl PrivateEngine {
     fn drawing(&mut self, opening: &Value, number: u64, offer: bool) -> Value {
         loop {
             let scene = desktop_event(self, "scene")["scene"].take();
-            if scene["opening"] == *opening && scene["field"]["typed"] == number
-                && scene["searching"] != true && (!offer || scene["main"].is_string())
+            if scene["opening"] == *opening
+                && scene["field"]["typed"] == number
+                && scene["searching"] != true
+                && (!offer || scene["main"].is_string())
             {
                 return scene;
             }
@@ -1072,7 +1077,10 @@ fn a_loaded_custom_style_can_be_pinned_and_used() {
     )
     .unwrap();
     let mut picker = PrivateEngine::start(&home);
-    picker.call("settings/change", json!({"operation":"import-style", "file":file}));
+    picker.call(
+        "settings/change",
+        json!({"operation":"enter","entry":{"kind":"style"},"text":file}),
+    );
     let page = picker.call(
         "settings/detail",
         json!({"target":{"kind":"pinned-styles"},"query":"invented title style"}),
@@ -1117,6 +1125,53 @@ fn shell_turn(engine: &mut PrivateEngine, method: &str, params: Value) -> Vec<Va
         json!({"shell":{"jsonrpc":"2.0","id":id,"method":method,"params":params}}),
         json!({"engine":reply}),
     ]
+}
+
+/// Every write of the kept file waits three seconds for its disk, ready but
+/// not yet in place.
+#[test]
+fn a_library_chosen_again_while_another_is_written_stays_the_kept_one() {
+    let home = Home::new();
+    let kept = home.0.path().join("kept.bib");
+    let ready = home.0.path().join(".ibis-export-1");
+    let mut command = home.command();
+    command.arg("__picker_stdio").env("IBIS_TEST_SLOW_DISK", "kept.bib");
+    let mut engine = PrivateEngine::spawn(&mut command);
+    let until = |what: &str, holds: &mut dyn FnMut() -> bool| {
+        let started = std::time::Instant::now();
+        while !holds() {
+            assert!(started.elapsed() < Duration::from_secs(15), "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let mut choose = |key: &str| {
+        let file = home.0.path().join(format!("{key}.bib"));
+        std::fs::write(&file, format!("@book{{{key},title={{Invented {key}}}}}\n")).unwrap();
+        engine.call("settings/change", json!({"operation":"choose-file","file":file}));
+        engine.call(
+            "settings/change",
+            json!({"operation":"enter","entry":{"kind":"kept-bib"},"text":kept}),
+        );
+        engine.call("library/open", json!({"language":"en-US"}));
+        until("the library opens", &mut || {
+            let state = engine.call("picker/act", json!({"intent":"type","query":key}));
+            state["screen"]["sections"]
+                .to_string()
+                .contains(&format!("Invented {key}"))
+        });
+    };
+    let read = || std::fs::read_to_string(&kept).unwrap_or_default();
+
+    choose("lantern");
+    until("the first write", &mut || read().contains("@book{lantern,"));
+    choose("harbour");
+    until("the second write", &mut || ready.exists());
+    choose("lantern");
+    assert!(ready.exists(), "the second write was over before the choice");
+    until("its end", &mut || !ready.exists());
+    let now = read();
+    assert!(now.contains("@book{lantern,") && !now.contains("harbour"), "{now}");
+    engine.close();
 }
 
 /// A picker whose app cites for "Invented atlas", with that project's `.bib`.
@@ -1178,7 +1233,10 @@ impl ProjectPicker {
     fn open(&mut self) {
         self.engine.call("changes/subscribe", json!({"desktop":true}));
         self.news = Some(desktop_event(&mut self.engine, "project-additions"));
-        let opened = self.engine.call("library/open", json!({"app":self.app.id,"file":self.library,"language":"en-US"}));
+        let opened = self.engine.call(
+            "library/open",
+            json!({"app":self.app.id,"file":self.library,"language":"en-US"}),
+        );
         self.opening = opened["revision"].clone();
         self.cited = 0;
     }
@@ -1412,8 +1470,8 @@ fn a_key_that_names_another_work_in_the_bib_is_never_written_or_changed() {
     assert_eq!(picker.bib(), other);
     // Once it knows the file, the same key is refused before it is cited.
     picker.cited += 1;
-    let scene=picker.engine.search(&picker.opening,picker.cited,"lantern");
-    picker.engine.press(&scene,"copy");
+    let scene = picker.engine.search(&picker.opening, picker.cited, "lantern");
+    picker.engine.press(&scene, "copy");
     let refused = desktop_event(&mut picker.engine, "refusal");
     assert!(refused.to_string().contains("conflicting"), "{refused}");
     // The warning stays until the person dismisses it.
@@ -1637,8 +1695,8 @@ fn project_transcript() -> Vec<Value> {
     assert!(appended.starts_with(before) && appended.contains("@book{lantern,"));
     // It undoes the addition itself, whatever the project is called or uses now.
     for change in [
-        json!({"operation":"set-project-file","name":"Invented atlas","file":null}),
-        json!({"operation":"name-project","existing":"Invented atlas","name":"Atlas of islands"}),
+        json!({"operation":"enter","entry":{"kind":"project-file","name":"Invented atlas"},"text":null}),
+        json!({"operation":"enter","entry":{"kind":"project-name","existing":"Invented atlas"},"text":"Atlas of islands"}),
     ] {
         picker.engine.call("settings/change", change);
     }
@@ -1937,17 +1995,17 @@ fn shell_replies_are_captured_for_the_shells() {
     let backup_file = home.0.path().join("invented-backup.json");
     let export = shell_turn(
         engine,
-        shell_action(ActionId::SettingsExport),
-        json!({"file":backup_file}),
+        "settings/change",
+        json!({"operation":"enter","entry":{"kind":"export-settings"},"text":backup_file}),
     );
     assert!(backup_file.is_file());
-    transcripts.push(("settings-export", export));
+    transcripts.push(("settings-change.export", export));
     transcripts.push((
-        "settings-import",
+        "settings-change.import",
         shell_turn(
             engine,
-            shell_action(ActionId::SettingsImport),
-            json!({"file":backup_file}),
+            "settings/change",
+            json!({"operation":"enter","entry":{"kind":"import-settings"},"text":backup_file}),
         ),
     ));
     let lookup = shell_turn(
@@ -2017,24 +2075,41 @@ fn shell_replies_are_captured_for_the_shells() {
     let opened = shell_turn(engine, "library/open", open);
     let revision = reply(&opened)["result"]["revision"].clone();
     transcripts.push(("library-open", opened));
-    let typed = shell_turn(engine, "picker/typed", json!({"opening":revision,"number":1,"text":"lantern"}));
+    let typed = shell_turn(
+        engine,
+        "picker/typed",
+        json!({"opening":revision,"number":1,"text":"lantern"}),
+    );
     transcripts.push(("picker-typed", typed));
     let first = engine.drawing(&revision, 1, true);
     assert_eq!(first["citation"]["references"][0]["label"], "Invented Lantern");
-    transcripts.push(("picker-press.add", shell_turn(engine, "picker/press", press_button(&first, "add"))));
+    transcripts.push((
+        "picker-press.add",
+        shell_turn(engine, "picker/press", press_button(&first, "add")),
+    ));
     let both = engine.search(&revision, 2, "bridge");
     assert_eq!(both["citation"]["references"].as_array().unwrap().len(), 2);
-    transcripts.push(("picker-press", shell_turn(engine, "picker/press", press_button(&both, "copy"))));
+    transcripts.push((
+        "picker-press",
+        shell_turn(engine, "picker/press", press_button(&both, "copy")),
+    ));
     let task = desktop_event(engine, "task")["task"].take();
     assert_eq!(task["task"]["delivery"]["action"], "copy");
     assert_eq!(task["task"]["delivery"]["text"], "[@lantern; @bridge]");
-    transcripts.push(("picker-done", shell_turn(engine, "picker/done", receipt(&task, "copied"))));
+    transcripts.push((
+        "picker-done",
+        shell_turn(engine, "picker/done", receipt(&task, "copied")),
+    ));
     // Valid messages on a connection which never opened this picker.
-    let mut unopened=PrivateEngine::start(&home);
+    let mut unopened = PrivateEngine::start(&home);
     for (name, method, params) in [
-        ("picker-typed.refused","picker/typed",json!({"opening":revision,"number":2,"text":"atlas"})),
-        ("picker-press.refused","picker/press",press_button(&both,"copy")),
-        ("picker-done.refused","picker/done",receipt(&task,"copied")),
+        (
+            "picker-typed.refused",
+            "picker/typed",
+            json!({"opening":revision,"number":2,"text":"atlas"}),
+        ),
+        ("picker-press.refused", "picker/press", press_button(&both, "copy")),
+        ("picker-done.refused", "picker/done", receipt(&task, "copied")),
     ] {
         transcripts.push((name, shell_turn(&mut unopened, method, params)));
     }
@@ -2258,7 +2333,10 @@ fn shell_replies_are_captured_for_the_shells() {
         transcripts.push((name, shell_turn(engine, method, params)));
     }
 
-    let practice = engine.call("library/open", json!({"language":"en-US","practice":{"language":"en-US"}}));
+    let practice = engine.call(
+        "library/open",
+        json!({"language":"en-US","practice":{"language":"en-US"}}),
+    );
     let sample = engine.search(&practice["revision"], 1, "shannon");
     let paper = json!({"citations":[[{"item":sample["citation"]["references"][0]["item"]}]],"output":"ieee"});
     transcripts.push((
@@ -2413,7 +2491,10 @@ fn shell_wire_examples_hold_on_a_private_engine() {
 }
 
 fn picker_references(scene: &Value) -> impl Iterator<Item = &Value> {
-    scene["sections"].as_array().into_iter().flatten()
+    scene["sections"]
+        .as_array()
+        .into_iter()
+        .flatten()
         .flat_map(|section| section["rows"].as_array().into_iter().flatten())
         .filter(|row| row["command"].is_null() && row["citation"].is_null())
 }
@@ -2473,21 +2554,37 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
             .call(&json!({"session":session,"frame":{"jsonrpc":"2.0","id":id,"method":method,"params":params}}))
             .unwrap_or_else(|| panic!("pane disconnected during {method}"))
     };
-    let open = call(1, "library/open", json!({"language":"en-US","presentation":{"word_pane":true}}));
+    let open = call(
+        1,
+        "library/open",
+        json!({"language":"en-US","presentation":{"word_pane":true}}),
+    );
     let opening = &open["result"]["revision"];
     assert!(opening.is_number());
     let changes = shells.follow(&json!({"session":session})).ok().unwrap();
     let next = |kind: &str| loop {
         let news = changes.recv().unwrap();
-        if news["kind"] == kind { break news[kind].clone(); }
+        if news["kind"] == kind {
+            break news[kind].clone();
+        }
     };
     let initial = next("scene");
     shells.release_idle(Duration::ZERO);
-    call(2, "picker/press", json!({"opening":opening,"scene":initial["number"],"what":{"touch":"document-style","id":"apa"}}));
-    call(3, "picker/typed", json!({"opening":opening,"number":1,"text":"lantern, p. 14"}));
+    call(
+        2,
+        "picker/press",
+        json!({"opening":opening,"scene":initial["number"],"what":{"touch":"document-style","id":"apa"}}),
+    );
+    call(
+        3,
+        "picker/typed",
+        json!({"opening":opening,"number":1,"text":"lantern, p. 14"}),
+    );
     let offer = loop {
         let scene = next("scene");
-        if scene["field"]["typed"] == 1 && scene["main"].is_string() { break scene; }
+        if scene["field"]["typed"] == 1 && scene["main"].is_string() {
+            break scene;
+        }
     };
     call(4, "picker/press", press_button(&offer, "cite"));
     let task = next("task");
@@ -2496,7 +2593,11 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
     let done = call(5, "picker/done", receipt(&task, "word-inserted"));
     assert!(done["result"].is_object());
     assert!(shells.call(&json!({"session":"short","frame":{}})).is_none());
-    assert!(shells.call(&json!({"session":session,"frame":{"method":"settings/read","params":{}}})).is_none());
+    assert!(
+        shells
+            .call(&json!({"session":session,"frame":{"method":"settings/read","params":{}}}))
+            .is_none()
+    );
     shells.revoke();
     assert!(shells.follow(&json!({"session":session})).is_err());
 }
@@ -2658,7 +2759,10 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
     let home = Home::new();
     let mut shell = PrivateEngine::start(&home);
     shell.call("changes/subscribe", json!({}));
-    let open = shell.call("library/open", json!({"language":"en-US","practice":{"language":"en-US","output":"apa"}}));
+    let open = shell.call(
+        "library/open",
+        json!({"language":"en-US","practice":{"language":"en-US","output":"apa"}}),
+    );
     let scene = shell.search(&open["revision"], 1, "shannon");
     shell.press(&scene, "cite");
     let task = desktop_event(&mut shell, "task")["task"].take();
@@ -2682,11 +2786,11 @@ fn a_project_is_made_and_changed_from_its_settings_page() {
     };
     let list = json!({"kind":"projects"});
     let atlas = json!({"kind":"project","name":"Atlas"});
-    let name = |name: &str, existing: Value| json!({"operation":"name-project","existing":existing,"name":name});
+    let name = |name: &str, existing: Value| json!({"operation":"enter","entry":{"kind":"project-name","existing":existing},"text":name});
 
     let empty = page(&mut engine, list.clone());
     assert_eq!(empty.len(), 1, "a project can be made: {empty:?}");
-    assert_eq!(empty[0]["controls"][0]["kind"], "project-name");
+    assert_eq!(empty[0]["controls"][0]["entry"]["kind"], "project-name");
     engine.call("settings/change", name(" Atlas ", Value::Null));
     let taken = engine.reply("settings/change", name("atlas", Value::Null));
     assert_eq!(taken["error"]["data"]["reason"], "project-name", "{taken}");
@@ -2697,7 +2801,7 @@ fn a_project_is_made_and_changed_from_its_settings_page() {
     let pandoc = formats.iter().find(|row| row["id"] == "pandoc").unwrap();
     engine.call("settings/change", pandoc["controls"][0]["action"]["request"].clone());
     assert_eq!(page(&mut engine, atlas.clone()).len(), 4, "nothing to add to yet");
-    let file = json!({"operation":"set-project-file","name":"Atlas","file":bib});
+    let file = json!({"operation":"enter","entry":{"kind":"project-file","name":"Atlas"},"text":bib});
     engine.call("settings/change", file);
     let rows = page(&mut engine, atlas.clone());
     let append = &rows[3]["controls"][0];
@@ -2883,7 +2987,11 @@ fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
 }
 
 #[test]
-fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
+fn an_app_asks_to_change_a_project_and_only_a_person_can_say_yes() {
+    let Some(ability) = crate::changes_a_project() else {
+        return;
+    };
+    let tool = ability.id.replace('-', "_");
     let home = Home::new();
     let library = home.library();
     // The person picked the file through a link where the system has them.
@@ -2908,9 +3016,9 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
 
     let mut shell = PrivateEngine::start(&home);
     shell.call("settings/change", json!({"operation":"choose-file","file":library}));
-    let named = json!({"operation":"name-project","existing":null,"name":"Invented project"});
+    let named = json!({"operation":"enter","entry":{"kind":"project-name","existing":null},"text":"Invented project"});
     shell.call("settings/change", named);
-    let chosen = json!({"operation":"set-project-file","name":"Invented project","file":picked});
+    let chosen = json!({"operation":"enter","entry":{"kind":"project-file","name":"Invented project"},"text":picked});
     shell.call("settings/change", chosen);
     // All an app is ever told, its error output included.
     let told = std::cell::RefCell::new(String::new());
@@ -2937,7 +3045,7 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
         }
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
-    let propose = || ask("project_append", json!({"ref":"lantern","project":"Invented project"}));
+    let propose = || ask(&tool, json!({"refs":["lantern"],"project":"Invented project"}));
     let checked = ask("bib_check", json!({"path":picked}));
     assert_eq!(
         checked["result"]["structuredContent"]["findings"],
@@ -3016,9 +3124,6 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     let decide = |choice| json!({"action":"review-ai-addition","decision":{"choice":choice,"id":id}});
     assert_eq!(shell.call("system/reference-change", decide("add"))["completed"], true);
     listed("applied");
-    let receipt = shell.call("write/lookup", json!({"operation":id}));
-    assert_eq!(receipt["outcome"]["target"], "project");
-    assert_eq!(receipt["outcome"]["undo"], id);
     let added = std::fs::read_to_string(&destination).unwrap();
     assert!(
         added.contains("@book{lantern,") && added.contains("Added by AI"),
@@ -3026,16 +3131,11 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     );
     let status = shell.call("system/action", read.clone());
     assert_eq!(status["state"]["unreviewed"][0]["id"], id);
-    assert_eq!(status["state"]["receipt"]["id"], id);
     assert_eq!(
         shell.call("system/reference-change", decide("remove"))["completed"],
         true
     );
     assert_eq!(shell.call("system/action", read)["state"]["unreviewed"], json!([]));
-    assert_eq!(
-        shell.call("write/lookup", json!({"operation":id}))["outcome"]["status"],
-        "undone"
-    );
     listed("undone");
     assert!(std::fs::read_to_string(&destination).unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(&library).unwrap(), LANTERN);
@@ -3397,7 +3497,10 @@ fn custom_style_round_trips_and_refuses_without_the_file() {
             ),
         )
         .unwrap();
-        engine.call("settings/change", json!({"operation":"import-style","file":file}));
+        engine.call(
+            "settings/change",
+            json!({"operation":"enter","entry":{"kind":"style"},"text":file}),
+        );
         let page = engine.call(
             "settings/detail",
             json!({"target":{"kind":"pinned-styles"},"query":title}),
@@ -3438,7 +3541,10 @@ fn custom_style_round_trips_and_refuses_without_the_file() {
             std::fs::write(installed, "unreadable").unwrap();
         }
         let missing = engine.call("library/open", json!({"file":home.library(),"language":"en-US"}));
-        engine.call("picker/typed", json!({"opening":missing["revision"],"number":1,"text":"lantern"}));
+        engine.call(
+            "picker/typed",
+            json!({"opening":missing["revision"],"number":1,"text":"lantern"}),
+        );
         let lost = engine.drawing(&missing["revision"], 1, false);
         assert!(lost["main"].is_null());
         let copy = home

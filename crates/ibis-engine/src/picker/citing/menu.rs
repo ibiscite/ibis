@@ -20,31 +20,40 @@ impl Session {
             .or(self.known.front.format.as_deref())
     }
 
-    pub(in crate::picker) fn show_formats(&mut self, menu: PickerFormatMenu)->Vec<Out> {
+    pub(in crate::picker) fn show_formats(&mut self, menu: PickerFormatMenu) -> Vec<Out> {
         self.menu = Some(Menu::Formats(menu));
-        let mut out=vec![];
+        let mut out = vec![];
         self.ask_panels(&mut out);
         out
     }
 
-    fn sample_asked(&self)->Option<known::CitationAsked> {
-        let Menu::Formats(menu) = self.menu.as_ref()? else { return None };
-        let mut asked=self.citation_asked(self.citation())?;
-        asked.format=menu.preferred_selection.clone()?;
+    fn sample_asked(&self) -> Option<known::CitationAsked> {
+        let Menu::Formats(menu) = self.menu.as_ref()? else {
+            return None;
+        };
+        let mut asked = self.citation_asked(self.citation())?;
+        asked.format = menu.preferred_selection.clone()?;
         Some(asked)
     }
 
-    pub(super) fn examples_asked(&self)->Option<(String,String,usize)> {
-        let occurrence=self.panel?;
-        let question=self.citation_asked(self.citation())?;
-        let at=question.cites.iter().position(|c| c.0.occurrence()==Some(occurrence))?;
-        let shown=&self.known.citation_for(&question)?.as_ref().ok()?.shown;
-        Some((shown.ticket.clone(),shown.content_hash.clone(),at))
+    pub(super) fn examples_asked(&self) -> Option<(String, String, usize)> {
+        let occurrence = self.panel?;
+        let question = self.citation_asked(self.citation())?;
+        let at = question
+            .cites
+            .iter()
+            .position(|c| c.0.occurrence() == Some(occurrence))?;
+        let shown = &self.known.citation_for(&question)?.as_ref().ok()?.shown;
+        Some((shown.ticket.clone(), shown.content_hash.clone(), at))
     }
 
-    pub(super) fn ask_panels(&mut self,out:&mut Vec<Out>){
-        let ready=!self.known.searching(&self.person,self.language) && !self.blocked();
-        self.known.panels(ready.then(||self.sample_asked()).flatten(),ready.then(||self.examples_asked()).flatten(),out);
+    pub(super) fn ask_panels(&mut self, out: &mut Vec<Out>) {
+        let ready = !self.known.searching(&self.person, self.language) && !self.blocked();
+        self.known.panels(
+            ready.then(|| self.sample_asked()).flatten(),
+            ready.then(|| self.examples_asked()).flatten(),
+            out,
+        );
     }
 
     pub(super) fn run_command(&mut self, id: Id, out: &mut Vec<Out>) {
@@ -68,7 +77,10 @@ impl Session {
                 return;
             }
             WhyFormat => {
-                if self.person.draft.style.is_none() {self.notice=self.why.clone();return;}
+                if self.person.draft.style.is_none() {
+                    self.notice = self.why.clone();
+                    return;
+                }
                 self.notice = Some(crate::catalogue::say(
                     self.language,
                     "picker-format-held",
@@ -94,7 +106,7 @@ impl Session {
         ids.sort_by_key(|&id| command(id).rank);
         for id in ids {
             let spec = command(id);
-            let id=spec.id;
+            let id = spec.id;
             let mut existing = None;
             let mut checked = None;
             let press = match id {
@@ -127,18 +139,34 @@ impl Session {
                 }
                 ReopenLast | ReferenceList if !pane => {
                     let draft = if id == ReopenLast { &self.last } else { &self.list };
-                    draft.clone().filter(|_| shown.words.is_empty() && shown.added.is_empty()).map(Press::Reopen)
+                    draft
+                        .clone()
+                        .filter(|_| shown.words.is_empty() && shown.added.is_empty())
+                        .map(Press::Reopen)
                 }
-                Peek if !pane && !screen.searching => shown.marked.and_then(|at|shown.picks.get(at)).map(|p|Press::Paper(p.row.id.clone(),p.row.cite.clone())),
+                Peek if !pane && !screen.searching => shown
+                    .marked
+                    .and_then(|at| shown.picks.get(at))
+                    .map(|p| Press::Paper(p.row.id.clone(), p.row.cite.clone())),
                 OpenReference | OpenAtPage if !pane && !screen.searching => {
-                    let Some(pick) = shown.marked.and_then(|at| shown.picks.get(at)) else { continue };
+                    let Some(pick) = shown.marked.and_then(|at| shown.picks.get(at)) else {
+                        continue;
+                    };
                     let page = if id == OpenAtPage {
-                        let Some(page) = screen.citation.iter().find(|c| c.row.id == pick.row.id)
+                        let Some(page) = screen
+                            .citation
+                            .iter()
+                            .find(|c| c.row.id == pick.row.id)
                             .and_then(|c| c.details.locator.as_ref())
                             .filter(|l| l.term == ibis_core::contract::LocatorTerm::Page)
-                            .and_then(|l| l.value.parse().ok()) else { continue };
+                            .and_then(|l| l.value.parse().ok())
+                        else {
+                            continue;
+                        };
                         Some(page)
-                    } else { None };
+                    } else {
+                        None
+                    };
                     Some(Press::Open(pick.row.id.clone(), pick.row.cite.clone(), page))
                 }
                 StartOver => (!shown.added.is_empty() || !shown.words.is_empty()).then_some(Press::StartOver),
@@ -156,9 +184,7 @@ impl Session {
                     checked = Some(scene.size == PickerSize::Large);
                     Some(Press::Command(id))
                 }
-                Settings | OpenIbisWindow | ChooseLibrary | ResetPosition if !pane => {
-                    Some(Press::Command(id))
-                }
+                Settings | OpenIbisWindow | ChooseLibrary | ResetPosition if !pane => Some(Press::Command(id)),
                 WhyFormat if self.person.draft.style.is_some() || self.why.is_some() => Some(Press::Command(id)),
                 DeliverBibliography if !pane => (ready
                     && self.known.citation_now().is_some_and(|c| c.bibliography.is_some()))
@@ -169,7 +195,11 @@ impl Session {
                 checked = Some(*sort == self.person.sort)
             }
             let key = existing.map(str::to_owned).unwrap_or_else(|| format!("cmd-{id:?}"));
-            let label = say(if id == ReferenceList { "picker-stage-list" } else { spec.label });
+            let label = say(if id == ReferenceList {
+                "picker-stage-list"
+            } else {
+                spec.label
+            });
             let keys = self.controls.keys.get(&id).map_or_else(
                 || crate::keys::default_chords(id, crate::SYSTEM),
                 |keys| keys.iter().map(crate::keys::Binding::chord).collect(),
@@ -186,11 +216,13 @@ impl Session {
                         Redo => "picker-native-nothing-to-redo",
                         StartOver => "picker-native-no-draft",
                         ClearSearch => "picker-native-no-search",
-                        ReopenLast | ReferenceList if !shown.added.is_empty() || !shown.words.is_empty() => "picker-empty-first",
+                        ReopenLast | ReferenceList if !shown.added.is_empty() || !shown.words.is_empty() => {
+                            "picker-empty-first"
+                        }
                         ReferenceList => "picker-no-list",
                         ReopenLast => "picker-no-last",
                         DeliverBibliography if ready => "picker-peek-no-entry",
-                        _ => "picker-native-no-citation"
+                        _ => "picker-native-no-citation",
                     })
                 });
                 scene.buttons.push(PickerButton {
@@ -221,7 +253,9 @@ impl Session {
             {
                 let group = if matches!(id, Peek | OpenReference | OpenAtPage) {
                     shown.marked.map(|at| shown.picks[at].row.title.clone())
-                } else { (!spec.group.is_empty()).then(|| say(spec.group)) };
+                } else {
+                    (!spec.group.is_empty()).then(|| say(spec.group))
+                };
                 if groups.last().is_none_or(|g| g.label != group) {
                     groups.push(PickerButtonGroup {
                         label: group,
@@ -235,9 +269,11 @@ impl Session {
         let mut about = None;
         let title = match menu {
             Menu::Commands(_, selection) => {
-                marked = selection.clone().filter(|id| groups.iter().any(|group| group.buttons.contains(id)));
+                marked = selection
+                    .clone()
+                    .filter(|id| groups.iter().any(|group| group.buttons.contains(id)));
                 say("palette-actions-title")
-            },
+            }
             Menu::Formats(formats) => {
                 let mut option = |key: String, label: String, press: Press, checked: Option<bool>| {
                     scene.buttons.push(PickerButton {

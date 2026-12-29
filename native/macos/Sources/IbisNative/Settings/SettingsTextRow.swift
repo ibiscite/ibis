@@ -1,7 +1,6 @@
 import SwiftUI
 
 /// A free-text setting, saved when Return is pressed or focus leaves it.
-/// Only the Unpaywall email declares one today.
 struct SettingsTextRow<Label: View>: View {
     let saved: String
     let placeholder: String

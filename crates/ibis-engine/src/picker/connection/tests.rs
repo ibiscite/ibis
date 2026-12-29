@@ -380,18 +380,23 @@ fn retry_saves_the_latest_draft_after_a_write_failure() {
     p.type_in(opening, 1, "atlas");
     p.press(&empty, button("add"), 1);
     let first = p.scene();
-    assert!(first.says.iter().any(|line|line.buttons.iter().any(|b|b=="retry-save")));
+    assert!(
+        first
+            .says
+            .iter()
+            .any(|line| line.buttons.iter().any(|b| b == "retry-save"))
+    );
     p.type_in(opening, 2, "tide");
     p.press(&first, button("add"), 2);
     let both = p.scene();
-    assert_eq!(both.citation.as_ref().unwrap().references.len(),2);
+    assert_eq!(both.citation.as_ref().unwrap().references.len(), 2);
     std::fs::remove_dir(&path).unwrap();
-    p.press(&both,button("retry-save"),3);
-    assert!(!p.scene().buttons.iter().any(|b|b.id=="retry-save"));
+    p.press(&both, button("retry-save"), 3);
+    assert!(!p.scene().buttons.iter().any(|b| b.id == "retry-save"));
     drop(p);
     let mut reopened = rig.picker();
     reopened.open_with(json!({"language":"en-US","resume":true}));
-    assert_eq!(reopened.scene().citation.as_ref().unwrap().references.len(),2);
+    assert_eq!(reopened.scene().citation.as_ref().unwrap().references.len(), 2);
 }
 
 #[test]
@@ -499,26 +504,41 @@ fn changing_the_text_or_starting_composition_releases_a_waiting_key() {
 fn a_pasted_entry_needs_its_own_confirmation_and_does_not_cite() {
     let rig = Switching::new();
     let mut p = books(&rig);
-    let path=rig.home.path().join("atlas.bib");
-    let original=std::fs::read_to_string(&path).unwrap();
-    let opening=p.open(false);
-    p.type_in(opening,1,"@book{newbook,title={Northern Caves},author={Vale, Jo},year={2017}}");
-    let entry=p.scene();
-    p.press(&entry,button("save-entry"),1);
-    let preview=p.scene();
-    assert!(matches!(preview.panel,Some(ibis_core::contract::picking::PickerPanel::Ask{..})), "{}", json!(preview));
+    let path = rig.home.path().join("atlas.bib");
+    let original = std::fs::read_to_string(&path).unwrap();
+    let opening = p.open(false);
+    p.type_in(
+        opening,
+        1,
+        "@book{newbook,title={Northern Caves},author={Vale, Jo},year={2017}}",
+    );
+    let entry = p.scene();
+    p.press(&entry, button("save-entry"), 1);
+    let preview = p.scene();
+    assert!(
+        matches!(
+            preview.panel,
+            Some(ibis_core::contract::picking::PickerPanel::Ask { .. })
+        ),
+        "{}",
+        json!(preview)
+    );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
-    p.press(&preview,button("escape"),1);
-    let _=p.scene();
-    p.press(&preview,button("confirm-save"),1);
-    let _=p.scene();
+    p.press(&preview, button("escape"), 1);
+    let _ = p.scene();
+    p.press(&preview, button("confirm-save"), 1);
+    let _ = p.scene();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
-    p.press(&entry,button("save-entry"),1);
-    let review=p.scene();
-    p.press(&review,button("confirm-save"),1);
-    let saved=p.scene();
+    p.press(&entry, button("save-entry"), 1);
+    let review = p.scene();
+    p.press(&review, button("confirm-save"), 1);
+    let saved = p.scene();
     assert!(saved.field.set.is_none() && saved.main.is_none(), "{}", json!(saved));
-    assert!(std::fs::read_to_string(path).unwrap().contains("Northern Caves"),"{}", json!(saved));
+    assert!(
+        std::fs::read_to_string(path).unwrap().contains("Northern Caves"),
+        "{}",
+        json!(saved)
+    );
 }
 
 #[test]
@@ -797,7 +817,11 @@ fn a_format_menu_owns_return_and_one_undo_restores_the_original_format() {
     p.press(&atlas, button(atlas.format_button.as_deref().unwrap()), 0);
     let menu = p.scene();
     assert!(!menu.buttons.iter().any(|b| b.id == "cite"));
-    let other = menu.buttons.iter().find(|b| b.id.starts_with("style-") && b.checked == Some(false)).unwrap();
+    let other = menu
+        .buttons
+        .iter()
+        .find(|b| b.id.starts_with("style-") && b.checked == Some(false))
+        .unwrap();
     p.press(&menu, button(&other.id), 0);
     let changed = p.scene();
     assert_ne!(changed.format, atlas.format);
@@ -807,44 +831,48 @@ fn a_format_menu_owns_return_and_one_undo_restores_the_original_format() {
 
 #[test]
 fn a_repeat_has_its_own_page_and_undo_leaves_the_first_one() {
-    let rig=Switching::new();
-    let mut p=books(&rig);
-    let opening=p.open(false);
-    p.type_in(opening,1,"atlas, p. 7");
-    let first=p.scene();
-    p.press(&first,button("add"),1);
-    let shelf=p.scene();
-    let on=|id:&str,reference:usize|json!({"touch":"button","id":id,"on":{"at":"reference","reference":reference}});
-    p.press(&shelf,on("repeat",0),1);
-    let repeated=p.scene();
-    assert_eq!(repeated.citation.as_ref().unwrap().references.len(),2);
-    p.press(&repeated,on("details",1),1);
-    let edit=p.scene();
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "atlas, p. 7");
+    let first = p.scene();
+    p.press(&first, button("add"), 1);
+    let shelf = p.scene();
+    let on =
+        |id: &str, reference: usize| json!({"touch":"button","id":id,"on":{"at":"reference","reference":reference}});
+    p.press(&shelf, on("repeat", 0), 1);
+    let repeated = p.scene();
+    assert_eq!(repeated.citation.as_ref().unwrap().references.len(), 2);
+    p.press(&repeated, on("details", 1), 1);
+    let edit = p.scene();
     p.press(&edit,json!({"touch":"details","reference":1,"control":"locator-value","locator_kind":"page","details":{"locator":{"term":"page","value":"12"}}}),1);
-    let changed=p.scene();
-    let refs=&changed.citation.as_ref().unwrap().references;
-    assert_eq!(refs[0].details.locator.as_ref().unwrap().value,"7");
-    assert_eq!(refs[1].details.locator.as_ref().unwrap().value,"12");
-    p.press(&changed,button("escape"),1);
-    let closed=p.scene();
-    p.press(&closed,button("undo"),1);
-    let undone=p.scene();
-    assert_eq!(undone.citation.as_ref().unwrap().references.len(),1);
+    let changed = p.scene();
+    let refs = &changed.citation.as_ref().unwrap().references;
+    assert_eq!(refs[0].details.locator.as_ref().unwrap().value, "7");
+    assert_eq!(refs[1].details.locator.as_ref().unwrap().value, "12");
+    p.press(&changed, button("escape"), 1);
+    let closed = p.scene();
+    p.press(&closed, button("undo"), 1);
+    let undone = p.scene();
+    assert_eq!(undone.citation.as_ref().unwrap().references.len(), 1);
 }
 
 #[test]
 fn a_late_selection_cannot_replace_the_persons_search() {
-    let rig=Switching::new();
-    let mut p=books(&rig);
-    let opening=p.open(false);
-    let first=p.scene();
-    p.type_in(opening,1,"tide");
-    p.press(&first,json!({"touch":"selected","text":"atlas"}),1);
-    let tide=p.scene();
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    let first = p.scene();
+    p.type_in(opening, 1, "tide");
+    p.press(&first, json!({"touch":"selected","text":"atlas"}), 1);
+    let tide = p.scene();
     assert!(tide.field.set.is_none());
-    assert_eq!(tide.citation.as_ref().unwrap().references[0].label,"Tide Tables");
-    p.press(&tide,button("cmd-Peek"),1);
-    let paper=p.scene();
-    assert!(matches!(paper.panel,Some(ibis_core::contract::picking::PickerPanel::Paper{..})));
-    assert!(!paper.buttons.iter().any(|b|b.id=="cite"));
+    assert_eq!(tide.citation.as_ref().unwrap().references[0].label, "Tide Tables");
+    p.press(&tide, button("cmd-Peek"), 1);
+    let paper = p.scene();
+    assert!(matches!(
+        paper.panel,
+        Some(ibis_core::contract::picking::PickerPanel::Paper { .. })
+    ));
+    assert!(!paper.buttons.iter().any(|b| b.id == "cite"));
 }

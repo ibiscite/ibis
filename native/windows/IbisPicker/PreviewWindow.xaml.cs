@@ -492,7 +492,7 @@ public sealed partial class PreviewWindow : Window
         UpdateActions();
     }
 
-    private bool CanCite => document?.CiteEnabled == true && !selectionRefused;
+    private bool CanCite => document is not null && !selectionRefused;
 
     private void UpdateActions()
     {
@@ -515,7 +515,7 @@ public sealed partial class PreviewWindow : Window
         share.IsEnabled = page is not null && !selectionRefused;
         print.IsEnabled = document is { Pages: > 0 } && !printing;
         original.IsEnabled = page is not null;
-        zotero.Visibility = document?.Zotero == true ? Visibility.Visible : Visibility.Collapsed;
+        zotero.Visibility = document?.Offers(PreviewWireAction.Zotero) == true ? Visibility.Visible : Visibility.Collapsed;
         PreviousMatch.IsEnabled = NextMatch.IsEnabled = hits.Count > 0;
     }
 

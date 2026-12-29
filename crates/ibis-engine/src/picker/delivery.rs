@@ -1543,7 +1543,6 @@ mod tests {
 
     #[test]
     fn linux_desktop_delivery_requires_opt_in_and_claims_the_delivery_once() {
-
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
         let deliver_linux = |id: &str, until| {

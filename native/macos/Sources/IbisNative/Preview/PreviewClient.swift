@@ -59,8 +59,10 @@ struct PreviewDocumentInfo {
     var anchor: PreviewWireAnchor
     let peekOpenLabel: String?
     var linkLabel: String?
-    var citeEnabled: Bool
-    var zotero: Bool
+    /// What this PDF offers. The newest list counts, whichever answer brought it.
+    var menu: [PreviewWireCommand]
+
+    func offers(_ action: PreviewAction) -> Bool { menu.contains { $0.action == action } }
 
     init(_ value: PreviewWireDocument, generation: UInt64) {
         doc = PreviewDocumentHandle(id: value.doc, generation: generation)
@@ -77,26 +79,25 @@ struct PreviewDocumentInfo {
         anchor = value.anchor
         peekOpenLabel = value.peekOpenLabel
         linkLabel = value.linkLabel
-        citeEnabled = value.citeEnabled
-        zotero = value.zotero
+        menu = value.menu
     }
 
     mutating func applyLink(_ reply: PreviewWireReply, in opened: PreviewDocumentHandle) {
         guard doc == opened, self.reference == nil,
-              case .linked(let authors, let id, let reference, _, let title, let year, let zotero) = reply,
+              case .linked(let authors, let id, let menu, let reference, _, let title, let year) = reply,
               id == doc.id else { return }
         self.reference = reference
         self.title = title
         self.authors = authors
         self.year = year
-        self.zotero = zotero
+        self.menu = menu
         linkLabel = nil
     }
 }
 
 struct PreviewPageInfo: Equatable {
     let citeLabel: String
-    let adds: Bool
+    let menu: [PreviewWireCommand]
     let reader: PickerReaderPage?
     let page: Int
     let width: Int
@@ -110,7 +111,7 @@ struct PreviewPageInfo: Equatable {
 
     init(_ page: PreviewWirePageReply) {
         citeLabel = page.citeLabel
-        adds = page.adds
+        menu = page.menu
         reader = page.reader
         self.page = Int(page.page)
         width = Int(page.width)
@@ -224,10 +225,10 @@ struct PreviewClient: Sendable {
         return Dictionary(words.map { ($0.id, $0.text) }, uniquingKeysWith: { first, _ in first })
     }
 
-    func keys() async throws -> (commands: [PreviewWireCommand], shortcuts: [Shortcut]) {
-        guard case .keys(let commands, let shortcuts) = try await requestPreviewKeys(PreviewWireCatalogueRequest(), opening: true)
+    func keys() async throws -> [Shortcut] {
+        guard case .keys(let shortcuts) = try await requestPreviewKeys(PreviewWireCatalogueRequest(), opening: true)
         else { throw PreviewClientError.invalidReply }
-        return (commands, shortcuts)
+        return shortcuts
     }
 
     func page(_ number: Int, in doc: PreviewDocumentHandle) async throws -> PreviewPageInfo {

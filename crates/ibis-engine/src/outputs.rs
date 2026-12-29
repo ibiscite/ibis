@@ -350,8 +350,8 @@ pub fn or_default(id: Option<&str>) -> Cow<'static, OutputInfo> {
 /// A key syntax or template is not a document style. An unavailable
 /// document style still names the one the person chose.
 pub fn document_style(saved: &crate::settings::Settings) -> String {
-    match &or_default(saved.portable.output.as_deref()).output {
-        OutputSpec::Csl { style } => style.clone(),
+    match crate::format::documents(saved).output {
+        OutputSpec::Csl { style } => style,
         _ => DEFAULT_STYLE.into(),
     }
 }

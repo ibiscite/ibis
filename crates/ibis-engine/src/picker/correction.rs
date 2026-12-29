@@ -52,8 +52,15 @@ fn shown_as_held(cited: &[crate::service::CitedInField]) -> Option<(Snapshot, Ve
         .map(|(place, cited)| {
             // Writer's text boundary cannot carry embedded NULs without truncation.
             let details = &cited.details;
-            if [details.prefix.as_deref(), details.suffix.as_deref(), details.locator.as_ref().map(|l| l.value.as_str())]
-                .into_iter().flatten().any(|text| text.contains('\0')) {
+            if [
+                details.prefix.as_deref(),
+                details.suffix.as_deref(),
+                details.locator.as_ref().map(|l| l.value.as_str()),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|text| text.contains('\0'))
+            {
                 return None;
             }
             let mut data = cited.data.clone();

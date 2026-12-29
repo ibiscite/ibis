@@ -152,7 +152,13 @@ class WriterLiveTest(unittest.TestCase):
         clicked, until = time.time(), time.time() + 10
         while self.session.front.document != document.RuntimeUID and time.time() < until:
             time.sleep(0.02)
-            if time.time() - clicked > 1:  # A window that opened a moment ago took the focus back.
+            if time.time() - clicked > 1:
+                # A window that opened a moment ago took the focus back, or its news came last. A window that
+                # has the focus already sends none, so click into another one first.
+                for other in self.desktop.getFrames():
+                    if other != frame:
+                        other.getContainerWindow().setFocus()
+                        time.sleep(0.1)
                 frame.getContainerWindow().setFocus()
                 clicked = time.time()
         self.assertEqual(self.session.front.document, document.RuntimeUID)
@@ -747,6 +753,24 @@ class WriterLiveTest(unittest.TestCase):
         narrative = self.menu.Review([{**rows[2], "becomes": "Fen (2021a)", "ticked": True}])
         self.assertEqual(narrative.listed(), ("\u2611 Fen (2021) \u2192 Fen (2021a)",))
         self.assertEqual(self.writer.read_prefs(self.document.getDocumentProperties().getUserDefinedProperties()), [])
+
+    def test_a_mark_left_for_a_citation_is_filled_with_the_work_its_words_name(self):
+        self.typed_library()
+        self.body.setString("Harbours [cite: Fen, invented harbours, p. 4] and [cite: Moss, 2020] and [cite: bananas].")
+        before = self.body.getString()
+        self.find_citations()
+        rows = self.reviews[0][0]
+        self.assertEqual([(row["text"], row["ticked"]) for row in rows.rows], [
+            ("[cite: Fen, invented harbours, p. 4]", True), ("[cite: Moss, 2020]", False), ("[cite: bananas]", False)])
+        self.assertEqual(rows.listed()[0], "\u2611 [cite: Fen, invented harbours, p. 4] \u2192 (Fen, 2021, p. 4)")
+        self.assertFalse(rows.can(2))
+        self.assertEqual(self.body.getString(), before)
+        # Nothing was typed again, so nothing is said of an old reference list.
+        self.assertEqual(self.find_citations(None), [])
+        self.assertEqual(self.live_citations(), ["(Fen, 2021, p. 4)"])
+        self.assertEqual(self.body.getString(), "Harbours (Fen, 2021, p. 4) and [cite: Moss, 2020] and [cite: bananas].")
+        self.document.getUndoManager().undo()
+        self.assertEqual((self.live_citations(), self.body.getString()), ([], before))
 
     def test_a_typed_citation_never_gets_words_the_person_has_not_seen(self):
         self.typed_paper("Glass (Moss, 2020a) and lamps (Moss, 2020b).")

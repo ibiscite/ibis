@@ -12,9 +12,9 @@ private func dialog(_ query: String, _ turn: UInt64) -> PreviewWireLinkDialog {
 
 private func looseDocument() -> PreviewDocumentInfo {
     let anchor = PreviewWireAnchor(hit: nil, place: .init(page: 4, y: 700), quote: nil, revision: "spring")
-    return PreviewDocumentInfo(.init(anchor: anchor, authors: nil, choose: nil, citeEnabled: true, doc: 9,
-        first: nil, handleKey: "loose", identity: "atlas", linkLabel: "Link", pages: 8, passage: nil, peekOpenLabel: nil, reference: nil,
-        title: "Atlas.pdf", year: nil, zotero: false), generation: 6)
+    return PreviewDocumentInfo(.init(anchor: anchor, authors: nil, choose: nil, doc: 9,
+        first: nil, handleKey: "loose", identity: "atlas", linkLabel: "Link", menu: [], pages: 8, passage: nil, peekOpenLabel: nil, reference: nil,
+        title: "Atlas.pdf", year: nil), generation: 6)
 }
 
 @MainActor
@@ -82,8 +82,8 @@ final class PreviewReaderTests: XCTestCase {
         let state = PreviewLinkState(initial, request: { request in
             requests.append(request)
             if case .search(let query) = request.command { return .link(value: dialog(query, 2)) }
-            return .linked(authors: nil, doc: 7, reference: .init(key: "tides", library: "atlas"), resume: false,
-                           title: "Tides", year: nil, zotero: false)
+            return .linked(authors: nil, doc: 7, menu: [], reference: .init(key: "tides", library: "atlas"), resume: false,
+                           title: "Tides", year: nil)
         }, finish: { _ in linked.fulfill() })
         let observation = state.$dialog.sink { if $0.turn == 2 { rows.fulfill() } }
         let sheet = PreviewLinkSheet(state: state)
@@ -117,8 +117,8 @@ final class PreviewReaderTests: XCTestCase {
         var document = looseDocument()
         let anchor = document.anchor
         let reference = ItemRef(key: "tides", library: "atlas")
-        let reply = PreviewWireReply.linked(authors: nil, doc: 9, reference: reference, resume: false,
-                                            title: "Tides", year: nil, zotero: false)
+        let reply = PreviewWireReply.linked(authors: nil, doc: 9, menu: [], reference: reference, resume: false,
+                                            title: "Tides", year: nil)
         document.applyLink(.empty, in: document.doc)
         document.applyLink(reply, in: .init(id: 9, generation: 5))
         document.applyLink(reply, in: .init(id: 8, generation: 6))
@@ -151,8 +151,8 @@ final class PreviewReaderTests: XCTestCase {
                 throw EngineClient.Rejected(code: -32602, data: .init(citationError: nil, code: .badInput,
                     reason: nil, text: "Invented refusal"))
             }
-            return .linked(authors: "B. Reed", doc: 9, reference: item, resume: false,
-                           title: "Tides", year: "2026", zotero: false)
+            return .linked(authors: "B. Reed", doc: 9, menu: [], reference: item, resume: false,
+                           title: "Tides", year: "2026")
         }, finish: { reply in
             if let reply { document.applyLink(reply, in: document.doc) }
             linked.fulfill()
@@ -170,7 +170,6 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertEqual(document.reference, item)
         XCTAssertNil(document.linkLabel)
         XCTAssertEqual(document.title, "Tides")
-        XCTAssertTrue(document.citeEnabled)
     }
 
     @MainActor
@@ -474,9 +473,8 @@ final class PreviewReaderTests: XCTestCase {
         let reader = PreviewReader(client: client, request: request, connectedPicker: { true })
         func document(_ revision: String, page: UInt64, library: String = "one") -> PreviewDocumentInfo {
             let anchor = PreviewWireAnchor(hit: nil, place: .init(page: page, y: 2500), quote: nil, revision: revision)
-            return PreviewDocumentInfo(.init(anchor: anchor, authors: nil, choose: nil, citeEnabled: true, doc: page, first: nil, handleKey: revision + library, identity: "atlas",
-                linkLabel: "Link", pages: 10, passage: nil, peekOpenLabel: nil, reference: nil, title: "Atlas", year: nil,
-                zotero: false), generation: 1)
+            return PreviewDocumentInfo(.init(anchor: anchor, authors: nil, choose: nil, doc: page, first: nil, handleKey: revision + library, identity: "atlas",
+                linkLabel: "Link", menu: [], pages: 10, passage: nil, peekOpenLabel: nil, reference: nil, title: "Atlas", year: nil), generation: 1)
         }
         let first = document("spring", page: 1)
         let next = document("spring", page: 7)

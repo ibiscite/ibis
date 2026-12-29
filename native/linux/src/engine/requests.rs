@@ -94,12 +94,6 @@ impl Stream {
     pub fn request_settings_licences(&mut self, params: &<SettingsLicences as ShellRow>::Params) -> io::Result<<SettingsLicences as ShellRow>::Result> {
         self.call::<SettingsLicences>(params)
     }
-    pub fn request_settings_import(&mut self, params: &<SettingsImport as ShellRow>::Params) -> io::Result<<SettingsImport as ShellRow>::Result> {
-        self.call::<SettingsImport>(params)
-    }
-    pub fn request_settings_export(&mut self, params: &<SettingsExport as ShellRow>::Params) -> io::Result<<SettingsExport as ShellRow>::Result> {
-        self.call::<SettingsExport>(params)
-    }
     pub fn request_welcome_step(&mut self, params: &<WelcomeStep as ShellRow>::Params) -> io::Result<<WelcomeStep as ShellRow>::Result> {
         self.call::<WelcomeStep>(params)
     }

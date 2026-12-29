@@ -126,7 +126,7 @@ impl Reader {
         let weak = Rc::downgrade(self);
         self.pages_field.entry.connect_activate(move |_| {
             if let Some(reader) = weak.upgrade()
-                && reader.can_cite.get()
+                && reader.doc.get().is_some()
                 && reader.pages_field.submitting.get() != Some(reader.page_context())
             {
                 match reader.pages_field.prompt.get() {
@@ -225,7 +225,7 @@ impl Reader {
         }
         if self.link.get_visible() {
             self.cite.set_label(&word("preview-cite"));
-            self.cite.set_sensitive(self.can_cite.get());
+            self.cite.set_sensitive(self.doc.get().is_some());
             field.citation.set_text(&word("preview-unlinked"));
             return;
         }
@@ -268,7 +268,7 @@ impl Reader {
                     }
                     field.revision.replace(Some(revision));
                     reader.cite.set_label(&label);
-                    reader.cite.set_sensitive(reader.can_cite.get());
+                    reader.cite.set_sensitive(true);
                     if field.submit.take() {
                         reader.act(Action::Cite);
                     }

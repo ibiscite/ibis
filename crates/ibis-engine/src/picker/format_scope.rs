@@ -308,9 +308,13 @@ pub(super) fn menu(
             .remembers_for
             .as_deref()
             .filter(|_| can_remember_for_app)
-            .map(|id| match ibis_core::destination::lookup(&ibis_core::destination::AppId::named(id,crate::SYSTEM)).map(|app|app.name.to_owned()) {
-                Some(name) => crate::catalogue::say(language, "picker-why-make-default-for", &[("app", &name)]),
-                None => crate::catalogue::say(language, "picker-format-remember-app", &[]),
+            .map(|id| {
+                match ibis_core::destination::lookup(&ibis_core::destination::AppId::named(id, crate::SYSTEM))
+                    .map(|app| app.name.to_owned())
+                {
+                    Some(name) => crate::catalogue::say(language, "picker-why-make-default-for", &[("app", &name)]),
+                    None => crate::catalogue::say(language, "picker-format-remember-app", &[]),
+                }
             }),
     }
 }

@@ -4,6 +4,7 @@ use crate::chosen::Chosen;
 use crate::{Cancellation, Engine, write};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::ChangeSet;
+use ibis_core::contract::write::{Became, Claim};
 use ibis_core::contract::{EngineError, Fingerprint, ItemRef, LibraryId, LibraryObject, Record};
 use ibis_core::identifier::Identifier;
 use ibis_sources::pdf::PdfReader;
@@ -97,6 +98,9 @@ pub struct Undone {
     /// The PDF saved with it, from the `.bib` file's folder. It stays there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pdf: Option<String>,
+    /// What became of each place of a change that Ibis keeps in its logbook.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claims: Vec<Claim>,
 }
 
 pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
@@ -158,7 +162,7 @@ pub(crate) fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cance
         Destination::Bibtex { path } => {
             let (path, _) = bibliography(&path)?;
             let file = write::bib::target(Chosen::saved(&path)).map_err(EngineError::from)?;
-            write::Destination::Bibtex { file, project: None }
+            write::Destination::Bibtex { file }
         }
         Destination::Library { library } => engine
             .add_destination(&settings, library.as_ref())
@@ -292,6 +296,15 @@ fn review(preview: AdditionPreview) -> Answer<Added> {
 
 pub(crate) fn undo(engine: &Engine, request: UndoRequest, cancel: &Cancellation) -> Answer<Undone> {
     let settings = engine.write_settings().map_err(EngineError::from)?;
+    if let Some(undone) = crate::abilities::changes::undo(engine, &settings, &request.undo, cancel) {
+        let claims = undone.map_err(EngineError::from)?;
+        let back = claims.iter().filter(|claim| claim.is == Became::TakenBack);
+        let key = back.map(|claim| claim.spot.as_str()).collect::<Vec<_>>().join(", ");
+        let text = crate::catalogue::left(None, &[], &claims).unwrap_or_default();
+        let findings = Claim::none_back(&claims);
+        let undone = Undone { key, pdf: None, claims };
+        return answer(undone, text, findings);
+    }
     let removed = engine
         .undo_addition(&settings, &request.undo, cancel)
         .map_err(EngineError::from)?;
@@ -302,11 +315,25 @@ pub(crate) fn undo(engine: &Engine, request: UndoRequest, cancel: &Cancellation)
             if let Some(pdf) = &pdf {
                 text.push_str(&format!(" The PDF stays at {pdf}."));
             }
-            (Undone { key, pdf }, text)
+            (
+                Undone {
+                    key,
+                    pdf,
+                    claims: vec![],
+                },
+                text,
+            )
         }
         write::Receipt::Zotero { key, .. } => {
             let text = "Moved the Zotero addition to Trash.".into();
-            (Undone { key, pdf: None }, text)
+            (
+                Undone {
+                    key,
+                    pdf: None,
+                    claims: vec![],
+                },
+                text,
+            )
         }
     };
     answer(undone, text, false)

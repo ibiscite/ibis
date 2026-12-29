@@ -2033,7 +2033,6 @@ impl Field {
         };
         read(one).is_some_and(|one| Some(one) == read(other))
     }
-
 }
 
 /// A reference as a citation in a document has it.

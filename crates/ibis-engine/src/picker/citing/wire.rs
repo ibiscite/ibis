@@ -23,7 +23,9 @@ impl Session {
 
     pub(in crate::picker) fn closes(&self, press: &Press) -> bool {
         matches!(press, Press::Escape)
-            && self.paper.is_none() && self.review.is_none() && self.menu.is_none()
+            && self.paper.is_none()
+            && self.review.is_none()
+            && self.menu.is_none()
             && self.held.is_none()
             && self.sent().is_none()
             && self.person.field.is_empty()
@@ -35,15 +37,26 @@ impl Session {
             return Press::Cancel;
         };
         match touch {
-            PickerTouch::Selected{text} if s.typing == 0 && !text.trim().is_empty() && crate::picker::details::accepts_query(&text) => Press::Initial(text),
-            PickerTouch::Drop{what:PickerDropped::Text{text}}
-                if !text.trim().is_empty() && crate::picker::details::accepts_query(&text) =>Press::Selection(text),
-            PickerTouch::Drop {what: PickerDropped::File {path}}
-                if !self.known.front.pane && self.known.front.editor.is_none()
-                    && path.len() <= 4096 && path.to_ascii_lowercase().ends_with(".pdf")
-                    && std::path::Path::new(&path).is_absolute() => Press::Fact(known::Fact::Pdf(path)),
-            PickerTouch::Browser{url} if url.len()<=2048=>Press::Fact(known::Fact::Browser(url)),
-            PickerTouch::Page{page}=>Press::Fact(known::Fact::Page(page)),
+            PickerTouch::Selected { text }
+                if s.typing == 0 && !text.trim().is_empty() && crate::picker::details::accepts_query(&text) =>
+            {
+                Press::Initial(text)
+            }
+            PickerTouch::Drop {
+                what: PickerDropped::Text { text },
+            } if !text.trim().is_empty() && crate::picker::details::accepts_query(&text) => Press::Selection(text),
+            PickerTouch::Drop {
+                what: PickerDropped::File { path },
+            } if !self.known.front.pane
+                && self.known.front.editor.is_none()
+                && path.len() <= 4096
+                && path.to_ascii_lowercase().ends_with(".pdf")
+                && std::path::Path::new(&path).is_absolute() =>
+            {
+                Press::Fact(known::Fact::Pdf(path))
+            }
+            PickerTouch::Browser { url } if url.len() <= 2048 => Press::Fact(known::Fact::Browser(url)),
+            PickerTouch::Page { page } => Press::Fact(known::Fact::Page(page)),
             PickerTouch::Button { id, on } => s
                 .bindings
                 .iter()
@@ -128,8 +141,10 @@ impl Session {
                 .bytes()
                 .fold(0u64, |n, c| n.wrapping_mul(31).wrapping_add(c.into()));
             says.push(PickerSay {
-                outside: (text == say("picker-delivery-no-answer") || text == say("picker-delivery-stopped")
-                    || text == say("picker-delivery-write-failed")).then(|| text.clone()),
+                outside: (text == say("picker-delivery-no-answer")
+                    || text == say("picker-delivery-stopped")
+                    || text == say("picker-delivery-write-failed"))
+                .then(|| text.clone()),
                 id,
                 text,
                 buttons,
@@ -161,8 +176,18 @@ impl Session {
             }
             message(say("picker-delivery-no-answer"), choices);
         }
-        if self.unsaved && self.panel.is_none() && self.menu.is_none() && self.review.is_none() && self.paper.is_none() {
-            message(say("picker-draft-unsaved"), vec![button("retry-save", say("picker-try-again"), vec![], None, Press::RetrySave)]);
+        if self.unsaved && self.panel.is_none() && self.menu.is_none() && self.review.is_none() && self.paper.is_none()
+        {
+            message(
+                say("picker-draft-unsaved"),
+                vec![button(
+                    "retry-save",
+                    say("picker-try-again"),
+                    vec![],
+                    None,
+                    Press::RetrySave,
+                )],
+            );
         }
         for status in screen.status.iter().chain(status) {
             message(status.text.clone(), vec![]);
@@ -196,7 +221,9 @@ impl Session {
             .and_then(crate::outputs::find)
             .is_some_and(|output| output.exports_records);
         let (mut plan, _) = front.plan(language, written.is_some_and(|w| w.editable), shares);
-        if screen.citation.len()>1 { crate::picker::delivery::label_several(&mut plan,screen.citation.len(),language); }
+        if screen.citation.len() > 1 {
+            crate::picker::delivery::label_several(&mut plan, screen.citation.len(), language);
+        }
         let title = if front.pane {
             say("picker-pane-insert")
         } else {
@@ -288,14 +315,32 @@ impl Session {
                 } else {
                     button("add-row", say("picker-details-add"), vec![], on, Press::AddRow(at))
                 };
-                let mut groups=vec![];
+                let mut groups = vec![];
                 if !front.pane && front.editor.is_none() && !screen.searching {
-                    let paper=&s.picks[at].row;
-                    let actions=vec![
-                        button("show-paper",say(crate::picker::commands::command(ibis_core::contract::picker::PickerActionId::Peek).label),vec![],on,Press::Paper(item.clone(),paper.cite.clone())),
-                        button("open-paper",say("palette-open-reference"),vec![],on,Press::Open(item.clone(),paper.cite.clone(),None)),
+                    let paper = &s.picks[at].row;
+                    let actions = vec![
+                        button(
+                            "show-paper",
+                            say(
+                                crate::picker::commands::command(ibis_core::contract::picker::PickerActionId::Peek)
+                                    .label,
+                            ),
+                            vec![],
+                            on,
+                            Press::Paper(item.clone(), paper.cite.clone()),
+                        ),
+                        button(
+                            "open-paper",
+                            say("palette-open-reference"),
+                            vec![],
+                            on,
+                            Press::Open(item.clone(), paper.cite.clone(), None),
+                        ),
                     ];
-                    groups.push(PickerButtonGroup{label:Some(paper.title.clone()),buttons:actions});
+                    groups.push(PickerButtonGroup {
+                        label: Some(paper.title.clone()),
+                        buttons: actions,
+                    });
                 }
                 row_menus.push(PickerRowMenuPlace {
                     rows: vec![row],
@@ -329,7 +374,13 @@ impl Session {
             let mut locator_kind = crate::picker::details::locator_kind(&cite.row, &cite.details);
             let id = if let Some(id) = cite.occurrence() {
                 if ready.is_some() && !front.pane {
-                    actions.push(button("repeat",say("picker-native-repeat-reference"),vec![],on,Press::Repeat(id)));
+                    actions.push(button(
+                        "repeat",
+                        say("picker-native-repeat-reference"),
+                        vec![],
+                        on,
+                        Press::Repeat(id),
+                    ));
                 }
                 if self.panel == Some(id) {
                     locator_kind = self.kind.unwrap_or(locator_kind);
@@ -351,7 +402,7 @@ impl Session {
                             use ibis_core::contract::picker::PickerDetailControl::*;
                             vec![LocatorKind, LocatorValue, Prefix, Suffix, ShowAs]
                         },
-                        examples: self.examples_asked().and_then(|q|self.known.examples(&q)),
+                        examples: self.examples_asked().and_then(|q| self.known.examples(&q)),
                         close: escape.clone(),
                     });
                 }
@@ -455,54 +506,135 @@ impl Session {
                 count: None,
             }
         });
-        let clue=if let Some(fact)=&self.fact && let Some(row)=self.known.clue(fact,language){
-            let (label,detail)=match fact{
-                known::Fact::Page(page)=>(say("picker-native-cite-highlight"),page.printed.clone().unwrap_or_else(||page.page.to_string())),
-                known::Fact::Pdf(_) | known::Fact::Browser(_)=>(say("picker-details-add"),String::new()),
+        let clue = if let Some(fact) = &self.fact
+            && let Some(row) = self.known.clue(fact, language)
+        {
+            let (label, detail) = match fact {
+                known::Fact::Page(page) => (
+                    say("picker-native-cite-highlight"),
+                    page.printed.clone().unwrap_or_else(|| page.page.to_string()),
+                ),
+                known::Fact::Pdf(_) | known::Fact::Browser(_) => (say("picker-details-add"), String::new()),
             };
-            let add=button("use-page",label,vec![],None,Press::Stage(fact.clone(),row.id.clone(),row.cite.clone()));
-            let hide=button("dismiss-clue",say("picker-dismiss"),vec![],None,Press::DismissClue);
-            Some(PickerClue{title:row.title.clone(),detail,buttons:vec![add,hide]})
-        } else if let Some(text)=&self.selection {
-            let search=button("use-selection",say("picker-keys-search"),vec![],None,Press::Search(text.clone()));
-            let hide=button("dismiss-clue",say("picker-dismiss"),vec![],None,Press::DismissClue);
-            Some(PickerClue{title:say("picker-keys-search"),detail:text.clone(),buttons:vec![search,hide]})
-        }else{None};
-        let mut empty = screen.empty.clone().map(|title| PickerNothing {title,detail:None,buttons:vec![]});
-        if let Some(rows) = self.known.rows_now(&self.person).filter(|_|!screen.searching) {
+            let add = button(
+                "use-page",
+                label,
+                vec![],
+                None,
+                Press::Stage(fact.clone(), row.id.clone(), row.cite.clone()),
+            );
+            let hide = button("dismiss-clue", say("picker-dismiss"), vec![], None, Press::DismissClue);
+            Some(PickerClue {
+                title: row.title.clone(),
+                detail,
+                buttons: vec![add, hide],
+            })
+        } else if let Some(text) = &self.selection {
+            let search = button(
+                "use-selection",
+                say("picker-keys-search"),
+                vec![],
+                None,
+                Press::Search(text.clone()),
+            );
+            let hide = button("dismiss-clue", say("picker-dismiss"), vec![], None, Press::DismissClue);
+            Some(PickerClue {
+                title: say("picker-keys-search"),
+                detail: text.clone(),
+                buttons: vec![search, hide],
+            })
+        } else {
+            None
+        };
+        let mut empty = screen.empty.clone().map(|title| PickerNothing {
+            title,
+            detail: None,
+            buttons: vec![],
+        });
+        if let Some(rows) = self.known.rows_now(&self.person).filter(|_| !screen.searching) {
             if let Some(record) = &rows.entry {
-                let save = button("save-entry",say("picker-online-confirm-save"),vec![],None,Press::Review(record.clone()));
-                empty=Some(PickerNothing { title:record["title"].as_str().unwrap_or_default().into(),
-                    detail: (!self.save_entry).then(||say("picker-save-unavailable")), buttons:vec![save] });
+                let save = button(
+                    "save-entry",
+                    say("picker-online-confirm-save"),
+                    vec![],
+                    None,
+                    Press::Review(record.clone()),
+                );
+                empty = Some(PickerNothing {
+                    title: record["title"].as_str().unwrap_or_default().into(),
+                    detail: (!self.save_entry).then(|| say("picker-save-unavailable")),
+                    buttons: vec![save],
+                });
             } else if let Some(query) = &self.lookup {
-                let mut result = PickerNothing {title:say("picker-online-lookup"),detail:None,buttons:vec![]};
+                let mut result = PickerNothing {
+                    title: say("picker-online-lookup"),
+                    detail: None,
+                    buttons: vec![],
+                };
                 match self.known.results(query) {
                     None => result.title.push('…'),
-                    Some(Err(error)) => result.detail=Some(error.clone()),
-                    Some(Ok(found)) if found.is_empty() => result.title=say("picker-no-matches"),
+                    Some(Err(error)) => result.detail = Some(error.clone()),
+                    Some(Ok(found)) if found.is_empty() => result.title = say("picker-no-matches"),
                     Some(Ok(found)) => {
-                        result.title=say("picker-online-choose");
-                        for (i,record) in found.iter().enumerate() {
-                            result.buttons.push(button(&format!("review-{i}"),record["title"].as_str().unwrap_or_default().into(),vec![],None,Press::Review(record.clone())));
+                        result.title = say("picker-online-choose");
+                        for (i, record) in found.iter().enumerate() {
+                            result.buttons.push(button(
+                                &format!("review-{i}"),
+                                record["title"].as_str().unwrap_or_default().into(),
+                                vec![],
+                                None,
+                                Press::Review(record.clone()),
+                            ));
                         }
                     }
                 }
-                empty=Some(result);
-            } else if self.online && let Some((query,token,sends))=&rows.disclosure {
-                let lookup=button("lookup",say("picker-online-lookup"),vec![],None,Press::Lookup(query.clone(),token.clone()));
-                empty=Some(PickerNothing{title:say("picker-no-matches"),detail:Some(sends.clone()),buttons:vec![lookup]});
+                empty = Some(result);
+            } else if self.online
+                && let Some((query, token, sends)) = &rows.disclosure
+            {
+                let lookup = button(
+                    "lookup",
+                    say("picker-online-lookup"),
+                    vec![],
+                    None,
+                    Press::Lookup(query.clone(), token.clone()),
+                );
+                empty = Some(PickerNothing {
+                    title: say("picker-no-matches"),
+                    detail: Some(sends.clone()),
+                    buttons: vec![lookup],
+                });
             }
         }
-        if let Some((item,paper))=&self.paper {
-            panel=Some(PickerPanel::Paper{item:item.clone(),paper:Box::new(paper.clone()),buttons:vec![],close:escape.clone()});
+        if let Some((item, paper)) = &self.paper {
+            panel = Some(PickerPanel::Paper {
+                item: item.clone(),
+                paper: Box::new(paper.clone()),
+                buttons: vec![],
+                close: escape.clone(),
+            });
         }
-        if let Some((_,preview))=&self.review {
-            let confirm=button("confirm-save",say("picker-online-confirm-save"),vec![],None,Press::Confirm(preview.changes.confirm.clone()));
-            panel=Some(PickerPanel::Ask {title:say("picker-online-bibtex"), text:vec![preview.contents.clone()], changes:Some(preview.changes.clone()), sends:None, buttons:vec![confirm,escape.clone()]});
+        if let Some((_, preview)) = &self.review {
+            let confirm = button(
+                "confirm-save",
+                say("picker-online-confirm-save"),
+                vec![],
+                None,
+                Press::Confirm(preview.changes.confirm.clone()),
+            );
+            panel = Some(PickerPanel::Ask {
+                title: say("picker-online-bibtex"),
+                text: vec![preview.contents.clone()],
+                changes: Some(preview.changes.clone()),
+                sends: None,
+                buttons: vec![confirm, escape.clone()],
+            });
         }
-        if !self.save_entry && let Some(save)=buttons.iter_mut().find(|b|b.id=="save-entry") {
-            save.off=Some(say("picker-save-unavailable"));
-            bindings.retain(|b|b.0!="save-entry");
+        if !self.save_entry
+            && let Some(save) = buttons.iter_mut().find(|b| b.id == "save-entry")
+        {
+            save.off = Some(say("picker-save-unavailable"));
+            bindings.retain(|b| b.0 != "save-entry");
         }
         if let Some(arrives) = ready
             && let Some(enter) = buttons.iter_mut().find(|b| b.id == "cite")
@@ -556,8 +688,10 @@ impl Session {
         }
         if self.paper.is_some() || self.review.is_some() || matches!(scene.panel, Some(PickerPanel::Details { .. })) {
             scene.main = Some(escape.clone());
-            scene.buttons.retain(|button| button.id == escape || button.id=="confirm-save");
-            bindings.retain(|binding| binding.0 == escape || binding.0=="confirm-save");
+            scene
+                .buttons
+                .retain(|button| button.id == escape || button.id == "confirm-save");
+            bindings.retain(|binding| binding.0 == escape || binding.0 == "confirm-save");
             scene.footer.clear();
             scene.row_menus.clear();
         }
@@ -565,19 +699,28 @@ impl Session {
         let changed = before.is_none_or(|old| old.words != s.words || old.rows != s.rows || old.panel != s.panel);
         let moved = before.is_some_and(|old| old.marked != s.marked);
         let first = scene.says.first();
-        let notice = first.filter(|n| Some(n.id) != self.spoken_notice).map(|n| n.text.clone());
+        let notice = first
+            .filter(|n| Some(n.id) != self.spoken_notice)
+            .map(|n| n.text.clone());
         self.spoken_notice = first.map(|n| n.id);
         if changed || moved || notice.is_some() {
             let results = (!scene.searching && scene.panel.is_none() && (changed || moved)).then(|| {
                 ibis_core::contract::picker::PickerResultAnnouncement {
-                    count: if changed { scene.count.clone().or_else(|| screen.empty.clone()) } else { None },
+                    count: if changed {
+                        scene.count.clone().or_else(|| screen.empty.clone())
+                    } else {
+                        None
+                    },
                     selection: s.marked.map(|i| s.picks[i].row.title.clone()),
                     keep_count: !changed,
                     delay_ms: if changed { 250 } else { 0 },
                 }
             });
             scene.announcement = Some(ibis_core::contract::picker::PickerAnnouncement {
-                citation: vec![], notice, hint: None, results,
+                citation: vec![],
+                notice,
+                hint: None,
+                results,
             });
         }
         self.screens.back_mut().unwrap().bindings = bindings;

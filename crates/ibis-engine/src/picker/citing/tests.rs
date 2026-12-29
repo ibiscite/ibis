@@ -273,7 +273,7 @@ fn a_screen_of_a_large_library_is_quick() {
     desk.search("quartz");
     let began = std::time::Instant::now();
     for _ in 0..1_000 {
-        std::hint::black_box(desk.session.scene(None,true,"APA",&[]));
+        std::hint::black_box(desk.session.scene(None, true, "APA", &[]));
     }
     let mean = began.elapsed() / 1_000;
     println!("a screen takes {mean:?}");

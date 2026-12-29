@@ -18,22 +18,25 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 pub(in crate::picker) type Entry = Arc<serde_json::Value>;
-use ibis_core::contract::{FormDetails, picker::{PickerFormatPreviewResult,PickerPeekText,PickerFormsRequest}};
-#[derive(Clone,PartialEq)]
+use ibis_core::contract::{
+    FormDetails,
+    picker::{PickerFormatPreviewResult, PickerFormsRequest, PickerPeekText},
+};
+#[derive(Clone, PartialEq)]
 pub(in crate::picker) enum Fact {
     Browser(String),
     Pdf(String),
     Page(ibis_core::contract::picker::PickerReaderPage),
 }
-type Clue = (Fact,Library,Language);
-type Forms = (String,String,usize);
+type Clue = (Fact, Library, Language);
+type Forms = (String, String, usize);
 type Results = Result<Vec<Entry>, String>;
 
 pub(in crate::picker) struct Known {
     clue: Slot<Clue, Option<PickerRow>>,
     sample: Slot<CitationAsked, Option<PickerFormatPreviewResult>>,
     examples: Slot<Forms, Option<FormDetails>>,
-    lookup: Slot<(String,String), Results>,
+    lookup: Slot<(String, String), Results>,
     rows: Slot<RowsAsked, Result<Rows, EngineError>>,
     works: Slot<WorksAsked, HashMap<u64, Standing>>,
     citation: Slot<CitationAsked, Result<Citation, PickerStatus>>,
@@ -103,8 +106,9 @@ impl<Q: PartialEq + Clone, A> Slot<Q, A> {
 #[derive(Clone, PartialEq)]
 pub(in crate::picker) enum Question {
     Clue(Clue),
-    Sample(CitationAsked), Examples(Forms),
-    Lookup((String,String)),
+    Sample(CitationAsked),
+    Examples(Forms),
+    Lookup((String, String)),
     Rows(RowsAsked),
     Works(WorksAsked),
     Citation(CitationAsked),
@@ -112,7 +116,8 @@ pub(in crate::picker) enum Question {
 
 pub(in crate::picker) enum Answer {
     Clue(Option<PickerRow>),
-    Sample(Option<PickerFormatPreviewResult>), Examples(Option<FormDetails>),
+    Sample(Option<PickerFormatPreviewResult>),
+    Examples(Option<FormDetails>),
     Lookup(Results),
     Rows(Result<Rows, EngineError>),
     Works(HashMap<u64, Standing>),
@@ -189,7 +194,7 @@ pub(in crate::picker) struct Rows {
     /// The words that found the last part's papers.
     pub words: String,
     pub entry: Option<Entry>,
-    pub disclosure: Option<(String,String,String)>,
+    pub disclosure: Option<(String, String, String)>,
     pub sections: Vec<PickerSection>,
     /// The papers of `sections`, in order.
     pub picks: Arc<Vec<Arc<Pick>>>,
@@ -287,7 +292,9 @@ impl Rows {
 impl Known {
     pub fn new(recent: Vec<ItemRef>) -> Self {
         Self {
-            clue:Slot::default(), sample: Slot::default(), examples: Slot::default(),
+            clue: Slot::default(),
+            sample: Slot::default(),
+            examples: Slot::default(),
             lookup: Slot::default(),
             rows: Slot::default(),
             works: Slot::default(),
@@ -347,38 +354,38 @@ impl Known {
         self.works.want(works, &mut self.jobs, Question::Works, out);
     }
 
-    pub fn want_clue(&mut self,fact:Option<Fact>,language:Language,out:&mut Vec<Out>){
-        let ask=fact.zip(self.library).map(|(f,l)|(f,l,language));
-        self.clue.want(ask,&mut self.jobs,Question::Clue,out);
+    pub fn want_clue(&mut self, fact: Option<Fact>, language: Language, out: &mut Vec<Out>) {
+        let ask = fact.zip(self.library).map(|(f, l)| (f, l, language));
+        self.clue.want(ask, &mut self.jobs, Question::Clue, out);
     }
-    pub fn clue(&self,fact:&Fact,language:Language)->Option<&PickerRow>{
+    pub fn clue(&self, fact: &Fact, language: Language) -> Option<&PickerRow> {
         self.clue.now(&(fact.clone(), self.library?, language))?.as_ref()
     }
 
-    pub fn panels(&mut self, sample:Option<CitationAsked>, examples: Option<Forms>, out:&mut Vec<Out>){
-        self.sample.want(sample,&mut self.jobs,Question::Sample,out);
-        self.examples.want(examples,&mut self.jobs,Question::Examples,out);
+    pub fn panels(&mut self, sample: Option<CitationAsked>, examples: Option<Forms>, out: &mut Vec<Out>) {
+        self.sample.want(sample, &mut self.jobs, Question::Sample, out);
+        self.examples.want(examples, &mut self.jobs, Question::Examples, out);
     }
-    pub fn sample(&self, question:&CitationAsked)->Option<PickerFormatPreviewResult> {
+    pub fn sample(&self, question: &CitationAsked) -> Option<PickerFormatPreviewResult> {
         self.sample.now(question)?.clone()
     }
-    pub fn examples(&self,question:&Forms)->Option<FormDetails>{
+    pub fn examples(&self, question: &Forms) -> Option<FormDetails> {
         self.examples.now(question)?.clone()
     }
 
-    pub fn lookup(&mut self, query: Option<(String,String)>, out:&mut Vec<Out>) {
+    pub fn lookup(&mut self, query: Option<(String, String)>, out: &mut Vec<Out>) {
         self.lookup.want(query, &mut self.jobs, Question::Lookup, out);
     }
-    pub fn results(&self, query:&(String,String))->Option<&Results> {
+    pub fn results(&self, query: &(String, String)) -> Option<&Results> {
         self.lookup.now(query)
     }
 
     pub fn take(&mut self, job: u64, answer: Answer) -> bool {
         match answer {
-            Answer::Clue(result)=>self.clue.take(job,result),
-            Answer::Sample(result)=>self.sample.take(job,result),
-            Answer::Examples(result)=>self.examples.take(job,result),
-            Answer::Lookup(result) => self.lookup.take(job,result),
+            Answer::Clue(result) => self.clue.take(job, result),
+            Answer::Sample(result) => self.sample.take(job, result),
+            Answer::Examples(result) => self.examples.take(job, result),
+            Answer::Lookup(result) => self.lookup.take(job, result),
             Answer::Rows(rows) => self.rows.take(job, rows),
             Answer::Works(works) => self.works.take(job, works),
             Answer::Citation(citation) => self.citation.take(job, citation),
@@ -432,20 +439,46 @@ pub(in crate::picker) fn answer(
     cancel: &Cancellation,
 ) -> Answer {
     match question {
-        Question::Clue((fact,_,language))=>Answer::Clue(clue(engine,fact,*language,cancel)),
-        Question::Examples((ticket,hash,item)) => Answer::Examples(crate::picker::forms(engine,
-            PickerFormsRequest { ticket:ticket.clone(),content_hash:hash.clone(),item:*item },cancel.clone()).ok()),
-        Question::Sample(asked) => Answer::Sample(sample(engine,asked,cancel)),
-        Question::Lookup((query,token)) => {
+        Question::Clue((fact, _, language)) => Answer::Clue(clue(engine, fact, *language, cancel)),
+        Question::Examples((ticket, hash, item)) => Answer::Examples(
+            crate::picker::forms(
+                engine,
+                PickerFormsRequest {
+                    ticket: ticket.clone(),
+                    content_hash: hash.clone(),
+                    item: *item,
+                },
+                cancel.clone(),
+            )
+            .ok(),
+        ),
+        Question::Sample(asked) => Answer::Sample(sample(engine, asked, cancel)),
+        Question::Lookup((query, token)) => {
             use crate::online::*;
-            if !Disclosure::new(engine,query).is_some_and(|d| d.token() == *token) {
+            if !Disclosure::new(engine, query).is_some_and(|d| d.token() == *token) {
                 return Answer::Lookup(Ok(vec![]));
             }
-            let request = LookupRequest { identifier: query.clone(), style:None, related:None, cff:None, pdf:None };
-            Answer::Lookup(picker_lookup(engine,request,Some(token),cancel)
-                .map(|r| r.data.found.into_iter().map(|f|f.record).chain(r.data.choices.into_iter().map(|c|c.record))
-                    .filter(|r| r["title"].as_str().is_some_and(|t| !t.is_empty())).map(Arc::new).collect())
-                .map_err(|e|crate::catalogue::error(&e,crate::catalogue::Audience::App)))
+            let request = LookupRequest {
+                identifier: query.clone(),
+                style: None,
+                related: None,
+                cff: None,
+                pdf: None,
+            };
+            Answer::Lookup(
+                picker_lookup(engine, request, Some(token), cancel)
+                    .map(|r| {
+                        r.data
+                            .found
+                            .into_iter()
+                            .map(|f| f.record)
+                            .chain(r.data.choices.into_iter().map(|c| c.record))
+                            .filter(|r| r["title"].as_str().is_some_and(|t| !t.is_empty()))
+                            .map(Arc::new)
+                            .collect()
+                    })
+                    .map_err(|e| crate::catalogue::error(&e, crate::catalogue::Audience::App)),
+            )
         }
         Question::Rows(asked) => {
             let presentation = SearchPresentation {
@@ -454,13 +487,16 @@ pub(in crate::picker) fn answer(
             };
             let found = crate::picker::search(engine, &asked.text, &asked.recent, asked.language, presentation, cancel);
             Answer::Rows(found.map(|found| {
-                let mut rows = Rows::new(asked,found);
+                let mut rows = Rows::new(asked, found);
                 if rows.picks.is_empty() && rows.entry.is_none() {
                     let query = crate::online::outgoing(&asked.text);
-                    if !query.is_empty() && query.chars().count() <= 300 && crate::online::accepts_text(&query)
+                    if !query.is_empty()
+                        && query.chars().count() <= 300
+                        && crate::online::accepts_text(&query)
                         && crate::online::lookup_input::offers_row(engine, &query)
-                        && let Some(d) = crate::online::Disclosure::new(engine,&query) {
-                        rows.disclosure = Some((query,d.token(),d.say(asked.language,"picker-online-sends",&[])));
+                        && let Some(d) = crate::online::Disclosure::new(engine, &query)
+                    {
+                        rows.disclosure = Some((query, d.token(), d.say(asked.language, "picker-online-sends", &[])));
                     }
                 }
                 rows
@@ -489,44 +525,66 @@ pub(in crate::picker) fn answer(
     }
 }
 
-pub(in crate::picker) fn clue(engine:&Engine,fact:&Fact,language:Language,cancel:&Cancellation)->Option<PickerRow>{
+pub(in crate::picker) fn clue(
+    engine: &Engine,
+    fact: &Fact,
+    language: Language,
+    cancel: &Cancellation,
+) -> Option<PickerRow> {
     match fact {
         Fact::Page(page) => {
-            if !engine.matches_reader_page(page,cancel){ return None; }
-            let snapshot=engine.snapshot().ok()?;
-            crate::picker::row(snapshot.get(&page.item)?,language,Default::default())
+            if !engine.matches_reader_page(page, cancel) {
+                return None;
+            }
+            let snapshot = engine.snapshot().ok()?;
+            crate::picker::row(snapshot.get(&page.item)?, language, Default::default())
         }
         Fact::Pdf(path) => {
             let pdf = crate::online::local_pdf_reference(engine, std::path::Path::new(path), cancel).ok()?;
             // An identifier alone can point to a different version.
-            if !pdf.attached { return None; }
+            if !pdf.attached {
+                return None;
+            }
             let snapshot = engine.snapshot().ok()?;
-            crate::picker::row(snapshot.get(&pdf.existing?.id)?,language,Default::default())
+            crate::picker::row(snapshot.get(&pdf.existing?.id)?, language, Default::default())
         }
-        Fact::Browser(url)=>{
-            let page=ibis_core::identifier::BrowserPage::read(url)?;
-            crate::picker::row(engine.page_reference(&page)?.as_ref(),language,Default::default())
+        Fact::Browser(url) => {
+            let page = ibis_core::identifier::BrowserPage::read(url)?;
+            crate::picker::row(engine.page_reference(&page)?.as_ref(), language, Default::default())
         }
     }
 }
 
 // A menu sample is never published as a ticket.
-fn sample(engine:&Engine, asked:&CitationAsked,cancel:&Cancellation)->Option<PickerFormatPreviewResult>{
-    let items=asked.cites.iter().map(|Asked(c)|(&c.row,&c.details));
-    let mut draft=crate::picker::citation_draft(items,&asked.format,asked.keep_order && asked.cites.len()>1);
-    draft.form=asked.form;
+fn sample(engine: &Engine, asked: &CitationAsked, cancel: &Cancellation) -> Option<PickerFormatPreviewResult> {
+    let items = asked.cites.iter().map(|Asked(c)| (&c.row, &c.details));
+    let mut draft = crate::picker::citation_draft(items, &asked.format, asked.keep_order && asked.cites.len() > 1);
+    draft.form = asked.form;
     draft.output_locale.clone_from(&asked.locale);
-    let request=crate::citations::draft_request(draft).ok()?;
-    let prepared=engine.prepare_picker_citation(&request,None,cancel).ok()?;
-    let result=prepared.result();
+    let request = crate::citations::draft_request(draft).ok()?;
+    let prepared = engine.prepare_picker_citation(&request, None, cancel).ok()?;
+    let result = prepared.result();
     result.copy_content(asked.cites.len())?;
-    Some(PickerFormatPreviewResult{ citation:Some(PickerPeekText {
-        label:asked.format.clone(), text:result.text.clone(), display:result.display.clone(),
-        html:result.html.clone(),rtf:result.rtf.clone(),
-    }), entry: crate::picker::render_bibliography(
-        engine, asked.cites.iter().map(|Asked(c)|&c.row), &asked.format, asked.keep_order,
-        asked.locale.as_deref(), asked.language, None,
-    ).map(|b| b.content),sample:None })
+    Some(PickerFormatPreviewResult {
+        citation: Some(PickerPeekText {
+            label: asked.format.clone(),
+            text: result.text.clone(),
+            display: result.display.clone(),
+            html: result.html.clone(),
+            rtf: result.rtf.clone(),
+        }),
+        entry: crate::picker::render_bibliography(
+            engine,
+            asked.cites.iter().map(|Asked(c)| &c.row),
+            &asked.format,
+            asked.keep_order,
+            asked.locale.as_deref(),
+            asked.language,
+            None,
+        )
+        .map(|b| b.content),
+        sample: None,
+    })
 }
 
 fn write(engine: &Engine, drawn: &mut Entries, asked: &CitationAsked) -> Result<Citation, PickerStatus> {
@@ -563,7 +621,7 @@ fn write(engine: &Engine, drawn: &mut Entries, asked: &CitationAsked) -> Result<
         |items| {
             let mut draft = crate::picker::citation_draft(items, &asked.format, asked.keep_order && entries.len() > 1);
             draft.form = asked.form;
-    draft.output_locale.clone_from(&asked.locale);
+            draft.output_locale.clone_from(&asked.locale);
             draft
         },
         &written.shown,

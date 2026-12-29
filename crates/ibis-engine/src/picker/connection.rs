@@ -452,13 +452,14 @@ impl<'a> Connection<'a> {
                         .undo_change(&self.settings, &offer, &Cancellation::default()),
                     None => Err(crate::write::WriteProblem::Changed.into()),
                 };
-                let project = project.unwrap_or_default();
-                let undone = result.is_ok();
+                let undone = result.as_ref().is_ok_and(|undone| !undone.refused());
                 if undone || gone {
                     self.owner().additions.undone(&request.undo);
                 }
                 let mutation = match &result {
-                    Ok(_) => crate::ProjectMutation::Undone,
+                    Ok(undone) => crate::ProjectMutation::Undone {
+                        claims: undone.claims.clone(),
+                    },
                     Err(error) => crate::ProjectMutation::Refused {
                         problem: error.problem().clone(),
                     },
@@ -467,7 +468,9 @@ impl<'a> Connection<'a> {
                     self.record_write(outcome)?;
                 }
                 let message = match result {
-                    Ok(_) => crate::catalogue::say(request.language, "picker-project-undone", &[("project", &project)]),
+                    Ok(undone) => {
+                        crate::catalogue::left(Some(request.language), &undone.pdfs, &undone.claims).unwrap_or_default()
+                    }
                     Err(error) => {
                         let problem: ibis_core::contract::Problem = error.into();
                         crate::catalogue::message_in(
@@ -532,20 +535,14 @@ impl<'a> Connection<'a> {
                 answer::<shell_methods::SettingsRead>(params, |request| self.read_settings(request))
             }
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
-                use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntryPurpose};
+                use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntry};
                 // Secret entry and removal never reach the settings owner or its history.
-                let account = match &request {
-                    // An address is a library choice, saved with Undo like any other.
-                    SettingsChangeRequest::Enter {
-                        purpose: SettingsEntryPurpose::SharedBib,
-                        ..
-                    } => None,
-                    SettingsChangeRequest::Enter { purpose, text } => Some((*purpose, Some(text.as_str()))),
-                    SettingsChangeRequest::ForgetAccount { purpose } => Some((*purpose, None)),
-                    _ => None,
-                };
-                if let Some((purpose, value)) = account {
-                    self.engine.change_account(purpose, value)?;
+                if let SettingsChangeRequest::Enter {
+                    entry: SettingsEntry::Account { account },
+                    text,
+                } = &request
+                {
+                    self.engine.change_account(account, text.as_deref())?;
                     return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
                 }
                 if let SettingsChangeRequest::AskZotero {} = &request {
@@ -741,12 +738,6 @@ impl<'a> Connection<'a> {
                 answer::<shell_methods::SettingsCatalogue>(params, settings::native::settings_catalogue)
             }
             ShellMethod::SettingsLicences => answer::<shell_methods::SettingsLicences>(params, crate::about::licences),
-            ShellMethod::SettingsImport => answer::<shell_methods::SettingsImport>(params, |request| {
-                settings::native::settings_backup(request, &self.owner(), true)
-            }),
-            ShellMethod::SettingsExport => answer::<shell_methods::SettingsExport>(params, |request| {
-                settings::native::settings_backup(request, &self.owner(), false)
-            }),
             ShellMethod::WelcomeLookup => answer::<shell_methods::WelcomeLookup>(params, |request| {
                 if !self
                     .owner()
@@ -818,10 +809,9 @@ impl<'a> Connection<'a> {
                 answer::<shell_methods::HomeCancel>(params, |request| self.home.cancel(request.id))
             }
         };
-        if let Err(error) = &result
-        {
+        if let Err(error) = &result {
             self.services.problems.note(method.as_str(), *error);
-            if matches!(method, ShellMethod::SettingsChange | ShellMethod::SettingsImport) {
+            if matches!(method, ShellMethod::SettingsChange) {
                 let enabled = self.check_history();
                 if self.history().refs.lock().forget_failed {
                     return Ok(Turned::Reply(Err(ShellError {
@@ -866,7 +856,7 @@ impl<'a> Connection<'a> {
             return;
         };
         let store = crate::write::Proposals::beside(&self.settings);
-        files.bind([store.dir().to_owned()], true);
+        files.bind([store.dir().to_owned(), store.logbook().dir().to_owned()], true);
         self.read_additions();
     }
 
@@ -925,8 +915,13 @@ impl<'a> Connection<'a> {
         }
         // Refuse unsupported openings before touching the current target or its orders.
         let elsewhere = |app: &AppId| !delivery::is_writer(app) && ibis_core::destination::lookup(app).is_some();
-        if request.editor.is_some() && (request.presentation.is_some() || request.choose.is_some()
-            || request.file.is_some() || request.app.is_some() || request.writer_token.is_some() || request.site.is_some())
+        if request.editor.is_some()
+            && (request.presentation.is_some()
+                || request.choose.is_some()
+                || request.file.is_some()
+                || request.app.is_some()
+                || request.writer_token.is_some()
+                || request.site.is_some())
             || (asked.is_some() && !super::open_destination(&request).as_ref().is_some_and(elsewhere))
         {
             return Err(ErrorCode::Usage.into());
@@ -984,7 +979,9 @@ impl<'a> Connection<'a> {
         if let Some(id) = request.editor.as_deref() {
             let continuing = self.editor.as_ref().is_some_and(|old| old.id == id);
             let editor = self.editors.claim(id, continuing).ok_or(ErrorCode::NotFound)?;
-            if !continuing { self.leave_editor(); }
+            if !continuing {
+                self.leave_editor();
+            }
             self.editor = Some(editor);
         } else {
             self.leave_editor();
@@ -1004,10 +1001,11 @@ impl<'a> Connection<'a> {
         self.writer_binding = writer_binding;
         self.history_document = request.history_document;
 
-        self.memory_only_draft = self.editor.is_some() || request
-            .presentation
-            .as_ref()
-            .is_some_and(|presentation| presentation.word_pane);
+        self.memory_only_draft = self.editor.is_some()
+            || request
+                .presentation
+                .as_ref()
+                .is_some_and(|presentation| presentation.word_pane);
         if !join {
             self.stop_loading();
         }

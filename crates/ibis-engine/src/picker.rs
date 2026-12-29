@@ -1342,11 +1342,7 @@ pub(crate) fn search(
     presentation: SearchPresentation<'_>,
     cancel: &Cancellation,
 ) -> Result<PickerSearchResult, EngineError> {
-    let SearchPresentation {
-        details,
-        sort,
-        context,
-    } = presentation;
+    let SearchPresentation { details, sort, context } = presentation;
     if typed.len() > 64 * 1024 {
         return Err(ErrorCode::BadInput.into());
     }
@@ -1620,7 +1616,7 @@ pub(crate) fn search(
         evidence,
     };
     if let Some(request) = sample {
-            request.read(engine, language, details, sort, cancel)?.apply(&mut found);
+        request.read(engine, language, details, sort, cancel)?.apply(&mut found);
     }
     Ok(found)
 }
@@ -1684,7 +1680,6 @@ type EntryKey = (
 
 impl Entries {
     const KEPT: usize = 64;
-
 }
 
 /// Render the citation the person would deliver, as one ticket.

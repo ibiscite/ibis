@@ -4,9 +4,9 @@
 use crate::Engine;
 use crate::settings::{agent_access, backup, load, read_regular_bytes, writer_lock};
 use ibis_core::contract::picker::PickerOutputKind;
-#[cfg(test)]
-use ibis_core::contract::{picker::PickerOutputDecision, ErrorReason};
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef, LibraryObject};
+#[cfg(test)]
+use ibis_core::contract::{ErrorReason, picker::PickerOutputDecision};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};

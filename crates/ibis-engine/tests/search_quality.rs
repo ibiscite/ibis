@@ -269,11 +269,7 @@ fn search_quality() {
 }
 
 fn check_learning(fixture: &Fixture) {
-    use ibis_core::{
-        contract::{
-            settings::{Preference, PreferenceValue, SettingsChangeRequest},
-        },
-    };
+    use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsChangeRequest};
     use ibis_engine::{
         settings::{Owner, native::change_settings},
         test_support::cited_in,

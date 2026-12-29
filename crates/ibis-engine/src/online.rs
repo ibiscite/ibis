@@ -5,7 +5,6 @@ pub mod catalogue_search;
 mod download;
 pub(crate) mod find;
 mod free_copy;
-pub(crate) mod gist;
 mod grant;
 pub(crate) mod grant_report;
 pub(crate) mod http;
@@ -15,6 +14,7 @@ pub(crate) mod legal;
 pub(crate) mod lookup_input;
 mod medical;
 mod new_works;
+pub(crate) use new_works::today;
 mod place;
 mod providers;
 mod review;
@@ -22,7 +22,6 @@ pub(crate) mod shared_bib;
 mod software;
 pub(crate) mod status;
 pub(crate) mod university;
-pub(crate) mod zenodo;
 
 include!(concat!(env!("OUT_DIR"), "/catalogues.rs"));
 
@@ -68,9 +67,7 @@ pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions, fixes,
 };
-pub(crate) use review::{
-    identifiers, initials_of, names, open_access, open_access_checks, unpaywall_ready,
-};
+pub(crate) use review::{identifiers, initials_of, names, open_access, open_access_checks, unpaywall_ready};
 pub use university::CopyOptions;
 
 /// The filename supplies the stable ID. Named software is requested

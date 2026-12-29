@@ -77,10 +77,13 @@ impl<'a> Connection<'a> {
         let revision = completing.unwrap_or_else(crate::picker::next_offer);
         let mut result = crate::picker::open_result(
             &self.settings,
-            self.editor.as_ref().map_or(crate::picker::Destination::App {
-                app: self.target.as_ref(),
-                site: self.site.as_ref(),
-            }, crate::picker::Destination::Editor),
+            self.editor.as_ref().map_or(
+                crate::picker::Destination::App {
+                    app: self.target.as_ref(),
+                    site: self.site.as_ref(),
+                },
+                crate::picker::Destination::Editor,
+            ),
             source,
             library,
             opening.language,

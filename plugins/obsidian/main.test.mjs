@@ -1,5 +1,6 @@
 // The Obsidian API stand-in. crates/ibis-cli/tests/plugins.rs supplies the
 // built command.
+import "../test-profile.mjs";
 import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import Module, { createRequire } from "node:module";

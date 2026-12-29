@@ -111,14 +111,14 @@ suite in Quick check alone. Its `Checks` stays red until it is marked ready and 
 has run.
 
 GitHub is often out of Macs. On our own Mac, `scripts/dev.sh check pull NUMBER` builds
-and tests a pull request from this repository, joined with main, and marks its commit;
-`Checks` then needs no Mac from GitHub. Without that mark a dropped Mac job passes with
+and tests a pull request from this repository, joined with main, and marks its commit. It
+lets other builds in between its steps, and leaves out the core tests when GitHub's "Test
+Mac core" has passed them. `Checks` then needs no Mac from GitHub. Without that mark a dropped Mac job passes with
 a warning, unless the change can stop the Mac app from compiling
-(`scripts/verify.py --needs-swift`): then Retry Mac asks twice more, and `Checks` stays
-red. A cancelled Mac always fails it. The "Mac" status on main's last commit stays
-yellow until one has passed it; every merge asks again, or run `scripts/dev.sh check
-main` on a Mac. Main checks one merge at a time and then the newest, so a merge in
-between is cancelled: not tested, not passed. Fix a red main before anything else.
+(`scripts/verify.py --needs-swift`): then `Checks` stays red. A cancelled Mac always fails
+it. The "Mac" status on main's last commit stays yellow until one has passed it; every
+merge asks again, or run `scripts/dev.sh check main` on a Mac. Main checks one merge at a
+time and then the newest, so a merge in between is cancelled: not tested, not passed. Fix a red main before anything else.
 
 ## Sharing one machine
 
@@ -130,8 +130,6 @@ checkouts that share one can run each other's code. Run `git config ibis.sweep t
 on each computer. After a build, every three hours at most, `scripts/sweep.sh` then
 removes finished worktrees and builds nobody used for three days, and keeps the rest under
 60 GB. It says what it did in `~/.cache/ibis-sweep.log`.
-On a Mac, `bash scripts/mac-main.sh --install` tests main every hour while nobody
-uses the computer, and `--uninstall` stops it.
 
 `scripts/dev.sh` waits for its turn to build, starts nothing under 20 GB of free disk and
 ends a build under 15. A whole test suite keeps the turn; tests chosen by name don't. Set `CARGO_BUILD_JOBS` to choose the worker count.

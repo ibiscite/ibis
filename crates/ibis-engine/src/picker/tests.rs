@@ -351,20 +351,32 @@ fn bird_library(text: &str, second: Option<&str>) -> (tempfile::TempDir, Engine)
     (home, engine)
 }
 
-pub(super) fn reviewed(engine:&Engine,format:&str)->(PickerPreviewResult,PickerDraft){
-    use citing::{Input,Out,Session,known};
-    let mut session=Session::new(1,Language::English,vec![]);
-    let mut entries=Entries::default();
-    let mut work=vec![];
-    for input in [Input::Front(citing::delivery::Front{format:Some(format.into()),..Default::default()}),
-        Input::Typed{text:"lanterns".into(),number:1},Input::Library(Some(known::Library{reading:1}))] {
+pub(super) fn reviewed(engine: &Engine, format: &str) -> (PickerPreviewResult, PickerDraft) {
+    use citing::{Input, Out, Session, known};
+    let mut session = Session::new(1, Language::English, vec![]);
+    let mut entries = Entries::default();
+    let mut work = vec![];
+    for input in [
+        Input::Front(citing::delivery::Front {
+            format: Some(format.into()),
+            ..Default::default()
+        }),
+        Input::Typed {
+            text: "lanterns".into(),
+            number: 1,
+        },
+        Input::Library(Some(known::Library { reading: 1 })),
+    ] {
         work.extend(session.step(input));
     }
-    while let Some(effect)=work.pop(){
-        if let Out::Start(job,question)=effect {
-            let answer=known::answer(engine,&mut entries,&question,&Cancellation::default());
-            work.extend(session.step(Input::Answer{job,answer}));
+    while let Some(effect) = work.pop() {
+        if let Out::Start(job, question) = effect {
+            let answer = known::answer(engine, &mut entries, &question, &Cancellation::default());
+            work.extend(session.step(Input::Answer { job, answer }));
         }
     }
-    (session.known.citation_now().unwrap().shown.clone(),session.delivery_draft())
+    (
+        session.known.citation_now().unwrap().shown.clone(),
+        session.delivery_draft(),
+    )
 }

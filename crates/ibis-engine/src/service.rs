@@ -62,6 +62,7 @@ pub use bibfile::*;
 pub use choices::Choices;
 pub use clues::{ClueCandidate, CluesRequest, CluesResult};
 pub use document::BibliographyName;
+pub(crate) use document::CitedInField;
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, CitationPlace, CitedRevision, CorrectedCite, ExportRequest,
     ExportResult, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal,
@@ -73,7 +74,6 @@ pub use document::{
     UnresolvedPage, UnresolvedReason, Which, WithoutPdf, WordInsertion, WordParagraph, WordPlacement, WordSelection,
     WordStep, bibliography_files, citation_spaces, missing_work, plan_placement, plan_word_placement,
 };
-pub(crate) use document::CitedInField;
 pub(crate) use document::{DocumentCheck, OnlineDocument, OpenMark};
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub(crate) use project::same_file;
@@ -429,10 +429,9 @@ pub enum Reply {
     FindIn(health::Checked<FindInResult>),
     Quote(health::Checked<QuoteResult>),
     Highlights(health::Checked<HighlightsResult>),
-    Ability(health::Checked<ibis_core::contract::ability::ShownRows>),
+    Ability(health::Checked<ibis_core::contract::ability::AbilityAnswer>),
     PageImage(health::Checked<PageImageResult>),
     Share(Box<health::Checked<ShareResult>>),
-    Upload(Box<health::Checked<UploadResult>>),
     ExportBib(health::Checked<ExportBibResult>),
     Fields(FieldsResult),
     Placement(PlacementResult),
@@ -450,6 +449,7 @@ pub enum Reply {
     Archive(crate::online::ArchiveResult),
     NewWorks(crate::online::NewWorksResult),
     GrantReport(crate::online::GrantReportResult),
+    Carry(crate::write::carry::CarryResult),
     OpenAccess(crate::online::OpenAccessResult),
     Changes(crate::online::Suggestions),
     Bib(Box<crate::write::bibtools::BibResult>),
@@ -571,6 +571,15 @@ pub(crate) struct SearchTurn<'a> {
     pub only: Option<&'a ItemRef>,
     /// Find the sentence each result was found by.
     pub sentences: bool,
+}
+
+/// How this process reads documents, for what has no [`Engine`] at hand.
+static DOCUMENTS: std::sync::OnceLock<ibis_sources::document::DocumentReader> = std::sync::OnceLock::new();
+
+pub(crate) fn document_reader() -> Option<ibis_sources::document::DocumentReader> {
+    #[cfg(test)]
+    let _ = DOCUMENTS.set(ibis_sources::document::DocumentReader::in_process());
+    DOCUMENTS.get().cloned()
 }
 
 #[derive(Clone)]
@@ -855,7 +864,9 @@ impl Engine {
     /// an `ibis` executable started as `ibis __document` for each file.
     /// The engine never parses a document itself.
     pub fn with_document_reader(mut self, program: std::path::PathBuf) -> Self {
-        self.documents = Some(ibis_sources::document::DocumentReader::new(program));
+        let reader = ibis_sources::document::DocumentReader::new(program);
+        let _ = DOCUMENTS.set(reader.clone());
+        self.documents = Some(reader);
         self
     }
     /// Read documents in this process: tests only.

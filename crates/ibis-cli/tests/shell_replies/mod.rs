@@ -201,8 +201,11 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     assert_eq!(settings.version, ibis_core::VERSION);
     assert_eq!(settings.build_commit.as_deref(), ibis_engine::about::BUILD_COMMIT);
     let opened: PickerOpenResult = serde_json::from_value(reply("library-open")).unwrap();
-    assert!(matches!(opened.libraries[0].condition, PickerLibraryCondition::Ready | PickerLibraryCondition::Loading));
-    assert_eq!(reply("write-lookup")["outcome"]["status"],"committed");
+    assert!(matches!(
+        opened.libraries[0].condition,
+        PickerLibraryCondition::Ready | PickerLibraryCondition::Loading
+    ));
+    assert_eq!(reply("write-lookup")["outcome"]["status"], "committed");
     let paper: PickerPracticePaper = serde_json::from_value(reply("picker-practice-paper")).unwrap();
     assert_eq!(paper.citations, ["[1]"]);
     assert_eq!(paper.references.len(), 1);
@@ -210,7 +213,6 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     assert!(welcome.state.opening && welcome.state.question && welcome.state.first_run);
 
     assert_eq!(refusal("settings-change.refused").code, ErrorCode::SourceUnavailable);
-
 }
 
 /// The hand-written wire examples, by file name: each a transcript like the
@@ -411,6 +413,12 @@ impl Validator<'_> {
                     };
                     if !range.contains(&number) {
                         return Err(format!("{at}: {value} isn’t a {rule}"));
+                    }
+                }
+                "maxLength" => {
+                    let length = value.as_str().map_or(0, |text| text.chars().count() as u64);
+                    if rule.as_u64().is_none_or(|most| length > most) {
+                        return Err(format!("{at}: {value} is longer than {rule}"));
                     }
                 }
                 "pattern" => {

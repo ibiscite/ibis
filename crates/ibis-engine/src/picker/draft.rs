@@ -53,7 +53,6 @@ impl Origin {
     fn ordinary(&self) -> bool {
         *self == Self::default()
     }
-
 }
 
 /// One reference of a kept citation. A key in a file can move to another entry,

@@ -6,7 +6,7 @@
 //! block, so BibDesk and JabRef groups survive, and refuses to write a file
 //! the reader could not read back.
 
-mod merge;
+pub(super) mod merge;
 pub use super::files::RenamedFile;
 pub use super::saved::FreePdf;
 use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, change, files, saved};
@@ -15,6 +15,7 @@ use crate::request::{BibRequest, EntryFields, PersonName};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
+use ibis_core::contract::write::Claim;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, LibraryObject};
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use ibis_sources::bibtex_tools::{self as tools, Finding, FindingCode};
@@ -48,6 +49,9 @@ pub enum BibResult {
         /// PDFs the change saved, from the file's folder. They stay there.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pdfs: Vec<String>,
+        /// What became of each entry. Empty when the change is taken back whole.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        claims: Vec<Claim>,
     },
     /// Nothing was written, and why.
     Refused {
@@ -96,6 +100,7 @@ impl BibResult {
                 WriteStatus::Committed,
                 change.undo.as_ref().map(|token| token.as_str().to_owned()),
             ),
+            Self::Undone { claims, .. } if Claim::none_back(claims) => (WriteStatus::Refused, None),
             Self::Undone { .. } => (WriteStatus::Undone, None),
             Self::Refused { .. } => (WriteStatus::Refused, None),
         };
@@ -824,7 +829,7 @@ impl Engine {
         path: &Path,
         token: &Fingerprint,
         cancel: &Cancellation,
-    ) -> Result<Vec<String>, WriteError> {
+    ) -> Result<change::Undone, WriteError> {
         change::undo(&self.project_store()?, path, token, cancel)
     }
 
@@ -876,7 +881,7 @@ impl Engine {
                     bib_path(&path)?;
                 }
                 Ok(match self.undo_bib_file(&path, token, cancel) {
-                    Ok(pdfs) => BibResult::Undone { pdfs },
+                    Ok(change::Undone { pdfs, claims }) => BibResult::Undone { pdfs, claims },
                     Err(error) => refused(error),
                 })
             }
@@ -966,6 +971,21 @@ impl Engine {
         request: &BibRequest,
         cancel: &Cancellation,
     ) -> Result<Result<Plan, BibResult>, EngineError> {
+        let keyed = match request {
+            BibRequest::Fix {
+                missing_keys: true,
+                keys,
+                ..
+            } => {
+                if keys.is_some() {
+                    return Err(bad_input());
+                }
+                Some(self.keys_given(path, before)?)
+            }
+            _ => None,
+        };
+        // An entry without a key can't be read, so the rest starts from the file that has them.
+        let before = keyed.as_deref().unwrap_or(before);
         let refuse = |error| Ok(Err(refused_in(before, error)));
         let read = |text: &str| BibFile::read(text).map(|_| ()).map_err(bib::problem);
         if let Err(error) = read(before) {
@@ -1134,6 +1154,39 @@ impl Engine {
         Ok(Ok(plan))
     }
 
+    /// `text` with a key for each entry that has none: in the pattern the file
+    /// uses, and never one that another reference has, here or in an open library.
+    fn keys_given(&self, path: &Path, text: &str) -> Result<String, EngineError> {
+        let load = |text: &str| {
+            ibis_sources::load_text(
+                ibis_core::contract::LibraryId::digest(path.as_os_str().as_encoded_bytes()),
+                "library.bib",
+                text,
+            )
+            .map_err(|_| bad_input())
+        };
+        let mut taken: BTreeSet<String> = BTreeSet::new();
+        if let Ok(snapshot) = self.snapshot() {
+            let records = snapshot.objects().iter().filter_map(|object| object.object.as_record());
+            taken.extend(records.flat_map(|record| record.lookup_keys().map(str::to_lowercase).collect::<Vec<_>>()));
+        }
+        let style = KeyStyle::infer(load(text)?.snapshot.objects());
+        // Under names nobody writes, the entries can be read, and keys made from them.
+        let stand_in = |index: usize| format!("ibis-keyless-{index}");
+        let named = tools::with_keys(text, stand_in);
+        let fields: BTreeMap<String, CitableFields> = keyed(&load(&named)?).into_iter().collect();
+        let file = BibFile::read(&named);
+        Ok(tools::with_keys(text, |index| {
+            let empty = CitableFields::new(Default::default());
+            let fields = fields.get(&stand_in(index)).unwrap_or(&empty);
+            let key = style.key(fields, |key| {
+                taken.contains(&key.to_lowercase()) || file.as_ref().is_ok_and(|file| file.key_taken(key))
+            });
+            taken.insert(key.to_lowercase());
+            key
+        }))
+    }
+
     /// Show the change, or make it when `apply` names exactly this change.
     fn finish(
         &self,
@@ -1205,7 +1258,7 @@ impl Engine {
             };
             let written = self
                 .project_store()
-                .and_then(|store| merge::write(&store, path, before, merged, cancel));
+                .and_then(|store| merge::write(&store, change::Step::Merge, path, before, merged, cancel));
             return Ok(written.map_or_else(refused, |undo| {
                 change.undo = Some(undo);
                 BibResult::Applied(change)
@@ -1448,6 +1501,7 @@ mod tests {
             sort: false,
             files: false,
             pdfs: false,
+            missing_keys: false,
             set,
             apply,
         };
@@ -1650,6 +1704,7 @@ mod tests {
             sort: false,
             files: true,
             pdfs: false,
+            missing_keys: false,
             set: Vec::new(),
             apply,
         };
@@ -1782,7 +1837,7 @@ mod tests {
                 assert!(change::undo(&store, &path, &undos[earlier], &cancel).is_err());
             }
             let left = change::undo(&store, &path, undo, &cancel).unwrap_or_else(|error| panic!("{at}: {error:?}"));
-            assert_eq!(left, if at == 2 { vec!["free.pdf"] } else { vec![] });
+            assert_eq!(left.pdfs, if at == 2 { vec!["free.pdf"] } else { vec![] });
             assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), texts[at]);
             assert!(dir.join("free.pdf").exists());
             assert_eq!(dir.join("Atlas.pdf").exists(), at > 1);
@@ -1820,6 +1875,100 @@ mod tests {
         assert!(just_book.contains("Mist") && !just_book.contains("Suggested"));
         let just_note = ask(vec![book.id], Some(review.revision)).changes.diff;
         assert!(just_note.contains("Suggested") && !just_note.contains("Mist"));
+    }
+
+    #[test]
+    fn entries_without_a_key_get_one_nothing_else_has_and_undo_takes_it_back() {
+        let dir = crate::test_support::scratch().unwrap();
+        let path = dir.path().canonicalize().unwrap().join("refs.bib");
+        let text = "@book{vale2024,title={Harbour lanterns},author={Vale, Ada},year={2024}}\n\
+                    @book{fen2023,title={Cloud ladders},author={Fen, Mira},year={2023}}\n\n\
+                    @article{, title={Quiet orchards}, author={Vale, Bo}, year={2024}}\n\
+                    @article{\n  title = {Tide songs},\n  author = {Moss, Lee},\n  year = 2020\n}\n\
+                    @comment{kept, title={As it was}}\n";
+        std::fs::write(&path, text).unwrap();
+        let engine = Engine::new()
+            .unwrap()
+            .without_file_watches()
+            .with_online_settings(dir.path().join("settings.json"));
+        // Another open library has the next key already.
+        let other = dir.path().join("other.bib");
+        std::fs::write(
+            &other,
+            "@book{moss2020,title={Another},author={Moss, Kai},year={2020}}\n",
+        )
+        .unwrap();
+        engine.open_file(&other, &Cancellation::default()).unwrap();
+        let fix = |apply| {
+            let request = BibRequest::Fix {
+                path: path.clone(),
+                keys: None,
+                documents: Vec::new(),
+                journals: false,
+                capitals: false,
+                sort: false,
+                files: false,
+                pdfs: false,
+                missing_keys: true,
+                set: Vec::new(),
+                apply,
+            };
+            engine.bib(&request, &Cancellation::default()).unwrap()
+        };
+        let BibResult::Preview(shown) = fix(None) else { panic!() };
+        assert!(
+            shown.changes.diff.contains("-@article{, title={Quiet orchards}"),
+            "{}",
+            shown.changes.diff
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        let BibResult::Applied(done) = fix(Some(shown.changes.confirm)) else {
+            panic!()
+        };
+        let after = std::fs::read_to_string(&path).unwrap();
+        let file = BibFile::read(&after).unwrap();
+        let keys: Vec<_> = file.entries().iter().map(|entry| entry.key.to_lowercase()).collect();
+        assert_eq!(keys.len(), 4, "{after}");
+        assert!(keys[2].starts_with("vale2024") && keys[2] != "vale2024", "{after}");
+        assert!(keys[3].starts_with("moss2020") && keys[3] != "moss2020", "{after}");
+        assert!(after.contains("\n  title = {Tide songs},\n"), "{after}");
+        let undo = BibRequest::Undo {
+            path: path.clone(),
+            token: done.undo.unwrap(),
+        };
+        engine.bib(&undo, &Cancellation::default()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+
+    #[test]
+    fn two_entries_that_read_the_same_each_get_a_key() {
+        let dir = crate::test_support::scratch().unwrap();
+        let path = dir.path().canonicalize().unwrap().join("refs.bib");
+        let twin = "@book{, title={Tide songs}, author={Moss, Lee}, year={2020}}\n";
+        let text = twin.repeat(2);
+        std::fs::write(&path, &text).unwrap();
+        let engine = engine(dir.path());
+        let fix = |apply| {
+            let mut request = serde_json::json!({"action": "fix", "path": path, "missing_keys": true});
+            request["apply"] = serde_json::to_value(apply).unwrap();
+            let request = serde_json::from_value(request).unwrap();
+            change(engine.bib(&request, &Cancellation::default()).unwrap())
+        };
+        let done = fix(Some(fix(None::<Fingerprint>).changes.confirm));
+        let after = std::fs::read_to_string(&path).unwrap();
+        let keys: Vec<_> = BibFile::read(&after)
+            .unwrap()
+            .entries()
+            .iter()
+            .map(|entry| entry.key.clone())
+            .collect();
+        assert!(keys.len() == 2 && keys[0] != keys[1], "{after}");
+        let undo = BibRequest::Undo {
+            path: path.clone(),
+            token: done.undo.unwrap(),
+        };
+        engine.bib(&undo, &Cancellation::default()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }
 
     #[test]
@@ -1931,7 +2080,7 @@ mod tests {
             path: path.clone(),
             token: applied.undo.unwrap(),
         };
-        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { pdfs }) if pdfs.is_empty()));
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { pdfs, .. }) if pdfs.is_empty()));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
     }
 
@@ -1975,6 +2124,7 @@ mod tests {
             sort: true,
             files: false,
             pdfs: false,
+            missing_keys: false,
             set: Vec::new(),
             apply,
         };
@@ -2056,6 +2206,7 @@ mod tests {
             sort: false,
             files: false,
             pdfs: false,
+            missing_keys: false,
             set: Vec::new(),
             apply,
         });
@@ -2178,6 +2329,7 @@ mod tests {
             sort: true,
             files: false,
             pdfs: false,
+            missing_keys: false,
             set: Vec::new(),
             apply: None,
         };
@@ -2331,6 +2483,7 @@ mod tests {
             sort: false,
             files: false,
             pdfs: false,
+            missing_keys: false,
             set: Vec::new(),
             apply,
         };

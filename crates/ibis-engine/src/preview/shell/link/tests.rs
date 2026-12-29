@@ -340,7 +340,6 @@ fn an_unread_library_leaves_the_owner_open() {
     assert!(matches!(f.prepare(&mut view, &f.context(), true), Reply::Empty {}));
 }
 
-
 #[test]
 fn an_answer_holds_for_every_copy_of_a_pdf_until_two_places_disagree() {
     let f = Fixture::new("@book{a,title={Reed Lamps}}\n@book{b,title={Fen Harbors}}");
@@ -618,14 +617,10 @@ fn a_restored_zotero_link_reveals_its_item() {
     let external = f.confirm(&mut first);
     zotero("Invented Tides", &f.engine);
     let mut view = zotero_view(&f, title.clone());
-    let Reply::Linked {
-        reference,
-        zotero: true,
-        ..
-    } = f.prepare(&mut view, &f.context(), true)
-    else {
+    let Reply::Linked { reference, menu, .. } = f.prepare(&mut view, &f.context(), true) else {
         panic!()
     };
+    assert!(menu.iter().any(|row| row.action == Action::Zotero));
     assert_eq!(reference, external);
     let reply = view.act(Act::new(1, Action::Zotero), &mut f.context()).unwrap();
     assert!(

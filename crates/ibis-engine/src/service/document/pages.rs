@@ -99,6 +99,8 @@ pub struct UnresolvedPage {
 pub enum UnresolvedReason {
     /// No quotation stands beside the citation.
     NoQuotation,
+    /// It is not certain which quotation the citation is for.
+    QuotationUnclear,
     /// The citation names several references.
     SeveralReferences,
     /// The key does not name one reference.
@@ -557,6 +559,7 @@ fn corrected<'a>(
         Problem::QuotePageDiffers | Problem::QuotePageRange => return Err(SeveralPlaces),
         Problem::QuotePageUnknown => return Err(PagesUnknown),
         Problem::QuoteNotFound => return Err(NotFound),
+        Problem::QuoteUnclear => return Err(QuotationUnclear),
         Problem::QuoteSimilar | Problem::QuoteBeginning => return Err(Similar),
         _ => return Err(Unread),
     }
@@ -729,6 +732,7 @@ impl UnresolvedPage {
         let why = say(
             match self.reason {
                 NoQuotation => "home-pages-no-quotation",
+                QuotationUnclear => "home-pages-quotation-unclear",
                 SeveralReferences => "home-pages-several-references",
                 Reference => "home-pages-reference",
                 NotFound => "home-pages-not-found",

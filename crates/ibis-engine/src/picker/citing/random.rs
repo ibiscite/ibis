@@ -11,7 +11,7 @@ pub(super) struct Desk {
     engine: Engine,
     pub session: Session,
     jobs: Vec<(u64, Question)>,
-    late: Vec<(u64,Question)>,
+    late: Vec<(u64, Question)>,
     typed: u64,
     readings: u64,
     drawn: crate::picker::Entries,
@@ -33,7 +33,8 @@ impl Desk {
             folder: tempfile::tempdir().unwrap(),
             engine: Engine::new().unwrap(),
             session: Session::new(1, Language::English, Vec::new()),
-            jobs: Vec::new(), late:vec![],
+            jobs: Vec::new(),
+            late: vec![],
             typed: 0,
             readings: 0,
             drawn: Default::default(),
@@ -78,15 +79,21 @@ impl Desk {
         for out in self.session.step(input) {
             match out {
                 Out::Start(job, question) => {
-                    assert!(!matches!(question,Question::Lookup(_)), "no press allowed online work");
+                    assert!(!matches!(question, Question::Lookup(_)), "no press allowed online work");
                     self.jobs.push((job, question));
                 }
                 Out::Stop(job) => {
-                    if let Some(i)=self.jobs.iter().position(|(running,_)|*running==job){
+                    if let Some(i) = self.jobs.iter().position(|(running, _)| *running == job) {
                         self.late.push(self.jobs.remove(i));
                     }
                 }
-                Out::Paper(..) | Out::Stage(..) | Out::SaveEntry(..) | Out::Open(..) | Out::Formats(_) | Out::Remember(_) | Out::Task(_) => panic!("unexpected external action"),
+                Out::Paper(..)
+                | Out::Stage(..)
+                | Out::SaveEntry(..)
+                | Out::Open(..)
+                | Out::Formats(_)
+                | Out::Remember(_)
+                | Out::Task(_) => panic!("unexpected external action"),
                 Out::Save(kept) => self.saved = Some(kept),
                 Out::Deliver(order) => self.orders.push(order),
                 Out::SetField { text, replaces } => assert!(text.is_empty() && replaces == self.typed),
@@ -215,7 +222,7 @@ fn run(seed: u64) -> usize {
     let mut allowed: Option<Offer> = None;
     let mut added = 0;
     let mut grant: Option<Offer> = None;
-    let mut permitted=HashMap::<u64,Offer>::new();
+    let mut permitted = HashMap::<u64, Offer>::new();
     // The shelf as each order left.
     let mut sent: HashMap<u64, Vec<u64>> = HashMap::new();
     for step in 0..120 {
@@ -237,15 +244,17 @@ fn run(seed: u64) -> usize {
                 grant = None;
             }
             2 if !desk.late.is_empty() => {
-                let i=dice.roll(desk.late.len());
-                let (job,question)=desk.late.swap_remove(i);
+                let i = dice.roll(desk.late.len());
+                let (job, question) = desk.late.swap_remove(i);
                 // Do not prepare a cancelled ticket in place of the active one.
-                let answer=match question {
-                    Question::Citation(_)=>Answer::Citation(Err(crate::picker::refresh_failed(Language::English,None))),
-                    _=>known::answer(&desk.engine,&mut desk.drawn,&question,&Cancellation::default()),
+                let answer = match question {
+                    Question::Citation(_) => {
+                        Answer::Citation(Err(crate::picker::refresh_failed(Language::English, None)))
+                    }
+                    _ => known::answer(&desk.engine, &mut desk.drawn, &question, &Cancellation::default()),
                 };
-                desk.input(Input::Answer{job,answer});
-                answered=true;
+                desk.input(Input::Answer { job, answer });
+                answered = true;
             }
             2..=5 if !desk.jobs.is_empty() => {
                 let at = dice.roll(desk.jobs.len());
@@ -265,26 +274,26 @@ fn run(seed: u64) -> usize {
                 };
                 desk.input(Input::Receipt { order, outcome });
             }
-            9 if dice.roll(3)==0 => {
-                grant=None;
-                allowed=None;
-                let mut front=desk.session.known.front.clone();
-                front.pastes=!front.pastes;
-                front.refusal=(!front.pastes).then_some(ibis_core::destination::CopyReason::TargetChanged);
+            9 if dice.roll(3) == 0 => {
+                grant = None;
+                allowed = None;
+                let mut front = desk.session.known.front.clone();
+                front.pastes = !front.pastes;
+                front.refusal = (!front.pastes).then_some(ibis_core::destination::CopyReason::TargetChanged);
                 desk.input(Input::Front(front));
             }
-            8 if dice.roll(4)==0 => {
-                grant=None;
-                desk.input(Input::Press{opening:42,screen:desk.last,what:Press::Cite(Way::Main)});
+            8 if dice.roll(4) == 0 => {
+                grant = None;
+                desk.input(Input::Press {
+                    opening: 42,
+                    screen: desk.last,
+                    what: Press::Cite(Way::Main),
+                });
             }
             6 if dice.roll(3) == 0 => desk.read(&library(&mut dice)),
             _ => {
                 // Mostly the newest screen, sometimes an old one.
-                let back = if dice.roll(4) == 0 {
-                    dice.roll(screens.len())
-                } else {
-                    0
-                };
+                let back = if dice.roll(4) == 0 { dice.roll(screens.len()) } else { 0 };
                 let screen = screens[screens.len() - 1 - back].clone();
                 let rows: Vec<_> = screen.shown.picks.iter().map(|pick| pick.row.id.clone()).collect();
                 let token = dice.pick(&screen.citation).map(|cite| cite.token.clone());
@@ -308,20 +317,22 @@ fn run(seed: u64) -> usize {
                     press,
                     Press::Remove(_) | Press::Backspace | Press::Undo | Press::Redo | Press::Again(false)
                 );
-                grant=match &press {
+                grant = match &press {
                     Press::Cite(_) => screen.shown.offer.clone(),
-                    Press::Again(true) => screen.shown.unknown.and_then(|id|permitted.get(&id).cloned()),
-                    Press::CiteRow(id,_) => screen.shown.offer.clone().map(|mut offer|{
-                        let pick=screen.shown.picks.iter().find(|p| &p.row.id==id).unwrap();
-                        if screen.shown.marked_typed { offer.works.pop(); }
-                        if !offer.works.iter().any(|w| &w.item==id) {
-                            let mut work=view::Work::of(&pick.row);
-                            work.proposed=pick.page.clone();
+                    Press::Again(true) => screen.shown.unknown.and_then(|id| permitted.get(&id).cloned()),
+                    Press::CiteRow(id, _) => screen.shown.offer.clone().map(|mut offer| {
+                        let pick = screen.shown.picks.iter().find(|p| &p.row.id == id).unwrap();
+                        if screen.shown.marked_typed {
+                            offer.works.pop();
+                        }
+                        if !offer.works.iter().any(|w| &w.item == id) {
+                            let mut work = view::Work::of(&pick.row);
+                            work.proposed = pick.page.clone();
                             offer.works.push(work);
                         }
                         offer
                     }),
-                    _=>None,
+                    _ => None,
                 };
                 allowed = matches!(press, Press::Add)
                     .then(|| screen.shown.offer.clone())
@@ -361,15 +372,29 @@ fn run(seed: u64) -> usize {
             );
         }
         if let Some(order) = desk.orders.get(orders) {
-            let expected=grant.take().unwrap_or_else(||panic!("{place}: a citation went without a press"));
-            assert_eq!(desk.session.sent().map(|s|&s.offer),Some(&expected),"{place}");
-            assert!(desk.session.still_offered(order),"{place}");
-            let prepared = desk.engine.citations().prepared(crate::citations::SessionId::PICKER,&order.ticket,&order.content_hash).unwrap();
-            assert_eq!(prepared.items(),expected.works.iter().map(|work|work.item.clone()).collect::<Vec<_>>(),"{place}");
-            let result=prepared.result();
-            assert!(result.copy_content(expected.works.len()).is_some(),"{place}");
-            assert_eq!(desk.session.known.citation_now().unwrap().shown.text,result.text,"{place}");
-            permitted.insert(order.id,expected);
+            let expected = grant
+                .take()
+                .unwrap_or_else(|| panic!("{place}: a citation went without a press"));
+            assert_eq!(desk.session.sent().map(|s| &s.offer), Some(&expected), "{place}");
+            assert!(desk.session.still_offered(order), "{place}");
+            let prepared = desk
+                .engine
+                .citations()
+                .prepared(crate::citations::SessionId::PICKER, &order.ticket, &order.content_hash)
+                .unwrap();
+            assert_eq!(
+                prepared.items(),
+                expected.works.iter().map(|work| work.item.clone()).collect::<Vec<_>>(),
+                "{place}"
+            );
+            let result = prepared.result();
+            assert!(result.copy_content(expected.works.len()).is_some(), "{place}");
+            assert_eq!(
+                desk.session.known.citation_now().unwrap().shown.text,
+                result.text,
+                "{place}"
+            );
+            permitted.insert(order.id, expected);
             assert_eq!(desk.orders.len(), orders + 1, "{place}: two at once");
             assert!(sent.insert(order.id, now).is_none(), "{place}: one order went twice");
         }
