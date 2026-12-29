@@ -74,7 +74,7 @@ internal sealed record PickerOperations(
     Func<Task<bool>> CheckDocument,
     Func<PickerTaskWord, Task<bool>> Word,
     Func<PickerTaskPracticeComplete, bool> PracticeComplete,
-    Action Reload, Action ResetPosition, Action Help, Action Close)
+    Func<Task<bool>> Reload, Action ResetPosition, Action Help, Action Close)
 {
     internal async Task<PickerOutcome> Perform(PickerTaskNews news)
     {
@@ -102,7 +102,7 @@ internal sealed record PickerOperations(
             case PickerTaskWord word: return Finished(await Word(word));
             case PickerTaskCheckDocument: return Finished(await CheckDocument());
             case PickerTaskPracticeComplete practice: return Finished(PracticeComplete(practice));
-            case PickerTaskReload: Reload(); break;
+            case PickerTaskReload: return Finished(await Reload());
             case PickerTaskResetPosition: ResetPosition(); break;
             case PickerTaskHelp: Help(); break;
             case PickerTaskClose: Close(); break;

@@ -230,7 +230,12 @@ public sealed partial class PickerWindow
         return true;
     }
 
-    private void OpenAddReference() => OpenIbisWindow()?.AddReference();
+    private bool OpenAddReference()
+    {
+        if (OpenIbisWindow() is not { } home) return false;
+        home.AddReference();
+        return true;
+    }
 
     /// <summary>A PDF dropped somewhere else in Ibis is looked up in the picker.</summary>
     private void LookUp(string path)

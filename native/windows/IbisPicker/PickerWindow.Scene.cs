@@ -78,9 +78,7 @@ public sealed partial class PickerWindow
         else
             ShowResults(shown);
         ShowPrompt(shown?.Field.Prompt ?? SettingsDeclaration.Text("search"));
-        Searching.IsActive = shown?.Searching is true;
-        Searching.Visibility = Shown(Searching.IsActive);
-        AutomationProperties.SetName(Searching, Search.PlaceholderText);
+        ShowProgress();
         ShowButtons(SearchTools, Named(shown?.SearchTools));
         SearchTools.Visibility = Shown(SearchTools.Children.Count > 0);
         ShowFilters(shown?.Filters ?? []);
@@ -108,6 +106,13 @@ public sealed partial class PickerWindow
         else
             Search.Select(set.Text.Length, 0);
         searchSelectionIsSeeded = set.Selected;
+    }
+
+    private void ShowProgress()
+    {
+        Searching.IsActive = opening || scene?.Searching is true || catalog?.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Loading;
+        Searching.Visibility = Shown(Searching.IsActive);
+        AutomationProperties.SetName(Searching, Search.PlaceholderText);
     }
 
     private void ShowPrompt(string prompt)
@@ -270,6 +275,8 @@ public sealed partial class PickerWindow
         MainIcon.Visibility = Shown(MainIcon.Glyph.Length > 0);
         MainCap.Visibility = Shown(main.Keys.Any(key => PickerKeys.Written(key) == "Return"));
         Describe(MainButton, main, main.Keys.FirstOrDefault() is { } key ? PickerKeys.Shown(key) : "");
+        if (main.Id == "cite" && Named("copy") is { Off: null, Keys: [var copyKey, ..] } copy)
+            ToolTipService.SetToolTip(MainButton, $"{ToolTipService.GetToolTip(MainButton)}\n{copy.Label} ({PickerKeys.Shown(copyKey)})");
     }
 
     // The bands, from the search down

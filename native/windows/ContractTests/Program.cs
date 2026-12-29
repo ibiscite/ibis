@@ -615,7 +615,7 @@ static async Task CheckPickerMessages()
         SaveFile: _ => Task.FromResult<string?>(Called() ? "test.pdf" : null),
         Settings: _ => Called(), Permission: _ => Try(), Home: _ => Called(), Chosen: _ => Called(),
         ChooseLibrary: Try, CheckDocument: Try, Word: _ => Try(), PracticeComplete: _ => Called(),
-        Reload: Run, ResetPosition: Run, Help: Run, Close: Run);
+        Reload: Try, ResetPosition: Run, Help: Run, Close: Run);
 
     foreach (var mode in new[] { "success", "failure", "retired" })
     {
@@ -648,6 +648,10 @@ static async Task CheckPickerMessages()
     }
     fail = false;
     calls = 0;
+    var refused = actions with { Word = _ => Task.FromResult(false), Reload = () => Task.FromResult(false) };
+    foreach (var request in tasks.Where(t => t.Task is PickerTaskWord or PickerTaskReload))
+        if (await refused.Perform(request) is not PickerOutcomeFailed)
+            throw new Exception("A refused task must not be reported as done.");
     var drag = (PickerTaskDrag)tasks.Single(t => t.Task is PickerTaskDrag).Task;
     var source = new PickerDragSource(content => { Called(); return content == drag.Content; });
     if (source.Supply(drag) || source.Ready.IsCompleted || calls != 0 ||

@@ -96,7 +96,7 @@ public sealed partial class PickerWindow
             Home: page =>
             {
                 if (page == "cited-since-opening") return OpenIbisWindow(new HomeLibraryListIdCitedSinceOpening()) is not null;
-                if (page == "add-reference") { OpenAddReference(); return true; }
+                if (page == "add-reference") return OpenAddReference();
                 if (page == "check-library" && Named("cmd-CheckLibrary") is { } command &&
                     OpenIbisWindow(checkLibrary: true) is { } window)
                 {
@@ -137,12 +137,12 @@ public sealed partial class PickerWindow
                     notificationArea?.Notify(SettingsDeclaration.Text("picker-word-not-done"));
                     return false;
                 }
-                var report = await WordPane.DocumentAsync(request, target.Window, document?.Identity, closing.Token);
+                var (ok, report) = await WordPane.DocumentAsync(request, target.Window, document?.Identity, closing.Token);
                 notificationArea?.Notify(report);
-                return true;
+                return ok;
             },
             PracticeComplete: EndPractice,
-            Reload: ReloadLibrary,
+            Reload: TryReloadLibrary,
             ResetPosition: () => PlacePopup(Handle, reset: true),
             Help: () => ShowSettingsPage(SettingsPageId.Shortcuts),
             Close: () => DismissPopup(returnFocus: true));

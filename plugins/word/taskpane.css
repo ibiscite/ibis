@@ -122,31 +122,6 @@ fluent-listbox.rows { border: 0; box-shadow: none; min-inline-size: 0; grid-temp
 .picker-notes { grid-column: 1 / -1; display: grid; gap: 4px; }
 /* The Cite view says what it does and how to begin until there is a search to show. */
 .scroller:has(#results:not([hidden]), #search-empty:not([hidden])) :is(#search-hint, #cited) { display: none; }
-.scroller:has(#suggestion:not([hidden])) #search-hint { display: none; }
-/* A passage just highlighted in Zotero, as the desktop pickers show it. */
-.suggestion {
-  display: grid;
-  gap: 4px;
-  margin-block-end: 12px;
-  padding: 8px 12px;
-  border-radius: var(--borderRadiusMedium);
-  background: var(--colorNeutralBackground3);
-}
-.suggestion-excerpt {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  color: var(--colorNeutralForeground2);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-.suggestion-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-/* Leading, the card holds the highlight Return cites; the row below waits unhighlighted. */
-.suggestion.leading {
-  background: var(--colorNeutralBackground1Selected);
-  outline: var(--strokeWidthThick) solid var(--colorBrandStroke1);
-  outline-offset: -2px;
-}
 .getting-started {
   display: grid;
   justify-items: center;
@@ -260,15 +235,16 @@ kbd {
   line-height: var(--lineHeightBase200);
   font-weight: var(--fontWeightSemibold);
 }
-.basket-item {
+.basket-item, .typed-item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: 4px 4px 4px 12px;
   border-radius: var(--borderRadiusMedium);
   background: var(--colorNeutralBackground3);
 }
-.basket-item .row-copy { flex: 1; }
+.basket-item .row-copy, .typed-item .row-copy { flex: 1; white-space: normal; }
 .setting { display: grid; gap: 4px; min-inline-size: 0; }
 .setting > label { display: flex; align-items: center; gap: 4px; }
 .setting > fluent-dropdown { min-inline-size: 0; }
@@ -396,3 +372,10 @@ kbd {
   min-width: 0;
   font: inherit;
 }
+
+.picker-speech { position: absolute; clip-path: inset(50%); }
+.picker-notes pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.scroller:has(.picker-notes:not(:empty)) #search-hint { display: none; }
+.picker-notes .row-meta { white-space: normal; overflow-wrap: anywhere; }
+#cite[data-text-size="smaller"] { zoom: 0.9; }
+#cite[data-text-size="larger"] { zoom: 1.15; }

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { leftToSettle } from "./client.mjs";
-import { resultKey, watchQuery, paneRequest, pickerSession } from "./session.mjs";
+import { sceneKey, watchQuery, paneRequest, pickerSession } from "./session.mjs";
 
 test("a finished write says everything it left, in one order", () => {
   const say = { edited: count => `edited ${count}`, held: count => `held ${count}`, list: () => "list", library: () => "library" };
@@ -59,27 +59,18 @@ test("RPC and the change stream cannot follow redirects or leave the pane origin
   }
 });
 
-test("result navigation leaves composition, native Copy and Office Undo alone", () => {
-  for (const [event, action] of [
-    [{ key: "ArrowDown" }, { touch: "move", steps: 1 }],
-    [{ key: "ArrowUp" }, { touch: "move", steps: -1 }],
-    [{ key: "ArrowUp", shiftKey: true }, null],
-    [{ key: "Enter" }, "choose"], [{ key: "Enter", repeat: true }, null],
-    [{ key: "Enter", altKey: true }, null], [{ key: "F10", shiftKey: true, isComposing: true }, null],
-    [{ key: "Escape", keyCode: 229 }, null], [{ key: "F10", shiftKey: true }, "commands"],
-    [{ key: "Enter", isComposing: true }, null], [{ key: "ArrowUp", keyCode: 229 }, null],
-    [{ key: "z", metaKey: true }, null], [{ key: "z", ctrlKey: true }, null],
-    [{ key: "c", ctrlKey: true }, null], [{ key: "c", metaKey: true }, null],
-  ]) assert.deepEqual(resultKey(event, 17), action);
-});
-
-test("Command and Ctrl with Return open the paper once and never reach Word", () => {
-  for (const [held, action] of [
-    [{ ctrlKey: true }, "open"], [{ metaKey: true }, "open"],
-    [{ ctrlKey: true, repeat: true }, "nothing"], [{ metaKey: true, repeat: true }, "nothing"],
-    [{ ctrlKey: true, shiftKey: true }, "nothing"], [{ ctrlKey: true, altKey: true }, null],
-    [{ ctrlKey: true, isComposing: true }, null],
-  ]) assert.equal(resultKey({ key: "Enter", ...held }), action, JSON.stringify(held));
+test("Return follows the visible binding, never a question, composition or held key", () => {
+  const enter = {key:"Enter"};
+  const add = {id:"finish-details", keys:[{key:"Return", modifiers:["shift"]}]};
+  const insert = {id:"cite", keys:[{key:"Return", modifiers:[]}]};
+  assert.equal(sceneKey(enter,[insert]), insert);
+  assert.equal(sceneKey({...enter,shiftKey:true},[insert,add]), add);
+  for (const guard of [{repeat:true},{ctrlKey:true},{isComposing:true},{keyCode:229},{altKey:true}])
+    assert.equal(sceneKey({...enter,...guard},[insert,add]), undefined);
+  assert.equal(sceneKey(enter,[{id:"enable-online",keys:[]}]), undefined);
+  assert.equal(sceneKey(enter,[{...insert,off:"waiting"}]), undefined);
+  const zoom = {id:"larger", keys:[{key:"+", modifiers:["control"]}]};
+  assert.equal(sceneKey({key:"+",ctrlKey:true,shiftKey:true},[zoom]), zoom);
 });
 
 test("search only receives the committed IME text in either WebView event order", () => {
@@ -95,20 +86,23 @@ test("search only receives the committed IME text in either WebView event order"
   assert.deepEqual(sent, ["海", "海岸"]);
 });
 
-function paneSession(write) {
+function paneSession(write, {refuse = false, failed = assert.fail, draw: redraw = () => {}} = {}) {
   let push;
   const body = new ReadableStream({start(controller) {
     push = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
   }});
   const receipts = [];
   const pane = pickerSession(() => ({}), async (_, {frame}) => {
-    if (frame.method === "picker/done") receipts.push(frame.params.outcome.effect);
+    if (frame.method === "picker/done") {
+      receipts.push(frame.params.outcome.effect ?? frame.params.outcome);
+      if (refuse) throw Error("refused");
+    }
     return {jsonrpc:"2.0", id:frame.id, result:{revision:1, scene:3}};
   }, "offline", {follow: async () => ({ok:true,body})});
-  pane.watch({draw() {}, failed: assert.fail, write});
+  pane.watch({draw:redraw, failed, write});
   const press = () => pane.act({opening:1, number:1}, {touch:"button",id:"cite"});
   const draw = (number, state) => push({kind:"scene", scene:{opening:1, number, pane:state, field:{}}});
-  const task = () => push({kind:"task", task:{opening:1, id:"first", task:{task:"deliver",delivery:{word:{}}}}});
+  const task = (task = {task:"deliver",delivery:{word:{}}}) => push({kind:"task", task:{opening:1, id:"first", task}});
   return {pane, press, draw, task, receipts};
 }
 
@@ -168,4 +162,57 @@ test("an expired Word write cannot start late and a write already begun stays un
     await assert.rejects(done, started ? {unconfirmed:true} : {code:"nothing-added"});
     pane.close();
   }
+});
+
+
+test("a missing handler cannot report that a task succeeded", async () => {
+  for (const item of [{task:"chosen", works:[]}, {task:"close"}, {task:"save-file"}]) {
+    const {pane, task, receipts} = paneSession(assert.fail);
+    await pane.open();
+    task(item);
+    await new Promise(setImmediate);
+    assert.deepEqual(receipts, [{outcome:"failed"}]);
+    pane.close();
+  }
+});
+
+test("a rejected failure report leaves the draft open for the next drawing", async () => {
+  const seen = [];
+  const {pane, task, draw} = paneSession(assert.fail, {
+    refuse:true, failed:error => seen.push(error.message), draw:scene => seen.push(scene.number),
+  });
+  await pane.open();
+  task({task:"save-file"});
+  draw(2);
+  await new Promise(setImmediate);
+  assert.deepEqual(seen, ["refused", 2]);
+  pane.close();
+});
+
+test("reload keeps the session, draft and newest typing and refuses the old drawing", async () => {
+  const frames = [];
+  const loading = Promise.withResolvers();
+  let push, value = "Estuary";
+  const body = new ReadableStream({start(controller) {
+    push = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+  }});
+  const pane = pickerSession(() => ({summoned:true}), async (_, {session,frame}) => {
+    frames.push({session,...frame});
+    if (frame.params.reload) await loading.promise;
+    return {jsonrpc:"2.0", id:frame.id, result:{revision:frame.params.reload ? 2 : 1}};
+  }, "offline", {follow: async () => ({ok:true,body})});
+  pane.watch({draw:assert.fail, failed:assert.fail, query:()=>value});
+  await pane.open();
+  push({kind:"task", task:{opening:1,id:"refresh",task:{task:"reload"}}});
+  await new Promise(setImmediate);
+  value = "Estuary tides";
+  await pane.type(value);
+  loading.resolve();
+  await new Promise(setImmediate);
+  assert.equal(frames[0].session, frames[1].session);
+  assert.deepEqual(frames[1].params,{reload:true,resume:true,summoned:false});
+  assert.deepEqual(frames[2].params,{opening:2,number:1,text:value});
+  assert.deepEqual(frames[3].params,{id:"refresh",outcome:{outcome:"done"}});
+  await assert.rejects(pane.press({opening:1,number:1},{touch:"button",id:"cite"}),/offline/);
+  pane.close();
 });

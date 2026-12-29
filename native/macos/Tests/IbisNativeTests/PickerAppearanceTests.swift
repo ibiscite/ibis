@@ -45,7 +45,7 @@ final class PickerAppearanceTests: XCTestCase {
     }
 
     @MainActor
-    func testRowActionsKeepTheTitleFrameWhenShown() async throws {
+    func testHighlightKeepsTheTitleFrame() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let row = PickerRow(about: nil, authorCount: 0, authors: [], bylines: [], citation: nil, citationKey: nil,
@@ -60,8 +60,8 @@ final class PickerAppearanceTests: XCTestCase {
         func titleFrame(textSize: TextSize, selected: Bool,
                         earlyHeight: CGFloat? = nil) async throws -> CGRect {
             let result = ResultRow(row: row, highlighted: selected, emphasized: selected, added: false,
-                                   note: nil, number: nil, size: .small,
-                                   marksColumns: true, actions: RowActions(toggle: {}, peek: {}))
+                                   note: nil, size: .small,
+                                   marksColumns: true)
             var frame: CGRect?
             let scale = PickerScale(textSize)
             let width = CGFloat(LayoutTokens.pickerMacWidth) - scale.titleInset

@@ -273,8 +273,9 @@ test("a quotation never lands beside another work that took its paper's key", { 
 test("a page that conflicts with the citation stays out of the next one", { skip }, async () => {
   const page = await pane();
   await search(page, "vale lanterns");
+  await page.locator('.typed-item [data-action="details"]').click();
   await page.locator("#locator .locator-value input").fill("3");
-  await page.locator("#add").click();
+  await page.locator('[data-action="finish-details"]').click();
   await idle(page);
   await search(page, "vale lanterns");
   await page.locator("#find-pdf").click();

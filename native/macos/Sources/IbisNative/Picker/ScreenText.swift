@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import UniformTypeIdentifiers
 import Vision
 
@@ -7,20 +8,54 @@ enum ScreenText {
         NSPasteboard.general.types?.first { UTType($0.rawValue)?.conforms(to: .image) == true }
     }
 
-    // Advertised types are metadata. No pasteboard data is fetched until the fix runs.
-    @MainActor static var hasCopiedImage: Bool { copiedImageType != nil }
-
-    @MainActor static func readCopiedImage() async throws -> [String]? {
+    @MainActor static func capture() async throws -> [String]? {
+        if ScreenSnip.canCapture {
+            guard let image = try await ScreenSnip().capture() else { return nil }
+            return try await read(image)
+        }
+        ScreenSnip.requestAccessOnce()
+        let board = NSPasteboard.general
+        let count = board.changeCount
+        let type = copiedImageType
+        let alert = NSAlert()
+        alert.messageText = PickerWords.text(.settingsScreenAccess)
+        alert.informativeText = PickerWords.text(.settingsScreenAccessLine)
+        alert.addButton(withTitle: PickerWords.text(.allowScreenRecording))
+        alert.addButton(withTitle: PickerWords.text(.cancel))
+        if type != nil { alert.addButton(withTitle: PickerWords.text(.useCopiedScreenshot)) }
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            if !NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) {
+                throw CocoaError(.fileReadUnknown)
+            }
+            return nil
+        case .alertThirdButtonReturn: break
+        default: return nil
+        }
         // Read image bytes only. A copied file URL is not a copied screenshot.
         let image: CGImage? = autoreleasepool {
-            let clipboard = NSPasteboard.general
-            guard let type = copiedImageType, let data = clipboard.data(forType: type) else {
+            guard let type, board.changeCount == count, let data = board.data(forType: type),
+                  board.changeCount == count else {
                 return nil
             }
             return NSImage(data: data)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         }
-        guard let image else { return nil }
+        guard let image else { throw CocoaError(.fileReadCorruptFile) }
         return try await read(image)
+    }
+
+    static func loadPhoto(_ url: URL) async throws -> CGImage {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard url.isFileURL, let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0, size <= 64 * 1024 * 1024,
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 4096
+              ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
+        return image
     }
 
     static func read(_ image: CGImage) async throws -> [String] {

@@ -58,6 +58,7 @@ final class SceneDriver: ObservableObject {
     private var typed: UInt64 = 0
     private var assigned: UInt64?
     private var capture: PickerTouch?
+    private var openingSelection: String?
     private var textTarget: AccessibilityWindow.TextDestination?
     private var received = Set<DeliveryId>()
     private var drags: [String: AsyncStream<PickerDragResult>.Continuation] = [:]
@@ -120,6 +121,7 @@ final class SceneDriver: ObservableObject {
         typed = 0
         assigned = nil
         capture = nil
+        openingSelection = nil
         if !reload {
             textTarget = nil
             destinationDocument = nil
@@ -170,6 +172,7 @@ final class SceneDriver: ObservableObject {
                 let link = ibis_native_take_text(1, &text, text.count)
                 if typed == 0, count > 0 {
                     capture = .selected(text: selected)
+                    openingSelection = selected
                 } else if link > 0, choice?.enabled == true {
                     capture = .browser(url: String(decoding: text.prefix(link), as: UTF8.self))
                 }
@@ -180,6 +183,7 @@ final class SceneDriver: ObservableObject {
             if !reload, let destination, editor == nil, choose == nil, practice == nil {
                 if destination.bundleIdentifier?.lowercased() == "com.microsoft.word" {
                     capture = nil
+                    openingSelection = nil
                     offer = await window?.word?.offer() ?? .unavailable
                     guard generation == openingGeneration, window?.pickerIsOpen == true else { return }
                 } else if writer == nil, destination.bundleIdentifier?.lowercased() != "org.libreoffice.script",
@@ -206,6 +210,7 @@ final class SceneDriver: ObservableObject {
                 let result = try await engine.open(ask)
                 guard generation == openingGeneration else { return }
                 catalog = result
+                textSize = result.textSize
                 if practice != nil { practiceProgress?(.opened) }
                 if result.libraries.first?.condition == .loading {
                     Task {
@@ -310,6 +315,11 @@ final class SceneDriver: ObservableObject {
     }
 
     private func perform(_ news: PickerTaskNews) async {
+        func run(_ action: (() -> Void)?) -> PickerOutcome {
+            guard let action else { return .failed }
+            action()
+            return .done
+        }
         var outcome = PickerOutcome.done
         switch news.task {
         case let .deliver(delivery):
@@ -341,15 +351,20 @@ final class SceneDriver: ObservableObject {
                 }
                 if !receipt { outcome = .failed }
             } else { outcome = .failed }
-        case .reload: reload()
-        case .resetPosition: window?.place(reset: true)
-        case .close: window?.dismiss(forDelivery: true)
-        case .chooseLibrary: window?.chooseLibrary(nil)
+        case .reload:
+            reload()
+            await opening?.value
+            if catalog == nil { outcome = .failed }
+        case .resetPosition: outcome = run(window.map { panel in { panel.place(reset: true) } })
+        case .close: outcome = run(window.map { panel in { panel.dismiss(forDelivery: true) } })
+        case .chooseLibrary: outcome = run(window.map { panel in { panel.chooseLibrary(nil) } })
         case let .saveFile(name, replace, title):
             let dialog = NSSavePanel()
             dialog.title = title
             dialog.nameFieldStringValue = name
-            let response = await dialog.begin()
+            guard let window, window.isVisible else { outcome = .failed; break }
+            let response = await dialog.beginSheetModal(for: window)
+            guard news.opening == scene?.opening else { outcome = .failed; break }
             if response == .OK, let url = dialog.url, replace || !FileManager.default.fileExists(atPath: url.path) {
                 outcome = .chosen(path: url.path)
             } else { outcome = .chosen(path: nil) }
@@ -357,15 +372,17 @@ final class SceneDriver: ObservableObject {
             let dialog = NSOpenPanel()
             dialog.title = title
             dialog.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
-            let response = await dialog.begin()
+            guard let window, window.isVisible else { outcome = .failed; break }
+            let response = await dialog.beginSheetModal(for: window)
+            guard news.opening == scene?.opening else { outcome = .failed; break }
             outcome = .chosen(path: response == .OK ? dialog.url?.path : nil)
-        case .help: window?.showShortcuts?()
-        case .settings: window?.openSettings?()
-        case .home("added-by-ai"): window?.reviewAdditions?()
-        case .home("library"): window?.openHome?([])
-        case .home("cited-since-opening"): showCited?()
-        case .home("check-library"): checkLibrary?()
-        case .home("add-reference"): addReference?()
+        case .help: outcome = run(window?.showShortcuts)
+        case .settings(nil): outcome = run(window?.openSettings)
+        case .home("added-by-ai"): outcome = run(window?.reviewAdditions)
+        case .home("library"): outcome = run(window?.openHome.map { open in { open([]) } })
+        case .home("cited-since-opening"): outcome = run(showCited)
+        case .home("check-library"): outcome = run(checkLibrary)
+        case .home("add-reference"): outcome = run(addReference)
         case let .word(command, format):
             guard let window, window.isVisible, !window.changedTarget, !window.suspended,
                   let target = window.target, let destination = window.word else { outcome = .failed; break }
@@ -378,26 +395,51 @@ final class SceneDriver: ObservableObject {
                 outcome = .failed
                 break
             }
-            WordPane.shared.document(command, format: format, destination: destination) { NoticeHUD.shared.show($0) }
+            outcome = await withCheckedContinuation { reply in
+                WordPane.shared.document(command, format: format, destination: destination) { ok in
+                    reply.resume(returning: ok ? .done : .failed)
+                }
+            }
         case .checkDocument:
             let dialog = NSOpenPanel()
             dialog.allowedContentTypes = (catalog?.documentExtensions ?? []).compactMap { UTType(filenameExtension: $0) }
-            if await dialog.begin() == .OK, let path = dialog.url, news.opening == scene?.opening {
-                checkDocument?(path)
+            guard let window, window.isVisible, let checkDocument,
+                  await dialog.beginSheetModal(for: window) == .OK, let path = dialog.url,
+                  news.opening == scene?.opening else { outcome = .failed; break }
+            checkDocument(path)
+        case .capture(.selection):
+            if let openingSelection, window?.changedTarget == false, window?.isVisible == true {
+                outcome = .text(text: openingSelection)
+            } else { outcome = .failed }
+        case .capture(.screen), .capture(.photo):
+            guard let window, window.isVisible else { outcome = .failed; break }
+            let lines: [String]?
+            if case .capture(.photo) = news.task {
+                let dialog = NSOpenPanel()
+                dialog.allowedContentTypes = [.image]
+                guard await dialog.beginSheetModal(for: window) == .OK, let url = dialog.url,
+                      let image = try? await ScreenText.loadPhoto(url) else { outcome = .failed; break }
+                lines = try? await ScreenText.read(image)
+            } else {
+                lines = try? await ScreenText.capture()
             }
+            if let lines, !lines.isEmpty, news.opening == scene?.opening, window.isVisible {
+                outcome = .text(text: lines.joined(separator: "\n"))
+            } else { outcome = .failed }
         case .capture(.clipboard):
             let board = NSPasteboard.general
             if let guardCount = news.clipboardGuard, guardCount == UInt64(board.changeCount),
-               let text = board.string(forType: .string), guardCount == UInt64(board.changeCount) {
+               let text = board.string(forType: .string), !text.isEmpty, guardCount == UInt64(board.changeCount) {
                 outcome = .text(text: text)
             } else { outcome = .failed }
         case let .chosen(works):
-            window?.dismiss(forDelivery: true)
-            window?.openHome?(works.map(\.item))
+            guard !works.isEmpty, let window, let open = window.openHome else { outcome = .failed; break }
+            window.dismiss(forDelivery: true)
+            open(works.map(\.item))
         case let .practiceComplete(text, items):
-            practiceProgress?(.submitted)
-            if items == citation.map(\.item) {
-                practiceCompleted?(text, citation.map(\.practiceItem))
+            if items == citation.map(\.item), let practiceCompleted {
+                practiceProgress?(.submitted)
+                practiceCompleted(text, citation.map(\.practiceItem))
             } else { outcome = .failed }
         case let .read(item, printed, words):
             if let scene, let read = window?.openReader, window?.isVisible == true,
@@ -414,6 +456,12 @@ final class SceneDriver: ObservableObject {
             }
             if pane.isEmpty || !NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!) {
                 outcome = .failed
+            }
+        case let .reveal(uri):
+            guard let url = URL(string: uri), url.isFileURL, FileManager.default.fileExists(atPath: url.path),
+                  NSWorkspace.shared.selectFile(url.path, inFileViewerRootedAtPath: "") else {
+                outcome = .failed
+                break
             }
         case let .open(page, uri):
             if var target = URLComponents(string: uri), ["https", "http", "file", "zotero"].contains(target.scheme ?? "") {

@@ -1,46 +1,27 @@
 import AppKit
 import SwiftUI
 
-/// The one keycap: the help window, the hold-⌘ hints and Commands all draw keys with it.
+/// The one keycap: the help window, the picker and Commands all draw keys with it.
 struct PickerKeycap: View {
     @Environment(\.pickerLayout) private var scale
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
     let glyph: String
-    var selected = false
-    /// The cap's fill on glass, and the shade it takes on a selected row; the
-    /// review pictures check the glyph's contrast on both.
-    private static let fill = 0.72
-    private static let selectedShade = 0.32
 
     var body: some View {
         // A step below the text beside it, so the cap reads as a key and not a word.
         Text(verbatim: glyph)
             .font(scale.font(.subheadline).weight(.medium))
-            .foregroundStyle(MacLayout.selectionInk(selected, otherwise: Color(nsColor: .labelColor)))
+            .foregroundStyle(Color(nsColor: .labelColor))
             .padding(.horizontal, scale.tightSpacing)
             .frame(minWidth: scale.keyMinWidth)
-            .background(selected ? .black.opacity(Self.selectedShade)
-                            : Color(nsColor: .textBackgroundColor).opacity(solid ? 1 : Self.fill), in: cap)
+            .background(Color(nsColor: .textBackgroundColor).opacity(solid ? 1 : 0.72), in: cap)
             .overlay { if contrast == .increased { cap.strokeBorder(Color(nsColor: .separatorColor)) } }
             .fixedSize()
             .accessibilityHidden(true)
     }
 
     private var cap: RoundedRectangle { .rect(cornerRadius: DesignTokens.radiusSmall, style: .continuous) }
-}
-
-extension View {
-    /// Holding Command badges a control's corner with its key, so no control moves
-    /// and no empty space waits beside it.
-    func pickerKeyHint(_ key: PickerActionKey?, shown: Bool) -> some View {
-        overlay(alignment: .topTrailing) {
-            if shown, let key {
-                PickerKeycap(glyph: key.glyph).offset(x: DesignTokens.gapRelated, y: -DesignTokens.gapRelated)
-                    .allowsHitTesting(false)
-            }
-        }
-    }
 }
 
 /// The shell translates an engine key chord into AppKit's key equivalent.

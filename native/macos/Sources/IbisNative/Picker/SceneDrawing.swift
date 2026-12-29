@@ -4,27 +4,15 @@ struct RowButton: View {
     @Environment(\.pickerLayout) private var scale
     let symbol: String
     let label: PickerWord
-    var ink: Color = .primary
-    var animatesSymbol = true
-    /// The tooltip, when it says more than the label, such as the key.
-    var help: String?
-    var showsSymbol = true
     let perform: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        let animate = animatesSymbol && !reduceMotion
         Button(action: perform) {
             Image(systemName: symbol).macTextStyle(.body).fontWeight(.medium)
-                .foregroundStyle(ink)
-                .contentTransition(animate ? .symbolEffect(.replace) : .identity)
-                .animation(animate ? .default : nil, value: symbol)
-                .opacity(showsSymbol ? 1 : 0)
                 .frame(width: scale.iconWidth, height: scale.iconWidth)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(help ?? PickerWords.text(label))
+        .help(PickerWords.text(label))
         .accessibilityLabel(PickerWords.text(label))
     }
 }
@@ -61,26 +49,6 @@ enum CitationText {
         return text
     }
 }
-/// A line's symbol: decorative, in the text style around it.
-struct PickerSymbol: View {
-    let name: String
-
-    var body: some View {
-        Image(systemName: name).accessibilityHidden(true)
-    }
-}
-struct RowActions {
-    var toggle: (() -> Void)?
-    var peek: (() -> Void)?
-    var page: (() -> Void)?
-    var toggleKey: PickerActionKey?
-    var peekKey: PickerActionKey?
-    var fileDrag: (() -> NSItemProvider)?
-    /// The toggle only removes, as in citation details.
-    var removes = false
-}
-
-/// The result keeps its title on the search column and actions at the trailing edge.
 struct ResultRow: View {
     @Environment(\.pickerLayout) private var scale
     let row: PickerRow
@@ -88,80 +56,31 @@ struct ResultRow: View {
     let emphasized: Bool
     let added: Bool
     let note: String?
-    let number: Int?
     var size = Density.medium
     var showItemType = true
     /// The first row records where its icon and title sit for the gallery.
     var marksColumns = false
-    var showingPeek = false
-    var actions = RowActions()
     @State private var hovered = false
 
-    @Environment(\.isFocused) private var focused
-    @AccessibilityFocusState private var spokenFocus: Bool
-    private var showsActions: Bool { hovered || highlighted || focused || spokenFocus }
-
     var body: some View {
-        PickerIconLine(alignment: .center) {
+        HStack(spacing: scale.iconGap) {
             icon
-        } content: {
-            lines
-        } trailing: {
-            HStack(spacing: scale.tightSpacing) {
-                if let fileDrag = actions.fileDrag {
-                    Image(systemName: "paperclip")
-                        .macTextStyle(.body).fontWeight(.medium)
-                        .foregroundStyle(MacLayout.selectionInk(emphasized))
-                        .frame(width: scale.iconWidth, height: scale.iconWidth)
-                        .contentShape(Rectangle())
-                        .help(PickerWords.text(.dragFile))
-                        .accessibilityLabel(PickerWords.text(.dragFile))
-                        .onDrag(fileDrag)
-                }
-                if let toggle = actions.toggle { toggleButton(toggle) }
-                if let peek = actions.peek {
-                    RowButton(symbol: showingPeek ? "eye.fill" : "eye", label: .peek,
-                              ink: MacLayout.selectionInk(emphasized), animatesSymbol: false,
-                              help: [PickerWords.text(.peek), actions.peekKey?.glyph].compactMap { $0 }.joined(separator: "  "),
-                              showsSymbol: number == nil || actions.peekKey == nil,
-                              perform: peek)
-                        .anchor(.trailingRowAction, if: marksColumns)
-                }
-            }
-            // The keys are drawn over the symbols and take no width, so a row's title never moves.
-            .overlay(alignment: .trailing) {
-                if number != nil {
-                    HStack(spacing: scale.tightSpacing) {
-                        if actions.toggle != nil, let key = actions.toggleKey { PickerKeycap(glyph: key.glyph, selected: emphasized) }
-                        if actions.peek != nil, let key = actions.peekKey { PickerKeycap(glyph: key.glyph, selected: emphasized) }
-                    }
-                    .fixedSize()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
-            }
-            .opacity(showsActions ? 1 : 0)
-            .allowsHitTesting(showsActions)
-            .accessibilityHidden(!showsActions)
-            .anchor(.referenceActions(row.id))
+            lines.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .pickerRow(fill: fill, compact: size == .small)
+        .padding(.vertical, size == .small ? scale.tightSpacing : scale.spacing)
+        .padding(.horizontal, scale.inset)
+        .background(fill, in: scale.cardShape)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .help(tooltip)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenLabel)
-        .accessibilityFocused($spokenFocus)
-        .accessibilityHint(number.map { "⌘\($0)" } ?? "")
         .accessibilityAddTraits(highlighted ? [.isSelected, .isButton] : .isButton)
-        .accessibilityActions { accessibilityButtons }
     }
 
     private var icon: some View {
         Group {
-            if let number {
-                PickerKeycap(glyph: "⌘\(number)", selected: emphasized)
-            } else if added {
+            if added {
                 Image(systemName: "checkmark").macTextStyle(.body)
                     .anchor(.addedMark(row.id), if: ReviewState.requested != nil)
             } else if showItemType {
@@ -278,12 +197,6 @@ struct ResultRow: View {
             + [PickerLinePart(priority: 2, text: passage.place)]
     }
 
-    @ViewBuilder private var accessibilityButtons: some View {
-        if let toggle = actions.toggle { Button(PickerWords.text(added ? .removeNamed : .addNamed, row.title), action: toggle) }
-        if let peek = actions.peek { Button(PickerWords.text(.peekNamed, row.title), action: peek) }
-        if let page = actions.page { Button(PickerWords.text(.editPage), action: page) }
-    }
-
     private var tooltip: String {
         let parts: [String] = [passage?.text ?? "", row.title, row.flag?.title ?? "", row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
         return parts.filter { !$0.isEmpty }.joined(separator: "\n")
@@ -312,15 +225,6 @@ struct ResultRow: View {
         return hovered ? Color.primary.opacity(MacLayout.hoverOpacity) : .clear
     }
 
-    private func toggleButton(_ toggle: @escaping () -> Void) -> some View {
-        // The label names the action for VoiceOver; the tooltip adds its key.
-        RowButton(symbol: actions.removes ? "minus.circle" : added ? "minus" : "plus", label: added ? .remove : .add,
-                  ink: MacLayout.selectionInk(emphasized), animatesSymbol: false,
-                  help: [PickerWords.text(added ? .remove : .add), actions.toggleKey?.glyph].compactMap { $0 }
-                      .joined(separator: "  "),
-                  showsSymbol: number == nil || actions.toggleKey == nil,
-                  perform: toggle)
-    }
 }
 
 /// The people, venue, date, locator and match reason share one byline.
@@ -380,103 +284,7 @@ private extension PickerRow {
     }
 }
 
-private struct PickerRowFrame: ViewModifier {
-    @Environment(\.pickerLayout) private var scale
-    let fill: Color
-    let compact: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .padding(.vertical, compact ? scale.tightSpacing : scale.spacing)
-            .padding(.horizontal, scale.inset).background(fill, in: scale.cardShape)
-    }
-}
-
-private struct PickerTextColumn: ViewModifier {
-    @Environment(\.pickerLayout) private var scale
-
-    func body(content: Content) -> some View {
-        content.padding(.leading, scale.titleInset).padding(.trailing, scale.inset)
-    }
-}
-
-/// An icon and its words on the picker's columns, the icon in its first line's text style.
-/// The one line on the picker's columns: a mark in the icon column, the content
-/// from the text column, and any trailing controls ending on the action column.
-/// Rows, cards, notices, the citation shelf, the search field and the guide's
-/// heading are all this line. A line of text aligns on its first baseline, so a
-/// symbol in the line's text style centres on its capitals; a row of two lines
-/// centres its mark on both.
-struct PickerIconLine<Icon: View, Content: View, Trailing: View>: View {
-    @Environment(\.pickerLayout) private var scale
-    let alignment: VerticalAlignment
-    /// How far the content's text sits inside its frame, as a field's does, so
-    /// the text and not the frame starts on the text column.
-    let textInset: CGFloat
-    /// Names the icon and text for the review shots' column measure.
-    let name: String?
-    let icon: Icon
-    let content: Content
-    let trailing: Trailing
-
-    init(alignment: VerticalAlignment = .firstTextBaseline, textInset: CGFloat = 0, name: String? = nil,
-         @ViewBuilder icon: () -> Icon, @ViewBuilder content: () -> Content,
-         @ViewBuilder trailing: () -> Trailing) {
-        self.alignment = alignment
-        self.textInset = textInset
-        self.name = name
-        self.icon = icon()
-        self.content = content()
-        self.trailing = trailing()
-    }
-
-    var body: some View {
-        let measures = name != nil && ReviewState.requested != nil
-        HStack(alignment: alignment, spacing: scale.iconGap - textInset) {
-            icon
-                .frame(width: scale.iconWidth)
-                .anchor(.measure("\(name ?? "").icon"), if: measures)
-            content
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .anchor(.measure("\(name ?? "").text"), if: measures)
-            trailing
-        }
-    }
-}
-
-extension PickerIconLine where Trailing == EmptyView {
-    init(alignment: VerticalAlignment = .firstTextBaseline, textInset: CGFloat = 0, name: String? = nil,
-         @ViewBuilder icon: () -> Icon, @ViewBuilder content: () -> Content) {
-        self.init(alignment: alignment, textInset: textInset, name: name, icon: icon, content: content) { EmptyView() }
-    }
-}
-
-extension PickerIconLine where Icon == PickerSymbol, Trailing == EmptyView {
-    /// A symbol in the line's text style, then its words.
-    init(symbol: String, name: String = "line", @ViewBuilder content: () -> Content) {
-        self.init(name: name, icon: { PickerSymbol(name: symbol) }, content: content)
-    }
-}
-
 extension View {
-    /// A row on the picker's columns: its contents run from the icon column's
-    /// leading edge to the action column's trailing edge, and its fill sits a
-    /// row inset inside the panel, concentric with the panel's corner.
-    func pickerRow(fill: Color = .clear, compact: Bool = false) -> some View {
-        modifier(PickerRowFrame(fill: fill, compact: compact))
-    }
-
-    /// Centres an icon on the capitals of the text beside it, as a symbol centres
-    /// on its own. For a stack aligned on its first text baseline.
-    func centredOnCaps(of font: NSFont) -> some View {
-        alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + font.capHeight / 2 }
-    }
-
-    /// A line without an icon, such as a hint or a heading, on the text column.
-    func pickerTextColumn() -> some View {
-        modifier(PickerTextColumn())
-    }
-
     /// Records a part for the review shots' column measure; nothing outside a review.
     func measured(_ name: String) -> some View {
         anchor(.measure(name), if: ReviewState.requested != nil)

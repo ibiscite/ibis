@@ -28,16 +28,6 @@ final class ScreenTextTests: XCTestCase {
     }
 
     @MainActor
-    func testPrintedPageSelectionStaysSeparateFromTheTranscription() {
-        XCTAssertEqual(PagePhoto.words("12\nThe lanterns were blue."), "12")
-        XCTAssertEqual(PagePhoto.words("12\nThe lanterns were blue.\n13"), "")
-        XCTAssertEqual(PagePhoto.words("blue", page: ""), "")
-        XCTAssertEqual(PagePhoto.words("", page: "13"), "")
-        let prefix = PickerWords.text(.photoPrefix)
-        XCTAssertEqual(PagePhoto.words("blüe", page: "13"), "“blüe” (\(prefix) 13)")
-    }
-
-    @MainActor
     func testMenuScreenSearchReplacesCommandsWithReferences() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
