@@ -1953,7 +1953,7 @@ home-pages-saved = { $changed ->
 }
 home-pages-changed = 上次检查后，文稿、文献库或附件发生了变化，因此未保存任何内容。请重新检查页码。
 home-pages-apply = 要保存副本，请重新运行命令，在 --apply 后列出你已核对的每个页码的 ID，并用 --to 指定新文件。
-home-pages-limits = 只有紧邻引用标记的引文才能匹配，且只能与带有印刷页码的附件匹配。请为该参考文献添加新版附件，只保留这一版。此处只能检查 Word 和 OpenDocument 文稿，无法更正其中的页码。检查范围不包括文稿引入的其他文件。请将副本与原文稿保存在同一文件夹中，以免指向其他文件的链接失效。
+home-pages-limits = 只有紧邻引用标记的引文才能匹配，且只能与带有印刷页码的附件匹配。请为该参考文献添加新版附件，只保留这一版。文本框中的引用、你手动改过的引用以及文稿引入的其他文件不会更正。请将副本与原文稿保存在同一文件夹中，以免指向其他文件的链接失效。
 home-pages-unresolved = { $key }，第 { $page } 页：{ $why }
 home-pages-unresolved-found = { $key }，第 { $page } 页：{ $why }找到引文的页码：{ $pages }。
 home-pages-no-quotation = 此引用标记旁没有可供匹配的引文。
@@ -1966,7 +1966,6 @@ home-pages-unknown = 附件中没有引文所在页的印刷页码。
 home-pages-several-places = 引文或其页码出现在多个位置。
 home-pages-shortened = 引文有删节、经过改写或过短，无法可靠匹配。
 home-pages-unwritable = 按当前写法，Ibis 无法安全地更改此页码。
-home-pages-document-kind = 请在文稿中自行更正此页码。
 home-no-citations = 你引用后，最近的引用会显示在这里。
 home-history-off = 最近引用历史已关闭。
 home-cited-group = { $document } · { $app }

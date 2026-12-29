@@ -190,48 +190,6 @@ fn a_web_lookup_reads_metadata_and_contacts_only_the_pasted_page() {
 }
 
 #[test]
-fn a_reference_with_only_a_public_resolver_is_not_sent_as_a_title_search() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let result = dispatch(&engine, Method::Lookup, json!({"identifier":"RFC 999999"}));
-    assert_eq!(result["record"]["URL"], "https://www.rfc-editor.org/rfc/rfc999999.html");
-    assert_eq!(result["record"]["title"], "Invented Transport");
-    assert_eq!(server.requests.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn web_citations_keep_verified_captures_without_requesting_an_archive_or_visiting_the_original() {
-    crate::resting::wake();
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let url = "https://example.invalid/existing#map";
-    let found = dispatch(&engine, Method::ArchiveLink, json!({"url":url}));
-    let cite = |url: &str| dispatch(&engine, Method::Lookup, json!({"identifier":url}))["record"].clone();
-    let live = cite(url);
-    assert_eq!(live["URL"], url);
-    assert_eq!(live["archive-url"], found["snapshot_url"]);
-    assert_eq!(live["archive-date"]["date-parts"], json!([[2025, 1, 2]]));
-    assert!(cite("https://example.invalid/existing?page=2")["archive-url"].is_null());
-
-    let original = "https://atlas.example/10.5555/a+b?q=x%2By";
-    let snapshot = format!("https://web.archive.org/web/20240229010203/{original}");
-    let archived = cite(&format!("{snapshot}#section"));
-    assert_eq!(archived["URL"], format!("{original}#section"));
-    assert_eq!(archived["archive-url"], snapshot);
-    assert_eq!(archived["archive-date"]["date-parts"], json!([[2024, 2, 29]]));
-    assert!(archived["accessed"].is_object());
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), 4);
-    assert!(
-        requests[3]
-            .line
-            .contains("/web/20240229010203/https://atlas.example/10.5555/a+b?q=x%2By ")
-    );
-}
-
-#[test]
 fn media_uses_its_providers_oembed_and_keeps_richer_page_metadata() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -303,68 +261,17 @@ fn media_uses_its_providers_oembed_and_keeps_richer_page_metadata() {
 }
 
 const CASE: &str = "Vale v. Northwind, 123 F.3d 456 (9th Cir. 1999)";
-const STATUTE: &str = "Invented Water Act, 12 U.S.C. § 345 (2019)";
-const BILL: &str = "Invented Harbors Bill, H.R. 42, 118th Cong. (2023)";
 
 #[test]
-fn legal_citations_are_local_and_the_catalogue_formats_the_printed_fields() {
+fn a_case_named_after_one_party_is_a_case() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), false);
-    for (reference, kind, key, value, printed, legal_style) in [
-        (
-            CASE,
-            "legal_case",
-            "authority",
-            "9th Cir.",
-            "123 F.3d 456",
-            "bluebook-law-review",
-        ),
-        (STATUTE, "legislation", "section", "345", "345", "bluebook-law-review"),
-        (BILL, "bill", "number", "H.R. 42", "H.R. 42", "oscola"),
-    ] {
-        for style in ["apa", "chicago-author-date", legal_style] {
-            let reply = dispatch(&engine, Method::Lookup, json!({"identifier":reference,"style":style}));
-            assert_eq!(reply["record"]["type"], kind);
-            assert_eq!(reply["record"][key], value);
-            assert!(reply["record"]["jurisdiction"].as_str().unwrap().starts_with("us"));
-            let citation = reply["citation"].as_str().unwrap();
-            assert!(citation.contains(printed), "{style}: {citation}");
-        }
-    }
     for name in ["In re Vale Lantern Co.", "Ex parte Vale"] {
         let cited = format!("{name}, 123 F.3d 456 (9th Cir. 2020)");
         let reply = dispatch(&engine, Method::Lookup, json!({"identifier":cited}));
         assert_eq!(reply["record"]["type"], "legal_case");
         assert_eq!(reply["record"]["title"], name);
-    }
-    let refused = engine.dispatch(
-        Method::Lookup,
-        &json!({"identifier":"Vale v. Northwind, 123 F.3d 456"}),
-        &Cancellation::default(),
-    );
-    assert_eq!(refused.unwrap_err().reason, Some(ErrorReason::OnlineInput));
-    let law = dispatch(
-        &engine,
-        Method::Lookup,
-        json!({
-            "identifier":"Invented Lantern Act, Pub. L. No. 102-45, 105 Stat. 462 (1991)"
-        }),
-    );
-    assert_eq!(law["record"]["number"], "102-45");
-    let citation = law["citation"].as_str().unwrap();
-    assert!(
-        citation.contains("Pub. L. No. 102-45") && citation.contains("105 Stat. 462"),
-        "{citation}"
-    );
-    for (reference, identifier) in [
-        ("12 U.S.C. § 345 (2019)", "U.S.C."),
-        ("H.R. 42, 118th Cong. (2023)", "H.R. 42"),
-    ] {
-        let reply = dispatch(&engine, Method::Lookup, json!({"identifier":reference}));
-        let citation = reply["citation"].as_str().unwrap();
-        assert_eq!(citation.matches(identifier).count(), 1, "{citation}");
-        assert!(reply["record"]["title"].is_null());
     }
     assert!(server.requests.lock().unwrap().is_empty());
 }

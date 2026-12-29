@@ -308,24 +308,25 @@ try
     File.WriteAllText(incomingText, "[@fen]");
     async Task<HomeResult?> LibraryJob(HomeLibraryChange change) =>
         (await engine.RunHomeAsync(new HomeWorkLibraryChange(change), token, mergeList)).Result;
-    if (await LibraryJob(new HomeLibraryChangeDropFiles([incomingList])) is not HomeResultMerge { Review: var returned }
-        || returned.Clashes.Length != 1 || returned.ChooseText is null)
-        throw new Exception("The dropped list did not show the two papers.");
-    var extra = returned.Lines.Single(line => line.Label.Contains("Reeds"));
-    if (extra.Details is not { Length: 0 } || !extra.Label.Contains("extra")
-        || await LibraryJob(new HomeLibraryChangeMergeDetails(extra.Id, returned.Revision))
-            is not HomeResultMerge { Review: var expanded }
-        || expanded.Lines.Single(line => line.Id == extra.Id).Details?.Any(text => text.Contains("Reeds")) != true)
+    async Task<HomeResult?> CardJob(ulong revision, CardAct act) =>
+        (await engine.RunHomeAsync(new HomeWorkCard(act, revision, []), token, mergeList)).Result;
+    if (await LibraryJob(new HomeLibraryChangeDropFiles([incomingList])) is not HomeResultCard { Card: var returned }
+        || returned.Buttons.All(button => button.Role != CardRole.More))
+        throw new Exception("The dropped list did not show what it holds.");
+    var extra = returned.Rows.Single(row => row.Title?.Contains("Reeds") == true);
+    if (extra is not { Tick.On: true, More: { Lines: null } } || !extra.Title!.Contains("extra")
+        || await CardJob(returned.Revision, new CardActOpen(extra.Id)) is not HomeResultCard { Card: var expanded }
+        || expanded.Rows.Single(row => row.Id == extra.Id).More?.Lines?.Any(text => text.Contains("Reeds")) != true)
         throw new Exception("The new paper must show its fields on request.");
-    if (await LibraryJob(new HomeLibraryChangeToggleMerge(extra.Id, expanded.Revision))
-            is not HomeResultMerge { Review: var chosen }
-        || chosen.Lines.Single(line => line.Id == extra.Id).Taken
-        || await LibraryJob(new HomeLibraryChangePreviewMergeText(chosen.Revision, incomingText))
-            is not HomeResultMerge { Review: var proposal }
-        || proposal.Places.Length != 1 || !proposal.CanApply || proposal.Back is null
+    if (await CardJob(expanded.Revision, new CardActTick(extra.Id)) is not HomeResultCard { Card: var chosen }
+        || chosen.Rows.Single(row => row.Id == extra.Id).Tick?.On != false
+        || await CardJob(chosen.Revision, new CardActPress(CardRole.More, incomingText))
+            is not HomeResultCard { Card: var proposal }
+        || proposal.Buttons.Single(button => button.Role == CardRole.Main) is not { Enabled: true }
+        || proposal.Buttons.All(button => button.Role != CardRole.Back)
         || File.ReadAllText(incomingText) != "[@fen]" || File.ReadAllText(mergeList) != originalList)
         throw new Exception("The text must be previewed before either file changes.");
-    if (await LibraryJob(new HomeLibraryChangeApplyMerge(proposal.Revision))
+    if (await CardJob(proposal.Revision, new CardActPress(CardRole.Main))
             is not HomeResultLibraryChanged { Undo: { } mergeUndo }
         || !mergeUndo.Label.Contains("mine.bib")
         || File.ReadAllText(incomingText) != "[@fena]" || File.ReadAllText(mergeList).Contains("Reeds")

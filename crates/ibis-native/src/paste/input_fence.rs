@@ -244,6 +244,7 @@ impl PendingPost {
         *result.get_or_insert_with(work)
     }
 
+    #[cfg(target_os = "macos")]
     pub(super) fn cancel(&self) -> PostResult {
         self.run(|| PostResult::Unavailable)
     }

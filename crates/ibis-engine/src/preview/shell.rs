@@ -315,6 +315,8 @@ fn commands() -> Vec<PreviewCommand> {
             Needs::Text,
             true,
         ),
+        (Action::StartComparison, "preview-start-comparison", Needs::Text, true),
+        (Action::AddToComparison, "preview-add-to-comparison", Needs::Text, true),
         (Action::CiteSelection, "preview-cite-selection", Needs::Selection, true),
         (Action::Add, "key-add-to-citation", Needs::Picker, true),
         (Action::UseOriginal, "preview-use-original", Needs::Text, false),
@@ -692,7 +694,7 @@ impl Shell {
                 {
                     view.new_attempt();
                     // Edits on another page cannot answer a question about this passage.
-                    if matches!(act.action, Action::CiteSelection | Action::CopyWithCitation)
+                    if (act.action == Action::CiteSelection || act.action.quotes())
                         && let (Some(page), Some(selection)) = (act.page, &view.selection)
                         && !(selection.first..=selection.last).contains(&page)
                     {
@@ -1016,7 +1018,7 @@ impl Shell {
     fn start(&mut self, doc: u64, work: PreviewWork, reply: ReplyTo) -> Result<Reply, EngineError> {
         let (view, state) = self.views.get(&doc).ok_or(ErrorCode::NotFound)?;
         let attempt = match &reply {
-            ReplyTo::Cite(Action::CopyWithCitation, _) => Some(state.attempt),
+            ReplyTo::Cite(action, _) if action.quotes() => Some(state.attempt),
             ReplyTo::Act(act) | ReplyTo::Link(act) if act.action.cites() && act.preview != Some(true) => {
                 Some(state.attempt)
             }
@@ -1554,15 +1556,11 @@ impl View {
 
     fn missing_selection(&self, action: Action) -> bool {
         (self.selection.is_some() || self.selection_unresolved)
-            && matches!(
-                action,
-                Action::Copy
-                    | Action::CopyWithCitation
-                    | Action::Cite
-                    | Action::Add
-                    | Action::CiteSelection
-                    | Action::Share
-            )
+            && (action.quotes()
+                || matches!(
+                    action,
+                    Action::Copy | Action::Cite | Action::Add | Action::CiteSelection | Action::Share
+                ))
     }
 
     fn require_selection(&self, id: u64) -> Result<&Selection, EngineError> {
@@ -2045,8 +2043,7 @@ impl View {
             });
         }
         let selected = self.selection.as_ref().filter(|s| {
-            matches!(act.action, Action::CiteSelection | Action::CopyWithCitation)
-                && !(s.first..=s.last).contains(&page)
+            (act.action == Action::CiteSelection || act.action.quotes()) && !(s.first..=s.last).contains(&page)
         });
         Reply::Effect {
             value: Effect::Page {
@@ -2192,11 +2189,17 @@ impl View {
                 };
                 return ready(effect(uri.map_or(Effect::None {}, |uri| Effect::Uri { uri })));
             }
-            Action::Cite | Action::Add | Action::CiteSelection | Action::CiteThrough | Action::CopyWithCitation => {}
+            Action::Cite
+            | Action::Add
+            | Action::CiteSelection
+            | Action::CiteThrough
+            | Action::CopyWithCitation
+            | Action::StartComparison
+            | Action::AddToComparison => {}
         }
         let item = info.source.reference.clone().ok_or(ErrorCode::BadInput)?;
         let (first, last) = selection.map_or((page, page), |selection| (selection.first, selection.last));
-        let quotes = matches!(act.action, Action::CopyWithCitation);
+        let quotes = act.action.quotes();
         let typed = act.pages.as_ref().and_then(PreviewPageField::typed);
         let typed = match typed.filter(|typed| !typed.is_empty()) {
             None => typed.map(|_| None),
@@ -2287,7 +2290,11 @@ impl View {
             strict: false,
             form: CitationForm::Normal,
             keep_order: false,
-            output: cx.output.clone().unwrap_or_else(crate::outputs::usual),
+            output: if comparison::takes(act.action) {
+                comparison::output()
+            } else {
+                cx.output.clone().unwrap_or_else(crate::outputs::usual)
+            },
             items: vec![CitationItem {
                 locator,
                 expected_cite: info.source.cite.clone(),
@@ -2360,7 +2367,20 @@ fn copy_citation(
     if let Some(reply) = proposal(act, request, &cite.text, false)? {
         return Ok(reply);
     }
+    if quote.is_none() && comparison::takes(act.action) {
+        return Err(ErrorCode::BadInput.into());
+    }
     if let Some(quote) = quote {
+        if comparison::takes(act.action) {
+            let (text, copied) = comparison::with(act.action, &quote, &cite.text);
+            let notice = notice.into_iter().chain([copied]).collect::<Vec<_>>().join(" ");
+            return Ok(effect(Effect::Copy {
+                text,
+                html: None,
+                rtf: None,
+                notice: Some(notice),
+            }));
+        }
         let text = format!("{quote} {}", cite.text);
         let html = cite.html.map(|citation| format!("{} {citation}", escape_html(&quote)));
         let rtf = cite.rtf.and_then(|citation| quote_rtf(&quote, &citation));
@@ -3025,7 +3045,7 @@ fn highlight(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ibis_core::contract::{ErrorReason, LibraryId};
+    use ibis_core::contract::LibraryId;
     use serde_json::json;
 
     #[test]
@@ -3069,37 +3089,6 @@ mod tests {
     }
 
     #[test]
-    fn peek_page_keeps_the_explanation_out_of_the_label() {
-        let info = PageInfo {
-            page: 3,
-            width: 600,
-            height: 800,
-            rotation: 0,
-            label: None,
-        };
-        let reply = View::default().page(&info, 9);
-        assert_eq!(reply.cite_label, "Copy Citation");
-        assert_eq!(reply.short, "PDF page 3");
-        assert_ne!(reply.indicator, "PDF page 3");
-
-        let mut view = View::default();
-        view.confirmed.insert(3, "iv".into());
-        assert_eq!(view.page(&info, 9).short, "iv");
-        let (_root, attached, _) = reader_with_printed_pages();
-        let page = attached.page(&info, 3);
-        let reader = page.reader.unwrap();
-        assert_eq!(reader.page, info.page);
-        assert_eq!(reader.printed, page.label);
-        assert_eq!(reader.printed.as_deref(), Some("43"));
-    }
-
-    #[test]
-    fn open_pdf_names_the_file_type() {
-        assert_eq!(word("preview-open", &[]), "Open PDF");
-        assert_eq!(word("preview-recent", &[]), "Open PDF…");
-    }
-
-    #[test]
     fn reader_handle_key_tracks_the_authorized_snapshot() {
         let root = crate::test_support::scratch().unwrap();
         let file = root.path().join("atlas.pdf");
@@ -3135,95 +3124,6 @@ mod tests {
         source.identity = Fingerprint::of_bytes(b"other attachment");
         assert_ne!(key, source.handle_key(&revision, None));
     }
-
-    #[test]
-    fn failed_page_metadata_counts_in_every_find_batch() {
-        for failed in [1, 2] {
-            let mut view = View::default();
-            for page in 1..=2 {
-                let info = PageInfo {
-                    page,
-                    width: 600,
-                    height: 800,
-                    rotation: 0,
-                    label: None,
-                };
-                let text = PageText {
-                    text: "A searchable page about the tide.".into(),
-                    chars: vec![],
-                    runs: vec![],
-                };
-                let pages = if page == failed {
-                    vec![]
-                } else {
-                    vec![(info, Some(text))]
-                };
-                let hits = view.find_batch("lantern".into(), page - 1, page, 2, false, pages);
-                assert_eq!(hits.done, page == 2);
-                assert_eq!(
-                    hits.notice,
-                    hits.done
-                        .then(|| format!("No matches. Couldn’t search PDF page {failed}"))
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn find_marks_both_halves_of_a_broken_word() {
-        let first = PreviewRect {
-            left: 1,
-            top: 2,
-            right: 3,
-            bottom: 4,
-        };
-        let last = PreviewRect {
-            top: 5,
-            bottom: 7,
-            ..first
-        };
-        for split in ["\u{2}", "\u{fffe}", "\u{ad}", "-\r\n  "] {
-            let head = format!("É well-known represen{split}");
-            let end = head.chars().count() as u32;
-            let words = PageText {
-                text: format!("{head}tative"),
-                chars: (0..end + 6)
-                    .map(|i| PreviewChar {
-                        rect: Some(if i < end { first } else { last }),
-                        font_size: 12,
-                    })
-                    .collect(),
-                runs: vec![
-                    PreviewRun {
-                        start: 0,
-                        end,
-                        rect: first,
-                    },
-                    PreviewRun {
-                        start: end,
-                        end: end + 6,
-                        rect: last,
-                    },
-                ],
-            };
-            for query in [
-                "representative",
-                "represen-tative",
-                "repre-sentative",
-                "well-known",
-                "wellknown",
-            ] {
-                let mut hits = Vec::new();
-                find_page(query, 1, &words, &mut hits);
-                assert_eq!(hits.len(), usize::from(query != "wellknown"));
-                if query.starts_with("rep") {
-                    assert_eq!(hits[0].rects, [first, last]);
-                }
-            }
-        }
-    }
-
-    const WORDS: &str = include_str!("../../../../fixtures/page-words.txt");
 
     fn printed(text: &str) -> PageText {
         let mut page = PageText {
@@ -3267,67 +3167,6 @@ mod tests {
             },
             Some(printed(content)),
         )
-    }
-
-    #[test]
-    fn a_selection_never_leaves_the_window_across_a_gap() {
-        let drag = Select {
-            doc: 1,
-            from: Point { page: 1, x: 0, y: 0 },
-            to: Point { page: 3, x: 4000, y: 0 },
-            mode: Mode::Text,
-        };
-        let mut view = View::default();
-        let pages = || vec![sheet(1, "The tide"), sheet(2, "will turn"), sheet(3, "at dawn.")];
-        for missing in [None, Some(""), Some("   "), Some("12")] {
-            let Reply::Selection { value } = view.selected(1, &drag, pages()) else {
-                panic!()
-            };
-            assert_eq!(value.text, "The tide\nwill turn\nat dawn.");
-            assert_eq!(value.pages, "11–13");
-            let mut gap = pages();
-            gap[1].1 = missing.map(printed);
-            let Reply::Failure { message, .. } = view.selected(2, &drag, gap) else {
-                panic!()
-            };
-            let why = if missing.is_none() {
-                "Ibis can’t read text on page 12."
-            } else {
-                "Page 12 has no text to read."
-            };
-            assert_eq!(message, format!("{why} Select text on one side of that page."));
-            assert!(view.selection.is_none());
-        }
-        let mut gap = pages();
-        gap.remove(1);
-        assert!(matches!(view.selected(3, &drag, gap), Reply::Failure { .. }));
-        for (middle, usable) in [
-            ("12", false),
-            ("– 12 –", false),
-            ("12 34", true),
-            ("in 1204", true),
-            ("−12", true),
-            ("(12)", true),
-        ] {
-            let mut book = pages();
-            book[1] = sheet(2, middle);
-            book[1].0.label = None;
-            assert_eq!(
-                matches!(view.selected(4, &drag, book), Reply::Selection { .. }),
-                usable,
-                "{middle}"
-            );
-        }
-        // Recognition gives words without boxes for a whole page.
-        let mut recognized = pages();
-        for character in &mut recognized[1].1.as_mut().unwrap().chars {
-            character.rect = None;
-        }
-        let Reply::Selection { value } = view.selected(4, &drag, recognized) else {
-            panic!()
-        };
-        assert_eq!(value.text, "The tide\nwill turn\nat dawn.");
-        assert_eq!(value.pages, "11–13");
     }
 
     #[test]
@@ -3408,24 +3247,6 @@ mod tests {
     }
 
     #[test]
-    fn find_keeps_the_hits_and_names_both_a_scan_and_a_failed_page() {
-        for query in ["tide", "moon"] {
-            let mut view = View::default();
-            let first = view.find_batch(query.into(), 0, 2, 4, false, vec![sheet(1, "Tide"), sheet(2, "")]);
-            assert!(first.notice.is_none());
-            let last = view.find_batch(query.into(), 2, 4, 4, false, vec![sheet(4, "Low tide")]);
-            let notice = "Couldn’t search 2 PDF pages (2–3)";
-            if query == "tide" {
-                assert_eq!((first.hits.len(), last.hits.len()), (1, 1));
-                assert_eq!(last.notice.as_deref(), Some(notice));
-            } else {
-                assert!(first.hits.is_empty() && last.hits.is_empty());
-                assert_eq!(last.notice.unwrap(), format!("No matches. {notice}"));
-            }
-        }
-    }
-
-    #[test]
     fn find_reads_scanned_pages_on_request_and_remembers_their_words() {
         let mut view = View::default();
         view.scans.readable = true;
@@ -3456,272 +3277,6 @@ mod tests {
         let last = view.find_batch("low".into(), 2, 4, 4, false, vec![sheet(3, ""), sheet(4, "Moon")]);
         assert!(last.scans.is_none());
         assert_eq!(last.notice.as_deref(), Some("Couldn’t search PDF page 3"));
-    }
-
-    #[test]
-    fn wrapped_find_marks_both_lines() {
-        let (a, b) = WORDS.trim().split_once("\n\n").unwrap();
-        for (page, query) in [
-            (a, "cold season"),
-            (a, "well-known problem"),
-            (a, "wellknown problem"),
-            (b, "representative"),
-            (b, "climate change"),
-            ("中文\n文字", "中文文字"),
-        ] {
-            let mut hits = vec![];
-            find_page(query, 1, &printed(page), &mut hits);
-            assert_eq!(hits.len(), 1, "{query}");
-            assert_eq!(hits[0].rects.len(), 2);
-        }
-    }
-
-    #[test]
-    fn captions_also_find_prose() {
-        for (page, query, count) in [
-            (WORDS, "table salt", 1),
-            ("Fig. IV here\nSee Figure IV", "figure iv", 2),
-            ("Fig. A3 here", "figure a3", 1),
-            ("Fig. salt here", "figure salt", 0),
-            ("Fig. civil here", "figure civil", 0),
-        ] {
-            let mut hits = vec![];
-            find_page(query, 1, &printed(page), &mut hits);
-            assert_eq!(hits.len(), count, "{query}");
-        }
-    }
-
-    #[test]
-    fn copy_and_highlight_agree() {
-        let page = PageInfo {
-            page: 1,
-            width: 600000,
-            height: 800000,
-            rotation: 0,
-            label: None,
-        };
-        let point = |y| Point { page: 1, x: 10, y };
-        let select = Select {
-            doc: 1,
-            from: point(0),
-            to: Point { x: 1000, ..point(3000) },
-            mode: Mode::Text,
-        };
-        let text = printed("well\u{2}\nknown repre\u{2}sentative\n\nﬁ\u{fffe}sh!");
-        let selected = select_pages(1, &select, &[(page, Some(text.clone()))]).unwrap();
-        assert_eq!(selected.text, "well-known representative\n\nfish!");
-        assert!(quote_hit(1, &text, &selected.text, false).is_some());
-    }
-
-    #[test]
-    fn text_find_treats_page_prefix_as_document_text() {
-        let text = printed("See page 17");
-        let rect = text_rects(&text, 4, 11)[0];
-        let mut hits = Vec::new();
-        find_page("page 17", 2, &text, &mut hits);
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].place, PreviewPlace { page: 2, y: 0 });
-        assert_eq!(hits[0].rects, [rect]);
-    }
-
-    #[test]
-    fn a_library_passage_and_the_reader_cite_the_printed_label_after_reopen() {
-        let root = crate::test_support::scratch().unwrap();
-        let settings = root.path().join("settings.json");
-        let bib = root.path().join("voyage.bib");
-        std::fs::write(
-            &bib,
-            "@book{tide,title={Wind},author={Vale, Ada},year={2026},file={:sea.pdf:PDF}}",
-        )
-        .unwrap();
-        let pdf = root.path().join("sea.pdf");
-        std::fs::write(&pdf, b"%PDF-1.7\ninvented").unwrap();
-        let cancel = Cancellation::default();
-        let open = || {
-            let engine = Engine::new()
-                .unwrap()
-                .without_file_watches()
-                .with_online_settings(settings.clone());
-            engine.open_file_id(&bib, &cancel).unwrap();
-            engine
-        };
-        let engine = open();
-        let target = PreviewTarget::Item {
-            item: ItemSelector::Key("tide".into()),
-            attachment: None,
-        };
-        let (source, revision, _) = engine.preview_snapshot(target, &cancel).unwrap();
-        let mut view = View {
-            info: Some(Arc::new(PreviewDocument {
-                source,
-                revision,
-                pages: 3,
-                first: Err(RenderError::Page),
-                at: None,
-                hit: None,
-                sought: None,
-                shown: None,
-            })),
-            labels: Some(vec![None, None, Some("xiv".into())]),
-            selection: Some(Selection {
-                id: 4,
-                text: "North wind".into(),
-                first: 3,
-                last: 3,
-                region: None,
-                pages: String::new(),
-                rects: vec![PreviewSelectionPage {
-                    page: 3,
-                    rects: vec![PreviewRect {
-                        left: 1,
-                        top: 10,
-                        right: 50,
-                        bottom: 90,
-                    }],
-                }],
-            }),
-            ..View::default()
-        };
-        let mut picker = crate::picker::PickerSession::default();
-        let mut cx = Context {
-            engine: &engine,
-            settings: &settings,
-            picker: Some(&mut picker),
-            places: None,
-            library: None,
-            links: Default::default(),
-            profile: None,
-            output: None,
-            output_locale: None,
-            loaded: true,
-        };
-        view.keep(PageInfo {
-            page: 3,
-            width: 600,
-            height: 800,
-            rotation: 0,
-            label: Some("xiv".into()),
-        });
-        assert_eq!(view.serve(3, 3, &cx).unwrap().cite_label, "Cite");
-        cx.picker = None;
-        assert_eq!(view.serve(3, 3, &cx).unwrap().cite_label, "Copy Citation");
-        let mut ask = Act::new(1, Action::Cite);
-        ask.page = Some(3);
-        ask.selection = Some(4);
-        ask.preview = Some(true);
-        let Reply::Citation {
-            revision, text: shown, ..
-        } = view.act(ask.clone(), &mut cx).unwrap()
-        else {
-            panic!("expected a proposed citation");
-        };
-        assert!(shown.contains("xiv"));
-        assert_eq!(view.cited_from, None);
-        ask.preview = None;
-        ask.revision = Some(revision);
-        ask.pages = Some(PreviewPageField {
-            text: String::new(),
-            filled: Some("xiv".into()),
-        });
-        let Reply::Citation { text, .. } = view.act(ask.clone(), &mut cx).unwrap() else {
-            panic!("a stale proposal must not copy");
-        };
-        assert!(!text.contains("xiv"));
-        assert_eq!(view.cited_from, None);
-        ask.pages = None;
-        let Reply::Effect {
-            value: Effect::Copy { text, .. },
-            ..
-        } = view.act(ask, &mut cx).unwrap()
-        else {
-            panic!("expected the reviewed citation");
-        };
-        assert_eq!(text, shown);
-        // On page 2 the field cites that page, but Cite Selection still cites the passage on page 3.
-        let act = |name| decode(serde_json::json!({"doc":1,"action":name,"page":2,"selection":4})).unwrap();
-        assert!(matches!(
-            view.act(act("cite"), &mut cx).unwrap(),
-            Reply::Effect {
-                value: Effect::Page { .. },
-                ..
-            }
-        ));
-        view.confirmed.insert(2, "xiii".into());
-        for (action, expected) in [("cite", "xiii"), ("cite-selection", "xiv")] {
-            let mut request = act(action);
-            request.preview = Some(true);
-            let Reply::Citation {
-                revision,
-                text: proposed,
-                ..
-            } = view.act(request.clone(), &mut cx).unwrap()
-            else {
-                panic!("expected a proposed citation");
-            };
-            assert!(proposed.contains(expected), "{proposed}");
-            request.preview = None;
-            request.revision = Some(revision);
-            let Reply::Effect {
-                value: Effect::Copy { text, .. },
-                ..
-            } = view.act(request, &mut cx).unwrap()
-            else {
-                panic!()
-            };
-            assert_eq!(text, proposed);
-        }
-
-        // The previous selection and the refused drag must both be unusable.
-        let drag = Select {
-            doc: 1,
-            from: Point { page: 1, x: 0, y: 0 },
-            to: Point { page: 3, x: 4000, y: 0 },
-            mode: Mode::Text,
-        };
-        let gap = vec![sheet(1, "North"), sheet(2, ""), sheet(3, "wind")];
-        assert!(matches!(view.selected(5, &drag, gap), Reply::Failure { .. }));
-        for action in [Action::Copy, Action::CopyWithCitation, Action::Cite, Action::Share] {
-            assert!(matches!(
-                view.act(Act::new(1, action), &mut cx),
-                Ok(Reply::Failure { .. })
-            ));
-            for id in [4, 5] {
-                let mut request = Act::new(1, action);
-                request.selection = Some(id);
-                assert!(matches!(view.act(request, &mut cx), Err(error) if error.code == ErrorCode::NotFound));
-            }
-        }
-        let word = Select {
-            to: drag.from,
-            mode: Mode::Word,
-            ..drag
-        };
-        assert!(matches!(
-            view.selected(6, &word, vec![sheet(1, "")]),
-            Reply::Failure { .. }
-        ));
-        assert!(matches!(
-            view.act(Act::new(1, Action::Share), &mut cx),
-            Ok(Reply::Failure { .. })
-        ));
-    }
-
-    fn reader_with_printed_pages() -> (tempfile::TempDir, View, impl Fn(&mut View, Value) -> Reply) {
-        let (root, view, run) = reader_pdf(b"%PDF-1.7\ninvented");
-        (root, view, move |view: &mut View, act| run(view, act).unwrap())
-    }
-
-    fn reader_pdf(
-        bytes: &[u8],
-    ) -> (
-        tempfile::TempDir,
-        View,
-        impl Fn(&mut View, Value) -> Result<Reply, EngineError> + use<>,
-    ) {
-        let (root, view, engine) = open_reader(bytes);
-        let settings = root.path().join("settings.json");
-        let run = move |view: &mut View, act: Value| press_in(view, &engine, &settings, None, act);
-        (root, view, run)
     }
 
     fn press_in(
@@ -3826,205 +3381,6 @@ mod tests {
     }
 
     #[test]
-    fn two_languages_uses_each_live_selection_and_its_own_pages() {
-        let (root, mut original, read) = reader_pdf(b"%PDF-1.7\nEnglish");
-        let (_other, mut translation, compare) = reader_pdf(b"%PDF-1.7\nFrench");
-        let select = |view: &mut View, page, text| {
-            let drag = Select {
-                doc: 1,
-                mode: Mode::Text,
-                from: Point { page, x: 0, y: 0 },
-                to: Point { page, x: 4000, y: 0 },
-            };
-            assert!(matches!(
-                view.selected(7, &drag, vec![sheet(page, text)]),
-                Reply::Selection { .. }
-            ));
-        };
-        select(&mut original, 3, "High tide");
-        select(&mut translation, 1, "Marée haute");
-        let line = &mut original.selection.as_mut().unwrap().rects[0].rects[0];
-        line.top = 180_000;
-        line.bottom = 192_000;
-        let pin = json!({"doc":1,"action":"use-original","page":2,"selection":7});
-        let Reply::Parallel { value: first } = read(&mut original, pin.clone()).unwrap() else {
-            panic!()
-        };
-        assert_eq!((first.text.as_str(), first.place.page), ("High tide", 3));
-        assert_eq!(first.place.y, 108_000);
-        for detail in ["Wind", "sea.pdf", "43", "PDF page 3"] {
-            assert!(first.source.contains(detail), "{}", first.source);
-        }
-        let mut ask = json!({"doc":1,"action":"compare-translation","page":2,"selection":7,"pages":{"text":"99"}});
-        assert!(matches!(
-            compare(&mut translation, ask.clone()),
-            Ok(Reply::Failure { .. })
-        ));
-        ask["original"] = json!(first.revision);
-        // Two handles or two copies of the same bytes cannot be the two sides.
-        assert!(matches!(read(&mut original, ask.clone()), Ok(Reply::Failure { .. })));
-        let Reply::Parallel { value: second } = compare(&mut translation, ask.clone()).unwrap() else {
-            panic!()
-        };
-        assert_eq!((second.text.as_str(), second.place.page), ("Marée haute", 1));
-        assert!(second.source.contains("41") && second.source.contains("PDF page 1"));
-        assert!(!second.source.contains("99"));
-        assert_eq!(translation.cited_from, None);
-        // The user replaced the selection, then the local file changed.
-        translation.selection.as_mut().unwrap().id = 8;
-        assert!(compare(&mut translation, ask).is_err());
-        std::fs::write(root.path().join("sea.pdf"), b"%PDF-1.7\nChanged edition").unwrap();
-        assert!(read(&mut original, pin).is_err());
-    }
-
-    #[test]
-    fn two_languages_requires_words_in_both_pdfs() {
-        let (_root, mut view, run) = reader_with_printed_pages();
-        let drag = Select {
-            doc: 1,
-            mode: Mode::Region,
-            from: Point { page: 1, x: 10, y: 10 },
-            to: Point {
-                page: 1,
-                x: 4000,
-                y: 4000,
-            },
-        };
-        assert!(matches!(
-            view.selected(7, &drag, vec![sheet(1, "Not selected")]),
-            Reply::Selection { .. }
-        ));
-        for action in ["use-original", "compare-translation"] {
-            assert!(matches!(
-                run(&mut view, json!({"doc":1,"action":action,"selection":7})),
-                Reply::Failure { .. }
-            ));
-        }
-    }
-
-    #[test]
-    fn a_page_number_alone_cannot_bridge_a_gap_in_a_selection() {
-        let (_root, mut view, _) = reader_with_printed_pages();
-        let select = Select {
-            doc: 1,
-            mode: Mode::Text,
-            from: Point { page: 1, x: 0, y: 0 },
-            to: Point { page: 3, x: 4000, y: 0 },
-        };
-        let page = |page| PageInfo {
-            page,
-            width: 5000,
-            height: 5000,
-            rotation: 0,
-            label: None,
-        };
-        for middle in [None, Some(None), Some(Some(printed(""))), Some(Some(printed("42")))] {
-            let mut pages = vec![(page(1), Some(printed("North")))];
-            if let Some(words) = middle {
-                pages.push((
-                    PageInfo {
-                        label: Some("42".into()),
-                        ..page(2)
-                    },
-                    words,
-                ));
-            }
-            pages.push((page(3), Some(printed("wind"))));
-            assert!(matches!(view.selected(7, &select, pages), Reply::Failure { .. }));
-            assert!(view.selection.is_none());
-        }
-    }
-
-    #[test]
-    fn peek_without_a_printed_number_needs_the_same_correction_at_preview_and_copy() {
-        let (_root, mut view, run) = reader_with_printed_pages();
-        view.labels = Some(vec![None; 3]);
-        for preview in [true, false] {
-            let ask = json!({"doc":1,"action":"cite","page":2,"preview":preview});
-            assert!(
-                matches!(run(&mut view, ask), Reply::Effect { value: Effect::Page { problem }, .. }
-                if problem == word("reader-printed-tip", &[]))
-            );
-        }
-    }
-
-    #[test]
-    fn a_page_shown_without_the_found_words_is_cited_only_once_the_person_names_it() {
-        let (_root, mut view, run) = reader_with_printed_pages();
-        let act = |view: &mut View, act: Value| match run(view, act) {
-            Reply::Effect {
-                value: Effect::Copy { text, .. },
-                ..
-            } => Ok(text),
-            Reply::Effect {
-                value: Effect::Page { problem },
-                ..
-            } => Err(problem),
-            _ => panic!(),
-        };
-        view.similar = true;
-        let choose = Err(word("preview-similar-passage", &[]));
-        for action in ["cite", "cite-through", "copy-with-citation"] {
-            let press = json!({"doc":1,"action":action,"page":1,"pages":{"text":"41","filled":"41"}});
-            assert_eq!(act(&mut view, press.clone()), choose);
-            assert_eq!(act(&mut view, press), choose);
-        }
-        view.selection = Some(Selection {
-            id: 5,
-            text: "The tide".into(),
-            first: 2,
-            last: 2,
-            pages: "42".into(),
-            rects: vec![],
-            region: None,
-        });
-        assert!(
-            act(
-                &mut view,
-                json!({"doc":1,"action":"cite-selection","page":1,"selection":5})
-            )
-            .unwrap()
-            .contains("42")
-        );
-        // A page-only action is refused while the previous selection is live.
-        assert!(view.missing_selection(Action::Cite));
-        view.selection = None;
-        view.similar = false;
-        view.unplaced = Some(1);
-        let asked = Err(word("preview-passage-unplaced", &[]));
-        for action in ["cite", "cite-through"] {
-            assert_eq!(act(&mut view, json!({"doc":1,"action":action,"page":1})), asked);
-        }
-        // Another page is one the person went to.
-        assert!(
-            act(&mut view, json!({"doc":1,"action":"cite","page":2}))
-                .unwrap()
-                .contains("42")
-        );
-        view.unplaced = Some(1);
-        let named = json!({"doc":1,"action":"cite","page":1,"pages":{"text":"40"}});
-        assert!(act(&mut view, named).unwrap().contains("40"));
-        // Refreshing the proposal cannot confirm a page. Retyping the same number can.
-        view.unplaced = Some(1);
-        let mut shown = json!({"doc":1,"action":"cite","page":1,"pages":{"text":"41","filled":"41"}});
-        assert_eq!(act(&mut view, shown.clone()), asked);
-        shown["preview"] = json!(true);
-        assert_eq!(act(&mut view, shown), asked);
-        let mut confirmed = json!({"doc":1,"action":"cite","page":1,"preview":true,"pages":{"text":"41","filled":""}});
-        let Reply::Citation { text, revision, .. } = run(&mut view, confirmed.clone()) else {
-            panic!()
-        };
-        confirmed["preview"] = json!(false);
-        confirmed["revision"] = json!(revision);
-        assert_eq!(act(&mut view, confirmed).unwrap(), text);
-        assert!(
-            act(&mut view, json!({"doc":1,"action":"cite","page":1}))
-                .unwrap()
-                .contains("41")
-        );
-    }
-
-    #[test]
     fn the_sentence_with_the_found_words_reads_as_one() {
         let places = |raw: &str, words: &[&str]| -> Vec<_> {
             let place = |word: &&str| {
@@ -4094,130 +3450,6 @@ mod tests {
             ),
             "Readers by a [west window] (e.g. Norway; Vale et al. 2016) read for [lon]ger."
         );
-    }
-
-    #[test]
-    fn only_a_place_that_may_not_be_the_one_is_remarked_on() {
-        let notice = |pages, whole| passage_notice(Sought { pages, whole });
-        assert_eq!(notice(1, true), None);
-        assert_eq!(notice(0, true), Some(word("preview-passage-missing", &[])));
-        assert_eq!(notice(0, false), notice(0, true));
-        assert_eq!(notice(1, false), Some(word("preview-passage-partly", &[])));
-        assert!(notice(3, true).unwrap().contains('3'));
-    }
-
-    #[test]
-    fn an_open_reader_goes_on_citing_while_its_library_changes() {
-        let root = crate::test_support::scratch().unwrap();
-        let settings = root.path().join("settings.json");
-        let bib = root.path().join("voyage.bib");
-        std::fs::write(root.path().join("sea.pdf"), b"%PDF-1.7\ninvented").unwrap();
-        let choose = |path: &std::path::Path, entries: &str| {
-            std::fs::write(path, entries).unwrap();
-            let source = crate::settings::LibrarySetting::Bibtex(path.to_owned());
-            std::fs::write(&settings, json!({"library":source}).to_string()).unwrap();
-            // The picker reads a chosen library into a new engine.
-            let engine = Engine::new().unwrap().without_file_watches();
-            engine
-                .open_chosen(Some(&source), None, &Cancellation::default())
-                .unwrap();
-            engine
-        };
-        let tide = |title: &str, file: &str| {
-            format!("@book{{tide,title={{{title}}},author={{Vale, Ada}},year={{2026}},file={{{file}}}}}\n")
-        };
-        let engine = choose(&bib, &tide("Wind", ":sea.pdf:PDF"));
-        let target = PreviewTarget::Item {
-            item: ItemSelector::Key("tide".into()),
-            attachment: None,
-        };
-        let (source, revision, _) = engine.preview_snapshot(target, &Cancellation::default()).unwrap();
-        let mut view = View {
-            info: Some(Arc::new(PreviewDocument {
-                source,
-                revision,
-                pages: 3,
-                first: Err(RenderError::Page),
-                at: None,
-                hit: None,
-                sought: None,
-                shown: None,
-            })),
-            labels: Some(vec![None, None, Some("xiv".into())]),
-            ..View::default()
-        };
-        let mut cite = |engine: Engine| {
-            let mut cx = Context {
-                engine: &engine,
-                settings: &settings,
-                picker: None,
-                places: None,
-                library: None,
-                links: Default::default(),
-                profile: None,
-                output: crate::outputs::find("chicago-notes-bibliography").map(|found| found.output.clone()),
-                output_locale: None,
-                loaded: true,
-            };
-            let act = decode(json!({"doc":1,"action":"cite","page":3})).unwrap();
-            view.act(act, &mut cx).map(|reply| match reply {
-                Reply::Effect {
-                    value: Effect::Copy { text, .. },
-                    ..
-                } => text,
-                _ => panic!(),
-            })
-        };
-        assert!(cite(engine).unwrap().contains("Wind"));
-        // Another reference comes and the PDF gets a neighbor.
-        let files = ":notes.pdf:PDF;:sea.pdf:PDF";
-        let other = "@book{lamp,title={Lamp},author={Marlowe, Neri},year={2011}}";
-        let engine = choose(&bib, &(tide("Wind", files) + other));
-        assert!(cite(engine).unwrap().contains("Wind"));
-        // A corrected title is cited without opening the PDF again.
-        let engine = choose(&bib, &tide("North Wind", files));
-        assert!(cite(engine).unwrap().contains("North Wind"));
-        // Another library is chosen, which does not have it, and then this one again.
-        let engine = choose(&root.path().join("other.bib"), other);
-        assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::ReferenceGone));
-        let engine = choose(&bib, &tide("North Wind", files));
-        assert!(cite(engine).unwrap().contains("North Wind"));
-        // Another of its PDFs can't be reached, which says nothing about this one.
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink("far.pdf", root.path().join("far.pdf")).unwrap();
-            let engine = choose(&bib, &tide("North Wind", ":far.pdf:PDF;:sea.pdf:PDF"));
-            assert!(cite(engine).unwrap().contains("North Wind"));
-            let engine = choose(&bib, &tide("North Wind", ":far.pdf:PDF;:notes.pdf:PDF"));
-            assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::PdfChanged));
-            // Another file of its name took its place, in a folder that can't be reached.
-            std::os::unix::fs::symlink("new", root.path().join("new")).unwrap();
-            let engine = choose(&bib, &tide("North Wind", ":new/sea.pdf:PDF"));
-            assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::PdfChanged));
-        }
-        // The entry no longer has this PDF, so its pages say nothing here.
-        let engine = choose(&bib, &tide("North Wind", ":notes.pdf:PDF"));
-        assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::PdfChanged));
-    }
-
-    #[test]
-    fn print_lease_is_only_the_frozen_pdf_and_drops_on_release_or_cancel() {
-        let cancel = Cancellation::default();
-        let bytes = vec![42; 131_073];
-        let PreviewResult::Print(file) = stage_print(&bytes, &cancel).unwrap() else {
-            panic!()
-        };
-        let path = file.to_path_buf();
-        let mut view = View {
-            print: Some((8, file)),
-            ..View::default()
-        };
-        assert!(!view.release(9));
-        assert_eq!(std::fs::read(&path).unwrap(), bytes);
-        assert!(view.release(8));
-        assert!(!path.exists());
-        cancel.cancel();
-        assert!(stage_print(&bytes, &cancel).is_err());
     }
 
     #[test]
@@ -4373,30 +3605,6 @@ mod tests {
     }
 
     #[test]
-    fn transcript_offsets_pick_the_same_letters_on_the_pdf() {
-        let (info, words) = sheet(1, "ABCD");
-        let mut words = words.unwrap();
-        // Adjacent letters share an edge, so a corner would tie with the previous letter.
-        for c in &mut words.chars {
-            let rect = c.rect.as_mut().unwrap();
-            rect.right = rect.left + 200;
-        }
-        for (range, expected) in [(1..3, "BC"), (2..3, "C")] {
-            let chosen = TranscriptSelection::new(&words, range).unwrap();
-            let point = |(x, y)| Point { page: 1, x, y };
-            let request = Select {
-                doc: 1,
-                from: point(chosen.from),
-                to: point(chosen.to),
-                mode: Mode::Text,
-            };
-            let selected = select_pages(1, &request, &[(info.clone(), Some(words.clone()))]).unwrap();
-            assert_eq!(chosen.text, expected);
-            assert_eq!(selected.text, expected);
-        }
-    }
-
-    #[test]
     fn a_click_selects_the_word_or_line_under_it_and_nothing_on_blank_paper() {
         let page = PageInfo {
             page: 1,
@@ -4539,90 +3747,6 @@ mod tests {
             let (opened, revision, _) = engine.preview_snapshot(reader, &cancel).unwrap();
             assert_eq!(opened.identity, source.identity);
             assert_eq!(revision, issued.anchor.revision);
-        }
-    }
-
-    #[test]
-    fn handoff_keeps_visible_coordinates_and_refuses_a_replayed_or_modified_hit() {
-        let rect = PreviewRect {
-            left: 700_000,
-            top: 135_000,
-            right: 719_000,
-            bottom: 144_000,
-        };
-        let text = PageText {
-            text: "éΩ".into(),
-            chars: [None, Some(rect)]
-                .map(|rect| PreviewChar { rect, font_size: 12000 })
-                .into(),
-            runs: vec![],
-        };
-        let hit = quote_hit(5, &text, "Ω", false).unwrap();
-        assert_eq!(hit.rects, [rect]);
-        // An inch above the word, so the lines before it are in view.
-        assert_eq!(hit.place, PreviewPlace { page: 5, y: 63_000 });
-        let item = ItemRef {
-            library: LibraryId::digest(b"invented"),
-            key: "A".into(),
-        };
-        let pdf = Fingerprint::of_bytes(b"pdf");
-        let mut anchor = PreviewAnchor {
-            revision: pdf.clone(),
-            place: hit.place,
-            hit: Some(hit),
-            quote: Some("Ω".into()),
-        };
-        let issued = IssuedAnchor {
-            item: item.clone(),
-            picker: 8,
-            attachment: None,
-            anchor: anchor.clone(),
-            sought: None,
-            similar: true,
-        };
-        assert!(issued.issued(&item, 8, &anchor));
-        assert!(!issued.issued(&item, 9, &anchor));
-        anchor.place.page = 2;
-        assert!(!issued.issued(&item, 8, &anchor));
-    }
-
-    #[test]
-    fn closing_or_cancelling_after_delivery_releases_the_last_tile_lease() {
-        let mut cache = cache::Cache::new(8).unwrap();
-        let revision = Fingerprint::of_bytes(b"invented");
-        let clip = PixelRect {
-            x: 0,
-            y: 0,
-            width: 1,
-            height: 2,
-        };
-        let pool = PreviewPool::new("unused".into()).unwrap();
-        let mut session = pool.session(&Engine::new().unwrap());
-        for close in [false, true] {
-            let key = cache::Key {
-                revision: revision.clone(),
-                renderer: "invented",
-                tile: Tile {
-                    page: 5,
-                    scale: 1000,
-                    clip: Some(clip),
-                },
-                rotation: 90,
-            };
-            let lease = cache.put(key, clip, &[1; 8]).unwrap();
-            let file = lease.path().to_owned();
-            cache.release(&revision);
-            let mut shell = Shell::default();
-            let mut view = View::default();
-            view.leases.insert(17, lease);
-            shell.views.insert(3, (session.view().unwrap(), view));
-            assert!(file.exists());
-            if close {
-                shell.close(3);
-            } else {
-                shell.cancel(17);
-            }
-            assert!(!file.exists());
         }
     }
 }

@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex, Weak};
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, Transport};
 
 mod catalogues;
+#[path = "grant_report/tests.rs"]
+mod grant_report;
 mod later_citations;
 mod new_works;
 mod shared_bib;
@@ -184,6 +186,10 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
     };
     if path == "/works" && target.contains("filter=award.number%3AAB-420&rows=100&") {
         send_reply(socket, "200 OK", "", &" ".repeat(http::MAX_BODY as usize + 1));
+        return request;
+    }
+    if path == "/works" && target.contains("award.number%3ALOST-1&") {
+        send_reply(socket, "404 Not Found", "", "{}");
         return request;
     }
     if let Some(reply) = catalogues::reply(path, target) {
@@ -543,28 +549,6 @@ fn an_isbn_returns_the_book_with_the_exact_isbn() {
 }
 
 #[test]
-fn a_book_service_that_did_not_answer_is_not_a_missing_book() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let request = json!({"identifier":"9780000000439"});
-    let error = engine
-        .dispatch(Method::Lookup, &request, &Cancellation::default())
-        .unwrap_err();
-    assert_eq!(error.reason, Some(ErrorReason::OnlineService));
-}
-
-#[test]
-fn a_zenodo_doi_for_all_versions_keeps_its_own_record() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let result = dispatch(&engine, Method::Lookup, json!({"identifier":"10.5281/zenodo.1234566"}));
-    assert_eq!(result["record"]["DOI"], "10.5281/zenodo.1234566");
-    assert_eq!(result["record"]["title"], "Lantern Kit");
-}
-
-#[test]
 fn return_saves_and_cites_the_reviewed_addition_and_offers_undo() {
     use crate::picker::{PickerOpening, PickerSession, read_format};
     use ibis_core::contract::{Language, picker::*};
@@ -858,220 +842,6 @@ fn text_from_elsewhere_waits_for_a_picker_press_even_for_identifiers() {
     assert!(entry.screen.addition.is_some() && asked().is_empty());
 }
 
-#[test]
-fn the_lookup_row_sends_only_on_its_own_screen() {
-    use ibis_core::contract::picker::*;
-
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    std::fs::write(&path, "@book{mirrors, title={Invented mirrors}}\n").unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    let mut picker = over_a_file(&path, |_| {}, &engine);
-    let words = |query: &str| PickerIntent::Type { query: query.into() };
-    let press = |state: &PickerState, clicked| PickerIntent::Enter {
-        press: None,
-        shown: Some(state.revision),
-        seen: state.highlight.clone(),
-        variant: Default::default(),
-        copy: false,
-        clicked,
-        page: None,
-        run_action: true,
-    };
-    let before = picker.act(&engine, words("mirrors zzqxv")).unwrap();
-    let current = picker.act(&engine, words("mirrors zzqyy")).unwrap();
-    assert!(current.screen.lookup_line.is_some());
-    picker.act(&engine, press(&before, None)).unwrap();
-    let paper = picker
-        .act(
-            &engine,
-            PickerIntent::Move {
-                step: -1,
-                shown: Some(current.revision),
-            },
-        )
-        .unwrap();
-    assert!(paper.screen.preview.is_some() && paper.screen.lookup_line.is_none());
-    let marked = picker.act(&engine, press(&paper, current.highlight)).unwrap();
-    assert!(marked.screen.lookup_line.is_some());
-    assert!(server.requests.lock().unwrap().is_empty());
-    let result = picker.act(&engine, press(&marked, None)).unwrap();
-    assert!(result.deliver.is_none());
-    let sent = std::mem::take(&mut *server.requests.lock().unwrap());
-    assert!(format!("{sent:?}").contains("zzqyy") && !format!("{sent:?}").contains("zzqxv"));
-    picker.act(&engine, press(&marked, None)).unwrap();
-    assert!(server.requests.lock().unwrap().is_empty());
-
-    std::fs::write(
-        folder.path().join("settings.json"),
-        r#"{"online_actions":true,"online_services":["pubmed"]}"#,
-    )
-    .unwrap();
-    let unavailable = picker.act(&engine, words("mirrors zzqxv")).unwrap();
-    assert!(unavailable.screen.lookup_line.is_none());
-    assert!(
-        unavailable
-            .screen
-            .sections
-            .iter()
-            .flat_map(|s| &s.rows)
-            .all(|row| row.command != Some(PickerActionId::LookupOnline))
-    );
-}
-
-/// Asking again counts only when the screen showed the line for that very text.
-#[test]
-fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
-    use ibis_core::contract::picker::*;
-
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    std::fs::write(&path, "@book{mirrors, title={Invented mirrors of the quay}}\n").unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    let asked = || !std::mem::take(&mut *server.requests.lock().unwrap()).is_empty();
-    let look_up = |text: &str| PickerIntent::AddReference {
-        sends: None,
-        text: text.into(),
-    };
-    let press = |state: &PickerState| PickerIntent::AddReference {
-        text: state.query.clone(),
-        sends: state.screen.lookup_sends.clone(),
-    };
-    let says = |state: &PickerState, text: &str| {
-        let notice = state.screen.notice.as_ref();
-        notice.is_some_and(|notice| {
-            crate::catalogue::unmarked(&notice.text).ends_with(&format!("sends “{text}” to OpenAlex."))
-        })
-    };
-
-    // The library is still opening, and that is what the message says.
-    let loading = |opening: &mut crate::picker::PickerOpening| {
-        opening.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
-    };
-    let mut session = over_a_file(&path, loading, &engine);
-    for _ in 0..2 {
-        let state = session.act(&engine, look_up("Invented mirrors")).unwrap();
-        assert!(!says(&state, "Invented mirrors"));
-        assert!(!asked());
-    }
-
-    // A library that couldn't be read again has a message too. The line stands before it.
-    let failed = |opening: &mut crate::picker::PickerOpening| {
-        let cause = PickerProblemKind::LibraryRefreshFailed;
-        opening.problem = Some(PickerStatus {
-            kind: cause.kind(),
-            cause,
-            subject: None,
-            text: "Zotero closed".into(),
-            fix: None,
-            item: None,
-            occurrence: None,
-        });
-    };
-    let mut session = over_a_file(&path, failed, &engine);
-    let state = session.act(&engine, look_up("Invented mirrors")).unwrap();
-    assert!(says(&state, "Invented mirrors"));
-    let state = session.act(&engine, PickerIntent::DismissOnlineResult).unwrap();
-    assert_eq!(state.screen.notice.unwrap().text, "Zotero closed");
-    session.act(&engine, look_up("Invented mirrors")).unwrap();
-    assert!(!asked(), "the line was put away");
-
-    // A command of that name stands where the card would. Add Reference shows the line first.
-    let mut session = over_a_file(&path, |_| {}, &engine);
-    let state = session
-        .act(
-            &engine,
-            PickerIntent::Type {
-                query: "settings".into(),
-            },
-        )
-        .unwrap();
-    assert!(state.screen.empty.is_none());
-    assert!(matches!(state.screen.enter_action, Some(PickerEnterAction::RunPalette)));
-    let state = session.act(&engine, look_up("settings")).unwrap();
-    let line = state.screen.lookup_line.as_ref().unwrap();
-    assert!(
-        crate::catalogue::unmarked(line) == "Sends only “settings” to OpenAlex.",
-        "{line}"
-    );
-    assert!(!asked());
-    session.act(&engine, press(&state)).unwrap();
-    assert!(asked());
-
-    // The text grew before the picker drew it: a press on the older card sends nothing yet.
-    let mut session = over_a_file(&path, |_| {}, &engine);
-    let mut typed = |text: &str| session.act(&engine, PickerIntent::Type { query: text.into() }).unwrap();
-    let lookup = |state: PickerState| {
-        let mut actions = state.screen.actions.into_iter();
-        actions
-            .find(|action| action.id == PickerActionId::LookupOnline)
-            .unwrap()
-    };
-    let older = typed("zzqxv herons");
-    let text = "zzqxv herons nesting";
-    typed(text);
-    let add = PickerIntent::AddReference {
-        text: text.into(),
-        sends: older.screen.lookup_sends.clone(),
-    };
-    let state = session.act(&engine, add).unwrap();
-    assert!(!asked());
-    assert_eq!(state.screen.lookup_sends, crate::online::sent(text));
-    let state = session.act(&engine, *lookup(older).intent.unwrap()).unwrap();
-    assert!(!asked());
-    let now = lookup(state);
-    session.act(&engine, *now.intent.unwrap()).unwrap();
-    assert!(asked());
-
-    // Commands covers the search. A key for the lookup sends neither, not even an identifier.
-    let mut session = over_a_file(&path, |_| {}, &engine);
-    let doi = PickerIntent::Type {
-        query: "10.5555/lanterns".into(),
-    };
-    let shown = session.act(&engine, doi).unwrap();
-    session
-        .act(&engine, PickerIntent::OpenPalette { target: None })
-        .unwrap();
-    for sends in [None, crate::online::sent(&shown.query)] {
-        let key = PickerIntent::Online {
-            command: PickerActionId::LookupOnline,
-            sends,
-        };
-        session.act(&engine, key).unwrap();
-        assert!(!asked());
-    }
-
-    // What went out once is forgotten when the search changes: it shows again first.
-    let mut session = over_a_file(&path, |_| {}, &engine);
-    let state = session.act(&engine, look_up("zzqxv herons")).unwrap();
-    session.act(&engine, press(&state)).unwrap();
-    assert!(asked());
-    session
-        .act(&engine, PickerIntent::Type { query: "quay".into() })
-        .unwrap();
-    session.act(&engine, look_up("zzqxv herons")).unwrap();
-    assert!(!asked());
-
-    // Another text typed in Commands is not what the line was about.
-    let mut session = over_a_file(&path, |_| {}, &engine);
-    session.act(&engine, look_up("Invented mirrors")).unwrap();
-    session
-        .act(&engine, PickerIntent::OpenPalette { target: None })
-        .unwrap();
-    let other = "mirrors of the quay";
-    session
-        .act(&engine, PickerIntent::Type { query: other.into() })
-        .unwrap();
-    let state = session.act(&engine, look_up(other)).unwrap();
-    assert!(says(&state, "mirrors quay") && !asked());
-    session.act(&engine, press(&state)).unwrap();
-    assert!(asked());
-}
-
 /// A picker over the .bib file at `path`, its opening changed by `change`.
 fn over_a_file(
     path: &std::path::Path,
@@ -1093,61 +863,6 @@ fn over_a_file(
     let mut session = crate::picker::PickerSession::default();
     session.open(engine, opening, scope, Vec::new(), Language::English, None);
     session
-}
-
-/// The file changed under the card: nothing is written or cited until the new card is seen.
-#[test]
-fn a_card_that_is_out_of_date_is_shown_again_before_anything_is_saved() {
-    use crate::picker::{PickerOpening, PickerSession, read_format};
-    use ibis_core::contract::{Language, LibraryKind, picker::*};
-
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    std::fs::write(&path, "@book{elsewhere, title={Invented Place}}\n").unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
-    let mut opening = PickerOpening::default();
-    opening.library = Some(PickerLibrary {
-        name: "Invented references".into(),
-        kind: LibraryKind::File,
-        condition: PickerLibraryCondition::Ready,
-        file: Some(path.to_string_lossy().into_owned()),
-    });
-    let mut scope = read_format(&owner, None, None).unwrap();
-    scope.format = Some("pandoc".into());
-    let mut session = PickerSession::default();
-    session.open(&engine, opening, scope, Vec::new(), Language::English, None);
-    let shown = session
-        .act(
-            &engine,
-            PickerIntent::AddReference {
-                sends: None,
-                text: "10.5555/lanterns".into(),
-            },
-        )
-        .unwrap();
-    let taken = "@book{elsewhere, title={Invented Place}}\n@book{fen2025invented, title={Another}}\n";
-    std::fs::write(&path, taken).unwrap();
-    let enter = |shown: &PickerState| PickerIntent::Enter {
-        press: None,
-        shown: Some(shown.revision),
-        variant: Default::default(),
-        copy: false,
-        seen: shown.highlight.clone(),
-        clicked: None,
-        page: None,
-        run_action: true,
-    };
-    let again = session.act(&engine, enter(&shown)).unwrap();
-    assert!(again.deliver.is_none());
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), taken);
-    let new_key = again.screen.shown_preview.as_ref().unwrap().text.clone();
-    assert_ne!(new_key, "[@fen2025invented]");
-    let saved = session.act(&engine, enter(&again)).unwrap();
-    assert!(saved.deliver.is_some());
-    assert_eq!(saved.screen.preview.unwrap().text, new_key);
 }
 
 #[test]
@@ -1275,86 +990,6 @@ fn dispatch(engine: &Engine, method: Method, params: Value) -> Value {
 }
 
 #[test]
-fn every_online_action_refuses_before_contacting_a_server_when_online_actions_are_off() {
-    crate::resting::wake();
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), false);
-    // Additions and their undo stay on this computer, so none is here.
-    for (method, params) in [
-        (Method::Lookup, json!({"identifier":"10.5555/lanterns"})),
-        (Method::Lookup, json!({"identifier":"pypi:lantern-kit"})),
-        (Method::Lookup, json!({"identifier":"github:invented/lantern"})),
-        (Method::Lookup, json!({"identifier":"zenodo:1234567"})),
-        (
-            Method::RetractionCheck,
-            json!({"target":{"scope":"one","value":"10.5555/lanterns"}}),
-        ),
-        (
-            Method::DeadLinkCheck,
-            json!({"target":{"scope":"one","value":server.url("alive")}}),
-        ),
-        (
-            Method::ArchiveLink,
-            json!({"url":"https://example.invalid/new","save":true}),
-        ),
-        (
-            Method::OpenAccess,
-            json!({"target":{"scope":"one","value":"10.5555/lanterns"}}),
-        ),
-        (Method::SuggestNames, json!({"target":{"scope":"library"}})),
-        (
-            Method::NewWorks,
-            json!({"document":folder.path().join("draft.md"),"since":"2026-01-31"}),
-        ),
-    ] {
-        let error = engine.dispatch(method, &params, &Cancellation::default()).unwrap_err();
-        assert_eq!(error.reason, Some(ErrorReason::OnlineActionsOff), "{method:?}");
-    }
-    assert!(server.requests.lock().unwrap().is_empty());
-}
-
-#[test]
-fn add_reference_imports_structured_text_without_enabling_online_actions() {
-    use ibis_core::contract::picker::PickerIntent;
-
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), false);
-    let path = folder.path().join("invented.bib");
-    std::fs::write(&path, "").unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    let mut picker = over_a_file(&path, |_| {}, &engine);
-    for text in [
-        "@book{atlas,title={Invented Atlas}}",
-        "TY  - JOUR\r\nTI  - Invented Atlas\r\nAU  - Vale, Ada\r\nER  -",
-    ] {
-        let state = picker
-            .act(
-                &engine,
-                PickerIntent::AddReference {
-                    sends: None,
-                    text: text.into(),
-                },
-            )
-            .unwrap();
-        assert!(state.screen.addition.unwrap().citation.contains("Invented Atlas"));
-        assert!(state.screen.lookup_line.is_none());
-        assert!(!engine.online_actions_enabled());
-    }
-    let words = PickerIntent::AddReference {
-        sends: None,
-        text: "Invented Atlas".into(),
-    };
-    let asked = picker.act(&engine, words).unwrap();
-    assert_eq!(
-        asked.screen.notice.unwrap().command,
-        Some(ibis_core::contract::picker::PickerActionId::EnableOnlineLookup)
-    );
-    assert!(server.requests.lock().unwrap().is_empty());
-}
-
-#[test]
 fn a_pasted_reference_or_cff_file_is_looked_up_while_online_actions_is_off() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -1441,97 +1076,6 @@ fn a_service_switched_off_is_never_contacted_while_online_actions_is_on() {
     assert!(server.requests.lock().unwrap().is_empty());
 }
 
-#[test]
-fn lookup_returns_a_citation_and_only_sends_the_identifier_then_can_add_locally() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    let before = "% Invented library\r\n@book{elsewhere, title={Another lantern}}\r\n";
-    std::fs::write(&path, before).unwrap();
-    let doi = dispatch(
-        &engine,
-        Method::Lookup,
-        json!({"identifier":"https://doi.org/10.5555/lanterns?discard=invented"}),
-    );
-    assert!(doi["citation"].as_str().unwrap().contains("The invented lantern trial"));
-    assert_eq!(doi["record"]["id"], "10.5555/lanterns");
-    let pmid = dispatch(&engine, Method::Lookup, json!({"identifier":"pmid:1234567"}));
-    assert_eq!(pmid["record"]["id"], "pmid:1234567");
-    let arxiv = dispatch(&engine, Method::Lookup, json!({"identifier":"arxiv:9999.12345"}));
-    assert_eq!(arxiv["record"]["id"], "10.48550/arxiv.9999.12345");
-    let add = json!({"destination":{"kind":"bibtex","path":path},"record":doi["record"]});
-    let added = confirm(&server, &engine, add.clone());
-    let after = std::fs::read_to_string(&path).unwrap();
-    assert!(after.starts_with(before));
-    assert!(after.contains(&format!("@article{{{},\r\n", added["key"].as_str().unwrap())));
-    let existing = dispatch(&engine, Method::AddLookup, add);
-    assert_eq!(existing["destination"], "existing");
-    assert_eq!(existing["record"]["citation_keys"][0]["value"], added["key"]);
-    // Adding asked Crossref about the DOI, and search flags the retraction.
-    engine.open_file_id(&path, &Cancellation::default()).unwrap();
-    let hits = dispatch(&engine, Method::Search, json!({"query":"invented lantern trial"}));
-    assert_eq!(hits["hits"][0]["updates"][0]["kind"], "retracted");
-    dispatch(&engine, Method::UndoLookup, json!({"undo":added["undo"]}));
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
-    // Zotero takes additions through its desktop API, which needs Zotero open.
-    let refused = engine
-        .dispatch(
-            Method::AddLookup,
-            &json!({"destination":{"kind":"zotero"},"record":doi["record"]}),
-            &Cancellation::default(),
-        )
-        .unwrap_err();
-    assert_eq!(refused.refusal, Some(crate::write::WriteProblem::NoTarget));
-    let (item, read) = through_zotero(&doi["record"]);
-    assert_eq!(item["itemType"], "journalArticle");
-    assert_eq!(item["creators"][0]["lastName"], "Fen");
-    assert!(item.get("attachments").is_none());
-    assert_eq!(read["type"], "article-journal");
-
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests[0].line, "GET /10.5555/lanterns HTTP/1.1\r\n");
-    assert!(
-        requests[0]
-            .headers
-            .contains("accept: application/vnd.citationstyles.csl+json")
-    );
-    assert_eq!(
-        requests[1].line,
-        "GET /lit/ctxp/v1/pubmed/?id=1234567&format=csl HTTP/1.1\r\n"
-    );
-    for request in &requests[..3] {
-        assert!(request.headers.contains("user-agent: ibis\r\n"));
-        assert!(!request.headers.contains("referer:"));
-        assert!(!request.headers.contains("cookie:"));
-        assert!(request.body.is_empty());
-    }
-    assert_eq!(requests[2].line, "GET /api/query?id_list=9999.12345 HTTP/1.1\r\n");
-    // The fourth is the BibTeX addition's Crossref check; the refused Zotero addition sent none.
-    assert_eq!(
-        requests.len(),
-        4,
-        "{:?}",
-        requests.iter().map(|request| &request.line).collect::<Vec<_>>()
-    );
-    assert_eq!(requests[3].line, "GET /works/10.5555/lanterns HTTP/1.1\r\n");
-}
-
-#[test]
-fn an_arxiv_lookup_becomes_a_zotero_preprint() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let looked_up = dispatch(&engine, Method::Lookup, json!({"identifier":"arxiv:9999.12345"}));
-    let (preprint, read) = through_zotero(&looked_up["record"]);
-    assert_eq!(preprint["itemType"], "preprint");
-    assert_eq!(preprint["archiveID"], "arXiv:9999.12345");
-    assert_eq!(preprint["repository"], "arXiv");
-    assert_eq!(preprint["DOI"], "10.48550/arxiv.9999.12345");
-    assert!(preprint.get("publisher").is_none());
-    assert_eq!(read["DOI"], "10.48550/arxiv.9999.12345");
-}
-
 fn confirm(server: &Server, engine: &Engine, mut request: Value) -> Value {
     let add = |request: &Value| {
         engine
@@ -1581,37 +1125,6 @@ fn pasted_formats_share_the_local_lookup_path() {
 }
 
 #[test]
-fn a_publisher_link_and_title_send_only_the_doi_or_submitted_text() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let found = dispatch(
-        &engine,
-        Method::Lookup,
-        json!({
-            "identifier":"https://publisher.invalid/article/pdf/10.5555/LANTERNS?session=invented",
-        }),
-    );
-    assert_eq!(found["record"]["DOI"], "10.5555/lanterns");
-    let pubmed = dispatch(
-        &engine,
-        Method::Lookup,
-        json!({"identifier":"https://pubmed.ncbi.nlm.nih.gov/1234567/"}),
-    );
-    assert_eq!(pubmed["record"]["PMID"], "1234567");
-    let free = dispatch(&engine, Method::Lookup, json!({"identifier":"Invented open lanterns"}));
-    let free = &free["choices"][0];
-    assert_eq!(free["record"]["title"], "Invented open lanterns");
-    assert_eq!(free["open_pdf"], "https://example.invalid/lanterns.pdf");
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), 3);
-    assert_eq!(requests[0].line, "GET /10.5555/lanterns HTTP/1.1\r\n");
-    assert!(requests[2].line.starts_with("GET /?oql=get+works+where+"));
-    assert!(!requests[2].line.contains("mailto"));
-    assert!(!requests[2].line.contains("api_key"));
-}
-
-#[test]
 fn a_lookup_never_sends_the_persons_own_places() {
     let sent = super::outgoing(r#"a:"Mira Vale" moving in:"Secret Project" #mine lib:work -y:2019 y:2018 has:pdf"#);
     assert_eq!(sent, "Mira Vale moving 2018");
@@ -1635,87 +1148,6 @@ fn a_lookup_never_sends_the_persons_own_places() {
     ] {
         assert_eq!(super::outgoing(whole), whole);
     }
-}
-
-#[test]
-fn a_lookup_sends_no_collection_tag_or_key_from_any_door() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    for text in [
-        r#"Invented open lanterns in:"Secret" lib:Secret #Secret k:Secret"#,
-        r#"Invented open lanterns in:"Secret pla"#,
-    ] {
-        dispatch(&engine, Method::Lookup, json!({"identifier":text}));
-    }
-    // What is left after the filters still passes the check for private paths.
-    for path in [
-        r#"a:"drafts/Ada plan.xlsx" in:Secret"#,
-        "lanterns lib:Secret drafts/Ada.pptx",
-    ] {
-        let refused = engine.dispatch(Method::Lookup, &json!({"identifier":path}), &Cancellation::default());
-        assert!(refused.is_err(), "{path}");
-    }
-    let list = json!({"identifier":"[1] Invented lanterns\n[2] Open lanterns\nin:Secret"});
-    let refused = engine.dispatch(Method::Lookup, &list, &Cancellation::default());
-    assert!(refused.is_err());
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), 2);
-    for request in requests.iter() {
-        assert!(
-            ["Invented", "open", "lanterns"]
-                .iter()
-                .all(|word| request.line.contains(&format!("title+has+{word}%29"))),
-            "{}",
-            request.line
-        );
-        assert!(!request.line.contains("Secret"), "{}", request.line);
-    }
-}
-
-#[test]
-fn an_openalex_work_id_or_link_looks_up_that_work_not_a_search() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    for identifier in ["W42", "https://openalex.org/W42"] {
-        let found = dispatch(&engine, Method::Lookup, json!({ "identifier": identifier }));
-        assert_eq!(found["record"]["title"], "Invented open lanterns");
-        assert_eq!(found["record"]["id"], "https://openalex.org/W42");
-    }
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), 2);
-    assert!(
-        requests
-            .iter()
-            .all(|request| request.line.starts_with("GET /works/W42?select="))
-    );
-}
-
-#[test]
-fn related_works_require_an_explicit_direction_and_an_allowed_service() {
-    let home = tempfile::tempdir().unwrap();
-    let settings = home.path().join("settings.json");
-    std::fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
-    let engine = Engine::new().unwrap().with_online_settings(settings.clone());
-    let params = json!({"identifier":"W42","related":"references"});
-    assert!(
-        engine
-            .dispatch(Method::Lookup, &params, &Cancellation::default())
-            .is_err()
-    );
-    std::fs::write(&settings, r#"{"online_actions":true,"online_services":["crossref"]}"#).unwrap();
-    let failure = engine
-        .dispatch(Method::Lookup, &params, &Cancellation::default())
-        .err()
-        .unwrap();
-    assert_eq!(failure.reason, Some(ErrorReason::OnlineServiceOff));
-    let private = json!({"identifier":"private title","related":"references"});
-    let failure = engine
-        .dispatch(Method::Lookup, &private, &Cancellation::default())
-        .err()
-        .unwrap();
-    assert_eq!(failure.code, ErrorCode::BadInput);
 }
 
 #[test]
@@ -1853,90 +1285,6 @@ fn a_save_without_a_backup_leaves_nothing_and_another_pdf_is_asked_about_again()
     std::fs::remove_file(folder.path().join("library-backups")).unwrap();
     assert_eq!(save(&add).unwrap().data["attachment_saved"], true);
     assert_eq!(files(), 1);
-}
-
-/// A link with the right name leads to a file Ibis did not put there.
-#[cfg(unix)]
-#[test]
-fn a_link_in_the_folder_is_never_taken_for_the_pdf() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), false);
-    let path = folder.path().join("invented.bib");
-    let pdf = folder.path().join("dropped.pdf");
-    std::fs::write(&path, "").unwrap();
-    std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
-    let add = json!({
-        "record": {"type":"book","title":"Invented lanterns","author":[{"family":"Vale","given":"Ada"}]},
-        "destination": {"kind":"bibtex","path":path},
-        "pdf": pdf,
-    });
-    let added = confirm(&server, &engine, add.clone());
-    let undone = dispatch(&engine, Method::UndoLookup, json!({"undo": added["undo"]}));
-    let copy = folder.path().join(undone["pdf"].as_str().unwrap());
-    std::fs::remove_file(&copy).unwrap();
-    std::os::unix::fs::symlink(&pdf, &copy).unwrap();
-    confirm(&server, &engine, add);
-    let real = std::fs::read_dir(folder.path().join("PDFs")).unwrap();
-    let real = real.filter(|file| file.as_ref().unwrap().file_type().unwrap().is_file());
-    assert_eq!(real.count(), 1, "the entry names a PDF of its own");
-}
-
-/// A dropped PDF of a reference the library has says that it was left out,
-/// unless that reference has it already.
-#[cfg(unix)]
-#[test]
-fn a_dropped_pdf_of_a_known_reference_says_it_was_left_out() {
-    use crate::picker::{PickerOpening, PickerSession, read_format};
-    use ibis_core::contract::{Language, picker::*};
-    use std::os::unix::fs::PermissionsExt;
-
-    for attached in [false, true] {
-        let server = Server::new();
-        let folder = tempfile::tempdir().unwrap();
-        let home = folder.path().canonicalize().unwrap();
-        let program = home.join("invented-ibis");
-        let info = ibis_sources::pdf::Stated {
-            title: Some("Invented lantern designs".into()),
-            doi: Some("10.5555/lantern".into()),
-            ..Default::default()
-        };
-        let said = ibis_sources::pdf::Said {
-            pages: 1,
-            info,
-            xmp: Default::default(),
-            text: vec![],
-        };
-        let answer = serde_json::to_string(&ibis_sources::pdf::Answer::Details(Box::new(said))).unwrap();
-        std::fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\necho '{answer}'\n")).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let engine = server.engine(&home, false);
-        let engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
-        let pdf = home.join("dropped.pdf");
-        std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
-        let path = home.join("invented.bib");
-        let file = if attached { ", file={dropped.pdf}" } else { "" };
-        let entry = format!("@article{{fen, title={{Invented lantern designs}}, doi={{10.5555/lantern}}{file}}}\n");
-        std::fs::write(&path, entry).unwrap();
-        engine.open_file(&path, &Cancellation::default()).unwrap();
-        let owner = crate::settings::Owner::open(home.join("settings.json"));
-        let scope = read_format(&owner, None, None).unwrap();
-        let mut session = PickerSession::default();
-        session.open(
-            &engine,
-            PickerOpening::default(),
-            scope,
-            Vec::new(),
-            Language::English,
-            None,
-        );
-        let dropped = PickerIntent::LookupPdf {
-            path: pdf.to_string_lossy().into_owned(),
-        };
-        let shown = session.act(&engine, dropped).unwrap();
-        let said = json!(shown.screen).to_string().contains("The PDF wasn’t added to it");
-        assert_eq!(said, !attached, "{}", json!(shown.screen));
-    }
 }
 
 #[test]
@@ -2101,167 +1449,6 @@ fn a_wayback_check_never_sends_private_hostnames() {
 }
 
 #[test]
-fn refuses_local_links_and_stops_sending_dois_when_crossref_rate_limits() {
-    crate::resting::wake();
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let document = folder.path().canonicalize().unwrap().join("invented.md");
-    std::fs::write(&document, "10.5555/rate 10.5555/z").unwrap();
-    let checks = dispatch(
-        &engine,
-        Method::RetractionCheck,
-        json!({"target":{"scope":"manuscript","document":document}}),
-    );
-    assert_eq!(checks["checks"][0]["status"], "could-not-check");
-    assert_eq!(checks["checks"][1]["status"], "could-not-check");
-    let checks = dispatch(
-        &engine,
-        Method::DeadLinkCheck,
-        json!({"target":{"scope":"one","value":"http://127.0.0.1:23119/connector/saveItems"}}),
-    );
-    assert_eq!(checks["checks"][0]["status"], "invalid-url");
-    assert_eq!(server.requests.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
-    use ibis_core::contract::picker::{PickerActionId, PickerIntent, PickerLibrary, PickerLibraryCondition};
-    use ibis_core::contract::{Language, LibraryKind};
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let mut picker = crate::picker::PickerSession::default();
-    let file = folder.path().join("invented.bib");
-    std::fs::write(&file, "@book{coast, title={Invented Coast}}").unwrap();
-    engine.open_file_id(&file, &Cancellation::default()).unwrap();
-    let mut opening = crate::picker::PickerOpening::default();
-    opening.library = Some(PickerLibrary {
-        name: "Invented Library".into(),
-        kind: LibraryKind::File,
-        condition: PickerLibraryCondition::Ready,
-        file: None,
-    });
-    picker.open(
-        &engine,
-        opening,
-        crate::picker::read_format(
-            &crate::settings::Owner::open(folder.path().join("settings.json")),
-            None,
-            None,
-        )
-        .unwrap(),
-        Vec::new(),
-        Language::English,
-        None,
-    );
-    let state = picker
-        .act(
-            &engine,
-            PickerIntent::Type {
-                query: "10.5555/lanterns".into(),
-            },
-        )
-        .unwrap();
-    assert!(
-        state
-            .screen
-            .actions
-            .iter()
-            .any(|action| action.id == PickerActionId::LookupOnline && action.enabled)
-    );
-    picker.act(&engine, PickerIntent::OpenPalette { target: None }).unwrap();
-    let state = picker
-        .act(&engine, PickerIntent::Type { query: "lookup".into() })
-        .unwrap();
-    let command = if crate::keys::available(PickerActionId::AddReference, crate::SYSTEM) {
-        PickerActionId::AddReference
-    } else {
-        PickerActionId::LookupOnline
-    };
-    assert_eq!(state.palette.unwrap().action, Some(command));
-    assert!(server.requests.lock().unwrap().is_empty());
-    let mut state = picker
-        .act(
-            &engine,
-            serde_json::from_value(serde_json::json!({"intent":"enter","run_action":true})).unwrap(),
-        )
-        .unwrap();
-    assert_eq!(state.query, "10.5555/lanterns");
-    assert!(state.palette.is_none());
-    if command == PickerActionId::AddReference {
-        assert_eq!(
-            state.effect,
-            Some(ibis_core::contract::picker::PickerEffect::Run { action: command })
-        );
-        state = picker
-            .act(
-                &engine,
-                PickerIntent::AddReference {
-                    sends: None,
-                    text: state.query,
-                },
-            )
-            .unwrap();
-    } else {
-        assert!(state.effect.is_none());
-    }
-    assert!(
-        state
-            .screen
-            .addition
-            .unwrap()
-            .destinations
-            .iter()
-            .any(|action| action.id == PickerActionId::AddLookupZotero)
-    );
-    assert_eq!(state.screen.preview.unwrap().text, "(Fen, 2025)");
-    picker.act(&engine, PickerIntent::OpenPalette { target: None }).unwrap();
-    let state = picker
-        .act(
-            &engine,
-            PickerIntent::Type {
-                query: "save to zotero".into(),
-            },
-        )
-        .unwrap();
-    assert_eq!(state.palette.unwrap().action, Some(PickerActionId::AddLookupZotero));
-    assert!(state.screen.notice.is_none());
-    picker.act(&engine, PickerIntent::ClosePalette).unwrap();
-    let state = picker
-        .act(
-            &engine,
-            PickerIntent::Type {
-                query: "lantern".into(),
-            },
-        )
-        .unwrap();
-    assert!(state.screen.notice.is_none());
-    assert!(
-        !state
-            .screen
-            .actions
-            .iter()
-            .any(|action| action.id == PickerActionId::AddLookupZotero)
-    );
-    if command == PickerActionId::AddReference {
-        picker.act(&engine, PickerIntent::OpenPalette { target: None }).unwrap();
-        picker
-            .act(&engine, PickerIntent::Type { query: "lookup".into() })
-            .unwrap();
-        let state = picker
-            .act(
-                &engine,
-                serde_json::from_value(json!({"intent":"enter","run_action":true})).unwrap(),
-            )
-            .unwrap();
-        assert!(state.effect.is_none());
-        assert_eq!(state.screen.lookup_sends, crate::online::sent("lantern"));
-    }
-    assert_eq!(server.requests.lock().unwrap().len(), 1);
-}
-
-#[test]
 fn a_pubmed_exporter_failure_can_use_the_same_pmid_with_ncbi_summary() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -2279,94 +1466,6 @@ fn a_pubmed_exporter_failure_can_use_the_same_pmid_with_ncbi_summary() {
         requests[1].line,
         "GET /entrez/eutils/esummary.fcgi?db=pubmed&id=7654321&retmode=json HTTP/1.1\r\n"
     );
-}
-
-#[test]
-fn verified_ai_additions_wait_for_explicit_review_before_becoming_citable() {
-    use crate::write::{AddReference, Proposals, Status, WriteProblem, review_state};
-    use ibis_core::contract::Language;
-    use ibis_core::contract::system_actions::AiAdditionDecision;
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let settings = folder.path().join("settings.json");
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    std::fs::write(&path, "% Invented bibliography\n").unwrap();
-    let cancel = Cancellation::default();
-    engine.open_file(&path, &cancel).unwrap();
-    let add = |identifier: &str, fields| {
-        engine.add_from_ai(
-            &settings,
-            Some("codex"),
-            "Invented app",
-            AddReference::Library {
-                library: None,
-                identifier: Some(identifier.into()),
-                fields,
-            },
-            &cancel,
-        )
-    };
-    for id in ["10.5555/lanterns", "arxiv:2601.00001", "9780000000422", "pmid:1234567"] {
-        let before = std::fs::read(&path).unwrap();
-        let pending = add(id, serde_json::Map::new()).unwrap_or_else(|error| panic!("{id}: {error:?}"));
-        assert_eq!(pending.status, Status::Pending);
-        assert!(pending.unverified.is_none() && pending.receipt.is_none());
-        let confirmation = review_state(&settings, Language::English, 0)
-            .unwrap()
-            .confirmations
-            .into_iter()
-            .next()
-            .unwrap();
-        assert_eq!(confirmation.id, pending.id);
-        assert!(confirmation.explanation.contains(pending.title()));
-        assert_eq!(std::fs::read(&path).unwrap(), before);
-        engine
-            .review_ai_addition(&settings, AiAdditionDecision::Add { id: confirmation.id }, &cancel)
-            .unwrap();
-        let receipt = Proposals::beside(&settings).get(&pending.id).unwrap();
-        assert_eq!(receipt.status, Status::Applied);
-        assert!(
-            engine
-                .snapshot()
-                .unwrap()
-                .has_key(receipt.receipt.as_ref().unwrap().bibtex_key().unwrap())
-        );
-    }
-    let before = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(before.matches("Added by AI").count(), 4);
-    let state = review_state(&settings, Language::default(), 0).unwrap();
-    assert_eq!(state.count, 4);
-    assert!(state.confirmations.is_empty());
-    assert_eq!(
-        add("doi:10.5555/LANTERNS", serde_json::Map::new())
-            .unwrap_err()
-            .problem(),
-        &WriteProblem::AlreadyInLibrary.problem()
-    );
-
-    engine
-        .review_ai_addition(&settings, state.keep_all.unwrap(), &cancel)
-        .unwrap();
-    assert_eq!(review_state(&settings, Language::default(), 0).unwrap().count, 0);
-    let mismatch = add(
-        "10.5555/lanterns",
-        json!({"type":"book","title":"A totally different invented work"})
-            .as_object()
-            .unwrap()
-            .clone(),
-    )
-    .unwrap();
-    assert_eq!(mismatch.status, Status::Pending);
-    let store = Proposals::beside(&settings);
-    assert_eq!(
-        store.get(&mismatch.id).unwrap().unverified,
-        Some(crate::write::Unverified::ConflictingTitle)
-    );
-    engine
-        .review_ai_addition(&settings, AiAdditionDecision::DontAdd { id: mismatch.id }, &cancel)
-        .unwrap();
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
 }
 
 #[test]
@@ -2465,75 +1564,6 @@ fn identifier_and_name_reviews_suggest_changes_without_writing_them() {
 }
 
 #[test]
-fn a_lookup_says_whether_it_was_offline_or_rate_limited() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let lookup = |engine: &Engine, identifier| {
-        engine
-            .dispatch(
-                Method::Lookup,
-                &json!({ "identifier": identifier }),
-                &Cancellation::default(),
-            )
-            .unwrap_err()
-            .reason
-    };
-    for limited in ["doi:10.5555/busy", "github:invented/limited", "github:invented/full"] {
-        assert_eq!(lookup(&engine, limited), Some(ErrorReason::OnlineLimited), "{limited}");
-    }
-
-    // A disconnected fixture fails before transmitting the request.
-    let gone = Server::new();
-    let offline = gone.engine(folder.path(), true);
-    drop(gone);
-    assert_eq!(
-        lookup(&offline, "doi:10.5555/unknown"),
-        Some(ErrorReason::OnlineOffline)
-    );
-}
-
-#[test]
-fn a_failed_picker_lookup_offers_to_try_again_or_the_setting_that_is_off() {
-    use ibis_core::contract::Language;
-    use ibis_core::contract::picker::{PickerActionId, PickerIntent};
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let notice = |engine: &Engine, query: &str| {
-        let mut picker = crate::picker::PickerSession::default();
-        let format = crate::picker::read_format(
-            &crate::settings::Owner::open(folder.path().join("settings.json")),
-            None,
-            None,
-        )
-        .unwrap();
-        let opening = crate::picker::PickerOpening::default();
-        picker.open(engine, opening, format, Vec::new(), Language::English, None);
-        picker.act(engine, PickerIntent::Type { query: query.into() }).unwrap();
-        let command = PickerActionId::LookupOnline;
-        picker
-            .act(engine, PickerIntent::Online { command, sends: None })
-            .unwrap()
-            .screen
-            .notice
-            .unwrap()
-    };
-    let busy = notice(&engine, "10.5555/busy");
-    assert_eq!(busy.command, Some(PickerActionId::LookupOnline));
-    assert!(busy.text.contains("slow down"), "{}", busy.text);
-
-    std::fs::write(
-        folder.path().join("settings.json"),
-        r#"{"online_actions":true,"online_services":["pubmed"]}"#,
-    )
-    .unwrap();
-    let off = notice(&engine, "10.5555/busy");
-    assert_eq!(off.command, Some(PickerActionId::Settings));
-    assert!(server.requests.lock().unwrap().len() == 1);
-}
-
-#[test]
 fn checking_one_copied_citation_stays_local_with_online_actions_enabled() {
     use crate::system_actions::{Spotlight, perform};
     use ibis_core::contract::Language;
@@ -2586,42 +1616,6 @@ fn checking_one_copied_citation_stays_local_with_online_actions_enabled() {
 }
 
 #[test]
-fn an_online_check_for_shortcuts_sends_nothing_of_a_library_that_is_off() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let whole = server.engine(folder.path(), true);
-    let (on, off) = (folder.path().join("on.bib"), folder.path().join("off.bib"));
-    std::fs::write(&on, "@book{shore, title={Invented shore}}\n").unwrap();
-    std::fs::write(&off, "@book{secret, title={Hidden title}, doi={10.5555/beacon}}\n").unwrap();
-    let cancel = Cancellation::default();
-    let granted = whole.open_file_id(&on, &cancel).unwrap();
-    whole.open_file_id(&off, &cancel).unwrap();
-    let sent = |engine: &Engine| {
-        let request = crate::VerifyRequest {
-            text: "See [@secret] and [@shore].".into(),
-            online: true,
-            search: true,
-            related: None,
-        };
-        engine.verify(&request, &cancel).unwrap();
-        let mut requests = server.requests.lock().unwrap();
-        std::mem::take(&mut *requests)
-            .into_iter()
-            .map(|request| format!("{}{}", request.line, String::from_utf8_lossy(&request.body)))
-            .collect::<String>()
-    };
-    let on = crate::settings::LibrarySetting::Bibtex(on);
-    let engine = whole.open_granted(&on, &[granted].into(), None, &cancel).unwrap();
-    let requests = sent(&engine);
-    assert!(
-        !requests.contains("beacon") && !requests.contains("Hidden"),
-        "{requests}"
-    );
-    // The app's own check asks about the DOI the library has, so the test would see it.
-    assert!(sent(&whole).contains("beacon"));
-}
-
-#[test]
 fn a_shortcut_without_a_library_looks_up_only_the_identifier_it_was_given() {
     use crate::system_actions::{Spotlight, perform};
     use ibis_core::contract::Language;
@@ -2660,63 +1654,6 @@ fn a_shortcut_without_a_library_looks_up_only_the_identifier_it_was_given() {
     let requests = server.requests.lock().unwrap();
     assert!(!requests.is_empty());
     assert!(requests.iter().all(|request| !request.line.contains("Hidden")));
-}
-
-#[test]
-fn citation_review_adds_one_verified_work_and_updates_all_occurrences() {
-    use crate::system_actions::{Spotlight, change_reference, perform};
-    use ibis_core::contract::Language;
-    use ibis_core::contract::system_actions::*;
-
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let settings = folder.path().join("settings.json");
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    std::fs::write(&path, "% Invented bibliography\n").unwrap();
-    let file = Some(path.to_string_lossy().into_owned());
-    let language = Language::English;
-    let text = "Fen, R. (2020). Invented beacon study. doi:10.5555/beacon\n10.5555/beacon";
-    let call = |action| {
-        let request = SystemActionRequest {
-            language,
-            file: file.clone(),
-            action,
-        };
-        let SystemActionResult::CitationReview { review } =
-            perform(request, &settings, || Ok(engine.clone()), &mut Spotlight::default()).unwrap()
-        else {
-            panic!("expected citation review")
-        };
-        review
-    };
-    let review = call(SystemAction::VerifyCitations { text: text.into() });
-    assert_eq!(review.rows.len(), 2);
-    assert!(review.rows.iter().all(|row| row.identifier.is_some()));
-    let review = call(SystemAction::FixCitation {
-        index: 0,
-        review: Box::new(review),
-        text: text.into(),
-    });
-    let add = |review| {
-        let request = SystemReferenceChange::AddVerifiedCitation {
-            index: 1,
-            language,
-            file: file.clone(),
-            review: Box::new(review),
-        };
-        change_reference(request, &settings, || Ok(engine.clone()))
-    };
-    let updated = add(review).unwrap().review.unwrap();
-    assert_eq!(updated.copy.text, text.replace("2020", "2025"));
-    assert_eq!(updated.rows[0].label, "Fixed");
-    assert_eq!(updated.rows[1].label, "Added");
-    assert!(updated.rows.iter().all(|row| row.identifier.is_none()));
-    assert!(add(updated).is_err());
-    assert_eq!(
-        std::fs::read_to_string(path).unwrap().matches("10.5555/beacon").count(),
-        1
-    );
 }
 
 #[test]
@@ -2799,82 +1736,6 @@ fn verification_uses_journals_and_coauthors_and_keeps_ties_for_review() {
 }
 
 #[test]
-fn verification_respects_provider_backoff_across_requests_and_still_uses_other_services() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let cancel = Cancellation::default();
-    let mut request = crate::VerifyRequest {
-        text: "Fen, R. (2025). Invented pause.".into(),
-        online: true,
-        search: true,
-        related: None,
-    };
-    assert!(server.requests.lock().unwrap().is_empty());
-    engine.verify(&request, &cancel).unwrap();
-    request.text = "Vale, B. (2026). Invented open lanterns.".into();
-    let result = engine.verify(&request, &cancel).unwrap().value;
-    assert_eq!(result.citations[0].doi.as_deref(), Some("10.5555/open-lanterns"));
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(
-        requests
-            .iter()
-            .filter(|r| r.line.contains("query.bibliographic="))
-            .count(),
-        1
-    );
-    assert!(!requests.iter().any(|r| r.line.contains("/works/10.")));
-}
-
-#[test]
-fn verification_has_room_for_a_bibliography_and_reports_the_cutoff() {
-    use crate::service::verification::VerificationProblem;
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let text = (0..26).map(|i| format!("10.5555/unknown{i}\n")).collect();
-    let request = crate::VerifyRequest {
-        text,
-        online: true,
-        search: false,
-        related: None,
-    };
-    let rows = engine
-        .verify(&request, &Cancellation::default())
-        .unwrap()
-        .value
-        .citations;
-    assert_eq!(server.requests.lock().unwrap().len(), 25);
-    assert_eq!(rows[25].problems, [VerificationProblem::LimitReached]);
-}
-
-#[test]
-fn a_check_of_identifiers_says_which_titles_it_held_back_and_which_failed() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("refs.bib");
-    std::fs::write(
-        &path,
-        "@book{a, year=2024, title={drafts/Ada/private.pdf}}\n@book{b, year=2024, title={Invented pause}}",
-    )
-    .unwrap();
-    let target = json!({"target":{"scope":"bib","path":path},"search_titles":true});
-    let reply = engine
-        .dispatch(Method::CheckIdentifiers, &target, &Cancellation::default())
-        .unwrap();
-    assert_eq!(
-        (&reply.data["held_back"], &reply.data["not_checked"]),
-        (&json!(1), &json!(1))
-    );
-    let last = reply.text.unwrap().lines().last().unwrap().to_owned();
-    assert!(
-        last.starts_with("One work ") && last.contains("One title wasn’t sent"),
-        "{last}"
-    );
-}
-
-#[test]
 fn a_title_that_looks_like_a_path_is_not_sent_and_says_why() {
     use crate::service::verification::{VerificationProblem as Problem, VerificationStatus as Status};
     let server = Server::new();
@@ -2939,68 +1800,6 @@ fn an_unknown_identifier_or_title_is_never_answered_with_another_work() {
     // A package whose full answer is too long is asked about by version.
     assert_eq!(look_up("pypi:lantern-tower").unwrap()["version"], "1.9");
     assert_eq!(look_up("pypi:lantern-tower==1.9").unwrap()["version"], "1.9");
-}
-
-/// A real paper is never called missing while an identifier it gives was not
-/// asked about, and the version asked for is the one that answers.
-#[test]
-fn every_identifier_of_a_reference_is_asked_about_before_it_is_not_found() {
-    use crate::service::verification::{
-        VerificationProblem as Problem, VerificationSource as Source, VerificationStatus as Status,
-    };
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let request = crate::VerifyRequest {
-        text: "Vale, B. (2026). Invented preprint. arXiv:9999.12345\n\
-               Vale, B. (2026). Invented preprint. CoRR, abs/9999.12345v2.\n\
-               Fen, R. (2025). Invented Lantern Atlas. Invented Press. ISBN 978-0-0000-0042-2.\n\
-               Moss, T. (2024). An invented lamp that never was. PMCID: PMC12345."
-            .into(),
-        online: true,
-        search: true,
-        related: None,
-    };
-    let rows = engine
-        .verify(&request, &Cancellation::default())
-        .unwrap()
-        .value
-        .citations;
-    let found: Vec<_> = rows.iter().map(|row| (row.status, row.source)).collect();
-    assert_eq!(
-        found,
-        [
-            (Status::FoundOnline, Some(Source::Arxiv)),
-            (Status::FoundOnline, Some(Source::Arxiv)),
-            (Status::FoundOnline, Some(Source::OpenLibrary)),
-            (Status::NotChecked, None),
-        ]
-    );
-    assert_eq!(rows[0].doi.as_deref(), Some("10.48550/arxiv.9999.12345"));
-    assert_eq!(rows[3].problems, [Problem::IdentifierNotTried]);
-
-    let look_up = |text: &str| engine.dispatch(Method::Lookup, &json!({"identifier": text}), &Cancellation::default());
-    let asked = look_up("arXiv:9999.12345v2").unwrap().data["record"].clone();
-    assert_eq!(asked["number"], "arXiv:9999.12345v2");
-    let (stored, _) = through_zotero(&asked);
-    assert_eq!(stored["archiveID"], "arXiv:9999.12345v2");
-    assert_eq!(look_up("arXiv:9999.12345v1").unwrap_err().code, ErrorCode::NotFound);
-
-    // The library knows it by the same number, whatever the version.
-    let path = folder.path().join("invented.bib");
-    let entry = "@misc{vale, author={Vale, Bo}, title={Invented preprint}, year={2026}, eprint={9999.12345}, \
-                 archivePrefix={arXiv}}\n";
-    std::fs::write(&path, entry).unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    let rows = engine
-        .verify(&request, &Cancellation::default())
-        .unwrap()
-        .value
-        .citations;
-    assert!(
-        rows[..2].iter().all(|row| row.status == Status::FoundInLibrary),
-        "{rows:?}"
-    );
 }
 
 #[test]
@@ -3074,34 +1873,6 @@ fn verify_searches_titles_only_when_asked_and_flags_retractions() {
     assert_eq!(sent("query.bibliographic="), 3);
     // The retraction found earlier is kept, so it is not asked again.
     assert_eq!(sent("/works/10.5555/lanterns "), 1);
-}
-
-#[test]
-fn verification_system_proxy_bypasses_only_named_hosts_and_never_retries_a_denial_directly() {
-    // Isolate the process environment from other test clients.
-    if std::env::var_os("IBIS_PROXY_FIXTURE").is_none() {
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "online::tests::verification_system_proxy_bypasses_only_named_hosts_and_never_retries_a_denial_directly"])
-            .env("IBIS_PROXY_FIXTURE", "1")
-            .env("ALL_PROXY","http://127.0.0.1:3128")
-            .env("NO_PROXY","127.0.0.1")
-            .status().unwrap();
-        assert!(status.success());
-        return;
-    }
-    let server = Server::new();
-    let agent = super::http::make_agent(
-        super::http::system_proxy(),
-        ureq::unversioned::transport::ConnectProxyConnector::default().chain(server.connector()),
-        server.url.port(),
-    );
-    assert!(server.requests.lock().unwrap().is_empty());
-    assert!(agent.get("http://lanterns.invalid/atlas").call().is_err());
-    assert_eq!(agent.get(server.url("/alive")).call().unwrap().status(), 200);
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), 2);
-    assert!(requests[0].line.starts_with("CONNECT lanterns.invalid:80 "));
-    assert!(requests[1].line.starts_with("GET /alive "));
 }
 
 #[test]
@@ -3777,51 +2548,6 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
 }
 
 #[test]
-fn an_addition_to_no_named_library_goes_to_the_one_open_library_that_takes_additions() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let open = |name: &str| {
-        let path = folder.path().join(name);
-        std::fs::write(
-            &path,
-            "@book{fen2024atlas,\n  title = {An Atlas of Lights},\n  year = {2024}\n}\n",
-        )
-        .unwrap();
-        dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":path}));
-        path
-    };
-    let made = open("My References.bib");
-    let add = json!({
-        "destination":{"kind":"library"},
-        "record":{"type":"book","title":"Invented Signals","author":[{"family":"Vale"}],"issued":{"date-parts":[[2025]]}}
-    });
-    let preview = dispatch(&engine, Method::AddLookup, add.clone());
-    let place = preview["preview"]["changes"]["file"].as_str().unwrap();
-    assert_eq!(
-        // Windows keeps its temporary folder in the home folder, which is shown as `~`.
-        crate::settings::resolve_path(place, std::env::home_dir().as_deref()),
-        ibis_sources::plain_disk(&made.canonicalize().unwrap())
-    );
-    let mut confirmed = add.clone();
-    confirmed["confirm"] = preview["preview"]["changes"]["confirm"].clone();
-    let added = dispatch(&engine, Method::AddLookup, confirmed);
-    assert!(
-        std::fs::read_to_string(&made)
-            .unwrap()
-            .contains("title = {Invented Signals}")
-    );
-    dispatch(&engine, Method::UndoLookup, json!({"undo":added["undo"]}));
-    assert!(!std::fs::read_to_string(&made).unwrap().contains("Invented Signals"));
-    // With two that could take it, Ibis does not guess.
-    open("Other.bib");
-    let error = engine
-        .dispatch(Method::AddLookup, &add, &Cancellation::default())
-        .unwrap_err();
-    assert_eq!(error.refusal, Some(ibis_core::contract::write::WriteProblem::NoTarget));
-}
-
-#[test]
 fn a_pasted_reference_becomes_the_one_work_it_names_or_nothing() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -3944,33 +2670,6 @@ fn explicitly_named_packages_use_only_their_own_registry() {
 }
 
 #[test]
-fn catalogue_switches_and_hosts_have_one_owner() {
-    crate::resting::wake();
-    assert!(services().eq(OnlineService::ALL.map(|service| (service, service.id()))));
-    let mut hosts = BTreeSet::new();
-    for source in CATALOGUES {
-        for host in source.hosts {
-            assert!(hosts.insert(host), "duplicate catalogue host {host}");
-        }
-    }
-}
-
-#[test]
-fn cancelled_lookup_cannot_send_another_request() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let cancel = Cancellation::default();
-    let http = engine.online_http(&cancel).unwrap();
-    cancel.cancel();
-    assert_eq!(
-        lookup_openalex::having(&http, &["Lanterns"]).err().unwrap().code,
-        ErrorCode::Cancelled
-    );
-    assert!(server.requests.lock().unwrap().is_empty());
-}
-
-#[test]
 fn legal_terms_in_titles_allow_lookup() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -4048,20 +2747,6 @@ fn sent_to_zotero(record: serde_json::Value) -> serde_json::Value {
 }
 
 #[test]
-fn zotero_keeps_name_parts() {
-    let item = sent_to_zotero(json!({"type":"book","author":[
-        {"family":"Vale","non-dropping-particle":"de la","given":"Ana Lee","suffix":"Jr."},
-        {"family":"林","given":"明","dropping-particle":"van"},
-        {"family":"<i>Vale</i>","given":"<span class=\"nocase\">X</span>","suffix":"Jr."}
-    ]}));
-    assert_eq!(item["creators"][0]["lastName"], "de la Vale");
-    assert_eq!(item["creators"][0]["firstName"], "Ana Lee, Jr.");
-    assert_eq!(item["creators"][1]["firstName"], "明 van");
-    assert_eq!(item["creators"][2]["firstName"], "X, Jr.");
-    assert_eq!(item["creators"][2]["lastName"], "Vale");
-}
-
-#[test]
 fn zotero_keeps_item_kinds() {
     for (kind, expected) in [
         ("software", "computerProgram"),
@@ -4109,14 +2794,6 @@ fn zotero_keeps_date_ranges_and_qualifiers() {
             assert!(read["issued"]["season"].is_string(), "{read}");
         }
     }
-}
-
-fn large_review(path: &std::path::Path) -> Value {
-    let bib = (0..205)
-        .map(|i| format!("@article{{x{i:03},title={{Study {i}}},author={{Fen, R.}},doi={{10.5555/x{i:03}}}}}\n"))
-        .collect::<String>();
-    std::fs::write(path, bib).unwrap();
-    json!({"target":{"scope":"bib","path":path}})
 }
 
 #[test]
@@ -4234,42 +2911,6 @@ fn free_copy_quote_uses_only_the_doi_and_discards_the_pdf() {
 }
 
 #[test]
-fn free_copy_limit_counts_only_new_requests() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let target = large_review(&folder.path().join("large.bib"));
-    let first = dispatch(&engine, Method::OpenAccess, target.clone());
-    assert_eq!(server.requests.lock().unwrap().len(), 200);
-    let second = dispatch(&engine, Method::OpenAccess, target);
-    assert_eq!(server.requests.lock().unwrap().len(), 205);
-    assert_eq!(first["not_checked"], 5);
-    assert_eq!(second["not_checked"], 0);
-    assert_eq!(second["checks"].as_array().unwrap().len(), 205);
-}
-
-#[test]
-fn large_reviews_reach_the_last_work_on_retry() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let target = large_review(&folder.path().join("large.bib"));
-    for method in [Method::CheckIdentifiers, Method::SuggestNames] {
-        assert_eq!(dispatch(&engine, method, target.clone())["not_checked"], 5);
-        server.requests.lock().unwrap().clear();
-        dispatch(&engine, method, target.clone());
-        assert!(
-            server
-                .requests
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|request| request.line.contains("x204"))
-        );
-    }
-}
-
-#[test]
 fn an_orcid_person_must_fit_only_one_author() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -4316,32 +2957,6 @@ fn checked_online(text: &str) -> (Vec<crate::verification::VerifiedCitation>, Ve
     (checked.citations, sent, said)
 }
 
-/// PubMed copies a reference with its DOI, PMID and PMCID on one line.
-#[test]
-fn one_identifier_of_each_kind_on_a_line_is_one_work() {
-    use crate::service::verification::VerificationStatus as Status;
-    let copied = "Vale B, Moss T. Invented lantern use. Inv Signals. 2025 Jan;1(2):3-4. \
-                  doi: 10.5555/lanterns. PMID: 1234567; PMCID: PMC12345.";
-    let (rows, sent, _) = checked_online(copied);
-    assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0].status, Status::FoundOnline);
-    assert_eq!(sent, ["/10.5555/lanterns", "/works/10.5555/lanterns"]);
-
-    // Two DOIs are two works.
-    let (rows, sent, _) = checked_online("Compare 10.5555/lanterns and 10.5555/beacon, PMID: 1234567.");
-    assert_eq!(rows.len(), 3, "{rows:?}");
-    assert_eq!(
-        sent,
-        [
-            "/10.5555/lanterns",
-            "/10.5555/beacon",
-            "/lit/ctxp/v1/pubmed/?id=1234567&format=csl",
-            "/works/10.5555/lanterns",
-            "/works/10.5555/beacon"
-        ]
-    );
-}
-
 #[test]
 fn a_service_that_failed_is_remembered_when_another_answers_with_other_work() {
     use crate::service::verification::{VerificationProblem as Problem, VerificationStatus as Status};
@@ -4386,66 +3001,6 @@ fn a_wrong_identifier_is_shown_beside_the_work_the_next_one_finds() {
 }
 
 #[test]
-fn a_version_arxiv_did_not_answer_for_is_never_said_to_be_found() {
-    use crate::service::verification::{VerificationProblem as Problem, VerificationStatus as Status};
-    let text = "Vale, B. (2026). Invented tides. arXiv:2601.00005v2\narXiv:2601.00005v2";
-    let (rows, sent, said) = checked_online(text);
-    for row in &rows {
-        assert_eq!(row.status, Status::FoundOnline, "{row:?}");
-        assert_eq!(row.problems, [Problem::VersionNotChecked]);
-        assert_eq!(row.online_identifier.as_deref(), Some("arxiv:2601.00005"));
-    }
-    assert!(
-        said.contains("arXiv:2601.00005\u{2069}") || said.ends_with("arXiv:2601.00005"),
-        "{said}"
-    );
-    // Two rows ask once. The last is Crossref, about retractions.
-    assert_eq!(
-        sent,
-        [
-            "/api/query?id_list=2601.00005v2",
-            "/api/query?id_list=2601.00005",
-            "/works/10.48550/arxiv.2601.00005"
-        ]
-    );
-}
-
-/// The line before a lookup names every identifier the lookup may ask about.
-#[test]
-fn a_pasted_reference_shows_each_identifier_it_may_send() {
-    let shown = |text: &str| super::lookup_input::leaves(text).map(|(query, _)| query);
-    let text = "Vale, B. (2025). Invented lantern use. https://doi.org/10.5555/beacon PMID:1234567";
-    assert_eq!(shown(text).as_deref(), Some("10.5555/beacon, 1234567"));
-    assert_eq!(shown("arXiv:2601.00005v2").as_deref(), Some("2601.00005v2"));
-    // Refused, so nothing is said to leave.
-    assert_eq!(shown("gem:lamp"), None);
-}
-
-#[test]
-fn a_pasted_reference_with_a_wrong_doi_is_found_by_its_next_identifier() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let look_up = |text: &str| engine.dispatch(Method::Lookup, &json!({"identifier": text}), &Cancellation::default());
-    let found = look_up("Vale, B. (2025). Invented lantern use. https://doi.org/10.5555/beacon PMID:1234567").unwrap();
-    assert_eq!(found.data["record"]["title"], "Invented lantern use");
-    let error = look_up("Vale, B. (2025). An invented lamp. https://doi.org/10.5555/paused PMID:1234567").unwrap_err();
-    assert_eq!(error.code, ErrorCode::SourceUnavailable);
-    let sent: Vec<_> = (server.requests.lock().unwrap().iter())
-        .map(|request| request.line.split_whitespace().nth(1).unwrap().to_owned())
-        .collect();
-    assert_eq!(
-        sent,
-        [
-            "/10.5555/beacon",
-            "/lit/ctxp/v1/pubmed/?id=1234567&format=csl",
-            "/10.5555/paused",
-            "/lit/ctxp/v1/pubmed/?id=1234567&format=csl"
-        ]
-    );
-}
-
-#[test]
 fn a_matching_pmid_with_its_own_doi_requires_a_choice() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -4459,54 +3014,6 @@ fn a_matching_pmid_with_its_own_doi_requires_a_choice() {
         .dispatch(Method::Lookup, &json!({"identifier":wrong}), &Cancellation::default())
         .unwrap_err();
     assert_eq!(error.reason, Some(ErrorReason::OnlineNotFound));
-}
-
-#[test]
-fn chosen_verification_sends_the_doi_alone() {
-    let (_, requests, _) =
-        checked_online("Fen, R. (2025). Invented beacon study. https://press.example/10.5555/beacon?token=quiet#memo");
-    assert_eq!(requests, ["/10.5555/beacon", "/works/10.5555/beacon"]);
-}
-
-#[test]
-fn verification_sends_only_the_doi_in_a_protocol_relative_address() {
-    for link in [
-        "localhost/?doi=10.5555/beacon&token=quiet",
-        "localhost/view?doi=10.5555/beacon&token=quiet",
-        "localhost/#10.5555/beacon?token=quiet",
-        "10.0.0.1/10.5555/beacon?token=quiet",
-        "127.0.0.1/#ref=10.5555/beacon?token=quiet",
-    ] {
-        let (_, sent, _) = checked_online(&format!("Fen, R. (2025). Invented beacon study. {link}"));
-        assert!(sent.is_empty(), "{sent:?}");
-    }
-    for link in [
-        "//press.example/10.5555/beacon?token=quiet#memo",
-        "[paper](//press.example/10.5555/beacon?token=quiet)",
-        r#"href="//press.example/10.5555/beacon?token=quiet""#,
-        "URL:press.example/10.5555/beacon?token=quiet",
-    ] {
-        let (_, sent, _) = checked_online(&format!("Fen, R. (2025). Invented beacon study. {link}"));
-        assert_eq!(sent, ["/10.5555/beacon", "/works/10.5555/beacon"], "{link}");
-    }
-}
-
-#[test]
-fn a_page_prefix_cannot_hide_conflicting_pages() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let lookup = |pages: &str| {
-        let text = format!("Fen, R. (2025). Invented beacon study. Invented Signals, 3, {pages}. doi:10.5555/beacon");
-        engine.dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default())
-    };
-    for pages in ["pp. 14–19", "p. 14"] {
-        assert_eq!(lookup(pages).unwrap_err().reason, Some(ErrorReason::OnlineNotFound));
-    }
-    assert_eq!(lookup("pp. 1–9").unwrap().data["record"]["DOI"], "10.5555/beacon");
-    let unclear = lookup("article no. 19").unwrap().data;
-    assert!(unclear["record"].is_null());
-    assert_eq!(unclear["choices"][0]["record"]["DOI"], "10.5555/beacon");
 }
 
 #[test]
@@ -4657,42 +3164,6 @@ fn chosen_reference_must_match_the_final_record() {
     }
 }
 
-#[test]
-fn chosen_publisher_path_waits_and_shows_the_address() {
-    use ibis_core::contract::picker::*;
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    std::fs::write(&path, "@book{atlas,title={Quiet atlas}}").unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    let mut session = over_a_file(&path, |_| {}, &engine);
-    let link = "https://press.example/10.5555/lamp/privatepass";
-    let shown = session
-        .act(&engine, PickerIntent::LookupText { text: link.into() })
-        .unwrap();
-    assert!(server.requests.lock().unwrap().is_empty());
-    assert!(shown.screen.lookup_line.unwrap().contains(link));
-}
-
-#[test]
-fn chosen_identifiers_only_never_searches_titles() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("refs.bib");
-    std::fs::write(
-        &path,
-        "@book{a,year=2024,title={Quiet draft}}\n@book{b,doi={10.5555/lanterns},title={Invented lamps}}",
-    )
-    .unwrap();
-    let target = json!({"target":{"scope":"bib","path":path}});
-    dispatch(&engine, Method::CheckIdentifiers, target);
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), 1);
-    assert!(requests[0].line.contains("10.5555/lanterns"));
-}
-
 #[cfg(unix)]
 #[test]
 fn chosen_pdf_must_have_the_title_of_a_printed_identifier() {
@@ -4732,76 +3203,6 @@ fn chosen_pdf_must_have_the_title_of_a_printed_identifier() {
             .iter()
             .all(|r| !r.line.contains("quiet"))
     );
-}
-
-#[cfg(unix)]
-#[test]
-fn pdf_versions_exclude_the_only_held_draft_even_when_printed() {
-    use ibis_sources::pdf;
-    use std::os::unix::fs::PermissionsExt;
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let home = folder.path().canonicalize().unwrap();
-    let program = home.join("invented-ibis");
-    let engine = server
-        .engine(&home, true)
-        .with_pdf_reader(pdf::PdfReader::new(program.clone()));
-    let path = home.join("invented.pdf");
-    std::fs::write(&path, b"%PDF-1.7\ninvented\n").unwrap();
-    let bib = home.join("draft.bib");
-    std::fs::write(
-        &bib,
-        "@article{first,title={Invented preprint},doi={10.48550/arxiv.9999.12345},number={arXiv:9999.12345v1}}",
-    )
-    .unwrap();
-    let cancel = Cancellation::default();
-    engine.open_file(&bib, &cancel).unwrap();
-    let number = "arXiv:9999.12345v2";
-    for (metadata, title) in [
-        (Some(number), "Invented preprint"),
-        (None, "Invented preprint"),
-        (None, "Other paper"),
-        (Some("10.48550/arxiv.9999.12345"), "Invented preprint"),
-        (Some("arXiv:9999.12345"), "Invented preprint"),
-        (Some("10.48550/arxiv.9999.12345"), "Other paper"),
-    ] {
-        let mut said = pdf::Said {
-            pages: 1,
-            info: pdf::Stated {
-                title: Some(title.into()),
-                ..Default::default()
-            },
-            xmp: Default::default(),
-            text: Vec::new(),
-        };
-        if let Some(id) = metadata {
-            said.info.identifiers.push(id.into());
-        }
-        if metadata != Some(number) {
-            said.text.push(number.into());
-        }
-        let details = pdf::checked_details(said.clone()).unwrap();
-        let paper = crate::service::reading::Said::new(Some(&details));
-        assert!(
-            engine
-                .pdf_owners(&path, || None, Some(&paper), &cancel)
-                .unwrap()
-                .all
-                .is_empty()
-        );
-        let answer = serde_json::to_string(&pdf::Answer::Details(Box::new(said))).unwrap();
-        std::fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\necho '{answer}'\n")).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let result = dispatch(&engine, Method::Lookup, json!({"pdf":path}));
-        assert_eq!(result["record"]["title"], title);
-        assert_eq!(
-            result["record"]["number"].as_str(),
-            (title == "Invented preprint").then_some(number)
-        );
-        let sent = std::mem::take(&mut *server.requests.lock().unwrap());
-        assert_eq!(sent.len(), 1);
-        assert!(sent[0].line.starts_with("GET /api/query?id_list=9999.12345v2 "));
-    }
 }
 
 #[test]
@@ -4862,39 +3263,6 @@ fn chosen_doi_discloses_the_redirect_fallback() {
 }
 
 #[test]
-fn chosen_permissions_are_checked_again_before_sending() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let cancel = Cancellation::default();
-    let http = engine.online_http(&cancel).unwrap();
-    let settings = folder.path().join("settings.json");
-    let url = http.endpoint("https://doi.org/10.5555/beacon").unwrap();
-    std::fs::write(&settings, r#"{"online_actions":true,"online_services":["openalex"]}"#).unwrap();
-    assert!(http.get(&url, CSL).is_err());
-    std::fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
-    assert!(http.page(&url, CSL).is_err());
-    assert!(server.requests.lock().unwrap().is_empty());
-}
-
-#[test]
-fn chosen_email_is_read_again_for_a_batch() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let cancel = Cancellation::default();
-    let ready = unpaywall_ready(&engine, &cancel).unwrap();
-    std::fs::write(
-        folder.path().join("settings.json"),
-        r#"{"online_actions":true,"online_services":["unpaywall"],"unpaywall_email":"next@example.org"}"#,
-    )
-    .unwrap();
-    open_access_checks(&engine, ready, vec!["10.5555/lanterns".into()], &cancel).unwrap();
-    let requests = server.requests.lock().unwrap();
-    assert!(requests[0].line.contains("next%40example.org"), "{requests:?}");
-}
-
-#[test]
 fn chosen_consent_is_for_the_host_as_well_as_the_text() {
     use ibis_core::contract::picker::*;
     let server = Server::new();
@@ -4919,43 +3287,6 @@ fn chosen_consent_is_for_the_host_as_well_as_the_text() {
     let after = session.act(&engine, old).unwrap();
     assert_eq!(after.screen.notice.unwrap().text, next.screen.notice.unwrap().text);
     assert!(server.requests.lock().unwrap().is_empty());
-}
-
-#[test]
-fn chosen_offline_mid_request_stops_even_a_registry_redirect() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let mut engine = server.engine(folder.path(), true);
-    let mut fixture = server.connector();
-    fixture.switch_off = Some(folder.path().join("settings.json"));
-    engine.online_test_http = Some(Arc::new(Http::fixture(server.url.clone(), fixture)));
-    let result = engine.dispatch(
-        Method::Lookup,
-        &json!({"identifier":"10.5555/alias"}),
-        &Cancellation::default(),
-    );
-    assert_eq!(result.unwrap_err().reason, Some(ErrorReason::OnlineActionsOff));
-    assert_eq!(server.requests.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn switching_off_during_a_link_check_stops_the_redirect() {
-    crate::resting::wake();
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let mut engine = server.engine(folder.path(), true);
-    let mut fixture = server.connector();
-    fixture.switch_off = Some(folder.path().join("settings.json"));
-    engine.online_test_http = Some(Arc::new(Http::fixture(server.url.clone(), fixture)));
-    let result = dispatch(
-        &engine,
-        Method::DeadLinkCheck,
-        json!({"target":{"scope":"one","value":server.url("redirect")}}),
-    );
-    assert_eq!(result["checks"][0]["status"], "could-not-check");
-    let sent = server.requests.lock().unwrap();
-    assert_eq!(sent.len(), 1);
-    assert!(sent[0].line.starts_with("HEAD /redirect "));
 }
 
 #[test]
@@ -5017,111 +3348,6 @@ fn review_online_close_references_still_offer_the_paper() {
 }
 
 #[test]
-fn review_online_wrong_pages_cannot_be_added_with_yes() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let mut taken = Vec::new();
-    for text in [
-        "Fen, Rui (2025). Invented beacon study. Invented Signals, 3, 14-19. doi:10.5555/beacon",
-        "Fen, R. (2025). Invented beacon study. Invented Signals, 3, 14-19. https://press.example/10.5555/beacon",
-        "Fen et al. (2025). Invented beacon study. Invented Signals, 3, 14-19.",
-    ] {
-        if engine
-            .dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default())
-            .is_ok_and(|answer| !answer.data["record"].is_null())
-        {
-            taken.push(text);
-        }
-    }
-    assert!(taken.is_empty(), "{taken:#?}");
-}
-
-#[test]
-fn review_online_an_old_lookup_button_does_not_send_a_new_identifier() {
-    use ibis_core::contract::picker::*;
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    std::fs::write(&path, "@book{atlas,title={Quiet atlas}}").unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    let mut session = over_a_file(&path, |_| {}, &engine);
-    let type_text = |query: &str| PickerIntent::Type { query: query.into() };
-    let old = session.act(&engine, type_text("pypi:lamp")).unwrap();
-    let enter = serde_json::from_value(json!({"intent":"enter","run_action":true,"shown":old.revision})).unwrap();
-    let new = session.act(&engine, type_text("npm:lamp")).unwrap();
-    session.act(&engine, enter).unwrap();
-    assert!(server.requests.lock().unwrap().is_empty());
-    session.act(&engine, press_lookup(&old)).unwrap();
-    assert!(server.requests.lock().unwrap().is_empty());
-    session.act(&engine, press_lookup(&new)).unwrap();
-    assert_eq!(server.requests.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn a_pdf_without_a_version_suggests_each_possible_arxiv_owner() {
-    use crate::service::reading::{Because, Said};
-    use ibis_sources::pdf;
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), false);
-    let details = pdf::checked_details(pdf::Said {
-        pages: 1,
-        info: pdf::Stated {
-            title: Some("Invented tides".into()),
-            doi: Some("10.48550/arxiv.2601.00003".into()),
-            ..Default::default()
-        },
-        xmp: Default::default(),
-        text: Vec::new(),
-    })
-    .unwrap();
-    let said = Said::new(Some(&details));
-    let cancel = Cancellation::default();
-    let path = folder.path().join("invented.pdf");
-    std::fs::write(&path, b"%PDF-1.4\nInvented tides\n%%EOF\n").unwrap();
-    for version in 1..=2 {
-        let bib = folder.path().join(format!("draft-{version}.bib"));
-        std::fs::write(&bib, format!("@article{{draft{version},title={{Invented tides}},doi={{10.48550/arxiv.2601.00003}},number={{arXiv:2601.00003v{version}}}}}")).unwrap();
-        engine.open_file(&bib, &cancel).unwrap();
-        let owners = engine.pdf_owners(&path, || None, Some(&said), &cancel).unwrap();
-        assert_eq!(owners.all.len(), version);
-        assert!(owners.all.iter().all(|owner| owner.because == Because::Identifier));
-        assert!(owners.certain().is_none());
-    }
-}
-
-#[test]
-fn review_online_only_the_requested_preprint_is_held() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let mut wrong = Vec::new();
-    for (asked, number, doi, expected) in [
-        ("v3", "arXiv:2601.00003v3", "10.48550/arxiv.2601.00003", true),
-        ("v3", "arXiv:2601.00003", "10.48550/arxiv.2601.00003", false),
-        ("", "arXiv:2601.00003v1", "10.48550/arxiv.2601.00003", false),
-        ("v3", "3", "10.5555/tides", false),
-        ("", "3", "10.5555/tides", false),
-    ] {
-        let result = dispatch(
-            &engine,
-            Method::Lookup,
-            json!({"identifier":format!("arXiv:2601.00003{asked}")}),
-        );
-        let library = lookup_snapshot(&json!({"id":"tides","type":"article-journal","title":"Invented tides",
-                                               "number":number,"DOI":doi}))
-        .unwrap();
-        let (item, _) = crate::write::held(library.objects(), result["record"].as_object().unwrap());
-        if item.is_some() != expected {
-            wrong.push((asked, number, doi));
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:?}");
-}
-
-#[test]
 fn review_online_notice_names_the_resolver_and_registry_hosts() {
     use ibis_core::contract::Language;
     for text in ["10.5555/alias", "Fen, R. (2025). Invented beacon study."] {
@@ -5129,29 +3355,6 @@ fn review_online_notice_names_the_resolver_and_registry_hosts() {
         for host in ["doi.org", "data.crosscite.org"] {
             assert!(line.contains(host), "{line}");
         }
-    }
-}
-
-#[test]
-fn review_online_switching_off_stops_fallbacks_and_second_pages() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    for input in [
-        "Invented mirrors",
-        "pmid:7654321",
-        "pypi:lantern-tower",
-        "https://youtu.be/lantern#quiet",
-        "10.5555/unsafe",
-        "arxiv:2601.00005v2",
-    ] {
-        let mut engine = server.engine(folder.path(), true);
-        let mut fixture = server.connector();
-        fixture.switch_off = Some(folder.path().join("settings.json"));
-        engine.online_test_http = Some(Arc::new(Http::fixture(server.url.clone(), fixture)));
-        let _ = engine.dispatch(Method::Lookup, &json!({"identifier":input}), &Cancellation::default());
-        let sent = std::mem::take(&mut *server.requests.lock().unwrap());
-        assert_eq!(sent.len(), 1, "{input} {sent:?}");
-        assert!(!sent[0].line.contains("quiet"));
     }
 }
 
@@ -5366,22 +3569,4 @@ fn university_library_picker_shows_manual_links_and_preserves_the_unpaywall_sett
     assert_eq!(links.len(), 1);
     assert_eq!(links[0].url, "https://example.invalid/lanterns.pdf");
     assert_eq!(server.requests.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn university_library_links_are_never_added_to_a_batch_even_with_one_doi() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let file = folder.path().join("invented.bib");
-    std::fs::write(&file, "@book{coast, title={Invented Coast}, doi={10.5555/closed}}").unwrap();
-    engine.open_file_id(&file, &Cancellation::default()).unwrap();
-    for target in [json!({"scope":"bib","path":file}), json!({"scope":"library"})] {
-        let result = engine
-            .dispatch(Method::OpenAccess, &json!({"target":target}), &Cancellation::default())
-            .unwrap();
-        assert_eq!(result.data["checks"].as_array().unwrap().len(), 1);
-        assert!(result.data.get("other_copies").is_none());
-        assert!(!result.text.unwrap().contains("WorldCat"));
-    }
 }

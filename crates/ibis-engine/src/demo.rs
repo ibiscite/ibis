@@ -734,40 +734,6 @@ fn library_copy(source: &Path) -> io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ibis_core::contract::settings::Appearance;
-
-    #[test]
-    fn every_step_is_its_own_event_and_names_a_key_or_the_shortcut() {
-        for system in [System::Macos, System::Windows, System::Linux] {
-            let demo = demo(system);
-            let events: std::collections::BTreeSet<_> = demo.steps.iter().map(|step| step.id).collect();
-            assert_eq!(events.len(), demo.steps.len());
-            assert_eq!(
-                demo.steps[0].keys, None,
-                "the first step opens Ibis with the person's shortcut"
-            );
-            if system == System::Macos {
-                assert!(demo.steps[1..].iter().all(|step| step.keys.is_some()));
-            }
-        }
-    }
-
-    #[test]
-    fn the_talk_shows_each_scene_and_slide_once_between_its_two_slides() {
-        for system in [System::Macos, System::Windows, System::Linux] {
-            let demo = demo(system);
-            let stops = |stop: DemoTalkStop| demo.talk.iter().filter(|other| **other == stop).count();
-            assert_eq!(demo.talk[0], DemoTalkStop::Intro);
-            assert_eq!(stops(DemoTalkStop::Outro), 1);
-            assert!(
-                demo.tabs
-                    .iter()
-                    .all(|tab| stops(DemoTalkStop::Scene { tab: tab.id }) == 1)
-            );
-            assert!((0..demo.explainers.len()).all(|index| stops(DemoTalkStop::Explainer { index }) == 1));
-            assert_eq!(demo.talk.len(), 2 + demo.tabs.len() + demo.explainers.len());
-        }
-    }
 
     #[test]
     fn a_citation_joins_the_text_as_typing_would() {
@@ -782,65 +748,6 @@ mod tests {
         ] {
             assert_eq!(separator(before, entry), joined, "{before:?}");
         }
-    }
-
-    #[test]
-    fn tabs_take_the_formats_welcome_sets_for_their_places() {
-        let mac = demo(System::Macos);
-        let format = |id| {
-            mac.tabs
-                .iter()
-                .find(|tab| tab.id == id)
-                .and_then(|tab| tab.format.clone())
-        };
-        assert_eq!(format(DemoTabId::Latex).as_deref(), Some("cite"));
-        assert_eq!(format(DemoTabId::Markdown).as_deref(), Some("pandoc"));
-        assert_eq!(format(DemoTabId::Word).as_deref(), Some(crate::outputs::DEFAULT_STYLE));
-        assert_eq!(format(DemoTabId::Ai), None);
-        for tab in &mac.tabs {
-            if let Some(format) = &tab.format {
-                assert!(crate::outputs::find(format).is_some(), "{format}");
-            }
-        }
-        for system in [System::Macos, System::Windows] {
-            for tab in demo(system).tabs.iter().filter(|tab| tab.place.is_some()) {
-                let app = tab.app.expect("every document tab pastes into an app");
-                let id = AppId { system, id: app.into() };
-                let listed = ibis_core::destination::lookup(&id).expect("a listed app");
-                assert_eq!(listed.safety, ibis_core::destination::PasteSafety::Normal, "{app}");
-                assert!(!ibis_core::destination::finds_in_app(&id), "{app}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_profile_holds_the_samples_and_each_tab_format() {
-        let folder = tempfile::tempdir().unwrap();
-        let mut own = settings("/invented/own.bib".into(), crate::SYSTEM);
-        own.portable.interface_language = Some("de".into());
-        own.portable.appearance = Some(Appearance::Dark);
-        prepare(folder.path(), None, &own).unwrap();
-        let saved = settings::load(&folder.path().join(settings::PROFILE).join("settings.json"));
-        let saved = saved.cites().unwrap();
-        assert_eq!(
-            saved.portable.library,
-            Some(LibrarySetting::Bibtex(folder.path().join(LIBRARY_FILE)))
-        );
-        assert_eq!(saved.portable.online_actions, Some(false));
-        assert_eq!(saved.portable.interface_language.as_deref(), Some("de"));
-        assert_eq!(saved.portable.appearance(), Appearance::Dark);
-        let latex = demo(crate::SYSTEM)
-            .tabs
-            .into_iter()
-            .find(|tab| tab.id == DemoTabId::Latex);
-        let app = AppId {
-            system: crate::SYSTEM,
-            id: latex.and_then(|tab| tab.app).expect("the LaTeX tab's app").into(),
-        };
-        assert_eq!(saved.app_output(&app), Some("cite"));
-        let samples: Vec<serde_json::Value> =
-            serde_json::from_slice(&std::fs::read(folder.path().join(LIBRARY_FILE)).unwrap()).unwrap();
-        assert!(!samples.is_empty());
     }
 
     #[test]

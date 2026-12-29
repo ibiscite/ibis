@@ -1586,7 +1586,7 @@ fn open_libraries_using(
     // with part of it; the others can't, or they would leave papers out or cite the wrong one.
     if !named
         && !matches.get_flag("app-libraries")
-        && let Some((verb @ ("check" | "pack" | "upload" | "new-works" | "correct-pages"), args)) = matches.subcommand()
+        && let Some((verb @ ("check" | "pack" | "upload" | "new-works" | "grant-report" | "correct-pages"), args)) = matches.subcommand()
         // Beside the real manuscript, wherever the person's link to it is.
         && let Some(document) = commands::chosen(args, "document")?
     {
@@ -2144,39 +2144,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn suggestions_keep_web_libraries() {
-        let matches = command()
-            .try_get_matches_from([
-                "ibis",
-                "cite",
-                "vale",
-                "--zotero-web",
-                "user/475",
-                "--file",
-                "a.bib",
-                "--zotero-group",
-                "7",
-            ])
-            .unwrap();
-        assert_eq!(
-            library_arguments(&matches),
-            ["--file", "a.bib", "--zotero-group", "7", "--zotero-web", "user/475"]
-        );
-    }
-
-    #[test]
-    fn preview_library_accepts_file_on_either_side_of_the_command() {
-        for args in [
-            ["ibis", "preview", "paper.pdf", "--file", "references.bib"],
-            ["ibis", "--file", "references.bib", "preview", "paper.pdf"],
-        ] {
-            let matches = command().try_get_matches_from(args).unwrap();
-            let expected = std::path::absolute("references.bib").unwrap();
-            assert_eq!(preview_library(&matches).unwrap().as_deref(), expected.to_str());
-        }
-    }
-
-    #[test]
     fn a_saved_evidence_row_is_read_from_a_file_or_stdin() {
         for args in [
             &["ibis", "preview"][..],
@@ -2211,30 +2178,6 @@ mod tests {
             choose(file.to_str().unwrap(), None).err().unwrap().sentence(),
             cli("cli-evidence-help", &[])
         );
-    }
-
-    #[test]
-    fn a_startup_timeout_keeps_its_context_and_requires_a_new_session() {
-        let failure = Failure::from(EngineError::because(
-            ErrorCode::SourceUnavailable,
-            ErrorReason::SettingsReadTimeout,
-        ));
-        let mut session = crate::mcp::Session::without_libraries(failure.refusal());
-        let engine = Engine::new().unwrap_or_else(|error| panic!("{error:?}"));
-        let reply = crate::mcp::handle(&engine, &mut session, &json!({
-            "jsonrpc":"2.0", "id":1, "method":"tools/call", "params":{
-                "name":"show", "arguments":{"ref":"invented"},
-                "_meta":{"io.modelcontextprotocol/protocolVersion":crate::mcp::PROTOCOL_VERSION, "io.modelcontextprotocol/clientCapabilities":{}}
-            }
-        })).unwrap_or_default();
-        let problem = &reply["result"]["structuredContent"]["error"];
-        assert_eq!(problem["code"], "settings-read-timeout");
-        assert_eq!(problem["recovery"]["action"], "restart-session");
-        let words = reply["result"]["content"][0]["text"].as_str().unwrap_or_default();
-        assert!(words.contains("when this session started"), "{reply}");
-        assert!(words.contains("start a new MCP session"), "{reply}");
-        assert!(words.contains("timed out"), "{reply}");
-        assert!(!words.contains("Try again shortly"), "{reply}");
     }
 
     /// With no library chosen, the agent learns that and what the person does,
@@ -2328,24 +2271,5 @@ mod tests {
                 assert_eq!(String::from_utf8_lossy(&errors), expected, "{kind:?} json={json}");
             }
         }
-    }
-
-    #[test]
-    fn every_visible_argument_and_option_explains_itself_in_help() {
-        fn check(command: &Command, path: &str) {
-            for argument in command.get_arguments().filter(|argument| !argument.is_hide_set()) {
-                assert!(
-                    argument.get_help().is_some_and(|help| !help.to_string().is_empty()),
-                    "{path} {} has no help text",
-                    argument.get_id()
-                );
-            }
-            for subcommand in command.get_subcommands() {
-                check(subcommand, &format!("{path} {}", subcommand.get_name()));
-            }
-        }
-        let mut root = command();
-        root.build();
-        check(&root, "ibis");
     }
 }

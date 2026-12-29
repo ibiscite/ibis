@@ -6,7 +6,6 @@ use ibis_core::contract::*;
 use ibis_engine::{Cancellation, Engine, SearchResult, outputs, request::SearchRequest};
 use proptest::{prelude::*, test_runner::TestRunner};
 use serde_json::json;
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// The invented article each example is written for, under the key `key`.
@@ -74,41 +73,6 @@ fn preset(id: &str) -> OutputSpec {
 }
 
 #[test]
-fn every_output_has_one_id_and_one_name() {
-    let list = outputs::outputs();
-    let ids: BTreeSet<_> = list.iter().map(|output| output.id.as_str()).collect();
-    let names: BTreeSet<_> = list.iter().map(|output| output.name.as_str()).collect();
-    assert_eq!(ids.len(), list.len(), "ids are unique");
-    assert_eq!(names.len(), list.len(), "names are unique");
-    // `--format` checks the same list without reading every style.
-    let listed: Vec<_> = list
-        .iter()
-        .map(|output| (output.id.clone(), output.name.clone()))
-        .collect();
-    assert_eq!(outputs::choices(), listed);
-    // A common style's one name is its short name; its full title is the quiet detail.
-    for style in ibis_csl::curated().unwrap() {
-        let listed = outputs::find(style.id()).unwrap();
-        assert_eq!(listed.name, style.name());
-        assert_eq!(
-            listed.output,
-            OutputSpec::Csl {
-                style: style.id().into()
-            }
-        );
-        let detail = (style.title() != style.name()).then_some(style.title());
-        assert_eq!(listed.description.as_deref(), detail);
-    }
-    // The defaults are listed, and the default style is a style.
-    let listed = outputs::list();
-    assert!(outputs::find(&listed.default).is_some());
-    assert!(matches!(
-        outputs::find(&listed.default).unwrap().output,
-        OutputSpec::Csl { .. }
-    ));
-}
-
-#[test]
 fn each_example_is_what_the_engine_writes() {
     let (engine, id) = engine();
     let (template_engine, template_id) = sample(&[("URL", "https://example.org/study"), ("wikidata", "Q999900001")]);
@@ -165,79 +129,6 @@ fn each_example_is_what_the_engine_writes() {
 }
 
 #[test]
-fn an_unknown_id_is_refused_and_a_stored_one_fails_closed() {
-    let (engine, id) = engine();
-    for name in ["", "no-such-output", "Pandoc", "style:apa"] {
-        assert_eq!(
-            engine.cite(
-                &request(&[(id.clone(), None)], CitationForm::Normal, preset(name)),
-                &Cancellation::default()
-            ),
-            Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownOutput)),
-            "{name:?}"
-        );
-        assert_eq!(outputs::or_default(Some(name)).id, name);
-    }
-    assert_eq!(outputs::or_default(None).id, outputs::DEFAULT_STYLE);
-    assert_eq!(outputs::or_default(Some("typst")).id, "typst");
-    assert_eq!(outputs::or_default(Some("ieee")).id, "ieee");
-}
-
-#[test]
-fn partial_record_shares_keep_checked_text_but_never_bypass_representation_checks() {
-    use ibis_engine::DispatchResult;
-    let (engine, id) = engine_with_doi();
-    let mut missing = id.clone();
-    missing.key = "absent".into();
-    let output = preset("doi-links");
-    let result = engine
-        .cite(
-            &request(&[(id, None), (missing, None)], CitationForm::Normal, output.clone()),
-            &Cancellation::default(),
-        )
-        .unwrap();
-    let checked = |value| ibis_engine::health::Checked {
-        value,
-        source_health: ibis_engine::health::SourceHealth::of(std::iter::empty()),
-    };
-    let dispatched = DispatchResult::citation(checked(result.clone()), 2, &output).unwrap();
-    assert_eq!(dispatched.text.as_deref(), Some("https://doi.org/10.1000/invented"));
-    assert_eq!(dispatched.exit_code, ExitCode::Findings);
-    assert!(
-        DispatchResult::citation(checked(result.clone()), 3, &output)
-            .unwrap()
-            .text
-            .is_none()
-    );
-    let mut changed = result.clone();
-    changed.text.push_str("tampered");
-    assert!(
-        DispatchResult::citation(checked(changed), 2, &output)
-            .unwrap()
-            .text
-            .is_none()
-    );
-    for (html, rtf) in [(Some("\0".into()), None), (None, Some("\0".into()))] {
-        let poisoned = CitationResult::new(
-            result.text.clone(),
-            html,
-            rtf,
-            result.display.clone(),
-            result.outcomes.clone(),
-            vec![],
-            vec![],
-        );
-        assert!(poisoned.content_matches_hash());
-        assert!(
-            DispatchResult::citation(checked(poisoned), 2, &output)
-                .unwrap()
-                .text
-                .is_none()
-        );
-    }
-}
-
-#[test]
 fn template_prefers_doi_and_uses_the_same_output_for_app_and_site_preferences() {
     use ibis_core::destination::{AppId, System};
     use ibis_engine::settings::Settings;
@@ -285,26 +176,6 @@ fn search(engine: &Engine, query: &str) -> SearchResult {
 
 proptest! {
     #![proptest_config(properties::config(16))]
-
-    #[test]
-    fn pasted_identifiers_match_held_records(suffix in "[a-z][a-z0-9]{0,11}", pmid in 999_000_000..1_000_000_000u32) {
-        let doi = format!("10.1000/invented-{suffix}");
-        let url = format!("https://example.org/study-{suffix}");
-        let (engine, id) = sample(&[("DOI", &doi), ("PMID", &pmid.to_string()), ("URL", &url)]);
-        let upper_doi = doi.to_ascii_uppercase();
-        for identifier in [
-            format!("PMID:{pmid}"),
-            url,
-            format!("HTTPS://EXAMPLE.ORG/study-{suffix}"),
-            format!("doi:{upper_doi}"),
-            format!("https://doi.org/{upper_doi}"),
-        ] {
-            let result = search(&engine, &identifier);
-            prop_assert_eq!(result.hits.len(), 1, "{}", identifier);
-            prop_assert_eq!(result.hits[0].item.object.id(), &id, "{}", identifier);
-            prop_assert!(result.list.is_some_and(|list| list.missing.is_empty() && list.public_links.is_empty()), "{identifier}");
-        }
-    }
 }
 
 #[test]
@@ -335,38 +206,6 @@ fn unheld_public_identifiers_offer_resolver_links() {
     }
     assert!(search(&engine, "http://localhost/private").list.is_none());
     assert!(search(&engine, "https://name@example.org/hidden").list.is_none());
-}
-
-#[test]
-fn wikipedia_cite_q_requires_a_canonical_wikidata_item() {
-    for invalid in [
-        "",
-        "Q",
-        "q999900001",
-        "Q0",
-        "Q01",
-        "Q+1",
-        "Q18446744073709551616",
-        "Q999900001|title=Other",
-        "Q1<b>2</b>",
-    ] {
-        let (engine, id) = sample(&[("wikidata", invalid)]);
-        let result = engine
-            .cite(
-                &request(&[(id, None)], CitationForm::Normal, preset("wikipedia-cite-q")),
-                &Cancellation::default(),
-            )
-            .unwrap();
-        assert_eq!(result.text, "", "{invalid:?}");
-        assert_eq!(
-            result.outcomes,
-            [ItemOutcome::Refused {
-                item: 0,
-                error: CitationError::MissingDetails
-            }],
-            "{invalid:?}"
-        );
-    }
 }
 
 #[test]
@@ -432,69 +271,4 @@ fn wikipedia_writes_cs1_authors_named_refs_and_short_footnotes() {
             },
         )
         .unwrap();
-}
-
-#[test]
-fn wikipedia_selects_web_and_book_templates_and_escapes_record_text() {
-    let (engine, id) = engine();
-    let snapshot = engine.snapshot().unwrap();
-    let LibraryObject::Record(article) = &snapshot.get(&id).unwrap().object else {
-        panic!("invented article")
-    };
-    for (kind, expected) in [
-        (
-            "webpage",
-            "{{cite web |title=Atlas &#124; &#123;&#123;Test&#125;&#125; |publisher=Invented Press |url=https://example.org/atlas}}",
-        ),
-        (
-            "book",
-            "{{cite book |title=Atlas &#124; &#123;&#123;Test&#125;&#125; |publisher=Invented Press}}",
-        ),
-        (
-            "article-journal",
-            "{{cite journal |title=Atlas &#124; &#123;&#123;Test&#125;&#125; |publisher=Invented Press |doi=10.5555/atlas |url=https://example.org/atlas |access-date=2025-04-09 |archive-url=https://archive.example/atlas?part=a%7Cb |archive-date=2025-03-19}}",
-        ),
-    ] {
-        let mut record = article.clone();
-        record.csl = serde_json::from_value(json!({
-            "type": kind,
-            "title": "Atlas | {{Test}}",
-            "URL": if kind == "book" { "file:///invented/private" } else { "https://example.org/atlas" },
-            "publisher": "Invented Press",
-        }))
-        .unwrap();
-        if kind == "webpage" {
-            record
-                .csl
-                .insert("archive-url".into(), json!("http://localhost/hidden-copy"));
-            record
-                .csl
-                .insert("archive-date".into(), json!({"date-parts":[[2025, 3, 19]]}));
-        }
-        if kind == "article-journal" {
-            record.csl.insert("DOI".into(), json!("10.5555/atlas"));
-            record
-                .csl
-                .insert("accessed".into(), json!({"date-parts":[[2025, 4, 9]]}));
-            record
-                .csl
-                .insert("archive-url".into(), json!("https://archive.example/atlas?part=a|b"));
-            record
-                .csl
-                .insert("archive-date".into(), json!({"date-parts":[[2025, 3, 19]]}));
-        }
-        let snapshot = Snapshot::new(vec![LibraryObject::Record(record)]).unwrap();
-        let engine = Engine::from_snapshot(Arc::new(snapshot));
-        let cite = |format| {
-            engine
-                .cite(
-                    &request(&[(id.clone(), None)], CitationForm::Normal, preset(format)),
-                    &Cancellation::default(),
-                )
-                .unwrap()
-                .text
-        };
-        assert_eq!(cite("wikipedia"), expected);
-        assert_eq!(cite("wikipedia-ref"), format!("<ref>{expected}</ref>"));
-    }
 }

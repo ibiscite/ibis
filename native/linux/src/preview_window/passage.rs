@@ -35,7 +35,7 @@ impl Intent {
     /// while the page identifies the field that will answer a printed-page prompt.
     pub fn at_page(mut self, page: u32) -> Self {
         if self.params.selection.is_some()
-            && matches!(self.params.action, Action::CopyWithCitation | Action::CiteSelection)
+            && (self.params.action.quotes() || self.params.action == Action::CiteSelection)
             && self.params.page != Some(page)
         {
             self.params.page = Some(page);
@@ -159,16 +159,16 @@ impl Passage {
     pub fn press(&mut self, mut params: PreviewActRequest, origin: Origin) -> Outcome {
         let action = params.action;
         let selected = origin == Origin::Selection
+            || action.quotes()
             || matches!(
                 action,
                 Action::Copy
-                    | Action::CopyWithCitation
                     | Action::Cite
                     | Action::Add
                     | Action::CiteSelection
                     | Action::Share
             );
-        let needs = origin == Origin::Selection || matches!(action, Action::Copy | Action::CopyWithCitation);
+        let needs = origin == Origin::Selection || action == Action::Copy || action.quotes();
         if selected && let State::Refused(reason) = &self.state {
             return Outcome::Say(reason.clone());
         }
@@ -204,7 +204,7 @@ impl Passage {
 
     fn run(&self, mut intent: Intent) -> Outcome {
         if let Some(value) = self.value() {
-            if matches!(intent.params.action, Action::Copy | Action::CopyWithCitation) && value.text.trim().is_empty() {
+            if (intent.params.action == Action::Copy || intent.params.action.quotes()) && value.text.trim().is_empty() {
                 return Outcome::Say(word("pdf-no-words"));
             }
             intent.params.selection = Some(value.id);
@@ -502,7 +502,7 @@ mod tests {
             (Action::Cite, Some(3), Some(2))
         );
         assert_eq!(page.pages.unwrap().text, "xvi");
-        for action in [Action::CiteSelection, Action::CopyWithCitation, Action::Share] {
+        for action in [Action::CiteSelection, Action::CopyWithCitation, Action::AddToComparison, Action::Share] {
             let selected = run(press(&mut state, action, Origin::Selection, 2)).params;
             assert_eq!((selected.action, selected.selection), (action, Some(3)));
             assert!(selected.pages.is_none());

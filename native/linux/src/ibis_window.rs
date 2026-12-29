@@ -23,11 +23,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use tokio::sync::oneshot;
 
+mod adding;
+mod card;
 mod document_tools;
 mod findings;
-mod intake_review;
 mod library;
-mod merge_review;
 mod record_fields;
 use library::Run;
 pub(crate) use library::reference_rows;
@@ -621,7 +621,7 @@ impl Home {
                 if !home.library.saves.borrow().is_empty() || home.library.saving.borrow().is_some() {
                     return glib::Propagation::Stop;
                 }
-                home.dismiss_merge();
+                home.dismiss_card();
                 if let Some(dialog) = home.library.intake.take() {
                     dialog.force_close();
                 }
@@ -1104,6 +1104,7 @@ impl Home {
     fn run_from(self: &Rc<Self>, work: HomeWork, destination: HomeSection, source: u64) {
         let uses_library = match &work {
             HomeWork::LibraryChange { .. }
+            | HomeWork::Card { .. }
             | HomeWork::CheckLibrary {}
             | HomeWork::SaveRevision { .. }
             | HomeWork::ReadingWeek {}
@@ -1374,13 +1375,7 @@ impl Home {
                     self.bibliographies.borrow_mut()[slot(destination)] = Some(Bibliography { text, html, rtf });
                 }
             }
-            HomeResult::Merge { review } => self.merge_dialog(*review),
-            HomeResult::Intake { review } => {
-                if let Some((dialog, _)) = self.library.saving.take() {
-                    dialog.force_close();
-                }
-                self.intake_dialog(Some(review));
-            }
+            HomeResult::Card { card } => self.show_card(*card),
             HomeResult::RecordProblems { form } => {
                 if let Some((dialog, _)) = self.library.saving.borrow().as_ref() {
                     dialog.set_sensitive(true);
@@ -1650,8 +1645,8 @@ impl Home {
         self.busy.set(false);
         self.job.replace(None);
         let save = self.library.saves.borrow_mut().pop_front();
-        if let Some((dialog, error, change)) = save {
-            self.save_from(dialog, error, change);
+        if let Some((dialog, error, work)) = save {
+            self.save_from(dialog, error, work);
         } else if let Some(change) = self.next_files() {
             self.change_library(change);
         } else if let Some(work) = self.pending_document.take() {
@@ -1738,7 +1733,7 @@ impl Home {
             let page = self.library_page(model);
             self.pages.set_visible_child(&page);
             if !self.busy.get() && self.pending_add.take() {
-                self.intake_dialog(None);
+                self.intake_dialog();
             }
             return;
         }
@@ -2250,14 +2245,14 @@ mod tests {
                 }],
             },
         };
-        home.save_from(form.clone(), gtk::Label::new(None), change);
+        home.save_from(form.clone(), gtk::Label::new(None), HomeWork::LibraryChange { change });
         home.after_reading(|| Box::new(|_| {}));
         home.window.close();
         assert!(home.window.is_visible());
         assert!(home.library.saving.borrow().is_none());
-        let (_, _, change) = home.library.saves.borrow_mut().pop_front().unwrap();
+        let (_, _, work) = home.library.saves.borrow_mut().pop_front().unwrap();
         assert!(
-            matches!(change, HomeLibraryChange::Save { draft, .. } if draft.values[0].value == "Invented reference")
+            matches!(work, HomeWork::LibraryChange { change: HomeLibraryChange::Save { draft, .. } } if draft.values[0].value == "Invented reference")
         );
         home.next.take();
         // A whole-list export left waiting for a read must not follow an identical query to another library.

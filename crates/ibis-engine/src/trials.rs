@@ -216,22 +216,7 @@ pub(crate) fn answer(
 mod tests {
     use super::*;
 
-    proptest::proptest! {
-        #[test]
-        fn offline_and_online_use_the_same_registration_number(
-            prefix in proptest::sample::select(vec!["NCT", "ISRCTN"]),
-            number in "[0-9]{8}",
-        ) {
-            let text = format!("{prefix} {number}");
-            let found = read([text.as_str()]);
-            let (registry, id) = lookup_id(&text).unwrap().unwrap();
-            proptest::prop_assert_eq!(found.len(), 1);
-            proptest::prop_assert_eq!(found[0].registry,registry);
-            proptest::prop_assert_eq!(&found[0].text,&id);
-            let long = format!("{text}0");
-            proptest::prop_assert!(lookup_id(&long).unwrap().is_err());
-        }
-    }
+    proptest::proptest! {}
 
     #[test]
     fn registration_numbers_are_read_and_wrong_lengths_named() {

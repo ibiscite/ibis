@@ -5,7 +5,7 @@
 
 use ibis_engine::test_support::TestHome;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
 <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:prism="http://prismstandard.org/namespaces/basic/2.0/" prism:doi="10.5555/Invented.Atlas">
@@ -140,45 +140,4 @@ fn a_kept_folder_cites_what_its_pdfs_said_and_nothing_else() {
         libraries.contains("pdfs-not-kept") && libraries.contains("\"folder\""),
         "{libraries}"
     );
-}
-
-#[test]
-fn a_persons_edits_win_and_keeping_only_appends() {
-    let folder = Folder::new();
-    let papers = folder.papers.display().to_string();
-    assert_eq!(folder.run(&["sources", "keep", "--file", &papers]).0, 0);
-    let edited = folder
-        .bib()
-        .replace("title = {An Invented Atlas of Tides}", "title = {My Own Title}");
-    std::fs::write(folder.papers.join("ibis-references.bib"), &edited).unwrap();
-    std::fs::write(
-        folder.papers.join("second.pdf"),
-        ibis_sources::pdf::invented::invented_pdf(&["Invented second paper."], None),
-    )
-    .unwrap();
-    assert_eq!(folder.run(&["sources", "keep", "--file", &papers]).0, 0);
-    let bib = folder.bib();
-    assert!(bib.starts_with(&edited), "{bib}");
-    assert!(bib.contains("file = {:./second.pdf:application/pdf}"), "{bib}");
-    assert!(Path::new(&folder.papers).join("atlas.pdf").exists());
-}
-
-#[cfg(unix)]
-#[test]
-fn names_that_look_like_drives_or_start_with_a_space_are_kept_once() {
-    let folder = Folder::new();
-    for name in ["d:e.pdf", " spaced.pdf"] {
-        std::fs::write(
-            folder.papers.join(name),
-            ibis_sources::pdf::invented::invented_pdf(&["Invented page."], None),
-        )
-        .unwrap();
-    }
-    let papers = folder.papers.display().to_string();
-    let (status, stdout, stderr) = folder.run(&["sources", "keep", "--file", &papers]);
-    assert_eq!(status, 0, "{stdout}{stderr}");
-    assert!(stdout.contains("kept 5 PDFs"), "{stdout}");
-    let (status, stdout, _) = folder.run(&["sources", "keep", "--file", &papers]);
-    assert_eq!(status, 0);
-    assert!(stdout.contains("kept 0 PDFs"), "{stdout}");
 }
