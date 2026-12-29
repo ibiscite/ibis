@@ -4,7 +4,7 @@ use crate::{design, engine, icons, word, word_with};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use ibis_core::contract::system_actions::{
-    DesktopRow, SpotlightChangeRequest, SystemAction, SystemActionRequest, SystemActionResult,
+    DesktopRow, SpotlightChangeRequest, SpotlightLibrary, SystemAction, SystemActionRequest, SystemActionResult,
 };
 use ibis_engine::{catalogue, shell_methods};
 use std::cell::RefCell;
@@ -238,42 +238,74 @@ async fn menu(mode: &str, prompt: &str, input: Option<String>) -> Option<String>
 }
 
 /// The picker inclusion switch is independent of disclosure to other apps.
-pub fn grants() -> gtk::Box {
-    let group = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    group.connect_map(refresh);
-    group
+pub struct Grants {
+    pub group: gtk::Box,
+    revision: std::cell::Cell<u64>,
+    rows: RefCell<Vec<(ibis_core::contract::LibraryId, adw::SwitchRow)>>,
 }
 
-pub fn refresh(group: &gtk::Box) {
-    if !group.is_mapped() {
-        return;
+impl Grants {
+    pub fn new() -> Rc<Self> {
+        Rc::new(Self {
+            group: gtk::Box::new(gtk::Orientation::Vertical, 0),
+            revision: Default::default(),
+            rows: Default::default(),
+        })
     }
-    while let Some(child) = group.first_child() {
-        group.remove(&child);
+
+    pub fn refresh(self: &Rc<Self>) {
+        let revision = self.revision.get() + 1;
+        self.revision.set(revision);
+        let grants = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let result = system(SystemAction::SpotlightLibraries {}).await;
+            if let Some(grants) = grants.upgrade().filter(|g| g.revision.get() == revision) {
+                grants.show(match result {
+                    Some(SystemActionResult::SpotlightLibraries { libraries }) => libraries,
+                    _ => Vec::new(),
+                });
+            }
+        });
     }
-    let section = adw::PreferencesGroup::new();
-    group.append(&section);
-    glib::spawn_future_local(async move {
-        let Some(SystemActionResult::SpotlightLibraries { libraries }) =
-            system(SystemAction::SpotlightLibraries {}).await
-        else {
+
+    pub(crate) fn show(&self, libraries: Vec<SpotlightLibrary>) {
+        let title = |library: &SpotlightLibrary| word_with("picker-desktop-search-library", &[("name", &library.name)]);
+        let mut rows = self.rows.borrow_mut();
+        // Saving a switch also sends a Settings reply. Keep the focused switch when it already agrees.
+        if rows.len() == libraries.len()
+            && rows.iter().zip(&libraries).all(|((id, row), library)| {
+                *id == library.id && row.title() == title(library) && row.is_active() == library.enabled
+            })
+        {
             return;
-        };
-        if !libraries.is_empty() {
-            section.set_margin_top(design::GAP_GROUP);
         }
+        rows.clear();
+        if let Some(previous) = self.group.first_child() {
+            self.group.remove(&previous);
+        }
+        if libraries.is_empty() {
+            return;
+        }
+        let section = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .css_classes(["boxed-list"])
+            .margin_top(design::GAP_GROUP)
+            .build();
         for library in libraries {
-            let title = word_with("picker-desktop-search-library", &[("name", &library.name)]);
             let row = adw::SwitchRow::builder()
-                .title(title)
+                .title(title(&library))
                 .use_markup(false)
                 .active(library.enabled)
                 .build();
+            rows.push((library.id.clone(), row.clone()));
             row.connect_active_notify(move |row| {
                 if !row.is_sensitive() {
                     return;
                 }
+                let focused = row.has_focus();
                 row.set_sensitive(false);
+                // GTK may move focus to a neighbouring link. Respect a subsequent Tab.
+                let fallback = row.root().and_then(|root| root.focus());
                 let request = SpotlightChangeRequest {
                     library: library.id.clone(),
                     enabled: row.is_active(),
@@ -289,11 +321,15 @@ pub fn refresh(group: &gtk::Box) {
                         row.set_subtitle("");
                     }
                     row.set_sensitive(true);
+                    if focused && row.is_mapped() && row.root().is_some_and(|root| root.focus() == fallback) {
+                        row.grab_focus();
+                    }
                 });
             });
-            section.add(&row);
+            section.append(&row);
         }
-    });
+        self.group.append(&section);
+    }
 }
 
 #[cfg(test)]

@@ -15,6 +15,7 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
             let view = Rc::new(Vaults {
                 group,
                 rows: RefCell::default(),
+                focus: Focus::default(),
             });
             dialog.present(Some(&window));
             view.ask(IntegrationAction::ObsidianStatus {});
@@ -27,6 +28,7 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
 struct Vaults {
     group: adw::PreferencesGroup,
     rows: RefCell<Vec<adw::ActionRow>>,
+    focus: Focus,
 }
 
 impl Vaults {
@@ -34,12 +36,14 @@ impl Vaults {
         if !self.group.is_sensitive() {
             return;
         }
+        let focused = self.focus.current(&self.group);
         self.group.set_sensitive(false);
         let view = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let result = integration(action).await;
             let Some(view) = view.upgrade() else { return };
             view.group.set_sensitive(true);
+            view.focus.controls.borrow_mut().clear();
             for row in view.rows.take() {
                 view.group.remove(&row)
             }
@@ -76,6 +80,7 @@ impl Vaults {
                         view,
                         move |_| view.ask(update.action.clone())
                     ));
+                    view.focus.track(&vault.path, 1, &button);
                     row.add_suffix(&button);
                 }
                 let switch = gtk::Switch::builder()
@@ -93,6 +98,7 @@ impl Vaults {
                         glib::Propagation::Stop
                     }
                 ));
+                view.focus.track(&vault.path, 0, &switch);
                 row.add_suffix(&switch);
                 row.set_activatable_widget(Some(&switch));
                 rows.push(row);
@@ -101,6 +107,9 @@ impl Vaults {
                 view.group.add(row)
             }
             view.rows.replace(rows);
+            if view.group.root().is_some_and(|root| root.focus().is_none()) {
+                view.focus.restore(focused);
+            }
         });
     }
 }
