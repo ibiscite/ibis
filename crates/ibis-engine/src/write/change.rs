@@ -1061,6 +1061,9 @@ pub(super) fn undo_locked(
         {
             return Err(WriteProblem::Changed.into());
         }
+        if relied_on(store, "", &[&real]) {
+            return Err(WriteProblem::Changed.into());
+        }
         let stay = logbook.undo(store, named, cancel)?;
         return Ok(Undone {
             stay,
@@ -1071,7 +1074,8 @@ pub(super) fn undo_locked(
     for text in &change.texts {
         may_write(store, &text.path)?;
     }
-    if relied_on(store, &id, &change) {
+    let written: Vec<_> = change.texts.iter().map(|text| text.path.as_path()).collect();
+    if relied_on(store, &id, &written) {
         return Err(WriteProblem::Changed.into());
     }
     let (change, earlier) = change.reversed()?;
@@ -1118,13 +1122,13 @@ pub(super) fn undo_locked(
     }
 }
 
-/// Whether a change made since counts on what this one wrote. That one is undone
-/// first, while it can be.
-fn relied_on(store: &Proposals, id: &str, change: &Change) -> bool {
+/// Whether a change made since counts on what the change `id` wrote. That one is
+/// undone first, while it can be.
+fn relied_on(store: &Proposals, id: &str, written: &[&Path]) -> bool {
     store.notes(DONE).iter().filter(|other| *other != id).any(|other| {
         let other = read(store, DONE, other);
         other.is_some_and(|other| {
-            let shared = (other.relies.iter()).any(|(path, _)| change.texts.iter().any(|text| text.path == *path));
+            let shared = (other.relies.iter()).any(|(path, _)| written.contains(&path.as_path()));
             shared && other.reversed().is_ok()
         })
     })
