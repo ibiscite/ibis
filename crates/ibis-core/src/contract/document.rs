@@ -137,12 +137,24 @@ pub struct ScanFinding {
     pub kind: ScanProblem,
 }
 
+/// `[cite: Rivera, marsh maps, p. 42]`: a citation to fill in later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LeftMark {
+    pub place: Place,
+    /// What stands after `cite:`, trimmed.
+    pub words: String,
+}
+
 /// A manuscript's citations and problems, in document order.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Manuscript {
     pub citations: Vec<Cited>,
     pub problems: Vec<ScanFinding>,
+    /// Marks left for a citation. Only text files list them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<LeftMark>,
     /// `\nocite{*}`: every entry of the bibliography counts as cited.
     #[serde(default)]
     pub cites_everything: bool,

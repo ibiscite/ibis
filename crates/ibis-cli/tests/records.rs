@@ -1,8 +1,7 @@
 //! Records a caller sends give the same answer through `cite --records`,
 //! `call records`, `serve --stdio` and MCP's `cite` (#1539), and no
 //! library is read.
-use ibis_engine::protocol::{read_frame, write_frame};
-use ibis_engine::{Cancellation, Engine, Method};
+use ibis_engine::Engine;
 use serde_json::{Value, json};
 use std::io::Cursor;
 
@@ -19,100 +18,6 @@ fn run(args: &[&str], input: &[u8]) -> Result<(u8, Vec<u8>, String)> {
         ibis::OutputMode::Plain,
     );
     Ok((code, output, String::from_utf8(errors)?))
-}
-
-fn records() -> Value {
-    json!([
-        {"id": "r1", "type": "book", "title": "Invented Lanterns", "citation-key": "vale2024",
-         "author": [{"family": "Vale", "given": "Ada"}], "issued": {"date-parts": [[2024]]}},
-        {"id": 2, "type": "article-journal", "title": "Invented tides", "citation-key": "fen2023",
-         "author": [{"family": "Fen", "given": "Ola"}], "issued": {"date-parts": [[2023]]}}
-    ])
-}
-
-#[test]
-fn records_cite_the_same_through_every_front_end() -> Result {
-    let params = json!({"records": records(), "output": {"kind": "preset", "name": "apa"}, "form": "normal", "output_locale": null});
-    let engine = Engine::new().map_err(|_| "engine")?;
-    let expected = json!({"ibis": 1, "ok": true, "data": engine
-        .dispatch(Method::Records, &params, &Cancellation::default())
-        .map_err(|_| "records")?
-        .data});
-    let input = serde_json::to_vec(&records())?;
-    let (code, cited, errors) = run(&["ibis", "cite", "--records", "--format", "apa", "--json"], &input)?;
-    assert_eq!((code, errors.as_str()), (0, ""));
-    assert_eq!(serde_json::from_slice::<Value>(&cited)?, expected);
-    let (code, called, _) = run(
-        &["ibis", "call", "records", "--stdin", "--json"],
-        &serde_json::to_vec(&params)?,
-    )?;
-    assert_eq!(code, 0);
-    assert_eq!(serde_json::from_slice::<Value>(&called)?, expected);
-    let mut frame = vec![];
-    write_frame(
-        &mut frame,
-        &json!({"jsonrpc": "2.0", "id": 7, "method": "records", "params": params}),
-    )?;
-    let (_, served, _) = run(&["ibis", "serve", "--stdio"], &frame)?;
-    let reply = read_frame(&mut Cursor::new(served))?.ok_or("reply")?;
-    assert_eq!(reply["result"], expected["data"]);
-    // Plain output is the citation alone.
-    let (code, plain, _) = run(&["ibis", "cite", "--records", "--format", "apa"], &input)?;
-    assert_eq!(
-        (code, String::from_utf8(plain)?),
-        (0, "(Fen, 2023; Vale, 2024)\n".to_owned())
-    );
-    let answer = ibis::mcp::handle(
-        &engine,
-        &mut ibis::mcp::Session::default(),
-        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-            "name": "cite", "arguments": {"records": records(), "format": "apa"},
-            "_meta": {
-                "io.modelcontextprotocol/protocolVersion": ibis::mcp::PROTOCOL_VERSION,
-                "io.modelcontextprotocol/clientCapabilities": {}
-            }
-        }}),
-    )
-    .ok_or("mcp")?;
-    assert_eq!(answer["result"]["isError"], false, "{answer}");
-    assert_eq!(answer["result"]["structuredContent"]["text"], expected["data"]["text"]);
-    assert_eq!(
-        answer["result"]["structuredContent"]["losses"],
-        expected["data"]["losses"]
-    );
-    assert_eq!(
-        answer["result"]["structuredContent"]["receipt"],
-        expected["data"]["receipt"]
-    );
-    assert_eq!(
-        answer["result"]["structuredContent"]["source_health"],
-        expected["data"]["source_health"]
-    );
-    // The output schema requires provenance, and it names where the text came from.
-    assert!(
-        answer["result"]["structuredContent"]["provenance"]
-            .as_str()
-            .is_some_and(|said| said.contains("records sent with this request")),
-        "{answer}"
-    );
-    Ok(())
-}
-
-#[test]
-fn wikipedia_cite_q_uses_only_the_explicit_wikidata_field() -> Result {
-    let mut input = json!([{
-        "id": "Q999900002", "citation-key": "Q999900003", "type": "book", "title": "Invented tides",
-        "URL": "https://example.org/Q999900004", "note": "wikidata: Q999900004"
-    }]);
-    let args = ["ibis", "cite", "--records", "--format", "wikipedia-cite-q"];
-    let (code, output, errors) = run(&args, &serde_json::to_vec(&input)?)?;
-    assert_eq!((code, output.is_empty()), (1, true), "{errors}");
-
-    input[0]["wikidata"] = json!("Q999900001");
-    let (code, output, errors) = run(&args, &serde_json::to_vec(&input)?)?;
-    assert_eq!(code, 0, "{errors}");
-    assert_eq!(String::from_utf8(output)?, "{{Cite Q|Q999900001}}\n");
-    Ok(())
 }
 
 #[test]

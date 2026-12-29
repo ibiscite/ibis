@@ -24,9 +24,12 @@ impl Words {
             Archive { .. } => ("home-archive-snapshot", "picker-online-archive"),
             NewWorks { shown: false, .. } => ("home-new-works", "home-new-works-help"),
             NewWorks { .. } => ("home-new-works-search", "home-new-works-search-help"),
+            GrantReport { .. } => ("home-grant-report", "home-grant-report-help"),
             Add { entries, .. } if entries.len() == 1 => ("home-fix-add", "home-review-help"),
             Add { .. } => ("home-review-changes", "home-fix-add"),
             Rename(_) => ("home-fix-rename", "home-fix-rename-help"),
+            ChooseMark(_) => ("home-mark-choose", "home-mark-choose-help"),
+            FillMark(..) => ("home-mark-fill", "home-mark-fill-help"),
             SaveRevision { .. } => ("revision-save", "revision-save-help"),
             CheckLibrary => ("home-check-library", "home-check-library-help"),
             Merge => ("home-merge", "home-merge-help"),
@@ -47,6 +50,7 @@ impl Words {
             target: target.shape(offer),
             line: match target {
                 Rename(rename) => Some(rename.shown.clone()),
+                FillMark(_, shown) => Some(shown.clone()),
                 _ => None,
             },
             batch: match target {

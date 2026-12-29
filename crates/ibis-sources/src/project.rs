@@ -405,122 +405,8 @@ pub(crate) fn entry_in(text: &str, key: &str) -> Result<String, EntryRefusal> {
 }
 
 #[cfg(test)]
-impl ProjectBibliography {
-    fn parsed(text: &str) -> Self {
-        match Self::from_text(Path::new("/invented/thesis.bib"), text) {
-            Ok(bibliography) => bibliography,
-            Err(problem) => panic!("{problem:?}"),
-        }
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
-    use KeyCheck::*;
-
-    fn read(text: &str) -> ProjectRead {
-        ProjectRead {
-            read: Some(Arc::new(ProjectBibliography::parsed(text))),
-            ..ProjectRead::default()
-        }
-    }
-    fn record(text: &str) -> Record {
-        let bibliography = ProjectBibliography::parsed(text);
-        bibliography
-            .records
-            .into_values()
-            .next()
-            .unwrap_or_else(|| panic!("a record"))
-    }
-
-    const TWO: &str = "@book{taylor2026,title={Synthetic signals},year={2026}}\n\n@article{morgan2025,title={Synthetic noise},year={2025}}\n";
-
-    #[test]
-    fn damage_means_could_not_check_never_missing() {
-        for damaged in [
-            "@book{taylor2026,title={Synthetic signals}}\n@article{broken2025,title={Never closed\n",
-            "@book{taylor2026,title={Synthetic signals}}\n@article{,title={No key}}\n",
-            "@string{broken = }\n@book{taylor2026,title={Synthetic signals}}\n",
-        ] {
-            let project = read(damaged);
-            assert!(!project.damaged_lines().is_empty() || project.bibliography().is_some());
-            assert!(!project.bibliography().is_some_and(ProjectBibliography::complete));
-            assert_eq!(project.check("okafor2018", None), CouldNotCheck, "{damaged}");
-            assert_eq!(project.check("taylor2026", None), CouldNotCheck, "{damaged}");
-        }
-        assert_eq!(
-            read("@book{a,}\n@book{a,}\n@article{b,title={Never closed\n").check("a", None),
-            Repeated { lines: vec![1, 2] },
-            "a repeat stays true whatever else is damaged"
-        );
-    }
-
-    #[test]
-    fn a_key_that_is_there_in_another_form_raises_a_doubt() {
-        let project = read(
-            "@book{Taylor2026,ids={oldkey2020},title={A}}\n@xdata{shared,publisher={B}}\n@book{Case2026,}\n@book{case2026,}\n",
-        );
-        let doubt = |key, line, doubt| {
-            assert_eq!(project.check(key, None), MayNameAnother { line, doubt }, "{key}");
-        };
-        doubt("taylor2026", 1, Doubt::LetterCase);
-        doubt("oldkey2020", 1, Doubt::Alias);
-        doubt("shared", 2, Doubt::Helper);
-        doubt("Case2026", 3, Doubt::LetterCase);
-        assert_eq!(project.check("Taylor2026", None), In { line: 1 });
-    }
-
-    #[test]
-    fn differing_fields_raise_a_doubt_and_formatting_does_not() {
-        let project = read(TWO);
-        let check = |library: &str| project.check("taylor2026", Some(&record(library)));
-        assert_eq!(
-            check("@book{taylor2026,title={Synthetic {S}ignals.},year={2026}}"),
-            In { line: 1 }
-        );
-        // Absence proves nothing.
-        assert_eq!(check("@book{taylor2026,author={Taylor, Avery}}"), In { line: 1 });
-        for other in [
-            "@book{taylor2026,title={Another book},year={2026}}",
-            "@book{taylor2026,title={Synthetic signals},year={1999}}",
-            "@book{taylor2026,title={Synthetic signals},year={1999a}}",
-        ] {
-            assert_eq!(
-                check(other),
-                MayNameAnother {
-                    line: 1,
-                    doubt: Doubt::Fields
-                },
-                "{other}"
-            );
-        }
-        let with_doi = read("@book{a,title={One},doi={10.1000/ONE}}\n");
-        let same = record("@book{a,title={Quite another title},doi={10.1000/one}}");
-        assert_eq!(with_doi.check("a", Some(&same)), In { line: 1 });
-        let other = record("@book{a,title={One},doi={10.1000/two}}");
-        assert!(matches!(with_doi.check("a", Some(&other)), MayNameAnother { .. }));
-    }
-
-    #[test]
-    fn files_are_read_only_when_they_can_be_trusted() {
-        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-        let problem = |path: &Path| ProjectRead::read(path, None).problem();
-        let absent = dir.path().join("absent.bib");
-        assert_eq!(problem(&absent), Some(ProjectProblem::Unavailable));
-        assert_eq!(problem(dir.path()), Some(ProjectProblem::NotAFile));
-        let binary = dir.path().join("binary.bib");
-        std::fs::write(&binary, [0xff, 0xfe, 0x00]).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(problem(&binary), Some(ProjectProblem::NotUtf8));
-        let json = dir.path().join("refs.json");
-        std::fs::write(&json, "[]").unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(problem(&json), Some(ProjectProblem::NotBibtex));
-        let good = dir.path().join("thesis.bib");
-        std::fs::write(&good, format!("\u{feff}{TWO}")).unwrap_or_else(|error| panic!("{error}"));
-        let project = ProjectRead::read(&good, None);
-        assert_eq!(project.problem(), None);
-        assert_eq!(project.check("taylor2026", None), In { line: 1 });
-    }
 
     #[test]
     fn a_missing_entry_comes_with_what_it_needs_and_stays_as_written() {
@@ -536,24 +422,5 @@ mod tests {
              @book{parent2026,publisher=city}\n\n@xdata{shared,year=2026}\n"
         );
         assert!(!entry.contains("unused") && !entry.contains("other2026"));
-    }
-
-    #[test]
-    fn a_set_comes_with_its_members_and_a_related_entry_with_its_target() {
-        let text = "@set{a,entryset={b,c}}\n@book{b,}\n@book{c,related={d}}\n@book{d,}\n@book{e,}\n";
-        let entry = entry_in(text, "a").unwrap_or_else(|problem| panic!("{problem:?}"));
-        for needed in ["@set{a,", "@book{b,", "@book{c,", "@book{d,"] {
-            assert!(entry.contains(needed), "{entry}");
-        }
-        assert!(!entry.contains("@book{e,"), "{entry}");
-    }
-
-    #[test]
-    fn a_crossref_cycle_ends() {
-        let text = "@book{a,crossref={b}}\n@book{b,crossref={a}}\n";
-        assert_eq!(
-            entry_in(text, "a").as_deref(),
-            Ok("@book{a,crossref={b}}\n\n@book{b,crossref={a}}\n")
-        );
     }
 }

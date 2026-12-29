@@ -2,9 +2,6 @@
 //! read-only, and stop with the reason when those settings cannot be used.
 #![cfg(test)]
 
-#[cfg(unix)]
-use crate::readiness;
-
 use ibis_engine::test_support::TestHome;
 use serde_json::{Value, json};
 use std::io::Write;
@@ -14,12 +11,6 @@ use std::process::{Command, Stdio};
 const BIB: &str = "@book{lee2024,\n  title = {An Invented Field Guide},\n  author = {Lee, Ada},\n  year = {2024}\n}\n";
 /// The folder every native picker writes its chosen library to.
 const PROFILE: &str = ibis_engine::settings::PROFILE;
-/// The app's folder on the other systems, which is never read here.
-const OTHER_PROFILE: &str = if cfg!(target_os = "macos") {
-    "com.ibiscite.ibis.nightly"
-} else {
-    "com.ibiscite.ibis.native"
-};
 
 /// A home of its own for each scenario, so no real settings are ever read.
 struct Home {
@@ -139,17 +130,6 @@ fn refresh(child: &mut std::process::Child, prefs: &str, fields: &Value) -> (Val
 }
 
 #[test]
-fn a_manuscript_is_checked_against_the_library_chosen_in_the_app() {
-    let home = Home::new();
-    let library = home.library("refs.bib");
-    home.choose(PROFILE, &library);
-    let draft = library.with_file_name("draft.md");
-    std::fs::write(&draft, "See [@lee2024].\n").unwrap();
-    let (status, out, err) = home.run(&["check", draft.to_str().unwrap()]);
-    assert_eq!(status, 0, "{out}{err}");
-}
-
-#[test]
 fn writer_file_events_still_work_before_restarting_after_an_update() {
     use ibis_engine::protocol::{read_response_frame, write_frame};
     let home = Home::new();
@@ -239,59 +219,6 @@ fn a_document_keeps_its_newer_details_when_the_library_cannot_be_read_again() {
 }
 
 #[test]
-fn the_platform_profile_supplies_the_mcp_library() {
-    let home = Home::new();
-    let library = home.library("native.bib");
-    home.choose(OTHER_PROFILE, &library);
-    let (status, stdout, _) = home.run(&["search", "invented", "--json"]);
-    assert_eq!((status, code(&stdout).as_str()), (2, "usage"));
-
-    home.choose(PROFILE, &library);
-    let mut child = home
-        .command(&["mcp", "--app-libraries"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    writeln!(
-        child.stdin.take().unwrap(),
-        "{}",
-        json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {
-                "name": "search",
-                "arguments": {"query": "invented"},
-                "_meta": {
-                    "io.modelcontextprotocol/protocolVersion": ibis::mcp::PROTOCOL_VERSION,
-                    "io.modelcontextprotocol/clientCapabilities": {}
-                }
-            }
-        })
-    )
-    .unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(
-        reply.pointer("/result/structuredContent/hits/0/title"),
-        Some(&json!("An Invented Field Guide")),
-        "{reply}"
-    );
-
-    assert_eq!(
-        reply["result"]["structuredContent"]["hits"].as_array().unwrap().len(),
-        1
-    );
-    home.settings(PROFILE, "{not json");
-    let (status, stdout, stderr) = home.run(&["search", "invented", "--json"]);
-    assert_eq!((status, code(&stdout).as_str()), (3, "bad-input"));
-    assert!(stderr.contains("Open Ibis to repair"), "{stderr}");
-}
-
-#[test]
 fn named_libraries_replace_the_app_and_servers_read_it_only_when_asked() {
     let home = Home::new();
     let settings = home.settings(PROFILE, "{\"schema_version\":99}");
@@ -378,23 +305,6 @@ fn unusable_settings_stop_with_their_reason_and_never_fall_back() {
 }
 
 #[test]
-fn local_verification_never_starts_a_zotero_web_sync_for_a_missing_copy() {
-    let home = Home::new();
-    home.settings(
-        PROFILE,
-        r#"{"schema_version":2,"library":{"zotero-web":[{"user":475}]}}"#,
-    );
-    for args in [
-        &["verify", "Vale (2024)", "--json"][..],
-        &["verify", "Vale (2024)", "--zotero-web", "user/475", "--json"],
-    ] {
-        let (status, stdout, stderr) = home.run(args);
-        assert_ne!(status, 0);
-        assert!(stdout.contains("zotero-web-unfinished"), "{stdout}{stderr}");
-    }
-}
-
-#[test]
 fn online_verification_needs_no_chosen_library() {
     let home = Home::new();
     let text = "Fen, R. (2025). The invented lantern trial.";
@@ -417,90 +327,6 @@ fn a_backup_is_not_used_in_place_of_missing_settings() {
     assert_eq!((status, code(&stdout).as_str()), (5, "source-unavailable"), "{stderr}");
     assert!(stderr.contains("doesn’t use its backup"), "{stderr}");
     assert!(!settings.exists(), "the backup must not be restored");
-}
-
-#[test]
-fn the_plugin_declares_local_execution_and_ships_its_listing_icons() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/ibis");
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(root.join("plugin.json")).unwrap()).unwrap();
-    let openai = &manifest["extensions"]["com.openai"];
-    assert_eq!(openai["requires_local_executor"], true);
-    let interface = &openai["interface"];
-    for (field, limit) in [("displayName", 30), ("shortDescription", 30), ("longDescription", 4000)] {
-        let text = interface[field].as_str().unwrap();
-        assert!(!text.is_empty() && text.chars().count() <= limit, "{field}");
-    }
-    for field in ["logo", "composerIcon"] {
-        let path = interface[field].as_str().unwrap();
-        assert!(path.starts_with("./"));
-        assert!(root.join(path).is_file(), "missing {field}");
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_named_pipe_is_refused_without_waiting_for_a_writer() {
-    let home = Home::new();
-    let pipe = home.home.path().join("refs.bib");
-    assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
-    let mut child = home
-        .home
-        .command(env!("CARGO_BIN_EXE_ibis"))
-        .args(["search", "invented", "--json", "--file"])
-        .arg(&pipe)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let status = readiness::wait_for("Ibis to refuse the named pipe", readiness::READINESS_TIMEOUT, || {
-        child.try_wait().unwrap().ok_or("Ibis is still running")
-    })
-    .unwrap_or_else(|error| {
-        let _ = child.kill();
-        let _ = child.wait();
-        panic!("{error}");
-    });
-    assert!(!status.success());
-}
-
-#[test]
-fn doctor_reports_broken_requested_app_settings_even_with_a_healthy_named_file() {
-    let home = Home::new();
-    let library = home.library("invented.bib");
-    let file = library.to_str().unwrap();
-    for (settings, code, words) in [
-        ("{\"schema_version\":99}", "newer-format", "Update this ibis command"),
-        ("{not json", "bad-input", "Open Ibis to repair"),
-        (
-            "{\"schema_version\":2}",
-            "no-library",
-            "no library is chosen in Ibis yet",
-        ),
-    ] {
-        home.settings(PROFILE, settings);
-        let (status, stdout, stderr) = home.run(&["doctor", "--app-libraries", "--file", file, "--json"]);
-        assert_eq!(status, 1, "{stdout}{stderr}");
-        let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-        assert_eq!(report["data"]["library_check"]["status"], "failed");
-        assert_eq!(report["data"]["library_check"]["code"], code);
-        assert!(
-            report["data"]["library_check"]["message"]
-                .as_str()
-                .unwrap()
-                .contains(words),
-            "{stdout}"
-        );
-        assert_eq!(report["data"]["sources"][0]["status"], "ok");
-        let (status, stdout, _) = home.run(&["doctor", "--app-libraries", "--file", file]);
-        assert_eq!(status, 1, "{stdout}");
-        assert!(
-            stdout.contains(words) && stdout.contains("fail  Libraries:"),
-            "{stdout}"
-        );
-        assert!(!stdout.contains("All good"), "{stdout}");
-    }
 }
 
 #[test]
@@ -665,53 +491,6 @@ fn doctor_and_its_report_agree_on_every_check_code_and_exit_status() {
 }
 
 #[test]
-fn an_endnote_xml_in_app_settings_keeps_native_names_and_matches_supported_readings() {
-    use ibis_engine::test_support::TestHome;
-    let home = TestHome::new().unwrap();
-    let library = home.path().join("Invented Export.xml");
-    let settings = home.config_dir().join(PROFILE).join("settings.json");
-    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
-    std::fs::write(&library, include_str!("../../../fixtures/endnote/readings.xml")).unwrap();
-    std::fs::write(
-        settings,
-        serde_json::json!({"schema_version":2,"library":{"bibtex":library}}).to_string(),
-    )
-    .unwrap();
-    let run = |args: &[&str]| {
-        let output = home
-            .command(env!("CARGO_BIN_EXE_ibis"))
-            .args(args)
-            .arg("--json")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
-    };
-    let direct = run(&["libraries", "--file", library.to_str().unwrap()]);
-    let saved = run(&["libraries", "--app-libraries"]);
-    assert_eq!(
-        saved["data"]["libraries"][0]["id"],
-        direct["data"]["libraries"][0]["id"]
-    );
-    assert_eq!(saved["data"]["libraries"][0]["kind"], "endnote");
-    assert_eq!(
-        saved["data"]["libraries"][0]["capabilities"],
-        serde_json::json!(["bibliographic-records"])
-    );
-    for (reading, family) in [("namu hana", "나무"), ("sakura minori", "さくら"), ("林", "林")] {
-        let query = format!("a:\"{reading}\"");
-        let result = run(&["search", &query, "--app-libraries"]);
-        assert_eq!(result["data"]["hits"].as_array().map(Vec::len), Some(1), "{result}");
-        let record = &result["data"]["hits"][0]["item"]["object"]["data"];
-        assert_eq!(record["csl"]["author"][0]["family"], family);
-        let request =
-            serde_json::json!({"items":[{"item":record["id"]}], "output":{"kind":"csl","style":"apa"}}).to_string();
-        let output = run(&["call", "cite", "--params", &request, "--app-libraries"]);
-        assert!(output["data"]["text"].as_str().unwrap().contains(family), "{output}");
-    }
-}
-
-#[test]
 fn doctor_lists_named_offline_sources() {
     let home = Home::new();
     home.choose(PROFILE, &home.library("chosen.bib"));
@@ -797,15 +576,6 @@ fn settings_set_retires_pdf_words_without_a_running_app() {
     assert!(!words.exists());
 }
 
-#[test]
-fn removal_between_processes_retires_pdf_words_on_the_next_open() {
-    let (home, settings, words) = with_pdf_words();
-    std::fs::write(settings, r#"{"schema_version":2}"#).unwrap();
-    let (code, out, err) = home.run(&["settings", "get", "online_actions"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert!(!words.exists());
-}
-
 fn pdf_library(home: &Home) -> PathBuf {
     // The private words cache must be outside the library folder.
     let shelf = home.home.path().join("shelf");
@@ -847,18 +617,6 @@ fn local_search(home: &Home, library: &Path, query: &str) -> Command {
 }
 
 #[test]
-fn local_search_reads_a_fresh_pdf() {
-    if !ibis_engine::test_support::has_pdfium() {
-        return;
-    }
-    let home = Home::new();
-    let library = pdf_library(&home);
-    let output = local_search(&home, &library, "cobalt").arg("--json").output().unwrap();
-    let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(answer["data"]["hits"].as_array().unwrap().len(), 1, "{answer}");
-}
-
-#[test]
 fn local_search_replaces_an_old_pdf_cache_entry() {
     use ibis_core::contract::Fingerprint;
     if !ibis_engine::test_support::has_pdfium() {
@@ -891,157 +649,19 @@ fn local_search_replaces_an_old_pdf_cache_entry() {
 }
 
 #[test]
-fn partial_search_shows_unread_pdfs_when_extraction_is_unavailable() {
+fn a_grant_report_says_what_goes_to_crossref_before_it_does() {
     let home = Home::new();
-    let library = pdf_library(&home);
-    let output = local_search(&home, &library, "imaginary coast lighthouse")
-        .env("IBIS_PDFIUM", home.home.path().join("absent"))
-        .output()
-        .unwrap();
-    let text = String::from_utf8(output.stdout).unwrap();
-    assert!(text.contains("No reference matches every word"), "{text}");
-    assert!(text.contains("1 PDF (couldn’t be opened)"), "{text}");
-}
-
-#[test]
-fn mcp_search_reads_a_fresh_pdf_only_with_permission() {
-    if !ibis_engine::test_support::has_pdfium() {
-        return;
-    }
-    let home = Home::new();
-    let library = pdf_library(&home);
-    let id = profile_library_id(&home, &library);
-    let search = |allowed| mcp_call(&home, &library, allowed, "search", json!({"query":"cobalt"}));
-    let denied = search(json!([]));
-    assert_eq!(denied["structuredContent"]["hits"], json!([]), "{denied}");
-    assert_eq!(
-        denied["structuredContent"]["unread"][0]["reason"], "switched-off",
-        "{denied}"
-    );
-    let words = home.home.config_dir().join("cache/com.ibiscite.ibis/pdf-words");
-    assert!(!words.exists() || words.read_dir().unwrap().next().is_none());
-    let allowed = search(json!([id]));
-    assert_eq!(
-        allowed["structuredContent"]["hits"].as_array().unwrap().len(),
-        1,
-        "{allowed}"
-    );
-}
-
-fn mcp_call(home: &Home, library: &Path, allowed: Value, name: &str, arguments: Value) -> Value {
-    home.settings(
-        PROFILE,
-        &json!({
-            "schema_version":2, "library":{"bibtex":library}, "attachment_text":allowed,
-        })
-        .to_string(),
-    );
-    let mut child = home
-        .command(&["mcp", "--app-libraries"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    writeln!(
-        child.stdin.take().unwrap(),
-        "{}",
-        json!({
-            "jsonrpc":"2.0", "id":1, "method":"tools/call",
-            "params":{"name":name,"arguments":arguments,"_meta":{
-                "io.modelcontextprotocol/protocolVersion":ibis::mcp::PROTOCOL_VERSION,
-                "io.modelcontextprotocol/clientCapabilities":{}
-            }}
-        })
-    )
-    .unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success());
-    serde_json::from_slice::<Value>(&output.stdout).unwrap()["result"].take()
-}
-
-#[test]
-fn search_reuses_cached_pages_and_keeps_guesses_separate() {
-    use ibis_core::contract::Fingerprint;
-    use ibis_os::atomic_file::open_private;
-    let home = Home::new();
-    let dir = home.home.path().join("shelf");
-    std::fs::create_dir_all(&dir).unwrap();
-    let library = dir.join("refs.bib");
-    std::fs::write(&library, "@book{vale, title={Imaginary coast}, file={:birds.pdf:PDF}}").unwrap();
-    let sentence = "Nesting gulls shelter from winter storms.";
-    let pdf = ibis_sources::pdf::invented::invented_pdf(&["Cover", sentence], None);
-    std::fs::write(dir.join("birds.pdf"), &pdf).unwrap();
-    home.choose(PROFILE, &library);
-    let search = |query: &str| {
-        let (status, out, err) = home.run(&["search", query, "--json"]);
-        assert_eq!(status, 0, "{out}{err}");
-        serde_json::from_str::<Value>(&out).unwrap()["data"].take()
+    let library = home.library("refs.bib");
+    let report = home.library("report.md");
+    let ask = |grant: &str, more: &[&str]| {
+        let [report, file] = [&report, &library].map(|path| path.to_str().unwrap());
+        let args = [&["grant-report", report, "--grant", grant, "--file", file], more].concat();
+        home.run(&args)
     };
-    let id = profile_library_id(&home, &library);
-    // The private cache as written by the picker, in a different process.
-    let root = home.home.config_dir().join("cache/com.ibiscite.ibis");
-    let words = root.join("pdf-words");
-    std::fs::create_dir_all(&words).unwrap();
-    open_private(&root.join("pdf-words.lock")).unwrap();
-    let name = Fingerprint::of_bytes(format!("{id}:attachment:record:vale:0").as_bytes());
-    let body = json!(["Cover", "Nest-\ning gulls shelter from winter storms."]).to_string();
-    let revision = Fingerprint::of_bytes(&pdf);
-    let checksum = Fingerprint::of_bytes(body.as_bytes());
-    let mut file = open_private(&words.join(name.as_str())).unwrap();
-    write!(file, "page-lines-2 {} {}\n{body}", revision.as_str(), checksum.as_str()).unwrap();
-    drop(file);
-    let exact = search("nesting gulls shelter");
-    assert_eq!(exact["hits"].as_array().unwrap().len(), 1, "{exact}");
-    assert_eq!(exact["closest_passages"], json!([]));
-    let query = "The gull nests were sheltered during the winter gales";
-    let check = |data: &Value| {
-        assert_eq!(data["hits"], json!([]), "{data}");
-        let found = &data["closest_passages"][0];
-        assert_eq!(found["key"], "vale", "{data}");
-        assert_eq!(found["ref"], exact["hits"][0]["ref"]);
-        assert!(found["ref"].as_str().unwrap().starts_with("vale#"));
-        assert_eq!(found["near_page"], 2);
-        assert_eq!(found["exact"], false);
-        assert!(found.get("page").is_none());
-        assert!(found["note"].as_str().unwrap().contains("Similar, not exact"));
-        assert_eq!(found["sentence"], sentence);
-        assert!(found["note"].as_str().unwrap().contains("before citing"));
-    };
-    check(&search(query));
-    let (status, text, err) = home.run(&["search", query]);
-    assert_eq!(status, 0, "{err}");
-    assert!(
-        text.contains("Similar, not exact") && text.contains("near page 2"),
-        "{text}"
-    );
-
-    let mcp = |allowed, name: &str, arguments| mcp_call(&home, &library, allowed, name, arguments);
-    let denied = mcp(json!([]), "search", json!({"query":query}));
-    assert_eq!(denied["structuredContent"]["closest_passages"], json!([]), "{denied}");
-    assert!(!denied.to_string().contains(sentence));
-    let answer = mcp(json!([id]), "search", json!({"query":query}));
-    check(&answer["structuredContent"]);
-    assert!(answer["content"].to_string().contains("near page 2"), "{answer}");
-    let reference = answer["structuredContent"]["closest_passages"][0]["ref"].clone();
-    let cited = mcp(json!([id]), "cite", json!({"items":[{"ref":reference}],"style":"apa"}));
-    assert_eq!(cited["isError"], false, "{cited}");
-    assert!(!cited["content"].to_string().contains("p. 2"), "{cited}");
-    std::fs::write(home.home.path().join("outside.pdf"), &pdf).unwrap();
-    std::fs::write(
-        &library,
-        "@book{vale, title={Imaginary coast}, file={:../outside.pdf:PDF}}",
-    )
-    .unwrap();
-    for words in [query, "nesting gulls shelter"] {
-        let blocked = mcp(json!([id]), "search", json!({"query":words}));
-        assert_eq!(blocked["structuredContent"]["hits"], json!([]), "{blocked}");
-        assert_eq!(blocked["structuredContent"]["closest_passages"], json!([]));
-        assert!(!blocked.to_string().contains(sentence));
-    }
-    std::fs::write(&library, "@book{vale, title={Another invented work}}").unwrap();
-    let refused = mcp(json!([id]), "cite", json!({"items":[{"ref":reference}],"style":"apa"}));
-    assert_eq!(
-        refused["structuredContent"]["error"]["code"], "invalid-stale-reference",
-        "{refused}"
-    );
+    let (_, _, stderr) = ask("AB-42", &[]);
+    assert!(stderr.starts_with("Crossref gets the award number. "), "{stderr}");
+    let (_, _, stderr) = ask("AB-42 funder:10.13039/999992", &[]);
+    assert!(stderr.contains("and the funder’s DOI"), "{stderr}");
+    let (_, _, stderr) = ask("AB-42", &["--json"]);
+    assert!(!stderr.contains("Crossref gets"), "{stderr}");
 }

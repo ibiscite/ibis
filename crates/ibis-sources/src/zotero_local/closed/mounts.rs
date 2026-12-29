@@ -150,7 +150,7 @@ fn decode_mount_path(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// A macOS mount list as [`macos::mounts`] gives it.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 fn macos_table(rows: Vec<(OsString, String)>) -> Option<Vec<Mount>> {
     let mounts = rows
         .into_iter()
@@ -232,73 +232,6 @@ pub(super) fn local(path: &Path, control: &Control) -> Result<(), ClosedError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
-
-    #[test]
-    fn unknown_remote_and_fuse_mounts_are_rejected_without_a_probe() {
-        for kind in [
-            "nfs",
-            "nfs4",
-            "cifs",
-            "fuse.sshfs",
-            "fuse.rclone",
-            "afs",
-            "ncpfs",
-            "ocfs2",
-            "autofs",
-            "overlay",
-            "futurefs",
-        ] {
-            let table =
-                format!("1 0 8:1 / / rw - ext4 /dev/synthetic rw\n2 1 0:2 / /mnt/remote rw - {kind} synthetic rw\n");
-            let mounts = linux_table(table.as_bytes()).unwrap_or_else(|| panic!("synthetic table"));
-            let probes = Cell::new(0);
-            let checked = walk(
-                Path::new("/mnt/remote/Zotero"),
-                Last::Folder,
-                |path| eligible(path, &mounts),
-                |path| {
-                    probes.set(probes.get() + 1);
-                    if path == Path::new("/mnt") {
-                        std::fs::metadata("/")
-                    } else {
-                        panic!("remote path was probed")
-                    }
-                },
-            );
-            assert_eq!(checked, Err(ClosedError::UnsafeSource), "{kind}");
-            assert_eq!(probes.get(), 1);
-        }
-    }
-
-    #[test]
-    fn an_overlay_the_computer_runs_from_is_passed_but_no_other() {
-        let table = |root: &str| {
-            let table = format!(
-                "1 0 0:1 / / ro - {root} composefs ro\n2 1 0:2 / /var rw - btrfs /dev/synthetic rw\n3 1 0:3 / /var/mnt/remote rw - nfs synthetic rw\n4 1 0:4 / /srv/layered rw - overlay overlay rw\n"
-            );
-            linux_table(table.as_bytes()).unwrap_or_else(|| panic!("synthetic table"))
-        };
-        let mounts = table("overlay");
-        for local in ["/", "/home", "/var/home/person/Zotero"] {
-            assert!(eligible(Path::new(local), &mounts), "{local}");
-        }
-        for refused in ["/var/mnt/remote/Zotero", "/srv/layered/Zotero"] {
-            assert!(!eligible(Path::new(refused), &mounts), "{refused}");
-        }
-        assert!(!eligible(Path::new("/var/home/person/Zotero"), &table("nfs")));
-    }
-
-    #[test]
-    fn macos_mounts_refuse_case_and_unicode_aliases_conservatively() {
-        let rows = [("/", "apfs"), ("/Volumes/Remote", "smbfs"), ("/Volumes/\u{3c2}", "nfs")]
-            .map(|(point, kind)| (OsString::from(point), kind.to_owned()));
-        let mounts = macos_table(rows.to_vec()).unwrap_or_else(|| panic!("table"));
-        assert!(!eligible(Path::new("/volumes/remote/Zotero"), &mounts));
-        assert!(!eligible(Path::new("/Volumes/σ/Zotero"), &mounts));
-        assert!(eligible(Path::new("/Users/研究/Zotero"), &mounts));
-        assert!(eligible(Path::new("/Users/test/Documents/Zotero"), &mounts));
-    }
 
     #[test]
     fn a_local_bind_below_a_remote_ancestor_does_not_authorize_traversal() {

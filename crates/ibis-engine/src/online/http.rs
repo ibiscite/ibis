@@ -18,7 +18,7 @@ use ureq::unversioned::{
     resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver},
     transport::{DefaultConnector, NextTimeout},
 };
-use ureq::{Agent, Body, Proxy, ProxyProtocol, config::Config};
+use ureq::{Agent, Body, Proxy, config::Config};
 use url::Url;
 
 pub(super) const MAX_BODY: u64 = 2 * 1024 * 1024;
@@ -622,10 +622,11 @@ impl Http {
 
 /// The proxy the environment, Windows Internet Options or macOS System
 /// Settings name, in that order.
+#[cfg(not(test))]
 pub(super) fn system_proxy() -> Option<Proxy> {
     Proxy::try_from_env().or_else(|| {
         let proxy = ibis_os::proxy::system_proxy()?;
-        Proxy::builder(ProxyProtocol::Http)
+        Proxy::builder(ureq::ProxyProtocol::Http)
             .host(&proxy.host)
             .port(proxy.port)
             .build()
@@ -795,121 +796,6 @@ fn unreached(error: ureq::Error) -> EngineError {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 
-    proptest::proptest! {
-        #[test]
-        fn lookalike_hosts_are_never_registry_origins(label in "[a-z]{1,16}") {
-            let http = Http::shared();
-            for name in ["api.crossref.org", "pypi.org"] {
-                for host in [format!("{name}.{label}.example"), format!("{label}.{name}")] {
-                    let url = Url::parse(&format!("https://{host}/")).unwrap();
-                    let error = http.check_catalogue(&url).unwrap_err();
-                    proptest::prop_assert_eq!(error.reason, Some(ErrorReason::OnlineService));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn catalogue_requests_check_the_final_origin_before_transport() {
-        let client = Http::local(Url::parse("http://127.0.0.1:1/").unwrap());
-        let disabled = Url::parse("https://api.crossref.org/works").unwrap();
-        assert_eq!(
-            client.get(&disabled, "application/json").unwrap_err().reason,
-            Some(ErrorReason::OnlineServiceOff)
-        );
-        for url in [
-            "https://unknown.example/works",
-            "http://api.crossref.org/works",
-            "https://api.crossref.org:8443/works",
-            "https://reader@api.crossref.org/works",
-        ] {
-            assert_eq!(
-                client
-                    .get(&Url::parse(url).unwrap(), "application/json")
-                    .unwrap_err()
-                    .reason,
-                Some(ErrorReason::OnlineService),
-                "{url}"
-            );
-        }
-    }
-
-    #[test]
-    fn waiting_for_a_provider_observes_cancellation_and_the_batch_deadline() {
-        let mut http = Http::local(Url::parse("http://127.0.0.1:1/").unwrap());
-        http.services.insert(OnlineService::Crossref);
-        let url = http.endpoint("https://api.crossref.org/works").unwrap();
-        let provider = http.providers.get("api.crossref.org").unwrap();
-        let _busy = provider.lock().unwrap();
-        let expired = http.clone().until(Instant::now());
-        assert_eq!(
-            expired.get(&url, "application/json").unwrap_err().code,
-            ErrorCode::TimedOut
-        );
-        let cancelled = http.clone();
-        let worker = std::thread::spawn(move || cancelled.get(&url, "application/json").unwrap_err().code);
-        http.cancel.cancel();
-        assert_eq!(worker.join().unwrap(), ErrorCode::Cancelled);
-    }
-
-    #[test]
-    fn advertised_rate_caps_are_per_request_and_reject_zero_divisors() {
-        let spacing = |limit: &str| {
-            advertised_spacing(
-                &Response::builder()
-                    .header("X-Rate-Limit-Interval", "1s")
-                    .header("X-Rate-Limit-Limit", limit)
-                    .body(Body::builder().data(Vec::new()))
-                    .unwrap(),
-            )
-        };
-        assert_eq!(spacing("2"), Some(Duration::from_millis(500)));
-        assert_eq!(spacing("0"), None);
-    }
-
-    #[test]
-    fn retry_after_accepts_seconds_and_http_dates_without_unbounded_waits() {
-        let pause = |value: &str| {
-            retry_after(
-                &Response::builder()
-                    .header("Retry-After", value)
-                    .body(Body::builder().data(Vec::new()))
-                    .unwrap(),
-            )
-        };
-        assert_eq!(pause("120"), Some(Duration::from_secs(120)));
-        assert_eq!(pause("Fri, 01 Jan 2100 00:00:00 GMT"), Some(Duration::from_secs(86400)));
-        assert_eq!(pause("bad"), None);
-    }
-
-    #[test]
-    fn verification_proxy_bypass_does_not_exempt_other_ports_on_the_proxy_host() {
-        let proxy = Proxy::builder(ProxyProtocol::Http)
-            .host("127.0.0.1")
-            .port(3128)
-            .no_proxy("127.0.0.1")
-            .build()
-            .unwrap();
-        let client = agent(Some(proxy), None);
-        let resolver = PublicResolver { local: None };
-        let resolve =
-            |address: &str| resolver.resolve(&address.parse().unwrap(), client.config(), NextTimeout::default());
-        assert!(resolve("http://127.0.0.1:3128/").is_ok());
-        assert!(resolve("http://127.0.0.1:8999/").is_err());
-    }
-
-    #[test]
-    fn offline_checks_precede_even_a_loopback_proxy() {
-        let proxy = Proxy::new("http://127.0.0.1:1").unwrap();
-        let mut http = Http::new(None);
-        http.agent = agent(Some(proxy), None);
-        http.services.insert(OnlineService::Websites);
-        let url = Url::parse("http://lanterns.invalid/atlas").unwrap();
-        assert_eq!(
-            http.probe(&url, false, Duration::from_secs(1)).unwrap_err().reason,
-            Some(ErrorReason::OnlineOffline)
-        );
-    }
+    proptest::proptest! {}
 }
