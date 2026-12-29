@@ -153,7 +153,7 @@ public sealed partial class PickerWindow
     private static PickerScene Scene(PickerPanel? panel = null, PickerSetText? set = null, PickerButton[]? buttons = null,
         string? main = null, PickerSection[]? sections = null, ulong? marked = null, string? hint = null, PickerSay[]? says = null,
         PickerCitationLine? citation = null, string? count = null, string[]? footer = null, bool stays = false) =>
-        new(buttons ?? [], new("Search", 0, set), [], footer ?? [], "APA", 1, 7, [], says ?? [], [], false, sections ?? [], PickerSize.Standard, stays,
+        new(buttons ?? [], new("Search", 0, set), [], footer ?? [], "APA", 1, 7, [], says ?? [], [], false, sections ?? [], PickerSize.Standard, stays, TextSize.Default,
             Citation: citation, Count: count, Hint: hint, Main: main, Marked: marked, Panel: panel);
 
     // The window has no engine here, so nothing is sent. It only draws, and says what it would press.
