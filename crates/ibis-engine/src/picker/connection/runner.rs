@@ -1821,7 +1821,21 @@ impl Connection<'_> {
         let mut r = self.runner.take().ok_or(ErrorCode::BadInput)?;
         if typed.opening == r.session.opening {
             if self.loading.is_none() && self.source().is_some() && self.take_found() {
-                r.status.retain(|s| s.cause != PickerProblemKind::LibraryRefreshFailed);
+                r.status.retain(|s| {
+                    !matches!(
+                        s.cause,
+                        PickerProblemKind::LibraryRefreshFailed | PickerProblemKind::LibraryMissing
+                    )
+                });
+                if let Some(lib) = &mut r.session.source
+                    && lib.file.is_some()
+                {
+                    lib.condition = if self.file_missing() {
+                        PickerLibraryCondition::Missing
+                    } else {
+                        PickerLibraryCondition::Ready
+                    };
+                }
                 if let Some(failure) = self.retained_failure {
                     r.status
                         .push(crate::picker::refresh_failed(self.language, failure.reason));

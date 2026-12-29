@@ -3266,3 +3266,33 @@ fn a_manager_observation_requests_the_zotero_selection_only_before_typing() {
     ));
     assert_eq!(p.scene().field.typed, 1);
 }
+
+#[test]
+fn locating_a_file_is_offered_only_while_the_last_check_says_it_is_missing() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.scene();
+    let gone = EngineError::because(ErrorCode::NotFound, ErrorReason::MissingFile);
+    for (number, found) in [(1, Found::Failed(gone)), (2, Found::Healthy)] {
+        p.picker.stop_check();
+        *p.picker.found.lock().unwrap() = Some((SystemTime::now(), found));
+        p.type_in(opening, number, "atlas");
+        let scene = p.scene();
+        assert_eq!(
+            scene
+                .buttons
+                .iter()
+                .any(|b| b.id == "cmd-LocateLibrary" && b.off.is_none()),
+            number == 1
+        );
+        assert_eq!(
+            scene
+                .buttons
+                .iter()
+                .any(|b| b.id == "cmd-OpenSource" && b.off.is_none()),
+            number == 2
+        );
+        assert_eq!(scene.main.is_some(), number == 2);
+    }
+}

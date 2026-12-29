@@ -620,3 +620,42 @@ fn choosing_one_key_does_not_excuse_a_missing_key_in_an_earlier_part() {
     assert!(desk.session.sent().is_none());
     assert!(desk.search("@atlas; tide").shown.offer.is_some());
 }
+
+#[test]
+fn a_lost_editor_answer_does_not_offer_to_send_to_the_spent_request() {
+    let mut desk = Desk::new(LIBRARY);
+    over_an_app(&mut desk, |front| front.editor = Some(false));
+    desk.search("atlas");
+    desk.press(Press::Cite(Way::Main));
+    receipt(&mut desk, Outcome::Unknown);
+    let scene = desk.session.scene(None, false, "APA", &[]);
+    assert_eq!(scene.says[0].buttons, ["arrived"]);
+    assert_eq!(desk.orders.len(), 1);
+}
+
+#[test]
+fn a_project_notice_never_precedes_the_refusal_of_a_new_copy() {
+    use ibis_core::contract::picker::{ProjectOpenReference, ProjectReferenceAction, ProjectReferenceDecision};
+    let mut desk = Desk::new(LIBRARY);
+    over_an_app(&mut desk, |_| {});
+    desk.search("atlas");
+    desk.session.project_problem = Some(ProjectOpenReference {
+        id: ibis_core::contract::Fingerprint::of_bytes(b"project"),
+        title: "Atlas".into(),
+        text: "Previous conflict".into(),
+        actions: vec![ProjectReferenceAction {
+            decision: ProjectReferenceDecision::Dismiss,
+            label: "Dismiss".into(),
+        }],
+    });
+    desk.press(Press::Cite(Way::Copy));
+    assert!(desk.session.scene(None, false, "APA", &[]).says.is_empty());
+    receipt(
+        &mut desk,
+        Outcome::NotWritten(crate::picker::details::not_taken("Conflicting key")),
+    );
+    let scene = desk.session.scene(None, false, "APA", &[]);
+    assert_eq!(scene.says[0].text, "Conflicting key");
+    assert_eq!(scene.says[1].text, "Previous conflict");
+    assert_eq!(scene.says[1].buttons, ["project-0"]);
+}

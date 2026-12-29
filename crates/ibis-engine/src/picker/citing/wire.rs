@@ -267,15 +267,8 @@ impl Session {
                 message(say("picker-document-unavailable"), vec![]);
             }
         }
-        if let Some(docs) = self.known.front.editor {
-            let id = if docs {
-                "picker-docs-waiting"
-            } else {
-                "picker-editor-waiting"
-            };
-            message(crate::catalogue::say(language, id, &[("format", format)]), vec![]);
-        }
         if let Delivery::Out(sent) = &self.delivery
+            && sent.way != Way::Copy
             && let Some(app) = sent.offer.front.label.as_deref()
             && sent
                 .offer
@@ -311,6 +304,7 @@ impl Session {
                 Press::Again(false),
             )];
             if let Delivery::Unknown(sent) = &self.delivery
+                && sent.offer.front.editor.is_none()
                 && sent.matches(s)
             {
                 choices.push(button(
@@ -323,53 +317,24 @@ impl Session {
             }
             message(say("picker-delivery-no-answer"), choices);
         }
-        if self.panel.is_none()
+        let unobstructed = self.panel.is_none()
             && self.menu.is_none()
             && self.paper.is_none()
             && self.reading.is_none()
-            && self.review.is_none()
-        {
-            if let Some(token) = self.library_undo {
-                message(
-                    say("settings-library-switched"),
-                    vec![button(
-                        "undo-library",
-                        say("picker-undo"),
-                        vec![],
-                        None,
-                        Press::Recover(Recovery::Library(token)),
-                    )],
-                );
-            }
-            if let Some(problem) = &self.project_problem {
-                let choices = problem
-                    .actions
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, a)| {
-                        a.decision != ibis_core::contract::picker::ProjectReferenceDecision::OpenReference
-                            || self.person.field.is_empty()
-                    })
-                    .map(|(i, a)| {
-                        button(
-                            &format!("project-{i}"),
-                            a.label.clone(),
-                            vec![],
-                            None,
-                            Press::Recover(Recovery::Project(problem.id.clone(), a.decision)),
-                        )
-                    })
-                    .collect();
-                message(problem.text.clone(), choices);
-            }
+            && self.review.is_none();
+        if unobstructed && let Some(token) = self.library_undo {
+            message(
+                say("settings-library-switched"),
+                vec![button(
+                    "undo-library",
+                    say("picker-undo"),
+                    vec![],
+                    None,
+                    Press::Recover(Recovery::Library(token)),
+                )],
+            );
         }
-        if self.unsaved
-            && self.panel.is_none()
-            && self.menu.is_none()
-            && self.review.is_none()
-            && self.paper.is_none()
-            && self.reading.is_none()
-        {
+        if unobstructed && self.unsaved {
             message(
                 say("picker-draft-unsaved"),
                 vec![button(
@@ -468,6 +433,31 @@ impl Session {
                 }
                 message(status.text.clone(), actions);
             }
+        }
+        // The previous citation's project notice must not pre-empt this press's key check.
+        if unobstructed
+            && !matches!(self.delivery, Delivery::Out(_))
+            && let Some(problem) = &self.project_problem
+        {
+            let choices = problem
+                .actions
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| {
+                    a.decision != ibis_core::contract::picker::ProjectReferenceDecision::OpenReference
+                        || self.person.field.is_empty()
+                })
+                .map(|(i, a)| {
+                    button(
+                        &format!("project-{i}"),
+                        a.label.clone(),
+                        vec![],
+                        None,
+                        Press::Recover(Recovery::Project(problem.id.clone(), a.decision)),
+                    )
+                })
+                .collect();
+            message(problem.text.clone(), choices);
         }
         let unavailable = self
             .person
@@ -631,6 +621,24 @@ impl Session {
                 text: text.clone(),
                 buttons: actions,
                 kind: PickerSayKind::Done,
+                close: None,
+            });
+        }
+        if says.is_empty()
+            && let Some(docs) = self.known.front.editor
+        {
+            let id = if docs {
+                "picker-docs-waiting"
+            } else {
+                "picker-editor-waiting"
+            };
+            let text = crate::catalogue::say(language, id, &[("format", format)]);
+            says.push(PickerSay {
+                id: notice_id(&text),
+                text,
+                outside: None,
+                buttons: vec![],
+                kind: PickerSayKind::Problem,
                 close: None,
             });
         }

@@ -55,6 +55,12 @@ pub(crate) struct Command {
     pub web: Option<KeyList>,
     pub web_icon: Option<&'static str>,
 }
+const REVEAL_PDF_LABEL: &str = match crate::SYSTEM {
+    System::Macos => "picker-row-reveal-pdf",
+    System::Windows => "picker-row-reveal-pdf-windows",
+    _ => "picker-row-reveal-pdf-linux",
+};
+
 const fn symbol(mac: &'static str, windows: &'static str, linux: &'static str) -> &'static str {
     match crate::SYSTEM {
         System::Macos => mac,

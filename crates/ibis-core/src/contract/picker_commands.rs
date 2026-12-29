@@ -162,7 +162,7 @@ macro_rules! picker_commands {
         desktop: true, row: Some("open-pdf"), bind: |c| c.file(Action::OpenPdf) }
     ZoteroPdf => { "picker-row-open-pdf-in-zotero", symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 80,
         desktop: true, row: Some("zotero-pdf"), bind: |c| c.file(Action::ZoteroPdf) }
-    RevealPdf => { match crate::SYSTEM { System::Macos => "picker-row-reveal-pdf", System::Windows => "picker-row-reveal-pdf-windows", _ => "picker-row-reveal-pdf-linux" }, symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 81,
+    RevealPdf => { REVEAL_PDF_LABEL, symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 81,
         desktop: true, row: Some("reveal-pdf"), bind: |c| c.file(Action::Reveal) }
     CopyPath => { "picker-row-copy-pdf-path", symbol("doc", "\u{E8A5}", "text-x-generic-symbolic"), "picker-row-files", 82,
         desktop: true, row: Some("copy-path"), bind: |c| c.file(Action::CopyPath) }
