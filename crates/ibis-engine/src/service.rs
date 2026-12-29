@@ -448,7 +448,6 @@ pub enum Reply {
     Links(crate::online::LinkResult),
     Archive(crate::online::ArchiveResult),
     NewWorks(crate::online::NewWorksResult),
-    GrantReport(crate::online::GrantReportResult),
     Carry(crate::write::carry::CarryResult),
     OpenAccess(crate::online::OpenAccessResult),
     Changes(crate::online::Suggestions),

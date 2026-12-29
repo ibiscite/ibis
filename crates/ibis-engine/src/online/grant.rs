@@ -5,13 +5,13 @@ use ibis_core::contract::Language;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub(super) struct Grant {
+pub(crate) struct Grant {
     pub number: String,
     pub funder: Option<String>,
 }
 
 impl Grant {
-    pub(super) fn parse(text: &str) -> Result<Self, EngineError> {
+    pub(crate) fn parse(text: &str) -> Result<Self, EngineError> {
         let text = text.trim();
         let text = text.strip_prefix("grant:").unwrap_or(text);
         let (number, funder) = match text.trim().split_once(" funder:") {
@@ -35,8 +35,14 @@ impl Grant {
         })
     }
 
+    /// The works Crossref lists for it, and how many it couldn't place.
+    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
+    pub(crate) fn works(&self, http: &super::http::Http) -> Result<super::lookup_crossref::Granted, EngineError> {
+        super::lookup_crossref::by_grant(http, self)
+    }
+
     /// The very same filter goes on the consent screen and in the request.
-    pub(super) fn filter(&self) -> String {
+    pub(crate) fn filter(&self) -> String {
         let mut filter = format!("award.number:{}", self.number);
         if let Some(doi) = &self.funder {
             filter.push_str(",award.funder:");
@@ -46,7 +52,7 @@ impl Grant {
     }
 }
 
-pub(super) fn funder_doi(value: &str) -> Option<String> {
+pub(crate) fn funder_doi(value: &str) -> Option<String> {
     let suffix = value.strip_prefix("10.13039/")?;
     (!suffix.is_empty() && suffix.len() <= 32 && suffix.bytes().all(|b| b.is_ascii_digit())).then(|| value.to_owned())
 }

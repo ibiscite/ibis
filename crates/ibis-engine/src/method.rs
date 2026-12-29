@@ -610,17 +610,6 @@ rows! {
             palette: [],
             facts: [],
         }
-        /// Papers that name a grant and are missing from a report on it.
-        GrantReport "grant-report": GrantReportRequest => GrantReportResult {
-            action: GrantReport,
-            deadline: Document,
-            answer: online::grant_report::grant_report,
-            reply: Reply::GrantReport,
-            needs: Records,
-            network: OptIn,
-            palette: [],
-            facts: [ReadsApp],
-        }
         /// Where Unpaywall finds a free copy of a DOI, library or manuscript's works.
         OpenAccess "open-access": CheckOnlineRequest => OpenAccessResult {
             action: OpenAccess,
@@ -879,11 +868,11 @@ rows! {
         /// Run one of Ibis's abilities by its name. Each is also a command of its own.
         Ability "ability": AbilityRequest => Checked<AbilityAnswer> {
             action: Ability,
-            deadline: Inventory,
+            deadline: Document,
             answer: answers::ability,
             reply: Reply::Ability,
             needs: Records,
-            network: Offline,
+            network: OptIn,
             palette: [],
             facts: [ReadsApp, Repeatable],
         }

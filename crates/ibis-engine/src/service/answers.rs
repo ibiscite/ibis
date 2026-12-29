@@ -275,9 +275,14 @@ pub(crate) fn outline(engine: &Engine, request: OutlineRequest, cancel: &Cancell
 }
 
 pub(crate) fn ability(engine: &Engine, request: AbilityRequest, cancel: &Cancellation) -> Checked<AbilityAnswer> {
-    let shown = engine.ability(&request, crate::catalogue::language(), cancel)?;
-    let ready = !matches!(&shown.value, AbilityAnswer::Send(send) if !send.ready);
-    checked(shown, ExitCode::from_check(ready))
+    let (shown, told) = engine.ability_told(&request, crate::catalogue::language(), cancel)?;
+    let Some((text, found)) = told else {
+        let ready = !matches!(&shown.value, AbilityAnswer::Send(send) if !send.ready);
+        return checked(shown, ExitCode::from_check(ready));
+    };
+    let mut result = checked(shown, if found { ExitCode::Findings } else { ExitCode::Ok })?;
+    result.text = Some(text);
+    Ok(result)
 }
 
 pub(crate) fn highlights(

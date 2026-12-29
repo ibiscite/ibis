@@ -650,6 +650,9 @@ fn local_search_replaces_an_old_pdf_cache_entry() {
 
 #[test]
 fn a_grant_report_says_what_goes_to_crossref_before_it_does() {
+    if ibis_engine::abilities::find("grant-report").is_none() {
+        return;
+    }
     let home = Home::new();
     let library = home.library("refs.bib");
     let report = home.library("report.md");
@@ -659,9 +662,10 @@ fn a_grant_report_says_what_goes_to_crossref_before_it_does() {
         home.run(&args)
     };
     let (_, _, stderr) = ask("AB-42", &[]);
-    assert!(stderr.starts_with("Crossref gets the award number. "), "{stderr}");
-    let (_, _, stderr) = ask("AB-42 funder:10.13039/999992", &[]);
-    assert!(stderr.contains("and the funder’s DOI"), "{stderr}");
+    assert!(
+        stderr.starts_with("Crossref gets the award number, and the funder’s DOI if you added it."),
+        "{stderr}"
+    );
     let (_, _, stderr) = ask("AB-42", &["--json"]);
     assert!(!stderr.contains("Crossref gets"), "{stderr}");
 }

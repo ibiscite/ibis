@@ -409,7 +409,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `archive-link` | `archive_link` |
 | `new-works` | — |
 | `carry` | — |
-| `grant-report` | — |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
 | `suggest-names` | `suggest_names` |
@@ -565,13 +564,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `DOCUMENT` | The LaTeX, Markdown or Typst text the paragraph was pasted into |
 | `--from FILE` | The text it was copied from |
 | `--confirm TOKEN` | Write exactly what the preview with this token showed. |
-
-**`ibis grant-report`**: Papers that name a grant and are missing from a report on it
-
-| Option | Does |
-| --- | --- |
-| `REPORT` | The report in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
-| `--grant NUMBER` | The award number, with ` funder:10.13039/ID` after it to require that funder. |
 
 **`ibis project`**: Check keys against one project's own `.bib`
 
@@ -848,6 +840,13 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `PROJECT` | A project saved in Ibis, or its .bib file |
 | `KEY…` | Citation keys from the open libraries |
 | `--yes` | Make the change without asking |
+
+**`ibis grant-report`**: Papers that name a grant and are missing from a report on it.
+
+| Option | Does |
+| --- | --- |
+| `DOCUMENT` | A document in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
+| `--grant NUMBER` | The award number, with ` funder:10.13039/ID` after it to require that funder |
 
 **`ibis reading-week`**: Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark.
 
@@ -1150,6 +1149,22 @@ is already there, also with the same DOI under another key, stays as it is. Noth
 file changes.
 `ibis undo` with the token it prints takes the new entries out again, as long as nobody
 changed or cited them.
+
+#### About `ibis grant-report`
+
+`ibis grant-report report.docx --grant AB-42` lists the papers that name a grant
+in Crossref and are missing from a report on it. Papers are matched by DOI, then
+by title and first author, in the text and in its citations. Crossref gets the
+award number, and the funder’s DOI if you add it; the report and its name stay on this computer. Crossref knows only
+the awards publishers sent it, so its list can lack papers, and different
+funders can use one number: add the funder’s DOI after it to tell them apart, as
+in `"AB-42 funder:10.13039/501100001659"`. With `--json`, `complete` is false
+when Crossref had more papers than Ibis read, `unmatched` counts papers whose
+number or funder is written differently, and `references_read` is false when
+Ibis couldn’t read all of the report’s references. In Word and OpenDocument
+files, footnotes, endnotes and text boxes are read too, but not headers and
+comments. In the window, choose **Compare
+with a Grant…** after checking a document.
 
 #### About `ibis reading-week`
 
@@ -1574,20 +1589,6 @@ those OpenAlex doesn't have. In the window, choose **Find New Related Works…**
 after checking a document. It lists the DOIs and asks for a label and a date
 before anything is sent. The date can’t be later than today, and works dated
 later than today are never listed.
-
-`ibis grant-report report.docx --grant AB-42` lists the papers that name a grant
-in Crossref and are missing from a report on it. Papers are matched by DOI, then
-by title and first author, in the text and in its citations. Crossref gets the
-award number, and the funder’s DOI if you add it; the report and its name stay on this computer. Crossref knows only
-the awards publishers sent it, so its list can lack papers, and different
-funders can use one number: add the funder’s DOI after it to tell them apart, as
-in `"AB-42 funder:10.13039/501100001659"`. With `--json`, `complete` is false
-when Crossref had more papers than Ibis read, `unmatched` counts papers whose
-number or funder is written differently, and `references_read` is false when
-Ibis couldn’t read all of the report’s references. In Word and OpenDocument
-files, footnotes, endnotes and text boxes are read too, but not headers and
-comments. In the window, choose **Compare
-with a Grant…** after checking a document.
 
 `verify --online` reads the text on this computer and sends only what it finds
 there of references your library lacks, each to a service you have on:
