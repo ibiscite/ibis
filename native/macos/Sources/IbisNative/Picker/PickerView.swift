@@ -741,9 +741,21 @@ struct ResultRow: View {
                     RowButton(symbol: showingPeek ? "eye.fill" : "eye", label: .peek,
                               ink: MacLayout.selectionInk(emphasized), animatesSymbol: false,
                               help: [PickerWords.text(.peek), actions.peekKey?.glyph].compactMap { $0 }.joined(separator: "  "),
-                              shortcut: actions.peekKey, showsShortcut: number != nil, selected: emphasized,
+                              showsSymbol: number == nil || actions.peekKey == nil,
                               perform: peek)
                         .anchor(.trailingRowAction, if: marksColumns)
+                }
+            }
+            // The keys are drawn over the symbols and take no width, so a row's title never moves.
+            .overlay(alignment: .trailing) {
+                if number != nil {
+                    HStack(spacing: scale.tightSpacing) {
+                        if actions.toggle != nil, let key = actions.toggleKey { PickerKeycap(glyph: key.glyph, selected: emphasized) }
+                        if actions.peek != nil, let key = actions.peekKey { PickerKeycap(glyph: key.glyph, selected: emphasized) }
+                    }
+                    .fixedSize()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
             }
             .opacity(showsActions ? 1 : 0)
@@ -924,7 +936,7 @@ struct ResultRow: View {
                   ink: MacLayout.selectionInk(emphasized), animatesSymbol: false,
                   help: [PickerWords.text(added ? .remove : .add), actions.toggleKey?.glyph].compactMap { $0 }
                       .joined(separator: "  "),
-                  shortcut: actions.toggleKey, showsShortcut: number != nil, selected: emphasized,
+                  showsSymbol: number == nil || actions.toggleKey == nil,
                   perform: toggle)
     }
 }
@@ -972,27 +984,19 @@ struct RowButton: View {
     var animatesSymbol = true
     /// The tooltip, when it says more than the label, such as the key.
     var help: String?
-    var shortcut: PickerActionKey?
-    var showsShortcut = false
-    var selected = false
+    var showsSymbol = true
     let perform: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let animate = animatesSymbol && !reduceMotion
         Button(action: perform) {
-            // The key is drawn over the symbol and takes no width, so a row's title never moves.
             Image(systemName: symbol).macTextStyle(.body).fontWeight(.medium)
                 .foregroundStyle(ink)
                 .contentTransition(animate ? .symbolEffect(.replace) : .identity)
                 .animation(animate ? .default : nil, value: symbol)
-                .opacity(showsShortcut && shortcut != nil ? 0 : 1)
+                .opacity(showsSymbol ? 1 : 0)
                 .frame(width: scale.iconWidth, height: scale.iconWidth)
-                .overlay {
-                    if showsShortcut, let shortcut {
-                        PickerKeycap(glyph: shortcut.glyph, selected: selected).fixedSize()
-                    }
-                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
