@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { extname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { WordActionError, call, desktopArgs, fields, joinPrefs, prefPieces, run } from "../word/client.mjs";
+import { WordActionError, call, desktopArgs, joinPrefs, prefPieces, run, stepping } from "../word/client.mjs";
 
 export function libreOffice() {
   const directory = process.env.LIBREOFFICE_PROGRAM || (process.platform === "win32"
@@ -64,7 +64,7 @@ async function main() {
       places: (notes, ids) => ask("places", { notes, ids }),
       convert: (steps) => ask("convert", { steps }),
       async placeholder({ kind, code, footnote = false, raised = false, heading }) {
-        const place = { name: code.trim().slice("ADDIN ".length), bibliography: kind === "bibliography", footnote, heading };
+        const place = { name: code.trim().replace(/^ADDIN /, ""), bibliography: kind === "bibliography", footnote, heading };
         if (kind === "bibliography") return ask("placeholder", place);
         const preceding = await ask("preceding");
         const { steps } = await call(process.env.IBIS || "ibis", [], "placement", {
@@ -76,11 +76,17 @@ async function main() {
       async apply(snapshot, answer) {
         const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
         if (prefs || answer.edits.length) await ask("save", { prefs, edits: answer.edits });
-        return { written: answer.edits.length, changed: [], kept: answer.kept };
       },
     };
-    result = command === "read" ? await doc.read() : await run(command, values, doc,
-      (params) => fields(process.env.IBIS || "ibis", options, params));
+    if (command === "read") result = await doc.read();
+    else {
+      const { engine, close } = await stepping(process.env.IBIS || "ibis", options);
+      try {
+        result = await run(command, values, doc, engine);
+      } finally {
+        await close();
+      }
+    }
   } finally {
     python.stdin.end();
     await closed;

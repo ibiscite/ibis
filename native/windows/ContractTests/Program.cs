@@ -108,6 +108,18 @@ try
     var overview = await engine.HomeOverviewAsync(new(engine.InterfaceLanguage), token);
     if (overview.Path != file)
         throw new Exception("Home did not return the selected library.");
+    string draft = Path.Combine(home.FullName, "saved-draft.md");
+    File.WriteAllText(draft, "Read [@lantern] and [@invented].\n");
+    var draftSaved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    engine.DocumentSaved += path => draftSaved.TrySetResult(path);
+    async Task<HomeReport> Check(HomeWork work) => (await engine.RunHomeAsync(work, token)).Result is HomeResultReport found
+        ? found.Report : throw new Exception("The document was not checked.");
+    if (!(await Check(new HomeWorkOpenDocument(draft))).Findings.Any(finding => finding.Text.Contains("invented")))
+        throw new Exception("A key without a reference was not named.");
+    File.WriteAllText(draft, "Read [@lantern].\n");
+    string again = await draftSaved.Task.WaitAsync(token);
+    if ((await Check(new HomeWorkCheckDocumentLocal(again))).Findings.Any(finding => finding.Text.Contains("invented")))
+        throw new Exception("The saved document kept its old finding.");
     var choices = (SystemActionResultSpotlightLibraries)await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), token);
     string desktopLibrary = choices.Libraries.Single().Id;
     await engine.SystemSpotlightChangeAsync(new SpotlightChangeRequest(true, desktopLibrary), token);
@@ -247,12 +259,12 @@ try
     var model = await engine.HomeModelAsync(new(engine.InterfaceLanguage), token);
     string manuscript = Path.Combine(home.FullName, "draft.md");
     File.WriteAllText(manuscript, "[@lantern]");
-    var packWork = new HomeWorkShare(new(false, false, false, false), new HomePackSourceDocument(manuscript));
+    var packWork = new HomeWorkPrepareShare(new HomeShareChoice(Way: HomeShareAs.Pack), new HomePackSourceDocument(manuscript));
     var reviewPack = await engine.RunHomeAsync(packWork, token, file);
-    if (reviewPack.Result is not HomeResultPack { Pack.Handoff: { } pack } || !File.Exists(pack.Path))
+    if (reviewPack.Result is not HomeResultShare { Share.Handoff: { Files: [var file0] } pack } || !File.Exists(file0.Path))
         throw new Exception($"Missing staged pack: {reviewPack.Status}");
-    if (pack.Uploads is not [])
-        throw new Exception("Uploading rests until after the first release.");
+    if (pack.Uploads is not [{ Confirmation: null, Review.Length: > 0 }])
+        throw new Exception("An upload was offered without an account.");
     var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
     if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
         || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
@@ -338,7 +350,7 @@ try
         throw new Exception("The Library receipt must undo the chosen changes.");
     await CheckSameDocument(engine, home.FullName, token);
     engine.Dispose();
-    if (File.ReadAllBytes(pack.Path).Length == 0)
+    if (File.ReadAllBytes(file0.Path).Length == 0)
         throw new Exception("The delayed recipient lost its staged pack.");
 }
 finally

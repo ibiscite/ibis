@@ -552,6 +552,8 @@ pub enum ExitCode {
     NotFound = 4,
     SourceUnavailable = 5,
     NewerFormat = 6,
+    /// An upload began, and not every file is known to have arrived.
+    Unconfirmed = 7,
     Internal = 70,
     Cancelled = 130,
 }
@@ -560,7 +562,7 @@ impl ExitCode {
         if clean { Self::Ok } else { Self::Findings }
     }
 
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Ok,
         Self::Findings,
         Self::Usage,
@@ -568,6 +570,7 @@ impl ExitCode {
         Self::NotFound,
         Self::SourceUnavailable,
         Self::NewerFormat,
+        Self::Unconfirmed,
         Self::Internal,
         Self::Cancelled,
     ];
@@ -621,7 +624,7 @@ impl JsonSchema for ExitCode {
         "ExitCode".into()
     }
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({"type": "integer", "enum": [0,1,2,3,4,5,6,70,130]})
+        json_schema!({"type": "integer", "enum": [0,1,2,3,4,5,6,7,70,130]})
     }
 }
 
@@ -648,8 +651,8 @@ mod tests {
         for code in ExitCode::ALL {
             assert_eq!(serde_json::from_value::<ExitCode>(serde_json::to_value(code)?)?, code);
         }
-        assert!(serde_json::from_value::<ExitCode>(json!(7)).is_err());
-        assert_eq!(ExitCode::ALL.map(ExitCode::value), [0, 1, 2, 3, 4, 5, 6, 70, 130]);
+        assert!(serde_json::from_value::<ExitCode>(json!(8)).is_err());
+        assert_eq!(ExitCode::ALL.map(ExitCode::value), [0, 1, 2, 3, 4, 5, 6, 7, 70, 130]);
         assert_eq!(
             ErrorCode::ALL.map(|code| code.exit_code().value()),
             [2, 3, 4, 5, 5, 6, 70, 130, 5, 130]

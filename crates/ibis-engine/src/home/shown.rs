@@ -126,21 +126,14 @@ impl Work {
             PrepareShare {
                 source: HomePackSource::Draft { .. },
                 ..
-            } | Share {
-                source: HomePackSource::Draft { .. },
-                ..
             }
         );
-        let shares = matches!(work, PrepareShare { .. } | Share { .. });
+        let shares = matches!(work, PrepareShare { .. });
         let (items, path): (&mut [ItemRef], _) = match work {
             CopyCitation { items, .. }
             | ReviewBibliography { items, .. }
             | ExportReferences { items, .. }
             | PrepareShare {
-                source: HomePackSource::Selection { items } | HomePackSource::Draft { items },
-                ..
-            }
-            | Share {
                 source: HomePackSource::Selection { items } | HomePackSource::Draft { items },
                 ..
             } => (items, None),
@@ -149,16 +142,8 @@ impl Work {
             PrepareShare {
                 source: HomePackSource::Document { path },
                 ..
-            }
-            | Share {
-                source: HomePackSource::Document { path },
-                ..
             } if self.checked.as_ref().is_none_or(|doc| doc.path != *path) => return Ok(()),
             PrepareShare {
-                source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
-                ..
-            }
-            | Share {
                 source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                 ..
             }

@@ -669,7 +669,6 @@ fn return_during_a_reload_cites_the_row_on_screen_once() {
         let ready = return_while_loading(&mut picker, &row.id);
         assert_eq!(listed(&ready)[0], "Lanterns");
         assert_eq!(ready.highlight.as_ref(), Some(&row.id));
-        assert_eq!(ready.citation_decided, chosen);
         assert_eq!(ready.citation[0].row.id, row.id);
         if page {
             assert_eq!(ready.citation[0].details.locator.as_ref().unwrap().value, "23");
@@ -926,7 +925,6 @@ fn return_never_cites_a_replacement_before_the_redraw() {
                 connection.session.refresh(&connection.engine);
                 picker.act(press(&shown, None))
             };
-            assert!(first.citation_decided);
             assert_ne!(first.citation[0].row.id, paper.id);
             assert!(first.deliver.is_none(), "{words}, step {step}, loading {loading}");
             let sent = picker.act(press(&first, None));
@@ -1868,15 +1866,18 @@ fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
     let request = HomeStartRequest {
         language: Language::English,
         library_file: None,
-        work: HomeWork::Share {
+        work: HomeWork::PrepareShare {
             source: HomePackSource::Selection {
                 items: vec![selected, view.rows[0].item.clone()],
             },
-            options: Default::default(),
+            choice: HomeShareChoice {
+                way: Some(HomeShareAs::Pack),
+                ..Default::default()
+            },
         },
     };
     let result = run_home_job(&mut window, request);
-    assert!(matches!(result, HomeResult::Pack { pack } if pack.titles.len() == 2));
+    assert!(matches!(result, HomeResult::Share { share } if share.preview.len() == 2));
 }
 
 fn run_home_job(
@@ -2014,7 +2015,6 @@ fn press(state: &PickerState, clicked: Option<ItemRef>) -> PickerIntent {
         shown: Some(state.revision),
         variant: DeliveryVariant::Primary,
         copy: false,
-        seen: state.highlight.clone(),
         run_action: clicked.is_none(),
         clicked,
         page: None,
@@ -2240,7 +2240,6 @@ fn a_fast_return_delivers_once_and_the_receipt_explains_the_missing_page() {
         let entered = picker.act(PickerIntent::Enter {
             press: Some(1),
             shown: Some(typed.revision),
-            seen: typed.highlight,
             variant: DeliveryVariant::Primary,
             copy: false,
             run_action: true,

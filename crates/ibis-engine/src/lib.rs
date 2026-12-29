@@ -114,6 +114,9 @@ pub use ibis_core::syntax::MAX_CITATION_ITEMS;
 
 pub mod wire;
 
+/// Citations in a document that is open in Word, Writer or Google Docs.
+pub mod word;
+
 pub mod recents;
 
 pub mod citations;

@@ -1047,13 +1047,15 @@ final class PreviewReader: ObservableObject {
     }
 
     /// The page's words, to read and copy.
-    private func showPageText(_ text: String, scanned: Bool) {
+    private func showPageText(_ text: String, scanned: Bool) async {
         let alert = NSAlert()
         alert.messageText = word(scanned ? "review-scan" : "page-text")
         let (scroll, editor) = textView(text, title: alert.messageText)
         alert.accessoryView = scroll
         alert.window.initialFirstResponder = editor
-        alert.runModal()
+        guard let window else { return }
+        // On its own window, as every other question of the reader.
+        await alert.beginSheetModal(for: window)
     }
 
     var writeCopy: (String, String?, String?) -> Bool = { text, html, rtf in
@@ -1070,7 +1072,7 @@ final class PreviewReader: ObservableObject {
             printPDF(at: URL(fileURLWithPath: path))
             await client.release(lease, in: doc)
         case .pageText(let scanned, let text):
-            showPageText(text, scanned: scanned)
+            await showPageText(text, scanned: scanned)
         case .copy(let html, let notice, let rtf, let text):
             if writeCopy(text, html, rtf) {
                 status = notice

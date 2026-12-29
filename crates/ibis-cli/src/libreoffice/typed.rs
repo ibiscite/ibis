@@ -2,22 +2,18 @@
 //! pane's Find Citations does. The engine says which works they can mean, the
 //! person ticks what to repair, and nothing is written that they have not seen.
 use super::Writer;
-use crate::word::{
-    Libraries,
-    document::{self, Document, Outcome, PLACEHOLDER, Problem, Snapshot},
-};
+use crate::word::Libraries;
 use ibis_engine::catalogue;
 use ibis_engine::request::ItemSelector;
 use ibis_engine::{
-    Field, FieldCite, FieldEdit, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest, FieldsResult, TypedCitation,
-    TypedDoubt, TypedReference, TypedRequest, TypedResult,
+    Field, FieldCite, FieldEdit, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest, TypedCitation, TypedDoubt,
+    TypedReference, TypedRequest, TypedResult,
+    word::{self as document, Document, Outcome, PLACEHOLDER, Problem, Snapshot},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
-
-type Fields<'a> = &'a mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>;
 
 /// Where the document has a citation, and whether Ibis can take its place.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -110,7 +106,7 @@ fn refused(reason: &str) -> Problem {
 pub(super) fn repair<R: BufRead, W: Write>(
     libraries: &Libraries<'_>,
     writer: &mut Writer<'_, R, W>,
-    fields: Fields<'_>,
+    fields: &mut document::Fields<'_>,
 ) -> Result<Outcome, Problem> {
     let original = writer.read()?;
     let (snapshot, converted) = carried(&original);
@@ -152,17 +148,20 @@ pub(super) fn repair<R: BufRead, W: Write>(
             // Nothing tells whether a person edited a list without Ibis's own text in it.
             field.held |= field.code.contains("ZOTERO_BIBL ") && !has_digest(&field.code);
         }
-        document::answered(fields(&FieldsRequest {
-            adopt_zotero: adopt,
-            current_library: false,
-            app: FieldsApp::Libreoffice,
-            prefs: snapshot.prefs.clone(),
-            style: Some(style.clone()),
-            default_style: true,
-            locale: None,
-            places: None,
-            fields: all,
-        })?)
+        document::answered(fields(
+            &FieldsRequest {
+                adopt_zotero: adopt,
+                current_library: false,
+                app: FieldsApp::Libreoffice,
+                prefs: snapshot.prefs.clone(),
+                style: Some(style.clone()),
+                default_style: true,
+                locale: None,
+                places: None,
+                fields: all,
+            },
+            None,
+        )?)
     };
     if ask(&snapshot, BTreeMap::new(), None, true)?.notes {
         return Err(refused("typed-notes"));

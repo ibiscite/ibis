@@ -80,11 +80,6 @@ enum PickerUndo {
     RemoveAgain(u64),
 }
 
-struct ShownPreview {
-    preview: PickerShownPreview,
-    pages: Vec<(ItemRef, Locator)>,
-}
-
 struct CachedPreview {
     entries: Vec<PickerEntry>,
     format: String,
@@ -210,13 +205,6 @@ impl PassageJob {
     }
 }
 
-/// An arrow fell back to the newer list while the shell still showed an older one.
-struct Unconfirmed {
-    item: ItemRef,
-    shown: u64,
-    revision: u64,
-}
-
 #[derive(Default)]
 pub struct PickerSession {
     pub(crate) shown_works: crate::home::Shown,
@@ -253,8 +241,6 @@ pub struct PickerSession {
     pub(super) refused: Option<EngineError>,
     /// The screens a press may still name, newest last.
     shown: VecDeque<enter::Shown>,
-    /// What was on the shelf before a reload temporarily hid it.
-    reloading_shelf: Option<Vec<Fingerprint>>,
     query: String,
     /// Nobody typed this search in this opening.
     query_offered: bool,
@@ -296,9 +282,6 @@ pub struct PickerSession {
     pdf_places: Option<super::PdfPlaces>,
     /// The explicitly chosen work. After Add it can be on the shelf with no result selected.
     chosen: Option<ItemRef>,
-    /// The row an arrow fell back to in a list nobody had seen, and the revision it had then.
-    /// Only a later screen can have shown the person that choice.
-    unconfirmed: Option<Unconfirmed>,
     added: Vec<Added>,
     next_occurrence: u64,
     focused_occurrence: Option<u64>,
@@ -308,6 +291,7 @@ pub struct PickerSession {
     /// including one that promotes a suggestion to an added occurrence.
     editing: Option<(PickerEditTarget, u64)>,
     keep_order: bool,
+    not_added: Vec<enter::NotAdded>,
     /// Kept references that the open library doesn't have.
     missing: Vec<Missing>,
     undo: Option<PickerUndo>,
@@ -319,7 +303,7 @@ pub struct PickerSession {
     /// The last reply did so, and its citation is still to be formatted.
     pub(super) owes_preview: bool,
     /// The citation last shown, kept on screen while the next is pending.
-    last_shown: Option<ShownPreview>,
+    last_shown: Option<(PickerShownPreview, Vec<enter::Taken>)>,
     shown_order: Vec<(ItemRef, Option<u64>)>,
     format_previews: HashMap<String, PickerFormatPreviewResult>,
     peeks: peek::Peeks,
@@ -482,7 +466,10 @@ impl PickerSession {
         self.rendered = None;
         self.entries.clear();
         match next {
-            PreviewNext::Deliver => Ok(()),
+            PreviewNext::Deliver => {
+                self.saw_citation();
+                Ok(())
+            }
             PreviewNext::Search => {
                 self.query_emptied = true;
                 self.search_for_next(engine)
@@ -538,9 +525,6 @@ impl PickerSession {
         let ready = opening.ready();
         let last_search = std::mem::take(&mut self.last_search);
         *self = Self {
-            reloading_shelf: self.reloading_shelf.take().or_else(|| {
-                (!self.shown.is_empty()).then(|| self.added.iter().map(|entry| entry.row.cite.clone()).collect())
-            }),
             shown_works: self.shown_works.clone(),
             wake: self.wake.take(),
             additions: self.additions.take(),
@@ -603,7 +587,12 @@ impl PickerSession {
         }
         self.forget_preview();
         self.entries.clear();
+        let query = self.query.clone();
+        let held_return = self.held_return.take();
+        self.add_waiting(engine);
+        self.held_return = held_return;
         let mut state = self.refresh(engine);
+        state.query_set |= state.query != query;
         if let Some((clue, expires)) = self.pending_clue.take()
             && Instant::now() < expires
             && self.held_return.is_none()
@@ -671,8 +660,7 @@ impl PickerSession {
     pub fn set_choices(&mut self, engine: &Engine, choices: PickerChoices) {
         let rows_changed = self.choices.details != choices.details;
         if self.choices.citation_locale != choices.citation_locale {
-            self.presses_from = self.revision + 1;
-            self.held_return = None;
+            self.retire_screens();
             self.again_format = None;
             self.forget_preview();
             engine.citations().invalidate(SessionId::PICKER);
@@ -1201,6 +1189,7 @@ impl PickerSession {
         self.dismissed_at = None;
         self.resumed = None;
         self.notices.clear_draft();
+        self.not_added.clear();
         self.leave_palette();
         self.online.delivered();
     }
@@ -1208,7 +1197,6 @@ impl PickerSession {
     fn clear_selection(&mut self) {
         self.highlight = None;
         self.chosen = None;
-        self.unconfirmed = None;
     }
 
     pub(super) fn read_suggestion(
@@ -1264,7 +1252,6 @@ impl PickerSession {
         self.suggestion_read = None;
         self.suggestion_card = card.filter(|card| self.still_wanted(card));
         self.expire_suggestion();
-        self.note_suggestion();
         Some((
             self.revision,
             self.suggestion_card.as_ref().map(|card| card.shown.clone()),
@@ -1780,20 +1767,16 @@ impl PickerSession {
                 shown,
                 variant,
                 copy,
-                seen,
                 clicked,
                 page,
                 run_action,
             } => {
-                let Some(press) = self.press(press, shown, variant, copy, seen, clicked.as_ref()) else {
+                let Some(press) = self.press(press, shown, variant, copy, clicked.as_ref()) else {
                     return Ok(self.state(engine));
                 };
-                if clicked.is_none() && self.palette_highlight.as_ref().is_some_and(|id| self.unconfirmed(id)) {
-                    return Ok(self.state(engine));
-                }
                 if self.palette_input().is_none() && page.is_none() && variant != DeliveryVariant::ReferenceList {
                     if let Some(item) = clicked.as_ref().filter(|item| !self.palette_rows.contains(item)) {
-                        if !self.same_row(shown, item) || !self.rows().any(|row| row.id == *item) {
+                        if !self.rows().any(|row| row.id == *item) {
                             return Ok(self.state(engine));
                         }
                         self.point_on_screens(item);
@@ -1819,30 +1802,13 @@ impl PickerSession {
                 if let Some(item) = meant.or_else(|| moved(&rows, from, step))
                     && (marked != Some(&item) || !self.removed(&item))
                 {
-                    self.mark(item.clone());
-                    self.unconfirmed = fallback.map(|shown| Unconfirmed {
-                        item,
-                        shown,
-                        revision: self.revision,
-                    });
+                    self.mark(item);
                 }
             }
             Backspace { shown } => self.backspace(shown),
             Add { shown, details } => {
-                // A queued Add carries the screen of the press, even when
-                // newer search results reached the engine first.
-                if self.palette_input().is_none()
-                    && self.highlight.as_ref().is_none_or(|id| self.same_row(shown, id))
-                    && details.as_ref().is_none_or(|item| self.proposed_on(shown, item))
-                    && (self.pending_decided().1
-                        || self.highlight.as_ref().is_some_and(|id| {
-                            (shown.is_none() && self.typed_best(id))
-                                || self.repeat_for_add(shown, id)
-                                || self.proposed_on(shown, id)
-                                || self.queued_move_for_add(shown, id)
-                        }))
-                {
-                    self.add_pending(engine, false, false)?;
+                if self.palette_input().is_none() {
+                    self.add_shown(engine, shown, details.as_ref())?;
                 }
             }
             CiteSuggestion { offer } => {
@@ -2454,7 +2420,7 @@ impl PickerSession {
             && self.rows().any(|row| &row.id == id && !typing.accepts_row(row))
         {
             self.clear_selection();
-            self.presses_from = self.revision + 1;
+            self.retire_screens();
             return;
         }
         // What stays selected is still the choice, for the words as they are now.
@@ -2463,12 +2429,6 @@ impl PickerSession {
         }
     }
 
-    /// An arrow reached this row or command in a list nobody has seen yet.
-    fn unconfirmed(&self, item: &ItemRef) -> bool {
-        self.unconfirmed.as_ref().is_some_and(|moved| &moved.item == item)
-    }
-
-    /// The person moved to a row.
     /// Every row an arrow can reach, in order: a palette's commands, or the papers and
     /// the commands below them.
     fn listed(&self, palette: bool) -> Vec<ItemRef> {
@@ -2492,7 +2452,6 @@ impl PickerSession {
                     typing.detailed_row = None;
                 }
             }
-            self.unconfirmed = None;
             self.palette_highlight = Some(item);
         } else {
             self.pick(item);
@@ -2500,7 +2459,6 @@ impl PickerSession {
     }
 
     fn pick(&mut self, item: ItemRef) {
-        self.unconfirmed = None;
         self.palette_highlight = None;
         self.focused_occurrence = None;
         self.highlight = Some(item.clone());
@@ -2545,16 +2503,6 @@ impl PickerSession {
         let texts = super::pieces(&self.query);
         let mut before = std::mem::take(&mut self.typed);
         let count = before.len();
-        // A semicolon must not turn an unseen fallback into a finished choice.
-        if count != texts.len()
-            && let Some(last) = before.last_mut()
-            && last
-                .picked
-                .as_ref()
-                .is_some_and(|picked| self.unconfirmed(&picked.item))
-        {
-            last.picked = None;
-        }
         let start = before
             .iter()
             .zip(&texts)
@@ -3049,19 +2997,6 @@ impl PickerSession {
         details
     }
 
-    /// Each page Ibis proposes on this screen: in the citation, or beside a row outside it.
-    /// Pages the person typed are not here.
-    fn proposed_pages(&self, citation: &[PickerEntry]) -> Vec<(ItemRef, Locator)> {
-        let cited = |item: &ItemRef| citation.iter().any(|entry| &entry.row.id == item);
-        let beside = self.rows().map(|row| &row.id).filter(|item| !cited(item));
-        citation
-            .iter()
-            .filter_map(|entry| Some((&entry.row.id, self.proposed_in(entry)?)))
-            .chain(beside.filter_map(|item| Some((item, self.proposed_page(item)?))))
-            .map(|(item, page)| (item.clone(), page.clone()))
-            .collect()
-    }
-
     /// The page of a citation entry, when Ibis proposed it and nobody changed it since.
     fn proposed_in<'a>(&'a self, entry: &'a PickerEntry) -> Option<&'a Locator> {
         let proposed = if entry.added {
@@ -3093,7 +3028,7 @@ impl PickerSession {
     /// reference, then the highlighted one while a reference is being typed or
     /// the citation would otherwise be empty.
     pub(super) fn pending(&self) -> Vec<PickerEntry> {
-        self.pending_decided().0
+        self.pending_parts().0
     }
 
     fn typed_best(&self, id: &ItemRef) -> bool {
@@ -3105,18 +3040,15 @@ impl PickerSession {
             .is_some_and(|best| &best.id == id)
     }
 
-    /// The pending citation, and whether it is decided: a highlighted row it
-    /// cites is the person's choice or the engine's unambiguous best match for
-    /// what is being typed.
-    /// The count is how many pending references come from finished searches
-    /// and pasted lists, independent of the row the person moves to.
-    fn pending_decided(&self) -> (Vec<PickerEntry>, bool, usize) {
+    /// The pending citation, and how many of its references come from finished searches
+    /// and pasted lists, whatever row the person moves to.
+    fn pending_parts(&self) -> (Vec<PickerEntry>, usize) {
         let mut pending = self.pending_with(&self.added);
         self.stand_in(&mut pending.0);
         pending
     }
 
-    fn pending_with(&self, added: &[Added]) -> (Vec<PickerEntry>, bool, usize) {
+    fn pending_with(&self, added: &[Added]) -> (Vec<PickerEntry>, usize) {
         let mut entries: Vec<_> = added
             .iter()
             .enumerate()
@@ -3185,14 +3117,12 @@ impl PickerSession {
             .and_then(|found| found.segments.last())
             .is_some_and(|segment| !segment.complete && segment.list.is_none());
         let selection_start = entries.len();
-        let mut decided = true;
         // A row chosen while nothing is being typed counts, after finished searches too.
         let chose_from_empty_search =
             self.typed.last().is_none_or(|typing| typing.text.trim().is_empty()) && self.chosen == self.highlight;
         if let Some(again) = self.marked_again().filter(|_| !self.blocked() && !self.marks_command()) {
             // The highlighted history row disappears as soon as the PDF is added.
             if added.is_empty() {
-                decided = chose_from_empty_search && !self.highlight.as_ref().is_some_and(|id| self.unconfirmed(id));
                 for (row, details, _) in &again.entries {
                     entries.push(proposed(entries.len(), row, details.clone()));
                 }
@@ -3204,20 +3134,14 @@ impl PickerSession {
                 .highlight
                 .as_ref()
                 .and_then(|id| self.rows().find(|row| &row.id == id))
+            && !has(&entries, &row.id)
         {
-            // A tied search still needs a choice when its first paper is already cited.
-            decided = !self.unconfirmed(&row.id) && (self.chosen.as_ref() == Some(&row.id) || self.typed_best(&row.id));
-            if !has(&entries, &row.id) {
-                entries.push(proposed(entries.len(), row, self.cited_details(&row.id)));
-            }
+            entries.push(proposed(entries.len(), row, self.cited_details(&row.id)));
         }
         let mut fixed = 0;
         let mut index = 0;
         entries.retain_mut(|entry| {
             if !entry.added && self.removed(&entry.row.id) {
-                if self.highlight.as_ref() == Some(&entry.row.id) {
-                    decided = true;
-                }
                 return false;
             }
             if !entry.added && entry.edit_target.index < selection_start {
@@ -3227,7 +3151,7 @@ impl PickerSession {
             index += 1;
             true
         });
-        (entries, decided, fixed)
+        (entries, fixed)
     }
 
     /// A move made while the library is loading still names a visible row,
@@ -3239,7 +3163,7 @@ impl PickerSession {
         let decided = self
             .highlight
             .as_ref()
-            .is_some_and(|id| !self.unconfirmed(id) && (self.chosen.as_ref() == Some(id) || self.typed_best(id)));
+            .is_some_and(|id| self.chosen.as_ref() == Some(id) || self.typed_best(id));
         let pieces = self.typed.iter_mut().filter(|typing| !typing.text.trim().is_empty());
         for (typing, segment) in pieces.zip(&found.segments) {
             if typing.detailed_row.is_some()
@@ -3591,10 +3515,11 @@ impl PickerSession {
         self.peeks = peek::Peeks::default();
         self.keep_cited(engine);
         let language = self.language;
-        let (mut entries, citation_decided, fixed) = self.pending_decided();
+        let (mut entries, fixed) = self.pending_parts();
         self.remember_typed_details();
         // Remember draft order before the style arranges the preview.
-        let proposed = enter::Pending::new(&entries, fixed, self.opening.loading());
+        let marked = entries.iter().filter(|entry| !entry.added).count() - fixed;
+        let cites = self.taken(&entries);
         for entry in &mut entries {
             entry.note = entry.details.locator.as_ref().map(|locator| {
                 let short = crate::catalogue::say(language, &catalogue::id("locator-short", locator.term), &[]);
@@ -4032,7 +3957,7 @@ impl PickerSession {
                     copy: copy.or_else(|| self.notices.receipt(now)),
                     // What Return would leave out matters more than where the draft came from.
                     resumed: self.notices.resumed(now).filter(|_| self.missing.is_empty()),
-                    remark: self.notices.remark(now).or_else(|| {
+                    remark: self.not_added().or_else(|| self.notices.remark(now)).or_else(|| {
                         // It stands as long as it is true: these won't be in what Return inserts.
                         (!self.missing.is_empty())
                             .then(|| catalogue::count_in(language, "picker-citation-missing", self.missing.len()))
@@ -4348,21 +4273,16 @@ impl PickerSession {
                 Some(add_page)
             });
         if let Some(shown) = &screen.preview {
-            self.last_shown = Some(ShownPreview {
-                preview: PickerShownPreview {
-                    text: shown.text.clone(),
-                    display: shown.display.clone(),
-                },
-                pages: entries
-                    .iter()
-                    .filter_map(|entry| Some((entry.row.id.clone(), entry.details.locator.clone()?)))
-                    .collect(),
-            });
+            let line = PickerShownPreview {
+                text: shown.text.clone(),
+                display: shown.display.clone(),
+            };
+            self.last_shown = Some((line, cites.clone()));
         } else if !screen.preview_pending {
             self.last_shown = None;
         }
         screen.shown_preview = if screen.preview_pending {
-            self.last_shown.as_ref().map(|shown| shown.preview.clone())
+            self.last_shown.as_ref().map(|(line, _)| line.clone())
         } else {
             keyed
         };
@@ -4436,7 +4356,6 @@ impl PickerSession {
             palette,
             effect: None,
             citation: entries,
-            citation_decided,
             deliver: None,
             keep_order,
             can_keep_order: self.can_keep_order(),
@@ -4448,7 +4367,7 @@ impl PickerSession {
             forms: if self.is_editor() { Vec::new() } else { self.forms() },
             status,
         };
-        self.note_shown(&state, proposed, placeholder);
+        self.note_shown(&state, (cites, marked), placeholder);
         state
     }
 }

@@ -142,18 +142,31 @@ fn read(request: &crate::authorities::AuthoritiesRequest, cancel: &Cancellation)
     .map_err(unreadable)
 }
 
+/// A document's own words.
+pub(crate) struct PlainText {
+    /// The lines of a text file, or the paragraphs of an office document's body.
+    pub lines: Vec<String>,
+    pub paragraphs: bool,
+    /// What stands in an office document's notes and text boxes.
+    pub aside: Vec<String>,
+}
+
 impl Engine {
     /// A manuscript's lines, or the body paragraphs of a Word or OpenDocument
-    /// file read through the document child, and whether they are paragraphs.
+    /// file read through the document child, with its notes and text boxes.
     pub(crate) fn plain_lines(
         &self,
         path: &std::path::Path,
         max_text: u64,
         cancel: &Cancellation,
-    ) -> Result<(Vec<String>, bool), EngineError> {
+    ) -> Result<PlainText, EngineError> {
         if Kind::of(path).is_none() {
             let text = ibis_sources::document::read_text(path, max_text, stop(cancel)).map_err(unreadable)?;
-            return Ok((text.lines().map(str::to_owned).collect(), false));
+            return Ok(PlainText {
+                lines: text.lines().map(str::to_owned).collect(),
+                paragraphs: false,
+                aside: Vec::new(),
+            });
         }
         let Some(reader) = &self.documents else {
             return Err(error(ErrorCode::SourceUnavailable));
@@ -163,9 +176,10 @@ impl Engine {
         let text = reader.office_text(&bytes, &*stop(cancel));
         cancel.check()?;
         let text = text.map_err(unreadable)?;
-        Ok((
-            text.paragraphs.into_iter().map(|paragraph| paragraph.text).collect(),
-            true,
-        ))
+        Ok(PlainText {
+            lines: text.paragraphs.into_iter().map(|paragraph| paragraph.text).collect(),
+            paragraphs: true,
+            aside: text.aside,
+        })
     }
 }

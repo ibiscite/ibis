@@ -9,7 +9,7 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{
-    HomeAction, HomeChange, HomeChangeResult, HomeCommand, HomeDocument, HomeExport, HomeJobState, HomeLibraryListId,
+    HomeAction, HomeChange, HomeChangeResult, HomeCommand, HomeDocument, HomeExport, HomeFinding, HomeJobState, HomeLibraryListId,
     HomeLibraryOverview, HomeModel, HomeOffer, HomePackSource, HomeReport, HomeResult, HomeSection, HomeTarget,
     HomeWords, HomeWork,
 };
@@ -183,6 +183,11 @@ struct Home {
     reviewing: RefCell<Option<Rc<InlineReview>>>,
     receipt: RefCell<Option<Receipt>>,
     pending_document: RefCell<Option<HomeWork>>,
+    /// The checked document was saved again. Its list is read again once nothing else runs.
+    saved_document: RefCell<Option<String>>,
+    /// The list on screen is being read again, with the place it was left at once the newer one is drawn.
+    refreshing: Cell<bool>,
+    place: Cell<Option<f64>>,
     process: RefCell<Option<Process>>,
     stream: Cell<Option<Stream>>,
     /// Questions wait for each other: the connection answers one at a time, and a whole job counts as one.
@@ -280,12 +285,27 @@ fn for_sheet(work: &HomeWork) -> bool {
     matches!(work, HomeWork::PrepareShare { .. } | HomeWork::AcknowledgeShare { .. })
 }
 
+fn row_titled(part: &gtk::Widget, title: &str) -> Option<adw::ActionRow> {
+    if let Some(row) = part.downcast_ref::<adw::ActionRow>()
+        && row.title() == title
+    {
+        return Some(row.clone());
+    }
+    let mut child = part.first_child();
+    while let Some(part) = child {
+        if let Some(row) = row_titled(&part, title) {
+            return Some(row);
+        }
+        child = part.next_sibling();
+    }
+    None
+}
+
 fn document_check(work: &HomeWork) -> bool {
     matches!(
         work,
         HomeWork::OpenDocument { .. }
             | HomeWork::CheckDocument { .. }
-            | HomeWork::CheckDocumentLocal { .. }
             | HomeWork::RecheckDocument { .. }
             | HomeWork::CompareReply { .. }
             | HomeWork::CheckDocumentForShortcut { .. }
@@ -380,6 +400,9 @@ impl IbisWindow {
             reviewing: RefCell::default(),
             receipt: RefCell::default(),
             pending_document: RefCell::default(),
+            saved_document: RefCell::default(),
+            refreshing: Cell::default(),
+            place: Cell::default(),
             pending_add: Cell::new(false),
             checking_for: Cell::default(),
             pending_picker_check: Cell::default(),
@@ -633,6 +656,9 @@ impl Home {
                 home.busy.set(false);
                 home.job.replace(None);
                 home.pending_document.take();
+                home.saved_document.take();
+                home.refreshing.set(false);
+                home.place.take();
                 home.pending_picker_check.take();
                 home.library.pending.take();
                 home.library.reading.set(false);
@@ -1111,10 +1137,6 @@ impl Home {
             | HomeWork::ExportReferences { .. }
             | HomeWork::CopyCitation { .. }
             | HomeWork::ReviewBibliography { view: Some(_), .. }
-            | HomeWork::Share {
-                source: HomePackSource::Shown { .. } | HomePackSource::Selection { .. },
-                ..
-            }
             | HomeWork::PrepareShare {
                 source: HomePackSource::Shown { .. } | HomePackSource::Selection { .. },
                 ..
@@ -1148,6 +1170,10 @@ impl Home {
             self.library.reading.set(true);
             self.overview_stale.set(true);
         }
+        // The list on screen stays usable too, until the newer one takes its place.
+        if self.refreshing.get() {
+            self.library.reading.set(true);
+        }
         self.busy.set(true);
         self.job.replace(None);
         if !share_work {
@@ -1156,7 +1182,11 @@ impl Home {
             }
             self.output_reports.borrow_mut()[slot(destination)] = None;
         }
-        self.render();
+        if matches!(work, HomeWork::CheckDocumentLocal { .. }) {
+            self.show_busy();
+        } else {
+            self.render();
+        }
         let home = self.clone();
         let generation = self.generation.get();
         let library = home.library_file.borrow().clone();
@@ -1216,6 +1246,7 @@ impl Home {
             return Err(io::ErrorKind::Interrupted.into());
         }
         let mut job = self.ask(move |stream| stream.home_start(library, work)).await?;
+        self.follow_saves();
         let (send, cancel) = oneshot::channel();
         let mut cancel = cancel.fuse();
         self.cancel_job.replace(Some(send));
@@ -1251,6 +1282,80 @@ impl Home {
                 }
             }
         }
+    }
+
+    /// Listens for as long as the window's connection lasts.
+    fn follow_saves(self: &Rc<Self>) {
+        let Some(mut stream) = self.stream.take() else { return };
+        let saved = stream.saved.take();
+        self.stream.set(Some(stream));
+        let Some(mut saved) = saved else { return };
+        let home = Rc::downgrade(self);
+        let generation = self.generation.get();
+        glib::spawn_future_local(async move {
+            use tokio::sync::broadcast::error::RecvError;
+            loop {
+                let path = match saved.recv().await {
+                    Ok(path) => path,
+                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Closed) => return,
+                };
+                let Some(home) = home.upgrade().filter(|home| home.generation.get() == generation) else {
+                    return;
+                };
+                home.saved_document.replace(Some(path));
+                home.read_saved_document();
+            }
+        });
+    }
+
+    /// Asks nothing online, and leaves any other report or an open review alone.
+    fn read_saved_document(self: &Rc<Self>) {
+        if self.busy.get() || self.reviewing.borrow().is_some() {
+            return;
+        }
+        let Some(path) = self.saved_document.take() else { return };
+        let shown = self.reports.borrow()[slot(HomeSection::ThisDocument)]
+            .as_ref()
+            .and_then(|report| report.tools.as_ref())
+            .is_some_and(|tools| tools.path == path);
+        if shown {
+            self.refreshing.set(true);
+            self.run_in(HomeWork::CheckDocumentLocal { path }, HomeSection::ThisDocument);
+        }
+    }
+
+    /// Draw the newer list with the place read and the keyboard where they were.
+    fn redraw_in_place(self: &Rc<Self>, draw: impl FnOnce()) {
+        let place = self
+            .page
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>()
+            .map(|scroll| scroll.vadjustment());
+        if self.place.get().is_none() {
+            self.place.set(place.as_ref().map(|place| place.value()));
+        }
+        let line = GtkWindowExt::focus(&self.window)
+            .filter(|focus| focus.is_ancestor(&self.page))
+            .and_then(|focus| focus.ancestor(adw::ActionRow::static_type()))
+            .and_downcast::<adw::ActionRow>()
+            .map(|row| row.title());
+        draw();
+        if let Some(row) = line.and_then(|title| row_titled(self.page.upcast_ref(), &title)) {
+            row.child_focus(gtk::DirectionType::TabForward);
+        }
+        let (Some(place), Some(at)) = (place, self.place.get()) else {
+            return;
+        };
+        // The new list has its height only after it is laid out, which moving the focus can scroll.
+        let laid_out = Cell::new(false);
+        self.page.add_tick_callback(move |_, _| {
+            if !laid_out.replace(true) {
+                return glib::ControlFlow::Continue;
+            }
+            place.set_value(at);
+            glib::ControlFlow::Break
+        });
     }
 
     fn complete(self: &Rc<Self>, answer: HomeJobState, work: HomeWork, destination: HomeSection) {
@@ -1342,7 +1447,23 @@ impl Home {
             }
             HomeResult::Report { report } => {
                 if let Some(tools) = &report.tools {
-                    self.evidence.set(None);
+                    let earlier = self.reports.borrow_mut()[slot(destination)]
+                        .take()
+                        .filter(|_| self.refreshing.get());
+                    // The chosen line stays chosen while it is still there.
+                    let chosen = self
+                        .evidence
+                        .take()
+                        .and_then(|at| earlier.as_ref()?.findings.get(at))
+                        .and_then(|old| {
+                            let same = |new: &HomeFinding| new.text == old.text;
+                            report.findings.iter().position(same)
+                        });
+                    self.evidence.set(chosen);
+                    if earlier.is_some_and(|earlier| earlier.message != report.message) {
+                        self.page
+                            .announce(&report.message, gtk::AccessibleAnnouncementPriority::Medium);
+                    }
                     bibliography_items.clone_from(&tools.items);
                     self.bibliographies.borrow_mut()[slot(destination)] = None;
                     if matches!(work, HomeWork::OpenDocument { .. }) {
@@ -1364,7 +1485,6 @@ impl Home {
                 }
             }
             HomeResult::Share { share } => return self.share_ready(Ok(share), destination),
-            HomeResult::Pack { .. } => {}
             HomeResult::Copied {
                 text,
                 html,
@@ -1552,6 +1672,7 @@ impl Home {
                 home.apply(pending.apply.clone(), pending.recheck.clone());
             } else {
                 home.render();
+                home.read_saved_document();
             }
         }))
     }
@@ -1666,7 +1787,10 @@ impl Home {
         }
         self.resume_picker_check();
         self.render();
+        self.refreshing.set(false);
+        self.place.take();
         self.show_pending_share();
+        self.read_saved_document();
     }
 
     fn show_busy(self: &Rc<Self>) {
@@ -1700,6 +1824,14 @@ impl Home {
 
     /// Draw the section from the window's state.
     fn render(self: &Rc<Self>) {
+        if self.refreshing.get() && self.section.get() == HomeSection::ThisDocument {
+            self.redraw_in_place(|| self.draw());
+        } else {
+            self.draw();
+        }
+    }
+
+    fn draw(self: &Rc<Self>) {
         self.show_busy();
         let section = self.section.get();
         let model = self.model.borrow();
@@ -1830,6 +1962,7 @@ impl Home {
             ("shortcuts-command-settings", "app.settings"),
             ("picker-keyboard-help", "app.shortcuts"),
             ("onboarding-title", "app.welcome"),
+            ("demo-title", "app.demo"),
             ("settings-about", "app.about"),
         ] {
             app.append(Some(&word(id)), Some(action));
@@ -2200,6 +2333,67 @@ mod tests {
         home.busy.set(true);
         assert!(!window.still_shows_document(path));
         picker.destroy();
+        home.window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn a_saved_document_keeps_its_list_until_the_newer_one_is_there() {
+        let (_app, home) = test_home("org.ibiscite.Test.SavedDocument");
+        let (path, index) = ("/invented/Marsh.md", slot(HomeSection::ThisDocument));
+        let report = |message: &str, lines: &[&str]| -> HomeReport {
+            let findings: Vec<_> = lines
+                .iter()
+                .map(|line| serde_json::json!({"kind": "citation", "text": line, "place": null, "action": null}))
+                .collect();
+            let evidence: Vec<_> = lines
+                .iter()
+                .map(|_| serde_json::json!({"primary": {"kind": "recheck", "label": "Check Again"}}))
+                .collect();
+            serde_json::from_value(serde_json::json!({
+                "message": message, "findings": findings, "files": [], "saved": null,
+                "tools": {"path": path, "summary": "", "items": [], "exports": [],
+                          "review": {"primary": {"kind": "recheck", "label": "Check Again"}, "evidence": evidence}},
+            }))
+            .unwrap()
+        };
+        home.section.set(HomeSection::ThisDocument);
+        home.reports.borrow_mut()[index] = Some(report("Two", &["First lantern", "Second lantern"]));
+        home.evidence.set(Some(1));
+        home.render();
+
+        // Another document's save changes nothing.
+        home.saved_document.replace(Some("/invented/Dunes.md".into()));
+        home.read_saved_document();
+        assert!(!home.busy.get());
+
+        home.saved_document.replace(Some(path.into()));
+        home.read_saved_document();
+        assert!(home.busy.get() && home.reports.borrow()[index].is_some());
+        // Supply the answer before the main loop can contact a relay.
+        home.generation.set(home.generation.get() + 1);
+        home.library.reading.set(false);
+        let answer = |report: Option<HomeReport>| HomeJobState {
+            id: 1,
+            running: false,
+            cancellable: false,
+            status: "Can't read Marsh.md".into(),
+            opened_document: None,
+            result: report.map(|report| HomeResult::Report { report }),
+        };
+        let work = || HomeWork::CheckDocumentLocal { path: path.into() };
+        home.complete(answer(None), work(), HomeSection::ThisDocument);
+        assert!(home.reports.borrow()[index].is_some(), "a failed read keeps the list");
+        home.refreshing.set(true);
+        home.complete(
+            answer(Some(report("One", &["Second lantern"]))),
+            work(),
+            HomeSection::ThisDocument,
+        );
+        assert_eq!(home.evidence.get(), Some(0), "the chosen line stays chosen");
+        assert!(row_titled(home.page.upcast_ref(), "Second lantern").is_some());
+        assert!(row_titled(home.page.upcast_ref(), "First lantern").is_none());
+        assert!(!home.refreshing.get() && !home.busy.get());
         home.window.destroy();
     }
 

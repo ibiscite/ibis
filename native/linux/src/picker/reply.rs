@@ -180,6 +180,9 @@ impl Picker {
         stream: Stream,
         rows_started: Option<Instant>,
     ) {
+        if let Some(demo) = crate::demo_window::current() {
+            demo.observe(&state);
+        }
         self.escape_steps
             .replace(std::mem::take(&mut state.screen.escape_steps));
         self.stay_rules.replace(std::mem::take(&mut state.screen.stay_rules));
