@@ -620,7 +620,9 @@ impl<'a> Connection<'a> {
                     self.owner().additions.undone(&request.undo);
                 }
                 let mutation = match &result {
-                    Ok(_) => crate::ProjectMutation::Undone,
+                    Ok(undone) => crate::ProjectMutation::Undone {
+                        stay: undone.stay.clone(),
+                    },
                     Err(error) => crate::ProjectMutation::Refused {
                         problem: error.problem().clone(),
                     },
@@ -629,7 +631,12 @@ impl<'a> Connection<'a> {
                     self.record_write(outcome)?;
                 }
                 let message = match result {
-                    Ok(_) => crate::catalogue::say(request.language, "picker-project-undone", &[("project", &project)]),
+                    Ok(undone) => {
+                        let said = [("project", project.as_str())];
+                        let said = crate::catalogue::say(request.language, "picker-project-undone", &said);
+                        let left = crate::catalogue::left(Some(request.language), &undone.pdfs, &undone.stay);
+                        [Some(said), left].into_iter().flatten().collect::<Vec<_>>().join(" ")
+                    }
                     Err(error) => {
                         let problem: ibis_core::contract::Problem = error.into();
                         crate::catalogue::message_in(

@@ -72,10 +72,19 @@ pub struct ProjectResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum ProjectMutation {
-    Appended { keys: Vec<String>, undo: Fingerprint },
+    Appended {
+        keys: Vec<String>,
+        undo: Fingerprint,
+    },
     Unchanged,
-    Undone,
-    Refused { problem: ibis_core::contract::Problem },
+    Undone {
+        /// Entries that were changed since, and so stay.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        stay: Vec<String>,
+    },
+    Refused {
+        problem: ibis_core::contract::Problem,
+    },
 }
 
 impl From<Option<write::project::Appended>> for ProjectMutation {
@@ -96,7 +105,7 @@ impl ProjectMutation {
         let (status, undo) = match self {
             Self::Appended { undo, .. } => (WriteStatus::Committed, Some(undo.as_str().to_owned())),
             Self::Unchanged => return None,
-            Self::Undone => (WriteStatus::Undone, None),
+            Self::Undone { .. } => (WriteStatus::Undone, None),
             Self::Refused { .. } => (WriteStatus::Refused, None),
         };
         Some(WriteOutcome {
@@ -337,7 +346,7 @@ impl Engine {
             Some(
                 self.project_store()
                     .and_then(|store| write::change::undo(&store, &path, undo, cancel))
-                    .map(|_| ProjectMutation::Undone),
+                    .map(|undone| ProjectMutation::Undone { stay: undone.stay }),
             )
         } else if request.append {
             let state = self.state()?;

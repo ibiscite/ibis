@@ -1122,7 +1122,7 @@ impl PickerSession {
                 }
                 self.search(engine)?;
                 let mut text = crate::catalogue::say(self.language, "picker-online-undone", &[]);
-                if let Some(stays) = crate::catalogue::pdfs_stay(Some(self.language), undone.pdf.as_slice()) {
+                if let Some(stays) = crate::catalogue::left(Some(self.language), undone.pdf.as_slice(), &[]) {
                     text = format!("{text} {stays}");
                 }
                 (Some(text), false)
