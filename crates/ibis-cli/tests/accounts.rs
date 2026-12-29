@@ -35,6 +35,14 @@ fn a_typed_token_stays_hidden_and_the_terminal_comes_back() {
             .spawn()
             .unwrap();
         let mut keys = File::from(terminal.master.try_clone().unwrap());
+        // Read along: macOS drops what a closed terminal still held.
+        let mut shown = keys.try_clone().unwrap();
+        let screen = std::thread::spawn(move || {
+            let mut screen = Vec::new();
+            // Linux ends a closed terminal with an error.
+            let _ = shown.read_to_end(&mut screen);
+            screen
+        });
         let hidden = wait_for("the question", Duration::from_secs(20), || {
             let now = tcgetattr(&terminal.slave).unwrap();
             (!now.local_flags.contains(LocalFlags::ECHO))
@@ -53,9 +61,7 @@ fn a_typed_token_stays_hidden_and_the_terminal_comes_back() {
         assert_eq!(status.unwrap().code(), Some(code), "{typed:?}");
         assert_eq!(flags(), before, "{typed:?}");
         drop(terminal.slave);
-        let mut screen = Vec::new();
-        // Linux ends a closed terminal with an error, after everything it still held.
-        let _ = keys.read_to_end(&mut screen);
+        let screen = screen.join().unwrap();
         let screen = String::from_utf8_lossy(&screen);
         assert!(screen.contains("token") && !screen.contains("invented"), "{screen}");
     }
