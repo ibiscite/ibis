@@ -540,8 +540,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
-| `ADDITION` | The addition to undo, as ibis add printed it |
-| `--yes` | Remove the addition without asking |
+| `ADDITION` | The change to undo, as Ibis printed it |
+| `--yes` | Undo the change without asking |
 
 **`ibis archive-link`**: Find a Wayback snapshot, or explicitly ask Wayback to save the link
 
