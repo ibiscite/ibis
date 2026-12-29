@@ -443,6 +443,7 @@ refusal-not-put-back = The library file wasn’t changed, but these PDFs no long
 refusal-merge-halfway = A merge stopped halfway, and Ibis couldn’t put it right yet because of these files: { $files }
     .app = Reconnect the drive if needed and close any app that has them open. If someone changed them, check that their citations match your list. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
     .cli = Reconnect the drive if needed. If that can’t be done, use ibis bib undo FILE --keep-files
+refusal-hard-link = This file has more than one name on disk. Choose a separate copy to edit, or remove the extra hard links first.
 refusal-other-save = This file was saved twice while Ibis was writing. Ibis changed nothing. The second version is in the same folder, with “other save” in its name.
 refusal-busy = Another change to this file hasn’t ended yet. Nothing was changed. Try again in a moment.
 refusal-newer-ibis = Another version of Ibis on this computer keeps the record of changes. Update Ibis, then try again. Nothing was changed.
