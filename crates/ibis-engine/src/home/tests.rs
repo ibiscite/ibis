@@ -2562,6 +2562,71 @@ fn a_document_report_shows_what_leaves_before_it_looks_for_new_works() {
 }
 
 #[test]
+fn a_document_is_compared_with_a_grant_after_the_window_says_what_goes_out() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("private-report.md");
+    fs::write(&path, "Moss A. An invented tide. See [@lantern2026].\n").unwrap();
+    let on = r#"{"online_actions":true,"online_services":["crossref"]}"#;
+    fs::write(&fixture.settings, on).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let action = report
+        .actions
+        .iter()
+        .find(|action| action.label_id == "home-grant-report");
+    let ask = fixture.report(HomeWork::Offered {
+        offer: offer(action.unwrap()),
+    });
+    assert!(ask.message.contains("Crossref gets the award number"));
+    let answer = |number: &str| {
+        [RecordValue {
+            id: "grant".into(),
+            value: number.into(),
+        }]
+    };
+    assert!(ask.message.contains("the funder’s DOI if you add it"));
+    // The first offer only shows the form, so an answer to it sends nothing.
+    let early = fixture.run(HomeWork::Answered {
+        offer: offer(action.unwrap()),
+        values: answer("AB-42").to_vec(),
+    });
+    assert!(early.result.is_none(), "{}", early.status);
+    // A number that can't be asked about gives the form back.
+    let again = fixture.report(HomeWork::Answered {
+        offer: ask.form.unwrap().offer,
+        values: answer("AB-42,has-funder:1").to_vec(),
+    });
+    let form = again.form.unwrap();
+    assert_eq!(form.fields[0].value, "AB-42,has-funder:1");
+    assert!(form.fields[0].problem.is_some());
+
+    let server = crate::online::tests::Server::new();
+    let mut engine = Fixture::engine().unwrap();
+    engine.online_test_http = Some(Arc::new(server.http()));
+    engine.open_file(&fixture.library, &Cancellation::default()).unwrap();
+    let work = Work::local(&fixture.settings, Words(Language::English), engine);
+    let HomeResult::Report { report } = work.compare_grant(path, &answer(" AB-42 ")).unwrap() else {
+        panic!("expected a report")
+    };
+    assert!(report.message.contains("3 of 4"), "{}", report.message);
+    assert!(
+        report.message.contains("its list can lack papers"),
+        "{}",
+        report.message
+    );
+    assert_eq!(report.findings.len(), 3);
+    assert!(
+        report
+            .findings
+            .iter()
+            .all(|finding| !finding.text.contains("An invented tide"))
+    );
+    assert!(matches!(
+        &report.findings[0].action.as_ref().unwrap().target,
+        HomeTarget::OpenLink { url } if url == "https://doi.org/10.5555/quay"
+    ));
+}
+
+#[test]
 fn a_document_report_places_a_paper_that_cites_a_work_withdrawn_before_it() {
     let fixture = Fixture::new();
     let on = r#"{"online_actions":true,"online_services":["crossref"]}"#;
@@ -4961,4 +5026,118 @@ fn an_offline_check_keeps_what_crossref_said_before() {
     };
     assert!(matches!(finding.kind, HomeFindingKind::Retraction));
     assert!(finding.text.contains("retraction"), "{}", finding.text);
+}
+
+fn marked(library: &str, name: &str, text: &str) -> (Fixture, String, HomeReport) {
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.library, library).unwrap();
+    let path = fixture.path(name);
+    fs::write(&path, text).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    (fixture, path, report)
+}
+
+const LANTERNS: &str = "@book{rivera2024, author={Rivera, Ari}, title={Marsh maps}, year={2024}}
+@book{vale2019, author={Vale, Emery}, title={Estuary lanterns}, year={2019}}
+@book{quill2019, author={Quill, Sam}, title={Estuary lanterns}, year={2019}}";
+
+#[test]
+fn a_clear_mark_is_filled_in_one_press_with_undo() {
+    for (name, text, after) in [
+        (
+            "draft.md",
+            "\u{feff}Kept [@vale2019].\r\nIt floods [cite: Rivera, marsh maps, p. 42] often.\r\n",
+            "\u{feff}Kept [@vale2019].\r\nIt floods [@rivera2024, p. 42] often.\r\n",
+        ),
+        (
+            "draft.tex",
+            "A \\parencite{vale2019}.\nIt floods [cite: Rivera marsh maps].\n",
+            "A \\parencite{vale2019}.\nIt floods \\parencite{rivera2024}.\n",
+        ),
+        (
+            "draft.typ",
+            "It floods [cite: Rivera marsh maps; Vale estuary lanterns].\n",
+            "It floods @rivera2024 @vale2019.\n",
+        ),
+    ] {
+        let (mut fixture, path, report) = marked(LANTERNS, name, text);
+        let action = fix(&report);
+        assert_eq!(action.label, "Fill In", "{name}");
+        let line = action.line.as_ref().unwrap();
+        assert!(line.before.contains("[cite: Rivera") && line.after.contains("rivera2024"));
+        let offer = offer(action);
+        let filled = fixture.report(HomeWork::Offered { offer });
+        assert_eq!(fs::read_to_string(&path).unwrap(), after);
+        assert!(!filled.findings.iter().any(|finding| finding.text.contains("fill in")));
+        let undo = filled.undo.unwrap();
+        let undone = fixture.report(HomeWork::UndoRename { change: undo.change });
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        assert_eq!(fix(&undone).label, "Fill In");
+    }
+}
+
+#[test]
+fn an_unclear_mark_shows_its_matches_and_a_search() {
+    let text = "One [cite: estuary lanterns; Rivera marsh maps, p. 4].\n";
+    let (mut fixture, path, report) = marked(LANTERNS, "draft.md", text);
+    let choose = fix(&report);
+    assert!(choose.line.is_none());
+    let asked = fixture.report(HomeWork::Offered { offer: offer(choose) });
+    assert_eq!(asked.findings.len(), 2);
+    let form = asked.form.unwrap();
+    assert_eq!(form.fields[0].value, "estuary lanterns; Rivera marsh maps, p. 4");
+    let quill = asked.findings.iter().find(|row| row.text.contains("Quill")).unwrap();
+    // The other reference is clear, so this one press writes both.
+    let line = quill.action.as_ref().unwrap().line.as_ref().unwrap();
+    assert_eq!(line.after, "One [@quill2019; @rivera2024, p. 4].");
+
+    // Other words find another reference for the same mark.
+    let searched = fixture.report(HomeWork::Answered {
+        offer: form.offer,
+        values: vec![RecordValue {
+            id: form.fields[0].id.clone(),
+            value: "Vale".into(),
+        }],
+    });
+    let vale = searched.findings[0].action.as_ref().unwrap();
+    let vale = offer(vale);
+    // The document changed on screen since: nothing is written over it.
+    fs::write(&path, format!("New.\n{text}")).unwrap();
+    let job = fixture.run(HomeWork::Offered { offer: vale });
+    assert!(job.result.is_none());
+    assert_eq!(fs::read_to_string(&path).unwrap(), format!("New.\n{text}"));
+}
+
+#[test]
+fn a_mark_no_reference_matches_can_still_be_searched() {
+    let (mut fixture, _, report) = marked(LANTERNS, "draft.md", "One [cite: bananas] and [cite:].\n");
+    assert_eq!(report.findings.len(), 2);
+    let asked = fixture.report(HomeWork::Offered {
+        offer: offer(fix(&report)),
+    });
+    assert!(asked.findings.is_empty() && asked.form.is_some());
+}
+
+/// A reference only the open library has goes into the document's own file next.
+#[test]
+fn a_mark_can_name_a_reference_the_documents_file_lacks() {
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.library, LANTERNS).unwrap();
+    fs::write(
+        fixture.path("own.bib"),
+        "@book{moss2020, author={Moss, Tern}, title={Mirrors}, year={2020}}",
+    )
+    .unwrap();
+    let path = fixture.path("draft.md");
+    fs::write(
+        &path,
+        "---\nbibliography: own.bib\n---\nOne [cite: Rivera marsh maps].\n",
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let filled = fixture.report(HomeWork::Offered {
+        offer: offer(fix(&report)),
+    });
+    assert!(fs::read_to_string(&path).unwrap().ends_with("One [@rivera2024].\n"));
+    assert!(matches!(fixture.target(fix(&filled)), Target::Add { .. }));
 }

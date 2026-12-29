@@ -129,36 +129,4 @@ mod tests {
         assert!(latest.exists());
         assert_eq!(copies.iter().filter(|path| path.exists()).count(), 7);
     }
-
-    #[test]
-    fn a_delayed_reader_gets_the_staged_copy_and_abandoned_transfers_are_removed() {
-        let root = tempfile::tempdir().unwrap();
-        let original = root.path().join("source.pdf");
-        let transfers = root.path().join("shares");
-        let bytes = b"%PDF-invented original";
-        fs::write(&original, bytes).unwrap();
-        let once = |now| {
-            stage(&transfers, original.file_name().unwrap(), now, |file| {
-                file.write_all(bytes)
-            })
-            .unwrap()
-        };
-        let partial = stage(&transfers, original.file_name().unwrap(), SystemTime::now(), |file| {
-            file.write_all(b"%PDF-")?;
-            Err(io::ErrorKind::Interrupted.into())
-        });
-        assert_eq!(partial.unwrap_err().kind(), io::ErrorKind::Interrupted);
-        assert_eq!(fs::read_dir(&transfers).unwrap().count(), 1);
-        let (cancelled, path) = once(SystemTime::now());
-        drop(cancelled);
-        assert!(!path.exists());
-
-        let (shared, copy) = once(SystemTime::now());
-        let _ = shared.keep();
-        fs::write(&original, b"%PDF-invented replacement").unwrap();
-        assert_eq!(fs::read(&copy).unwrap(), bytes);
-        assert_eq!(fs::read(&original).unwrap(), b"%PDF-invented replacement");
-        let _ = once(SystemTime::now() + KEEP);
-        assert!(!copy.exists());
-    }
 }

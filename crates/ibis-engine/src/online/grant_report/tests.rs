@@ -1,0 +1,124 @@
+use super::*;
+use crate::online::grant_report::Report;
+
+fn report(text: &str) -> Report {
+    Report::of(&text.lines().map(str::to_owned).collect::<Vec<_>>())
+}
+
+fn paper(title: &str, family: &str) -> ibis_core::contract::Csl {
+    serde_json::from_value(json!({"title":title,"author":[{"family":family}],"DOI":"10.5555/tide"})).unwrap()
+}
+
+#[test]
+fn a_paper_is_in_a_report_by_its_doi_or_its_title_and_not_by_words_that_only_look_alike() {
+    let long = paper("Tide clocks of an invented harbour", "Vale");
+    for (text, there) in [
+        ("https://doi.org/10.5555/TIDE.", true),
+        ("doi = {10.5555/tide},", true),
+        ("10.5555/tide-pools and 10.5555/tide.2", false),
+        ("10.5555/tide:2 and 10.5555/tide(2)", false),
+        ("(10.5555/tide): clocks", true),
+        ("Tide clocks of an\ninvented harbour.", true),
+        ("title = {{T}ide Clocks of an {I}nvented Harbour}", true),
+        ("Tide clocks of an old harbour", false),
+    ] {
+        assert_eq!(report(text).has("10.5555/tide", &long), there, "{text}");
+    }
+    let short = paper("Tides", "Vale");
+    for (text, there) in [
+        ("The tides rose.", false),
+        ("Vale M. Tides. Invented Waters, 2024.", true),
+    ] {
+        assert_eq!(report(text).has("10.5555/tide", &short), there, "{text}");
+    }
+}
+
+#[test]
+fn a_paper_left_out_of_a_grant_report_is_named() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let library = folder.path().join("private.bib");
+    let quay = "@article{quay, author={Fen, Rui}, title={The invented quay}, year={2024}, doi={10.5555/QUAY}}\n";
+    std::fs::write(&library, quay).unwrap();
+    engine.open_file(&library, &Cancellation::default()).unwrap();
+    let document = folder.path().canonicalize().unwrap().join("private-report.md");
+    let ask = |text: &str, grant: &str| {
+        std::fs::write(&document, text).unwrap();
+        let params = json!({"document":document,"grant":grant});
+        dispatch(&engine, Method::GrantReport, params)
+    };
+    let text =
+        "Private results [@quay] and [@unknown].\n\n1. Moss A. An invented\n   tide. 2025.\n2. doi:10.5555/mist\n";
+    let found = ask(text, "AB-42");
+    assert_eq!(found["listed"], 4);
+    assert_eq!(found["missing"].as_array().unwrap().len(), 1, "{found}");
+    assert_eq!(found["missing"][0]["doi"], "10.5555/unnamed");
+    assert_eq!(found["missing"][0]["title"], "Tide readings");
+    assert_eq!(found["unresolved_citations"], 1);
+    assert_eq!(found["complete"], true);
+    assert_eq!(found["references_read"], true);
+    // "ab-42" and a paper without a number came back too, and are not passed over.
+    assert_eq!(found["unmatched"], 2);
+    assert_eq!(std::fs::read_to_string(&document).unwrap(), text);
+
+    let all = ask(&format!("{text}3. https://doi.org/10.5555/unnamed\n"), "grant:AB-42");
+    assert_eq!(all["missing"], json!([]));
+    let funder = ask("Nothing yet.\n", "AB-42 funder:10.13039/999992");
+    assert_eq!(funder["missing"].as_array().unwrap().len(), 1);
+    assert_eq!(funder["missing"][0]["grants"][0]["funder"], "Mist Fund");
+    // A number no paper names is an answer, not a failure.
+    let none = ask(text, "NONE-1");
+    assert_eq!((&none["listed"], &none["unmatched"]), (&json!(0), &json!(0)));
+    let other = ask(text, "AB-042");
+    assert_eq!((&other["listed"], &other["unmatched"]), (&json!(0), &json!(6)));
+
+    for request in server.requests.lock().unwrap().iter() {
+        let sent = format!("{}{}", request.line, request.headers).to_lowercase();
+        assert!(sent.contains("award.number") && !sent.contains("private"), "{sent}");
+        assert!(request.body.is_empty());
+    }
+}
+
+#[test]
+fn a_grant_report_never_takes_a_failed_answer_for_no_paper() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let document = folder.path().canonicalize().unwrap().join("report.md");
+    std::fs::write(&document, "Nothing yet.\n").unwrap();
+    // A 404, an empty body, and an answer that doesn't say how many there are.
+    for grant in ["LOST-1", "BLANK-1", "UNCOUNTED-1"] {
+        let params = json!({"document":document,"grant":grant});
+        let error = engine
+            .dispatch(Method::GrantReport, &params, &Cancellation::default())
+            .unwrap_err();
+        assert_ne!(error.code, ErrorCode::NotFound, "{grant}");
+    }
+}
+
+#[test]
+fn a_grant_report_says_what_it_could_not_compare() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let document = folder.path().canonicalize().unwrap().join("report.tex");
+    let ask = |text: &str| {
+        std::fs::write(&document, text).unwrap();
+        let params = json!({"document":document,"grant":"AB-42"});
+        engine
+            .dispatch(Method::GrantReport, &params, &Cancellation::default())
+            .unwrap()
+    };
+    let unread = ask("\\input{chapter-that-is-gone}\nNothing yet.\n");
+    assert_eq!(unread.data["references_read"], false);
+    let text = unread.text.unwrap();
+    assert!(text.contains("couldn’t read all references"), "{text}");
+
+    let all = ask("10.5555/quay 10.5555/tide 10.5555/mist 10.5555/unnamed\n");
+    assert_eq!(all.data["missing"], json!([]));
+    let text = crate::catalogue::unmarked(&all.text.unwrap());
+    assert!(text.contains("4 papers Ibis could match"), "{text}");
+    assert!(text.contains("2 more papers"), "{text}");
+    assert_eq!(all.exit_code, ibis_core::contract::ExitCode::Findings);
+}

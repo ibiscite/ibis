@@ -1,10 +1,12 @@
-//! One key renamed where a plain-text manuscript cites it, kept and undone
+//! One key renamed where a plain-text manuscript cites it, or one citation
+//! written where a `[cite: …]` mark stands, kept and undone
 //! like a `.bib` change: the earlier bytes go to the library backups first,
 //! and the one undo puts them back only while the file is as the change left it.
+use super::store::Locked;
 use super::{Proposals, Target, WriteError, WriteProblem, bib, change};
 use crate::Cancellation;
 use crate::chosen::Chosen;
-use ibis_core::contract::{Fingerprint, MAX_TEXT_BYTES, TextKind};
+use ibis_core::contract::{Cited, Fingerprint, MAX_TEXT_BYTES, Manuscript, Place, TextKind};
 use ibis_core::syntax::manuscript;
 use ibis_sources::document::without_bom;
 use std::collections::BTreeMap;
@@ -205,11 +207,110 @@ pub(crate) fn rename_key(
     if !keys.cited_as(&after, named, cancel) {
         return Err(WriteProblem::Changed.into());
     }
-    let plan = change::Plan {
-        step: change::Step::Repair { key: to.into() },
-        ..change::Plan::edit(&target, &before, &after)
+    write(&store, &target, to, &before, &after, cancel)
+}
+
+/// The mark at `place` of `text`, with its line and what the line becomes.
+pub(crate) struct Filled {
+    /// The mark in the original, after any byte order mark it starts with.
+    range: Range<usize>,
+    /// The line in the original, and the mark on it.
+    pub line: Range<usize>,
+    pub at: usize,
+    pub after: String,
+}
+
+/// `citation` in place of the mark at `place` that says `words`.
+pub(crate) fn filled(original: &str, place: Place, words: &str, citation: &str) -> Option<Filled> {
+    let text = without_bom(original);
+    let bom = original.len() - text.len();
+    let (range, found) = manuscript::left_mark_at(text, place)?;
+    if found != words || text.len() - range.len() + citation.len() > MAX_TEXT_BYTES {
+        return None;
+    }
+    let start = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
+    let end = text[range.end..].find('\n').map_or(text.len(), |at| range.end + at);
+    Some(Filled {
+        at: range.start - start,
+        after: format!("{}{citation}{}", &text[start..range.start], &text[range.end..end]),
+        line: bom + start..bom + end,
+        range: bom + range.start..bom + range.end,
+    })
+}
+
+/// A citation of `keys` to write where a mark stands.
+pub(crate) struct Fill<'a> {
+    pub place: Place,
+    pub words: &'a str,
+    pub citation: &'a str,
+    pub keys: &'a [String],
+}
+
+/// Write a citation where its mark stands, keeping the earlier bytes for the
+/// one undo the returned token names. The text must then cite those keys
+/// there, and otherwise what it cited before.
+pub(crate) fn fill(
+    store: &Proposals,
+    path: &Path,
+    fill: &Fill<'_>,
+    original: &Fingerprint,
+    cancel: &Cancellation,
+) -> Result<Fingerprint, WriteError> {
+    let target = target(path)?;
+    let kind = TextKind::of(path).ok_or(WriteProblem::Invalid)?;
+    let store = store.lock()?;
+    let before = bib::read(path)?;
+    if Fingerprint::of_bytes(before.as_bytes()) != *original {
+        return Err(WriteProblem::Changed.into());
+    }
+    let change = filled(&before, fill.place, fill.words, fill.citation).ok_or(WriteProblem::Changed)?;
+    let mut after = before.clone();
+    after.replace_range(change.range, fill.citation);
+    let read = |text: &str| {
+        let read = manuscript::scan(kind, without_bom(text), &|| cancel.is_cancelled());
+        read.complete().then_some(read)
     };
-    change::write(&store, plan, |_| Ok(()), || Ok(()), cancel)
+    let (Some(old), Some(new)) = (read(&before), read(&after)) else {
+        return Err(WriteProblem::Changed.into());
+    };
+    let earlier = |cited: &&Cited| (cited.place.line, cited.place.column) < (fill.place.line, fill.place.column);
+    let first: usize = old
+        .citations
+        .iter()
+        .take_while(earlier)
+        .map(|cited| cited.cites.len())
+        .sum();
+    let mut expected = cited_keys(&old);
+    expected.splice(first..first, fill.keys.iter().map(String::as_str));
+    if cited_keys(&new) != expected
+        || new.marks.len() + 1 != old.marks.len()
+        || new.problems.len() != old.problems.len()
+    {
+        return Err(WriteProblem::Changed.into());
+    }
+    write(&store, &target, &fill.keys.join(", "), &before, &after, cancel)
+}
+
+fn cited_keys(read: &Manuscript) -> Vec<&str> {
+    (read.citations.iter())
+        .flat_map(|cited| cited.cites.iter().map(|cite| cite.key.as_str()))
+        .collect()
+}
+
+/// Write a document that cites `key` now, with its one undo.
+fn write(
+    store: &Locked,
+    target: &Target,
+    key: &str,
+    before: &str,
+    after: &str,
+    cancel: &Cancellation,
+) -> Result<Fingerprint, WriteError> {
+    let plan = change::Plan {
+        step: change::Step::Repair { key: key.into() },
+        ..change::Plan::edit(target, before, after)
+    };
+    change::write(store, plan, |_| Ok(()), || Ok(()), cancel)
 }
 
 #[cfg(test)]

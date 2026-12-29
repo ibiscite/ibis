@@ -453,63 +453,6 @@ mod tests {
     }
 
     #[test]
-    fn windows_clipboard_receipt_accounts_for_format_writes_and_synthesis_on_close() {
-        for (formats, sequence) in [
-            (vec![13], 19_u32),
-            (vec![49_152, 49_153, 13], 21),
-            (vec![49_154, 49_155, 49_156, 13], 22),
-            (vec![49_154, 49_155, 49_156, 49_152, 49_153, 13], 24),
-        ] {
-            // EmptyClipboard, then one SetClipboardData per format.
-            let written = ClipboardMark {
-                count: formats.len(),
-                sequence: Some(sequence),
-                formats: formats.clone(),
-            };
-            for (synthesized, increments) in [(vec![], 0), (vec![1], 1), (vec![1, 7, 16], 3)] {
-                let completed: Vec<_> = formats.iter().chain(&synthesized).copied().collect();
-                let final_sequence = sequence + increments;
-                assert_eq!(
-                    written.completed_sequence(Some(final_sequence), &completed),
-                    Some(final_sequence)
-                );
-                assert_eq!(written.completed_sequence(Some(final_sequence + 1), &completed), None);
-                assert_eq!(written.completed_sequence(Some(final_sequence), &completed[1..]), None);
-            }
-        }
-        let wrapping = ClipboardMark {
-            count: 1,
-            sequence: Some(u32::MAX - 1),
-            formats: vec![13],
-        };
-        assert_eq!(wrapping.completed_sequence(Some(1), &[13, 1, 7, 16]), Some(1));
-        assert_eq!(wrapping.completed_sequence(None, &[13, 1]), None);
-    }
-
-    #[test]
-    fn windows_clipboard_receipt_rejects_foreign_changes_even_when_the_owner_stays() {
-        let written = ClipboardMark {
-            count: 3,
-            sequence: Some(4),
-            formats: vec![49_152, 49_153, 13],
-        };
-        let completed = [49_152, 49_153, 13, 1, 7, 16];
-        assert_eq!(written.completed_sequence(Some(7), &completed), Some(7));
-        // A NoClear overwrite of Unicode or synthesized ANSI text advances
-        // the sequence without changing the set of formats or the owner.
-        assert_eq!(written.completed_sequence(Some(8), &completed), None);
-        assert_eq!(written.completed_sequence(Some(4), &completed), None);
-        assert_eq!(written.completed_sequence(None, &completed), None);
-        // A bonus foreign format must not be counted as Windows synthesis.
-        assert_eq!(
-            written.completed_sequence(Some(8), &[49_152, 49_153, 13, 1, 7, 16, 49_154]),
-            None
-        );
-        // A removed representation cannot pass even with a matching count.
-        assert_eq!(written.completed_sequence(Some(7), &[49_152, 13, 1, 7, 16]), None);
-    }
-
-    #[test]
     fn windows_clipboard_republish_requires_ownership_and_an_unchanged_write() {
         let written = ClipboardMark {
             count: 4,

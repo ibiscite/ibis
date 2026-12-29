@@ -140,10 +140,14 @@ class WriterLiveTest(unittest.TestCase):
     def in_front(self, document):
         """A person clicks into this document's window."""
         type(self).document = document
-        document.getCurrentController().getFrame().activate()
-        until = time.time() + 5
+        frame = document.getCurrentController().getFrame()
+        frame.activate()
+        clicked, until = time.time(), time.time() + 10
         while self.session.front.document != document.RuntimeUID and time.time() < until:
             time.sleep(0.02)
+            if time.time() - clicked > 1:  # A window that opened a moment ago took the focus back.
+                frame.getContainerWindow().setFocus()
+                clicked = time.time()
         self.assertEqual(self.session.front.document, document.RuntimeUID)
 
     def second(self):

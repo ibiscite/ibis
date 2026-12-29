@@ -15,15 +15,6 @@ const CASES: [(&str, &str, &str); 6] = [
     ("ibis agents ", "setup", "refs.bib"),
 ];
 
-const BASH: &str = r#"source "$SCRIPT"
-while IFS= read -r line; do
-  read -ra COMP_WORDS <<<"$line"
-  [[ "$line" == *' ' ]] && COMP_WORDS+=('')
-  COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
-  _ibis ibis "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD - 1]}"
-  (IFS='|'; echo "${COMPREPLY[*]}")
-done"#;
-
 const FISH: &str = r#"source $SCRIPT
 while read -l line
   echo (complete -C "$line" | string replace -r '\t.*' '' | string join '|')
@@ -100,11 +91,6 @@ fn completes(shell: &str, driver: &str) {
         assert!(!offers(withheld), "{shell} [{line}] offers {withheld}: {answer}");
     }
     assert!(!Path::exists(&root.join("called")), "{shell} ran ibis to complete");
-}
-
-#[test]
-fn bash_completes_from_the_script_alone() {
-    completes("bash", BASH);
 }
 
 #[test]

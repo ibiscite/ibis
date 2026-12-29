@@ -10,7 +10,7 @@
 use super::marker::{self, Found};
 use super::read::{group, pandoc_key_start, typst};
 use crate::contract::{
-    Cite, Cited, Locator, LocatorTerm, MAX_QUOTE_CHARS, Manuscript, Place, ScanFinding, ScanProblem, TextKind,
+    Cite, Cited, LeftMark, Locator, LocatorTerm, MAX_QUOTE_CHARS, Manuscript, Place, ScanFinding, ScanProblem, TextKind,
 };
 use crate::locator;
 use crate::scan::Work;
@@ -130,6 +130,31 @@ pub struct NewPages<'a> {
     pub last: Option<&'a str>,
 }
 
+const DASHES: [char; 3] = ['-', '\u{2013}', '\u{2014}'];
+
+/// The page, or the first and last of the range, a locator names, when `pages`
+/// can take its place: a range only for one as long.
+pub fn cited_pages<'a>(value: &'a str, pages: &NewPages<'_>) -> Option<(&'a str, Option<&'a str>)> {
+    // `12f` and `12ff` are open ranges, not a page's name.
+    let word = |value: &str| {
+        !value.is_empty()
+            && value.chars().all(|c| c.is_ascii_alphanumeric())
+            && !value
+                .trim_end_matches('f')
+                .ends_with(|c: char| value.ends_with('f') && c.is_ascii_digit())
+    };
+    // `A-3` is one page; its hyphen is not a range's.
+    if word(value) || locator::prefixed_page(value) {
+        return Some((value, None));
+    }
+    let (first, last) = locator::prefixed_range(value).or_else(|| {
+        let (first, last) = value.split_once(DASHES)?;
+        Some((first.trim(), last.trim_start_matches(DASHES).trim()))
+    })?;
+    // A quotation may cover only part of the range the author cited.
+    (page_span(first, last)? == page_span(pages.first, pages.last?)?).then_some((first, Some(last)))
+}
+
 /// What to replace in `text`, one whole citation, to change the pages of its
 /// only reference, and the locator it then reads as. Each place that could be
 /// the page is tried and read again: only a change of the locator and nothing
@@ -146,29 +171,7 @@ pub fn page_replacement(
     }
     let [cite] = cited.cites.as_slice() else { return None };
     let old = cite.locator.as_ref().filter(|old| old.term == LocatorTerm::Page)?;
-    let dash = ['-', '\u{2013}', '\u{2014}'];
-    // `12f` and `12ff` are open ranges, not a page's name.
-    let word = |value: &str| {
-        !value.is_empty()
-            && value.chars().all(|c| c.is_ascii_alphanumeric())
-            && !value
-                .trim_end_matches('f')
-                .ends_with(|c: char| value.ends_with('f') && c.is_ascii_digit())
-    };
-    // `A-3` is one page; its hyphen is not a range's.
-    let (first, last) = if word(&old.value) || locator::prefixed_page(&old.value) {
-        (old.value.as_str(), None)
-    } else {
-        let (first, last) = locator::prefixed_range(&old.value).or_else(|| {
-            let (first, last) = old.value.split_once(dash)?;
-            Some((first.trim(), last.trim_start_matches(dash).trim()))
-        })?;
-        // A quotation may cover only part of the range the author cited.
-        if page_span(first, last)? != page_span(pages.first, pages.last?)? {
-            return None;
-        }
-        (first, Some(last))
-    };
+    let (first, last) = cited_pages(&old.value, pages)?;
     let mut found = None;
     for (tried, (at, _)) in text.match_indices(first).enumerate() {
         if tried == MAX_PAGE_PLACES {
@@ -190,9 +193,9 @@ pub fn page_replacement(
                 let rest = &text[end..];
                 let between = rest.len()
                     - rest
-                        .trim_start_matches(|c: char| c.is_whitespace() || dash.contains(&c))
+                        .trim_start_matches(|c: char| c.is_whitespace() || DASHES.contains(&c))
                         .len();
-                if !rest[..between].contains(dash) || !rest[between..].starts_with(last) {
+                if !rest[..between].contains(DASHES) || !rest[between..].starts_with(last) {
                     continue;
                 }
                 end += between + last.len();
@@ -285,11 +288,13 @@ fn read(
             if let Some((masked, everything)) = mask_markdown(text, &mut work) {
                 out.cites_everything = everything;
                 markdown(kind, &masked, &mut work, &mut places, &mut out, &mut keys);
+                left_marks(&masked, &[], &mut work, &mut out);
             }
         }
         TextKind::Latex => {
             if let Some(masked) = mask_latex(text, &mut work, None) {
                 latex(&masked, &mut work, &mut places, &mut out, &mut keys);
+                left_marks(&masked, &[], &mut work, &mut out);
             }
         }
         TextKind::Typst => typst_text(text, &mut work, &mut places, &mut out, &mut keys, labels),
@@ -312,6 +317,49 @@ pub fn around(kind: TextKind, line: &str, cursor: usize) -> Option<(Range<usize>
         let range = places.offset(cited.place)?..places.offset(cited.end?)?;
         (range.start < cursor && cursor < range.end).then_some((range, cited))
     })
+}
+
+/// A mark's words are a search, never a paragraph.
+const MAX_MARK_BYTES: usize = 1024;
+
+/// The bytes of the `[cite: words]` mark `text` starts with, and its words.
+/// One with an `@` is a citation of its own.
+fn left_mark(text: &str) -> Option<(usize, &str)> {
+    let words = text
+        .get(..6)
+        .filter(|start| start.eq_ignore_ascii_case("[cite:"))
+        .map(|_| &text[6..])?;
+    let end = words.find(['[', ']', '\n', '\r', '@'])?;
+    (words[end..].starts_with(']') && end <= MAX_MARK_BYTES).then(|| (6 + end + 1, words[..end].trim()))
+}
+
+/// The mark at `place` of `text`, as the scan of the same text gave it.
+pub fn left_mark_at(text: &str, place: Place) -> Option<(Range<usize>, &str)> {
+    let start = Places::new(text).offset(place)?;
+    let (length, words) = left_mark(&text[start..])?;
+    Some((start..start + length, words))
+}
+
+/// The marks in `masked`, outside `code`.
+fn left_marks(masked: &str, code: &[Range<usize>], work: &mut Work<'_>, out: &mut Manuscript) {
+    let mut places = Places::new(masked);
+    let mut code = Ranges { ranges: code, next: 0 };
+    let mut at = 0;
+    while let Some(offset) = work.find(&masked[at..], |c| c == '[') {
+        let start = at + offset;
+        at = start + 1;
+        // `\[cite: x]` is written to stay as it is.
+        if masked[..start].ends_with('\\') || code.contains(start) {
+            continue;
+        }
+        if let Some((length, words)) = left_mark(&masked[start..]) {
+            out.marks.push(LeftMark {
+                place: places.at(start),
+                words: words.to_owned(),
+            });
+            at = start + length;
+        }
+    }
 }
 
 /// Byte offsets to lines and characters and back, for places given in order.
@@ -1658,6 +1706,7 @@ fn typst_text(
             return;
         }
     }
+    left_marks(masked, &lexed.code, work, out);
 }
 
 fn typst_include(after: &str) -> (Option<String>, &str) {
