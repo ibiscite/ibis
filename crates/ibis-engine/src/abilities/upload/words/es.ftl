@@ -10,4 +10,3 @@ upload-gist-make = Crear Gist secreto
 upload-review-gist = { $account } recibirá los archivos de texto que figuran a continuación. Los Gists no admiten PDF. Cualquiera con el enlace puede leer este Gist no listado.
 upload-made-draft = Se creó un borrador en Zenodo con { $files } archivos. Solo tú puedes verlo. Ábrelo, añade los autores y pulsa Publicar en Zenodo cuando esté listo.
 upload-made-gist = Se creó un Gist secreto con { $files } archivos. No aparece en las listas públicas, pero cualquiera que tenga el enlace puede leerlo.
-upload-partial = Zenodo creó el borrador, pero Ibis no pudo confirmar todos los archivos. Ábrelo y revisa su contenido antes de continuar.
