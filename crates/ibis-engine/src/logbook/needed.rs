@@ -74,12 +74,7 @@ fn added_by_a_mac(path: &Path) -> bool {
 impl Cited {
     /// By the documents of the `.bib` at `path`: those that an earlier change
     /// names, those in its folder, and what they include.
-    pub fn around(
-        files: &Proposals,
-        path: &Path,
-        keys: impl IntoIterator<Item = String>,
-        basis: Option<&Path>,
-    ) -> Self {
+    pub fn around(files: &Proposals, path: &Path, keys: impl IntoIterator<Item = String>, skip: &[&Path]) -> Self {
         let keys: BTreeSet<String> = keys.into_iter().map(|key| key.to_lowercase()).collect();
         let mut cited = Self {
             said: BTreeMap::new(),
@@ -102,7 +97,18 @@ impl Cited {
         match path.parent().map(std::fs::read_dir) {
             Some(Ok(entries)) => {
                 let paths = entries.flatten().map(|entry| entry.path());
-                paths.filter(|path| Kind::found(path)).for_each(&mut add);
+                let paths: BTreeSet<_> = paths.filter(|path| Kind::found(path)).collect();
+                for path in &paths {
+                    // A second name for a sibling that we already check.
+                    if path.is_symlink()
+                        && path
+                            .canonicalize()
+                            .is_ok_and(|real| paths.contains(&real) && path.extension() == real.extension())
+                    {
+                        continue;
+                    }
+                    add(path.clone());
+                }
             }
             _ => cited.unread = Some(write::place(path.parent().unwrap_or(path))),
         }
@@ -120,6 +126,7 @@ impl Cited {
             let read = match Kind::of(&path) {
                 Some(Kind::Text(kind)) => text(kind, &path, &root, &mut pending, &stop),
                 Some(Kind::Office) => office(&path, &stop),
+                Some(Kind::Other) if skip.contains(&path.as_path()) => continue,
                 Some(Kind::Other) => other(&path, &stop),
                 None => None,
             };
@@ -130,7 +137,7 @@ impl Cited {
             if !whole {
                 cited.unread = Some(place.clone());
             }
-            if basis == Some(path.as_path()) {
+            if skip.contains(&path.as_path()) {
                 continue;
             }
             for key in &keys {

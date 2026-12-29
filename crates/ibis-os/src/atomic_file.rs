@@ -104,6 +104,16 @@ impl AtomicFile {
         })
     }
 
+    /// Stage a private copy even when this save will also create its folder.
+    pub fn private_copy(path: &Path, bytes: &[u8]) -> io::Result<Self> {
+        let beside = path.parent().filter(|parent| !parent.exists()).unwrap_or(path);
+        let mut staged = Self::sibling(beside, None)?;
+        staged.path = path.to_owned();
+        staged.temporary.file.write_all(bytes)?;
+        staged.temporary.expected = Some(contents(bytes));
+        Ok(staged)
+    }
+
     /// A complete file at a destination chosen by the person.
     pub fn export(path: &Path, bytes: &[u8]) -> io::Result<Self> {
         let mut staged = Self::shared(path)?;

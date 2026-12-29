@@ -51,7 +51,7 @@ pub(super) struct CheckedOutput(PathBuf);
 impl CheckedOutput {
     pub(super) fn create(
         self,
-        settings: &Path,
+        settings: Option<&Path>,
         action: &str,
         bytes: &[u8],
         cancel: &Cancellation,
@@ -82,6 +82,25 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
+#[cfg(test)]
+#[test]
+fn a_copy_needs_only_its_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocked = dir.path().join("profile");
+    std::fs::write(&blocked, b"occupied").unwrap();
+    let settings = blocked.join("settings.json");
+    for (name, profile) in [("one", None), ("two", Some(settings.as_path()))] {
+        let path = dir.path().join(name);
+        assert!(
+            CheckedOutput(path.clone())
+                .create(profile, "format-document", b"copy", &Cancellation::default())
+                .is_ok()
+        );
+        assert_eq!(std::fs::read(path).unwrap(), b"copy");
+    }
+    assert_eq!(std::fs::read(blocked).unwrap(), b"occupied");
+}
+
 #[cfg(all(test, unix))]
 #[test]
 fn a_document_copy_never_replaces_a_private_file() {
@@ -90,12 +109,7 @@ fn a_document_copy_never_replaces_a_private_file() {
     let path = folder.path().join("private");
     AtomicFile::new(&path, b"private").unwrap().create().unwrap();
     assert!(matches!(
-        CheckedOutput(path.clone()).create(
-            &folder.path().join("settings.json"),
-            "format-document",
-            b"copy",
-            &Cancellation::default()
-        ),
+        CheckedOutput(path.clone()).create(None, "format-document", b"copy", &Cancellation::default()),
         Err(CopyError::OutputExists)
     ));
     assert_eq!(std::fs::read(&path).unwrap(), b"private");

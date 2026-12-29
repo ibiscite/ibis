@@ -317,7 +317,7 @@ impl Engine {
                 return refused(FormatRefusal::Document(refusal));
             }
         };
-        if let Err(reason) = output.create(&self.write_settings()?, "format-document", &written, cancel) {
+        if let Err(reason) = output.create(self.settings_path(), "format-document", &written, cancel) {
             return copy_refusal(reason, cancel);
         }
         Ok(FormatResult::Written(FormatReport {

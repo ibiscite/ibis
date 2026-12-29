@@ -100,8 +100,72 @@ pub(super) fn fingerprint(path: &Path) -> Option<Fingerprint> {
     .flatten()
 }
 
-/// `text`, on the disk already, to [`replace`] the file at `path`. A stop
-/// before that leaves a record for [`settle_beside`].
+/// Stage every destination of a change before publishing the first.
+pub(super) fn prepare(step: &super::Step) -> Result<Option<StoredFile>, WriteError> {
+    use super::Document;
+    let path = match &step.document {
+        Document::Bib { path } | Document::Text { path } => path,
+        Document::Output { path } => {
+            super::output::prepare(path, step)?;
+            return Ok(None);
+        }
+        _ => return Ok(None),
+    };
+    let moves: Vec<_> = step
+        .edits
+        .iter()
+        .map(|edit| super::Move { edit, back: false })
+        .collect();
+    if let [one] = moves.as_slice()
+        && one.edit.spot.is_empty()
+        && one.edit.before.is_none()
+    {
+        let text = one
+            .edit
+            .after
+            .as_ref()
+            .and_then(|a| a.text.as_ref())
+            .ok_or(WriteProblem::Invalid)?;
+        return staged(path, text.as_bytes(), &absent(), &step.mark).map(Some);
+    }
+    if ibis_os::atomic_file::has_other_name(path).map_err(|_| WriteProblem::Unreadable)? {
+        return Err(WriteProblem::HardLink.into());
+    }
+    let before = write::bib::read(path)?;
+    let input = Fingerprint::of_bytes(before.as_bytes());
+    let after = if matches!(step.document, Document::Bib { .. }) {
+        super::bib::moved(&before, &moves)?
+    } else {
+        super::text::moved(path, &before, &input, &moves)?
+    };
+    if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
+        return Err(WriteProblem::TooLarge.into());
+    }
+    if Fingerprint::of_bytes(after.as_bytes()) != step.mark {
+        return Err(WriteProblem::Changed.into());
+    }
+    staged(path, after.as_bytes(), &input, &step.mark).map(Some)
+}
+
+impl super::Order<'_> {
+    pub(super) fn stage(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        before: &Fingerprint,
+        after: &Fingerprint,
+    ) -> Result<StoredFile, WriteError> {
+        let Some(file) = self.staged.take() else {
+            return staged(path, bytes, before, after);
+        };
+        if after != self.mark || fingerprint(file.staged_path()).as_ref() != Some(after) {
+            return Err(WriteProblem::Changed.into());
+        }
+        Ok(file)
+    }
+}
+
+/// The file is on disk. A stop before the swap leaves a record for [`settle_beside`].
 pub(crate) fn staged(
     path: &Path,
     text: &[u8],
@@ -298,12 +362,13 @@ pub(super) fn recover_names(files: &Locked, path: &Path, renamed: &[Rename], war
 
 /// Publish only the object whose identity reached the record.
 pub(super) fn create(
+    order: &super::Order<'_>,
     path: &Path,
     text: &str,
     check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
 ) -> Result<(), WriteError> {
     let after = Fingerprint::of_bytes(text.as_bytes());
-    let staged = staged(path, text.as_bytes(), &absent(), &after)?;
+    let staged = order.stage(path, text.as_bytes(), &absent(), &after)?;
     let id = identity(staged.staged_path()).ok_or(WriteProblem::NotWritten)?;
     check(Some(id.clone()))?;
     write::bib::ours(path)?;

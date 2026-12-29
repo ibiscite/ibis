@@ -244,6 +244,9 @@ impl Receipt {
 #[serde(deny_unknown_fields)]
 pub struct Proposal {
     pub ibis_proposal: u32,
+    /// The exact outgoing entry. Only the person's question shows it.
+    #[serde(skip)]
+    pub(crate) question: Option<String>,
     pub id: String,
     pub created_ms: u64,
     pub source: Option<Source>,
@@ -264,6 +267,7 @@ impl Proposal {
     pub(crate) fn by_person(target: Destination, fields: Map<String, Value>) -> Self {
         Self {
             ibis_proposal: FORMAT,
+            question: None,
             id: String::new(),
             created_ms: 0,
             source: None,

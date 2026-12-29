@@ -122,8 +122,25 @@ impl Logbook {
         })
     }
 
+    pub(super) fn answered(&self, request: &Fingerprint, change: &Fingerprint) -> Result<(), WriteError> {
+        if self.waiting_place(request).exists() {
+            self.decide_locked(
+                request,
+                Became::Made {
+                    change: change.clone(),
+                    seen: false,
+                },
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn decide(&self, id: &Fingerprint, became: Became) -> Result<(), WriteError> {
         let _turn = self.turn()?;
+        self.decide_locked(id, became)
+    }
+
+    fn decide_locked(&self, id: &Fingerprint, became: Became) -> Result<(), WriteError> {
         let mut waiting = self.asked(id).ok_or(WriteProblem::UnknownProposal)?;
         let follows = match (&waiting.became, &became) {
             (Became::Undecided, _) => true,
@@ -132,6 +149,11 @@ impl Logbook {
         };
         if !follows {
             return Err(WriteProblem::Decided.into());
+        }
+        if became != Became::Undecided {
+            waiting.change.steps.clear();
+            waiting.change.renamed.clear();
+            waiting.change.title.clear();
         }
         waiting.became = became;
         self.keep_waiting(id, &waiting)

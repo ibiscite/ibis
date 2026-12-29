@@ -49,6 +49,35 @@ pub(crate) fn step(path: &Path, before: Option<&[u8]>, bytes: &[u8], private: bo
     )
 }
 
+pub(super) fn prepare(path: &Path, step: &Step) -> Result<(), WriteError> {
+    let [edit] = step.edits.as_slice() else {
+        return Err(WriteProblem::Invalid.into());
+    };
+    let ready = edit
+        .after
+        .as_ref()
+        .and_then(|a| a.bytes.as_ref())
+        .ok_or(WriteProblem::Invalid)?;
+    let mut data = ready.0.lock().map_err(|_| WriteProblem::NotWritten)?;
+    let Some(Contents::Bytes(bytes)) = data.as_ref() else {
+        return Ok(());
+    };
+    let staged = if let Some(old) = &edit.before {
+        file::staged(path, bytes, &old.print, &step.mark)?
+    } else {
+        let stage = if edit.at.is_some() {
+            AtomicFile::private_copy
+        } else {
+            AtomicFile::export
+        };
+        stage(path, bytes)
+            .and_then(AtomicFile::stored)
+            .map_err(|_| WriteProblem::NotWritten)?
+    };
+    *data = Some(Contents::File(staged));
+    Ok(())
+}
+
 pub(crate) fn stored(path: &Path, before: Option<Fingerprint>, stored: StoredFile) -> Result<Step, WriteError> {
     let reader = stored.reader(path).map_err(|_| WriteProblem::Changed)?;
     let mark = Fingerprint::of_reader(reader, &|| false).map_err(|_| WriteProblem::Unreadable)?;
@@ -108,6 +137,31 @@ fn build(path: &Path, before: Option<Fingerprint>, mark: Fingerprint, data: Cont
         mark,
         relies: Vec::new(),
     }
+}
+
+/// A standalone copy has no Undo. When there is no writable profile,
+/// keep the record only for the duration of this export.
+pub(crate) fn export(
+    settings: Option<&Path>,
+    action: &str,
+    step: Step,
+    check: &dyn Fn() -> Result<(), WriteError>,
+) -> Result<(), WriteError> {
+    if let Some(path) = settings {
+        let store = Proposals::beside(path);
+        store.logbook().known()?;
+        match store.try_lock() {
+            Ok(files) if files.logbook().turn().is_ok() => return save(&files, action, vec![step], &[], check),
+            Err(error) if error.kind() == WriteProblem::Busy => return Err(error),
+            _ => {}
+        }
+        if store.logbook().is_open() {
+            return Err(WriteProblem::Busy.into());
+        }
+    }
+    let temporary = tempfile::tempdir().map_err(|_| WriteProblem::NotSaved)?;
+    let files = Proposals::beside(&temporary.path().join("settings.json")).lock()?;
+    save(&files, action, vec![step], &[], check)
 }
 
 /// Each output counts on all the inputs and everything written before it.
@@ -184,7 +238,7 @@ impl Carrier for Output<'_> {
         Ok(Seen { now: vec![now], marked })
     }
 
-    fn review(&self, _: &Proposals, moves: &[Move<'_>], _: Option<&Path>) -> Result<super::Review, WriteError> {
+    fn review(&self, _: &Proposals, moves: &[Move<'_>], _: &[&Path]) -> Result<super::Review, WriteError> {
         let [one] = moves else {
             return Err(WriteProblem::Invalid.into());
         };
@@ -225,24 +279,35 @@ impl Carrier for Output<'_> {
             std::io::ErrorKind::AlreadyExists => WriteProblem::Changed,
             _ => WriteProblem::NotWritten,
         };
+        prepare(self.0, order.step)?;
         let data = ready
             .0
             .lock()
             .map_err(|_| WriteProblem::NotWritten)?
             .take()
             .ok_or(WriteProblem::Invalid)?;
-        let bytes = match data {
+        match data {
             Contents::File(staged) => {
                 let reader = staged.reader(self.0).map_err(failed)?;
                 if Fingerprint::of_reader(reader, &|| false).map_err(failed)? != *order.mark {
                     return Err(WriteProblem::Changed.into());
                 }
                 check(None)?;
+                if edit.at.as_deref() == Some("pdf") {
+                    let parent = self.0.parent().ok_or(WriteProblem::Invalid)?;
+                    if !parent.exists() {
+                        let base = parent.parent().ok_or(WriteProblem::Invalid)?;
+                        if base.canonicalize().ok().as_deref() != Some(base) {
+                            return Err(WriteProblem::Changed.into());
+                        }
+                        std::fs::create_dir(parent).map_err(failed)?;
+                    }
+                }
                 stands()?;
-                return match before {
+                match before {
                     Some(old) => file::replace(self.0, staged, old, order.mark),
                     None => Ok(staged.create().map_err(failed)?),
-                };
+                }
             }
             Contents::Folder(staged) => {
                 let names = edit.at.as_deref().ok_or(WriteProblem::Invalid)?;
@@ -250,36 +315,9 @@ impl Carrier for Output<'_> {
                     return Err(WriteProblem::Changed.into());
                 }
                 check(None)?;
-                return Ok(staged.create().map_err(failed)?);
+                Ok(staged.create().map_err(failed)?)
             }
-            Contents::Bytes(bytes) => bytes,
-        };
-        let bytes = bytes.as_slice();
-        if let Some(old) = before {
-            let staged = file::staged(self.0, bytes, old, order.mark)?;
-            check(None)?;
-            stands()?;
-            file::replace(self.0, staged, old, order.mark)
-        } else if edit.at.is_some() {
-            check(None)?;
-            if edit.at.as_deref() == Some("pdf") {
-                let parent = self.0.parent().ok_or(WriteProblem::Invalid)?;
-                if !parent.exists() {
-                    let base = parent.parent().ok_or(WriteProblem::Invalid)?;
-                    if base.canonicalize().ok().as_deref() != Some(base) {
-                        return Err(WriteProblem::Changed.into());
-                    }
-                    std::fs::create_dir(parent).map_err(failed)?;
-                }
-                stands()?;
-            }
-            Ok(AtomicFile::create_backup(self.0, bytes).map_err(failed)?)
-        } else {
-            let staged = AtomicFile::export(self.0, bytes)
-                .and_then(AtomicFile::stored)
-                .map_err(failed)?;
-            check(None)?;
-            Ok(staged.create().map_err(failed)?)
+            Contents::Bytes(_) => Err(WriteProblem::Invalid.into()),
         }
     }
 }

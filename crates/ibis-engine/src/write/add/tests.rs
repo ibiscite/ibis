@@ -209,7 +209,8 @@ fn an_apps_request_that_broke_off_waits_again_and_keeps_its_key() {
             app: "codex".into(),
             name: "Codex".into(),
         });
-        let id = store.create(asked, vec![]).unwrap().id;
+        let id = engine.submit_add(&settings, asked, &cancel).unwrap().id;
+        let shown: Value = serde_json::from_str(store.get(&id).unwrap().question.as_deref().unwrap()).unwrap();
         let add = || engine.review_ai_addition(&settings, Add { id: id.clone() }, &cancel);
         assert_eq!(add().unwrap_err().kind(), WriteProblem::ZoteroWrite);
         store
@@ -220,6 +221,7 @@ fn an_apps_request_that_broke_off_waits_again_and_keeps_its_key() {
         assert_eq!(add().is_ok(), waits);
         assert_eq!(store.get(&id).unwrap().status, Status::Applied);
         assert_eq!(items.lock().unwrap().iter().filter(|item| item.1 == title).count(), 1);
+        assert_eq!(shown["key"], items.lock().unwrap().last().unwrap().0);
         if waits {
             assert_eq!(items.lock().unwrap().last().unwrap().0, LOST.take());
         }

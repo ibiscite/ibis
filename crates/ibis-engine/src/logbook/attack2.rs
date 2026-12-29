@@ -240,7 +240,7 @@ probe!(undo_rechecks_a_new_crossref_before_removing_its_parent, p, {
         edit: &step.edits[0],
         back: true,
     }];
-    let review = carrier.review(&p.store, &moves, None).unwrap();
+    let review = carrier.review(&p.store, &moves, &[]).unwrap();
     assert!(review.needed.is_empty());
     let files = p.store.lock().unwrap();
     let record = p.start_undo(&files, &id);
@@ -295,7 +295,7 @@ probe!(a_known_draft_that_is_away_is_not_a_clean_negative, p, {
     let known = p.book.documents_with(&Document::Bib { path: list });
     assert_eq!(known, [away]);
     drop((files, other));
-    let cited = needed::Cited::around(&p.store, &p.path.canonicalize().unwrap(), ["cedar".into()], None);
+    let cited = needed::Cited::around(&p.store, &p.path.canonicalize().unwrap(), ["cedar".into()], &[]);
     assert!(
         cited.need("cedar").is_some(),
         "a draft that is away counts as one that doesn't cite"

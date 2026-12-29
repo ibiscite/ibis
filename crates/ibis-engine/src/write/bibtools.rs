@@ -2250,7 +2250,7 @@ mod tests {
         let to = dir.join("references.bib");
         let original = "@book{fen,title={Invented Beacon}}\n";
         std::fs::write(&path, FILE).unwrap();
-        std::fs::write(&document, "\\cite{vale2024}\n").unwrap();
+        std::fs::write(&document, "\\cite{vale2024}\n\\bibliography{library}\n").unwrap();
         std::fs::write(&to, original).unwrap();
         let engine = engine(&dir);
         let cancel = Cancellation::default();
@@ -2290,6 +2290,35 @@ mod tests {
     }
 
     #[test]
+    fn an_extracted_list_named_by_its_draft_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = real(&folder);
+        let path = dir.join("library.bib");
+        let document = dir.join("draft.tex");
+        let to = dir.join("references.bib");
+        std::fs::write(&path, FILE).unwrap();
+        std::fs::write(&document, r"\cite{vale2024}\bibliography{references}").unwrap();
+        let engine = engine(&dir);
+        let cancel = Cancellation::default();
+        let extract = |apply| BibRequest::Extract {
+            path: path.clone(),
+            document: document.clone(),
+            to: to.clone(),
+            apply,
+        };
+        let preview = change(engine.bib(&extract(None), &cancel).unwrap());
+        let made = change(engine.bib(&extract(Some(preview.changes.confirm)), &cancel).unwrap());
+        let undo = BibRequest::Undo {
+            path: to.clone(),
+            token: made.undo.unwrap(),
+        };
+        assert!(
+            matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { claims, .. }) if Claim::none_back(&claims))
+        );
+        assert!(std::fs::read_to_string(to).unwrap().contains("vale2024"));
+    }
+
+    #[test]
     fn extract_writes_the_same_cited_file_each_time_and_undo_removes_it() {
         let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         // macOS reaches its temporary folder through a link; documents are read without following one.
@@ -2297,8 +2326,11 @@ mod tests {
         let path = dir.join("library.bib");
         std::fs::write(&path, FILE).unwrap_or_else(|error| panic!("{error}"));
         let document = dir.join("thesis.tex");
-        std::fs::write(&document, "As \\cite{vale2024} and \\cite{absent2020} show.\n")
-            .unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(
+            &document,
+            "As \\cite{vale2024} and \\cite{absent2020} show.\n\\bibliography{library}\n",
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
         let to = dir.join("references.bib");
         let engine = engine(&dir);
         let cancel = Cancellation::default();

@@ -42,6 +42,7 @@ impl Engine {
             })?;
         let proposal = Proposal {
             ibis_proposal: FORMAT,
+            question: None,
             id: String::new(),
             created_ms: 0,
             source: Some(source),
@@ -310,7 +311,7 @@ fn evidence(proposal: &Proposal) -> String {
 /// What else an addition would write, which its title line does not say.
 fn other_fields(proposal: &Proposal) -> String {
     let text = |value: &Value| match value {
-        Value::String(text) => Some(clean_label(text)),
+        Value::String(text) => Some(text.clone()),
         Value::Number(number) => Some(number.to_string()),
         Value::Object(_) => full_date_text(Some(value)),
         _ => None,
@@ -481,7 +482,7 @@ fn review_page(
                 });
             }
             let reason = reason(proposal, language);
-            let title = [clean_label(proposal.title()), evidence(proposal)]
+            let title = [proposal.title().to_owned(), evidence(proposal)]
                 .into_iter()
                 .filter(|text| !text.is_empty())
                 .collect::<Vec<_>>()
@@ -504,7 +505,9 @@ fn review_page(
                         ("library", &proposal.target.place()),
                         ("reason", &reason),
                     ],
-                ) + &other_fields(proposal),
+                ) + &other_fields(proposal)
+                    + "\n\n"
+                    + proposal.question.as_deref().unwrap_or_default(),
             })
         })
         .collect();
@@ -612,6 +615,10 @@ impl Engine {
                     let identity = Identity::new(&proposal.fields);
                     match self.plan_add(settings, &proposal, Some(&identity), None, cancel)? {
                         Planned::New(plan) => {
+                            let shown = plan.preview(&proposal.target);
+                            if proposal.question.as_deref() != Some(&shown.contents) {
+                                return Err(WriteProblem::Changed.into());
+                            }
                             proposal.receipt = plan.untaken(proposal.receipt.take())?;
                             self.commit_add(settings, &store, &mut proposal, *plan, None, cancel)?;
                             let library = proposal.target.library();

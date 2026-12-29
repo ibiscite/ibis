@@ -135,6 +135,13 @@ impl Engine {
             receipt => receipt?,
         };
         let record = plan.record(&proposal.target);
+        let mut proposal = proposal;
+        if proposal.source.is_some() {
+            proposal.question = Some(plan.preview(&proposal.target).contents);
+            if let Plan::Bibtex { key, .. } = &plan {
+                proposal.preferred_key = Some(key.clone());
+            }
+        }
         let mut proposal = match tried.filter(|_| receipt.is_some()) {
             Some(tried) => Proposal {
                 id: tried.id,
@@ -228,7 +235,7 @@ impl Engine {
                         .ok_or(WriteProblem::AlreadyInLibrary)?;
                     return Ok(Planned::Existing(Box::new(record.clone())));
                 }
-                let plan = client.prepare(
+                let mut plan = client.prepare(
                     *zotero,
                     version,
                     &proposal.fields,
@@ -236,6 +243,9 @@ impl Engine {
                     proposal.source.is_some(),
                     pdf,
                 )?;
+                if proposal.source.is_some() {
+                    plan.for_question(proposal.question.as_deref())?;
+                }
                 Ok(Planned::New(Box::new(Plan::Zotero { client, plan })))
             }
         }
