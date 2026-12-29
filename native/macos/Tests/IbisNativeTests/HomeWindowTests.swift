@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import CIbisNative
+import Combine
 import XCTest
 @testable import IbisNative
 
@@ -578,6 +579,38 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(store.document, document)
         XCTAssertEqual(store.messages[.thisDocument], cancelled.status)
         XCTAssertTrue(remembered.isEmpty)
+    }
+
+    @MainActor
+    func testASavedDocumentReplacesItsListInPlace() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let draft = fixture.root.appendingPathComponent("Saved.md")
+        try Data("Read [@vale2024lanterns], [@inventedFirst] and [@inventedSecond].\n".utf8).write(to: draft)
+        let engine = fixture.client()
+        var works: [HomeWork] = []
+        var emptied = false
+        let store = HomeStore(engine: engine, libraryFile: fixture.library, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in }, startHome: { request in
+                                  works.append(request.work)
+                                  return try await engine.startHome(request)
+                              }, noteRecentDocument: { _ in })
+        defer { store.close() }
+        await store.load()
+        store.open(draft)
+        func line(_ key: String) -> Int? {
+            store.reports[.thisDocument]?.findings.firstIndex { $0.text.contains(key) }
+        }
+        try await eventually { !store.busy && line("inventedFirst") != nil && line("inventedSecond") != nil }
+        let watching = store.$reports.dropFirst().sink { if $0[.thisDocument] == nil { emptied = true } }
+        defer { watching.cancel() }
+        store.showEvidence(try XCTUnwrap(line("inventedSecond")))
+        try Data("Read [@vale2024lanterns] and [@inventedSecond].\n".utf8).write(to: draft)
+        try await eventually { !store.busy && line("inventedFirst") == nil }
+        XCTAssertTrue(works.contains(.checkDocumentLocal(path: draft.path)))
+        XCTAssertFalse(emptied, "The old list stays until the new one is there.")
+        XCTAssertEqual(store.evidence, line("inventedSecond"))
+        XCTAssertNotNil(store.evidence)
     }
 
     /// The row chosen in the last check must not hide the works a search then finds.

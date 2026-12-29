@@ -70,6 +70,8 @@ final class EngineClient: @unchecked Sendable {
     private var peeks: [PickerPeekRequest: [UUID: Pending<PickerPeek>]] = [:]
     /// What the engine adds to the open picker without being asked: a suggestion or a citation.
     let pickerChanges = AsyncStream<Event>.makeStream()
+    /// The checked document, each time it or a bibliography behind it was saved again.
+    let savedDocuments = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingNewest(1))
 
     typealias HomeJobs = AsyncThrowingStream<HomeJobState, Error>
     private var home: (id: UInt64, continuation: HomeJobs.Continuation)?
@@ -275,6 +277,7 @@ final class EngineClient: @unchecked Sendable {
                 for waiter in waiters.values { waiter.complete(peek) }
             }
         case .suggestion, .picker: pickerChanges.continuation.yield(change)
+        case let .document(path): savedDocuments.continuation.yield(path)
         default: break
         }
     }

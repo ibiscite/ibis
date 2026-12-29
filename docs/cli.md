@@ -1516,8 +1516,8 @@ in `"AB-42 funder:10.13039/501100001659"`. With `--json`, `complete` is false
 when Crossref had more papers than Ibis read, `unmatched` counts papers whose
 number or funder is written differently, and `references_read` is false when
 Ibis couldn’t read all of the report’s references. In Word and OpenDocument
-files, a title that stands only in a footnote, an endnote or a text box isn’t
-found. In the window, choose **Compare
+files, footnotes, endnotes and text boxes are read too, but not headers and
+comments. In the window, choose **Compare
 with a Grant…** after checking a document.
 
 `verify --online` reads the text on this computer and sends only what it finds

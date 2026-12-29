@@ -394,7 +394,14 @@ fn edit(
                 #[cfg(target_os = "macos")]
                 let here = word.as_mut().ok().and_then(desktop::Word::citation_at_cursor);
                 #[cfg(windows)]
-                let here: Option<ibis_engine::Asked> = None;
+                let here = action
+                    .get_one::<i32>("window-handle")
+                    .copied()
+                    .filter(|window| *window != 0)
+                    .and_then(|window| {
+                        let digest = action.get_one::<String>("document-digest").cloned();
+                        desktop::Word::front(Some(window), digest).ok()?.citation_at_cursor()
+                    });
                 offer(here.as_ref(), output)?;
             }
             // The app starts this when the picker opens, and says what to cite

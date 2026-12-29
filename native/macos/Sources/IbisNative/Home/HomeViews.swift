@@ -162,7 +162,7 @@ private struct HomeStatusRows: View {
     let words: HomeWords
     var body: some View {
         // The Share sheet says itself what it is doing.
-        let busy = store.busy && store.sharing == nil
+        let busy = store.busy && store.sharing == nil && !store.refreshing
         let message = store.messages[store.section]
         if busy || message != nil || store.receipt != nil || store.savedFiles[store.section] != nil {
             if let result = store.savedFiles[store.section] {
@@ -318,7 +318,7 @@ private struct HomeDocumentView: View {
                 }
             }
             .formStyle(.grouped)
-            .disabled(store.busy && store.job == nil)
+            .disabled(store.busy && store.job == nil && !store.refreshing)
         }
     }
 }
@@ -502,22 +502,30 @@ struct CitationStyleSearch: View {
     @Binding var choosing: Bool
     @State private var query = ""
     @State private var results: [SettingsCatalogueOption] = []
+    @State private var marked: String?
     @State private var failed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             NativeTextField(text: query, focusOnAttach: true, placeholder: prompt,
-                            style: .search, change: { query = $0 })
+                            style: .search, command: moveOrChoose, change: { query = $0 })
             if query.isEmpty, let defaultLabel { Button(defaultLabel) { select(nil) } }
             if failed { Text(PickerWords.text(.requestFailed)) }
             else if results.isEmpty && !query.isEmpty { Text(PickerWords.text(.noFormats)) }
-            List(results, id: \.id) { style in
-                Button { select(style) } label: {
-                    Text(style.label).frame(maxWidth: .infinity, alignment: .leading)
+            ScrollViewReader { scroll in
+                List(results, id: \.id) { style in
+                    Button { select(style) } label: {
+                        Text(style.label).frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(marked == style.id ? .isSelected : [])
+                    .listRowBackground(RoundedRectangle(cornerRadius: DesignTokens.radiusSmall)
+                        .fill(marked == style.id ? Color(nsColor: .unemphasizedSelectedContentBackgroundColor) : .clear))
                 }
-                .buttonStyle(.plain)
+                .listStyle(.plain)
+                .onChange(of: marked) { _, next in if let next { scroll.scrollTo(next) } }
             }
-            .listStyle(.plain)
         }
         .padding(DesignTokens.gapGroup)
         .frame(width: MacLayout.popoverWidth, height: MacLayout.popoverWidth)
@@ -527,12 +535,32 @@ struct CitationStyleSearch: View {
                 let options = try await search(query)
                 try Task.checkCancellation()
                 results = options
+                marked = nil
                 failed = false
             } catch where !Task.isCancelled {
                 failed = true
             } catch {}
         }
     }
+    /// The search field keeps the keyboard, as in Settings: the arrows go through the styles and Return takes one.
+    private func moveOrChoose(_ command: Selector) -> Bool {
+        guard !results.isEmpty else { return false }
+        let at = results.firstIndex { $0.id == marked }
+        switch command {
+        case #selector(NSResponder.moveDown(_:)): marked = results[min((at ?? -1) + 1, results.count - 1)].id
+        case #selector(NSResponder.moveUp(_:)): marked = results[max((at ?? 1) - 1, 0)].id
+        case #selector(NSResponder.insertNewline(_:)):
+            guard let style = at.map({ results[$0] }) ?? (query.isEmpty ? nil : results.first) else { return false }
+            select(style)
+            return true
+        default: return false
+        }
+        if let style = results.first(where: { $0.id == marked }) {
+            AccessibilityNotification.Announcement(style.label).post()
+        }
+        return true
+    }
+
     private func select(_ style: SettingsCatalogueOption?) {
         selection = style
         choosing = false

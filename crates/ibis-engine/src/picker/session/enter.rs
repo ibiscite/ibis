@@ -14,6 +14,8 @@ pub(super) struct Shown {
     marked: usize,
     /// Where a click or the arrows went from this screen, before the next one was drawn.
     moved_to: Option<ItemRef>,
+    /// The words an arrow was last pressed over from this screen.
+    arrow_in: Option<String>,
     /// What the delivery button said it does, where there was one.
     plan: Option<Plan>,
     editable: bool,
@@ -154,6 +156,15 @@ fn shown_citation(screen: &PickerScreen) -> Option<String> {
     ready.or_else(|| waiting.map(|shown| shown.text.clone()))
 }
 
+/// What Shift+Return was pressed for without adding it.
+pub(super) struct NotAdded {
+    words: String,
+    /// The row that was marked then.
+    found: Option<ItemRef>,
+    /// The library was still opening, so its answer decides.
+    waits: bool,
+}
+
 type Plan = (DeliveryAction, Option<CopyReason>);
 
 #[derive(Clone, PartialEq)]
@@ -265,6 +276,8 @@ pub(super) struct Press {
     id: Option<u64>,
     variant: DeliveryVariant,
     copy: bool,
+    /// The person had typed on since that screen, and pressed no arrow over what it then found.
+    ahead: bool,
     /// The row it was made on.
     seen: Option<ItemRef>,
     /// What it cites. None once the review of an addition settled that.
@@ -350,6 +363,7 @@ impl PickerSession {
             cites,
             marked,
             moved_to: None,
+            arrow_in: None,
             plan: (delivers || matches!(offer, Some(Offer::Confirm(_, Some(_)))))
                 .then_some((state.screen.delivery_plan.action, state.screen.delivery_plan.reason)),
             editable: self.promises_editable,
@@ -443,6 +457,72 @@ impl PickerSession {
             && details.is_none_or(|item| entries.iter().any(|entry| !entry.added && entry.row.id == *item))
     }
 
+    /// Add what the pressed screen showed. Words typed ahead of the screen add their one
+    /// clear match, which stands on the shelf before anything can cite it. Nothing is
+    /// guessed: the picker says what it did not add, as the person may be typing on.
+    pub(super) fn add_shown(
+        &mut self,
+        engine: &Engine,
+        shown: Option<u64>,
+        details: Option<&ItemRef>,
+    ) -> Result<(), EngineError> {
+        let words = self.query.trim().to_owned();
+        let found = self.highlight.clone();
+        let before = self.added.len();
+        let seen = self.adds(shown, details);
+        let ahead = self.opening.loading() || self.shown_as(shown).is_none_or(|screen| screen.query != self.query);
+        if seen || ahead && details.is_none() && found.as_ref().is_some_and(|item| self.typed_best(item)) {
+            self.add_pending(engine, false, false)?;
+        }
+        if self.added.len() > before {
+            self.not_added.retain(|missed| missed.words != words);
+        } else if (ahead || !seen && found.is_some())
+            && !words.is_empty()
+            && self.not_added.iter().all(|missed| missed.words != words)
+        {
+            let waits = self.opening.loading();
+            self.not_added.push(NotAdded { words, found, waits });
+        }
+        Ok(())
+    }
+
+    /// Presses made while the library was opening add what it has, in their order.
+    pub(super) fn add_waiting(&mut self, engine: &Engine) {
+        if !self.opening.ready() || self.not_added.iter().all(|missed| !missed.waits) {
+            return;
+        }
+        let query = self.query.clone();
+        let mut last = String::new();
+        for missed in std::mem::take(&mut self.not_added) {
+            last.clone_from(&missed.words);
+            let typed = missed.waits && self.act(engine, PickerIntent::Type { query: last.clone() }).is_ok();
+            let before = self.added.len();
+            let clear = self.highlight.as_ref().is_some_and(|item| self.typed_best(item));
+            if !typed || !clear || self.add_pending(engine, false, false).is_err() || self.added.len() == before {
+                self.not_added.push(NotAdded { waits: false, ..missed });
+            }
+        }
+        if query.trim() != last || !self.query.is_empty() {
+            let _ = self.act(engine, PickerIntent::Type { query });
+        }
+    }
+
+    /// Stands until each of them is on the shelf.
+    pub(super) fn not_added(&self) -> Option<PickerNotice> {
+        let missed = self.not_added.iter().filter(|missed| {
+            let there = |item: &ItemRef| self.added.iter().any(|entry| entry.row.id == *item);
+            !missed.found.as_ref().is_some_and(there)
+        });
+        let words: Vec<_> = missed.map(|missed| missed.words.as_str()).collect();
+        (!words.is_empty()).then(|| {
+            notice::remark(catalogue::say(
+                self.language,
+                "picker-not-added",
+                &[("words", &words.join(", "))],
+            ))
+        })
+    }
+
     /// Two presses before a redraw take two rows from the same screen.
     pub(super) fn backspace(&mut self, shown: u64) {
         if let Some(screen) = self.shown.iter_mut().rfind(|s| s.revision == shown)
@@ -466,6 +546,7 @@ impl PickerSession {
     pub(super) fn move_on_screen(&mut self, shown: Option<u64>, step: i32) -> Option<ItemRef> {
         let revision = shown.unwrap_or(self.revision);
         let screen = self.shown.iter_mut().rfind(|screen| screen.revision == revision)?;
+        screen.arrow_in = Some(self.query.clone());
         let from = screen.moved_to.as_ref().or(screen.highlight.as_ref());
         let rows: Vec<_> = screen.rows.iter().map(|(row, _)| row.clone()).collect();
         screen.moved_to = moved(&rows, from, step);
@@ -521,6 +602,7 @@ impl PickerSession {
             id,
             variant,
             copy,
+            ahead: !same_search && screen.arrow_in.as_ref() != Some(&self.query),
             seen: row.cloned(),
             takes: Some(screen.takes(on)),
             plan: screen.plan.filter(|_| button),
@@ -558,7 +640,9 @@ impl PickerSession {
             return Ok(self.state(engine));
         }
         if command || !below {
-            let unseen = clicked.is_none() && press.seen != self.palette_highlight;
+            // In the open commands, words typed ahead of the screen run the first one they find.
+            let first = press.ahead && !below && self.palette_rows.first() == self.palette_highlight.as_ref();
+            let unseen = clicked.is_none() && press.seen != self.palette_highlight && !first;
             if unseen || !below && !run_action {
                 return Ok(self.state(engine));
             }
