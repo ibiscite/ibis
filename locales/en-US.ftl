@@ -1982,6 +1982,17 @@ home-bib-damaged-at = The entry at line { $line } can’t be read, so Ibis leave
 home-check-document-help = Check citations in a document or in Python and Rust comments.
 home-reveal-file-help = Select the document in its folder.
 home-open-link-help = Open the link in your browser.
+home-mark-choose = Choose Reference…
+home-mark-choose-help = See the references that match this mark, or search for another.
+home-mark-fill = Fill In
+home-mark-fill-help = Write the citation on the line shown, in place of the mark.
+home-mark-use = Use This
+home-mark-ask = Which reference is “{ $words }”?
+home-mark-ask-empty = Which reference belongs here?
+home-mark-nothing = No reference matches “{ $words }”.
+home-mark-words = Author, title or year
+home-mark-search = Search
+home-mark-search-help = Search your references again. Separate several with a semicolon.
 home-fix-rename-help = Replace { $from } with { $to } on the line shown.
 home-check-library-help = Compare recently cited versions and check identifiers, names and free copies in this library.
 home-review-help = Review the changes before writing to the file.
@@ -2144,6 +2155,8 @@ home-check-damaged = The entry for { $key } can’t be read
 home-check-renamed = { $key } is now { $current }
 home-check-changed = { $key } changed since the references were saved
 home-check-title-changed = { $key } is now titled “{ $current }” in your library. Refresh the citations in the document
+home-check-mark = Citation to fill in: “{ $current }”
+home-check-mark-empty = Citation to fill in
 home-check-without-pdf =
     { $count ->
         [one] No PDF for { $keys }
@@ -2365,6 +2378,43 @@ home-new-works-ask = { $count ->
    *[other] Find newer works that cite the same references as “{ $label }”? OpenAlex gets the { $count } DOIs below and the dates to search, never the document, its name or your label.
 }
 home-new-works-searching = Looking for new related works…
+# A report on a grant, compared with the papers Crossref lists for the award number.
+home-grant-report = Compare with a Grant…
+home-grant-report-help = See which papers that name a grant are missing from this document.
+home-grant-ask = Find papers that name a grant and are missing from this document? Crossref gets the award number, and the funder’s DOI if you add it, never the document or its name.
+home-grant-number = Award number
+home-grant-bad-number = Enter one award number as the funder writes it, such as AB-42.
+home-grant-compare = Send Number and Compare
+home-grant-compare-help = Ask Crossref for papers that name this award and look for each in the document.
+home-grant-comparing = Looking for papers that name this grant…
+# Lines of `ibis grant-report` and its report in the window. $grant is the award number.
+grant-report-none = Crossref lists no paper for award { $grant }. Check how the funder writes the number.
+# Crossref sent papers, or has more, that Ibis couldn't match to the award.
+grant-report-unsure = Ibis found no paper that shows award { $grant } exactly, but can’t say that there is none.
+grant-report-compared = { $count ->
+    [one] The one paper Ibis could match to award { $grant } is in this report.
+   *[other] The { $count } papers Ibis could match to award { $grant } are in this report.
+}
+grant-report-all = { $count ->
+    [one] The one paper Crossref lists for award { $grant } is in this report.
+   *[other] All { $count } papers Crossref lists for award { $grant } are in this report.
+}
+# $listed is how many papers Crossref lists in all.
+grant-report-missing = { $count ->
+    [one] { $count } of { $listed } papers Crossref lists for award { $grant } is missing from this report.
+   *[other] { $count } of { $listed } papers Crossref lists for award { $grant } are missing from this report.
+}
+grant-report-limits = Crossref knows only the awards that publishers sent it, so its list can lack papers. Different funders can use the same number.
+grant-report-incomplete = Crossref lists more papers than Ibis read. Add the funder’s DOI after the number to narrow the list, as in AB-42 funder:10.13039/501100001659.
+grant-report-unmatched = { $count ->
+    [one] Crossref sent { $count } more paper that Ibis couldn’t match: its award number or funder is written differently, or its record is incomplete.
+   *[other] Crossref sent { $count } more papers that Ibis couldn’t match: the award number or funder is written differently, or the record is incomplete.
+}
+grant-report-unread = Ibis couldn’t read all references of this report, so a paper it cites may be listed as missing.
+grant-report-unresolved = { $count ->
+    [one] { $count } citation in the report isn’t in your library, so its paper may be listed as missing.
+   *[other] { $count } citations in the report aren’t in your library, so their papers may be listed as missing.
+}
 # Lines of `ibis open-access`. $version is Unpaywall's word for the copy, such as acceptedVersion.
 online-oa-free = { $doi } — A free copy ({ $version }): { $url } Check that the full text is the version you cite.
 online-oa-closed = { $doi } — Unpaywall knows this work but found no free copy.
@@ -2446,7 +2496,7 @@ home-pages-saved =
     }
 home-pages-changed = The document, library or an attached file changed since this review, so nothing was saved. Review the pages again.
 home-pages-apply = To write a copy, run the command again with --apply and an ID for each page you checked, and --to with a new file.
-home-pages-limits = Only a quotation beside its citation can be matched, and only with an attached file that has printed page numbers. Attach the replacement as the reference’s only version. Word and OpenDocument files can be reviewed but not corrected here, and included files aren’t reviewed. Keep the copy beside the original so its links to other files work.
+home-pages-limits = Only a quotation beside its citation can be matched, and only with an attached file that has printed page numbers. Attach the replacement as the reference’s only version. Text boxes, citations you changed by hand and included files aren’t corrected. Keep the copy beside the original so its links to other files work.
 # $key is a citation key, $page the page cited and $why one of the reasons below.
 home-pages-unresolved = { $key }, page { $page }: { $why }
 # $pages lists the printed pages found.
@@ -2461,7 +2511,6 @@ home-pages-unknown = The attached file has no printed page number for the quotat
 home-pages-several-places = The quotation or its page number appears in more than one place.
 home-pages-shortened = The quotation is shortened, edited or too short to match for certain.
 home-pages-unwritable = The page is written in a way Ibis can’t change safely.
-home-pages-document-kind = Correct this page in the document yourself.
 home-no-citations = Recent citations will appear here after you cite.
 home-history-off = Recent citation history is off.
 home-cited-group = { $document } · { $app }
@@ -2836,6 +2885,8 @@ cli-add-choose = several works fit these words. Add the one you mean by its iden
     { $works }
 cli-undo-ask = Remove “{ $title }” from { $name }? [y/N]
 cli-undo-say-yes = this would remove “{ $title }” from { $name }. Add --yes to remove it.
+cli-grant-sends = Crossref gets the award number. The report stays on this computer.
+cli-grant-sends-funder = Crossref gets the award number and the funder’s DOI. The report stays on this computer.
 cli-undo-kept = Nothing was removed.
 cli-no-attachment = '{ $key }' has no attachments.
 cli-several-attachments = '{ $key }' has several attachments. List them and use the id of one: ibis attachments { $key }{ $libraries }
@@ -3210,6 +3261,7 @@ cli-check-twice-in-set = The reference set holds this key twice
 cli-check-uncompared = The record couldn’t be compared with the reference set
 cli-check-renamed = An old key: the library now calls this reference { $current }
 cli-check-title-changed = The document has an old title: the library now calls it “{ $current }”
+cli-check-mark = Citation to fill in: “{ $words }”
 cli-check-without-pdf = No PDF: { $keys }
 cli-check-bib-case-duplicate = The bibliography has keys that differ only in letter case ({ $key } and { $current })
 cli-check-bib-not-closed = The bibliography has an entry on line { $line } that never closes
@@ -4307,6 +4359,8 @@ obsidian-add-to = Add to { $library }
 obsidian-cancel = Cancel
 # Quoting a reference's PDF, with the page the quotation is printed on.
 obsidian-quote-from-pdf = Quote from a reference’s PDF
+obsidian-fill-mark = Fill in the next citation
+obsidian-no-marks = This note has no [cite: …] marks to fill in.
 obsidian-insert-highlights = Insert highlights from Zotero
 obsidian-pick-highlights = Shift+Enter selects highlights. Enter inserts them.
 obsidian-all-highlights = Insert all highlights missing from this note
@@ -4717,6 +4771,13 @@ preview-original-ready = Keep these words selected. In another PDF, select the t
 preview-original-needed = Select the original passage in another PDF and choose “{ preview-use-original }”.
 preview-different-pdf = Choose the translation in a different PDF.
 preview-copy-with-citation = Copy Quotation
+# What several sources say about one question, as a Markdown list to paste into a note.
+preview-start-comparison = Start Comparison Note
+preview-add-to-comparison = Add to Comparison Note
+preview-comparison-copied = { $count ->
+    [one] Copied 1 passage for your note. In another PDF, select a passage and choose “{ preview-add-to-comparison }”.
+   *[other] Copied { $count } passages as a Markdown list. Paste it into your note.
+}
 preview-review-scan = Review recognized text
 preview-recognized = Recognized text
 preview-error-print = Couldn’t print this PDF
@@ -4826,6 +4887,8 @@ collection-empty = No cited items could be added to “{ $name }” in { $librar
 collection-saved = Created “{ $name }” in { $library }.
 collection-partial = “{ $name }” exists in { $library }. Check the items in Zotero. Some additions are unconfirmed.
 collection-unknown = Check Zotero for “{ $name }” in { $library }. Ibis couldn’t confirm creation.
+collection-undo = “{ $name }” is in Zotero. Undo moves it to Zotero’s trash. Its items stay.
+collection-undone = Moved the collection to Zotero’s trash. Its items stayed.
 collection-receipt = Collection { $key } · Confirmed { $added } of { $total }
 collection-members = Selected items · { $keys }
 collection-duplicates = Repeated citations, counted once · { $keys }
@@ -4833,6 +4896,7 @@ collection-unresolved = Unresolved citations, skipped · { $keys }
 cli-set-path = The project’s CSL-JSON set, or a manuscript with --collection
 cli-set-collection = Preview a collection named after the manuscript in the library from ibis libraries
 cli-set-cited = Compare KEY with recent citations on this computer. Use a new CSL-JSON file for the library version
+cli-set-undo = Move the collection that --confirm created to Zotero’s trash. Its items stay
 cli-set-confirm = Use the preview token to create the collection or save the reviewed reference
 
 record-journal = Journal Article
@@ -4994,7 +5058,7 @@ home-share-format = File Format
 home-share-pdfs = Include PDFs and other attached files
 home-share-files = Include Reference Files
 home-share-folder = Folder Instead of ZIP
-home-share-continue = Continue Without Them
+home-share-continue = Continue With the Rest
 home-share-file = Reference File
 home-share-bundle = Pack
 home-share-limit = Choose up to { $count } references at a time.

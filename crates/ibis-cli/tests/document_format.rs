@@ -32,7 +32,8 @@ impl Folder {
         let engine = Engine::new()
             .unwrap()
             .without_file_watches()
-            .with_document_reader(env!("CARGO_BIN_EXE_ibis").into());
+            .with_document_reader(env!("CARGO_BIN_EXE_ibis").into())
+            .with_pdf_reader(ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into()));
         engine
             .open_file_id(&root.join("refs.bib"), &Cancellation::default())
             .unwrap();
@@ -731,4 +732,230 @@ fn a_word_brief_gets_words_own_table_of_authorities_fields_in_a_copy() {
         serde_json::json!({"outcome": "refused", "reason": "already-marked"})
     );
     assert!(!folder.path("twice.docx").exists());
+}
+
+/// A replaced exhibit moves pages in Word and OpenDocument too: in typed
+/// markers and in what Word or Writer keeps up to date, in the text and in
+/// notes. The original stays, and a later refresh finds nothing to change.
+#[test]
+fn a_moved_page_is_corrected_in_a_word_or_opendocument_copy() {
+    use ibis_engine::{
+        Field, FieldCite, FieldSet, FieldsApp, FieldsRequest, FieldsResult, PagesRequest, PagesResult, UnresolvedReason,
+    };
+    let folder = Folder::new();
+    let pdf = ibis_sources::pdf::invented::invented_pdf(
+        &[
+            "Invented cover.",
+            "Inserted map.",
+            "Inserted key.",
+            "The tide turns at dawn by the wall.",
+            "Lamps burn blue all night here.",
+            "Gulls sleep under the old",
+            "harbor bridge in spring.",
+        ],
+        Some(&[(0, Some("D"), "", 1)]),
+    );
+    std::fs::write(folder.path("atlas.pdf"), pdf).unwrap();
+    let library = "@book{atlas2026, author = {Lee, Ada}, title = {An Invented Atlas}, year = {2026}, \
+                   file = {Invented atlas:atlas.pdf:application/pdf}}\n";
+    std::fs::write(folder.path("exhibits.bib"), library).unwrap();
+    folder
+        .engine
+        .open_file_id(&folder.path("exhibits.bib"), &Cancellation::default())
+        .unwrap();
+    let fields = |app, style: &str, code: String, text: String, set| {
+        let request = FieldsRequest {
+            app,
+            places: None,
+            adopt_zotero: false,
+            current_library: false,
+            prefs: None,
+            style: Some(style.into()),
+            default_style: false,
+            locale: None,
+            fields: vec![Field {
+                id: "one".into(),
+                code,
+                text,
+                note: 0,
+                endnote: false,
+                fixed: false,
+                held: false,
+                set,
+            }],
+        };
+        match folder
+            .engine
+            .document_fields(&request, &Cancellation::default())
+            .unwrap()
+        {
+            FieldsResult::Refreshed(answer) => answer.edits,
+            other => panic!("{other:?}"),
+        }
+    };
+    let cite = |app, style: &str, page: &str| {
+        let set = FieldSet::Citation(vec![FieldCite {
+            item: ibis_engine::request::ItemSelector::Key("atlas2026".into()),
+            record: None,
+            locator: serde_json::from_value(serde_json::json!({"term": "page", "value": page})).unwrap(),
+            prefix: String::new(),
+            suffix: String::new(),
+            suppress_author: false,
+        }]);
+        let edit = fields(app, style, String::new(), String::new(), Some(set)).remove(0);
+        (edit.code, edit.text)
+    };
+    let escaped = |code: &str| code.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
+    let word = |(code, shown): &(String, String)| {
+        let code = escaped(code);
+        // Word splits a long code, and what it shows, over several runs.
+        let (start, end) = code.split_at(code.find("citationItems").unwrap());
+        let (author, rest) = shown.split_at(4);
+        format!(
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve">{start}</w:instrText></w:r><w:r><w:instrText xml:space="preserve">{end}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">{author}</w:t></w:r><w:r><w:t xml:space="preserve">{rest}</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#
+        )
+    };
+    let mark = |(code, shown): &(String, String)| {
+        let code = escaped(code);
+        format!(
+            r#"<text:reference-mark-start text:name="{code}"/><text:span text:style-name="T1">{shown}</text:span><text:reference-mark-end text:name="{code}"/>"#
+        )
+    };
+    let (tide, lamps, gulls) = (
+        "“The tide turns at dawn” ",
+        "“Lamps burn blue all night” ",
+        "“Gulls sleep under the old harbor bridge” ",
+    );
+    let text = |text: &str| format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#);
+    for (app, name) in [(FieldsApp::Word, "docx"), (FieldsApp::Libreoffice, "odt")] {
+        for style in ["apa", "ieee"] {
+            let one = cite(app, style, "2");
+            let range = cite(app, style, "4–5");
+            let mut own = cite(app, style, "2");
+            own.1 = own.1.replace("p. 2", "see p. 2");
+            let document = folder.path(&format!("{style}.{name}"));
+            let bytes = if name == "docx" {
+                let body = format!(
+                    r#"<w:p>{}{}{}</w:p><w:p>{}<w:r><w:footnoteReference w:id="2"/></w:r></w:p><w:p>{}{}</w:p><w:p>{}{}</w:p>"#,
+                    text(tide),
+                    word(&one),
+                    text(&format!(
+                        " &amp; {tide}[see @atlas2026, p. 2] and {lamps}[@atlas2026, p. 3]."
+                    )),
+                    text("A note"),
+                    text(gulls),
+                    word(&range),
+                    text(tide),
+                    word(&own),
+                );
+                let note = format!(
+                    r#"<w:footnote w:id="2"><w:p>{}</w:p></w:footnote>"#,
+                    text(&format!("{lamps}[@atlas2026, p. 3]"))
+                );
+                docx_with_notes(&body, &note)
+            } else {
+                odt(&format!(
+                    r#"<text:p>{tide}{} &amp; {tide}[see @atlas2026, p. 2] and {lamps}[@atlas2026, p. 3].</text:p><text:p>A note<text:note><text:note-citation>1</text:note-citation><text:note-body><text:p>{lamps}[@atlas2026, p. 3]</text:p></text:note-body></text:note></text:p><text:p>{gulls}{}</text:p><text:p>{tide}{}</text:p>"#,
+                    mark(&one),
+                    mark(&range),
+                    mark(&own)
+                ))
+            };
+            std::fs::write(&document, &bytes).unwrap();
+            let ask = |apply: Vec<String>, output: Option<PathBuf>| {
+                let request = PagesRequest {
+                    document: document.clone(),
+                    apply,
+                    output,
+                };
+                let answer = folder.engine.correct_pages(&request, &Cancellation::default());
+                answer.unwrap().value
+            };
+            let PagesResult::Review(review) = ask(Vec::new(), None) else {
+                panic!()
+            };
+            let moved: Vec<_> = (review.corrections.iter())
+                .map(|page| (page.from.as_str(), page.to.as_str(), page.after.as_str()))
+                .collect();
+            let (first, last) = if style == "apa" {
+                ("(Lee, 2026, p. 4)", "(Lee, 2026, pp. 6–7)")
+            } else {
+                ("[1, p. 4]", "[1, pp. 6–7]")
+            };
+            assert_eq!(
+                moved,
+                [
+                    ("2", "4", first),
+                    ("2", "4", "[see @atlas2026, p. 4]"),
+                    ("3", "5", "[@atlas2026, p. 5]"),
+                    ("4–5", "6–7", last),
+                    ("3", "5", "[@atlas2026, p. 5]"),
+                ],
+                "{name} {style} {:?}",
+                review.unresolved
+            );
+            // The words the person changed are theirs.
+            let left: Vec<_> = review.unresolved.iter().map(|page| page.reason).collect();
+            assert_eq!(left, [UnresolvedReason::Unwritable], "{name} {style}");
+
+            // All but the third.
+            let chosen: Vec<_> = [0, 1, 3, 4].map(|at: usize| review.corrections[at].id.clone()).into();
+            let output = folder.path(&format!("{style}-pages.{name}"));
+            let PagesResult::Written(copy) = ask(chosen, Some(output.clone())) else {
+                panic!("{name} {style}")
+            };
+            assert_eq!((copy.applied.len(), copy.left), (4, 1));
+            assert_eq!(std::fs::read(&document).unwrap(), bytes);
+            let parts = |path: &Path| {
+                let mut archive = ZipArchive::new(Cursor::new(std::fs::read(path).unwrap())).unwrap();
+                (0..archive.len())
+                    .map(|index| {
+                        let mut part = String::new();
+                        archive.by_index(index).unwrap().read_to_string(&mut part).unwrap();
+                        part
+                    })
+                    .collect::<String>()
+            };
+            // Apart from the code's split, only the pages differ from what
+            // citing those pages would have written.
+            let fresh = |page: &str, old: &(String, String)| {
+                let (code, shown) = cite(app, style, page);
+                let same = |code: &str| {
+                    let json = code[code.find('{').unwrap()..].to_owned();
+                    let mut json = serde_json::Deserializer::from_str(&json)
+                        .into_iter::<serde_json::Value>()
+                        .next()
+                        .unwrap()
+                        .unwrap();
+                    json.as_object_mut().unwrap().remove("citationID");
+                    // Each answer names its own session.
+                    json["ibisStyle"]["session"].take();
+                    json
+                };
+                let new = parts(&output).replace("&quot;", "\"").replace("&amp;", "&");
+                // Join what Word split.
+                let new = new.replace("</w:instrText></w:r><w:r><w:instrText xml:space=\"preserve\">", "");
+                let id = own_name(&old.0);
+                let at = new.find(&id).unwrap();
+                let start = new[..at].rfind("CSL_CITATION").unwrap();
+                assert_eq!(same(&new[start..]), same(&code), "{name} {style}");
+                let changed = &new[start..new[start..].find("<").unwrap() + start];
+                let changed = changed.split("\"/>").next().unwrap();
+                let whole = format!("{}{changed}", &old.0[..old.0.find("CSL_CITATION").unwrap()]);
+                let edits = fields(app, style, whole, shown, None);
+                assert!(edits.is_empty(), "{edits:?}");
+            };
+            fresh("4", &one);
+            fresh("6–7", &range);
+            let shown = text_of(&output).join("\n");
+            assert!(shown.contains("[see @atlas2026, p. 4] and “Lamps burn blue all night” [@atlas2026, p. 3]."));
+            assert!(shown.contains(&own.1), "{shown}");
+        }
+    }
+}
+
+/// The citation's own name, as its instruction writes it.
+fn own_name(code: &str) -> String {
+    let at = code.find("\"citationID\"").unwrap();
+    code[at..].split_inclusive('"').take(4).collect()
 }

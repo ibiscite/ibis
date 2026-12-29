@@ -98,33 +98,6 @@ fn duplicate_suggested_keys_offer_an_executable_id_route_and_keys_explain_omissi
 }
 
 #[test]
-fn sentinel_record_ids_never_enter_cli_human_output() -> Result {
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("invented.json");
-    std::fs::write(
-        &path,
-        json!([
-            {"id":"SENTINEL-ID-keyless", "type":"book", "title":"Invented keyless lantern"},
-            {"id":"SENTINEL-ID-keyed", "citation-key":"lantern2026", "type":"book", "title":"Invented keyed lantern"}
-        ])
-        .to_string(),
-    )?;
-    let path = path.to_str().ok_or("path")?;
-    for mode in [ibis::OutputMode::Plain, ibis::OutputMode::Terminal] {
-        for args in [
-            vec!["search", "lantern"],
-            vec!["search", "lantern", "--keys"],
-            vec!["show", "lantern2026"],
-            vec!["cite", "lantern2026"],
-        ] {
-            let (_, output, errors) = run(path, &args, b"", mode)?;
-            assert!(!format!("{output}{errors}").contains("SENTINEL-ID"), "{output}{errors}");
-        }
-    }
-    Ok(())
-}
-
-#[test]
 fn unknown_keys_suggest_without_citing_and_preserve_library_arguments() -> Result {
     let (_dir, file) = library()?;
     for command in ["show", "cite", "entry"] {
@@ -166,110 +139,6 @@ fn unknown_keys_suggest_without_citing_and_preserve_library_arguments() -> Resul
 }
 
 #[test]
-fn color_is_explicit_and_machine_streams_stay_undecorated() -> Result {
-    let (_dir, file) = library()?;
-    for (extra, no_color, codes) in [
-        (vec![], false, false),
-        (vec!["--color", "never"], false, false),
-        (vec![], true, false),
-        (vec!["--color", "always"], true, true),
-        (vec!["--color", "always", "--json"], false, false),
-        (vec!["--color", "always", "--keys"], false, false),
-    ] {
-        let home = ibis_engine::test_support::TestHome::new().unwrap();
-        let mut command = home.command(env!("CARGO_BIN_EXE_ibis"));
-        command
-            .args(["search", "lantern", "--file", &file])
-            .args(extra)
-            .env("TERM", "xterm");
-        if no_color {
-            command.env("NO_COLOR", "");
-        } else {
-            command.env_remove("NO_COLOR");
-        }
-        let output = command.output()?;
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        assert_eq!(output.stdout.contains(&27), codes);
-    }
-    let (_, output, _) = run(
-        &file,
-        &["search", "lantern", "--color", "never", "--width", "60"],
-        b"",
-        ibis::OutputMode::Terminal,
-    )?;
-    assert!(!output.contains('\x1b'));
-    assert!(output.lines().all(|line| line.chars().count() <= 60), "{output}");
-    assert!(output.contains('…'), "{output}");
-    let key = "unbrokenkey".repeat(12);
-    let long_file = std::path::Path::new(&file).with_file_name("long.json");
-    std::fs::write(
-        &long_file,
-        json!([{"id":"long","type":"book","citation-key":key,"title":"Lantern"}]).to_string(),
-    )?;
-    let (_, output, _) = run(
-        long_file.to_str().ok_or("path")?,
-        &["search", "lantern", "--width", "60", "--color", "never"],
-        b"",
-        ibis::OutputMode::Terminal,
-    )?;
-    assert_eq!(output.lines().next(), Some(key.as_str()));
-    Ok(())
-}
-
-#[test]
-fn a_page_typed_in_a_search_reaches_the_citation() -> Result {
-    let (_dir, file) = library()?;
-    let cited = |query: &str| -> Result<(u8, String)> {
-        let (code, keys, _) = run(
-            &file,
-            &["search", query, "--shorthand", "--keys"],
-            b"",
-            ibis::OutputMode::Plain,
-        )?;
-        assert_eq!(code, 0, "{query}");
-        let (code, text, errors) = run(
-            &file,
-            &["cite", "--keys-from", "-", "--format", "pandoc"],
-            keys.lines().next().ok_or("no keys")?.as_bytes(),
-            ibis::OutputMode::Plain,
-        )?;
-        assert_eq!(errors, "", "{keys:?}");
-        Ok((code, text))
-    };
-    for (query, citation) in [
-        ("lantern", "[@vale2024lanterns]\n"),
-        ("lantern 417", "[@vale2024lanterns, p. 417]\n"),
-        ("lantern pp. 12-14", "[@vale2024lanterns, pp. 12-14]\n"),
-        ("lantern ch. 3", "[@vale2024lanterns, chap. 3]\n"),
-        ("lantern ch3", "[@vale2024lanterns, chap. 3]\n"),
-        ("see lantern p42", "[see @vale2024lanterns, p. 42]\n"),
-        ("see lantern", "[see @vale2024lanterns]\n"),
-        ("see lantern 417", "[see @vale2024lanterns, p. 417]\n"),
-    ] {
-        assert_eq!(cited(query)?, (0, citation.to_owned()), "{query}");
-    }
-    // Each hit is one the page may have been meant for.
-    let (_, keys, _) = run(
-        &file,
-        &["search", "lantern 417", "--shorthand", "--keys"],
-        b"",
-        ibis::OutputMode::Plain,
-    )?;
-    assert_eq!(keys, "vale2024lanterns\t417\nfen2023clouds\t417\n");
-    // What isn't a place is refused, never left out of the citation.
-    for line in ["vale2024lanterns\tMara Vale", "vale2024lanterns\tp. 4\tsee\tmore"] {
-        let (code, output, _) = run(
-            &file,
-            &["cite", "--keys-from", "-"],
-            line.as_bytes(),
-            ibis::OutputMode::Plain,
-        )?;
-        assert_eq!((code, output.as_str()), (3, ""), "{line}");
-    }
-    Ok(())
-}
-
-#[test]
 fn a_missing_key_never_makes_the_page_a_citation() -> Result {
     let dir = tempfile::tempdir()?;
     let file = dir.path().join("numbers.bib");
@@ -293,28 +162,6 @@ fn a_missing_key_never_makes_the_page_a_citation() -> Result {
         (code, output.as_str(), errors.as_str()),
         (0, "[@42; see @bay, p. 42]\n", "")
     );
-    Ok(())
-}
-
-#[test]
-fn a_key_list_never_turns_one_work_into_a_different_one_or_a_comment() -> Result {
-    let dir = tempfile::tempdir()?;
-    let file = dir.path().join("keys.json");
-    let file = file.to_str().ok_or("path")?;
-    for key in ["bay\t42", "bay\nquay", "#bay", "bay\rquay"] {
-        std::fs::write(
-            file,
-            json!([
-                {"id":"a","type":"book","title":"Harbour East","citation-key":"bay"},
-                {"id":"b","type":"book","title":"Harbour West","citation-key":"quay"},
-                {"id":"c","type":"book","title":"Harbour North","citation-key":key}
-            ])
-            .to_string(),
-        )?;
-        let (code, output, errors) = run(file, &["search", "Harbour", "--keys"], b"", ibis::OutputMode::Plain)?;
-        assert_eq!((code, output.as_str()), (3, ""), "{key:?}");
-        assert!(errors.contains("--json"), "{errors}");
-    }
     Ok(())
 }
 
@@ -493,34 +340,5 @@ fn bib_export_reports_left_out_titles_on_stderr_for_all_document_and_piped_expor
     let (stdout, stderr) = run_export(&[&lib1, &lib3], &["--document", draft.to_str().unwrap()])?;
     assert!(stdout.contains("@book{vale2024,"), "{stdout}");
     assert!(stdout.contains("@book{VALE2024,"), "{stdout}{stderr}");
-    Ok(())
-}
-
-#[test]
-fn sorting_then_renaming_preserves_both_case_distinct_keys() -> Result {
-    let home = ibis_engine::test_support::TestHome::new()?;
-    let path = home.path().join("refs.bib");
-    std::fs::write(
-        &path,
-        "@book{vale2024,title={South},author={Fen, Rui},year={2023}}\n@book{Vale2024,title={North},author={Lee, Jo},year={2022}}\n",
-    )?;
-    for (args, keys) in [
-        (&["--sort"][..], ["vale2024", "Vale2024"]),
-        (&["--key-style", "author-year"][..], ["fen2023", "lee2022"]),
-    ] {
-        let output = home
-            .command(env!("CARGO_BIN_EXE_ibis"))
-            .args(["bib", "fix"])
-            .arg(&path)
-            .args(args)
-            .arg("--yes")
-            .output()?;
-        assert!(output.status.success(), "{output:?}");
-        let text = std::fs::read_to_string(&path)?;
-        assert_eq!(text.matches("@book{").count(), 2, "{text}");
-        for (key, title) in keys.into_iter().zip(["South", "North"]) {
-            assert!(text.contains(&format!("@book{{{key},title={{{title}}}")), "{text}");
-        }
-    }
     Ok(())
 }

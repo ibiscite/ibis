@@ -408,6 +408,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `dead-link-check` | `dead_link_check` |
 | `archive-link` | `archive_link` |
 | `new-works` | — |
+| `grant-report` | — |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
 | `suggest-names` | `suggest_names` |
@@ -555,6 +556,13 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `MANUSCRIPT` | The draft in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
 | `--since DATE` | The first day of publication to include, as YYYY-MM-DD. |
 | `--label NAME` | Your name for this draft in the result. The file's name without one. Never sent. |
+
+**`ibis grant-report`**: Papers that name a grant and are missing from a report on it
+
+| Option | Does |
+| --- | --- |
+| `REPORT` | The report in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
+| `--grant NUMBER` | The award number, with ` funder:10.13039/ID` after it to require that funder. |
 
 **`ibis project`**: Check keys, append missing references or undo an append in one project's own `.bib`
 
@@ -715,6 +723,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--id ID_JSON` | Save a reference by the item id from search --json and mint a key if needed |
 | `--forget KEY` | Remove an old key from the set |
 | `--bibliography BIB_FILE` | Use this project's bibliography to avoid keys in use |
+| `--undo TOKEN` | Move the collection that --confirm created to Zotero’s trash. Its items stay |
 
 **`ibis entry`**: Print a reference's original BibTeX entry, with what it needs to stand alone
 
@@ -1342,6 +1351,10 @@ A year letter, as in `Moss, 2020a`, never decides: it is the document's, and
 both papers of that year are candidates.
 `ibis schema clues` lists both shapes.
 
+`ibis check` lists each `[cite: …]` mark a Markdown, LaTeX or Typst file still
+has. In the window, Check Document offers its matches and writes the chosen
+citation in place of the mark, with Undo.
+
 ### Online actions
 
 Turn on **Online actions** in **Settings › Libraries**, then each service
@@ -1462,6 +1475,20 @@ those OpenAlex doesn't have. In the window, choose **Find New Related Works…**
 after checking a document. It lists the DOIs and asks for a label and a date
 before anything is sent. The date can’t be later than today, and works dated
 later than today are never listed.
+
+`ibis grant-report report.docx --grant AB-42` lists the papers that name a grant
+in Crossref and are missing from a report on it. Papers are matched by DOI, then
+by title and first author, in the text and in its citations. Crossref gets the
+award number, and the funder’s DOI if you add it; the report and its name stay on this computer. Crossref knows only
+the awards publishers sent it, so its list can lack papers, and different
+funders can use one number: add the funder’s DOI after it to tell them apart, as
+in `"AB-42 funder:10.13039/501100001659"`. With `--json`, `complete` is false
+when Crossref had more papers than Ibis read, `unmatched` counts papers whose
+number or funder is written differently, and `references_read` is false when
+Ibis couldn’t read all of the report’s references. In Word and OpenDocument
+files, a title that stands only in a footnote, an endnote or a text box isn’t
+found. In the window, choose **Compare
+with a Grant…** after checking a document.
 
 `verify --online` reads the text on this computer and sends only what it finds
 there of references your library lacks, each to a service you have on:
@@ -1742,7 +1769,10 @@ Before it writes, Ibis reads the manuscript, library and attachments again. If
 one of them changed so that a chosen correction no longer holds, it writes
 nothing and you review again. The original is never changed and an existing
 file is never replaced. Copies are written for Markdown, Quarto, R Markdown,
-LaTeX and Typst. Word and OpenDocument files are reviewed only. Files the
+LaTeX, Typst, Word and OpenDocument. In Word and OpenDocument files the page
+changes in typed markers and in the live citations of Zotero and Ibis, in the
+text and in notes. A citation in a text box, one whose words were changed by
+hand, and one whose style doesn't print the page last are only listed. Files the
 manuscript includes are not reviewed. Keep the copy beside the original, as its
 links to other files stay as they are. In the Ibis window, check the document
 and choose **Review Moved Pages…**.
@@ -1786,6 +1816,12 @@ writes its records, `--file references.json` reads it back as a library, and
 existing key. Use `--id` with the item ID from `search --json` to give a
 keyless reference a project key. Use `--forget OLD_KEY` to remove an old key
 after reviewing a check finding.
+
+`ibis reference-set thesis.docx --collection LIBRARY_ID` shows the Zotero
+collection it would make from the references a manuscript cites, and which of
+them are not in Zotero. Add the printed `--confirm TOKEN` to make it. The
+`--undo TOKEN` printed then moves the collection to Zotero’s trash; its items
+stay. A collection someone has renamed or added to since is left alone.
 
 ### A project's own bibliography
 

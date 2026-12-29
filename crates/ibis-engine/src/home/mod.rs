@@ -5,8 +5,11 @@ mod card;
 mod checked_documents;
 mod cloud;
 pub(crate) mod document;
+#[path = "../online/grant_report/window.rs"]
+mod grant_report;
 mod library;
 mod live;
+mod marks;
 mod offers;
 mod pack_scope;
 mod references;
@@ -21,7 +24,7 @@ pub(crate) use checked_documents::CheckedDocuments;
 pub(crate) use library::Beside;
 pub use library::record_form;
 use offers::{Change, Memory, Offers};
-pub(crate) use offers::{Rename, Target};
+pub(crate) use offers::{Mark, Rename, Target};
 
 pub(crate) use references::clear_old_packs;
 
@@ -460,7 +463,12 @@ impl Session {
             // Only a form on screen can be answered, so nothing leaves that the person hasn't seen.
             Answered { .. } => matches!(
                 target,
-                Some(Target::NewWorks { shown: true, .. } | Target::FreeQuote { confirm: Some(_), .. })
+                Some(
+                    Target::NewWorks { shown: true, .. }
+                        | Target::GrantReport { shown: true, .. }
+                        | Target::FreeQuote { confirm: Some(_), .. }
+                        | Target::ChooseMark(_)
+                )
             ),
             SaveRevision { .. } => matches!(target, Some(Target::SaveRevision { .. })),
             // Only a review on screen has rows to tick.
@@ -887,13 +895,16 @@ impl Work {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
                 } => names_own(path),
-                Offered { .. } | SaveCorrections { .. } => matches!(
+                Offered { .. } | Answered { .. } | SaveCorrections { .. } => matches!(
                     &target,
                     Some(
                         Target::CompareSet { path, .. }
                             | Target::BackToCheck { path }
                             | Target::PageReview { path }
                             | Target::PageCorrections { path }
+                            | Target::GrantReport { path, .. }
+                            | Target::ChooseMark(Mark { path, .. })
+                            | Target::FillMark(Mark { path, .. }, _)
                     ) if names_own(path)
                 ),
                 UndoRename { .. } => true,
@@ -937,6 +948,8 @@ impl Work {
                 Some(Target::CompareSet { path, set }) => self.check_against(self.standing(&path)?, false, Some(&set)),
                 Some(Target::PageReview { path }) => self.review_pages(path),
                 Some(Target::Rename(rename)) => self.rename_key(rename),
+                Some(Target::ChooseMark(mark)) => self.choose_mark(mark),
+                Some(Target::FillMark(mark, shown)) => self.fill_mark(&mark, &shown),
                 Some(Target::FreeQuote {
                     path,
                     doi,
@@ -948,6 +961,7 @@ impl Work {
                 Some(Target::NewWorks {
                     path, dois, unresolved, ..
                 }) => self.ask_new_works(path, dois, unresolved, None),
+                Some(Target::GrantReport { path, .. }) => self.ask_grant(path, None),
                 _ => Err(self.words.get("home-report-changed")),
             },
             Answered { values, .. } => match target {
@@ -963,6 +977,8 @@ impl Work {
                     unresolved,
                     shown: true,
                 }) => self.new_works(path, dois, unresolved, &values),
+                Some(Target::GrantReport { path, shown: true }) => self.compare_grant(path, &values),
+                Some(Target::ChooseMark(mark)) => self.search_mark(mark, &values),
                 _ => Err(self.words.get("home-report-changed")),
             },
             CompareReply { path, reply } => self.compare_reply(&path, &reply),

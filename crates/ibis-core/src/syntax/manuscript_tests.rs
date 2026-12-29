@@ -817,3 +817,26 @@ fn places_lead_back_to_their_bytes() {
     };
     assert_eq!(places.offset(nowhere), None);
 }
+
+#[test]
+fn marks_are_read_from_prose_only() {
+    let marks = |kind, text: &str| -> Vec<(usize, String)> {
+        let read = scan(kind, text, &|| false);
+        for mark in &read.marks {
+            let (range, words) = left_mark_at(text, mark.place).unwrap();
+            assert!(text[range].ends_with(']') && words == mark.words);
+        }
+        (read.marks.into_iter())
+            .map(|mark| (mark.place.line, mark.words))
+            .collect()
+    };
+    let markdown = "Été [cite: Rivera, p. 4] and [@key].\n`[cite: code]` \\[cite: kept] <!-- [cite: hidden] -->\n\n[Cite:]\n[cite: @key] [cite: open\n";
+    assert_eq!(
+        marks(TextKind::Markdown, markdown),
+        [(1, "Rivera, p. 4".to_owned()), (4, String::new())]
+    );
+    let latex = "One [cite: Vale; Moss] % [cite: hidden]\n\\begin{verbatim}\n[cite: code]\n\\end{verbatim}\n";
+    assert_eq!(marks(TextKind::Latex, latex), [(1, "Vale; Moss".to_owned())]);
+    let typst = "= Title\nOne [cite: Vale] // [cite: hidden]\n";
+    assert_eq!(marks(TextKind::Typst, typst), [(2, "Vale".to_owned())]);
+}

@@ -134,6 +134,10 @@ pub enum PreviewAction {
     Resume,
     Copy,
     CopyWithCitation,
+    /// A new list of passages in Markdown, starting with this one.
+    StartComparison,
+    /// The passage added to that list, and the whole list copied.
+    AddToComparison,
     UseOriginal,
     CompareTranslation,
     Share,
@@ -148,9 +152,14 @@ pub enum PreviewAction {
 impl PreviewAction {
     /// Whether it ends in a citation, which needs a linked reference.
     pub fn cites(self) -> bool {
+        matches!(self, Self::Cite | Self::Add | Self::CiteSelection | Self::CiteThrough) || self.quotes()
+    }
+
+    /// Whether it copies the selected words with their citation.
+    pub fn quotes(self) -> bool {
         matches!(
             self,
-            Self::Cite | Self::Add | Self::CiteSelection | Self::CiteThrough | Self::CopyWithCitation
+            Self::CopyWithCitation | Self::StartComparison | Self::AddToComparison
         )
     }
 }

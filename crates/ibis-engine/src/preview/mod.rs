@@ -2,6 +2,7 @@
 //! gives each connection its own session. Only a completed open may install a new view.
 //! No methods here are exposed through public RPC, MCP, Word or shell dispatch.
 mod cache;
+mod comparison;
 pub mod contract;
 mod evidence;
 mod jobs;

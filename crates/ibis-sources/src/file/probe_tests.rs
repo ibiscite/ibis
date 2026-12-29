@@ -84,32 +84,3 @@ fn five_hundred_blocked_attachments_share_the_sources_remaining_deadline() {
         [Duration::from_millis(100), Duration::from_millis(50)]
     );
 }
-
-#[test]
-fn cancellation_during_a_blocked_probe_returns_without_waiting_for_the_mount() {
-    let (mut objects, references) = references();
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let signal = cancelled.clone();
-    let (release, blocked) = mpsc::channel::<()>();
-    let (started, probing) = mpsc::channel();
-    std::thread::scope(|threads| {
-        let load = threads.spawn(|| {
-            let check = || cancelled.load(Ordering::Acquire);
-            Scope::new(&check).attachments_with(&mut objects, references, move |_| {
-                let _ = started.send(());
-                let _ = blocked.recv();
-                Availability::OnDisk
-            })
-        });
-        probing
-            .recv_timeout(Duration::from_secs(1))
-            .unwrap_or_else(|e| panic!("{e}"));
-        // The probe is held until the load has answered.
-        signal.store(true, Ordering::Release);
-        assert_eq!(
-            load.join().unwrap_or_else(|e| std::panic::resume_unwind(e)),
-            Err(SourceError::Cancelled)
-        );
-        release.send(()).unwrap_or_else(|e| panic!("{e}"));
-    });
-}

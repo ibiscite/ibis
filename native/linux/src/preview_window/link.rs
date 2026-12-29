@@ -35,12 +35,9 @@ impl Reader {
         if let Some(window) = self.window.upgrade() {
             window.set_title(Some(title));
         }
-        self.authors.set_label(authors.as_deref().unwrap_or_default());
-        let year = match (authors, year) {
-            (Some(_), Some(year)) => format!("· {year}"),
-            (_, year) => year.unwrap_or_default(),
-        };
-        self.year.set_label(&year);
+        let byline = [authors, year].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        self.byline.set_label(&byline);
+        self.byline.set_visible(!byline.is_empty());
         self.scroll.update_property(&[gtk::accessible::Property::Label(title)]);
         self.can_cite.set(cite);
         self.zotero.set_visible(zotero);

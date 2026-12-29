@@ -16,6 +16,7 @@ mod docx;
 mod links;
 mod markup;
 mod odt;
+mod pages;
 mod xml;
 
 /// The largest office file read.
@@ -75,12 +76,14 @@ struct Edits {
 
 /// Every paragraph of the document, the body's first and in order.
 fn paragraphs(archive: &mut archive::Archive<'_>) -> Result<(Kind, Vec<Paragraph>), Refusal> {
-    frames(archive).map(|(kind, frames)| (kind, frames.paragraphs))
+    frames(archive, false).map(|(kind, frames)| (kind, frames.paragraphs))
 }
 
-fn frames(archive: &mut archive::Archive<'_>) -> Result<(Kind, xml::Frames), Refusal> {
+/// With `sources`, where each piece of text is written too.
+fn frames(archive: &mut archive::Archive<'_>, sources: bool) -> Result<(Kind, xml::Frames), Refusal> {
     let kind = kind(archive)?;
     let mut frames = xml::Frames::default();
+    frames.pieces = sources.then(Vec::new);
     match kind {
         Kind::Docx => docx::scan(archive, &mut frames)?,
         Kind::Odt => odt::scan(archive, &mut frames)?,
@@ -94,12 +97,29 @@ struct Read {
     scan: OfficeScan,
     /// Each body citation's paragraph and bytes.
     spans: Vec<(usize, usize, usize)>,
+    /// The same for those in notes and text boxes.
+    aside: Vec<(usize, usize, usize)>,
+    /// Each live citation of the scan.
+    live: Vec<xml::LiveField>,
+    files: Vec<String>,
+    pieces: Vec<xml::Piece>,
     bibliography: Option<usize>,
 }
 
 fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
+    read_with(bytes, online_links, false)
+}
+
+fn read_with(bytes: &[u8], online_links: bool, sources: bool) -> Result<Read, Refusal> {
     let mut archive = archive::Archive::open(bytes)?;
-    let (kind, xml::Frames { paragraphs, live, .. }) = frames(&mut archive)?;
+    let (kind, frames) = frames(&mut archive, sources)?;
+    let xml::Frames {
+        paragraphs,
+        live,
+        files,
+        pieces,
+        ..
+    } = frames;
     let mut read = Read {
         paragraphs: Vec::new(),
         scan: OfficeScan {
@@ -113,6 +133,10 @@ fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
             placed: false,
         },
         spans: Vec::new(),
+        aside: Vec::new(),
+        live: Vec::new(),
+        files,
+        pieces: pieces.unwrap_or_default(),
         bibliography: None,
     };
     if online_links {
@@ -177,6 +201,9 @@ fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
                         read.spans.push((index, marker.start, marker.end));
                     } else {
                         read.scan.left.push(place(marker.start, marker.end));
+                        if matches!(paragraph.part, Part::Note | Part::TextBox) {
+                            read.aside.push((index, marker.start, marker.end));
+                        }
                     }
                     if let Some(cited) = cited(&mut read.scan, paragraph.part) {
                         cited.push(OfficeCited {
@@ -207,7 +234,7 @@ fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
             }
         }
     }
-    live_citations(&mut read.scan, &paragraphs, live, markers_left, references_left)?;
+    read.live = live_citations(&mut read.scan, &paragraphs, live, markers_left, references_left)?;
     read.scan.placed = read.bibliography.is_some();
     read.paragraphs = paragraphs;
     Ok(read)
@@ -230,7 +257,8 @@ fn live_citations(
     mut fields: Vec<xml::LiveField>,
     citations_left: usize,
     mut works_left: usize,
-) -> Result<(), Refusal> {
+) -> Result<Vec<xml::LiveField>, Refusal> {
+    let mut kept = Vec::new();
     if fields.len() > citations_left {
         return Err(Refusal::TooLarge);
     }
@@ -278,8 +306,9 @@ fn live_citations(
                 ibis_core::contract::TextKind::Markdown,
             ),
         });
+        kept.push(field);
     }
-    Ok(())
+    Ok(kept)
 }
 
 /// The works a live citation's code names, unless it is damaged.
@@ -329,6 +358,8 @@ fn works(code: &str) -> Option<Vec<LiveWork>> {
         })
         .collect()
 }
+
+pub(super) use pages::{review as review_pages, write as write_pages};
 
 /// What the parent sees of the document: its kind, body citations, problems
 /// and markers left outside the body.
