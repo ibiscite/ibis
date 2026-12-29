@@ -2560,13 +2560,13 @@ private extension PickerIntent {
 
     // Later typing retires the delivery but keeps the row choice.
     var choosesRow: Bool {
-        if case .enter(.some, _, _, _, false, _, _, _) = self { return true }
+        if case .enter(.some, _, _, _, false, _, _) = self { return true }
         return false
     }
 
     /// The input a press was made at.
     var press: UInt64? {
-        if case let .enter(_, _, _, press, _, _, _, _) = self { return press }
+        if case let .enter(_, _, _, press, _, _, _) = self { return press }
         return nil
     }
 
