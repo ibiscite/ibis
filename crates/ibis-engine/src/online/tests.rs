@@ -3306,7 +3306,7 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
         let read = |account: ibis_os::secrets::Account<'_>| {
             Ok((crate::service::accounts::UPLOADS[slot].store == account).then(|| token.to_owned()))
         };
-        let rows = pack.upload.review(true, words, read).unwrap();
+        let rows = pack.upload.review(true, words, &cancel, read).unwrap();
         assert!(!serde_json::to_string(&rows).unwrap().contains(token));
         // Accounts nobody added are not offered.
         assert_eq!(rows.len(), 1);
@@ -3331,7 +3331,7 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
 
     let mut blocked = crate::service::UploadPlan::default();
     let offline = blocked
-        .review(false, words, |_| panic!("offline review read a key"))
+        .review(false, words, &cancel, |_| panic!("offline review read a key"))
         .unwrap();
     assert!(offline.iter().all(|offer| offer.confirmation.is_none()));
     for (error, reason) in [
@@ -3339,13 +3339,15 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
         (ibis_os::secrets::SecretError::Denied, "reason-store-denied"),
     ] {
         let rows = blocked
-            .review(true, words, |_| Err(crate::service::accounts::store_error(error)))
+            .review(true, words, &cancel, |_| {
+                Err(crate::service::accounts::store_error(error))
+            })
             .unwrap();
         // One password store is locked once, not once for each account.
         assert_eq!(rows.len(), 1);
         assert!(rows[0].confirmation.is_none() && rows[0].review == words.get(reason));
     }
-    let nobody = blocked.review(true, words, |_| Ok(None)).unwrap();
+    let nobody = blocked.review(true, words, &cancel, |_| Ok(None)).unwrap();
     assert_eq!(nobody.len(), 1);
     assert_eq!(nobody[0].review, words.get("home-upload-setup"));
     let (plan, id) = prepare(0, "invented-token");
@@ -3552,8 +3554,11 @@ fn no_answer_about_an_upload_holds_its_token() {
             .unwrap();
         let mut said = format!("{:?} {}", review.preview, json!(review.preview));
         if change {
-            // The same length: only what the file system knows gives it away.
+            // The same file, length and time: only what it holds gives it away.
+            let modified = std::fs::metadata(&pdf).unwrap().modified().unwrap();
             std::fs::write(&pdf, b"%PDF-1.7\ninvented two\n").unwrap();
+            let file = std::fs::File::options().write(true).open(&pdf).unwrap();
+            file.set_modified(modified).unwrap();
         }
         match review.send_with(engine, &cancel, |_| Ok(Some(token.to_owned()))) {
             Ok(sent) => said.push_str(&format!("{sent:?}")),

@@ -12,7 +12,12 @@ impl Work {
             return Ok(Vec::new());
         }
         let offers = plan
-            .review(self.engine.online_actions_enabled(), self.words, accounts::read)
+            .review(
+                self.engine.online_actions_enabled(),
+                self.words,
+                &self.cancel,
+                accounts::read,
+            )
             .map_err(|error| self.words.error(error))?;
         if offers.iter().any(|offer| offer.confirmation.is_some()) {
             self.progress.update(|job, _| job.upload = Some(plan));
