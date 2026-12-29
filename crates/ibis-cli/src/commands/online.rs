@@ -57,7 +57,8 @@ pub(super) fn declare_grant_report(method: Method, subcommand: Command) -> Comma
     subcommand
         .after_help(
             "Crossref lists the papers that name the award number. Ibis looks for each in the report by DOI,\n\
-             by title and among the references it cites, on this computer. Only the number is sent.\n\n\
+             by title and among the references it cites, on this computer. Crossref gets the\n\
+             number, and the funder’s DOI if you add it.\n\n\
              Example:\n  ibis grant-report report.docx --grant \"AB-42 funder:10.13039/501100001659\"",
         )
         .arg(
@@ -71,10 +72,22 @@ pub(super) fn declare_grant_report(method: Method, subcommand: Command) -> Comma
 }
 
 pub(super) fn grant_report<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
-    let Run { args, .. } = run;
+    let Run { args, matches, .. } = run;
+    let document = chosen(args, "document")?;
+    let grant = args.get_one::<String>("grant");
+    // Said before it goes, and never among a program's lines.
+    if !matches.get_flag("json") {
+        let funder = grant.is_some_and(|grant| grant.contains(" funder:"));
+        let id = if funder {
+            "cli-grant-sends-funder"
+        } else {
+            "cli-grant-sends"
+        };
+        eprintln!("{}", cli(id, &[]));
+    }
     Ok(Step::Ask(json!({
-        "document": chosen(args, "document")?,
-        "grant": args.get_one::<String>("grant"),
+        "document": document,
+        "grant": grant,
     })))
 }
 

@@ -1,7 +1,9 @@
 //! The papers that name a grant, set against a report on it. Crossref gets the
-//! award number alone. The report is read and compared on this computer.
+//! award number, and the funder's DOI where the person adds it. The report is
+//! read and compared on this computer.
 use super::grant::Grant;
-use super::{Answer, GrantMatch, Kind, LookupChoice, answer, doi_path, lookup_crossref, manuscript_inputs, not_found};
+use super::{Answer, GrantMatch, Kind, LookupChoice, answer, doi_path, lookup_crossref, manuscript_inputs};
+use crate::service::document::CheckResult;
 use crate::{Cancellation, Engine};
 use ibis_core::contract::settings::OnlineService;
 use ibis_core::contract::{Csl, EngineError, ErrorCode, LibraryObject, MAX_TEXT_BYTES};
@@ -46,6 +48,12 @@ pub struct GrantReportResult {
     pub missing: Vec<GrantPaper>,
     /// Citations in the report that no open library explains.
     pub unresolved_citations: usize,
+    /// Papers Crossref sent whose number or funder is written differently, or
+    /// whose record can't be used. They may belong to the grant.
+    pub unmatched: usize,
+    /// False when some of the report's references couldn't be read, so a paper
+    /// it cites can be among the missing.
+    pub references_read: bool,
     /// False when Crossref had more papers than Ibis read.
     pub complete: bool,
 }
@@ -57,6 +65,7 @@ pub(super) struct Report {
     dois: BTreeSet<String>,
     cited: Vec<Description>,
     unresolved: usize,
+    whole: bool,
 }
 
 impl Report {
@@ -66,8 +75,13 @@ impl Report {
         }
         let (lines, _) = engine.plain_lines(path, MAX_TEXT_BYTES as u64, cancel)?;
         let mut report = Self::of(&lines);
+        let check = engine.check_with_links(path, cancel)?;
+        report.whole = matches!(&check.result, CheckResult::Checked(checked)
+            if checked.read.complete
+                && checked.read.unread_files.is_empty()
+                && checked.read.unread_bibliography.is_empty());
         // What a live citation or a key stands for is in the library, not in the text.
-        if let Some(cited) = engine.check_with_links(path, cancel)?.online {
+        if let Some(cited) = check.online {
             report.unresolved = cited.unresolved;
             report.dois = manuscript_inputs(&cited, Kind::Doi, cancel)?
                 .into_iter()
@@ -94,6 +108,7 @@ impl Report {
             dois: BTreeSet::new(),
             cited: Vec::new(),
             unresolved: 0,
+            whole: true,
         }
     }
 
@@ -113,7 +128,7 @@ impl Report {
         self.text.match_indices(doi).any(|(at, _)| {
             let mut after = self.text[at + doi.len()..].chars();
             match after.next() {
-                Some('.') => !after.next().is_some_and(char::is_alphanumeric),
+                Some('.' | ':' | '(') => !after.next().is_some_and(char::is_alphanumeric),
                 Some(next) => !next.is_alphanumeric() && !"-_/".contains(next),
                 None => true,
             }
@@ -159,7 +174,7 @@ pub(crate) fn grant_report(
         )
         .chain(result.notes())
         .collect();
-    let findings = !result.missing.is_empty() || !result.complete || result.listed == 0;
+    let findings = !result.missing.is_empty() || !result.complete || result.unmatched > 0 || result.listed == 0;
     answer(result, lines.join("\n"), findings)
 }
 
@@ -171,37 +186,43 @@ pub(crate) fn compare(
 ) -> Result<GrantReportResult, EngineError> {
     let http = engine.online_http(cancel)?;
     http.require(OnlineService::Crossref)?;
-    let grant = Grant::parse(grant.trim().trim_start_matches("grant:"))?;
+    let grant = Grant::parse(grant)?;
     let report = Report::read(engine, document, cancel)?;
-    let none = not_found();
-    let (papers, complete) = match lookup_crossref::by_grant(&http, &grant) {
-        Err(error) if (error.code, error.reason) == (none.code, none.reason) => (Vec::new(), true),
-        found => found?,
-    };
-    let listed = papers.len();
-    let missing = (papers.into_iter())
-        .filter_map(|paper| missing(&report, paper))
-        .collect();
+    let found = lookup_crossref::by_grant(&http, &grant)?;
+    let (mut listed, mut unmatched, mut lacks) = (0, found.unmatched, Vec::new());
+    for paper in found.choices {
+        let Some((csl, paper)) = read(paper) else {
+            unmatched += 1;
+            continue;
+        };
+        listed += 1;
+        if !report.has(&paper.doi, &csl) {
+            lacks.push(paper);
+        }
+    }
     Ok(GrantReportResult {
         grant: grant.number,
         listed,
-        missing,
+        missing: lacks,
         unresolved_citations: report.unresolved,
-        complete,
+        unmatched,
+        references_read: report.whole,
+        complete: found.complete,
     })
 }
 
-fn missing(report: &Report, paper: LookupChoice) -> Option<GrantPaper> {
+fn read(paper: LookupChoice) -> Option<(Csl, GrantPaper)> {
     let csl: Csl = serde_json::from_value(paper.record).ok()?;
     let text = |field: &str| csl.get(field).and_then(|value| value.as_str()).map(str::to_owned);
     let doi = text("DOI")?;
-    (!report.has(&doi, &csl)).then(|| GrantPaper {
+    let paper = GrantPaper {
         title: text("title").unwrap_or_else(|| doi.clone()),
         container: text("container-title"),
         year: ibis_core::summary::issued_year(csl.get("issued")).map(Into::into),
         grants: paper.grants,
         doi,
-    })
+    };
+    Some((csl, paper))
 }
 
 fn say(id: &str, args: &[(&str, &str)], count: usize) -> String {
@@ -233,7 +254,9 @@ impl GrantPaper {
 impl GrantReportResult {
     pub(crate) fn summary(&self) -> String {
         let id = match (self.listed, self.missing.len()) {
-            (0, _) => "grant-report-none",
+            (0, _) if self.unmatched == 0 && self.complete => "grant-report-none",
+            (0, _) => "grant-report-unsure",
+            (_, 0) if self.unmatched > 0 || !self.complete => "grant-report-compared",
             (_, 0) => "grant-report-all",
             _ => "grant-report-missing",
         };
@@ -254,6 +277,12 @@ impl GrantReportResult {
         let mut notes = vec![say("grant-report-limits", &[], 0)];
         if !self.complete {
             notes.push(say("grant-report-incomplete", &[], 0));
+        }
+        if self.unmatched > 0 {
+            notes.push(say("grant-report-unmatched", &[], self.unmatched));
+        }
+        if !self.references_read && !self.missing.is_empty() {
+            notes.push(say("grant-report-unread", &[], 0));
         }
         if self.unresolved_citations > 0 {
             notes.push(say("grant-report-unresolved", &[], self.unresolved_citations));

@@ -1045,3 +1045,21 @@ fn search_reuses_cached_pages_and_keeps_guesses_separate() {
         "{refused}"
     );
 }
+
+#[test]
+fn a_grant_report_says_what_goes_to_crossref_before_it_does() {
+    let home = Home::new();
+    let library = home.library("refs.bib");
+    let report = home.library("report.md");
+    let ask = |grant: &str, more: &[&str]| {
+        let [report, file] = [&report, &library].map(|path| path.to_str().unwrap());
+        let args = [&["grant-report", report, "--grant", grant, "--file", file], more].concat();
+        home.run(&args)
+    };
+    let (_, _, stderr) = ask("AB-42", &[]);
+    assert!(stderr.starts_with("Crossref gets the award number. "), "{stderr}");
+    let (_, _, stderr) = ask("AB-42 funder:10.13039/999992", &[]);
+    assert!(stderr.contains("and the funder’s DOI"), "{stderr}");
+    let (_, _, stderr) = ask("AB-42", &["--json"]);
+    assert!(!stderr.contains("Crossref gets"), "{stderr}");
+}

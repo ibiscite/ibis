@@ -2597,6 +2597,13 @@ fn a_document_is_compared_with_a_grant_after_the_window_says_what_goes_out() {
             value: number.into(),
         }]
     };
+    assert!(ask.message.contains("the funder’s DOI if you add it"));
+    // The first offer only shows the form, so an answer to it sends nothing.
+    let early = fixture.run(HomeWork::Answered {
+        offer: offer(action.unwrap()),
+        values: answer("AB-42").to_vec(),
+    });
+    assert!(early.result.is_none(), "{}", early.status);
     // A number that can't be asked about gives the form back.
     let again = fixture.report(HomeWork::Answered {
         offer: ask.form.unwrap().offer,

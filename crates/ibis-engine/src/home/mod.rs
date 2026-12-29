@@ -482,7 +482,7 @@ impl Session {
                 target,
                 Some(
                     Target::NewWorks { shown: true, .. }
-                        | Target::GrantReport { .. }
+                        | Target::GrantReport { shown: true, .. }
                         | Target::FreeQuote { confirm: Some(_), .. }
                         | Target::ChooseMark(_)
                 )
@@ -923,7 +923,7 @@ impl Work {
                             | Target::BackToCheck { path }
                             | Target::PageReview { path }
                             | Target::PageCorrections { path }
-                            | Target::GrantReport { path }
+                            | Target::GrantReport { path, .. }
                             | Target::ChooseMark(Mark { path, .. })
                             | Target::FillMark(Mark { path, .. }, _)
                     ) if names_own(path)
@@ -981,7 +981,7 @@ impl Work {
                 Some(Target::NewWorks {
                     path, dois, unresolved, ..
                 }) => self.ask_new_works(path, dois, unresolved, None),
-                Some(Target::GrantReport { path }) => self.ask_grant(path, None),
+                Some(Target::GrantReport { path, .. }) => self.ask_grant(path, None),
                 _ => Err(self.words.get("home-report-changed")),
             },
             Answered { values, .. } => match target {
@@ -997,7 +997,7 @@ impl Work {
                     unresolved,
                     shown: true,
                 }) => self.new_works(path, dois, unresolved, &values),
-                Some(Target::GrantReport { path }) => self.compare_grant(path, &values),
+                Some(Target::GrantReport { path, shown: true }) => self.compare_grant(path, &values),
                 Some(Target::ChooseMark(mark)) => self.search_mark(mark, &values),
                 _ => Err(self.words.get("home-report-changed")),
             },

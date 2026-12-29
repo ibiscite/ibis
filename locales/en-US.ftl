@@ -2388,7 +2388,7 @@ home-new-works-searching = Looking for new related works…
 # A report on a grant, compared with the papers Crossref lists for the award number.
 home-grant-report = Compare with a Grant…
 home-grant-report-help = See which papers that name a grant are missing from this document.
-home-grant-ask = Find papers that name a grant and are missing from this document? Crossref gets the award number, never the document or its name.
+home-grant-ask = Find papers that name a grant and are missing from this document? Crossref gets the award number, and the funder’s DOI if you add it, never the document or its name.
 home-grant-number = Award number
 home-grant-bad-number = Enter one award number as the funder writes it, such as AB-42.
 home-grant-compare = Send Number and Compare
@@ -2396,6 +2396,12 @@ home-grant-compare-help = Ask Crossref for papers that name this award and look 
 home-grant-comparing = Looking for papers that name this grant…
 # Lines of `ibis grant-report` and its report in the window. $grant is the award number.
 grant-report-none = Crossref lists no paper for award { $grant }. Check how the funder writes the number.
+# Crossref sent papers, or has more, that Ibis couldn't match to the award.
+grant-report-unsure = Ibis found no paper that shows award { $grant } exactly, but can’t say that there is none.
+grant-report-compared = { $count ->
+    [one] The one paper Ibis could match to award { $grant } is in this report.
+   *[other] The { $count } papers Ibis could match to award { $grant } are in this report.
+}
 grant-report-all = { $count ->
     [one] The one paper Crossref lists for award { $grant } is in this report.
    *[other] All { $count } papers Crossref lists for award { $grant } are in this report.
@@ -2407,6 +2413,11 @@ grant-report-missing = { $count ->
 }
 grant-report-limits = Crossref knows only the awards that publishers sent it, so its list can lack papers. Different funders can use the same number.
 grant-report-incomplete = Crossref lists more papers than Ibis read. Add the funder’s DOI after the number to narrow the list, as in AB-42 funder:10.13039/501100001659.
+grant-report-unmatched = { $count ->
+    [one] Crossref sent { $count } more paper that Ibis couldn’t match: its award number or funder is written differently, or its record is incomplete.
+   *[other] Crossref sent { $count } more papers that Ibis couldn’t match: the award number or funder is written differently, or the record is incomplete.
+}
+grant-report-unread = Ibis couldn’t read all references of this report, so a paper it cites may be listed as missing.
 grant-report-unresolved = { $count ->
     [one] { $count } citation in the report isn’t in your library, so its paper may be listed as missing.
    *[other] { $count } citations in the report aren’t in your library, so their papers may be listed as missing.
@@ -2876,6 +2887,8 @@ cli-add-choose = several works fit these words. Add the one you mean by its iden
     { $works }
 cli-undo-ask = Remove “{ $title }” from { $name }? [y/N]
 cli-undo-say-yes = this would remove “{ $title }” from { $name }. Add --yes to remove it.
+cli-grant-sends = Crossref gets the award number. The report stays on this computer.
+cli-grant-sends-funder = Crossref gets the award number and the funder’s DOI. The report stays on this computer.
 cli-undo-kept = Nothing was removed.
 cli-no-attachment = '{ $key }' has no attachments.
 cli-several-attachments = '{ $key }' has several attachments. List them and use the id of one: ibis attachments { $key }{ $libraries }
