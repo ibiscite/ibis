@@ -73,8 +73,9 @@ impl Report {
         if !path.is_absolute() {
             return Err(EngineError::new(ErrorCode::BadInput));
         }
-        let (lines, _) = engine.plain_lines(path, MAX_TEXT_BYTES as u64, cancel)?;
-        let mut report = Self::of(&lines);
+        let text = engine.plain_lines(path, MAX_TEXT_BYTES as u64, cancel)?;
+        // Law and history name most papers in a footnote alone.
+        let mut report = Self::of(&[text.lines, text.aside].concat());
         let check = engine.check_with_links(path, cancel)?;
         report.whole = matches!(&check.result, CheckResult::Checked(checked)
             if checked.read.complete

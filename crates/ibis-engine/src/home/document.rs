@@ -356,11 +356,11 @@ impl Work {
         // Trial registration numbers of the wrong length, as `ibis trials` finds them:
         // journals look each one up, so a missing digit is caught before submission.
         if !comments
-            && let Ok((lines, _)) =
-                self.engine
-                    .plain_lines(Path::new(&document.path), crate::trials::MAX_TEXT, &self.cancel)
+            && let Ok(text) = self
+                .engine
+                .plain_lines(Path::new(&document.path), crate::trials::MAX_TEXT, &self.cancel)
         {
-            for trial in crate::trials::read(lines.iter().map(String::as_str)) {
+            for trial in crate::trials::read(text.lines.iter().map(String::as_str)) {
                 let Some(digits) = trial.expected_digits else {
                     continue;
                 };
