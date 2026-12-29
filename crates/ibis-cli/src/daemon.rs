@@ -1,6 +1,7 @@
 //! Same-user connections to the warm engine. The handshake precedes all RPC.
 use ibis_core::contract::Fingerprint;
 use ibis_engine::{Cancellation, Deadline, protocol};
+use ibis_os::atomic_file::FileLock;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -807,6 +808,16 @@ fn serve(
 /// people and tests that need to see which engine answers.
 pub fn status() -> io::Result<Status> {
     Ok(Endpoint::current()?.connect_or_start(Mode::Rpc)?.status)
+}
+
+/// A concurrent fork can keep a descriptor alive after the relay exits.
+/// FileLock explicitly unlocks at the end of the turn, even on daemon loss.
+fn try_lock(file: std::fs::File) -> io::Result<Option<FileLock>> {
+    match FileLock::acquire(file, Duration::ZERO) {
+        Ok(lock) => Ok(Some(lock)),
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// A picker shell's engine on its standard streams: the warm daemon over its

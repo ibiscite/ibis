@@ -653,7 +653,7 @@ fn a_prepared_citation_before_the_first_goes_in_whole_or_not_at_all() {
         assert_eq!(insert(&mut paper).unwrap().written, 1);
         assert_eq!(paper.reads, count);
         assert_eq!(paper.fields.len(), count);
-        assert_eq!(paper.fields[0].1, "(Vale, 2024)");
+        assert_eq!(paper.fields[0].1, "(Vale & Øster, 2024)");
         assert!(paper.fields[0].0.contains("citationID"));
         assert_eq!(paper.insertions, 0);
     }

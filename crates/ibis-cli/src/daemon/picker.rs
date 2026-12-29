@@ -201,7 +201,7 @@ pub(super) fn private(host: &crate::headless::Host, profile: &str, paste: bool) 
 /// Both the warm relay and a private picker own the same endpoint fence.
 #[derive(Default)]
 pub(super) struct Lease {
-    pending: Option<(Value, Instant, bool, Option<std::fs::File>)>,
+    pending: Option<(Value, Instant, bool, Option<super::FileLock>)>,
 }
 
 impl Lease {
@@ -214,7 +214,7 @@ impl Lease {
         self.limit().map_or(until, |limit| limit.min(until))
     }
 
-    pub(super) fn hold(&mut self, id: Value, field: bool, lock: Option<std::fs::File>) {
+    pub(super) fn hold(&mut self, id: Value, field: bool, lock: Option<super::FileLock>) {
         let until = Instant::now() + ShellMethod::DeliveryReceipt.deadline().duration();
         self.pending = Some((id, until, field, lock));
     }
