@@ -435,22 +435,6 @@ pub fn literal_year(value: &str) -> Option<(i32, &str)> {
     Some((year.parse().ok()?, suffix))
 }
 
-/// English month names in calendar order, for parsing and search.
-pub const MONTHS: [&str; 12] = [
-    "january",
-    "february",
-    "march",
-    "april",
-    "may",
-    "june",
-    "july",
-    "august",
-    "september",
-    "october",
-    "november",
-    "december",
-];
-
 /// Dates with source-supplied year letters or publication status must not go
 /// through a permissive parser that silently keeps only their numeric year.
 /// Shared by source dates and note/Extra date overrides; this does not generate
