@@ -387,6 +387,7 @@ refusal-unknown-reference = The reference isn’t in an open library; search aga
 refusal-library-kind = Choose a BibTeX or Zotero library to add references.
     .app = Choose a BibTeX or Zotero library for the new reference.
     .agent = { -proposal-choose-library }
+refusal-collection-needs-zotero = Collections need a Zotero library.
 refusal-already-in-library = { reason-addition-duplicate }
     .agent = Search the library for the existing reference.
 refusal-not-open = The library isn’t open in Ibis.
@@ -2122,6 +2123,8 @@ home-packing = Building the share pack…
 send-status = Uploading the pack…
 send-file = { $name } (your file “{ $original }”)
 send-links = These links go along as they are. Their extra parts can give others access to a page that isn’t public:
+send-noted = These come from notes in your library and go along in the reference files:
+send-list = The reading list, as it goes out:
 send-open = Open on service
 send-changed = The account or pack changed. Review the pack again before uploading.
 send-limit = This pack exceeds the service’s limits. Review a smaller pack.
@@ -2555,6 +2558,7 @@ home-pages-unresolved = { $key }, page { $page }: { $why }
 # $pages lists the printed pages found.
 home-pages-unresolved-found = { $key }, page { $page }: { $why } Found on: { $pages }.
 home-pages-no-quotation = There is no quotation beside this citation to match.
+home-pages-quotation-unclear = Ibis can’t tell which quotation this citation is for.
 home-pages-several-references = This citation names several references.
 home-pages-reference = The key doesn’t name one reference in the library.
 home-pages-not-found = The quotation isn’t in the attached files.
@@ -3389,6 +3393,7 @@ check-quote-one-label = Part of the quotation is on { $pages }. Check the full r
 check-quote-beginning = Found the start of the quotation at a page break. Check the rest in the PDF.
 check-quote-beginning-page = Found the start of the quotation on { $pages }. Check the rest in the PDF.
 check-quote-unread-pages = Quotation not checked. Ibis couldn’t read these PDF pages ({ $pages }).
+check-quote-unclear = Ibis can’t tell which quotation this citation is for, so its page wasn’t checked. Put the quotation right before the citation, or check the page yourself.
 home-check-quote-unchecked = Ibis couldn’t read the source to check this quotation.
 cli-check-quote-page-unknown = The quotation is in the reference, but its printed pages are unknown, so the cited page wasn’t checked
 cli-check-quote-unchecked = Quotation not checked. Attachment text was unavailable. Run ibis attachments on this reference to check for files outside the library folder.
@@ -4220,6 +4225,7 @@ cli-bib-clean = No problems found.
 cli-bib-finding = { $code ->
     [not-utf8] has characters that aren’t UTF-8 text
     [malformed] can’t be read: a comma, brace or quote is missing or left over
+    [missing-key] { cause-no-key }
     [duplicate-key] has a key that another entry also has
     [duplicate-doi] has the same DOI as { $with }
     [duplicate-title] has the same title and year as { $with }

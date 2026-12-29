@@ -2925,6 +2925,7 @@
             "unknown-library",
             "unknown-reference",
             "library-kind",
+            "collection-needs-zotero",
             "already-in-library",
             "not-open",
             "changed",

@@ -75,7 +75,7 @@ static SENDS: Sends = Sends {
                 label: "upload-gist",
                 help: "upload-gist-help",
                 manage: "https://github.com/settings/tokens",
-                dashboard: "https://gist.github.com/",
+                dashboard: gist::GISTS,
                 quiet: false,
                 environment: None,
             },

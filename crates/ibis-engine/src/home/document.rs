@@ -1637,7 +1637,7 @@ fn finding_kind(problem: DocumentProblem) -> HomeFindingKind {
         | BibliographyCaseDuplicate
         | BibliographyNotClosed => HomeFindingKind::Document,
         QuoteNotFound | QuoteSimilar | QuoteOnOtherPage | QuotePageDiffers | QuotePageRange | QuoteBeginning
-        | QuotePageUnknown | QuoteUnchecked | QuoteWithoutLocator => HomeFindingKind::Quote,
+        | QuotePageUnknown | QuoteUnchecked | QuoteUnclear | QuoteWithoutLocator => HomeFindingKind::Quote,
         _ => HomeFindingKind::Citation,
     }
 }
@@ -1681,6 +1681,7 @@ impl Words {
             Uncompared => "home-check-uncompared",
             CitesEverything => "home-check-everything",
             QuoteWithoutLocator => "home-check-quote-page",
+            QuoteUnclear => "check-quote-unclear",
             QuoteUnchecked => "home-check-quote-unchecked",
             BibliographyCaseDuplicate => "home-check-bib-case-duplicate",
             BibliographyNotClosed => "home-check-bib-not-closed",

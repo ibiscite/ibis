@@ -4,6 +4,8 @@
 //! citation markers in the body's paragraphs are read here too, so nothing
 //! but places, keys and short excerpts leaves the child.
 
+use std::collections::{HashMap, HashSet};
+
 use super::{
     AuthorityMark, BodyParagraph, DocumentEntry, Kind, LiveCitation, LiveWork, OfficeCited, OfficeIssue, OfficePlace,
     OfficeProblem, OfficeScan, OfficeText, Part, Refusal,
@@ -32,6 +34,8 @@ const SHOWN: usize = 80;
 struct Paragraph {
     part: Part,
     text: String,
+    /// Of a paragraph in a note, the paragraph and byte where the note's number is.
+    note: Option<(usize, usize)>,
 }
 
 /// Replace `start..end` (bytes of the paragraph's text) with `runs`, in the
@@ -263,6 +267,8 @@ fn live_citations(
         return Err(Refusal::TooLarge);
     }
     fields.sort_by_key(|field| (field.paragraph, field.at));
+    let quoting = quoting_notes(paragraphs, &fields);
+    let mut last_note = None;
     let mut numbers = paragraphs.iter().scan(0, |count, paragraph| {
         *count += usize::from(paragraph.part == Part::Body);
         Some(*count)
@@ -277,6 +283,28 @@ fn live_citations(
         if paragraph.part != Part::Body {
             continue;
         }
+        let (quote, quote_unclear) = {
+            let before = |paragraph: &Paragraph, at| {
+                ibis_core::syntax::manuscript::quote_before(
+                    &paragraph.text,
+                    at,
+                    ibis_core::contract::TextKind::Markdown,
+                )
+            };
+            let own = &paragraphs[field.inner];
+            let outer = || before(paragraph, field.at);
+            if field.inner == field.paragraph {
+                (outer(), false)
+            } else {
+                let first = own.note.is_some() && last_note != own.note;
+                last_note = own.note.or(last_note);
+                match (before(own, field.bytes.start), own.note) {
+                    (Some(quote), _) => (Some(quote), false),
+                    (None, Some(note)) if first && !quoting.contains(&note) => (outer(), false),
+                    (None, note) => (None, note.is_some() && outer().is_some()),
+                }
+            }
+        };
         let mut text: String = field.shown.chars().take(SHOWN).collect();
         if text.len() < field.shown.len() {
             text.push('…');
@@ -300,15 +328,29 @@ fn live_citations(
         scan.live.push(LiveCitation {
             place,
             works,
-            quote: ibis_core::syntax::manuscript::quote_before(
-                &paragraph.text,
-                field.at,
-                ibis_core::contract::TextKind::Markdown,
-            ),
+            quote,
+            quote_unclear,
         });
         kept.push(field);
     }
     Ok(kept)
+}
+
+/// The notes with quotation marks of their own, outside what citations show,
+/// each by the place of its number.
+fn quoting_notes(paragraphs: &[Paragraph], fields: &[xml::LiveField]) -> HashSet<(usize, usize)> {
+    let mut shown = HashMap::<usize, Vec<&std::ops::Range<usize>>>::new();
+    for field in fields {
+        shown.entry(field.inner).or_default().push(&field.bytes);
+    }
+    (paragraphs.iter().enumerate())
+        .filter_map(|(index, paragraph)| {
+            let shown = shown.get(&index).map_or(&[][..], Vec::as_slice);
+            let own = |at: usize| !shown.iter().any(|bytes| bytes.contains(&at));
+            let mut marks = paragraph.text.match_indices(['"', '“', '”', '„', '«', '»']);
+            paragraph.note.filter(|_| marks.any(|(at, _)| own(at)))
+        })
+        .collect()
 }
 
 /// The works a live citation's code names, unless it is damaged.
@@ -424,7 +466,7 @@ pub(super) fn text(bytes: &[u8]) -> Result<OfficeText, Refusal> {
         Kind::Odt => false,
     };
     let (mut body, mut aside) = (Vec::new(), Vec::new());
-    for (index, Paragraph { part, text }) in paragraphs.into_iter().enumerate() {
+    for (index, Paragraph { part, text, .. }) in paragraphs.into_iter().enumerate() {
         match part {
             Part::Body => body.push(BodyParagraph { index, text }),
             Part::Note | Part::TextBox => aside.push(text),

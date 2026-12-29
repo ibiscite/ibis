@@ -10,4 +10,3 @@ upload-gist-make = 创建秘密 Gist
 upload-review-gist = 以下文本文件将发送到 { $account }。Gist 不能包含 PDF。此 Gist 不会公开列出，任何持有链接的人都能阅读。
 upload-made-draft = 已在 Zenodo 创建包含 { $files } 个文件的草稿，仅你可见。请打开草稿并添加作者，准备就绪后在 Zenodo 上点按“发布”。
 upload-made-gist = 已创建包含 { $files } 个文件的秘密 Gist。它不会公开列出，但任何获得链接的人都能阅读。
-upload-partial = Zenodo 已创建草稿，但 Ibis 无法确认所有文件。请打开草稿检查内容后再继续。

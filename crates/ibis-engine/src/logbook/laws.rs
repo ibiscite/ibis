@@ -594,7 +594,8 @@ fn every_record_prefix() {
     let turning = fs::read(&open).unwrap().len();
     t.book.add(&id, &said(0, vec![TakenBack; 2]), false).unwrap();
     let bytes = fs::read(&open).unwrap();
-    let head = bytes.iter().position(|b| *b == b'\n').unwrap();
+    let ends: Vec<_> = (0..bytes.len()).filter(|n| bytes[*n] == b'\n').collect();
+    let head = ends[0]; // A line ends the one before it first.
     for n in (0..=bytes.len()).filter(|n| *n + 1 >= head || n % 32 == 0) {
         let back = n > turning;
         let started = bytes[..n]

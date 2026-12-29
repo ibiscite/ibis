@@ -192,7 +192,7 @@ pub(crate) fn adding(
                 there.push(key.to_owned());
                 continue;
             }
-            KeyCheck::Missing if !file.key_taken(key) => {}
+            KeyCheck::Missing if file.key_unused(key) => {}
             _ => return Err(WriteProblem::KeyTaken.into()),
         }
         if let Some(previous) = taken.insert(key.to_lowercase(), record) {
@@ -243,6 +243,32 @@ pub(crate) fn append(
     };
     let undo = make(&store, change, &check)?.change;
     Ok(Some(Appended { keys, undo }))
+}
+
+/// The key under which `file` has the work of `record`. A co-author's own key
+/// for it wins, but one that can also name another work settles nothing.
+pub(crate) fn held<'a>(file: &'a Fresh, record: &Record) -> Result<Option<&'a str>, WriteError> {
+    let keys = file.read.keys_of(record);
+    let sure = |key: &&&str| matches!(file.read.check(key, Some(record)), KeyCheck::In { .. });
+    match keys.iter().find(sure) {
+        None if !keys.is_empty() => Err(WriteProblem::KeyTaken.into()),
+        key => Ok(key.copied()),
+    }
+}
+
+/// Refuse a change that waited when someone brought one of its works meanwhile
+/// under another key.
+pub(crate) fn still_new(change: &Change) -> Result<(), WriteError> {
+    for step in &change.steps {
+        let Some(path) = step.document.file() else { continue };
+        let new = step.edits.iter().filter(|edit| edit.before.is_none());
+        let new: Vec<_> = new.filter_map(|edit| edit.after.as_ref()?.text.as_deref()).collect();
+        let had = fresh(path, None)?.read.has_under_another_key(path, &new.join("\n"));
+        if had.map_err(|_| WriteProblem::Damaged)? {
+            return Err(WriteProblem::Changed.into());
+        }
+    }
+    Ok(())
 }
 
 /// Make a change in files. An older Undo must not take out what it brings.

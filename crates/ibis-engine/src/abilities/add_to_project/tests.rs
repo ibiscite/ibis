@@ -78,8 +78,7 @@ impl Desk {
             .ability(&request, Language::English, &Cancellation::default());
         match answer?.value {
             AbilityAnswer::Change(change) => Ok(change),
-            AbilityAnswer::Rows(rows) => panic!("{rows:?}"),
-            AbilityAnswer::Send(send) => panic!("{send:?}"),
+            other => panic!("{other:?}"),
         }
     }
 
@@ -326,4 +325,85 @@ fn a_logbook_of_a_newer_ibis_stops_a_yes() {
     std::fs::write(&place, newer).unwrap();
     assert!(desk.decide(AiAdditionDecision::Add { id: id(&asked) }).is_err());
     assert_eq!(desk.text(), before);
+}
+
+#[test]
+fn a_new_work_never_becomes_the_missing_parent_of_a_chapter() {
+    let desk = Desk::new();
+    let text = "@inbook{leaf,title={Leaves},crossref={bridge}}\n";
+    desk.write(text);
+    assert!(desk.run(&["bridge"], None).is_err());
+    assert_eq!(desk.text(), text);
+}
+
+#[test]
+fn a_different_book_without_a_doi_is_a_clash() {
+    let desk = Desk::new();
+    desk.write("@book{bridge,title={Winter Maps},author={Vale, Ada},year={1980}}\n");
+    assert!(desk.run(&["bridge"], None).is_err());
+}
+
+#[test]
+fn a_matching_doi_does_not_settle_a_shared_key() {
+    let desk = Desk::new();
+    desk.write(
+        "@article{vale26,title={Invented Lantern},doi={10.5555/lantern}}\n\
+         @book{other,ids={vale26},title={Winter Maps}}\n",
+    );
+    assert!(desk.run(&["lantern"], None).is_err());
+}
+
+#[test]
+fn a_waiting_addition_respects_a_coauthors_new_key() {
+    let desk = Desk::new();
+    let asked = desk.ask(&["lantern"]).unwrap();
+    let theirs = format!("{PROJECT}@article{{vale26,title={{Invented Lantern}},doi={{10.5555/lantern}}}}\r\n");
+    desk.write(&theirs);
+    let _ = desk.decide(AiAdditionDecision::Add { id: id(&asked) });
+    assert_eq!(desk.text(), theirs);
+}
+
+#[test]
+fn two_keys_for_one_doi_add_one_work() {
+    let desk = Desk::new();
+    let other = desk.project.with_file_name("other.bib");
+    std::fs::write(&other, LIBRARY.lines().next().unwrap().replace("{lantern,", "{vale26,")).unwrap();
+    desk.engine.open_file(&other, &Cancellation::default()).unwrap();
+    let shown = desk.run(&["lantern", "vale26"], None).unwrap();
+    assert_eq!(shown.documents[0].edits.len(), 1);
+}
+
+#[test]
+fn a_library_correction_while_the_cli_waits_requires_a_new_preview() {
+    let desk = Desk::new();
+    let yes = desk.run(&["bridge"], None).unwrap().yes.unwrap();
+    let library = desk.project.with_file_name("library.bib");
+    std::fs::write(library, LIBRARY.replace("Imagined Bridge", "Winter Maps")).unwrap();
+    let _ = desk.run(&["bridge"], Some(yes));
+    assert_eq!(desk.text(), PROJECT);
+}
+
+#[test]
+fn an_offered_undo_still_works_after_two_refusals() {
+    let desk = Desk::new();
+    let asked = desk.ask(&["bridge"]).unwrap();
+    desk.decide(AiAdditionDecision::Add { id: id(&asked) }).unwrap();
+    let draft = desk.project.with_file_name("draft.md");
+    std::fs::write(&draft, "See [@bridge].").unwrap();
+    let remove = || desk.decide(AiAdditionDecision::Remove { id: id(&asked) });
+    assert!(remove().is_err());
+    assert!(remove().is_err());
+    std::fs::write(draft, "").unwrap();
+    assert_eq!(to_review(&desk.settings).len(), 1);
+    remove().unwrap();
+    assert_eq!(desk.text(), PROJECT);
+}
+
+#[test]
+fn an_app_never_hears_the_key_a_project_uses() {
+    let desk = Desk::new();
+    desk.write("@article{vale26,title={Invented Lantern},doi={10.5555/lantern}}\n");
+    let asked = desk.ask(&["lantern"]).unwrap();
+    assert_eq!(asked.status, AskedStatus::Nothing);
+    assert_eq!(plain(&asked.title), "Add to Thesis");
 }

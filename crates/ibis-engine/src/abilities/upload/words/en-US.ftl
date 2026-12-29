@@ -13,4 +13,6 @@ upload-review-draft = { $account } will receive an unpublished draft. Only you c
 upload-review-gist = { $account } will receive the text files below. Gists can’t include PDFs. Anyone with the link can read this unlisted Gist.
 upload-made-draft = Made a Zenodo draft with { $files } files. Only you can see it. Open it, add the authors, and press Publish on Zenodo when it is ready.
 upload-made-gist = Made a secret Gist with { $files } files. It is unlisted, but anyone with its link can read it.
-upload-partial = Zenodo created the draft, but Ibis couldn’t confirm every file. Open the draft and check its contents before continuing.
+upload-partial = Zenodo made the draft, but Ibis couldn’t confirm these files: { $missing }. Open the draft and check what it holds before you go on.
+upload-gist-partial = GitHub made the secret Gist, but Ibis couldn’t confirm these files: { $missing }. Open it and check what it holds.
+upload-gist-public = Warning: GitHub made this Gist public, not secret. Anyone may already see its files. Open it now and press Delete at the top of its page. If it shows another page, find the newest Gist in your list first.
