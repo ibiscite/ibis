@@ -452,7 +452,7 @@ fn document(s: &mut Session<'_>, root: &Path) {
     };
     assert!(matches!(
         run(HomeWork::LibraryChange { change: intake }),
-        HomeResult::Intake { .. }
+        HomeResult::Card { .. }
     ));
 
     let bib = s.case::<shell_methods::Bib>();
@@ -532,10 +532,13 @@ fn library_page(s: &mut Session<'_>, root: &Path, configured: &str) {
     )
     .unwrap();
     let proposal = change(s, json!({"action":"read-intake","paths":[file],"text":""}));
-    assert_eq!(proposal["review"]["rows"][0]["state"], "selected");
-    change(
+    let card = &proposal["card"];
+    assert_eq!(card["rows"][0]["tick"]["on"], true);
+    let press = json!({"act":"press","button":"main"});
+    job(
         s,
-        json!({"action":"save-intake","revision":proposal["review"]["revision"],"picks":[0]}),
+        None,
+        json!({"action":"card","revision":card["revision"],"act":press,"typed":[]}),
     );
     assert_eq!(read(s, &query)["rows"].as_array().unwrap().len(), 2);
 

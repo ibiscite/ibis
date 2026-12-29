@@ -473,9 +473,9 @@ fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
             let ask = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
             write_frame(&mut window.input, &ask).ok()
         };
-        let start = |change: &Value| json!({"language":"en-US","work":{"action":"library-change","change":change}});
+        let start = |work: &Value| json!({"language":"en-US","work":work});
         ask(1, "changes/subscribe", json!({}))?;
-        ask(2, "home/start", start(change))?;
+        ask(2, "home/start", start(&json!({"action":"library-change","change":change})))?;
         let mut reviewed = false;
         loop {
             let frame = read_response_frame(&mut window.output).ok()??;
@@ -491,20 +491,13 @@ fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
                 return Some(Answer::Saved);
             }
             // A second look means that the save was refused.
-            let rows = result["review"]["rows"]
-                .as_array()
-                .filter(|_| !std::mem::replace(&mut reviewed, true));
-            let Some(rows) = rows else {
+            let card = &result["card"];
+            if card.is_null() || std::mem::replace(&mut reviewed, true) {
                 return Some(Answer::Refused(done.to_string()));
-            };
-            let ticked = (0..rows.len()).filter(|&row| rows[row]["state"] == "selected");
-            let picks = ticked.collect::<Vec<_>>();
-            let revision = &result["review"]["revision"];
-            ask(
-                3,
-                "home/start",
-                start(&json!({"action":"save-intake","revision":revision,"picks":picks})),
-            )?;
+            }
+            let press = json!({"action":"card","revision":card["revision"],"typed":[],
+                "act":{"act":"press","button":"main"}});
+            ask(3, "home/start", start(&press))?;
         }
     })();
     // Only an engine that has ended has a whole log of its changes.

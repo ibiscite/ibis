@@ -29,6 +29,8 @@ pub fn scan(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Manuscript {
 pub struct Key {
     pub value: String,
     pub range: Option<Range<usize>>,
+    /// The line its citation starts on. The key can stand on a later one.
+    pub citation_line: usize,
     wiki: bool,
 }
 
@@ -45,12 +47,16 @@ pub fn keys(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Option<Keys>
     if !scan.complete() || scan.citations.iter().map(|c| c.cites.len()).sum::<usize>() != ranges.len() {
         return None;
     }
-    let values = scan.citations.into_iter().flat_map(|citation| citation.cites);
+    let values = scan.citations.into_iter().flat_map(|citation| {
+        let line = citation.place.line;
+        citation.cites.into_iter().map(move |cite| (cite, line))
+    });
     keys.cited = values
         .zip(ranges)
-        .map(|(cite, place)| Key {
+        .map(|((cite, citation_line), place)| Key {
             value: cite.key,
             range: place.range,
+            citation_line,
             wiki: place.wiki,
         })
         .collect();

@@ -2194,7 +2194,7 @@ home-merge-help = Choose which changes to take from another .bib file.
 home-merge-bib = Choose a .bib file to compare with yours.
 home-merge-same = That’s your list. Choose the other copy.
 home-merge-heading = Changes from { $other } to { $ours }
-home-merge-ended = This review has closed. Open the other list again.
+home-card-ended = This review has closed. Start it again.
 home-merge-changed = A file changed. Check the new list before you choose again.
 home-merge-empty = There’s nothing to add or change.
 home-merge-text-file = Choose their LaTeX, Markdown, Quarto or Typst file.
@@ -5022,6 +5022,7 @@ home-share-document = { $count ->
     [one] 1 reference cited in { $name }
    *[other] { $count } references cited in { $name }
 }
+home-share-pack-document = The document itself isn’t included.
 home-share-file-count = { $count ->
     [one] 1 file
    *[other] { $count } files
