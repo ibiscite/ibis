@@ -36,6 +36,16 @@ pub(crate) fn declare(ability: &'static Ability) -> Command {
     if let Some(sends) = ability.sends() {
         command = command.args(share::send_options(sends));
     }
+    if let Some(lookup) = &ability.lookup {
+        command = command
+            .arg(Arg::new("url").value_name("URL").required(true).help(lookup.url_help))
+            .arg(
+                Arg::new("save")
+                    .long("save")
+                    .action(ArgAction::SetTrue)
+                    .help(lookup.save_help),
+            );
+    }
     if ability.takes.contains(&Takes::Document) {
         command = command.arg(
             Arg::new("document")
@@ -85,6 +95,10 @@ pub(super) fn run<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     }
     if ability.takes.contains(&Takes::Document) {
         params["document"] = json!(chosen(run.args, "document")?);
+    }
+    if ability.takes.contains(&Takes::Link) {
+        params["url"] = json!(run.args.get_one::<String>("url"));
+        params["publish"] = json!(run.args.get_flag("save"));
     }
     for asked in ability.asks {
         if let Some(value) = run.args.get_one::<String>(asked.name) {

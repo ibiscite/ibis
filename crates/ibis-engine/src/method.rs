@@ -573,19 +573,6 @@ rows! {
             facts: [],
             rests: LinkChecks,
         }
-        /// Find a Wayback snapshot, or explicitly ask Wayback to save the link.
-        ArchiveLink "archive-link": ArchiveRequest => ArchiveResult {
-            action: ArchiveLink,
-            agent: Online,
-            deadline: Change,
-            answer: online::archive,
-            reply: Reply::Archive,
-            needs: Nothing,
-            network: OptIn,
-            palette: [Query, Reference],
-            facts: [],
-            rests: LinkChecks,
-        }
         /// Bring along the papers a paragraph copied from another text cites, and settle keys that mean two papers.
         Carry "carry": crate::write::carry::CarryRequest => crate::write::carry::CarryResult {
             action: Carry,

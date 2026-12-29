@@ -214,7 +214,7 @@ try
         || await CardJob(returned.Revision, new CardActOpen(extra.Id)) is not HomeResultCard { Card: var expanded }
         || expanded.Rows.Single(row => row.Id == extra.Id).More?.Lines?.Any(text => text.Contains("Reeds")) != true)
         throw new Exception("The new paper must show its fields on request.");
-    if (await CardJob(expanded.Revision, new CardActTick(extra.Id)) is not HomeResultCard { Card: var chosen }
+    if (await CardJob(expanded.Revision, new CardActSet(false, extra.Id)) is not HomeResultCard { Card: var chosen }
         || chosen.Rows.Single(row => row.Id == extra.Id).Tick?.On != false
         || await CardJob(chosen.Revision, new CardActPress(CardRole.More, incomingText))
             is not HomeResultCard { Card: var proposal }

@@ -303,7 +303,7 @@ fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Resul
 
 #[test]
 fn free_copy_quote_distinguishes_a_missing_label_an_unread_page_and_a_miss() {
-    use crate::online::FreeCopyOutcome::*;
+    use PassageVerdict::*;
     let cancel = Cancellation::default();
     let find = |text: &DocumentText| check_passage(text, "silver lantern", &cancel).unwrap();
     assert_eq!(find(&paged(&["A silver lantern."])), Found { pages: None });

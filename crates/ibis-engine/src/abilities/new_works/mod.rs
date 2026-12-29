@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub(super) static ABILITY: Ability = Ability {
+    mode: None,
     id: "new-works",
     docs: "Works published since a date that share references with a draft, the largest overlap first.",
     help: include_str!("help.md"),
@@ -47,6 +48,7 @@ pub(super) static ABILITY: Ability = Ability {
         Ok(!asked(&dois).is_empty())
     }),
     online: Online::Asks(&[OnlineService::Openalex]),
+    lookup: None,
     for_apps: None,
     run: Run::Plan(run),
 };
@@ -159,6 +161,7 @@ fn run(known: &Known) -> Result<Checked<Answer>, EngineError> {
                 wrong: date.is_none().then_some("since"),
                 error: input(),
                 form: Form {
+                    shown: None,
                     message: Some(message),
                     defaults: [("label", name), ("since", since)].into(),
                     citations: outgoing.into_iter().map(str::to_owned).collect(),

@@ -121,8 +121,11 @@ impl Page {
             Ask::Change(change) => return self.work.change_library(change),
             Ask::Answer(answer) => answer,
         };
-        for row in turned {
-            let act = CardAct::Tick { row: row.to_string() };
+        for (row, on) in turned {
+            let act = CardAct::Set {
+                row: row.to_string(),
+                on,
+            };
             let Some(HomeResult::Card { card }) = self.work.answer_held(None, revision, &act, &[]) else {
                 return Err("The tick was refused.".into());
             };
@@ -213,7 +216,7 @@ impl From<Answer> for Ask {
 /// Ticks to turn over, and then a button.
 struct Answer {
     revision: u64,
-    turned: Vec<usize>,
+    turned: Vec<(usize, bool)>,
     button: CardRole,
     typed: Vec<CardTyped>,
 }
@@ -225,7 +228,10 @@ fn pick(review: &Review, rows: &[usize]) -> Answer {
     let ticked = ticked.filter(|(_, row)| row.state == State::Ticked).map(|(i, _)| i);
     Answer {
         revision: review.revision,
-        turned: wanted.symmetric_difference(&ticked.collect()).copied().collect(),
+        turned: wanted
+            .symmetric_difference(&ticked.collect())
+            .map(|&i| (i, wanted.contains(&i)))
+            .collect(),
         button: CardRole::Main,
         typed: vec![],
     }
@@ -1790,7 +1796,7 @@ fn a_failed_intake_save_can_be_tried_again() {
     let mut page = Page::new("");
     let review = page.pasted("@book{reed,title={Invented reeds}}");
     let no_such_row = Answer {
-        turned: vec![9],
+        turned: vec![(9, true)],
         ..ticked(&review)
     };
     assert!(page.try_change(no_such_row).is_err());
@@ -2424,7 +2430,10 @@ fn main(card: &HomeCard) -> &CardButton {
 
 /// A tick that the held card answers alone.
 fn tick(page: &Page, revision: u64, row: &CardRow) -> Option<HomeCard> {
-    let act = CardAct::Tick { row: row.id.clone() };
+    let act = CardAct::Set {
+        row: row.id.clone(),
+        on: !row.tick.unwrap().on,
+    };
     let library = page.path("library.bib");
     match page.work.answer_held(Some(&library), revision, &act, &[])? {
         HomeResult::Card { card } => Some(*card),

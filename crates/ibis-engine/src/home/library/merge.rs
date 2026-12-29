@@ -40,7 +40,7 @@ impl Selection {
 
     /// Tick a row without planning again. None when the tick changes others too
     /// or a file is no longer as it was shown.
-    pub(in crate::home) fn tick(&mut self, words: Words, path: &Path, id: usize) -> Option<HomeCard> {
+    pub(in crate::home) fn tick(&mut self, words: Words, path: &Path, id: usize, on: bool) -> Option<HomeCard> {
         if self.path != path
             || self.document.is_some()
             || self.linked.contains(&id)
@@ -56,7 +56,7 @@ impl Selection {
         let card = self.card.as_mut()?;
         let row = id.to_string();
         let tick = card.rows.iter_mut().find(|line| line.id == row)?.tick.as_mut()?;
-        tick.on = !tick.on;
+        tick.on = on;
         if tick.on == default {
             self.choices.remove(&id);
         } else {
@@ -150,7 +150,7 @@ impl Work {
         }
         let place = |row: String| row.parse().map_err(|_| self.card_ended());
         match act {
-            CardAct::Tick { row } => self.toggle_merge(held, place(row)?),
+            CardAct::Set { row, on } => self.set_merge(held, place(row)?, on),
             CardAct::Open { row } => self.merge_details(held, place(row)?),
             CardAct::Press { button, file } => match (button, file) {
                 (CardRole::Main, None) => self.apply_merge(held),
@@ -161,11 +161,10 @@ impl Work {
         }
     }
 
-    fn toggle_merge(&self, mut selection: Selection, id: usize) -> Result<HomeResult, String> {
+    fn set_merge(&self, mut selection: Selection, id: usize, take: bool) -> Result<HomeResult, String> {
         if selection.document.is_some() || !selection.defaults.contains_key(&id) {
             return Err(self.card_ended());
         }
-        let take = !selection.choices.get(&id).copied().unwrap_or(selection.defaults[&id]);
         let linked = if take { &selection.needs } else { &selection.dependants };
         let mut pending = vec![id];
         let mut seen = BTreeSet::new();
@@ -466,9 +465,11 @@ impl Work {
         let mut buttons = Vec::new();
         if selection.can_choose_text {
             buttons.push(CardButton {
-                extensions: ["md", "markdown", "rmd", "qmd", "tex", "ltx", "typ"]
-                    .map(String::from)
-                    .into(),
+                ask: Some(CardAsk::Open {
+                    extensions: ["md", "markdown", "rmd", "qmd", "tex", "ltx", "typ"]
+                        .map(String::from)
+                        .into(),
+                }),
                 ..card::button(CardRole::More, words.get("bib-merge-change-text"), true)
             });
         }

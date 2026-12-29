@@ -843,7 +843,7 @@ public sealed partial class IbisWindow : Window
         ShowEvidence(report, null);
         Citations.Children.Clear();
         if (report.Form is { } form) DrawForm(form);
-        if (report.Corrections is { } corrections) DrawCorrections(corrections);
+        if (report.Card is { } card) Citations.Children.Add(InlineCard(card));
         foreach (var action in report.Actions ?? [])
         {
             var button = new Button { Content = action.Label };

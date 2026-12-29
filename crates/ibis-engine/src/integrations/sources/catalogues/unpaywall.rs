@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Unpaywall, &["api.unpaywall.org"]);
 
-pub(super) fn check(http: &Http, doi: String) -> OpenAccessCheck {
+pub(crate) fn check(http: &Http, doi: String) -> OpenAccessCheck {
     let mut check = OpenAccessCheck {
         doi,
         status: OpenAccessStatus::CouldNotCheck,
