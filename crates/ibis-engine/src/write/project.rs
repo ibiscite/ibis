@@ -1,7 +1,8 @@
 //! Append a citation's entries as one guarded write, with one exact undo.
 use super::{Locked, Proposals, Target, WriteError, WriteProblem, bib, change};
+use crate::catalogue;
 use crate::chosen::Chosen;
-use crate::logbook::{self, Change, Step};
+use crate::logbook::{self, Change, Receipt, Step};
 use crate::{Cancellation, Doubt, KeyCheck, ProjectProblem, ProjectRead};
 use ibis_core::contract::{Fingerprint, Record};
 use ibis_sources::{bibtex_edit::BibFile, project::another_work};
@@ -191,7 +192,7 @@ pub(crate) fn adding(
                 there.push(key.to_owned());
                 continue;
             }
-            KeyCheck::Missing if !file.key_taken(key) => {}
+            KeyCheck::Missing if file.key_unused(key) => {}
             _ => return Err(WriteProblem::KeyTaken.into()),
         }
         if let Some(previous) = taken.insert(key.to_lowercase(), record) {
@@ -230,14 +231,17 @@ pub(crate) fn append(
     else {
         return Ok(None);
     };
-    let change = Change::by_person(vec![step])?;
+    let change = {
+        let title = catalogue::say(catalogue::language(), "home-add-reference", &[]);
+        Change::by_person("add-reference", title, vec![step])?
+    };
     let check = || {
         if !stands() {
             return Err(WriteProblem::Cancelled.into());
         }
         Ok(bib::check_write(&file.target, &file.text, cancel)?)
     };
-    let undo = make(&store, change, &check)?;
+    let undo = make(&store, change, &check)?.change;
     Ok(Some(Appended { keys, undo }))
 }
 
@@ -270,18 +274,9 @@ pub(crate) fn still_new(change: &Change) -> Result<(), WriteError> {
 /// Make a change in files. An older Undo must not take out what it brings.
 pub(crate) fn make(
     store: &Locked,
-    mut change: Change,
+    change: Change,
     check: &dyn Fn() -> Result<(), WriteError>,
-) -> Result<Fingerprint, WriteError> {
-    for step in &mut change.steps {
-        // An app's question can wait for days, and the file goes on meanwhile.
-        let moves: Vec<_> = step
-            .edits
-            .iter()
-            .map(|edit| logbook::Move { edit, back: false })
-            .collect();
-        step.mark = step.document.carrier().mark(&moves)?;
-    }
+) -> Result<Receipt, WriteError> {
     let steps = change.steps.clone();
     let made = store.logbook().make(store, change, check)?;
     for step in steps {
