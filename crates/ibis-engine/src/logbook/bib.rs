@@ -49,6 +49,7 @@ pub(crate) fn step(path: &Path, before: &str, after: &str) -> Result<Step, Write
     let step = |edits| Step {
         document: Document::Bib { path: path.into() },
         edits,
+        relies: Vec::new(),
         mark: Fingerprint::of_bytes(after.as_bytes()),
     };
     let told = step(edits(&List::read(before)?, &List::read(after)?).unwrap_or_default());
@@ -267,6 +268,16 @@ impl Carrier for Bib<'_> {
             now: step.edits.iter().map(|edit| list.now(edit)).collect(),
             marked: Fingerprint::of_bytes(text.as_bytes()) == step.mark,
         })
+    }
+
+    fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError> {
+        let text = write::bib::read(self.0)?;
+        if spot == WHOLE {
+            return Ok(Some(Fingerprint::of_bytes(text.as_bytes())));
+        }
+        let list = List::read(&text)?;
+        let stands = list.at(spot).map_err(write::bib::problem)?;
+        Ok(stands.map(|(text, _)| Fingerprint::of_bytes(text.trim().as_bytes())))
     }
 
     fn needed(&self, files: &Proposals, going: &[&Edit]) -> Result<Vec<(usize, Why)>, WriteError> {

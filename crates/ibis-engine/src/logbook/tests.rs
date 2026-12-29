@@ -51,6 +51,8 @@ fn a_bib() -> Tried {
 impl Tried {
     fn change(&self) -> Change {
         Change {
+            action: "invent".into(),
+            title: "Invent".into(),
             proposed_by: None,
             answers: None,
             yes: Fingerprint::of_bytes(b"shown"),
@@ -61,6 +63,7 @@ impl Tried {
     fn make(&self) -> Result<Fingerprint, WriteError> {
         self.logbook
             .make(&self.files.lock().unwrap(), self.change(), &|| Ok(()))
+            .map(|receipt| receipt.change)
     }
 
     fn undo(&self, id: &Fingerprint) -> Result<Vec<String>, WriteError> {
@@ -201,7 +204,8 @@ fn undo_keeps_what_the_rest_needs() {
     let id = tried
         .logbook
         .make(&tried.files.lock().unwrap(), change, &|| Ok(()))
-        .unwrap();
+        .unwrap()
+        .change;
     (other.someone)(Some("bridge"));
     assert_eq!(tried.undo(&id).unwrap(), ["lantern", "bridge"]);
     assert_eq!(tried.look(), [Now::After, Now::Before]);
@@ -393,5 +397,50 @@ fn every_state_is_told_as_it_is() {
             let is = words.entry(said).or_insert(claims[0].is);
             assert_eq!(*is, claims[0].is);
         }
+    }
+}
+
+/// A step isn't made once something it was planned by reads otherwise. What the
+/// change itself wrote before doesn't count, nor what stands beside.
+#[test]
+fn a_step_is_made_only_by_what_it_was_planned_by() {
+    let relied = |tried: &Tried, spot: &str| Relied {
+        document: tried.step.document.clone(),
+        spot: spot.into(),
+        print: tried.step.document.carrier().print(spot).unwrap(),
+    };
+    for (first, second) in [(true, false), (false, true), (false, false)] {
+        let (tried, other) = (a_bib(), a_bib());
+        let mut change = tried.change();
+        change.steps[0].relies = vec![relied(&other, "old")];
+        let mut step = other.step.clone();
+        step.relies = vec![relied(&tried, ""), relied(&tried, "lantern"), relied(&other, "old")];
+        change.steps.push(step);
+        let before = (tried.all)();
+        // Someone writes beside it before all, or into it at some moment.
+        (other.someone)(None);
+        if first {
+            (other.someone)(Some("old"));
+        }
+        let looks = Cell::new(0);
+        let check = || {
+            looks.set(looks.get() + 1);
+            if second && looks.get() == 1 {
+                (other.someone)(Some("old"));
+            }
+            Ok(())
+        };
+        let files = tried.files.lock().unwrap();
+        let made = tried.logbook.make(&files, change, &check);
+        if first {
+            assert_eq!(made.unwrap_err().kind(), WriteProblem::Changed);
+            assert_eq!((tried.all)(), before);
+            assert!(tried.logbook.places().is_empty());
+            continue;
+        }
+        let receipt = made.unwrap();
+        let last = if second { Became::NotDone } else { Became::Done };
+        let is: Vec<_> = receipt.claims.iter().map(|claim| claim.is).collect();
+        assert_eq!(is, [Became::Done, Became::Done, last, last]);
     }
 }

@@ -46,6 +46,10 @@ pub(crate) enum Step {
     Repair {
         key: String,
     },
+    /// One of the logbook, by the words the person agreed to.
+    Named {
+        title: String,
+    },
     /// References added to Zotero, which has their changes, by journal ID.
     Zotero {
         library: LibraryId,
@@ -1072,7 +1076,9 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
         let offer = Offer {
             change,
             file: path.to_owned(),
-            step: Step::Add,
+            step: Step::Named {
+                title: record.change.title.clone(),
+            },
             stuck: false,
         };
         (record.refused < 2).then_some((record.at, offer))

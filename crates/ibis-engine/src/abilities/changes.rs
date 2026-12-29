@@ -95,15 +95,17 @@ fn told(change: &Change) -> String {
 impl Engine {
     pub(super) fn shown_or_made(
         &self,
+        action: &str,
         plan: Plan,
         yes: Option<&Fingerprint>,
         cancel: &Cancellation,
     ) -> Result<ShownChange, EngineError> {
         let mut shown = ShownChange {
-            title: plan.title,
+            title: plan.title.clone(),
             notices: plan.notices,
             yes: None,
             made: None,
+            claims: Vec::new(),
             documents: documents(&plan.steps),
         };
         if plan.steps.is_empty() {
@@ -113,12 +115,14 @@ impl Engine {
                 None => Ok(shown),
             };
         }
-        let change = Change::by_person(plan.steps)?;
+        let change = Change::by_person(action, plan.title, plan.steps)?;
         match yes {
             None => shown.yes = Some(change.yes),
             Some(yes) if *yes == change.yes => {
                 let store = self.project_store()?.lock()?;
-                shown.made = Some(project::make(&store, change, &|| not_cancelled(cancel))?);
+                let receipt = project::make(&store, change, &|| not_cancelled(cancel))?;
+                shown.made = Some(receipt.change);
+                shown.claims = receipt.claims;
             }
             Some(_) => return Err(WriteProblem::Changed.into()),
         }
@@ -157,12 +161,12 @@ impl Engine {
                 title: plan.notices.join(" "),
             });
         }
-        let mut change = Change::by_person(plan.steps)?;
+        let mut change = Change::by_person(ability.id, title.clone(), plan.steps)?;
         change.proposed_by = Some(source.app);
         not_cancelled(cancel)?;
         let logbook = Proposals::beside(&settings).logbook();
         Ok(Asked {
-            addition: Some(logbook.propose(source.name, title.clone(), change)?),
+            addition: Some(logbook.propose(source.name, change)?),
             status: AskedStatus::Pending,
             title,
         })
@@ -203,7 +207,7 @@ impl Engine {
                     may(settings, &change)
                 };
                 check()?;
-                let change = project::make(&store, change.clone(), &check)?;
+                let change = project::make(&store, change.clone(), &check)?.change;
                 // The logbook has it, also where this can't be noted now.
                 let _ = logbook.decide(id, Became::Made { change, seen: false });
                 Ok(())
@@ -283,7 +287,7 @@ pub(crate) fn confirmations(settings: &Path, language: Language) -> Vec<AiAdditi
             title: word("ai-change-title", &[("app", &asked.app)]),
             explanation: word(
                 "ai-change-message",
-                &[("title", &asked.title), ("change", &told(&asked.change))],
+                &[("title", &asked.change.title), ("change", &told(&asked.change))],
             ),
             choices,
         }
@@ -300,7 +304,7 @@ pub(crate) fn to_review(settings: &Path) -> Vec<AiAddition> {
         .map(|(id, asked)| AiAddition {
             id: id.as_str().to_owned(),
             title: spots(&documents(&asked.change.steps)),
-            detail: format!("{} · {}", asked.app, asked.title),
+            detail: format!("{} · {}", asked.app, asked.change.title),
         })
         .collect()
 }
@@ -313,7 +317,7 @@ pub fn asked_by(settings: &Path, app: &str) -> Vec<Asked> {
         .map(|(addition, waiting)| Asked {
             addition: Some(addition),
             status: status(&waiting, logbook.made(&waiting).map(|record| record.states)),
-            title: waiting.title,
+            title: waiting.change.title,
         })
         .collect()
 }

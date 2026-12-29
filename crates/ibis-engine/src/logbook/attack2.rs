@@ -118,6 +118,8 @@ const TREE: &str = "@book{cedar,title={Invented Cedar}}\n";
 
 fn plan(steps: Vec<Step>) -> Change {
     Change {
+        action: "invent".into(),
+        title: "Invent".into(),
         proposed_by: None,
         answers: None,
         yes: Fingerprint::of_bytes(b"shown"),
@@ -415,7 +417,8 @@ probe!(a_second_definition_of_a_string_does_not_block_an_independent_edit, p, {
     let id = p
         .book
         .make(&p.store.lock().unwrap(), plan(vec![step]), &|| Ok(()))
-        .unwrap();
+        .unwrap()
+        .change;
     let second = "@string{PRESS={Valley}}\n";
     p.save(&(p.read() + second));
     p.undo(&id).unwrap();

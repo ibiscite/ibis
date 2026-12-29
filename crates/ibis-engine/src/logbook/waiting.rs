@@ -20,8 +20,6 @@ pub(crate) struct Waiting {
     pub at: u64,
     /// The app's name as a person reads it.
     pub app: String,
-    /// What it asks for, in the words the person will see.
-    pub title: String,
     pub change: Change,
     pub became: Became,
 }
@@ -43,7 +41,7 @@ impl Logbook {
         self.dir.join(format!("{NAME}{}.json", id.as_str()))
     }
 
-    pub fn propose(&self, app: String, title: String, change: Change) -> Result<Fingerprint, WriteError> {
+    pub fn propose(&self, app: String, change: Change) -> Result<Fingerprint, WriteError> {
         let _turn = self.turn()?;
         let mut kept = self.waiting();
         let same = |(_, held): &&(Fingerprint, Waiting)| {
@@ -66,7 +64,6 @@ impl Logbook {
         let waiting = Waiting {
             at: now(),
             app,
-            title,
             change,
             became: Became::Undecided,
         };
