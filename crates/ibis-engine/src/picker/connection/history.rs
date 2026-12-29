@@ -254,11 +254,12 @@ impl<'a> Connection<'a> {
         let history = self.history();
         let enabled = history.enabled(&self.settings);
         let epoch = history.refs.lock().epoch();
-        if !Arc::ptr_eq(&self.session.opening.history_epoch, &epoch) {
-            self.session.opening.history_epoch = epoch;
-            if let Some(state) = self.session.forget_cited(&self.engine) {
-                self.pushed = self.changes.is_some().then_some(state);
+        if let Some(mut runner) = self.runner.take() {
+            if !Arc::ptr_eq(&runner.epoch, &epoch) {
+                runner.epoch = epoch;
+                runner.forget_history(self);
             }
+            self.runner = Some(runner);
         }
         enabled
     }
@@ -341,5 +342,63 @@ impl<'a> Connection<'a> {
             })
             .collect::<Vec<_>>();
         peek.history = (!titles.is_empty()).then_some(titles);
+    }
+}
+
+impl Connection<'_> {
+    pub(super) fn document_scope(&self) -> Option<crate::recents::DocumentScope> {
+        crate::recents::DocumentScope::of(
+            self.target.as_ref().map(AppId::normalized).as_deref(),
+            self.history_document.as_ref(),
+        )
+    }
+
+    /// Every work must still match, including the validity of its saved page.
+    /// The press only stages the group. Return needs the resulting preview.
+    pub(super) fn repeats(&self) -> Vec<(String, Arc<PickerDraft>)> {
+        use crate::picker::draft::{KeptItem, RepeatOf};
+        let history = self.history();
+        if self.sample || self.choose.is_some() || self.memory_only_draft || !history.enabled(&self.settings) {
+            return vec![];
+        }
+        let Some(scope) = self.document_scope() else {
+            return vec![];
+        };
+        let Ok(snapshot) = self.engine.snapshot() else {
+            return vec![];
+        };
+        let (epoch, citations) = {
+            let refs = history.refs.lock();
+            (*refs.epoch(), refs.cited(Some(&scope)))
+        };
+        citations
+            .into_iter()
+            .filter_map(|citation| {
+                let mut labels = vec![];
+                let mut draft = PickerDraft {
+                    keep_order: citation.keep_order,
+                    ..Default::default()
+                };
+                for item in citation.items {
+                    let source = snapshot.get(&item.item)?;
+                    if !crate::picker::details::can_repeat(source.object.as_record()?, &item.work, &item.details) {
+                        return None;
+                    }
+                    let row = crate::picker::row(source, self.language, Default::default())?;
+                    let mut kept = KeptItem::new(&row, &item.details, false);
+                    kept.origin.work = Some(item.work);
+                    kept.origin.repeat = Some(epoch);
+                    kept.origin.of = Some(RepeatOf::Document(scope.clone()));
+                    let mut label = row.title;
+                    if let Some(locator) = item.details.locator {
+                        label.push_str(", ");
+                        label.push_str(&locator.value);
+                    }
+                    labels.push(label);
+                    draft.items.push(kept);
+                }
+                (!draft.items.is_empty()).then(|| (labels.join(" · "), Arc::new(draft)))
+            })
+            .collect()
     }
 }

@@ -13,7 +13,7 @@ pub struct Delivery {
     pub focus: Focus,
     pub enabled: Cell<bool>,
     pub give_back: Cell<bool>,
-    pub restored: Rc<glib::WeakRef<gtk::gdk::ContentProvider>>,
+    pub clipboard: Rc<crate::give_back::Clipboard>,
     pub keyboard: RefCell<Option<Rc<Keyboard>>>,
     profile: RefCell<Option<PathBuf>>,
     request: RefCell<Option<glib::JoinHandle<()>>>,

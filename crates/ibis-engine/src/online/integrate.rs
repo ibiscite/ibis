@@ -126,7 +126,18 @@ pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -
     Ok(result)
 }
 
-fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
+pub(crate) fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
+    add_checked(engine, request, None, cancel)
+}
+
+/// A picker draft was read from a particular PDF. Check the bytes that
+/// will actually be stored, including on the first review.
+pub(crate) fn add_checked(
+    engine: &Engine,
+    request: AddRequest,
+    expected: Option<&Fingerprint>,
+    cancel: &Cancellation,
+) -> Answer<Added> {
     let Value::Object(fields) = request.record else {
         return Err(input());
     };
@@ -169,6 +180,16 @@ fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) ->
             .map_err(EngineError::from)?,
     };
     let pdf = request.pdf.map(|path| attachment(&path, cancel)).transpose()?;
+    if let Some(expected) = expected
+        && pdf
+            .as_ref()
+            .is_none_or(|pdf| &Fingerprint::of_bytes(&pdf.bytes) != expected)
+    {
+        return Err(EngineError::because(
+            ibis_core::contract::ErrorCode::SourceUnavailable,
+            ibis_core::contract::ErrorReason::PdfChanged,
+        ));
+    }
     let title = pdf.as_ref().map(|pdf| pdf.title.clone());
     let with_pdf = pdf.is_some();
     let outcome = engine

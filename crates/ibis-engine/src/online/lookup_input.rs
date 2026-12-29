@@ -97,14 +97,6 @@ pub(super) fn prefix(text: &str) -> Option<(catalogue_search::Source, &str)> {
     Some((source, words))
 }
 
-/// A missing configuration cannot produce a picker offer or consent prompt.
-pub(crate) fn check_destination(engine: &Engine, text: &str) -> Result<(), EngineError> {
-    if let Some((source, _)) = prefix(text.trim_start_matches('\u{feff}').trim()) {
-        source.destination(engine)?;
-    }
-    Ok(())
-}
-
 /// Check for an explicit prefix before stripping any private filters.
 pub(super) fn requested_search(text: &str) -> Option<Result<(catalogue_search::Source, String), EngineError>> {
     prefix(text.trim_start_matches('\u{feff}').trim())?;
@@ -282,16 +274,6 @@ pub(super) fn catalogue_consent(search: &catalogue_search::Search, words: &str) 
     consent(words, &[to])
 }
 
-#[cfg(test)]
-pub(crate) fn sent(text: &str) -> Option<String> {
-    let (query, to) = leaves(text)?;
-    Some(consent(&query, &to))
-}
-
-pub(crate) fn sent_identifier(id: &Identifier) -> String {
-    consent(&id.value, &asks(id))
-}
-
 fn consent(query: &str, to: &[To]) -> String {
     json!([query, to]).to_string()
 }
@@ -378,11 +360,6 @@ fn asks(id: &Identifier) -> Vec<To> {
 pub(crate) fn say_sent(language: Language, id: &str, text: &str, more: &[(&str, &str)]) -> Option<String> {
     let (query, to) = leaves(text)?;
     Some(say_leaving(language, id, &query, &to, more))
-}
-
-/// The same for the identifier a PDF gave.
-pub(crate) fn say_sent_identifier(language: Language, message: &str, id: &Identifier) -> String {
-    say_leaving(language, message, &id.value, &asks(id), &[])
 }
 
 fn say_leaving(language: Language, id: &str, query: &str, to: &[To], more: &[(&str, &str)]) -> String {
@@ -627,6 +604,25 @@ fn catalogue(text: &str) -> Option<Result<Route, EngineError>> {
         return Some(pmc.map(|id| Route::Pmc(id.value)).ok_or_else(input));
     }
     (url.is_some() || id.starts_with("FR Doc.")).then(|| Err(input()))
+}
+
+/// Local parsing only, after the end of a complete pasted entry.
+pub(crate) fn pasted_record(text: &str) -> Option<Value> {
+    let text = text.trim();
+    let format = pasted_format(text)?;
+    match format {
+        "reference.bib"
+            if text.starts_with('@')
+                && text.contains('=')
+                && text.ends_with(['}', ')'])
+                && text.matches('{').count() == text.matches('}').count() => {}
+        "reference.ris" if text.lines().last()?.trim_start().starts_with("ER") => (),
+        "reference.csljson" => (),
+        _ => return None,
+    }
+    let data = pasted(format, text).ok()?;
+    let title = data.get("title")?.as_str()?.trim();
+    (!title.is_empty()).then_some(data)
 }
 
 fn pasted(format: &str, text: &str) -> Result<Value, EngineError> {

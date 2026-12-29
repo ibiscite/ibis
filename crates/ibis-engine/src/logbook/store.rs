@@ -100,8 +100,11 @@ impl Logbook {
         }
         let mut bytes = Vec::new();
         fs::File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > limit || !bytes.ends_with(b"\n") {
+        if bytes.len() as u64 > limit {
             return Err(io::ErrorKind::InvalidData.into());
+        }
+        if !bytes.ends_with(b"\n") {
+            return Err(io::ErrorKind::UnexpectedEof.into());
         }
         Ok(serde_json::from_slice(&bytes)?)
     }

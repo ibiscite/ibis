@@ -172,7 +172,7 @@ def welcome_tour(driver, process, read, welcome, library, capture, *, shortcut=N
             press(picker, check.ENTER, runs=True)
         else:
             wait(process, lambda: read(picker, action="PracticeOnPage", reviewQuery={
-                "button": say("picker-native-practice-confirm"), "preview": preview}).get("ready"), "Practice Citation")
+                "preview": preview}).get("ready"), "Practice Citation")
         wait(process, lambda: picker not in driver.windows() and driver.foreground() == welcome, "return to Welcome")
         sentence(moment, preview)
         capture("welcome-landed" if moment == "Cite" else "welcome-page")

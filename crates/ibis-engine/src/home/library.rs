@@ -9,7 +9,7 @@ use super::{HomeResult, Target, Work, document::report};
 use crate::chosen::Chosen;
 use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
 use crate::online::{CheckOnlineRequest, CheckScope, OpenAccessStatus, SuggestedChange, Suggestions};
-use crate::picker::session::palette::Links;
+use crate::picker::links::Links;
 use crate::settings::LibrarySetting;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject};
 use ibis_core::same_paper::{self, Description};

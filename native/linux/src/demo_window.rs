@@ -13,11 +13,8 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::{
     events::Event,
-    home::{
-        HomeCitation, HomeJobState, HomePackSource, HomeReport, HomeResult, HomeShare, HomeShareAs, HomeShareChoice,
-        HomeWork,
-    },
-    picker::PickerState,
+    home::{HomeCitation, HomeJobState, HomePackSource, HomeReport, HomeResult, HomeShare, HomeShareAs, HomeShareChoice, HomeWork},
+    picking::{PickerPanel, PickerScene},
 };
 use ibis_core::destination::System;
 use ibis_engine::demo::{
@@ -81,15 +78,6 @@ pub fn run(shortcut: &str) -> ExitCode {
     app.run_with_args(&["ibis-gtk"]).into()
 }
 
-/// What the open picker shows, for the tour's ticks.
-#[derive(Default)]
-struct Cited {
-    entry: Option<String>,
-    references: usize,
-    locator: bool,
-    format: Option<String>,
-}
-
 pub struct DemoWindow {
     app: adw::Application,
     picker: Rc<PickerApplication>,
@@ -126,7 +114,6 @@ pub struct DemoWindow {
     citations: RefCell<BTreeMap<String, Vec<HomeCitation>>>,
     report: RefCell<Option<HomeReport>>,
     pack: RefCell<Option<HomeShare>>,
-    cited: RefCell<Cited>,
     done: RefCell<BTreeSet<DemoEvent>>,
     marks: OnceCell<Vec<(DemoEvent, gtk::Image, adw::ActionRow)>>,
     tour_progress: gtk::Label,
@@ -348,11 +335,7 @@ impl DemoWindow {
         controls.set_halign(gtk::Align::Center);
         controls.append(&back);
         controls.append(&under);
-        controls.append(&step(
-            "document-properties-symbolic",
-            demo.presenter_notes,
-            "demo.notes",
-        ));
+        controls.append(&step("document-properties-symbolic", demo.presenter_notes, "demo.notes"));
         controls.append(&step("view-restore-symbolic", demo.end_presentation, "demo.present"));
         controls.append(&forward);
         let progress = gtk::ProgressBar::builder()
@@ -401,9 +384,7 @@ impl DemoWindow {
             app: app.clone(),
             picker,
             shortcut,
-            folder: std::env::var_os("IBIS_CONFIG_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_default(),
+            folder: std::env::var_os("IBIS_CONFIG_DIR").map(PathBuf::from).unwrap_or_default(),
             window,
             view,
             split,
@@ -428,7 +409,6 @@ impl DemoWindow {
             citations: RefCell::default(),
             report: RefCell::default(),
             pack: RefCell::default(),
-            cited: RefCell::default(),
             done: RefCell::default(),
             marks: OnceCell::new(),
             tour_progress: label("", &["dim-label"]),
@@ -530,7 +510,9 @@ impl DemoWindow {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |_, key, _, modifiers| {
-                if demo.stop.get().is_none() || !(modifiers & gtk::accelerator_get_default_mod_mask()).is_empty() {
+                if demo.stop.get().is_none()
+                    || !(modifiers & gtk::accelerator_get_default_mod_mask()).is_empty()
+                {
                     return glib::Propagation::Proceed;
                 }
                 match key {
@@ -611,18 +593,20 @@ impl DemoWindow {
             return self.window.present();
         }
         self.target.set(tab.id);
-        self.cited.take();
         self.picker.show(&self.app, None, token, false);
     }
 
     /// Takes a granted citation at the cursor, as a paste into that app would.
-    pub fn insert(self: &Rc<Self>, citation: &str, html: Option<&str>) {
+    pub fn insert(self: &Rc<Self>, citation: &str, html: Option<&str>, scene: Option<&PickerScene>) -> bool {
         let id = self.target.get();
         let Some((_, buffer)) = self.buffers.iter().find(|(tab, _)| *tab == id) else {
-            return;
+            return false;
         };
-        let cited = self.cited.take();
-        let entry = cited.entry.as_deref() == Some(citation);
+        let references = scene
+            .and_then(|s| s.citation.as_ref())
+            .map_or(&[][..], |line| line.references.as_slice());
+        let entry = matches!(scene.and_then(|s| s.panel.as_ref()), Some(PickerPanel::Paper { paper, .. })
+            if paper.entry.as_ref().is_some_and(|entry| entry.text == citation));
         buffer.begin_user_action();
         buffer.delete_selection(true, true);
         let mut at = buffer.iter_at_mark(&buffer.get_insert());
@@ -640,10 +624,10 @@ impl DemoWindow {
             self.record(DemoEvent::Bibliography);
         } else {
             self.record(DemoEvent::Cite);
-            if cited.references > 1 {
+            if references.len() > 1 {
                 self.record(DemoEvent::Add);
             }
-            if cited.locator {
+            if references.iter().any(|r| r.details.locator.is_some()) {
                 self.record(DemoEvent::Locator);
             }
         }
@@ -660,12 +644,15 @@ impl DemoWindow {
             Self::flash(buffer, &start);
         }
         buffer.delete_mark(&start);
+        true
     }
 
     /// Shows an audience where the citation landed.
     fn flash(buffer: &gtk::TextBuffer, start: &gtk::TextMark) {
         let accent = adw::StyleManager::default().accent_color_rgba();
-        let tag = gtk::TextTag::builder().background_rgba(&accent.with_alpha(0.3)).build();
+        let tag = gtk::TextTag::builder()
+            .background_rgba(&accent.with_alpha(0.3))
+            .build();
         buffer.tag_table().add(&tag);
         buffer.apply_tag(
             &tag,
@@ -680,24 +667,13 @@ impl DemoWindow {
 
     // The tour
 
-    pub fn observe(&self, state: &PickerState) {
-        if state.palette.is_some() {
-            self.record(DemoEvent::Commands);
+    pub fn observe(&self, previous: Option<&PickerScene>, scene: &PickerScene) {
+        match scene.panel {
+            Some(PickerPanel::Menu { .. }) => self.record(DemoEvent::Commands),
+            Some(PickerPanel::Paper { .. }) => self.record(DemoEvent::Peek),
+            _ => {}
         }
-        let changed = {
-            let mut cited = self.cited.borrow_mut();
-            let before = cited.format.clone();
-            *cited = Cited {
-                entry: (state.screen.preview.as_ref())
-                    .and_then(|preview| preview.entry.as_ref())
-                    .map(|entry| entry.text.clone()),
-                references: state.citation.len(),
-                locator: state.citation.iter().any(|entry| entry.details.locator.is_some()),
-                format: state.format.clone().or_else(|| before.clone()),
-            };
-            before.is_some() && cited.format != before
-        };
-        if changed {
+        if previous.is_some_and(|old| old.format != scene.format) {
             self.record(DemoEvent::Format);
         }
     }
@@ -712,17 +688,9 @@ impl DemoWindow {
         let done = self.done.borrow();
         for (event, mark, row) in self.marks.get().into_iter().flatten() {
             let ticked = done.contains(event);
-            mark.set_icon_name(Some(if ticked {
-                "object-select-symbolic"
-            } else {
-                "radio-symbolic"
-            }));
+            mark.set_icon_name(Some(if ticked { "object-select-symbolic" } else { "radio-symbolic" }));
             mark.set_css_classes(&[if ticked { "accent" } else { "dim-label" }]);
-            let ticked = if ticked {
-                gtk::AccessibleTristate::True
-            } else {
-                gtk::AccessibleTristate::False
-            };
+            let ticked = if ticked { gtk::AccessibleTristate::True } else { gtk::AccessibleTristate::False };
             row.upcast_ref::<gtk::Widget>()
                 .update_state(&[gtk::accessible::State::Checked(ticked)]);
         }
@@ -815,11 +783,7 @@ impl DemoWindow {
 
     fn step(self: &Rc<Self>, forward: bool) {
         let Some(now) = self.stop.get() else { return };
-        let next = if forward {
-            now.checked_add(1)
-        } else {
-            now.checked_sub(1)
-        };
+        let next = if forward { now.checked_add(1) } else { now.checked_sub(1) };
         if let Some(next) = next.filter(|next| *next < self.demo.talk.len()) {
             self.go(Some(next));
         }
@@ -863,9 +827,7 @@ impl DemoWindow {
             .window
             .surface()
             .and_then(|surface| surface.display().monitor_at_surface(&surface));
-        let Some(screen) = screen.map(|screen| screen.geometry()) else {
-            return;
-        };
+        let Some(screen) = screen.map(|screen| screen.geometry()) else { return };
         let scale = f64::min(
             f64::from(screen.width()) / f64::from(WIDTH),
             f64::from(screen.height()) / f64::from(HEIGHT),
@@ -966,10 +928,7 @@ impl DemoWindow {
             buttons.append(&cite);
         }
         if let Some(action) = tab.action {
-            let run = gtk::Button::builder()
-                .label(word(action))
-                .action_name("demo.run")
-                .build();
+            let run = gtk::Button::builder().label(word(action)).action_name("demo.run").build();
             if self.working.get() {
                 run.set_child(Some(&adw::Spinner::new()));
                 run.set_action_name(None);
@@ -1021,11 +980,7 @@ impl DemoWindow {
                 cards.append(&picture("go-next-symbolic", design::GAP_PAGE, &["dim-label"]));
             }
             let content = heading(&word(step.title), &word(step.line), false);
-            let classes: &[&str] = if matches!(step.kind, DemoExplainerKind::Ibis) {
-                &["ibis-mark"]
-            } else {
-                &["accent"]
-            };
+            let classes: &[&str] = if matches!(step.kind, DemoExplainerKind::Ibis) { &["ibis-mark"] } else { &["accent"] };
             content.prepend(&picture(explainer_icon(step.kind), 2 * design::GAP_PAGE, classes));
             let card = adw::Bin::builder().child(&content).hexpand(true).build();
             card.add_css_class("card");
@@ -1065,11 +1020,7 @@ impl DemoWindow {
     }
 
     fn document(&self, tab: &DemoTab) -> gtk::Box {
-        let buffer = self
-            .buffers
-            .iter()
-            .find(|(id, _)| *id == tab.id)
-            .map(|(_, buffer)| buffer);
+        let buffer = self.buffers.iter().find(|(id, _)| *id == tab.id).map(|(_, buffer)| buffer);
         let editor = gtk::TextView::builder()
             .wrap_mode(gtk::WrapMode::WordChar)
             .monospace(tab.id != DemoTabId::Word)
@@ -1079,11 +1030,7 @@ impl DemoWindow {
             .bottom_margin(design::GAP_PAGE)
             .pixels_inside_wrap(design::GAP_TIGHT)
             .accepts_tab(false)
-            .height_request(if self.stop.get().is_some() {
-                HEIGHT / 3
-            } else {
-                HEIGHT / 4
-            })
+            .height_request(if self.stop.get().is_some() { HEIGHT / 3 } else { HEIGHT / 4 })
             .build();
         editor.set_buffer(buffer);
         editor.add_css_class("ibis-demo-document");
@@ -1116,10 +1063,7 @@ impl DemoWindow {
                 DemoRole::Tool => {
                     let tool = column(design::GAP_TIGHT);
                     tool.add_css_class("ibis-demo-tool");
-                    tool.append(&label(
-                        &format!("ibis · {}", turn.tool.unwrap_or_default()),
-                        &["monospace"],
-                    ));
+                    tool.append(&label(&format!("ibis · {}", turn.tool.unwrap_or_default()), &["monospace"]));
                     said.add_css_class("dim-label");
                     tool.append(&said);
                     turns.append(&tool);

@@ -198,6 +198,12 @@ impl Focus {
         self.target.borrow().is_some()
     }
 
+    /// An editor can change documents without changing its window ID.
+    /// Only a new summon from the destination can bind it again.
+    pub fn forget_target(&self) {
+        self.target.take();
+    }
+
     pub fn handoff(&self) {
         self.at_spi.take();
         if let Some(windows) = self.kwin.get() {
@@ -521,7 +527,12 @@ fn paste_x11(connection: &RustConnection, target: u32, group: u32) -> Paste {
                 Paste::Partial
             })
         })();
-        connection.ungrab_server()?.check()?;
+        // A lost acknowledgement after V cannot turn a possible paste into
+        // a refusal. The connection closes on return and releases the grab.
+        let released = connection.ungrab_server().is_ok_and(|cookie| cookie.check().is_ok());
+        if !released && matches!(paste, Ok(Paste::Sent | Paste::Partial)) {
+            return Ok(Paste::Partial);
+        }
         paste
     };
     run().unwrap_or(Paste::Refused(CopyReason::PasteUnavailable))

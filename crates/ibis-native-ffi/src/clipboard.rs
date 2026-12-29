@@ -352,6 +352,10 @@ pub(crate) struct Marked {
 }
 
 impl Marked {
+    pub(crate) fn belongs_to(&self, receipt: u32) -> bool {
+        self.receipt == receipt
+    }
+
     /// Whether the paste of `receipt` gives a saved clipboard back when it lands.
     pub(crate) fn gives_back(&self, receipt: u32) -> bool {
         self.receipt == receipt && self.saved.is_some()
@@ -1025,6 +1029,19 @@ mod tests {
             None,
             "the first paste's give-back waits for the second"
         );
+        assert!(settle(&board, &Saver::new(), &mut marked, 8, true).is_some());
+        assert_eq!(flavors(&board), before);
+    }
+
+    #[test]
+    fn a_copy_between_two_quick_pastes_is_what_the_second_gives_back() {
+        let (_turn, board) = private_board();
+        copy_two_items(&board);
+        let (_, marked) = write_with(&board, None, true, true, 7);
+        copy(&board, "Invented replacement");
+        let before = flavors(&board);
+        let (_, mut marked) = write_with(&board, marked, true, true, 8);
+        assert_eq!(settle(&board, &Saver::new(), &mut marked, 7, true), None);
         assert!(settle(&board, &Saver::new(), &mut marked, 8, true).is_some());
         assert_eq!(flavors(&board), before);
     }

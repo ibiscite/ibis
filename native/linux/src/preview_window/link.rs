@@ -406,7 +406,10 @@ mod tests {
         let event = events.try_recv().unwrap();
         assert!(matches!(event.command, Command::Confirm {}));
         assert_eq!(event.confirm_turn, Some(3));
+        let parent = adw::Window::new();
+        sheet.dialog.present(Some(&parent));
         sheet.cancel.emit_clicked();
         assert!(matches!(events.try_recv().unwrap().command, Command::Cancel {}));
+        parent.destroy();
     }
 }

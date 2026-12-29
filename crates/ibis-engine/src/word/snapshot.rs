@@ -62,6 +62,10 @@ fn endnote(id: &str) -> bool {
 }
 
 impl Snapshot {
+    pub fn style(&self, app: FieldsApp) -> Option<String> {
+        Field::document_style(app, self.prefs.as_deref(), self.fields.iter().map(|f| f.code.as_str()))
+    }
+
     /// The citation of the text that starts here, for the picker to open on.
     pub fn citation_at(&self, start: i64) -> Option<crate::Asked> {
         let here = |field: &&DocField| field.note == 0 && field.at == start && !field.code.contains("ZOTERO_BIBL ");
@@ -73,14 +77,13 @@ impl Snapshot {
         if !self.fields.contains(field) {
             return None;
         }
-        let codes = self.fields.iter().map(|field| field.code.as_str());
         let alone = self.like(&field.code).count() == 1;
         Some(crate::Asked {
             document: self.name.clone(),
             id: field.id.clone(),
             code: field.code.clone(),
             text: field.text.clone(),
-            style: Field::document_style(app, self.prefs.as_deref(), codes),
+            style: self.style(app),
             among: (!alone).then(|| self.citations()),
         })
     }
@@ -89,8 +92,12 @@ impl Snapshot {
     ///
     /// Its number is only its place in the list, which any citation added before it
     /// moves. So of several alike it counts only while the whole list is the same.
-    pub(super) fn find_asked(&self, asked: &crate::Asked) -> Option<DocField> {
+    pub(super) fn find_asked(&self, app: FieldsApp, asked: &crate::Asked) -> Option<DocField> {
         if self.name != asked.document {
+            return None;
+        }
+        let codes = self.fields.iter().map(|field| field.code.as_str());
+        if Field::document_style(app, self.prefs.as_deref(), codes) != asked.style {
             return None;
         }
         if let Some(among) = &asked.among {
@@ -100,7 +107,7 @@ impl Snapshot {
         }
         let mut like = self.like(&asked.code);
         let only = like.next()?;
-        like.next().is_none().then(|| only.clone())
+        (like.next().is_none() && only.code == asked.code).then(|| only.clone())
     }
 
     /// Those that cite the same. A refresh writes a citation's own numbers again.
@@ -347,7 +354,7 @@ pub struct Edit {
 }
 
 impl Edit {
-    pub(super) fn new(edit: &FieldEdit, old_text: &str) -> Self {
+    pub fn new(edit: &FieldEdit, old_text: &str) -> Self {
         let mut spans = Vec::new();
         let mut offset = 0;
         for (index, runs) in edit.paragraphs.iter().enumerate() {

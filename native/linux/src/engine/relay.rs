@@ -143,7 +143,7 @@ impl Drop for Route {
 }
 
 impl Notices {
-    /// A newer event replaces the waiting one of its kind, as in the engine.
+    /// Keep picker news in order, including tasks and one-shot announcements.
     fn change(&mut self, event: Event) {
         if let Event::Preview { job, reply } = event {
             if let Some(done) = &self.completions {
@@ -158,7 +158,9 @@ impl Notices {
             return;
         }
         self.pending.retain(|old| {
-            matches!(old, Event::Job { job } if !job.running) || discriminant(old) != discriminant(&event)
+            matches!(old, Event::Task { .. } | Event::Scene { .. })
+                || matches!(old, Event::Job { job } if !job.running)
+                || discriminant(old) != discriminant(&event)
         });
         self.pending.push_back(event);
         if let Some(ready) = &self.ready {
@@ -592,5 +594,31 @@ mod tests {
             assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
         });
         lock(&relay.child).wait().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod picker {
+    use super::*;
+
+    #[test]
+    fn two_tasks_before_gtk_wakes_arrive_in_order() {
+        let mut route = Route::default();
+        let mut changes = route.changes();
+        for id in ["1".repeat(32), "2".repeat(32)] {
+            route.receive(json!({"jsonrpc":"2.0","method":"ibis/changed","params":{
+                "kind":"task","task":{"opening":1,"id":id,"task":{"task":"close"}}
+            }}));
+        }
+        let ids: Vec<String> = futures_util::FutureExt::now_or_never(changes.recv())
+            .unwrap()
+            .unwrap()
+            .into_iter()
+            .map(|event| match event {
+                Event::Task { task } => task.id.clone().into(),
+                _ => panic!("expected task"),
+            })
+            .collect();
+        assert_eq!(ids, ["1".repeat(32), "2".repeat(32)]);
     }
 }

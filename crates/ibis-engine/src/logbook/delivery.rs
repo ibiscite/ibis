@@ -10,6 +10,13 @@ use std::io;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Whereabouts {
+    NotSent,
+    Sent,
+    Unknown,
+}
+
 /// Deliveries remembered at most; the oldest goes first.
 pub const MAX_KEPT: usize = 64;
 /// A shell that has not heard back by then has told the person already.
@@ -19,6 +26,8 @@ pub const KEPT_FOR: Duration = Duration::from_secs(60 * 60);
 #[serde(deny_unknown_fields)]
 pub(super) struct Deliveries {
     entries: Vec<Entry>,
+    /// Drafts collected before a damaged record need a look in the document.
+    lost: Option<u64>,
     pub rows: Vec<Row>,
     /// A later citation may rely on the entry even when the file needed no edit.
     pub latest: Vec<(Fingerprint, DeliveryId)>,
@@ -47,7 +56,13 @@ impl Logbook {
     pub(super) fn dispatch(&self, change: impl FnOnce(&mut Deliveries) -> bool) -> io::Result<bool> {
         let _turn = self.turn().map_err(|_| io::ErrorKind::WouldBlock)?;
         self.known().map_err(|_| io::ErrorKind::InvalidData)?;
-        let mut held = self.deliveries()?;
+        let mut held = match self.deliveries() {
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Deliveries {
+                lost: Some(now_ms()),
+                ..Deliveries::default()
+            },
+            result => result?,
+        };
         if !change(&mut held) {
             return Ok(false);
         }
@@ -122,19 +137,26 @@ impl Logbook {
         .map(drop)
     }
 
-    /// Whether the citation collected as `draft` and saved at `since` is in a
-    /// document since then, or may be.
-    pub(crate) fn may_be_in_a_document(&self, draft: &Fingerprint, since: SystemTime) -> bool {
+    /// What became of the citation collected as `draft` and saved at `since`.
+    pub(crate) fn whereabouts(&self, draft: &Fingerprint, since: SystemTime) -> Whereabouts {
         let since = since.duration_since(UNIX_EPOCH).map_or(0, |at| at.as_millis() as u64);
-        self.deliveries().map(|d| d.entries).is_ok_and(|entries| {
-            entries.iter().any(|entry| {
-                let elsewhere = matches!(
-                    entry.outcome.effect,
-                    Some(DeliveryEffect::Copied { .. } | DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {})
-                );
-                entry.draft.as_ref() == Some(draft) && entry.at_ms >= since && !elsewhere
-            })
-        })
+        let Ok(held) = self.deliveries() else {
+            return Whereabouts::Unknown;
+        };
+
+        if held.entries.iter().filter(|entry| entry.at_ms >= since).any(|entry| {
+            let elsewhere = matches!(
+                entry.outcome.effect,
+                Some(DeliveryEffect::Copied { .. } | DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {})
+            );
+            entry.draft.as_ref() == Some(draft) && !elsewhere
+        }) {
+            Whereabouts::Sent
+        } else if held.lost.is_some_and(|at| at >= since) {
+            Whereabouts::Unknown
+        } else {
+            Whereabouts::NotSent
+        }
     }
 
     pub(crate) fn finish(&self, id: &DeliveryId, effect: DeliveryEffect) -> io::Result<WriteOutcome> {

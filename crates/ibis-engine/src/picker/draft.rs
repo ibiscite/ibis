@@ -7,8 +7,7 @@
 //! search. Each library has a citation of its own there, which is removed
 //! once it is delivered or emptied, and ignored when older than [`KEPT_FOR`].
 
-use super::session::PickerSession;
-use crate::logbook::Logbook;
+use crate::logbook::{Logbook, delivery::Whereabouts};
 use crate::recents::DocumentScope;
 use crate::service::now_ms;
 use crate::service::verification::ConfirmedWork;
@@ -54,18 +53,6 @@ impl Origin {
     fn ordinary(&self) -> bool {
         *self == Self::default()
     }
-
-    /// Whether an opening on `document` may take this back.
-    fn returns_to(&self, generation: u64, document: Option<&DocumentScope>) -> bool {
-        self.repeat.is_none_or(|old| {
-            old == generation
-                && match &self.of {
-                    Some(RepeatOf::Last) => true,
-                    Some(RepeatOf::Document(cited_in)) => Some(cited_in) == document,
-                    None => false,
-                }
-        })
-    }
 }
 
 /// One reference of a kept citation. A key in a file can move to another entry,
@@ -102,7 +89,7 @@ impl KeptItem {
 
     fn still(&self, record: &ibis_core::contract::Record) -> bool {
         match &self.origin.work {
-            Some(work) => super::session::again::can_repeat(record, work, &self.details),
+            Some(work) => super::details::can_repeat(record, work, &self.details),
             None => self.origin.repeat.is_none() && self.work.still(record),
         }
     }
@@ -232,17 +219,19 @@ impl Drafts {
         AtomicFile::new(&self.path, &json)?.replace()
     }
 
-    /// The citation saved for `library` that may be offered again: not one that is in a document, or may be.
+    /// The citation saved for `library` that may be offered again: not one that is in a document,
+    /// or went out without an answer. The last part is true when nobody can say where it is.
     pub(super) fn unsent(
         &self,
         library: Option<&LibrarySetting>,
         deliveries: &Logbook,
-    ) -> Option<(PickerDraft, Duration)> {
+    ) -> Option<(PickerDraft, Duration, bool)> {
         let (saved, age) = self.saved(library)?;
         // Reconstructing this from the age after a pause can put it after the handover.
         let since = SystemTime::UNIX_EPOCH + Duration::from_millis(saved.at_ms);
-        let sent = |mark| deliveries.may_be_in_a_document(&mark, since);
-        (!saved.draft.fingerprint().is_some_and(sent)).then_some((saved.draft, age))
+        let mark = saved.draft.fingerprint();
+        let whereabouts = mark.map_or(Whereabouts::NotSent, |mark| deliveries.whereabouts(&mark, since));
+        (whereabouts != Whereabouts::Sent).then_some((saved.draft, age, whereabouts == Whereabouts::Unknown))
     }
 
     /// Forget every library's citation.
@@ -294,116 +283,6 @@ impl Drafts {
             .flatten()
             .filter(|saved| saved.age().is_some())
             .collect())
-    }
-}
-
-/// The search and selected row stay in the warm session. Only the added
-/// citation is available to an engine recovering from the file.
-#[derive(Default)]
-pub struct PickerResume {
-    pub(super) not_taken: Option<ibis_core::contract::picker::PickerStatus>,
-    pub(super) citation: PickerDraft,
-    pub(super) query: String,
-    pub(super) read_query: bool,
-    /// The next key replaces the search: nobody typed it in this opening.
-    pub(super) query_offered: bool,
-    pub(super) highlight: Option<ItemRef>,
-    pub(super) chosen: Option<ItemRef>,
-    pub(super) typed: Vec<super::session::Typed>,
-    pub(super) dismissed_for: Option<Duration>,
-    pub(super) destination: Option<ibis_core::destination::AppId>,
-    /// Instead of `citation`: one of the open document, to be changed.
-    pub(super) correcting: Option<super::correction::Correcting>,
-}
-
-impl PickerResume {
-    /// What the search shows while the library is still being read. The rest waits for it.
-    pub(super) fn while_loading(&self) -> Self {
-        Self {
-            not_taken: self.not_taken.clone(),
-            query: self.query.clone(),
-            read_query: self.read_query,
-            highlight: self.highlight.clone(),
-            chosen: self.chosen.clone(),
-            typed: self.typed.clone(),
-            ..Self::default()
-        }
-    }
-}
-
-impl From<PickerDraft> for PickerResume {
-    fn from(citation: PickerDraft) -> Self {
-        Self {
-            citation,
-            ..Self::default()
-        }
-    }
-}
-
-/// A reference of the kept citation that the open library doesn't have, and its place there.
-#[derive(Clone)]
-pub(super) struct Missing {
-    place: usize,
-    pub(super) kept: KeptItem,
-}
-
-impl PickerSession {
-    pub(super) fn saved_draft(&self) -> PickerDraft {
-        let mut draft = self.draft();
-        draft.retain(|item| !item.origin.read || item.details == PickerDetails::default());
-        draft
-    }
-
-    /// The citation as a draft to save, with what the open library doesn't have.
-    pub fn draft(&self) -> PickerDraft {
-        self.with_missing_and_waiting(PickerDraft {
-            items: self.kept_added().collect(),
-            keep_order: self.keeps_order(),
-            held: self.held_format().map(str::to_owned),
-            waiting: None,
-        })
-    }
-
-    /// These belong to the draft even though the preview cannot cite them.
-    pub(super) fn with_missing_and_waiting(&self, mut draft: PickerDraft) -> PickerDraft {
-        for missing in self.missing() {
-            let place = missing.place.min(draft.items.len());
-            draft.items.insert(place, missing.kept.clone());
-        }
-        draft.waiting = self.waiting().cloned().map(Box::new);
-        draft
-    }
-
-    /// Whether this opening may take back a kept reference. A repeat stays in its document.
-    pub(super) fn takes_back(&self, kept: &KeptItem) -> bool {
-        kept.origin
-            .returns_to(*self.opening.history_epoch, self.opening.cited_in.as_ref())
-    }
-
-    /// Take back a saved citation in a new opening and redraw. Each reference is
-    /// read afresh, a merged one where it went. One the open library doesn't
-    /// have, or has another work for, stays in the draft, and the picker says so.
-    pub(super) fn restore_citation(&mut self, engine: &Engine, draft: PickerDraft) {
-        let (mut found, mut missing) = (Vec::<(PickerRow, KeptItem)>::new(), Vec::new());
-        let items = draft.items.into_iter().filter(|kept| self.takes_back(kept));
-        for (place, kept) in items.enumerate() {
-            match kept.row(engine, self.language(), self.choices().details) {
-                // Two that became one are cited once. One repeated on purpose stays.
-                Some(row)
-                    if found.iter().any(|(other, was)| {
-                        was.item != kept.item && other.id == row.id && was.details == kept.details
-                    }) => {}
-                Some(row) => found.push((row, kept)),
-                None => missing.push(Missing { place, kept }),
-            }
-        }
-        let found = found
-            .into_iter()
-            .map(|(row, kept)| (row, kept.details, kept.page_proposed, kept.origin));
-        let held = draft
-            .held
-            .filter(|id| crate::outputs::is_custom_style(id) || crate::outputs::find(id).is_some());
-        self.restored(found, missing, draft.keep_order, held);
     }
 }
 

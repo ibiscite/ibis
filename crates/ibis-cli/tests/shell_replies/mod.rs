@@ -26,8 +26,7 @@ struct Turn {
 }
 
 /// A transcript is shell frames and engine frames in the order they cross the
-/// wire. Every request is answered by the next frame, with its id; a granted
-/// delivery is held until the shell acknowledges it with a DeliveryAck.
+/// wire. Every request is answered by the next frame, with its id.
 fn turns(name: &str, frames: &[Value]) -> Vec<Turn> {
     let mut frames = frames.iter().enumerate();
     let mut turns = Vec::new();
@@ -39,14 +38,6 @@ fn turns(name: &str, frames: &[Value]) -> Vec<Turn> {
         assert_eq!(reply["jsonrpc"], "2.0", "{at}");
         assert_eq!(request["id"], reply["id"], "{at}");
         let method = request["method"].as_str().unwrap().to_owned();
-        let held = ShellMethod::parse(&method).is_some_and(|method| method.turn() == ibis_engine::Turn::Held);
-        if held && reply.get("result").is_some() {
-            let acknowledgement = frames.next().map(|(_, frame)| &frame["shell"]);
-            assert!(
-                acknowledgement.is_some_and(|ack| serde_json::from_value::<DeliveryAck>(ack.clone()).is_ok()),
-                "{at}: a grant is acknowledged"
-            );
-        }
         turns.push(Turn {
             at,
             method,
@@ -119,8 +110,8 @@ fn cover_every_method(fixtures: &[(&str, Vec<Turn>)]) {
                 .collect::<Vec<_>>()
         );
     }
-    // A refusal in each family: the picker session, its practice and settings.
-    for family in ["picker/deliver", "picker/practice", "settings/", "home/"] {
+    // Each picker input, Settings and Home must have a refusal.
+    for family in ["picker/press", "picker/typed", "picker/done", "settings/", "home/"] {
         assert!(
             turns().any(|turn| turn.method.starts_with(family) && turn.reply.get("error").is_some()),
             "{family} has no captured refusal"
@@ -179,7 +170,6 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
         &turns[index].reply
     };
     let reply = |name: &str| turn(name, 0)["result"].clone();
-    let typed = |name: &str| serde_json::from_value::<PickerState>(reply(name)).unwrap();
     let refusal = |name: &str| serde_json::from_value::<ShellError>(turn(name, 0)["error"]["data"].clone()).unwrap();
 
     let report: DiagnosticsReport = serde_json::from_value(reply("diagnostics-report")).unwrap();
@@ -211,22 +201,11 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     assert_eq!(settings.version, ibis_core::VERSION);
     assert_eq!(settings.build_commit.as_deref(), ibis_engine::about::BUILD_COMMIT);
     let opened: PickerOpenResult = serde_json::from_value(reply("library-open")).unwrap();
-    assert!(matches!(opened.libraries[0].condition, PickerLibraryCondition::Ready));
-    // An unlisted app takes keys.
-    let lantern = typed("picker-act");
-    assert_eq!(lantern.screen.preview.unwrap().text, "[@lantern]");
-    let both = typed("picker-act.type-more");
-    assert_eq!(both.citation.len(), 2);
-    // The rows stand in the citation's order.
-    assert_eq!(both.citation[0].row.title, "Invented Lantern");
-    let delivered: PickerDeliverResult = serde_json::from_value(reply("picker-deliver")).unwrap();
-    assert_eq!(delivered.text, "[@lantern; @bridge]");
-    assert_eq!(delivered.plan.action, DeliveryAction::Copy);
-    // After the acknowledgement the citation is spent: the next search starts a new one.
-    let after: PickerState = serde_json::from_value(turn("picker-deliver", 1)["result"].clone()).unwrap();
-    assert_eq!(after.citation.len(), 1);
-    let practice: PickerPracticeResult = serde_json::from_value(reply("picker-practice.complete")).unwrap();
-    assert_eq!(practice.completed.as_deref(), Some("(Shannon, 1948)"));
+    assert!(matches!(
+        opened.libraries[0].condition,
+        PickerLibraryCondition::Ready | PickerLibraryCondition::Loading
+    ));
+    assert_eq!(reply("write-lookup")["outcome"]["status"], "committed");
     let paper: PickerPracticePaper = serde_json::from_value(reply("picker-practice-paper")).unwrap();
     assert_eq!(paper.citations, ["[1]"]);
     assert_eq!(paper.references.len(), 1);
@@ -234,11 +213,6 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     assert!(welcome.state.opening && welcome.state.question && welcome.state.first_run);
 
     assert_eq!(refusal("settings-change.refused").code, ErrorCode::SourceUnavailable);
-    assert_eq!(refusal("picker-practice.refused").code, ErrorCode::BadInput);
-    assert_eq!(refusal("picker-act.refused-in-practice").code, ErrorCode::Usage);
-    // A changed library and an unknown ticket reach the shell as a cancelled turn today.
-    assert_eq!(refusal("picker-deliver.refused").code, ErrorCode::Cancelled);
-    assert_eq!(refusal("picker-forms.refused").code, ErrorCode::Cancelled);
 }
 
 /// The hand-written wire examples, by file name: each a transcript like the

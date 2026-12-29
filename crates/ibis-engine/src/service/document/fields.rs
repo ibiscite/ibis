@@ -342,22 +342,23 @@ impl Field {
         self.review().issues.contains(&"manual")
     }
 
-    /// Whether what is asked of this citation gives it other papers than it has.
-    /// `now` is the citation as it would be written.
-    fn changes_papers(&self, now: &Map<String, Value>) -> bool {
-        // A new citation's field has none yet.
-        let Some(cited) = self.set.as_ref().and_then(|_| Field::cited(&self.code)) else {
-            return false;
-        };
-        let now = now.get("citationItems").and_then(Value::as_array);
-        now.is_none_or(|now| {
-            now.len() != cited.len()
-                || now.iter().zip(&cited).any(|(item, was)| {
-                    let uris = item.get("uris").and_then(Value::as_array);
-                    let mut uris = uris.into_iter().flatten().filter_map(Value::as_str);
-                    !uris.any(|uri| was.addresses.iter().any(|address| address == uri))
-                })
-        })
+    // Identical URIs do not mean an identical citation: pages, affixes and
+    // order can change. Only a no-op correction can keep a protected result.
+    fn replaces_citation(&self, now: &Map<String, Value>) -> bool {
+        match &self.set {
+            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) => true,
+            Some(FieldSet::Correct { cites, .. }) => {
+                let Some(Read::Citation { json, .. }) = Read::parse(&self.code) else {
+                    return true;
+                };
+                is_unsorted(&json) != is_unsorted(now)
+                    || json.get("citationItems").and_then(Value::as_array).map(Vec::len) != Some(cites.len())
+                    || cites.iter().enumerate().any(|(i, cite)| {
+                        !matches!(cite, CorrectedCite::Kept { index, was, now } if *index == i && was == now)
+                    })
+            }
+            _ => false,
+        }
     }
 
     fn damaged(&self) -> bool {
@@ -366,16 +367,16 @@ impl Field {
 
     /// A new citation's field that stayed when Ibis was stopped before it wrote
     /// the citation. It cites nothing, whatever Word shows in it, and is left alone.
-    fn never_written(&self) -> bool {
-        self.set.is_none() && matches!(Read::parse(&self.code), Some(Read::Citation { json, .. }) if json.is_empty())
+    fn placeholder(&self) -> bool {
+        matches!(Read::parse(&self.code), Some(Read::Citation { json, .. }) if json.is_empty())
     }
 
     /// Whether what is asked of this field gives it a reference again. A new
     /// citation's field has nothing in it yet to repair.
     fn repaired(&self) -> bool {
-        let new = matches!(Read::parse(&self.code), Some(Read::Citation { json, .. })
-            if json.is_empty());
-        !new && matches!(self.set, Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_))) && self.damaged()
+        !self.placeholder()
+            && matches!(self.set, Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)))
+            && self.damaged()
     }
 
     fn review(&self) -> FieldReview {
@@ -732,7 +733,8 @@ impl Engine {
         let damaged = request.damaged_beside_a_repair();
         let mut request = Cow::Borrowed(request);
         let writer = request.app == FieldsApp::Libreoffice;
-        let abandoned = |field: &Field| (!writer || field.text.is_empty()) && field.never_written();
+        let abandoned =
+            |field: &Field| field.set.is_none() && (!writer || field.text.is_empty()) && field.placeholder();
         if !damaged.is_empty() || request.fields.iter().any(abandoned) {
             request
                 .to_mut()
@@ -784,6 +786,12 @@ fn refresh(
     if (request.current_library && count != 0) || (review && count != 1) {
         return Err(error(ErrorCode::BadInput));
     }
+    // Writer puts a new citation's mark around typed words, as the person asked.
+    if let Some(field) = request.fields.iter().find(|field| {
+        request.app != FieldsApp::Libreoffice && field.set.is_some() && !field.text.is_empty() && field.placeholder()
+    }) {
+        return Ok(Err(FieldsRefusal::KeptEdited(field.id.clone())));
+    }
     let codes = request.fields.iter().map(|field| field.code.as_str());
     let settled = settled(request.app, request.prefs.as_deref(), codes);
     let unstyled = settled.is_none();
@@ -833,8 +841,7 @@ fn refresh(
     let inserting = count == 1
         && request.fields.iter().any(|field| {
             matches!(field.set, Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)))
-                && (field.code.trim().is_empty()
-                    || matches!(Read::parse(&field.code), Some(Read::Citation { json, .. }) if json.is_empty()))
+                && (field.code.trim().is_empty() || field.placeholder())
         });
     let safe = inserting && resolved.independent_citations();
     let request = if (request.app == FieldsApp::Libreoffice || inserting)
@@ -1290,11 +1297,18 @@ fn refresh(
                 } else if field.held {
                     Some(KeptReason::Held)
                 } else {
-                    kept_reason(&old, &field.text, new)
+                    // An explicit Swap can rebuild a truncated instruction. A
+                    // readable citation without plainCitation still owns its text.
+                    let swap = matches!(field.set, Some(FieldSet::Citation(_))) && Read::parse(&field.code).is_none();
+                    let fresh = swap
+                        || field.set == Some(FieldSet::Restore)
+                        || new && (inserting || field.placeholder() || field.text == plain && field.repaired());
+                    kept_reason(&old, &field.text, fresh)
                 };
-                // Wording that stays must not come to stand over another paper.
+                // Only a new placeholder has no previous reference to protect.
                 if let Some(reason) = kept_as
-                    && field.changes_papers(&json)
+                    && !inserting
+                    && field.replaces_citation(&json)
                 {
                     let id = field.id.clone();
                     return Ok(Err(if reason == KeptReason::Held {
@@ -2005,10 +2019,6 @@ impl Field {
             };
             let year_only = item.get("suppress-author").and_then(Value::as_bool) == Some(true);
             Some(Cited {
-                addresses: item.get("uris").and_then(Value::as_array).map_or_else(
-                    || text("uri").into_iter().collect(),
-                    |uris| uris.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
-                ),
                 data: item.get("itemData")?.as_object()?.clone(),
                 details: PickerDetails {
                     locator: read_locator(item)?,
@@ -2019,6 +2029,10 @@ impl Field {
             })
         });
         items.collect::<Option<Vec<_>>>().filter(|items| !items.is_empty())
+    }
+
+    pub(crate) fn unsorted(code: &str) -> bool {
+        matches!(Read::parse(code), Some(Read::Citation { json, .. }) if is_unsorted(&json))
     }
 
     /// Whether two codes are one citation with the same references, however it
@@ -2033,27 +2047,10 @@ impl Field {
         };
         read(one).is_some_and(|one| Some(one) == read(other))
     }
-
-    pub(crate) fn unsorted(code: &str) -> bool {
-        matches!(Read::parse(code), Some(Read::Citation { json, .. }) if is_unsorted(&json))
-    }
-}
-
-impl Engine {
-    /// Where the open library has the work a citation holds, and only that work.
-    pub(crate) fn cited_here(&self, cited: &Cited) -> Option<ItemRef> {
-        let state = self.state().ok()?;
-        let (record, _) = state.cited_work(cited.addresses.iter().map(String::as_str)).ok()?;
-        ConfirmedWork::of(&cited.data.clone().into())
-            .still(record)
-            .then(|| record.id.clone())
-    }
 }
 
 /// A reference as a citation in a document has it.
 pub(crate) struct Cited {
-    /// Where libraries have it.
-    pub addresses: Vec<String>,
     pub data: Map<String, Value>,
     pub details: PickerDetails,
 }

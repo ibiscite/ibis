@@ -450,13 +450,18 @@ fn settled(receipt: u32, pasted: bool) {
 }
 
 fn settle_clipboard(receipt: u32, pasted: bool) {
+    if !MARKED.with_borrow(|marked| marked.as_ref().is_some_and(|m| m.belongs_to(receipt))) {
+        return;
+    }
     let board = NSPasteboard::generalPasteboard();
     let Some((written, count)) =
         SAVER.with(|saver| MARKED.with_borrow_mut(|marked| clipboard::settle(&board, saver, marked, receipt, pasted)))
     else {
         return;
     };
-    if !pasted && COPIED.get() == Some((receipt, written)) {
+    // Restoring the previous contents is our own change. A later external
+    // change must still invalidate this receipt while the picker waits.
+    if COPIED.get() == Some((receipt, written)) {
         COPIED.set(Some((receipt, count)));
     }
     // A picker that began over the citation now begins over what replaced it.

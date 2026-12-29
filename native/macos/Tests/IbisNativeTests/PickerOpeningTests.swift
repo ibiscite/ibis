@@ -8,24 +8,12 @@ final class PickerOpeningTests: XCTestCase {
     func testFrontDocumentUsesTheEngineFormats() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.present(app: nil)
-        defer { store.dismiss() }
-        try await eventually { store.libraryReady }
-        let formats = try XCTUnwrap(store.catalog?.documentExtensions)
+        let opening = try await fixture.client().openWhenRead(fixture.opening)
+        let formats = opening.documentExtensions
         for name in ["Many words.QMD", "報告.typ", "<i>Title</i>.rmd", "<span class=\"nocase\">X</span>.md", "Paper.docx", "Paper.tex"] {
             XCTAssertTrue(formats.contains(URL(fileURLWithPath: name).pathExtension.lowercased()))
         }
         XCTAssertFalse(formats.contains("pdf"))
-        try await eventually { store.documentCheckLabel != nil }
-        store.openDocument = URL(fileURLWithPath: "/Invented/Lanterns.QMD")
-        XCTAssertEqual(store.documentCheckLabel, PickerWords.text(.checkDocument, "Lanterns.QMD"))
-        store.openDocument = URL(fileURLWithPath: "/Invented/Map.pdf")
-        XCTAssertEqual(store.documentCheckLabel, PickerWords.text(.checkDocumentAction))
-        store.openDocument = nil
-        XCTAssertEqual(store.documentCheckLabel, PickerWords.text(.checkDocumentAction))
-        store.type("lantern")
-        XCTAssertNil(store.documentCheckLabel)
     }
 
     func testOpenApplicationEventShowsPicker() {

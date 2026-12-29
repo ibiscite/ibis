@@ -516,23 +516,20 @@ impl Welcome {
         })
     }
 
-    pub fn practice_hint(self: &Rc<Self>, typed: bool) -> Option<String> {
-        if !self.waiting_for_shortcut() {
-            return None;
-        }
+    pub fn practice_progress(self: &Rc<Self>, typed: bool) {
         let (next, action) = if typed {
             (PracticeProgress::Submitted, Action::Typed)
         } else {
             (PracticeProgress::Typed, Action::Opened)
         };
-        if self.state.borrow().as_ref()?.instruction != Some(next) {
+        if self
+            .state
+            .borrow()
+            .as_ref()
+            .is_some_and(|s| s.instruction != Some(next))
+        {
             self.act(action);
         }
-        self.prompt(self.state.borrow().as_ref()?)
-    }
-
-    pub fn use_library(self: &Rc<Self>) {
-        self.act(Action::Skip);
     }
 
     pub fn cancel_practice(self: &Rc<Self>) {

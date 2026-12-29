@@ -38,8 +38,7 @@ impl PickerApplication {
     pub(crate) fn open_query(self: &Rc<Self>, app: &adw::Application, query: &str) {
         self.show(app, None, None, false);
         if let Some(window) = self.window.borrow().as_ref() {
-            window.picker.search.set_text(query);
-            window.picker.search.set_position(-1);
+            window.picker.enter_text(query);
         }
     }
 
@@ -63,37 +62,26 @@ impl PickerApplication {
                     return;
                 };
                 let picker = &window.picker;
-                if changed.is_active() {
-                    picker.escape_held.set(false);
+                if changed.is_active() || !window.window.is_visible() {
                     return;
                 }
-                if !window.window.is_visible() {
-                    return;
-                }
-                // Only a move to another visible Ibis window needs focus to settle.
-                let settling = gtk::Window::list_toplevels()
-                    .iter()
-                    .filter_map(|widget| widget.downcast_ref::<gtk::Window>())
-                    .any(|other| other != changed && other.is_visible());
-                if !settling {
-                    picker.presses.cancel();
-                }
+                picker.held.borrow_mut().clear();
                 picker.cancel_speech();
+                let at = picker.drawn();
                 glib::idle_add_local_once(move || {
                     let picker = &window.picker;
-                    let own = picker.owns_focus();
-                    if settling {
-                        picker.presses.deactivated(own, window.window.is_visible());
-                    }
-                    if own || !window.window.is_visible() {
-                        return;
-                    }
-                    picker.advance_input();
-                    if picker.keep_open.get() && picker.suggestion.row.is_visible() {
-                        picker.enqueue(Input::Edit(PickerIntent::DismissSuggestion));
-                    }
-                    if !picker.stays_on_click_away() {
-                        picker.step_aside(&window.window);
+                    if !picker.owns_focus()
+                        && window.window.is_visible()
+                        && picker.outside.get() == 0
+                        && let Some(at) = at
+                    {
+                        picker.press(at, PickerTouch::Leave {});
+                        if picker.opening.get() == Some(at.opening)
+                            && !picker.scene.borrow().as_ref().is_some_and(|s| s.stays)
+                            && !picker.finish_practice(window.window.upcast_ref())
+                        {
+                            picker.step_aside(&window.window);
+                        }
                     }
                 });
             });
@@ -120,7 +108,7 @@ impl PickerApplication {
                 owner.tray_available.set(true);
                 tray::set_ai_additions(owner.additions_label.borrow().as_deref());
                 if let Some(window) = owner.window.borrow().as_ref() {
-                    window.picker.enqueue(Input::Ask(Turn::ReadSettings));
+                    window.picker.native(Turn::ReadSettings);
                 } else {
                     owner.follow_tray();
                 }
@@ -157,7 +145,7 @@ impl PickerApplication {
                                 Choose => picker.open_chooser(false),
                                 Locate | AllowFileAccess => picker.open_file_chooser(file.as_deref()),
                                 Open => picker.open_source(file.as_deref()),
-                                Reload => picker.enqueue(Input::Reload),
+                                Reload => picker.open(false, true),
                             }
                         }
                     }
@@ -167,7 +155,7 @@ impl PickerApplication {
                     tray::Action::SearchFromScreen => {
                         state.show(&app, None, None, false);
                         if let Some(window) = state.window.borrow().as_ref() {
-                            window.picker.run_command(PickerActionId::SearchFromScreen);
+                            window.picker.read_screen(&window.window);
                         }
                     }
                     tray::Action::ReviewAiAdditions => {
@@ -192,14 +180,13 @@ impl PickerApplication {
                     }
                     tray::Action::UndoProjectAppend(append) => {
                         glib::spawn_future_local(async move {
-                            let message =
-                                match engine::system_call(move |stream| stream.undo_project(append.change)).await {
-                                    Ok(result) => result.message,
-                                    Err(message) => message,
-                                };
-                            let notice = gio::Notification::new(&word("picker-native-app"));
-                            notice.set_body(Some(&message));
-                            app.send_notification(Some("project-undo"), &notice);
+                            let result = engine::system_call(move |stream| stream.undo_project(append.change)).await;
+                            let message = if result.is_ok_and(|done| done.undone) {
+                                "picker-online-undone"
+                            } else {
+                                "picker-project-notice"
+                            };
+                            app.send_notification(Some("project-undo"), &project_notification(message));
                         });
                     }
                     tray::Action::DecideProject(request) => {
@@ -207,9 +194,8 @@ impl PickerApplication {
                             match engine::system_call(move |stream| stream.decide_project(&request)).await {
                                 Ok(Some(query)) => system_search::open(query, None),
                                 Ok(None) => {}
-                                Err(message) => {
-                                    let notice = gio::Notification::new(&word("picker-native-app"));
-                                    notice.set_body(Some(&message));
+                                Err(_) => {
+                                    let notice = project_notification("picker-project-notice");
                                     app.send_notification(Some("project-additions"), &notice);
                                 }
                             }
@@ -217,7 +203,7 @@ impl PickerApplication {
                     }
                     tray::Action::PauseAi(paused) => {
                         if let Some(window) = state.window.borrow().as_ref() {
-                            window.picker.enqueue(Input::Ask(Turn::PauseAi(paused)));
+                            window.picker.native(Turn::PauseAi(paused));
                         }
                     }
                     tray::Action::CopyRecent(copy) => {
@@ -226,9 +212,7 @@ impl PickerApplication {
                             if Compositor::current() != Compositor::X11 {
                                 window.present(None);
                             }
-                            window
-                                .picker
-                                .enqueue(Input::CopyRecent(window.picker.begin_press(), copy));
+                            window.picker.copy_recent(copy);
                         }
                     }
                 }
@@ -341,7 +325,9 @@ impl PickerApplication {
                 state.show(&app, None, None, false);
                 let shortcut = state.live_shortcut.borrow().is_some();
                 if let Some(window) = state.window.borrow().as_ref() {
-                    window.picker.enqueue(Input::Diagnostics(shortcut));
+                    window
+                        .picker
+                        .native(Turn::Diagnostics(connection::shell_facts(shortcut)));
                 }
             }
         ));
@@ -385,10 +371,7 @@ impl PickerApplication {
                 let Some(shown) = state.window.borrow().clone() else {
                     return;
                 };
-                if !shown.window.is_visible()
-                    || shown.picker.notice.borrow().as_ref().and_then(|notice| notice.command)
-                        != Some(PickerActionId::CheckLibrary)
-                {
+                if !shown.window.is_visible() {
                     return;
                 }
                 // Keep the picker connection, its editor and the captured destination alive.
@@ -425,7 +408,6 @@ impl PickerApplication {
         app.add_action(&document);
         // The picker steps aside for the Ibis window, as on the Mac and Windows.
         for (name, list) in [
-            ("cited-since-opening", Some(HomeLibraryListId::CitedSinceOpening {})),
             ("review-ai-additions", Some(HomeLibraryListId::AddedByAi {})),
             ("add-reference", None),
         ] {
@@ -676,11 +658,11 @@ impl PickerApplication {
                                     }
                                 }
                                 Event::ProjectAdditions { undo, open, notice } => {
-                                    if let Some(notice) = notice.filter(|notice| notice.id > noticed) {
-                                        noticed = notice.id;
-                                        let alert = gio::Notification::new(&word("picker-native-app"));
-                                        alert.set_body(Some(&notice.text));
-                                        app.send_notification(Some("project-additions"), &alert);
+                                    if let Some(message) = project_alert(&mut noticed, notice) {
+                                        app.send_notification(
+                                            Some("project-additions"),
+                                            &project_notification(message),
+                                        );
                                     }
                                     tray::set_project_additions(undo, open);
                                 }
@@ -740,9 +722,7 @@ impl PickerApplication {
                 .borrow()
                 .as_ref()
                 .is_some_and(|id| waiting.as_ref() != Some(id))
-            && !window.picker.editor_delivering.get()
         {
-            window.picker.cancel_delivery();
             window.picker.editor.replace(None);
             if window.window.is_visible() {
                 window.window.close();
@@ -787,69 +767,6 @@ impl PickerApplication {
         }
     }
 
-    fn current_document(&self, app: &adw::Application) -> Option<String> {
-        self.ibis_window
-            .try_borrow()
-            .ok()?
-            .as_ref()
-            .and_then(|home| home.current_document(app.active_window().as_ref()))
-    }
-
-    fn check_document(self: &Rc<Self>, app: &adw::Application, window: &PickerWindow, path: String) {
-        window.picker.step_aside(&window.window);
-        self.show_ibis_window(app, Vec::new(), Some(HomeSection::ThisDocument));
-        if let Some(home) = self.ibis_window.borrow().as_ref() {
-            home.check_document(path);
-        }
-    }
-
-    fn check_from_picker(self: &Rc<Self>, app: &adw::Application, window: &Rc<PickerWindow>) {
-        let picker = &window.picker;
-        if !picker.check_document.is_mapped() || picker.practice.get() || picker.editor.borrow().is_some() {
-            return;
-        }
-        // A pinned picker may outlive its document. Never silently substitute a new one.
-        let shown = picker.document_path.borrow().clone();
-        if let Some(path) = shown.filter(|path| {
-            self.ibis_window
-                .try_borrow()
-                .is_ok_and(|home| home.as_ref().is_some_and(|home| home.still_shows_document(path)))
-        }) {
-            return self.check_document(app, window, path);
-        }
-        let opening = picker.presentation.get();
-        let outside = Outside::new(picker);
-        settings::choose_named_file(
-            &window.window,
-            "home-check-document",
-            &picker.document_extensions.borrow(),
-            None,
-            glib::clone!(
-                #[weak(rename_to = state)]
-                self,
-                #[weak]
-                app,
-                #[weak]
-                window,
-                move |choice| {
-                    drop(outside);
-                    let picker = &window.picker;
-                    if picker.presentation.get() != opening || !picker.check_document.is_mapped() || picker.closed.get()
-                    {
-                        return;
-                    }
-                    match choice {
-                        settings::FileChoice::Selected(path) => state.check_document(&app, &window, path),
-                        settings::FileChoice::Unavailable => picker.set_status(&word("picker-native-request-failed")),
-                        settings::FileChoice::Dismissed => {
-                            picker.check_document.grab_focus();
-                        }
-                    }
-                }
-            ),
-        );
-    }
-
     /// The Ibis window with the picker's draft, and with references to share or a section to show.
     fn show_ibis_window(
         self: &Rc<Self>,
@@ -860,16 +777,15 @@ impl PickerApplication {
         let (draft, file, references) = match self.window.borrow().as_ref() {
             Some(window) => {
                 let picker = &window.picker;
-                let draft: Vec<_> = (picker.entries.borrow().iter())
-                    .filter(|entry| entry.added)
-                    .map(|entry| entry.row.id.clone())
+                let scene = picker.scene.borrow();
+                let draft = scene
+                    .iter()
+                    .flat_map(|s| &s.citation)
+                    .flat_map(|line| &line.references)
+                    .filter(|r| r.added)
+                    .map(|r| r.item.clone())
                     .collect();
-                let shared = picker.share.take();
-                (
-                    draft,
-                    picker.open_library(),
-                    if references.is_empty() { shared } else { references },
-                )
+                (draft, picker.open_library(), references)
             }
             None => (Vec::new(), None, references),
         };
@@ -936,11 +852,18 @@ impl PickerApplication {
                     state.show(&app, None, None, false);
                 }
             }),
-            look_up: Box::new(move |clue, file| {
+            look_up: Box::new(move |path, file| {
                 if let (Some(state), Some(app)) = (lookup.upgrade(), application.upgrade()) {
                     state.show(&app, file, None, false);
-                    if let Some(window) = state.window.borrow().as_ref() {
-                        window.picker.enqueue(Input::Edit(clue));
+                    if let Some(window) = state.window.borrow().as_ref()
+                        && let Some(at) = window.picker.drawn()
+                    {
+                        window.picker.press(
+                            at,
+                            PickerTouch::Drop {
+                                what: PickerDropped::File { path },
+                            },
+                        );
                     }
                 }
             }),
@@ -967,9 +890,6 @@ impl PickerApplication {
 
     pub(crate) fn launch(self: &Rc<Self>, app: &adw::Application, file: Option<String>) {
         if Compositor::current() == Compositor::Kwin && !self.kwin.initialized() {
-            if let Some(window) = self.window.borrow().as_ref() {
-                window.picker.cancel_delivery();
-            }
             let (state, app, hold) = (Rc::clone(self), app.clone(), app.hold());
             glib::spawn_future_local(async move {
                 let _hold = hold;
@@ -1022,6 +942,13 @@ impl PickerApplication {
         from_shortcut: bool,
         source: Source,
     ) {
+        // The desktop launcher doubles as a shortcut. Read the active
+        // page before either a new or a reused picker takes the focus.
+        let page = if file.is_none() && matches!(source, Source::Desktop) {
+            preview_window::active_page()
+        } else {
+            None
+        };
         let (editor, desktop_query, writer_token) = match source {
             Source::Desktop => (None, None, None),
             Source::Editor(id) => (Some(id), None, None),
@@ -1039,16 +966,7 @@ impl PickerApplication {
         {
             return;
         }
-        let document = if editor.is_none() && desktop_query.is_none() {
-            self.current_document(app)
-        } else {
-            None
-        };
         let current = self.window.borrow().clone();
-        if let Some(window) = &current {
-            window.picker.cancel_delivery();
-        }
-        let pdf = preview_window::active_page();
         match current {
             Some(window)
                 if file
@@ -1057,11 +975,7 @@ impl PickerApplication {
             {
                 if let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible()) {
                     if from_shortcut && welcome.waiting_for_shortcut() {
-                        // Welcome's practice pages: the real shortcut opens the practice picker over sample papers.
-                        if let Some(token) = token {
-                            window.window.set_startup_id(token);
-                        }
-                        window.picker.enqueue(Input::WelcomePractice);
+                        window.picker.practice();
                         return;
                     } else {
                         welcome.present(
@@ -1075,7 +989,7 @@ impl PickerApplication {
                     window.picker.file.take();
                 }
                 window.picker.editor.replace(editor.clone());
-                window.picker.set_document(document);
+
                 window.picker.writer_token.replace(writer_token);
                 if editor.is_none() {
                     let focus = &window.picker.delivery.focus;
@@ -1084,20 +998,9 @@ impl PickerApplication {
                         &window.window,
                         from_shortcut && window.picker.can_suggest_manuscript.get(),
                     );
-                } else {
-                    window.picker.applying_query.set(true);
-                    window.picker.search.set_text("");
-                    window.picker.applying_query.set(false);
                 }
                 window.present(token);
-                window.picker.summoned();
-                if editor.is_none() && desktop_query.is_none() {
-                    if let Some(page) = pdf {
-                        window.picker.enqueue(Input::Edit(page));
-                    } else {
-                        window.picker.seed_from_selection();
-                    }
-                }
+                window.picker.summoned(page);
             }
             _ => {
                 self.close();
@@ -1110,25 +1013,17 @@ impl PickerApplication {
                     .focus
                     .watch(self.kwin.get().and_then(Option::as_ref));
                 window.set_shortcut_status(self.shortcut_status.borrow().as_deref());
-                window.picker.accept_files(&window.window);
-                window.picker.check_document.connect_clicked(glib::clone!(
-                    #[weak(rename_to = state)]
-                    self,
-                    #[weak]
-                    app,
-                    #[weak]
-                    window,
-                    move |_| state.check_from_picker(&app, &window)
-                ));
                 let picker = Rc::clone(&window.picker);
                 let state = Rc::downgrade(self);
                 window.window.connect_close_request(move |window| {
-                    if picker.welcome_practice.get() {
-                        picker.end_welcome_practice();
+                    if let Some(at) = picker.drawn() {
+                        picker.press(at, PickerTouch::Leave {});
+                    }
+                    if picker.finish_practice(window.upcast_ref()) {
                         return glib::Propagation::Stop;
                     }
                     if let Some(state) = state.upgrade() {
-                        if state.hold.borrow().is_some() || picker.keep_open.get() {
+                        if state.hold.borrow().is_some() || picker.scene.borrow().as_ref().is_some_and(|s| s.stays) {
                             picker.step_aside(window);
                             return glib::Propagation::Stop;
                         }
@@ -1137,39 +1032,9 @@ impl PickerApplication {
                     picker.close();
                     glib::Propagation::Proceed
                 });
-                // GTK and the input method still get the first press. Repeats cannot
-                // run the next dismissal step before the key is released.
-                let escape = gtk::EventControllerKey::new();
-                escape.set_propagation_phase(gtk::PropagationPhase::Capture);
-                escape.connect_key_pressed(glib::clone!(
-                    #[weak(rename_to = picker)]
-                    window.picker,
-                    #[upgrade_or]
-                    glib::Propagation::Proceed,
-                    move |_, key, _, modifiers| {
-                        if key == gdk::Key::Escape && (modifiers & gtk::accelerator_get_default_mod_mask()).is_empty() {
-                            picker.presses.cancel();
-                            if picker.escape_held.replace(true) && !picker.composing.get() {
-                                return glib::Propagation::Stop;
-                            }
-                        }
-                        glib::Propagation::Proceed
-                    }
-                ));
-                escape.connect_key_released(glib::clone!(
-                    #[weak(rename_to = picker)]
-                    window.picker,
-                    move |_, key, _, _| {
-                        if key == gdk::Key::Escape {
-                            picker.escape_held.set(false);
-                        }
-                    }
-                ));
-                window.window.add_controller(escape);
-                window.picker.window_keys(&window.window);
                 self.window.replace(Some(window.clone()));
                 window.picker.editor.replace(editor.clone());
-                window.picker.set_document(document);
+
                 window.picker.writer_token.replace(writer_token);
                 if editor.is_none() {
                     window
@@ -1228,24 +1093,13 @@ impl PickerApplication {
                 } else {
                     window.present(token);
                 }
-                window.picker.start(true);
-                if editor.is_none()
-                    && let Some(page) = pdf
-                {
-                    window.picker.enqueue(Input::Edit(page));
-                }
+                window.picker.summoned(page);
             }
         }
         if let Some(query) = desktop_query
             && let Some(window) = self.window.borrow().as_ref()
         {
-            let picker = &window.picker;
-            picker.format.dismiss();
-            picker.applying_query.set(true);
-            picker.search.set_text(&query);
-            picker.search.set_position(-1);
-            picker.applying_query.set(false);
-            picker.search_changed();
+            window.picker.enter_text(&query);
         }
     }
 
@@ -1285,4 +1139,77 @@ impl PickerApplication {
             window.window.destroy();
         }
     }
+}
+
+impl Picker {
+    fn read_screen(self: &Rc<Self>, window: &adw::ApplicationWindow) {
+        let Some(app) = window.application() else { return };
+        let outside = Outside::new(self);
+        let at = self.drawn();
+        let window = window.clone();
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to=picker)]
+            self,
+            async move {
+                let result = crate::screen_text::read(window.upcast_ref(), &app, catalogue::language().tag()).await;
+                drop(outside);
+                if picker.closed.get() {
+                    return;
+                }
+                window.present();
+                match result {
+                    Ok(lines) => {
+                        if let Some(at) = at {
+                            picker.press(
+                                at,
+                                PickerTouch::Drop {
+                                    what: PickerDropped::Text { text: lines.join("\n") },
+                                },
+                            );
+                        }
+                    }
+                    Err(crate::screen_text::Failure::Cancelled) => {}
+                    Err(crate::screen_text::Failure::NoCapture) => {
+                        picker.set_status(&word("picker-native-screen-capture-unavailable"))
+                    }
+                    Err(crate::screen_text::Failure::NoReader) => {
+                        picker.set_status(&word("picker-native-screen-reader-missing"))
+                    }
+                }
+            }
+        ));
+    }
+}
+
+fn project_notification(message: &'static str) -> gio::Notification {
+    let alert = gio::Notification::new(&word("picker-native-app"));
+    alert.set_body(Some(&word(message)));
+    alert
+}
+
+fn project_alert(last: &mut u64, notice: Option<ibis_core::contract::events::ProjectNotice>) -> Option<&'static str> {
+    let notice = notice.filter(|notice| notice.id > *last)?;
+    *last = notice.id;
+    // The full explanation belongs in the project actions, never on a lock screen.
+    Some("picker-project-notice")
+}
+
+#[test]
+fn a_project_alert_keeps_the_clash_inside_ibis() {
+    let markers = [
+        "Invented Harbor",
+        "Invented Lantern",
+        "vale1997",
+        "Island Survey",
+        "coast.bib",
+    ];
+    let notice = ibis_core::contract::events::ProjectNotice {
+        id: 8,
+        text: markers.join(" "),
+    };
+    let mut last = 0;
+    let body = word(project_alert(&mut last, Some(notice.clone())).unwrap());
+    assert!(!body.is_empty());
+    assert!(markers.iter().all(|marker| !body.contains(marker)));
+    assert!(project_alert(&mut last, Some(notice)).is_none());
 }

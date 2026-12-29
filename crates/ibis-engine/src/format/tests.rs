@@ -52,6 +52,22 @@ fn with_nothing_chosen_each_kind_of_app_gets_its_suggestion() {
 }
 
 #[test]
+fn a_chosen_style_beats_guessed_keys_without_changing_known_key_editors() {
+    let mut settings = Settings::default();
+    settings.portable.output = Some("apa".into());
+    for destination in [app(Linux, "libreoffice-writer"), app(Macos, "invented-editor")] {
+        let chosen = choose_at(&settings, Some(&destination), None);
+        assert_eq!(chosen.id.as_deref(), Some("apa"));
+        assert_eq!(chosen.from, FormatFrom::Yours);
+        assert_eq!(chosen, usual_at(&settings, Some(&destination), None));
+    }
+    assert_eq!(
+        said(&settings, Some(&app(Macos, "md.obsidian"))),
+        ("pandoc".into(), FormatFrom::Suggestion)
+    );
+}
+
+#[test]
 fn anywhere_changes_only_the_fallback_for_unlisted_desktop_apps() {
     let mut settings = Settings::default();
     settings.portable.output = Some("ieee".into());

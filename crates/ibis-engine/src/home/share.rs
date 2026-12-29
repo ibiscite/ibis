@@ -384,7 +384,7 @@ impl Work {
                 .get(item)
                 .and_then(|row| row.object.as_record())
                 .ok_or_else(|| self.words.get("home-report-changed"))?;
-            if let Some(link) = crate::picker::session::palette::Links::share(record) {
+            if let Some(link) = crate::picker::links::Links::share(record) {
                 let mut escaped = String::new();
                 crate::service::share::escape(&mut escaped, &link);
                 html.push(format!("<a href=\"{escaped}\">{escaped}</a>"));

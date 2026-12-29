@@ -137,6 +137,12 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
         .subcommand(refresh)
         .subcommand(
             Command::new("steps")
+                .arg(
+                    Arg::new("mac-writer")
+                        .long("mac-writer")
+                        .hide(true)
+                        .action(ArgAction::SetTrue),
+                )
                 .hide(true)
                 .about(
                     "Change a document that another program holds, one step at a time, over standard input and output",
@@ -199,6 +205,10 @@ pub(super) fn run(
     let test_certificate = (name == "serve")
         .then(|| action.get_one::<PathBuf>("test-certificate"))
         .flatten();
+    #[cfg(target_os = "macos")]
+    if name == "steps" && action.get_flag("mac-writer") {
+        return plugin_write(input).map_err(|p| unavailable(&p.sentence()));
+    }
     if name == "steps" {
         return steps(&Libraries::new(engine, matches, defaults), input, output);
     }
@@ -302,6 +312,68 @@ pub(crate) fn set_up_again() -> Result<(), Failure> {
     Ok(())
 }
 
+/// The Mac checks use the very same writer as insertion and refresh.
+#[cfg(target_os = "macos")]
+fn plugin_write(input: &mut impl BufRead) -> Result<ExitCode, Problem> {
+    use document::Document;
+    #[derive(serde::Deserialize)]
+    struct Batch {
+        name: String,
+        prefs: Option<String>,
+        edits: Vec<(ibis_engine::FieldEdit, String)>,
+    }
+    let batch: Batch = serde_json::from_reader(input).map_err(|_| Problem::Changed)?;
+    let mut word = desktop::Word::front(None, None)?;
+    word.writing(|word| {
+        let doc = word.read()?;
+        if doc.name != batch.name {
+            return Err(Problem::Switched);
+        }
+        let edits = batch
+            .edits
+            .iter()
+            .map(|(edit, text)| {
+                if !doc
+                    .fields
+                    .iter()
+                    .any(|f| f.id == edit.id && f.code == edit.expect && &f.text == text)
+                {
+                    return Err(Problem::Changed);
+                }
+                Ok(document::Edit::new(edit, text))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        word.write(batch.prefs.as_deref().map(document::pref_pieces).as_deref(), &edits)?;
+        Ok(())
+    })?;
+    if let Some(message) = word.notice() {
+        eprintln!("{message}");
+    }
+    Ok(ExitCode::Ok)
+}
+
+/// The app reads either a report or an offer it then answers, never both. A
+/// warning goes first: an offer behind it would leave both sides waiting.
+#[cfg(any(target_os = "macos", test))]
+fn unless_warned<T>(
+    warning: Option<String>,
+    offer: Option<T>,
+    output: &mut impl Write,
+) -> Result<Option<T>, ibis_engine::word::Problem> {
+    let Some(warning) = warning else { return Ok(offer) };
+    writeln!(output, "{warning}").map_err(|_| ibis_engine::word::Problem::Changed)?;
+    Ok(None)
+}
+
+#[test]
+fn a_warning_about_a_stopped_write_replaces_the_offer_to_go_back() {
+    let mut output = Vec::new();
+    assert_eq!(unless_warned(None, Some(1), &mut output).unwrap(), Some(1));
+    assert!(output.is_empty());
+    let warned = unless_warned(Some("Check it.".into()), Some(1), &mut output).unwrap();
+    assert_eq!((warned, output.as_slice()), (None, b"Check it.\n".as_slice()));
+}
+
 /// One JSON message on each line, as the pane sends them, and one answer.
 fn steps(libraries: &Libraries<'_>, input: &mut impl BufRead, output: &mut impl Write) -> Result<ExitCode, Failure> {
     let bad = || EngineError::new(ErrorCode::BadInput);
@@ -317,14 +389,39 @@ fn steps(libraries: &Libraries<'_>, input: &mut impl BufRead, output: &mut impl 
     Ok(ExitCode::Ok)
 }
 
-/// The citation at the cursor, which the app passes on unread. An empty line says none.
+/// One line before preview. The citation is opaque to the app, the style is a CSL id.
 #[cfg(any(target_os = "macos", windows))]
-fn offer(here: Option<&ibis_engine::Asked>, output: &mut impl Write) -> Result<(), Failure> {
+fn offer(
+    here: Option<&ibis_engine::Asked>,
+    style: Option<String>,
+    read_failed: bool,
+    output: &mut impl Write,
+) -> Result<(), Failure> {
     let citation = here.and_then(|asked| serde_json::to_string(asked).ok());
-    let line = citation.map_or_else(|| json!({}), |citation| json!({ "citation": citation }));
+    let mut line = json!({});
+    if read_failed {
+        line["unavailable"] = json!(true);
+    }
+    if let Some(citation) = citation {
+        line["citation"] = json!(citation);
+    }
+    if let Some(style) = style {
+        line["style"] = json!(style);
+    }
     writeln!(output, "{line}")
         .and_then(|()| output.flush())
         .map_err(|_| unavailable("Ibis could not write to the terminal."))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn preview_distinguishes_a_style_at_an_empty_caret_from_a_failed_read() {
+    let mut line = Vec::new();
+    assert!(offer(None, Some("ieee".into()), false, &mut line).is_ok());
+    assert_eq!(line.as_slice(), b"{\"style\":\"ieee\"}\n");
+    line.clear();
+    assert!(offer(None, None, true, &mut line).is_ok());
+    assert_eq!(line.as_slice(), b"{\"unavailable\":true}\n");
 }
 
 fn names_library(matches: &ArgMatches) -> bool {
@@ -375,6 +472,7 @@ fn edit(
     use ibis_engine::{FieldCite, request::ItemSelector};
     let mut style = action.get_one::<String>("style").cloned();
     let with_app = name == "insert" && action.get_flag("with-app");
+    let offered = with_app && action.get_flag("offer-citation");
     let target = with_app.then(|| action.get_one::<PathBuf>("document")).flatten();
     #[cfg(target_os = "macos")]
     let style_window = (name == "refresh")
@@ -387,12 +485,21 @@ fn edit(
             .then(|| action.get_one::<String>("window-title").map(String::as_str))
             .flatten(),
     );
+    // Capture once, before reading the picker's reply. A failed opening must
+    // never be retried against wherever the cursor happens to be on Return.
+    #[cfg(target_os = "macos")]
+    if name == "insert" {
+        word = word.and_then(|mut word| {
+            word.read_ahead(offered)?;
+            Ok(word)
+        });
+    }
     let command = match name {
         "insert" if with_app => {
             let mut text = String::new();
-            if action.get_flag("offer-citation") {
+            if offered {
                 #[cfg(target_os = "macos")]
-                let here = word.as_mut().ok().and_then(desktop::Word::citation_at_cursor);
+                let (here, document_style) = word.as_ref().map(desktop::Word::offer).unwrap_or_default();
                 #[cfg(windows)]
                 let here = action
                     .get_one::<i32>("window-handle")
@@ -402,29 +509,30 @@ fn edit(
                         let digest = action.get_one::<String>("document-digest").cloned();
                         desktop::Word::front(Some(window), digest).ok()?.citation_at_cursor()
                     });
-                offer(here.as_ref(), output)?;
+                #[cfg(windows)]
+                let document_style = here.as_ref().and_then(|asked| asked.style.clone());
+                #[cfg(target_os = "macos")]
+                let unavailable = word.is_err();
+                #[cfg(windows)]
+                let unavailable = false;
+                offer(here.as_ref(), document_style, unavailable, output)?;
             }
-            // The app starts this when the picker opens, and says what to cite
-            // on Return: Word is read in between.
-            #[cfg(target_os = "macos")]
-            let read = std::thread::scope(|scope| {
-                if let Ok(word) = &mut word
-                    && !action.get_flag("offer-citation")
-                {
-                    let ahead = std::thread::Builder::new().spawn_scoped(scope, || word.read_ahead());
-                    drop(ahead);
-                }
-                input.read_to_string(&mut text)
-            });
-            #[cfg(windows)]
-            let read = input.read_to_string(&mut text);
-            read.map_err(|_| EngineError::new(ErrorCode::Usage))?;
+            input
+                .read_to_string(&mut text)
+                .map_err(|_| EngineError::new(ErrorCode::Usage))?;
             let citation: ibis_core::contract::picker::PickerWordCitation =
                 serde_json::from_str(&text).map_err(|_| EngineError::new(ErrorCode::Usage))?;
             style = Some(citation.style);
             match citation.change {
                 Some(change) => {
-                    let change = serde_json::from_str(&change).map_err(|_| EngineError::new(ErrorCode::Usage))?;
+                    let change: ibis_engine::Corrected =
+                        serde_json::from_str(&change).map_err(|_| EngineError::new(ErrorCode::Usage))?;
+                    #[cfg(target_os = "macos")]
+                    if let Ok(opened) = &word
+                        && opened.offer().0.as_ref() != Some(&change.asked)
+                    {
+                        word = Err(Problem::Changed);
+                    }
                     Command::Correct(change)
                 }
                 None => Command::InsertResolved(citation.references),
@@ -508,8 +616,8 @@ fn edit(
             && !json
             && let Some(style) = &style
         {
-            let (outcome, offer) = document::restore::restyle(&mut word, path, style, &mut fields)?;
-            if let Some(offer) = offer {
+            let (outcome, offer) = word.writing(|word| document::restore::restyle(word, path, style, &mut fields))?;
+            if let Some(offer) = unless_warned(word.notice(), offer, output)? {
                 // The picker's private pipe: one record separator offers a
                 // return. Only an explicit click sends R. EOF dismisses it.
                 if output.write_all(b"\x1e").and_then(|()| output.flush()).is_err() {
@@ -517,14 +625,32 @@ fn edit(
                 }
                 let mut choice = [0];
                 if input.read_exact(&mut choice).is_ok() && choice == *b"R" {
-                    return offer.apply(&mut word, &mut fields);
+                    return word.writing(|word| offer.apply(word, &mut fields));
                 }
                 dismissed = true;
             }
             return Ok(outcome);
         }
         let look = Look::new(style.as_deref(), restyle);
-        document::run(&mut word, ibis_engine::FieldsApp::Word, command, &look, &mut fields)
+        let run =
+            |word: &mut desktop::Word| document::run(word, ibis_engine::FieldsApp::Word, command, &look, &mut fields);
+        #[cfg(windows)]
+        return run(&mut word);
+        #[cfg(target_os = "macos")]
+        {
+            let result = word.writing(run);
+            if let Some(message) = word.notice() {
+                if let Ok(mut outcome) = result {
+                    outcome.warning = Some(match outcome.warning {
+                        Some(old) => format!("{message} {old}"),
+                        None => message,
+                    });
+                    return Ok(outcome);
+                }
+                eprintln!("{message}");
+            }
+            result
+        }
     }) {
         // The app puts what happened, unread, in the picker's receipt.
         result if with_app => {
@@ -1419,10 +1545,6 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/deadlines.generated.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/deadlines.generated.mjs"),
-        ),
-        "/picker-inputs.generated.mjs" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../../../plugins/word/picker-inputs.generated.mjs"),
         ),
         "/session.mjs" => (
             "text/javascript; charset=utf-8",

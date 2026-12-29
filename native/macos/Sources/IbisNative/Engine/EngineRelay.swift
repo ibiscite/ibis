@@ -1,7 +1,6 @@
 import Foundation
 
-/// Each logical channel has one ordered caller. A delivery can answer the
-/// same ID twice, with a native acknowledgement between its replies.
+/// Each logical channel has one ordered caller. Changes travel independently of replies.
 final class EngineChannelInbox: @unchecked Sendable {
     private struct Header: Decodable {
         let jsonrpc: String
@@ -38,7 +37,7 @@ final class EngineChannelInbox: @unchecked Sendable {
             guard failure == nil else { return }
             guard header.jsonrpc == "2.0" else { throw LinkError.invalidFrame }
             if let id = header.id {
-                guard header.method == nil, id == self.id, replies.count < 2 else { throw LinkError.invalidFrame }
+                guard header.method == nil, id == self.id, replies.isEmpty else { throw LinkError.invalidFrame }
                 replies.append(frame)
                 lock.signal()
             } else {
@@ -85,7 +84,7 @@ final class EngineChannelInbox: @unchecked Sendable {
             while true {
                 let left = ContinuousClock.now.duration(to: deadline)
                 guard left > .zero else { throw LinkError.timedOut }
-                if !replies.isEmpty { return replies.removeFirst() }
+                if !replies.isEmpty { self.id = nil; return replies.removeFirst() }
                 if let failure { throw failure }
                 let parts = left.components
                 _ = lock.wait(until: Date().addingTimeInterval(Double(parts.seconds) + Double(parts.attoseconds) / 1e18))

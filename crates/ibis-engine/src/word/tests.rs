@@ -27,6 +27,8 @@ struct Paper {
     held: Vec<bool>,
     /// Where `placeholder` inserts instead of the end.
     insert_at: Option<usize>,
+    selected: Option<String>,
+    prepare_first: bool,
     /// Whether the next placeholder lands held.
     new_held: bool,
     /// Fixed placeholder text reported by `shown`, as Word puts in a new field.
@@ -127,6 +129,10 @@ impl restore::StyleDocument for Paper {
 }
 
 impl Document for Paper {
+    fn selected_citation(&self, _: &Snapshot) -> Result<Option<String>, Problem> {
+        Ok(self.selected.clone())
+    }
+
     fn confirm_zotero(&mut self) -> Result<(), Problem> {
         self.confirm_zotero
             .then_some(())
@@ -166,6 +172,31 @@ impl Document for Paper {
             notes: self.noted.iter().filter(|noted| **noted).count() + self.blank_notes,
             ..Snapshot::new(self.name.clone(), self.pieces.clone(), fields)
         })
+    }
+
+    fn body_point(&self) -> Option<i64> {
+        self.prepare_first.then_some(-1)
+    }
+
+    fn insert_prepared(
+        &mut self,
+        snapshot: &Snapshot,
+        edit: &Edit,
+        _: bool,
+        prefs: Option<&[(String, String)]>,
+    ) -> Result<bool, Problem> {
+        if !self.prepare_first {
+            return Ok(false);
+        }
+        if self.switched_before_write || snapshot.fields.len() != self.fields.len() {
+            return Err(Problem::Changed);
+        }
+        self.fields.insert(0, (edit.code.clone(), edit.text.clone()));
+        self.noted.insert(0, false);
+        if let Some(pieces) = prefs {
+            self.pieces = pieces.to_vec();
+        }
+        Ok(true)
     }
 
     fn placeholder(&mut self, insert: Insertion) -> Result<String, Problem> {
@@ -485,6 +516,18 @@ fn the_citation_the_picker_opened_on_is_replaced_where_it_stands_or_nothing_is()
     let mut other = before.clone();
     other.name = "Another.docx".into();
     assert_eq!(refused(&mut other), changed);
+    // The same citation and items no longer suffice after the code or style changed.
+    let mut recoded = before.clone();
+    recoded.fields[0].0 = recoded.fields[0].0.replacen('{', "{ ", 1);
+    assert_ne!(recoded.fields[0].0, before.fields[0].0);
+    let whole = recoded.fields.clone();
+    assert_eq!(refused(&mut recoded), changed);
+    assert_eq!(recoded.fields, whole);
+    let mut restyled = change.clone();
+    restyled.asked.style = Some("ieee".into());
+    let mut original = before.clone();
+    assert!(insert(&mut original, Command::Correct(restyled)).is_err());
+    assert_eq!(original.fields, before.fields);
     // The person gave it other words meanwhile. Neither they nor the paper under them change.
     let mut reworded = before;
     reworded.fields[0].1 = "(VALE, 2024)".into();
@@ -570,6 +613,77 @@ fn a_second_word_citation_keeps_the_first_one_with_its_page_and_words() {
         assert_eq!(paper.fields[1 - at], original.fields[0]);
         assert_eq!(paper.fields[at].1, "(Marsh, 2017)");
     }
+}
+
+#[test]
+fn the_selected_field_is_the_only_one_replaced_and_a_stale_preview_writes_nothing() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    for _ in 0..2 {
+        run(
+            &mut paper,
+            Command::Insert(cite("vale2024")),
+            Some("apa"),
+            false,
+            &mut ask(&engine),
+        )
+        .unwrap();
+    }
+    let before = paper.fields.clone();
+    paper.selected = Some("b2".into());
+    let mut late = paper.clone();
+    run(
+        &mut late,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    )
+    .unwrap();
+    assert_eq!(&late.fields[..2], &before);
+    assert_eq!(late.fields.len(), 3);
+    let item = serde_json::json!({
+        "id": "urn:ibis:marsh", "type": "book", "title": "Marsh",
+        "author": [{"family": "Marsh"}], "issued": {"date-parts": [[2017]]}
+    });
+    let reference = serde_json::from_value(serde_json::json!({
+        "identity": item["id"], "item_data": item.to_string()
+    }))
+    .unwrap();
+    let pick = Command::InsertResolved(vec![reference]);
+    assert_eq!(
+        run(&mut paper, pick.clone(), Some("ieee"), false, &mut ask(&engine)),
+        Err(Problem::Changed)
+    );
+    assert_eq!(paper.fields, before);
+    run(&mut paper, pick, Some("apa"), false, &mut ask(&engine)).unwrap();
+    assert_eq!(paper.fields.len(), 2);
+    assert_eq!(paper.fields[0], before[0]);
+    assert!(paper.fields[1].1.contains("Marsh"));
+    assert_eq!(paper.insertions, 2);
+}
+
+#[test]
+fn a_prepared_citation_before_the_first_goes_in_whole_or_not_at_all() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    paper.prepare_first = true;
+    let insert = |paper: &mut Paper| {
+        let command = Command::Insert(cite("vale2024"));
+        run(paper, command, Some("apa"), false, &mut ask(&engine))
+    };
+    for count in 1..=2 {
+        assert_eq!(insert(&mut paper).unwrap().written, 1);
+        assert_eq!(paper.reads, count);
+        assert_eq!(paper.fields.len(), count);
+        assert_eq!(paper.fields[0].1, "(Vale & Øster, 2024)");
+        assert!(paper.fields[0].0.contains("citationID"));
+        assert_eq!(paper.insertions, 0);
+    }
+    let before = paper.fields.clone();
+    paper.switched_before_write = true;
+    assert_eq!(insert(&mut paper), Err(Problem::Changed));
+    assert_eq!(paper.fields, before);
 }
 
 #[test]

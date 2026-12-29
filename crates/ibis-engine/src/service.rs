@@ -62,6 +62,7 @@ pub use bibfile::*;
 pub use choices::Choices;
 pub use clues::{ClueCandidate, CluesRequest, CluesResult};
 pub use document::BibliographyName;
+pub(crate) use document::CitedInField;
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, CitationPlace, CitedRevision, CorrectedCite, ExportRequest,
     ExportResult, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal,
@@ -73,7 +74,6 @@ pub use document::{
     UnresolvedPage, UnresolvedReason, Which, WithoutPdf, WordInsertion, WordParagraph, WordPlacement, WordSelection,
     WordStep, bibliography_files, citation_spaces, missing_work, plan_placement, plan_word_placement,
 };
-pub(crate) use document::{CitedInField, bibliography_heading};
 pub(crate) use document::{DocumentCheck, OnlineDocument, OpenMark};
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub(crate) use project::same_file;

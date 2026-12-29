@@ -1,6 +1,6 @@
 use super::Work;
 use super::document::{absolute, export_output, export_text, report, style};
-use crate::picker::session::palette::Links;
+use crate::picker::links::Links;
 use crate::request::ShareRequest;
 use crate::{outputs, settings};
 use ibis_core::contract::home::*;

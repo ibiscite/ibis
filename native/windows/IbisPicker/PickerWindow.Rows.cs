@@ -1,273 +1,180 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Windows.ApplicationModel.DataTransfer;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.System;
 
 namespace IbisPicker;
 
-// What the mouse adds to a row, beside its keys: a context menu on right-click or Shift+F10, and dragging a row,
-// or the preview, into another app as its citation. Also the Ibis window, opened from Actions, the tray and
-// Ctrl+Shift+L.
+// A row's menu, the words found in it, and the Ibis window.
 public sealed partial class PickerWindow
 {
     private readonly MenuFlyout rowMenu = new();
+    private PickerDropped? pendingDrop;
     private IbisWindow? ibisWindow;
     private bool checkingLibrary;
 
-    private void ConfigureRows()
+    private (PickerResult Row, Gesture? At, PickerTouch? Touch)? rowDown;
+    private sealed record Tap(ItemRef Item, string Cite, ulong Row, ulong Time, Windows.Foundation.Point Where);
+    private Tap? lastTap, pendingTap;
+
+    private void RowDown(ListViewItem container, PointerRoutedEventArgs args)
     {
-        Results.Choose = ChooseResult;
-        TrackFlyout(rowMenu);
-        CitationPreviewButton.CanDrag = true;
-        CitationPreviewButton.DragStarting += (_, args) => StartCitationDrag(args, null);
-        CitationPreviewButton.ContextRequested += (_, args) =>
-        {
-            if (mode != PickerMode.Results || InputPending || palette is not null ||
-                shownState is not { Highlight: null, Screen.RowMenuTarget: { } item } ||
-                !CanRun(PickerActionId.RowMenu))
+        rowDown = null;
+        var tap = lastTap;
+        lastTap = pendingTap = null;
+        if (container.Content is not PickerResult result || PlaceOf(result) is not { } row || scene is null) return;
+        var point = args.GetCurrentPoint(Results);
+        for (var node = args.OriginalSource as DependencyObject; node is not null && node != container; node = VisualTreeHelper.GetParent(node))
+            if (node is Button)
+            {
+                rowDown = (result, Drawn(), null);
                 return;
-            args.Handled = true;
-            ShowTargetRowMenu(item);
-        };
+            }
+        var place = scene.RowMenus.FirstOrDefault(menu => menu.Rows.Contains(row));
+        bool twice = tap is not null && point.Properties.IsLeftButtonPressed && tap.Row == row &&
+            tap.Item == result.Row.Id && tap.Cite == result.Row.Cite &&
+            point.Timestamp - tap.Time <= appearance.DoubleClickTime * 1000UL &&
+            Math.Abs(point.Position.X - tap.Where.X) <= 4 && Math.Abs(point.Position.Y - tap.Where.Y) <= 4;
+        var id = PickerKeys.IsDown(VirtualKey.Control) ? place?.Toggle : twice ? place?.Activate : null;
+        pendingTap = twice || !point.Properties.IsLeftButtonPressed || id is not null ? null :
+            new(result.Row.Id, result.Row.Cite, row, point.Timestamp, point.Position);
+        rowDown = (result, Drawn(), id is null ? new PickerTouchRow(row) : new PickerTouchButton(id, new PickerSpotRow(row)));
     }
 
-    private void StartCitationDrag(DragStartingEventArgs args, ItemRef? item)
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListViewItem, object> trackedRows = new();
+
+    private void TrackRow(ListViewItem container)
     {
-        if (engine is null || closing.IsCancellationRequested || running || InputPending || Practicing || palette is not null
-            || opening || shownState is not { } state || (item is null && state.Screen.Preview is null))
-        {
-            args.Cancel = true;
+        if (!trackedRows.TryAdd(container, this))
             return;
-        }
-        long source = libraryRevision;
-        long input = inputRevision;
-        var request = new PickerDragRequest(state.Revision, item);
-        var deferral = args.GetDeferral();
-        bool Current() => IsCurrent(source, input) && AppWindow.IsVisible && shownState?.Revision == state.Revision;
-        Enqueue(async client =>
+        container.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) => RowDown(container, args)), true);
+        EnableDrag(container, () => rowDown is { Touch: not null } held && held.Row == container.Content
+            ? PlaceOf(held.Row) : null);
+        container.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) =>
         {
-            try
-            {
-                if (!Current())
-                {
-                    args.Cancel = true;
-                    return;
-                }
-                var payload = await client.PickerDragAsync(request, closing.Token);
-                if (!Current())
-                {
-                    args.Cancel = true;
-                    return;
-                }
-                Copying.Fill(args.Data, payload.Text, payload.Html, payload.Rtf);
-                args.Data.RequestedOperation = DataPackageOperation.Copy;
-            }
-            catch (PickerRequestException)
-            {
-                args.Cancel = true;
-            }
-            catch (Exception error) when (IsEngineError(error))
-            {
-                args.Cancel = true;
-                throw;
-            }
-            finally
-            {
-                deferral.Complete();
-            }
-        });
-    }
-
-    private void TrackRowMenu(ListViewItem container)
-    {
-        container.Tapped += (_, args) =>
-        {
-            if (container.Content is not PickerResult { IsCommand: true } command ||
-                shownState?.Query != Search.Text || !Search.IsEnabled)
-                return;
-            args.Handled = true;
-            BeginInput();
-            Press(clicked: command.Row.Id, runAction: true, origin: Search);
-        };
-        container.CanDrag = true;
-        container.DragStarting += (_, args) =>
-        {
-            if (container.Content is PickerResult { IsCommand: false } result)
-                StartCitationDrag(args, result.Row.Id);
-            else
-                args.Cancel = true;
-        };
+            var held = rowDown;
+            dispatcher.TryEnqueue(() => { if (rowDown == held) rowDown = null; });
+        }), true);
+        container.PointerCanceled += (_, _) => { rowDown = null; pendingTap = null; };
+        container.Loaded += (_, _) => ShowRowWords(container.ContentTemplateRoot, container.Content as PickerResult);
         container.ContextRequested += (_, args) =>
         {
             args.Handled = true;
-            if (container.Content is not PickerResult { Row.IsReference: true } result || !Search.IsEnabled)
-                return;
-            ChooseResult(result);
-            ShowTargetRowMenu(result.Row.Id);
+            if (container.Content is PickerResult result)
+                ShowRowMenu(result);
         };
     }
 
-    private void ShowTargetRowMenu(ItemRef? requested = null)
+    private void ShowRowMenu(PickerResult result)
     {
-        if (palette is not null)
+        if (PlaceOf(result) is not { } row ||
+            scene?.RowMenus.FirstOrDefault(menu => menu.Rows.Contains(row)) is not { } place)
+            return;
+        if (place.Groups.Length == 0) return;
+        var down = rowDown;
+        rowDown = null;
+        var at = down?.At ?? Drawn();
+        if (down is { } hit && (hit.Row != result || at?.Scene != scene.Number)) return;
+        FillMenu(rowMenu, place.Groups, new PickerSpotRow(row), at);
+        rowMenu.ShowAt(Results.ContainerFromItem(result) as FrameworkElement ?? Search);
+    }
+
+    /// <summary>A group with a name is a menu of its own.</summary>
+    private void FillMenu(MenuFlyout menu, PickerButtonGroup[] groups, PickerSpot spot, Gesture? start)
+    {
+        menu.Items.Clear();
+        foreach (var group in groups)
         {
-            requested = screen?.RowMenuTarget;
-            SubmitAct(new PickerIntentClosePalette());
-        }
-        long source = libraryRevision;
-        long input = inputRevision;
-        // Wait for a queued highlight, then let Shift+F10 finish before showing its flyout.
-        Enqueue(_ =>
-        {
-            // Returning from Commands replaces the result containers. Finish the resize
-            // before anchoring a flyout, or WinUI dismisses it on the next layout pass.
-            Layout.UpdateLayout();
-            dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            var items = menu.Items;
+            if (group.Label is { } label)
             {
-                if (IsCurrent(source, input) && !InputPending && AppWindow.IsVisible && mode == PickerMode.Results &&
-                    palette is null && CanRun(PickerActionId.RowMenu) && screen?.RowMenuTarget is { } item &&
-                    (requested is null || item == requested))
-                    ShowRowMenu(item);
-            });
-            return Task.CompletedTask;
-        });
-    }
-
-    private void ShowRowMenu(ItemRef item)
-    {
-        if (shownState is not { } state || state.Screen.RowMenuTarget != item ||
-            state.Screen.RowMenus.FirstOrDefault(menu => menu.Items.Contains(item)) is not { } menu)
-            return;
-        rowMenu.Items.Clear();
-        foreach (var entry in menu.Actions)
-            rowMenu.Items.Add(CommandItem(state.Screen.Action(entry.Id) with { Label = entry.Label }, item, state.Revision));
-        foreach (var group in menu.Groups)
-        {
-            var submenu = group.Label is { } label ? new MenuFlyoutSubItem { Text = label } : null;
-            if (submenu is not null)
-                rowMenu.Items.Add(submenu);
-            foreach (var command in group.Commands)
-                (submenu?.Items ?? rowMenu.Items).Add(MenuItem(command.Label, () =>
-                {
-                    if (CurrentRow(item, state.Revision))
-                        SubmitAct(new PickerIntentRowAction(command.Id, item));
-                }));
-        }
-        ShowFileOrRowMenu(item);
-    }
-
-    private void ShowAttachments(PickerEffectAttachments choices)
-    {
-        if (shownState is not { } state || state.Screen.RowMenuTarget != choices.Item)
-            return;
-        rowMenu.Items.Clear();
-        foreach (var file in choices.Files)
-        {
-            var actions = new MenuFlyoutSubItem { Text = file.Label };
-            if (file.CanRead)
-                actions.Items.Add(MenuItem(choices.Read, () =>
-                {
-                    if (CurrentRow(choices.Item, state.Revision))
-                        SubmitAct(new PickerIntentReadAttachment(file.Id, choices.Item));
-                }));
-            if (file.CanOpen)
-                actions.Items.Add(MenuItem(choices.Open, () =>
-                {
-                    if (CurrentRow(choices.Item, state.Revision))
-                        SubmitAct(new PickerIntentOpenAttachment(file.Id, choices.Item));
-                }));
-            actions.Items.Add(MenuItem(choices.Save, () =>
+                var submenu = new MenuFlyoutSubItem { Text = label };
+                menu.Items.Add(submenu);
+                items = submenu.Items;
+            }
+            else if (menu.Items.Count > 0)
+                menu.Items.Add(new MenuFlyoutSeparator());
+            foreach (var button in Named(group.Buttons))
             {
-                if (CurrentRow(choices.Item, state.Revision))
-                    SaveFileCopy(choices.Item, file.Name, file.Id);
-            }));
-            rowMenu.Items.Add(actions);
+                var item = button.Checked is { } on ? new ToggleMenuFlyoutItem { IsChecked = on } : new MenuFlyoutItem();
+                item.Text = button.Label;
+                AutomationProperties.SetAutomationId(item, button.Id);
+                if (button.Checked is null) item.Icon = Picture(button);
+                item.Opacity = button.Off is null || accessibility.HighContrast ? 1 : 0.6;
+                item.KeyboardAcceleratorTextOverride = button.Keys.FirstOrDefault() is { } key ? PickerKeys.Shown(key) : "";
+                AutomationProperties.SetHelpText(item, button.Off ?? button.Description ?? "");
+                if (button.Off is { } reason)
+                    ToolTipService.SetToolTip(item, reason);
+                item.Click += (_, _) => Press(start, new PickerTouchButton(button.Id, spot));
+                items.Add(item);
+            }
         }
-        ShowFileOrRowMenu(choices.Item);
     }
 
-    private void ShowFileOrRowMenu(ItemRef item)
+    // A typographic mark inherits the actual text colour, including the high-contrast selection.
+    private static void ShowFoundWords(TextBlock target, IEnumerable<PreviewWireWords> words, string? place = null)
     {
-        // A palette command can return before WinUI realizes the selected container.
-        FrameworkElement anchor = Search;
-        if (Results.SelectedItem is PickerResult result && result.Row.Id == item)
-            anchor = Results.ContainerFromItem(result) as ListViewItem ?? anchor;
-        else if (CitationPreviewButton.Visibility == Visibility.Visible)
-            anchor = CitationPreviewButton;
-        rowMenu.ShowAt(anchor);
-    }
-
-    private bool CurrentRow(ItemRef item, ulong revision) =>
-        AppWindow.IsVisible && !InputPending && palette is null &&
-        shownState?.Revision == revision && screen?.RowMenuTarget == item;
-
-    /// <summary>Copies, and says so in Search's status: <paramref name="done"/>, or that it failed.</summary>
-    private void Copy(string text, string? html = null, string? rtf = null, string? done = null)
-    {
-        if ((Copying.Put(text, html, rtf) ? done : SettingsDeclaration.Text("requestFailed")) is { } message)
-            SetStatus(message);
-    }
-
-    // The capture identifies an app, not a file. Only Ibis knows the document
-    // on its own active page. Never infer a path from a title or a recent file.
-    private HomeDocument? DocumentAtOpening =>
-        !captureSuperseded && targetWindow != 0 && ibisWindow is { } home &&
-        WinRT.Interop.WindowNative.GetWindowHandle(home) == targetWindow ? home.CurrentDocument : null;
-
-    private bool EmptyForDocument => mode == PickerMode.Results && palette is null && !LibraryScreen &&
-        !Practicing && editorRequest is null && !opening && !composing && inputQuery.Length == 0 && Search.Text.Length == 0;
-
-    private void ShowDocumentCheck(string[]? extensions, HomeDocument? current)
-    {
-        if (!EmptyForDocument || extensions is not { Length: > 0 })
+        target.Inlines.Clear();
+        if (!string.IsNullOrEmpty(place))
+            target.Inlines.Add(new Run { Text = $"\u2068{place}\u2069 \u00b7 " });
+        foreach (var part in words)
         {
-            CheckDocument.Visibility = Visibility.Collapsed;
-            CheckDocument.Tag = null;
+            var run = new Run { Text = part.Text };
+            if (part.Found)
+            {
+                run.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                run.TextDecorations = Windows.UI.Text.TextDecorations.Underline;
+            }
+            target.Inlines.Add(run);
+        }
+    }
+
+    private void ShowRowWords(DependencyObject? root, PickerResult? result)
+    {
+        if (result is null || root is not FrameworkElement row ||
+            row.FindName("RowTitle") is not TextBlock title || row.FindName("RowSentence") is not TextBlock sentence ||
+            row.FindName("RowAbout") is not TextBlock about)
             return;
+
+        if (row.FindName("RowButtons") is PickerFooter buttons && PlaceOf(result) is { } index)
+        {
+            var inline = scene?.RowMenus.FirstOrDefault(menu => menu.Rows.Contains(index))?.Inline;
+            buttons.MaxWidth = Math.Max(100, Layout.ActualWidth / 3);
+            ShowButtons(buttons, Named(inline), on: new PickerSpotRow(index));
+            buttons.Visibility = Shown(buttons.Children.Count > 0);
         }
-        if (current is not null &&
-            !extensions.Contains(Path.GetExtension(current.Path).TrimStart('.'), StringComparer.OrdinalIgnoreCase))
-            current = null;
-        string label = current is null ? SettingsDeclaration.Text("checkDocumentAction")
-            : SettingsDeclaration.Text("checkDocument", current.Name);
-        CheckDocument.Tag = current;
-        CheckDocumentLabel.Text = label;
-        AutomationProperties.SetName(CheckDocument, label);
-        ToolTipService.SetToolTip(CheckDocument, label);
-        CheckDocument.Visibility = Visibility.Visible;
+        title.MaxLines = result.IsCommand ? 0 : ReadingScale > 1 ? 2 : 1;
+        if (result.Row.Citation is { } citation)
+            ShowDisplay(title, citation, result.Row.Title, singleLine: true);
+        else if (title.Text != result.Row.Title)
+        {
+            title.Inlines.Clear();
+            title.Text = result.Row.Title;
+            if (ReferenceEquals(title.Tag, result.Row)) MarkFound(title);
+        }
+        ToolTipService.SetToolTip(title, result.Row.Title);
+        var found = !result.IsCommand ? result.Row.Sentence : null;
+        sentence.Visibility = found is null ? Visibility.Collapsed : Visibility.Visible;
+        if (found is null)
+            sentence.Inlines.Clear();
+        else
+            ShowFoundWords(sentence, FromFoundWord(found.Words, ReadingScale), found.Place);
+        about.Text = !result.IsCommand && density == Density.Large && found is null ? result.Row.About ?? "" : "";
+        about.Visibility = about.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void CheckDocumentClicked(object sender, RoutedEventArgs args)
+    /// <summary>Start near the found word instead of losing it at the end of the line.</summary>
+    private static IEnumerable<PreviewWireWords> FromFoundWord(PreviewWireWords[] words, double scale)
     {
-        if (!CanDropFiles || !EmptyForDocument || InputPending || CheckDocument.Visibility != Visibility.Visible ||
-            catalog is not { } opened)
-            return;
-        if (CheckDocument.Tag is HomeDocument shown && ReferenceEquals(shown, DocumentAtOpening))
-        {
-            OpenIbisWindow()?.CheckDocument(shown.Path);
-            return;
-        }
-
-        long started = showing;
-        choosingLibraryFile = true;
-        try
-        {
-            string? path = LibraryFilePicker.Pick(this, opened.DocumentExtensions, null,
-                button: SettingsDeclaration.Text("checkDocumentAction"));
-            if (path is not null && AppWindow.IsVisible && showing == started && ReferenceEquals(catalog, opened) &&
-                EmptyForDocument && !InputPending)
-                OpenIbisWindow()?.CheckDocument(path);
-        }
-        catch (Exception error) when (IsShellError(error))
-        {
-            SetStatus(SettingsDeclaration.Text("requestFailed"));
-        }
-        finally
-        {
-            choosingLibraryFile = false;
-            if (AppWindow.IsVisible && showing == started && active)
-                FocusPicker();
-        }
+        // Leave room for the localized source and the hit as text grows.
+        int before = Math.Max(0, (int)(56 / Math.Max(1, scale)) - 16);
+        if (words is not [{ Found: false, Text: var lead } first, ..] || lead.Length <= before || !words.Any(word => word.Found))
+            return words;
+        int cut = lead.IndexOf(' ', lead.Length - before);
+        return [first with { Text = cut < 0 ? "\u2026" : "\u2026" + lead[cut..] }, .. words.Skip(1)];
     }
 
     internal void OpenManuscript(PickerLaunch request) => OpenIbisWindow()?.OpenManuscript(request);
@@ -296,7 +203,7 @@ public sealed partial class PickerWindow
         {
             ShowSettings = () => OpenSettings(),
             OpenReferencePreview = (item, library) => OpenPreviewWindow(WinPreviewTarget.Reference(item), libraryFile: library),
-            LookUpPdf = path => LookUp(new PickerIntentLookupPdf(path)),
+            LookUpPdf = LookUp,
         };
         window.Shortcuts = savedSettings?.HomeShortcuts ?? [];
         window.StartReferences = () => StartLibraryFile(window);
@@ -325,13 +232,19 @@ public sealed partial class PickerWindow
 
     private void OpenAddReference() => OpenIbisWindow()?.AddReference();
 
-    private void LookUp(PickerIntent lookup)
+    /// <summary>A PDF dropped somewhere else in Ibis is looked up in the picker.</summary>
+    private void LookUp(string path)
     {
-        // Open for the saved library before asking the picker to look anything up.
         ShowPopup(forceForeground: true);
-        long asked = showing;
-        Enqueue(client => AppWindow.IsVisible && showing == asked && !opening && !Practicing
-            ? Act(client, lookup, libraryRevision, BeginInput())
-            : Task.CompletedTask);
+        DropWhenOpen(new PickerDroppedFile(path));
+    }
+
+    /// <summary>What Ibis was given before there is a scene waits for the first one.</summary>
+    private void DropWhenOpen(PickerDropped what)
+    {
+        if (scene is null)
+            pendingDrop = what;
+        else
+            Press(new PickerTouchDrop(what));
     }
 }

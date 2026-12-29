@@ -1,0 +1,890 @@
+use super::*;
+use crate::preview_options;
+use ibis_core::contract::citation::{DisplayNode, DisplayRun};
+use ibis_core::contract::picker::PickerPeek;
+#[test]
+fn the_launcher_keeps_close_on_the_side_the_desktop_chose() {
+    assert_eq!(only_close("close,minimize,maximize:appmenu"), "close:");
+    assert_eq!(only_close("appmenu:minimize,maximize,close"), ":close");
+    assert_eq!(only_close(""), ":close");
+}
+
+#[test]
+fn preview_keeps_the_explicit_library_with_the_page() {
+    let args = ["--file", "/tmp/invented.bib", "--page", "xiv"].map(std::ffi::OsString::from);
+    let options = preview_options(&args).unwrap();
+    assert_eq!(options.library.as_deref(), Some("/tmp/invented.bib"));
+    assert_eq!(options.page.as_deref(), Some("xiv"));
+    assert!(preview_options(&args[..3]).is_none());
+}
+
+#[test]
+fn rich_preview_marks_styled_runs_and_escapes_text() {
+    let run = |text: &str, italic| DisplayRun {
+        text: text.to_owned(),
+        italic,
+        ..DisplayRun::default()
+    };
+    let display = DisplayTree {
+        nodes: vec![DisplayNode {
+            item: Some(0),
+            content: vec![
+                run("Reed & Vale, ", false),
+                run("Maps <new>", true),
+                run(", 2025", false),
+            ],
+            blocks: Vec::new(),
+        }],
+    };
+    assert_eq!(
+        display_markup(&display, "Reed & Vale, Maps <new>, 2025").as_deref(),
+        Some("Reed &amp; Vale, <i>Maps &lt;new&gt;</i>, 2025")
+    );
+    assert_eq!(display_markup(&display, "different text"), None);
+    let plain = DisplayTree {
+        nodes: vec![DisplayNode {
+            item: None,
+            content: vec![run("(Reed, 2025)", false)],
+            blocks: Vec::new(),
+        }],
+    };
+    assert_eq!(display_markup(&plain, "(Reed, 2025)"), None);
+}
+
+fn invented_row(date: &str) -> Row {
+    serde_json::from_value(serde_json::json!({
+        "id": { "library": "invented", "key": "lanterns" },
+        "cite": "0".repeat(64),
+        "title": "Lantern gardens",
+        "authors": ["Imani Vale"],
+        "first_author": "Vale",
+        "author_count": 1,
+        "year": null,
+        "date_text": date,
+        "journal": null,
+        "item_type": null,
+        "kind": "article",
+        "kind_label": "Article",
+        "citation_key": "lanterns",
+        "full_byline": format!("Imani Vale · {date}"),
+        "bylines": ["Imani Vale"],
+        "line_parts": [],
+        "match_reasons": [],
+    }))
+    .unwrap()
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn row_keeps_the_literal_date_in_its_byline_and_tooltip() {
+    let date = "The first week of spring in the year the imaginary city opened its lantern gardens";
+    let mut reference = invented_row(date);
+    reference.title = "A very long title about the lantern gardens ".repeat(5);
+    let (row, trailing) = reference_row(&reference, None, None, false);
+    assert!(trailing.first_child().is_none());
+    let content = row.child().unwrap();
+    let byline = content
+        .first_child()
+        .unwrap()
+        .first_child()
+        .unwrap()
+        .next_sibling()
+        .and_downcast::<gtk::Label>()
+        .unwrap();
+    let title = byline.prev_sibling().and_downcast::<gtk::Label>().unwrap();
+    assert_eq!(title.lines(), 2);
+    assert_eq!(title.ellipsize(), gtk::pango::EllipsizeMode::End);
+    assert!(row.tooltip_text().unwrap().contains(&reference.title));
+    let height = |width| byline.measure(gtk::Orientation::Vertical, width).1;
+    assert_eq!(height(160), height(680));
+    assert_eq!(byline.text(), format!("Imani Vale · {date}"));
+    assert!(row.tooltip_text().is_some_and(|text| text.contains(date)));
+    assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));
+
+    let mut command = reference;
+    command.full_byline = word("picker-native-select-reference");
+    command.bylines = vec![command.full_byline.clone()];
+    let disabled = command_row(&command);
+    assert!(disabled.tooltip_text().is_none());
+    command.title = "Reload Library".into();
+    for (binding, label) in [
+        ("Escape", "Escape"),
+        ("Control+Shift+f", "Shift+Ctrl+F"),
+        ("Control+Shift+o", "Shift+Ctrl+O"),
+        ("Control+r", "Ctrl+R"),
+        ("Control+,", "Ctrl+,"),
+        ("Control++", "Ctrl++"),
+    ] {
+        command.bylines = vec![binding.into()];
+        command.full_byline = binding.into();
+        let row = command_row(&command);
+        let shortcut = row.child().unwrap().last_child().and_downcast::<gtk::Label>().unwrap();
+        assert_eq!(shortcut.text(), label);
+        assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));
+    }
+}
+
+fn scene(number: u64, count: usize) -> PickerScene {
+    use ibis_core::contract::picker::{PickerKeyChord, PickerSection};
+    let button = |id: &str, modifiers| PickerButton {
+        id: id.to_owned(),
+        label: id.to_owned(),
+        short: None,
+        symbol: None,
+        description: None,
+        keys: vec![PickerKeyChord {
+            key: "Return".into(),
+            modifiers,
+        }],
+        checked: None,
+        off: None,
+        repeats: true,
+    };
+    use ibis_core::contract::picker::KeyModifier::{Alt, Shift};
+    PickerScene {
+        pane: None,
+        opening: 8,
+        number,
+        field: PickerFieldText {
+            prompt: "Find a lantern".into(),
+            typed: 0,
+            set: None,
+        },
+        sections: vec![PickerSection {
+            word: None,
+            more: None,
+            title: None,
+            kind: PickerSectionKind::Best,
+            heading: false,
+            rows: vec![invented_row("2026"); count],
+        }],
+        marked: count.checked_sub(1),
+        row_menus: vec![],
+        count: None,
+        searching: false,
+        empty: None,
+        hint: None,
+        filters: vec![],
+        clue: None,
+        citation: Some(PickerCitationLine {
+            references: vec![],
+            text: Some("(Vale 2026)".into()),
+            display: None,
+            writing: false,
+            add_page: None,
+            replaces: None,
+            left_out: None,
+            count: None,
+        }),
+        format: "Lantern".into(),
+        format_button: None,
+        search_tools: vec![],
+        says: vec![],
+        panel: None,
+        buttons: vec![
+            button("Send", vec![]),
+            button("Keep", vec![Shift]),
+            button("Take", vec![Alt]),
+        ],
+        main: Some("Send".into()),
+        footer: vec![],
+        stays: false,
+        size: PickerSize::default(),
+        tour_step: None,
+        announcement: None,
+    }
+}
+
+fn settle() {
+    let wait = glib::MainLoop::new(None, false);
+    let done = wait.clone();
+    glib::timeout_add_local_once(Duration::from_millis(150), move || done.quit());
+    wait.run();
+}
+
+fn window(name: &str) -> PickerWindow {
+    adw::init().unwrap();
+    let app = adw::Application::builder()
+        .application_id(format!("org.ibiscite.Test.{name}"))
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.register(gio::Cancellable::NONE).unwrap();
+    let window = Picker::new_window(&app, None);
+    window.picker.opening.set(Some(8));
+    window
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn a_click_finishing_after_a_redraw_names_its_own_scene() {
+    let PickerWindow { window, picker } = window("PickerClick");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    picker.draw(Arc::new(scene(1, 1)));
+    window.present();
+    settle();
+    let tap = |widget: &gtk::Widget| {
+        widget
+            .observe_controllers()
+            .iter::<glib::Object>()
+            .filter_map(|c| c.ok()?.downcast::<gtk::GestureClick>().ok())
+            .find(|c| c.propagation_phase() == gtk::PropagationPhase::Capture)
+            .unwrap()
+    };
+    let original = picker.results.row_at_index(0).unwrap();
+    let button = picker.footer.last_child().and_downcast::<gtk::Button>().unwrap();
+    let pointer = tap(picker.results.upcast_ref());
+    let y = f64::from(original.compute_bounds(&picker.results).unwrap().y()) + 5.;
+    let count = picker.clipboard_changes.get();
+    pointer.emit_by_name::<()>("pressed", &[&1, &5., &y]);
+    tap(button.upcast_ref()).emit_by_name::<()>("pressed", &[&1, &5., &5.]);
+    picker.search.clipboard().emit_by_name::<()>("changed", &[]);
+    let mut next = scene(2, 2);
+    next.marked = Some(0);
+    picker.draw(Arc::new(next));
+    picker.draw(Arc::new(scene(1, 1)));
+    settle();
+    assert_eq!(picker.results.row_at_index(0).unwrap(), original);
+    pointer.emit_by_name::<()>("released", &[&1, &5., &y]);
+    assert!(
+        matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:1,clipboard_guard:Some(n),what:PickerTouch::Row{row:0}})) if n==count)
+    );
+    button.emit_clicked();
+    assert!(
+        matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:1,clipboard_guard:Some(n),what:PickerTouch::Button{id,on:None}})) if id=="Send" && n==count)
+    );
+    pointer.emit_by_name::<()>("pressed", &[&1, &5., &y]);
+    pointer.emit_by_name::<()>("released", &[&1, &5., &y]);
+    let Ok(Message::Press(press)) = rx.try_recv() else {
+        panic!("missing second click")
+    };
+    assert_eq!(press.scene, 2);
+    assert_eq!(press.what, PickerTouch::Row { row: 0 });
+    assert!(press.clipboard_guard.is_some_and(|later| later > count));
+    // The earlier click's work can wait behind the newer press. The
+    // clipboard changed between them, so the earlier copy must fail.
+    let copy = PickerTaskNews {
+        opening: 8,
+        id: DeliveryId::try_from("b".repeat(32)).unwrap(),
+        clipboard_guard: Some(count),
+        task: PickerTask::Copy {
+            text: "Lanterns".into(),
+            html: None,
+            rtf: None,
+        },
+    };
+    glib::MainContext::default().block_on(picker.task(&copy));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Done(PickerDone {
+            outcome: PickerOutcome::Failed {},
+            ..
+        }))
+    ));
+    let plain = gdk::ModifierType::empty();
+    for (code, mods, id) in [
+        (36, plain, "Send"),
+        (37, gdk::ModifierType::SHIFT_MASK, "Keep"),
+        (38, gdk::ModifierType::ALT_MASK, "Take"),
+    ] {
+        for _ in 0..2 {
+            let _ = picker.key(gdk::Key::Return, code, mods);
+        }
+        assert!(
+            matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:2,what:PickerTouch::Button{id:pressed,on:None},..})) if pressed==id)
+        );
+        assert!(rx.try_recv().is_err());
+    }
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn dragging_from_the_list_and_citation_uses_the_drawing_at_pointer_down() {
+    let PickerWindow { window, picker } = window("PickerDrag");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    picker.draw(Arc::new(scene(1, 2)));
+    window.present();
+    settle();
+    let drag = |widget: &gtk::Widget| {
+        widget
+            .observe_controllers()
+            .iter::<glib::Object>()
+            .filter_map(|c| c.ok()?.downcast::<gtk::GestureDrag>().ok())
+            .find(|c| c.propagation_phase() == gtk::PropagationPhase::Capture)
+            .unwrap()
+    };
+    let list = drag(picker.results.upcast_ref());
+    let row = picker.results.row_at_index(1).unwrap();
+    let y = f64::from(row.compute_bounds(&picker.results).unwrap().y()) + 5.;
+    list.emit_by_name::<()>("drag-begin", &[&5., &y]);
+    picker.draw(Arc::new(scene(2, 1)));
+    list.emit_by_name::<()>("drag-update", &[&1., &1.]);
+    assert!(rx.try_recv().is_err());
+    list.emit_by_name::<()>("drag-update", &[&90., &0.]);
+    list.emit_by_name::<()>("drag-update", &[&110., &0.]);
+    let Ok(Message::Press(PickerPress {
+        scene: 1,
+        what: PickerTouch::Drag {
+            row: Some(1),
+            provider: first,
+        },
+        ..
+    })) = rx.try_recv()
+    else {
+        panic!("a drag must name the row that was there at the start")
+    };
+    list.emit_by_name::<()>("drag-end", &[&110., &0.]);
+    let line = drag(&picker.shelf_home.first_child().unwrap().first_child().unwrap());
+    line.emit_by_name::<()>("drag-begin", &[&5., &5.]);
+    line.emit_by_name::<()>("drag-update", &[&90., &0.]);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            scene: 2,
+            what: PickerTouch::Drag { row: None, provider },
+            ..
+        })) if provider != first
+    ));
+    line.emit_by_name::<()>("drag-end", &[&90., &0.]);
+    assert!(rx.try_recv().is_err());
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn a_reader_page_goes_once_to_the_first_ready_drawing_of_its_own_opening() {
+    let PickerWindow { window, picker } = window("PickerReader");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    picker.draw(Arc::new(scene(6, 1)));
+    window.present();
+    settle();
+    let page = PickerReaderPage {
+        item: invented_row("2026").id,
+        attachment: ibis_core::contract::Fingerprint::of_bytes(b"lantern.pdf"),
+        page: 17,
+        printed: Some("xii".into()),
+        snapshot: ibis_core::contract::Fingerprint::of_bytes(b"lantern library"),
+    };
+    picker.open_with_page(true, false, Some(page.clone()));
+    let Ok(Message::Native(Turn::Open { .. }, request)) = rx.try_recv() else {
+        panic!("the reader must open the picker before sending its page")
+    };
+    picker.begin_opening(9, request);
+    picker.draw(Arc::new(scene(7, 1)));
+    let mut loading = scene(1, 0);
+    loading.opening = 9;
+    loading.searching = true;
+    picker.draw(Arc::new(loading));
+    assert!(rx.try_recv().is_err());
+    for number in [2, 3] {
+        let mut next = scene(number, 1);
+        next.opening = 9;
+        picker.draw(Arc::new(next));
+    }
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            opening: 9,
+            scene: 2,
+            what: PickerTouch::Page { page: sent },
+            ..
+        })) if sent == page
+    ));
+    assert!(rx.try_recv().is_err());
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn typing_and_preedit_survive_a_late_field_assignment() {
+    let PickerWindow { window, picker } = window("PickerPreedit");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    let show = |number, after, id| {
+        let mut scene = scene(number, 1);
+        scene.field.set = Some(PickerSetText {
+            id,
+            after,
+            text: "Vale".into(),
+            selected: true,
+        });
+        picker.draw(Arc::new(scene));
+    };
+    picker.search.set_text("V");
+    assert!(matches!(rx.try_recv(),Ok(Message::Typed{number:1,text}) if text=="V"));
+    show(1, 0, 1);
+    assert_eq!(picker.search.text(), "V");
+    let text = picker.search.delegate().and_downcast::<gtk::Text>().unwrap();
+    text.emit_by_name::<()>("preedit-changed", &[&"あ"]);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            what: PickerTouch::Composing {},
+            ..
+        }))
+    ));
+    show(2, 1, 2);
+    assert_eq!(picker.search.text(), "V");
+    text.emit_by_name::<()>("preedit-changed", &[&""]);
+    show(3, 1, 2);
+    assert_eq!(picker.search.text(), "Vale");
+    assert_eq!(picker.search.selection_bounds(), Some((0, 4)));
+    picker.search.set_position(2);
+    show(4, 1, 2);
+    assert_eq!(picker.search.position(), 2);
+    assert!(rx.try_recv().is_err());
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn large_results_fit_four_whole_rows() {
+    let PickerWindow { window, picker } = window("PickerRows");
+    let settings = window.settings();
+    let dpi = settings.gtk_xft_dpi();
+    settings.set_gtk_xft_dpi(2 * 96 * 1024);
+    picker.fit_frame();
+    let mut large = scene(1, 10);
+    large.marked = Some(0);
+    picker.draw(Arc::new(large));
+    for i in 0..10 {
+        picker.results.row_at_index(i).unwrap().set_height_request(109);
+    }
+    window.present();
+    let until = Instant::now() + Duration::from_secs(2);
+    let view = picker.results.ancestor(gtk::ScrolledWindow::static_type()).unwrap();
+    // Large type gets room for at least four whole rows. The viewport
+    // must still end on a row boundary if it has room for more.
+    let fits = || {
+        let bottom = |i| {
+            let row = picker.results.row_at_index(i).unwrap();
+            row.compute_bounds(&view)
+                .filter(|r| r.height() > 0.)
+                .map(|r| r.y() + r.height())
+        };
+        bottom(3).is_some_and(|edge| edge <= view.height() as f32)
+            && (3..10).any(|i| bottom(i) == Some(view.height() as f32))
+    };
+    while !fits() && Instant::now() < until {
+        glib::MainContext::default().iteration(false);
+    }
+    let whole = fits();
+    settings.set_gtk_xft_dpi(dpi);
+    assert!(whole, "viewport {}", view.height());
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn the_list_scrolls_inside_the_same_frame_as_results_change() {
+    let PickerWindow { window, picker } = window("PickerSize");
+    picker.fit_frame();
+    window.present();
+    let layout = || {
+        picker.fit_frame();
+        settle();
+        let footer = picker.footer.compute_bounds(&window).unwrap();
+        (window.width(), window.height(), footer.y(), footer.height())
+    };
+    picker.draw(Arc::new(scene(1, 0)));
+    let empty = layout();
+    picker.search.set_text("lanterns");
+    picker.draw(Arc::new(scene(2, 1)));
+    assert_eq!(layout(), empty);
+    picker.draw(Arc::new(scene(3, 12)));
+    for i in 0..12 {
+        picker.results.row_at_index(i).unwrap().set_height_request(109);
+    }
+    assert_eq!(layout(), empty);
+    let last = picker.results.row_at_index(11).unwrap();
+    picker.results.select_row(Some(&last));
+    picker.reveal_row(&last);
+    assert_eq!(layout(), empty);
+    let view = picker.results.ancestor(gtk::ScrolledWindow::static_type()).unwrap();
+    let bounds = last.compute_bounds(&view).unwrap();
+    assert!(bounds.y() >= 0. && bounds.y() + bounds.height() <= view.height() as f32);
+    assert!(picker.results.adjustment().unwrap().value() > 0.);
+    window.set_default_size(empty.0, empty.1 - layout_tokens::PICKER_ROW_MEDIUM as i32);
+    let smaller = layout();
+    assert!(smaller.1 < empty.1 && picker.footer.is_mapped());
+    picker.draw(Arc::new(scene(4, 0)));
+    assert_eq!(layout(), smaller);
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn a_message_comes_and_goes_without_moving_the_search_or_the_citation() {
+    let PickerWindow { window, picker } = window("PickerFrame");
+    picker.draw(Arc::new(scene(1, 1)));
+    window.present();
+    let places = || {
+        let until = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < until {
+            glib::MainContext::default().iteration(false);
+        }
+        [
+            picker.search.upcast_ref::<gtk::Widget>(),
+            picker.shelf_home.upcast_ref(),
+        ]
+        .map(|part| {
+            let bounds = part.compute_bounds(&window).expect("a part of the window");
+            (bounds.y(), bounds.height())
+        })
+    };
+    let quiet = places();
+    assert!(quiet[1].0 > quiet[0].0, "the citation is under the search");
+    let mut changed = scene(2, 1);
+    changed.announcement = Some(PickerAnnouncement {
+        citation: Vec::new(),
+        notice: Some("One invented message".into()),
+        hint: None,
+        results: None,
+    });
+    changed.says.push(PickerSay {
+        outside: None,
+        id: 1,
+        text: "One invented message".into(),
+        kind: PickerSayKind::Done,
+        buttons: vec![],
+        close: None,
+    });
+    picker.draw(Arc::new(changed));
+    assert_eq!(places(), quiet);
+    picker.draw(Arc::new(scene(3, 1)));
+    assert_eq!(places(), quiet);
+    window.destroy();
+}
+
+#[test]
+fn return_variants_use_the_drawn_buttons_once_even_if_marked_repeatable() {
+    use key_presses::{Shortcut, shortcut};
+    let first = scene(7, 2);
+    let at = Drawn::new(&first, 0);
+    for (mods, id) in [
+        (gdk::ModifierType::empty(), "Send"),
+        (gdk::ModifierType::SHIFT_MASK, "Keep"),
+        (gdk::ModifierType::ALT_MASK, "Take"),
+    ] {
+        for key in [gdk::Key::Return, gdk::Key::KP_Enter] {
+            let Some(Shortcut::Press(what)) = shortcut(&first, key, mods, false) else {
+                panic!("missing button")
+            };
+            let mut redraw = scene(8, 1);
+            redraw.buttons.clear();
+            assert!(matches!(shortcut(&redraw, key, mods, true), Some(Shortcut::Consume)));
+            assert_eq!(
+                at.press(what),
+                PickerPress {
+                    opening: 8,
+                    scene: 7,
+                    clipboard_guard: Some(0),
+                    what: PickerTouch::Button {
+                        id: id.into(),
+                        on: None
+                    }
+                }
+            );
+        }
+    }
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn a_repeated_task_closes_only_once_and_answers_once() {
+    let PickerWindow { window, picker } = window("PickerTask");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    picker.draw(Arc::new(scene(1, 1)));
+    let task = PickerTaskNews {
+        opening: 8,
+        id: DeliveryId::try_from("a".repeat(32)).unwrap(),
+        clipboard_guard: None,
+        task: PickerTask::Close {},
+    };
+    window.present();
+    glib::MainContext::default().block_on(picker.task(&task));
+    assert!(!window.is_visible());
+    assert!(matches!(rx.try_recv(),Ok(Message::Done(PickerDone{id,outcome:PickerOutcome::Done{}})) if id==task.id));
+    window.present();
+    glib::MainContext::default().block_on(picker.task(&task));
+    assert!(window.is_visible());
+    assert!(rx.try_recv().is_err());
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
+    use ibis_core::contract::{
+        citation::LocatorTerm,
+        picker::{PickerDetailControl, PickerDetails, PickerLocator},
+    };
+    let PickerWindow { window, picker } = window("PickerReorder");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    let paper = invented_row("2026");
+    let occurrence = |id: &str| PickerReference {
+        id: id.to_owned(),
+        item: paper.id.clone(),
+        label: paper.title.clone(),
+        note: None,
+        added: true,
+        problem: None,
+        details: PickerDetails::default(),
+        locator_kind: LocatorTerm::Page,
+        menu: vec![],
+    };
+    let draw = |n, reference, refs| {
+        let mut next = scene(n, 1);
+        next.citation.as_mut().unwrap().references = refs;
+        next.panel = Some(PickerPanel::Details {
+            reference,
+            locators: vec![PickerLocator {
+                term: LocatorTerm::Page,
+                name: "Page".into(),
+                short_name: "p.".into(),
+            }],
+            tab_order: vec![
+                PickerDetailControl::LocatorValue,
+                PickerDetailControl::Suffix,
+                PickerDetailControl::Prefix,
+            ],
+            forms: vec![],
+            examples: None,
+            close: "Keep".into(),
+        });
+        picker.draw(Arc::new(next));
+    };
+    window.present();
+    draw(1, 0, vec![occurrence("a"), occurrence("b")]);
+    let focus = || gtk::prelude::GtkWindowExt::focus(&window).unwrap();
+    let field = focus();
+    let entry = field
+        .ancestor(adw::EntryRow::static_type())
+        .and_downcast::<adw::EntryRow>()
+        .unwrap();
+    entry.set_text("14");
+    entry.set_position(1);
+    let _ = rx.try_recv().unwrap();
+    draw(2, 1, vec![occurrence("b"), occurrence("a")]);
+    assert_eq!(entry.text(), "14");
+    assert_eq!(entry.position(), 1);
+    assert_eq!(focus(), field);
+    entry.insert_text("1", &mut 1);
+    assert!(matches!(rx.try_recv(),Ok(Message::Press(PickerPress{
+        opening:8,scene:2,what:PickerTouch::Details{reference:1,details,control:PickerDetailControl::LocatorValue,locator_kind:LocatorTerm::Page},..
+    })) if details.locator.as_ref().is_some_and(|l|l.value=="114")));
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn a_menu_and_a_paper_keep_focus_and_scroll_when_news_arrives() {
+    let PickerWindow { window, picker } = window("PickerPanels");
+    window.present();
+    let animations = window.settings().is_gtk_enable_animations();
+    window.settings().set_gtk_enable_animations(false);
+    for (start, scroll) in [(1, &picker.panel), (3, &picker.paper)] {
+        let show = |number| {
+            let mut next = scene(number, 2);
+            next.searching = number == start;
+            next.panel = Some(if start == 1 {
+                let mut buttons = Vec::new();
+                for i in 0..24 {
+                    let mut button = next.buttons[1].clone();
+                    button.id = format!("choice{i}");
+                    button.label = format!("Lantern {i}");
+                    buttons.push(button.id.clone());
+                    next.buttons.push(button);
+                }
+                if number > start {
+                    buttons.remove(1);
+                }
+                PickerPanel::Menu {
+                    filter: String::new(),
+                    title: "Lanterns".into(),
+                    about: None,
+                    groups: vec![PickerButtonGroup { label: None, buttons }],
+                    marked: None,
+                    preview: None,
+                }
+            } else {
+                PickerPanel::Paper {
+                    item: next.sections[0].rows[0].id.clone(),
+                    close: "Keep".into(),
+                    buttons: vec![],
+                    paper: Box::new(PickerPeek {
+                        sentence: None,
+                        menu: vec![],
+                        publication: vec!["Lanterns".into(); 30],
+                        pending: number == start,
+                        heading: "Gardens".into(),
+                        citation: None,
+                        entry: None,
+                        note: None,
+                        file_uri: None,
+                        history: None,
+                    }),
+                }
+            });
+            picker.draw(Arc::new(next));
+            settle();
+        };
+        show(start);
+        let body = panels::contents(scroll).unwrap();
+        let mut button = body.last_child().unwrap();
+        if start == 1 {
+            button = button.last_child().unwrap();
+        }
+        assert!(button.grab_focus());
+        settle();
+        let adjustment = scroll.vadjustment();
+        adjustment.set_value(adjustment.upper() - adjustment.page_size());
+        let position = adjustment.value();
+        assert!(position > 0.);
+        show(start + 1);
+        assert!(button.has_focus());
+        // The bottom can move when a menu loses a choice or a spinner disappears.
+        let adjustment = scroll.vadjustment();
+        assert_eq!(
+            adjustment.value(),
+            position.min(adjustment.upper() - adjustment.page_size())
+        );
+    }
+    window.settings().set_gtk_enable_animations(animations);
+    window.destroy();
+}
+
+fn focus_x11(window: &impl IsA<gtk::Window>) {
+    use x11rb::{
+        connection::Connection,
+        protocol::xproto::{ConnectionExt, InputFocus},
+    };
+    let id = window
+        .upcast_ref::<gtk::Window>()
+        .surface()
+        .and_downcast::<gdk4_x11::X11Surface>()
+        .unwrap()
+        .xid();
+    let (x, _) = x11rb::connect(None).unwrap();
+    x.set_input_focus(InputFocus::PARENT, id as u32, 0u32)
+        .unwrap()
+        .check()
+        .unwrap();
+    x.flush().unwrap();
+    settle();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable X11 display"]
+fn a_pinned_picker_cannot_paste_after_a_tab_switch() {
+    let PickerWindow { window, picker } = window("PickerTabs");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    picker.delivery.enabled.set(true);
+    let editor = gtk::Window::new();
+    let tabs = gtk::Notebook::new();
+    let first = gtk::Entry::new();
+    let second = gtk::Entry::new();
+    tabs.append_page(&first, Some(&gtk::Label::new(Some("A"))));
+    tabs.append_page(&second, Some(&gtk::Label::new(Some("B"))));
+    editor.set_child(Some(&tabs));
+    editor.present();
+    settle();
+    focus_x11(&editor);
+    picker.delivery.focus.capture(&window, false);
+    assert!(picker.delivery.focus.captured());
+    let mut shown = scene(1, 1);
+    shown.stays = true;
+    picker.draw(Arc::new(shown));
+    window.present();
+    settle();
+    focus_x11(&window);
+    let task = PickerTaskNews {
+        opening: 8,
+        id: DeliveryId::try_from("c".repeat(32)).unwrap(),
+        clipboard_guard: Some(picker.clipboard_changes.get()),
+        task: PickerTask::Deliver {
+            delivery: Box::new(PickerHandOver {
+                action: DeliveryAction::Paste,
+                before: None,
+                text: "(Vale 2026)".into(),
+                html: None,
+                rtf: None,
+                word: None,
+                over: None,
+                give_back: false,
+                reopen: true,
+            }),
+        },
+    };
+    focus_x11(&editor);
+    tabs.set_current_page(Some(1));
+    second.grab_focus();
+    settle();
+    glib::MainContext::default().block_on(picker.task(&task));
+    settle();
+    let done = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|message| match message {
+        Message::Done(done) => Some(done.outcome),
+        _ => None,
+    });
+    let untouched = first.text().is_empty() && second.text().is_empty();
+    editor.destroy();
+    window.destroy();
+    assert!(matches!(
+        done,
+        Some(PickerOutcome::Delivered {
+            effect: DeliveryEffect::Stopped {},
+            ..
+        })
+    ));
+    assert!(untouched);
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable X11 display"]
+fn unicode_return_and_escape_belong_to_the_input_method() {
+    let PickerWindow { window, picker } = window("PickerUnicode");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    let mut shown = scene(1, 1);
+    let mut escape = shown.buttons[0].clone();
+    escape.id = "Close".into();
+    escape.keys[0].key = "Escape".into();
+    shown.buttons.push(escape);
+    picker.draw(Arc::new(shown));
+    window.present();
+    settle();
+    focus_x11(&window);
+    picker.search.grab_focus_without_selecting();
+    picker.enter_text("Abara");
+    for key in ["Escape", "Return"] {
+        assert!(
+            std::process::Command::new("xdotool")
+                .args(["key", "--clearmodifiers", "ctrl+shift+u", "0", "0", "4", "2", key])
+                .status()
+                .unwrap()
+                .success()
+        );
+        settle();
+    }
+    let text = picker.search.text();
+    let buttons = std::iter::from_fn(|| rx.try_recv().ok())
+        .filter(|message| {
+            matches!(
+                message,
+                Message::Press(PickerPress {
+                    what: PickerTouch::Button { .. },
+                    ..
+                })
+            )
+        })
+        .count();
+    window.destroy();
+    assert_eq!(buttons, 0);
+    assert_eq!(text, "AbaraB");
+}

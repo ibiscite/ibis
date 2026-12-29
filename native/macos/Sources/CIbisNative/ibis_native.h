@@ -67,7 +67,7 @@ bool ibis_native_copy_text(IbisUtf8 text);
 // what the clipboard held, where macOS would not ask, to put back once it lands.
 uint32_t ibis_native_write(uint32_t request, IbisUtf8 text, IbisUtf8 html, IbisUtf8 rtf, bool paste,
                            bool give_back);
-// Main thread: the clipboard still holds this citation.
+// Main thread: the clipboard still holds this citation or its own give-back.
 bool ibis_native_copy_current(uint32_t receipt);
 // What Return would do now, as DeliveryEffect JSON copied into out: paste-sent
 // means a paste can be offered, anything else explains Copy. Returns its length.
