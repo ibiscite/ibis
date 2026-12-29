@@ -343,21 +343,29 @@
   const shareBibliography = (request, source, { opt }) => request.style === "apa"
     && source === (apaXml ??= globalThis.__ibisApaXml?.())
     && !opt["second-field-align"] && opt["subsequent-author-substitute"] === undefined;
-  // The serializers may read the same text and decorations. Numeric ranges,
-  // particles, offsets and locale switches mutate the tree or the registry.
-  const reusable = (blob) => blob?.strings && blob.num === undefined && !blob.strings.first_blob
-    && !blob.particle && !blob.new_locale
-    && (typeof blob.blobs === "string" || Array.isArray(blob.blobs) && blob.blobs.every(reusable));
+  // Each serializer changes range status, delimiters and affixes on numeric
+  // leaves. Keep their initial values before text runs, including the methods
+  // for collapsing a range. Text, decorations and formatters can be shared.
+  const copyNumber = (blob) => Object.assign(Object.create(CSL.NumericBlob.prototype), blob, { strings: { ...blob.strings } });
+  const reusable = (blobs, numbers) => blobs.every((blob, index) => {
+    if (!blob?.strings || blob.strings.first_blob || blob.particle || blob.new_locale) return false;
+    if (blob.num !== undefined) {
+      if (!(blob instanceof CSL.NumericBlob) || typeof blob.blobs !== "string") return false;
+      numbers.push({ blobs, index, original: blob, initial: copyNumber(blob) });
+    }
+    return typeof blob.blobs === "string" || Array.isArray(blob.blobs) && reusable(blob.blobs, numbers);
+  });
   const serialize = CSL.Output.Queue.prototype.string;
   const singleEntry = (result) => Array.isArray(result) && result.length === 1
     && typeof result[0] === "string" && result[0] !== "";
-  const otherFormats = (capture, blobs) => {
+  const otherFormats = (capture, blobs, numbers) => {
     const state = capture.engine;
     const { mode } = state.opt, { decorate } = state.fun;
     try {
       // Only the text walk owns the entry and counts its cites.
       observation = null;
       for (const other of capture.also) {
+        for (const number of numbers) number.blobs[number.index] = copyNumber(number.initial);
         state.opt.mode = other.format;
         state.fun.decorate = other.decorate;
         const entry = serialize.call(state.output, state, blobs);
@@ -366,6 +374,7 @@
       }
       return capture.also;
     } finally {
+      for (const number of numbers) number.blobs[number.index] = number.original;
       state.opt.mode = mode;
       state.fun.decorate = decorate;
       observation = capture;
@@ -375,9 +384,10 @@
     const capture = observation;
     const owner = capture?.own && blobs.length === 1 ? capture.roots.get(blobs[0]) : undefined;
     const entry = capture?.also && parent === undefined && state === capture.engine && this === state.output;
-    if (entry && (blobs.length !== 1 || blobs[0]?.levelname !== "bib_entry" || !reusable(blobs[0]))) capture.also = null;
+    const numbers = entry && [];
+    if (entry && (blobs.length !== 1 || blobs[0]?.levelname !== "bib_entry" || !reusable(blobs, numbers))) capture.also = null;
     const result = serialize.call(this, state, blobs, parent);
-    if (entry && capture.also) capture.also = singleEntry(result) ? otherFormats(capture, blobs) : null;
+    if (entry && capture.also) capture.also = singleEntry(result) ? otherFormats(capture, blobs, numbers) : null;
     if (owner !== undefined) {
       const parts = typeof result === "string" ? [result] : result;
       if (!Array.isArray(parts)) throw unverified;
@@ -713,10 +723,7 @@
       items.close();
     }
   };
-  globalThis.__ibisFormat = (request, source, includeRtf = true) => {
-    if (request.clusters) return document(request, source);
-    const converted = items.open(request);
-    if (!converted) return JSON.stringify({ status: "refused" });
+  const citationEngine = (request, source) => {
     const key = JSON.stringify([request.style, request.locale, request.keep_order, request.sentence_titles, source]);
     let engine = engines.get(key);
     if (!engine) {
@@ -768,6 +775,16 @@
       if (request.keep_order) engine.citation_sort.tokens = [];
       engines.set(key, engine);
     }
+    return { key, engine };
+  };
+  globalThis.__ibisWarm = (style, locale, numeric, sentence_titles, source) => {
+    citationEngine({ style, locale: locale ?? null, numeric, sentence_titles, keep_order: false }, source);
+  };
+  globalThis.__ibisFormat = (request, source, includeRtf = true) => {
+    if (request.clusters) return document(request, source);
+    const converted = items.open(request);
+    if (!converted) return JSON.stringify({ status: "refused" });
+    const { key, engine } = citationEngine(request, source);
     const outputs = { status: "rendered" };
     const indices = new Map();
     request.cites.forEach((cite, index) => indices.set(cite.id, [...indices.get(cite.id) ?? [], index]));

@@ -96,7 +96,7 @@ impl Field {
             let head = matches!(part.choice, Some(Choice::Chosen { .. }))
                 .then(|| part.text.rsplit_once(','))
                 .flatten()
-                .and_then(|(head, tail)| (locator::settled(tail)? == "").then_some(head));
+                .and_then(|(head, tail)| locator::settled(tail)?.is_empty().then_some(head));
             asked.push(head.unwrap_or(&part.text));
         }
         asked.join(";")
@@ -147,19 +147,23 @@ impl Field {
 
     /// The person moved to this paper in the last part.
     pub fn choose(&mut self, pick: &Arc<Pick>, words: &str, at: Option<(u64, usize)>) {
-        if self.parts.is_empty() {
-            self.parts.push(Part::default());
-        }
         for part in &mut self.parts {
             part.removed.remove(&pick.row.id);
         }
-        let part = self.parts.last_mut().expect("a part was just made sure of");
-        part.page_for = None;
-        part.choice = Some(Choice::Chosen {
+        let choice = Some(Choice::Chosen {
             pick: pick.clone(),
             words: words.to_owned(),
             at,
         });
+        if let Some(part) = self.parts.last_mut() {
+            part.page_for = None;
+            part.choice = choice;
+        } else {
+            self.parts.push(Part {
+                choice,
+                ..Part::default()
+            });
+        }
     }
 
     /// The place of the paper chosen on this very screen, for arrows pressed before a redraw.

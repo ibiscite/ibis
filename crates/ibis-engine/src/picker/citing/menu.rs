@@ -256,13 +256,14 @@ impl Session {
                 } else {
                     (!spec.group.is_empty()).then(|| say(spec.group))
                 };
-                if groups.last().is_none_or(|g| g.label != group) {
+                if let Some(current) = groups.last_mut().filter(|g| g.label == group) {
+                    current.buttons.push(key);
+                } else {
                     groups.push(PickerButtonGroup {
                         label: group,
-                        buttons: vec![],
+                        buttons: vec![key],
                     });
                 }
-                groups.last_mut().unwrap().buttons.push(key);
             }
         }
         let Some(menu) = menu else { return };

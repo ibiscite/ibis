@@ -116,7 +116,10 @@ impl Desk {
     fn answer(&mut self, at: usize) {
         let (job, question) = self.jobs.remove(at);
         let answer = known::answer(&self.engine, &mut self.drawn, &question, &Cancellation::default());
-        self.input(Input::Answer { job, answer });
+        self.input(Input::Answer {
+            job,
+            answer: Box::new(answer),
+        });
     }
 
     pub fn screen(&mut self) -> Arc<Screen> {
@@ -253,7 +256,10 @@ fn run(seed: u64) -> usize {
                     }
                     _ => known::answer(&desk.engine, &mut desk.drawn, &question, &Cancellation::default()),
                 };
-                desk.input(Input::Answer { job, answer });
+                desk.input(Input::Answer {
+                    job,
+                    answer: Box::new(answer),
+                });
                 answered = true;
             }
             2..=5 if !desk.jobs.is_empty() => {

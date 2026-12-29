@@ -14,7 +14,7 @@ use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::{
     events::Event,
     home::{HomeCitation, HomeJobState, HomePackSource, HomeReport, HomeResult, HomeShare, HomeShareAs, HomeShareChoice, HomeWork},
-    picker::PickerState,
+    picking::{PickerPanel, PickerScene},
 };
 use ibis_core::destination::System;
 use ibis_engine::demo::{
@@ -78,15 +78,6 @@ pub fn run(shortcut: &str) -> ExitCode {
     app.run_with_args(&["ibis-gtk"]).into()
 }
 
-/// What the open picker shows, for the tour's ticks.
-#[derive(Default)]
-struct Cited {
-    entry: Option<String>,
-    references: usize,
-    locator: bool,
-    format: Option<String>,
-}
-
 pub struct DemoWindow {
     app: adw::Application,
     picker: Rc<PickerApplication>,
@@ -123,7 +114,6 @@ pub struct DemoWindow {
     citations: RefCell<BTreeMap<String, Vec<HomeCitation>>>,
     report: RefCell<Option<HomeReport>>,
     pack: RefCell<Option<HomeShare>>,
-    cited: RefCell<Cited>,
     done: RefCell<BTreeSet<DemoEvent>>,
     marks: OnceCell<Vec<(DemoEvent, gtk::Image, adw::ActionRow)>>,
     tour_progress: gtk::Label,
@@ -419,7 +409,6 @@ impl DemoWindow {
             citations: RefCell::default(),
             report: RefCell::default(),
             pack: RefCell::default(),
-            cited: RefCell::default(),
             done: RefCell::default(),
             marks: OnceCell::new(),
             tour_progress: label("", &["dim-label"]),
@@ -604,18 +593,20 @@ impl DemoWindow {
             return self.window.present();
         }
         self.target.set(tab.id);
-        self.cited.take();
         self.picker.show(&self.app, None, token, false);
     }
 
     /// Takes a granted citation at the cursor, as a paste into that app would.
-    pub fn insert(self: &Rc<Self>, citation: &str, html: Option<&str>) {
+    pub fn insert(self: &Rc<Self>, citation: &str, html: Option<&str>, scene: Option<&PickerScene>) -> bool {
         let id = self.target.get();
         let Some((_, buffer)) = self.buffers.iter().find(|(tab, _)| *tab == id) else {
-            return;
+            return false;
         };
-        let cited = self.cited.take();
-        let entry = cited.entry.as_deref() == Some(citation);
+        let references = scene
+            .and_then(|s| s.citation.as_ref())
+            .map_or(&[][..], |line| line.references.as_slice());
+        let entry = matches!(scene.and_then(|s| s.panel.as_ref()), Some(PickerPanel::Paper { paper, .. })
+            if paper.entry.as_ref().is_some_and(|entry| entry.text == citation));
         buffer.begin_user_action();
         buffer.delete_selection(true, true);
         let mut at = buffer.iter_at_mark(&buffer.get_insert());
@@ -633,10 +624,10 @@ impl DemoWindow {
             self.record(DemoEvent::Bibliography);
         } else {
             self.record(DemoEvent::Cite);
-            if cited.references > 1 {
+            if references.len() > 1 {
                 self.record(DemoEvent::Add);
             }
-            if cited.locator {
+            if references.iter().any(|r| r.details.locator.is_some()) {
                 self.record(DemoEvent::Locator);
             }
         }
@@ -653,6 +644,7 @@ impl DemoWindow {
             Self::flash(buffer, &start);
         }
         buffer.delete_mark(&start);
+        true
     }
 
     /// Shows an audience where the citation landed.
@@ -675,24 +667,13 @@ impl DemoWindow {
 
     // The tour
 
-    pub fn observe(&self, state: &PickerState) {
-        if state.palette.is_some() {
-            self.record(DemoEvent::Commands);
+    pub fn observe(&self, previous: Option<&PickerScene>, scene: &PickerScene) {
+        match scene.panel {
+            Some(PickerPanel::Menu { .. }) => self.record(DemoEvent::Commands),
+            Some(PickerPanel::Paper { .. }) => self.record(DemoEvent::Peek),
+            _ => {}
         }
-        let changed = {
-            let mut cited = self.cited.borrow_mut();
-            let before = cited.format.clone();
-            *cited = Cited {
-                entry: (state.screen.preview.as_ref())
-                    .and_then(|preview| preview.entry.as_ref())
-                    .map(|entry| entry.text.clone()),
-                references: state.citation.len(),
-                locator: state.citation.iter().any(|entry| entry.details.locator.is_some()),
-                format: state.format.clone().or_else(|| before.clone()),
-            };
-            before.is_some() && cited.format != before
-        };
-        if changed {
+        if previous.is_some_and(|old| old.format != scene.format) {
             self.record(DemoEvent::Format);
         }
     }

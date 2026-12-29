@@ -512,12 +512,11 @@ impl Runner {
             return Some(());
         }
         if let Some(sent) = direct {
-            // A failed final record cannot undo a send the bridge already made.
-            let outcome = match (sent, result.is_ok()) {
-                (DestinationSend::Confirmed, true) => Outcome::Arrived,
-                _ => Outcome::Unknown,
-            };
+            let (outcome, close) = bridge_receipt(sent, result.is_ok(), self.session.stays);
             self.receipt(cx, order.id, outcome);
+            if let Some(close) = close {
+                self.task(id, close);
+            }
             return Some(());
         }
         let result = match result {
@@ -617,6 +616,36 @@ impl Runner {
     }
 }
 
+// Writer and LyX write directly, so no shell paste will hide the picker.
+// A failed final record cannot undo a send the bridge already made.
+fn bridge_receipt(sent: DestinationSend, recorded: bool, stays: bool) -> (Outcome, Option<PickerTask>) {
+    match (sent, recorded) {
+        (DestinationSend::Confirmed, true) => (Outcome::Arrived, (!stays).then_some(PickerTask::Close {})),
+        _ => (Outcome::Unknown, None),
+    }
+}
+
+#[test]
+fn only_a_confirmed_bridge_write_closes_an_unpinned_picker() {
+    use DestinationSend::{Confirmed, Unconfirmed};
+    assert!(matches!(
+        bridge_receipt(Confirmed, true, false),
+        (Outcome::Arrived, Some(PickerTask::Close {}))
+    ));
+    assert!(matches!(
+        bridge_receipt(Confirmed, true, true),
+        (Outcome::Arrived, None)
+    ));
+    assert!(matches!(
+        bridge_receipt(Unconfirmed, true, false),
+        (Outcome::Unknown, None)
+    ));
+    assert!(matches!(
+        bridge_receipt(Confirmed, false, false),
+        (Outcome::Unknown, None)
+    ));
+}
+
 fn task_id() -> Result<DeliveryId, EngineError> {
     crate::library::identity::random_id()?
         .try_into()
@@ -646,6 +675,16 @@ impl Connection<'_> {
         let choices = saved.cites().map(|s| s.portable.picker_choices()).unwrap_or_default();
         let presentation = opening.presentation.clone().unwrap_or_default();
         let pane = presentation.word_pane;
+        if !pane
+            && !self.sample
+            && self.editor.is_none()
+            && let Some(name) = result.format_scope.project.as_deref()
+            && let Ok(saved) = saved.cites()
+            && let Ok(writing) = settings::writings::find(saved, name)
+            && let Some(path) = &writing.bibliography
+        {
+            self.owner().additions.learn(path);
+        }
         let refusal = presentation
             .copy
             .or_else(|| self.opening_paste_refusal(result.paste_enabled))
@@ -673,7 +712,6 @@ impl Connection<'_> {
                     .is_ok_and(|s| delivery::writer_ready(self.target.as_ref(), s.portable.paste)),
             format,
             locale: choices.citation_locale.clone(),
-            ..Default::default()
         };
         let mut session = citing::Session::new(result.revision, opening.language, recent);
         session.why = {
@@ -753,6 +791,13 @@ impl Connection<'_> {
                 session.notice = Some(crate::catalogue::say(self.language, "picker-delivery-no-answer", &[]));
             }
         }
+        // Library reading and processor construction can run in parallel.
+        // Key formats leave the formatter worker unstarted.
+        if let Some(output) = session.current_style().and_then(crate::outputs::find)
+            && let ibis_core::contract::OutputSpec::Csl { style } = &output.output
+        {
+            self.engine.warm_style(style, session.known.front.locale.as_deref());
+        }
         // Share the ticket lock across openings on this engine.
         let entries = self.runner.take().map(|r| r.entries.clone()).unwrap_or_default();
         let list = opening
@@ -816,7 +861,13 @@ impl Connection<'_> {
         let Some(mut r) = self.runner.take() else { return };
         while let Ok((job, answer)) = r.answers.try_recv() {
             if r.jobs.remove(&job).is_some() {
-                r.step(self, Input::Answer { job, answer });
+                r.step(
+                    self,
+                    Input::Answer {
+                        job,
+                        answer: Box::new(answer),
+                    },
+                );
                 r.draw();
             }
         }
@@ -872,7 +923,7 @@ impl Connection<'_> {
                 }
                 r.step(
                     self,
-                    Input::Library(Some(known::Library {
+                    Input::Library((!self.file_missing()).then(|| known::Library {
                         reading: crate::picker::next_offer(),
                     })),
                 );
@@ -978,8 +1029,7 @@ impl Connection<'_> {
 
     pub(super) fn done(&mut self, done: PickerDone) -> Result<PickerHeard, EngineError> {
         let mut r = self.runner.take().ok_or(ErrorCode::BadInput)?;
-        if r.sent.as_ref().is_some_and(|sent| sent.id == done.id) {
-            let mut sent = r.sent.take().unwrap();
+        if let Some(mut sent) = r.sent.take_if(|sent| sent.id == done.id) {
             let (effect, word) = match done.outcome {
                 PickerOutcome::Delivered { effect, word }
                     if match effect {

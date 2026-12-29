@@ -101,7 +101,7 @@ pub(super) enum Input {
     },
     Answer {
         job: u64,
-        answer: Answer,
+        answer: Box<Answer>,
     },
     /// The library as it is now, or none before one is open.
     Library(Option<known::Library>),
@@ -305,7 +305,7 @@ impl Session {
                 }
             }
             Input::Answer { job, answer } => {
-                if self.known.take(job, answer) {
+                if self.known.take(job, *answer) {
                     self.choose_first();
                 }
             }

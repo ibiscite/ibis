@@ -2,7 +2,7 @@
 //! in a newer drawing.
 use super::*;
 use ibis_core::contract::{
-    picker::{KeyModifier, PickerKeyChord},
+    picker::{KeyModifier, PickerKeyChord, PickerProblemKind},
     picking::*,
 };
 
@@ -199,10 +199,10 @@ impl Session {
             .iter()
             .filter(|item| matches!(self.known.standing_of(item.occurrence), Some(Standing::Missing)))
             .count();
-        if unavailable > 0 {
-            if let Some(text) = crate::catalogue::count_in(language, "picker-citation-missing", unavailable) {
-                message(text, vec![]);
-            }
+        if unavailable > 0
+            && let Some(text) = crate::catalogue::count_in(language, "picker-citation-missing", unavailable)
+        {
+            message(text, vec![]);
         }
         if let Some(text) = &self.confirmation {
             says.push(PickerSay {
@@ -657,7 +657,18 @@ impl Session {
             marked: s.marked.and_then(|at| s.rows.iter().position(|r| *r == Some(at))),
             row_menus,
             count: screen.count_label.clone(),
-            searching: screen.searching,
+            // A missing library blocks offers, but there is no search to wait for.
+            searching: screen.searching
+                && (self.known.library.is_some()
+                    || !status.iter().any(|s| {
+                        matches!(
+                            s.cause,
+                            PickerProblemKind::LibraryMissing
+                                | PickerProblemKind::LibraryUnreadable
+                                | PickerProblemKind::LibraryRefreshFailed
+                                | PickerProblemKind::NoLibrary
+                        )
+                    })),
             empty,
             hint: screen.hint.clone(),
             filters: vec![],
@@ -723,7 +734,9 @@ impl Session {
                 results,
             });
         }
-        self.screens.back_mut().unwrap().bindings = bindings;
+        if let Some(shown) = self.screens.back_mut() {
+            shown.bindings = bindings;
+        }
         scene
     }
 }

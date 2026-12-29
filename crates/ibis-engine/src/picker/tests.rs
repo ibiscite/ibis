@@ -372,7 +372,10 @@ pub(super) fn reviewed(engine: &Engine, format: &str) -> (PickerPreviewResult, P
     while let Some(effect) = work.pop() {
         if let Out::Start(job, question) = effect {
             let answer = known::answer(engine, &mut entries, &question, &Cancellation::default());
-            work.extend(session.step(Input::Answer { job, answer }));
+            work.extend(session.step(Input::Answer {
+                job,
+                answer: Box::new(answer),
+            }));
         }
     }
     (

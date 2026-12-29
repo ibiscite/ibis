@@ -611,9 +611,13 @@ impl Shared {
                     let Some(place) = rows.iter().position(|tried| tried.id() == id && row.file == file) else {
                         return true;
                     };
+                    // A result for the old file cannot settle the reference or
+                    // offer a retry while the project's destination is unknown.
+                    if !stands {
+                        return true;
+                    }
                     let Some((_, why)) = settled.open.iter().find(|(open, _)| *open == place) else {
-                        // Its project's new file may still lack it.
-                        return !stands;
+                        return false;
                     };
                     row.trouble = match why {
                         Unsettled::Clash(other) => Some(row.clash(other)),

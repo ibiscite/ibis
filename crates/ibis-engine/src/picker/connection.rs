@@ -644,11 +644,11 @@ impl<'a> Connection<'a> {
                 // A changed key, size or row detail reaches the open picker's next reply.
                 // A changed format does not: the shown preview stops delivering, as for any
                 // format chosen in Settings while the picker is open.
-                if let Ok(settings) = self.owner().read().cites() {
-                    if let Some(runner) = &mut self.runner {
-                        runner.session.controls = settings.portable.picker_choices();
-                        runner.draw();
-                    }
+                if let Ok(settings) = self.owner().read().cites()
+                    && let Some(runner) = &mut self.runner
+                {
+                    runner.session.controls = settings.portable.picker_choices();
+                    runner.draw();
                 }
                 saved.recent_copies = history.recent_copies(&self.settings);
                 Ok(saved)
@@ -811,6 +811,12 @@ impl<'a> Connection<'a> {
         };
         if let Err(error) = &result {
             self.services.problems.note(method.as_str(), *error);
+            if matches!(method, ShellMethod::Open) && error.code == ErrorCode::Usage && params["editor"].is_null() {
+                return Ok(Turned::Reply(Err(ShellError {
+                    text: crate::catalogue::say(self.language, "picker-opening-refused", &[]),
+                    ..self.refusal(*error)
+                })));
+            }
             if matches!(method, ShellMethod::SettingsChange) {
                 let enabled = self.check_history();
                 if self.history().refs.lock().forget_failed {

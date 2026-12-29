@@ -3,6 +3,7 @@
 mod relay;
 mod requests;
 
+use ibis_core::contract::ErrorCode;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::Subscribe;
 use ibis_core::contract::home::{
@@ -10,23 +11,14 @@ use ibis_core::contract::home::{
     HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeSaveShareRequest,
     HomeStartRequest, HomeWork,
 };
-use ibis_core::contract::picker::{
-    DeliveryAck, DeliveryId, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
-    PickerChangeFormatRequest, PickerDeliverRequest, PickerDelivery, PickerDeliveryReceiptRequest, PickerFormatMenu,
-    PickerFormatMenuRequest, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent,
-    PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest,
-    PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
-    PickerWhyFormat, PickerWhyFormatRequest, ShellError,
-};
+use ibis_core::contract::picker::{PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow, ShellError};
 use ibis_core::contract::settings::{
     SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult, ZoteroPresence,
 };
 use ibis_core::contract::system_actions::{
-    AiAdditionState, CitationReview, IntegrationAction, IntegrationRequest, IntegrationResult, RecentAction,
-    SystemAction, SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange,
-    SystemReferenceChanged,
+    AiAdditionState, IntegrationAction, IntegrationRequest, IntegrationResult, RecentAction, SystemAction,
+    SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange, SystemReferenceChanged,
 };
-use ibis_core::contract::{ErrorCode, ErrorReason, ItemRef};
 use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, shell_methods};
 pub use relay::{Completion, shutdown};
@@ -71,7 +63,6 @@ impl Process {
             changes: picker.then(|| process.0.changes()).transpose()?,
             saved: None,
             subscribed: !picker,
-            grant_until: None,
             id: 0,
             editor: None,
             writer_token: None,
@@ -101,7 +92,6 @@ impl Drop for Process {
 pub struct Stream {
     channel: Arc<relay::Channel>,
     subscribed: bool,
-    grant_until: Option<Instant>,
     pub changes: Option<relay::Changes>,
     /// Taken once by the window that listens.
     pub saved: Option<tokio::sync::broadcast::Receiver<String>>,
@@ -126,65 +116,33 @@ pub enum Turn {
         /// The app the picker was summoned over, when Linux can name it.
         app: Option<crate::desktop_focus::App>,
     },
+    Practice(ibis_core::contract::picker::PickerPracticeOpenRequest),
     ReadSettings,
     CopyRecent(RecentAction, Option<String>),
     ChangeSettings(SettingsChangeRequest),
     OpenSettingsFile,
     UndoReset(u64),
     PauseAi(bool),
-    InputUsed(Option<PickerActionId>, bool),
-    NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
     ChooseZotero,
     /// Make an empty `.bib` here and choose it.
     StartLibrary(String),
     RestoreNightly,
     Discover,
-    Edit(PickerIntent),
-    Forms(PickerFormsRequest),
-    PracticeOpen(PickerPracticeOpenRequest),
-    Practice(PickerPracticeRequest),
-    Search(String),
-    Move(i32, Option<u64>),
-    Highlight(ItemRef),
-    UseFormat(String),
-    FormatMenu(u64, PickerFormatMenuRequest),
-    FormatPreview(u64, PickerFormatPreviewRequest),
-    WhyFormat(PickerWhyFormatRequest),
-    Peek(PickerPeekRequest),
     Diagnostics(ShellFacts),
-    ChangeFormat(PickerChangeFormatRequest),
-    /// Read back what the engine kept after refusing an input, with its words for it.
-    Recover(String),
-    Deliver(Box<PickerDelivery>, String, Option<CopyReason>),
 }
 
 pub enum Reply {
     Opened(Box<PickerOpenResult>, Option<Box<SettingsResult>>),
-    Recovered(Box<PickerState>, String),
     Settings(Box<SettingsResult>),
     /// The settings file is there for its editor, even when it cannot be read.
     SettingsFile(SettingsFile),
-    State(Box<PickerState>),
-    Copy(ibis_core::contract::picker::PickerDeliverResult, DeliveryId),
-    Forms(ibis_core::contract::FormDetails),
-    FormatMenu(u64, PickerFormatMenuRequest, PickerFormatMenu),
-    FormatPreview(u64, PickerFormatPreviewRequest, PickerFormatPreviewResult),
-    WhyFormat(PickerWhyFormatRequest, PickerWhyFormat),
-    Peek(PickerPeekRequest, PickerPeek),
     /// The diagnostics report as plain text: codes and counts, never library data.
     Diagnostics(String),
-    Practice(Box<PickerPracticeResult>),
     Recent(SystemCitation),
 }
 
 pub type Row = PickerRow;
-
-/// One of the actions the engine offers on this screen.
-pub fn action(screen: &PickerScreen, id: PickerActionId) -> Option<&PickerAction> {
-    screen.actions.iter().find(|action| action.id == id)
-}
-pub type Preview = ibis_core::contract::picker::PickerPreviewResult;
 
 /// The byline date; the engine leaves `date_text` out when the row hides its year.
 pub fn row_date(row: &PickerRow) -> Option<&str> {
@@ -222,6 +180,29 @@ impl Stream {
                 self.open(editor, file, reload, summoned, paste_ready, foreground_document)
                     .map(|opened| Reply::Opened(Box::new(opened), None))
             }
+            Turn::Practice(practice) => {
+                if !self.subscribed {
+                    self.subscribe()?;
+                }
+                let opened = self.request_library_open(&PickerOpenRequest {
+                    language: practice.language,
+                    practice: Some(practice),
+                    choose: None,
+                    app: None,
+                    app_run: None,
+                    history_document: None,
+                    writer_token: None,
+                    editor: None,
+                    file: None,
+                    identity: None,
+                    site: None,
+                    presentation: None,
+                    reload: false,
+                    resume: false,
+                    summoned: Some(true),
+                })?;
+                Ok(Reply::Opened(Box::new(opened), None))
+            }
             Turn::CopyRecent(copy, file) => {
                 let action = SystemAction::Recent { copy };
                 match self.request_system_action(&SystemActionRequest {
@@ -248,12 +229,6 @@ impl Stream {
                 .request_settings_change(&SettingsChangeRequest::PauseAi { paused })
                 .map(Box::new)
                 .map(Reply::Settings),
-            Turn::InputUsed(action, mouse) => self.act(&PickerIntent::InputUsed { action, mouse }),
-            Turn::NoticeShown(opening, prompt) => self.act(&PickerIntent::NoticeFeedback {
-                opening,
-                prompt,
-                feedback: NoticeFeedback::Shown,
-            }),
             Turn::Discover => {
                 let result = self.request_settings_read(&SettingsReadRequest::Discover {})?;
                 self.zotero = result.zotero_presence;
@@ -278,53 +253,9 @@ impl Stream {
                 self.open(self.editor.clone(), None, false, false, false, None)
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
-            Turn::Edit(intent) => self.act(&intent),
-            Turn::Forms(request) => self.request_picker_forms(&request).map(Reply::Forms),
-            Turn::PracticeOpen(request) => self
-                .request_picker_practice_open(&request)
-                .map(Box::new)
-                .map(Reply::Practice),
-            Turn::Practice(request) => self
-                .request_picker_practice(&request)
-                .map(Box::new)
-                .map(Reply::Practice),
-            Turn::Search(query) => self.act(&PickerIntent::Type { query }),
-            Turn::Move(step, shown) => self.act(&PickerIntent::Move { step, shown }),
-            Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
-            Turn::Recover(words) => self
-                .request_picker_act(&PickerIntent::Preview)
-                .map(|state| Reply::Recovered(Box::new(state), words)),
-            Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
-            Turn::FormatMenu(generation, request) => self
-                .request_picker_format_menu(&request)
-                .map(|result| Reply::FormatMenu(generation, request, result)),
-            Turn::FormatPreview(generation, request) => self
-                .request_picker_format_preview(&request)
-                .map(|result| Reply::FormatPreview(generation, request, result)),
-            Turn::WhyFormat(request) => self
-                .request_picker_why_format(&request)
-                .map(|result| Reply::WhyFormat(request, result)),
-            Turn::Peek(request) => self
-                .request_picker_peek(&request)
-                .map(|result| Reply::Peek(request, result)),
             Turn::Diagnostics(facts) => self
                 .request_diagnostics_report(&DiagnosticsRequest { shell: Some(facts) })
                 .map(|report| Reply::Diagnostics(report.text)),
-            Turn::ChangeFormat(request) => self
-                .request_picker_change_format(&request)
-                .map(Box::new)
-                .map(Reply::State),
-            Turn::Deliver(press, delivery, refusal) => {
-                let delivery = DeliveryId::try_from(delivery).map_err(|_| io::ErrorKind::InvalidData)?;
-                let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {
-                    ticket: press.ticket,
-                    content_hash: press.content_hash,
-                    intent: press.intent,
-                    refusal,
-                    delivery: delivery.clone(),
-                })?;
-                Ok(Reply::Copy(grant, delivery))
-            }
         }
     }
 
@@ -346,11 +277,12 @@ impl Stream {
             has_previous_zotero: self.previous_zotero,
             word_pane: false,
         });
-        // When leaving practice, the existing subscription is already active.
         if !self.subscribed {
             self.subscribe()?;
         }
         let opened = self.request_library_open(&PickerOpenRequest {
+            choose: None,
+            practice: None,
             app_run: editor.is_none().then(|| app_run().to_owned()),
             history_document: None,
             writer_token: self.writer_token.clone(),
@@ -366,22 +298,12 @@ impl Stream {
             presentation: presentation.clone(),
             reload,
             resume: true,
-            rows_first: true,
             summoned: Some(summoned),
         })?;
         self.editor = editor;
         Ok(opened)
     }
 
-    fn act(&mut self, intent: &PickerIntent) -> io::Result<Reply> {
-        if matches!(intent, PickerIntent::Dismiss) {
-            self.editor = None;
-        }
-        self.request_picker_act(intent)
-            .map(|state| Reply::State(Box::new(state)))
-    }
-
-    /// The Ibis window's sections and words.
     pub fn home_model(&mut self) -> io::Result<HomeModel> {
         self.request_home_model(&HomeReadRequest {
             language: catalogue::language(),
@@ -450,17 +372,6 @@ impl Stream {
         })
     }
 
-    pub fn citation_review(&mut self, file: Option<String>, action: SystemAction) -> io::Result<CitationReview> {
-        match self.request_system_action(&SystemActionRequest {
-            file,
-            action,
-            language: catalogue::language(),
-        })? {
-            SystemActionResult::CitationReview { review } => Ok(review),
-            _ => Err(io::ErrorKind::InvalidData.into()),
-        }
-    }
-
     pub fn change_reference(&mut self, change: &SystemReferenceChange) -> io::Result<SystemReferenceChanged> {
         self.request_system_reference_change(change)
     }
@@ -511,11 +422,7 @@ impl Stream {
         let until = Instant::now() + M::METHOD.deadline().duration();
         self.id += 1;
         let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": M::METHOD.as_str(), "params": params });
-        let reply = self.exchange(request, until)?;
-        if M::METHOD.turn() == ibis_engine::Turn::Held {
-            self.grant_until = Some(until);
-        }
-        Ok(reply)
+        self.exchange(request, until)
     }
 
     pub fn subscribe_desktop(&mut self) -> io::Result<()> {
@@ -560,40 +467,6 @@ impl Stream {
         }
         result
     }
-
-    pub fn lookup(&mut self, delivery: DeliveryId) -> io::Result<Option<DeliveryReceipt>> {
-        self.request_write_lookup(&ibis_core::contract::write::WriteLookup {
-            operation: delivery.into(),
-        })
-        .map(|reply| reply.receipt)
-    }
-
-    pub fn authorize_send(&mut self) -> io::Result<ibis_core::contract::picker::PickerDeliverResult> {
-        let until = self.grant_until.ok_or(io::ErrorKind::InvalidData)?;
-        self.exchange(json!(DeliveryAck::Held), until)
-    }
-
-    pub fn acknowledge(
-        &mut self,
-        ack: DeliveryAck,
-        receipt: Option<PickerDeliveryReceiptRequest>,
-    ) -> io::Result<Option<DeliveryReceipt>> {
-        let until = self.grant_until.take().ok_or(io::ErrorKind::InvalidData)?;
-        let ack = json!(ack);
-        if let Some(request) = receipt {
-            if let Err(error) = self.channel.turn(None, ack, until) {
-                self.channel.close();
-                return Err(transport_error(error));
-            }
-            return self.request_picker_delivery_receipt(&request).map(Some);
-        }
-        self.editor = None;
-        if self.exchange::<bool>(ack, until)? {
-            Ok(None)
-        } else {
-            Err(io::ErrorKind::InvalidData.into())
-        }
-    }
 }
 
 /// A refusal retains every part of the engine error across the I/O boundary.
@@ -606,11 +479,6 @@ impl std::fmt::Display for Refusal {
     }
 }
 impl std::error::Error for Refusal {}
-
-/// Why the engine refused, when it says so.
-pub fn reason(error: &io::Error) -> Option<ErrorReason> {
-    error.get_ref()?.downcast_ref::<Refusal>()?.0.reason
-}
 
 fn transport_error(error: io::Error) -> io::Error {
     if error.kind() == io::ErrorKind::TimedOut {
@@ -655,7 +523,6 @@ fn app_run() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ibis_core::contract::picker::PickerLibraryCondition;
     use ibis_core::contract::preview::PreviewReply;
 
     #[test]
@@ -667,67 +534,6 @@ mod tests {
         assert_eq!(error.to_string(), "Check Word.");
     }
 
-    #[test]
-    fn an_entry_to_check_leaves_the_picker_calm_and_its_matches_copyable() {
-        use ibis_core::contract::picker::PickerLibrary;
-        use ibis_core::contract::{Language, LibraryKind};
-        use ibis_engine::picker::{PickerOpening, PickerSession, read_format};
-        use ibis_engine::settings::Owner;
-        use ibis_engine::{Cancellation, Engine};
-
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/picker-library-warning.bib");
-        let engine = Engine::new().unwrap().without_file_watches();
-        engine.open_file_id(&path, &Cancellation::default()).unwrap();
-        let mut picker = PickerSession::default();
-        let scope = read_format(&Owner::open(path.with_extension("json")), None, None).unwrap();
-        let mut opening = PickerOpening::default();
-        opening.library = Some(PickerLibrary {
-            name: path.file_name().unwrap().to_string_lossy().into_owned(),
-            kind: LibraryKind::File,
-            condition: PickerLibraryCondition::Ready,
-            file: Some(absolute_filename(path.as_os_str()).unwrap()),
-        });
-        picker.open(&engine, opening, scope, Vec::new(), Language::English, None);
-        picker
-            .act(
-                &engine,
-                PickerIntent::Presentation {
-                    presentation: PickerPresentation {
-                        copy: Some(CopyReason::CopyOnly),
-                        ..PickerPresentation::default()
-                    },
-                },
-            )
-            .unwrap();
-        picker
-            .act(
-                &engine,
-                PickerIntent::UseFormat {
-                    id: Some("pandoc".into()),
-                },
-            )
-            .unwrap();
-        let reply = picker
-            .act(
-                &engine,
-                PickerIntent::Type {
-                    query: "lantern".into(),
-                },
-            )
-            .unwrap();
-        let state: PickerState = serde_json::from_value(serde_json::to_value(reply).unwrap()).unwrap();
-
-        assert_eq!(state.screen.references().count(), 1);
-        // The Library and Choose Library count what to check.
-        assert!(state.screen.notice.is_none());
-        assert!(action(&state.screen, PickerActionId::Copy).unwrap().enabled);
-        assert_eq!(state.screen.preview.unwrap().text, "[@lantern]");
-    }
-
-    /// The shell turns `ibis`'s daemon tests capture into `target/shell-replies`
-    /// (`cargo test -p ibis --locked --test daemon shell_replies`) decode into
-    /// this picker's own types, and refusals reach it as refusals.
     #[test]
     fn captured_shell_replies_decode_into_the_picker_types() {
         struct Captured(Value, u64);
@@ -745,7 +551,7 @@ mod tests {
             let path = file.unwrap().path();
             let name = path.file_stem().unwrap().to_string_lossy().into_owned();
             let transcript: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-            // Requests and replies in wire order; the shell's acknowledgement of a grant is a DeliveryAck.
+            // Requests and replies in wire order.
             let frames: Vec<&Value> = transcript["transcript"]
                 .as_array()
                 .unwrap()
@@ -772,6 +578,7 @@ mod tests {
             match decoded {
                 Err(error) if reply.get("error").is_some() => {
                     assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name} turn {index}");
+                    assert!(!error.to_string().is_empty(), "{name} turn {index}");
                 }
                 decoded => decoded.unwrap_or_else(|error| panic!("{name} turn {index}: {error}")),
             }
@@ -781,17 +588,9 @@ mod tests {
             let (_, id, reply) = &turns[&(name.to_owned(), index)];
             (reply.clone(), *id)
         };
-        for refused in [
-            "settings-change.refused",
-            "picker-deliver.refused",
-            "picker-act.refused-in-practice",
-        ] {
-            let (reply, id) = turn(refused, 0);
-            let error = decode::<Value>(reply, id).unwrap_err();
-            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{refused}");
-            // The engine's finished words, never a shell's own.
-            assert!(!error.to_string().is_empty(), "{refused}");
-        }
+        let (reply, id) = turn("settings-change.refused", 0);
+        let error = decode::<Value>(reply, id).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         // A reply to another request is never taken for this one.
         let (reply, id) = turn("library-open", 0);
         assert_eq!(

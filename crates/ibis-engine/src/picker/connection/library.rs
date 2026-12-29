@@ -536,6 +536,14 @@ impl<'a> Connection<'a> {
         Ok(overview)
     }
 
+    // A failed refresh can leave a usable snapshot. A removed file cannot.
+    pub(super) fn file_missing(&self) -> bool {
+        matches!(self.source(), Some(settings::LibrarySetting::Bibtex(_)))
+            && self
+                .retained_failure
+                .is_some_and(|failure| failure.reason == Some(ErrorReason::MissingFile))
+    }
+
     /// Explicit file openings stay scoped to the named file.
     pub(super) fn read_library(&mut self, selection: Option<&Selection>, reload: bool) -> Result<Library, EngineError> {
         let changed = selection != self.selection.as_ref() || (selection.is_none() && self.checked.is_some());
@@ -569,6 +577,10 @@ impl<'a> Connection<'a> {
                 return Ok(Library::Loading);
             }
             self.take_found();
+            if self.file_missing() {
+                self.stop_check();
+                return Ok(Library::Loading);
+            }
             self.start_check(&selection.source);
         }
         Ok(Library::Read(None))

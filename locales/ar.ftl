@@ -235,15 +235,6 @@ picker-result-count =
         [many] { $count } نتيجة
        *[other] { $count } نتيجة
     }
-picker-native-reference-count =
-    { $count ->
-        [zero] لم يُختر شيء
-        [one] مرجع واحد مختار
-        [two] مرجعان مختاران
-        [few] { $count } مراجع مختارة
-        [many] { $count } مرجعًا مختارًا
-       *[other] { $count } مرجع مختار
-    }
 picker-native-resumed-minutes =
     { $count ->
         [zero] من حيث توقفت، قبل أقل من دقيقة
@@ -816,7 +807,6 @@ picker-native-photo-page = الصفحة المطبوعة
 picker-native-photo-copy = نسخ التحديد مع رقم الصفحة
 picker-native-photo-invalid = أدخل رقم صفحة واحدة وحدّد الكلمات التي تريد نسخها.
 picker-native-photo-unreadable = تعذّرت على Ibis قراءة هذه الصفحة. اختر صورة واضحة لصفحة واحدة بتنسيق JPEG أو PNG.
-picker-native-photo-reader = لقراءة صفحة من صورة، ثبّت Tesseract (حزمة tesseract-ocr) وبيانات اللغة الإنجليزية الخاصة به.
 picker-native-photo-language = ثبّت ميزة التعرّف على النص بلغتك في إعدادات Windows، ثم أعد المحاولة.
 picker-native-photo-prefix = ص.
 picker-native-search-from-screen = ابحث من الشاشة

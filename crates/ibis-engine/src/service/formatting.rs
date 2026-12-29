@@ -130,6 +130,12 @@ impl Cancellation {
     }
 }
 impl Engine {
+    pub(crate) fn warm_style(&self, style: &str, locale: Option<&str>) {
+        if let Ok(formatter) = self.formatting.formatter() {
+            formatter.warm(style, locale);
+        }
+    }
+
     pub fn styles(&self, request: &StylesRequest) -> Result<StylesResult, EngineError> {
         if !(1..=20_000).contains(&request.limit) || request.query.as_ref().is_some_and(|query| query.len() > 1024) {
             return Err(error(ErrorCode::BadInput));

@@ -403,6 +403,7 @@ impl Known {
 
     /// The newest rows there are. They stay on screen until the next ones come.
     pub fn rows_shown(&self) -> Option<&Result<Rows, EngineError>> {
+        self.library?;
         self.rows.have.as_ref().map(|(_, rows)| rows)
     }
 
