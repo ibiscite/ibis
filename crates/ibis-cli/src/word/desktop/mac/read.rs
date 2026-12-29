@@ -411,6 +411,13 @@ impl Word {
         self.capture(false)?;
         self.offered = with_app;
         if with_app {
+            // Part of a citation, or more than one, must not become an insertion
+            // at its far end when the picker cannot offer a correction.
+            let (selection, _) = self.selection.as_ref().ok_or(Problem::Selection)?;
+            let cited = selection.field.is_some() || selection.enclosing != 0;
+            if selection.start != selection.end && cited && selection.citation().is_none() {
+                return Err(Problem::Selection);
+            }
             self.ahead = Some(self.reading(16)?);
         }
         Ok(())
