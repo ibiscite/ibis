@@ -70,7 +70,11 @@ pub(super) fn draft(sending: &Sending, api: &str, mut files: Files) -> Result<Se
     .is_ok();
     Ok(Sent {
         complete,
-        message: if complete { "upload-made-draft" } else { "upload-partial" },
+        message: if complete {
+            "upload-made-draft"
+        } else {
+            "upload-partial"
+        },
         link,
     })
 }
