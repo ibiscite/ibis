@@ -1,0 +1,8 @@
+cff-version: 1.2.0
+message: "If you cite Ibis, please include the version you used. For a Nightly build, include its commit instead."
+type: software
+title: Ibis
+authors:
+  - name: Ibis contributors
+repository-code: "https://github.com/ibiscite/ibis"
+url: "https://ibiscite.org/"

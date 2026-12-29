@@ -72,3 +72,15 @@ test("assistant tabs link to sections of the setup guide", async () => {
     .map(([, title]) => "#" + title.toLowerCase().replaceAll(",", "").replaceAll(" ", "-"));
   for (const [, anchor] of html.matchAll(/data-guide="([^"]+)"/g)) assert.ok(headings.includes(anchor), anchor);
 });
+
+test("help is reachable from every page, including without a GitHub account", async () => {
+  for (const path of ["index.html", "get/index.html", "features/index.html", "cli/index.html", "404.html"]) {
+    assert.ok((await read(path)).includes('href="/#help"'), path);
+  }
+  const home = await read("index.html");
+  const help = home.slice(home.indexOf('id="help"')).split("</section>")[0];
+  for (const link of ["mailto:diyanko@ibiscite.org", "/discussions/categories/q-a", "/discussions/categories/ideas",
+    "/issues/new?template=bug_report.yml", "/security/advisories/new"]) {
+    assert.ok(help.includes(link + '"'), link);
+  }
+});

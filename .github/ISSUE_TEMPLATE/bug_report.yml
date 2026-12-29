@@ -16,27 +16,21 @@ body:
   - type: textarea
     id: steps
     attributes:
-      label: Steps to reproduce
-      description: Include the smallest invented example (for instance a two-line .bib entry) that shows the problem.
-    validations:
-      required: true
+      label: What did you do just before this happened?
+      description: If you remember the steps, share them in your own words. A made-up example helps.
   - type: input
     id: version
     attributes:
       label: Ibis version
       description: "Filled in when you open this page from Help > Report a Problem in Ibis, or with ibis feedback. Otherwise copy it from Settings > About, or run ibis --version."
       placeholder: "Ibis X.Y.Z / Ibis Nightly X.Y.Z-nightly.YYYYMMDDHHMMSS"
-    validations:
-      required: true
   - type: input
     id: os
     attributes:
-      label: Operating system and version
-      placeholder: "macOS 26.1 / Windows 11 24H2 / Ubuntu 26.04 GNOME Wayland"
-    validations:
-      required: true
+      label: What computer or operating system are you using?
+      placeholder: "Mac, Windows or Linux, with the version if you know it"
   - type: input
     id: source
     attributes:
-      label: Library source
+      label: Where do you keep your references?
       placeholder: "Zotero 10 (running), a .bib file exported by Better BibTeX, JabRef ..."
