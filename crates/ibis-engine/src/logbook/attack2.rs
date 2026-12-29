@@ -119,6 +119,7 @@ const TREE: &str = "@book{cedar,title={Invented Cedar}}\n";
 fn plan(steps: Vec<Step>) -> Change {
     Change {
         proposed_by: None,
+        answers: None,
         yes: Fingerprint::of_bytes(b"shown"),
         steps,
     }
