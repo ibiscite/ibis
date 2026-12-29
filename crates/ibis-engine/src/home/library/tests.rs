@@ -665,9 +665,10 @@ fn a_new_reference_goes_into_the_file_and_undo_takes_it_out() {
 fn undo_leaves_what_was_edited_since() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented reeds"), ("citation-key", "reeds")]));
+    let undo = page.all().undo.unwrap();
     let edited = page.text().replace("Invented reeds", "Invented sedges");
     std::fs::write(page.path("library.bib"), &edited).unwrap();
-    let undo = page.all().undo.unwrap();
+    assert!(page.all().undo.is_none());
     assert!(page.try_change(Undo { change: undo.change }).is_err());
     assert_eq!(page.text(), edited);
 }
@@ -724,26 +725,18 @@ fn undo_steps_back_through_every_addition_the_newest_first() {
     assert_eq!(page.text(), "");
 }
 
-/// One refusal may pass, as when the text comes back. After the second, the
-/// change before it can be taken back too.
 #[test]
-fn a_refused_undo_stays_until_it_was_refused_twice() {
+fn a_changed_entry_no_longer_hides_the_previous_undo() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented tide")]));
+    let first = page.all().undo.unwrap();
     page.save(draft(&[("title", "Invented shore")]));
-    let saved = page.text();
-    let edited = saved.replace("Invented shore", "Invented coast");
-    let write = |page: &Page, text: &str| std::fs::write(page.path("library.bib"), text).unwrap();
-    let refused = |page: &mut Page| {
-        let change = page.all().undo.unwrap().change;
-        assert!(page.try_change(Undo { change: change.clone() }).is_err());
-        assert_eq!(page.text(), edited);
-        change
-    };
-    write(&page, &edited);
-    let newest = refused(&mut page);
-    assert_eq!(page.all().undo.unwrap().change, newest);
-    refused(&mut page);
+    let last = page.all().undo.unwrap();
+    let edited = page.text().replace("Invented shore", "Invented coast");
+    std::fs::write(page.path("library.bib"), &edited).unwrap();
+    assert_eq!(page.all().undo.unwrap().change, first.change);
+    assert!(page.try_change(Undo { change: last.change }).is_err());
+    assert_eq!(page.text(), edited);
     page.take_back();
     assert!(!page.text().contains("Invented tide") && page.text().contains("Invented coast"));
     assert!(page.all().undo.is_none());
@@ -754,8 +747,9 @@ fn a_refused_undo_works_once_the_text_is_back() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented tide")]));
     let saved = page.text();
-    std::fs::write(page.path("library.bib"), saved.replace("tide", "coast")).unwrap();
     let change = page.all().undo.unwrap().change;
+    std::fs::write(page.path("library.bib"), saved.replace("tide", "coast")).unwrap();
+    assert!(page.all().undo.is_none());
     assert!(page.try_change(Undo { change }).is_err());
     std::fs::write(page.path("library.bib"), saved).unwrap();
     page.take_back();
@@ -2452,6 +2446,8 @@ fn import_and_merge_can_only_apply_the_current_review() {
         panic!("expected a merge");
     };
     assert!(main(&card).enabled);
+    let lost = main(&card).lost.as_deref().unwrap();
+    assert!(lost.contains("can’t tell") && lost.contains(".bib"), "{lost}");
     assert!(page.try_change(ticked(&first)).is_err());
     let latest = page.files(&[&file]);
     assert!(apply(&page, &card).is_err());

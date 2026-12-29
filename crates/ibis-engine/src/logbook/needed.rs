@@ -28,7 +28,13 @@ pub(super) struct Cited {
 #[derive(Clone, Default)]
 pub(super) struct Drafts {
     neighbours: BTreeSet<PathBuf>,
-    read: BTreeMap<PathBuf, (Fingerprint, u64, SystemTime)>,
+    read: BTreeMap<PathBuf, Draft>,
+}
+
+#[derive(Clone)]
+struct Draft {
+    stamp: (Fingerprint, u64, SystemTime),
+    print: Fingerprint,
 }
 
 fn stamp(path: &Path) -> Option<(Fingerprint, u64, SystemTime)> {
@@ -64,15 +70,18 @@ fn neighbours(folder: &Path) -> std::io::Result<BTreeSet<PathBuf>> {
 impl Drafts {
     pub fn unchanged(&self, path: &Path, staged: Option<&PathBuf>) -> bool {
         let Some(folder) = path.parent() else { return false };
+        let until = Instant::now() + LIMIT;
+        let stop = move || Instant::now() > until;
         neighbours(folder).is_ok_and(|mut now| {
             if let Some(staged) = staged {
                 now.remove(staged);
             }
             now == self.neighbours
-        }) && self
-            .read
-            .iter()
-            .all(|(path, before)| stamp(path).as_ref() == Some(before))
+        }) && self.read.iter().all(|(path, before)| {
+            !stop()
+                && stamp(path).as_ref() == Some(&before.stamp)
+                && read(path, &stop).is_some_and(|bytes| Fingerprint::of_bytes(&bytes) == before.print)
+        })
     }
 }
 
@@ -224,22 +233,23 @@ impl Cited {
                 cited.unread = Some(place);
                 break;
             }
-            let Some(before) = stamp(&path) else {
+            let kind = Kind::of(&path);
+            if bib(&path) && (path == list || crate::service::same_file(&path, list))
+                || matches!(kind, Some(Kind::Other)) && skip.contains(&path.as_path())
+            {
+                continue;
+            }
+            let Some((stamp, bytes)) = stamp(&path).zip(read(&path, &stop)) else {
                 cited.unread = Some(place);
                 continue;
             };
-            drafts.read.insert(path.clone(), before);
-            let read = match Kind::of(&path) {
-                None if bib(&path) => {
-                    if path == list || crate::service::same_file(&path, list) {
-                        continue;
-                    }
-                    links(&path, &keys)
-                }
-                Some(Kind::Text(kind)) => text(kind, &path, &root, &mut pending, &stop),
-                Some(Kind::Office) => office(&path, &stop),
-                Some(Kind::Other) if skip.contains(&path.as_path()) => continue,
-                Some(Kind::Other) => other(&path, &stop),
+            let print = Fingerprint::of_bytes(&bytes);
+            drafts.read.insert(path.clone(), Draft { stamp, print });
+            let read = match kind {
+                None if bib(&path) => links(&bytes, &keys),
+                Some(Kind::Text(kind)) => text(kind, &bytes, &path, &root, &mut pending, &stop),
+                Some(Kind::Office) => office(&bytes, &stop),
+                Some(Kind::Other) => other(&bytes),
                 None => None,
             };
             let Some((cites, rest, whole)) = read else {
@@ -279,9 +289,8 @@ fn bib(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
 }
 
-fn links(path: &Path, keys: &BTreeSet<String>) -> Option<Said> {
-    let text = write::bib::read(path).ok()?;
-    let file = BibFile::read(&text).ok()?;
+fn links(bytes: &[u8], keys: &BTreeSet<String>) -> Option<Said> {
+    let file = BibFile::read(std::str::from_utf8(bytes).ok()?).ok()?;
     let mut used = HashSet::new();
     let mut whole = true;
     // A chapter with its own parent does not need the copy in this list.
@@ -299,13 +308,13 @@ fn links(path: &Path, keys: &BTreeSet<String>) -> Option<Said> {
 
 fn text(
     kind: TextKind,
+    bytes: &[u8],
     path: &Path,
     root: &Path,
     pending: &mut Vec<(PathBuf, PathBuf)>,
     stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static),
 ) -> Option<Said> {
-    let bytes = document::read(path, MAX_TEXT_BYTES as u64, Arc::new(stop.clone())).ok()?;
-    let text = words(&bytes)?;
+    let text = words(bytes)?;
     let text = document::without_bom(&text);
     let scan = manuscript::scan(kind, text, stop);
     let mut whole = scan.complete() && scan.problems.is_empty() && !scan.unresolved_includes;
@@ -410,13 +419,22 @@ fn binary_format(bytes: &[u8]) -> bool {
         || bytes.starts_with(b"BM") && bytes.get(6..10) == Some(&[0; 4])
 }
 
-/// A text of a kind Ibis can't scan: a key in it can be a citation or not.
-fn other(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Said> {
+fn read(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Vec<u8>> {
     use ibis_sources::zotero_local::closed::with_local_file;
     use std::io::Read;
 
+    let limit = match Kind::of(path) {
+        Some(Kind::Text(_)) => Some(MAX_TEXT_BYTES as u64),
+        Some(Kind::Office) => Some(document::MAX_OFFICE_BYTES),
+        None if bib(path) => return write::bib::read(path).ok().map(String::into_bytes),
+        None => return None,
+        Some(Kind::Other) => None,
+    };
+    if let Some(limit) = limit {
+        return document::read(path, limit, Arc::new(stop.clone())).ok();
+    }
     // Programs can be much larger than the biggest draft we can read.
-    let bytes = with_local_file(path, Arc::new(stop.clone()), document::READ_BUDGET, |file| {
+    with_local_file(path, Arc::new(stop.clone()), document::READ_BUDGET, |file| {
         let mut bytes = Vec::new();
         let mut input = file.take(MAX_TEXT_BYTES as u64 + 1);
         input.by_ref().take(65536).read_to_end(&mut bytes).ok()?;
@@ -426,7 +444,11 @@ fn other(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)
         input.read_to_end(&mut bytes).ok()?;
         (bytes.len() <= MAX_TEXT_BYTES).then_some(bytes)
     })
-    .ok()???;
+    .ok()??
+}
+
+/// A text of a kind Ibis can't scan: a key in it can be a citation or not.
+fn other(bytes: &[u8]) -> Option<Said> {
     let marked = matches!(bytes.get(..2), Some([0xff, 0xfe] | [0xfe, 0xff]));
     let said = if !marked && bytes.contains(&0) {
         // Alternating zeros alone are common in binary data. A letter
@@ -439,16 +461,15 @@ fn other(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)
         }
         String::new()
     } else {
-        words(&bytes)?.to_lowercase()
+        words(bytes)?.to_lowercase()
     };
     Some((HashSet::new(), said, true))
 }
 
-fn office(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Said> {
+fn office(bytes: &[u8], stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Said> {
     let reader = crate::service::document_reader()?;
-    let bytes = document::read(path, document::MAX_OFFICE_BYTES, Arc::new(stop.clone())).ok()?;
-    let scan = reader.scan_office(&bytes, stop).ok()?;
-    let text = reader.office_text(&bytes, stop).ok()?;
+    let scan = reader.scan_office(bytes, stop).ok()?;
+    let text = reader.office_text(bytes, stop).ok()?;
     let cites = scan.citations.iter().chain(&scan.aside.citations);
     let keys = cites.flat_map(|cited| cited.cites.iter().map(|cite| cite.key.to_lowercase()));
     let words = text.paragraphs.into_iter().map(|paragraph| paragraph.text);

@@ -119,7 +119,7 @@ fn zotero_keeps_what_it_took_before_a_refusal_and_undo_takes_back_only_that() {
     // A new window needs only the record, even if the requests are gone.
     let store = Proposals::beside(&settings);
     for row in store.list().unwrap() {
-        std::fs::remove_file(store.dir().join(format!("{}.json", row.id))).unwrap();
+        std::fs::remove_file(store.path(&row.id)).unwrap();
     }
     let engine = Engine::new().unwrap();
     // Someone corrects the first in Zotero: Undo leaves it for good.
@@ -157,7 +157,7 @@ fn an_addition_that_broke_off_is_tried_again_under_its_key_and_never_made_twice(
     assert_eq!(add("Invented Lost words", false).err(), Some(WriteProblem::ZoteroWrite));
     let store = Proposals::beside(&settings);
     let tried = store.list().unwrap().pop().unwrap();
-    let mut asked = Proposal::by_person(destination.clone(), works(&["Invented Lost words"]).remove(0).fields);
+    let mut asked = ReferenceRequest::by_person(destination.clone(), works(&["Invented Lost words"]).remove(0).fields);
     asked.source = Some(crate::write::Source {
         app: "codex".into(),
         name: "Codex".into(),
@@ -204,7 +204,7 @@ fn an_apps_request_that_broke_off_waits_again_and_keeps_its_key() {
     let store = Proposals::beside(&settings);
     drop(store.lock().unwrap());
     for (title, waits) in [("Invented Lost", true), ("Invented Late", false)] {
-        let mut asked = Proposal::by_person(destination.clone(), works(&[title]).remove(0).fields);
+        let mut asked = ReferenceRequest::by_person(destination.clone(), works(&[title]).remove(0).fields);
         asked.source = Some(crate::write::Source {
             app: "codex".into(),
             name: "Codex".into(),
@@ -216,10 +216,14 @@ fn an_apps_request_that_broke_off_waits_again_and_keeps_its_key() {
         store
             .recover(store.list().unwrap(), &settings, &engine.zotero_root())
             .unwrap();
-        let status = if waits { Status::Pending } else { Status::Applied };
+        let status = if waits {
+            ReviewState::Pending
+        } else {
+            ReviewState::Applied
+        };
         assert_eq!(store.get(&id).unwrap().status, status);
         assert_eq!(add().is_ok(), waits);
-        assert_eq!(store.get(&id).unwrap().status, Status::Applied);
+        assert_eq!(store.get(&id).unwrap().status, ReviewState::Applied);
         assert_eq!(items.lock().unwrap().iter().filter(|item| item.1 == title).count(), 1);
         assert_eq!(shown["key"], items.lock().unwrap().last().unwrap().0);
         if waits {

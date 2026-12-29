@@ -463,7 +463,7 @@ pub(crate) fn carry(
     let title = catalogue::say(catalogue::language(), "home-carry-done", &[("document", &name)]);
     result.undo = Some(
         plan.merged
-            .save(&store, &plan.list.path, &plan.list.text, "carry", title, cancel)?,
+            .save(&store, &plan.list.path, &plan.list.text, Some(&document), title, cancel)?,
     );
     result.confirm = None;
     Ok(result)

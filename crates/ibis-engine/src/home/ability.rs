@@ -184,7 +184,10 @@ impl Work {
     /// Show what the request would change, or make it when it brings a yes.
     fn propose(&self, mut held: Proposed) -> Result<HomeResult, String> {
         let agreed = held.request.yes.is_some();
-        let ran = self.engine.ability(&held.request, self.words.0, &self.cancel);
+        let ran = self
+            .engine
+            .run_ability(&held.request, self.words.0, Origin::Window(None), &self.cancel)
+            .and_then(|answer| self.engine.answered(&held.request, answer, &self.cancel));
         let change = match ran.map_err(|error| self.words.error(error))?.value {
             AbilityAnswer::Rows(rows) => return Ok(HomeResult::Rows { rows }),
             AbilityAnswer::Change(change) => change,
@@ -194,11 +197,6 @@ impl Work {
         };
         if agreed {
             *self.card.recover_lock() = None;
-            if held.request.project.is_some()
-                && let Some(made) = &change.made
-            {
-                self.remember_project(made);
-            }
             let whole = Claim::all_done(&change.claims);
             return Ok(HomeResult::LibraryChanged {
                 problem: !whole,

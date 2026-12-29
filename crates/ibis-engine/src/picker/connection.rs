@@ -550,7 +550,7 @@ impl<'a> Connection<'a> {
                 }
                 // A refusal or direct send already settled at the grant.
                 if !matches!(expected, delivery::Expected::Refused(_) | delivery::Expected::Sent(..)) {
-                    crate::delivered::Deliveries::beside(&self.settings)
+                    crate::logbook::Logbook::beside(&self.settings)
                         .finish(id, request.effect)
                         .map_err(|_| ErrorCode::SourceUnavailable)?;
                     if let Some((_, mut delivered)) = self.pending.take() {
@@ -609,7 +609,7 @@ impl<'a> Connection<'a> {
                     None => Err(crate::write::WriteProblem::Changed.into()),
                 };
                 let undone = result.as_ref().is_ok_and(|undone| !undone.refused());
-                if undone || gone {
+                if undone || gone || !self.owner().additions.still_undoes(&request.undo) {
                     self.owner().additions.undone(&request.undo);
                 }
                 let mutation = match &result {
@@ -1257,7 +1257,7 @@ impl<'a> Connection<'a> {
         } else if !switched && (self.selection.is_some() || self.session.has_library()) && self.session.keeps_draft() {
             self.session.take_resume(request.resume)
         } else if !self.memory_only_draft && request.resume && self.history().enabled(&self.settings) {
-            let deliveries = crate::delivered::Deliveries::beside(&self.settings);
+            let deliveries = crate::logbook::Logbook::beside(&self.settings);
             self.drafts
                 .unsent(library.as_ref(), &deliveries)
                 .map(|(draft, age)| PickerResume {

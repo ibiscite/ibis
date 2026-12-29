@@ -1076,7 +1076,13 @@ final class HomeStore: ObservableObject {
                 throw LinkError.changed
             } catch {
                 guard !Task.isCancelled, let self else { return }
-                if case .send = work { sendEnded(nil) }
+                if case let .card(.press(button, _), revision, _) = work,
+                   let card, card.revision == revision,
+                   let lost = card.buttons.first(where: { $0.role == button })?.lost {
+                    self.card = nil
+                    messages[destination] = lost
+                    readLibrary()
+                } else if case .send = work { sendEnded(nil) }
                 else if work.isShareWork { shareEnded(.failure(.init(text: problem(error)))) }
                 else { messages[destination] = problem(error) }
                 if destination == .thisDocument, document == nil { messages[self.section] = messages[destination] }

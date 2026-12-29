@@ -67,14 +67,29 @@ fn stopping_before_publication_never_claims_an_identical_save() {
 }
 
 #[test]
-fn a_restored_copy_at_the_same_path_keeps_entry_undo() {
+fn the_offer_follows_the_same_drafts_as_undo() {
+    let p = Project::new();
+    let id = p.add();
+    let draft = p.path.with_file_name("paper.tex");
+    let offered = || p.book.can_undo(&p.files, &id);
+    assert!(offered());
+    fs::write(&draft, r"\cite{oak}").unwrap();
+    assert!(!offered());
+    fs::write(&draft, "Still writing").unwrap();
+    assert!(offered());
+    fs::write(&p.path, OAK.replace("Trees", "Woods")).unwrap();
+    assert!(!offered());
+}
+
+#[test]
+fn undo_leaves_a_restored_copy_at_the_same_path() {
     let p = Project::new();
     let id = p.add();
     let backup = p.path.with_file_name("backup.bib");
     fs::rename(&p.path, &backup).unwrap();
     fs::copy(&backup, &p.path).unwrap();
-    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
-    assert_eq!(fs::read_to_string(&p.path).unwrap(), "");
+    assert_eq!(p.undo(&id).unwrap(), Became::Changed);
+    assert_eq!(fs::read_to_string(&p.path).unwrap(), OAK);
     assert_eq!(fs::read_to_string(backup).unwrap(), OAK);
 }
 
@@ -186,14 +201,14 @@ fn binary_signatures_and_nonletters_are_not_unmarked_drafts() {
 }
 
 #[test]
-fn an_editor_can_replace_the_file_to_save_a_note() {
+fn an_editors_replacement_is_indistinguishable_from_another_copy() {
     let p = Project::new();
     let id = p.add();
     let new = p.path.with_file_name("editor.bib");
     fs::write(&new, format!("{OAK}% My note\n")).unwrap();
     fs::rename(new, &p.path).unwrap();
-    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
-    assert_eq!(fs::read_to_string(&p.path).unwrap(), "% My note\n");
+    assert_eq!(p.undo(&id).unwrap(), Became::Changed);
+    assert_eq!(fs::read_to_string(&p.path).unwrap(), format!("{OAK}% My note\n"));
 }
 
 #[test]
@@ -211,6 +226,28 @@ fn a_draft_saved_created_or_removed_at_the_last_check_stops_undo() {
             } else {
                 fs::write(draft, r"\cite{oak}").unwrap();
             }
+        });
+        assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::Changed);
+        assert_eq!(fs::read_to_string(&p.path).unwrap(), OAK);
+    }
+}
+
+#[test]
+fn a_citation_saved_without_changing_the_time_or_during_exchange_stops_undo() {
+    for event in ["checked", "exchanged"] {
+        let p = Project::new();
+        let id = p.add();
+        fs::write(p.path.with_file_name("paper.tex"), r"\cite{sea}").unwrap();
+        laws::when(&p.path, event, |path| {
+            let draft = path.with_file_name("paper.tex");
+            let time = fs::metadata(&draft).unwrap().modified().unwrap();
+            fs::write(&draft, r"\cite{oak}").unwrap();
+            fs::File::options()
+                .write(true)
+                .open(draft)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
         });
         assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::Changed);
         assert_eq!(fs::read_to_string(&p.path).unwrap(), OAK);

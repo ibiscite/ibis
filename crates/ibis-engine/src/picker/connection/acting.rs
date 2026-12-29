@@ -224,7 +224,7 @@ impl<'a> Connection<'a> {
     fn decide_project_reference(&mut self, message: u64, feedback: NoticeFeedback) -> Result<PickerState, EngineError> {
         if !matches!(feedback, NoticeFeedback::Shown) {
             let shown = self.session.project_reference.take();
-            if let Some(shown) = shown.filter(|shown| crate::additions::message(shown) == message) {
+            if let Some(shown) = shown.filter(|shown| crate::logbook::citations::message(shown) == message) {
                 let decision = match shown.actions.first() {
                     Some(first) if matches!(feedback, NoticeFeedback::Answered) => first.decision,
                     _ => ProjectReferenceDecision::Dismiss,

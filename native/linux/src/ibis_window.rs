@@ -1220,7 +1220,7 @@ impl Home {
                     if document_check(&work) {
                         home.clear_document_report();
                     }
-                    let message = problem(&error);
+                    let message = home.lost_card(&work).unwrap_or_else(|| problem(&error));
                     if for_sheet(&work) {
                         home.share_ready(Err(message), destination);
                     } else if matches!(work, HomeWork::Send { .. }) {

@@ -21,7 +21,7 @@ impl<'a> Connection<'a> {
             .waiting_citation(library.as_ref(), false)
             .map(|resume| resume.citation);
         let waiting = waiting.or_else(|| {
-            let deliveries = crate::delivered::Deliveries::beside(&self.settings);
+            let deliveries = crate::logbook::Logbook::beside(&self.settings);
             Some(self.drafts.unsent(library.as_ref(), &deliveries)?.0)
         });
         let waiting = waiting.map(|draft| PickerDraft { waiting: None, ..draft });

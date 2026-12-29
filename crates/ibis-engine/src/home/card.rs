@@ -36,6 +36,7 @@ pub(super) fn writes(act: &CardAct) -> bool {
 pub(super) fn button(role: CardRole, label: String, enabled: bool) -> CardButton {
     CardButton {
         role,
+        lost: None,
         label,
         enabled,
         extensions: Vec::new(),

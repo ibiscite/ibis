@@ -480,6 +480,81 @@ pub fn settle_aside(
     end_trade(aside, path, seen, ours, None, or_one_by_one(trade))
 }
 
+/// Once the old file has lost its public name, an earlier writer may
+/// still hold it open. Never unlink its last name under that writer.
+pub fn idle(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
+        File::options()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
+            .open(path)
+            .is_ok()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{CString, c_char, c_void};
+        use std::os::unix::ffi::OsStrExt;
+        const ALL: u32 = 1;
+        const EXCLUDE_EVTONLY: u32 = 2;
+        #[allow(unsafe_code)]
+        unsafe extern "C" {
+            fn proc_listpidspath(
+                kind: u32,
+                info: u32,
+                path: *const c_char,
+                flags: u32,
+                buffer: *mut c_void,
+                size: i32,
+            ) -> i32;
+        }
+        let Ok(name) = CString::new(path.as_os_str().as_bytes()) else {
+            return false;
+        };
+        let mut pid = 0i32;
+        // SAFETY: the name is terminated. Ask only whether there is one
+        // ordinary open handle at this path and discard the number.
+        #[allow(unsafe_code)]
+        unsafe {
+            proc_listpidspath(
+                ALL,
+                0,
+                name.as_ptr(),
+                EXCLUDE_EVTONLY,
+                std::ptr::from_mut(&mut pid).cast(),
+                4,
+            ) == 0
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use nix::libc::{F_RDLCK, F_SETLEASE, SIGURG, fcntl};
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::OpenOptionsExt;
+        let Ok(file) = File::options()
+            .read(true)
+            .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+            .open(path)
+        else {
+            return false;
+        };
+        // SAFETY: the lease belongs to this descriptor until it closes
+        // here. A break request must not send SIGIO to the app.
+        #[allow(unsafe_code)]
+        unsafe {
+            const SET_SIGNAL: i32 = 10;
+            fcntl(file.as_raw_fd(), SET_SIGNAL, SIGURG) == 0 && fcntl(file.as_raw_fd(), F_SETLEASE, F_RDLCK) == 0
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// Look at what came `out` of the trade with `path`.
 fn end_trade(
     out: &Path,
@@ -490,7 +565,7 @@ fn end_trade(
     trade: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<Replaced> {
     let installed = ours(path);
-    let old = seen(out);
+    let old = idle(out) && seen(out);
     let named = |name: &Path| stage.is_none_or(|stage| stage.named(name));
     // After a stop, another text at `path` is a save made since, and stays.
     let replaced = if old && (stage.is_none() || installed && named(path)) {
@@ -1667,6 +1742,23 @@ mod tests {
                 assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o640);
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn an_append_through_an_older_handle_still_has_a_name() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("invented.bib");
+        fs::write(&path, "seen")?;
+        let mut editor = File::options().append(true).open(&path)?;
+        let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
+        let staged = AtomicFile::new(&path, b"ours")?.stored()?;
+        let aside = directory.path().join("aside");
+        let result = staged.replace_only(&aside, holds("seen"), holds("ours"));
+        assert!(!matches!(result, Ok(Replaced::Yes)));
+        editor.write_all(b" and saved")?;
+        drop(editor);
+        assert_eq!(fs::read_to_string(path)?, "seen and saved");
         Ok(())
     }
 

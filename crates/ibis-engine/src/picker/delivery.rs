@@ -27,7 +27,7 @@ type Destination<'a> = Option<(&'a AppId, Option<&'a str>)>;
 pub(super) struct Context<'a> {
     /// Plain text approved on the matching picker screen. Never a field or a project entry.
     pub placeholder: Option<&'a str>,
-    pub additions: &'a crate::additions::Additions,
+    pub additions: &'a crate::logbook::citations::Additions,
     /// The collected citation, if this delivers one that is kept for a restart.
     pub draft: Option<Fingerprint>,
     pub until: Instant,
@@ -58,8 +58,8 @@ pub(super) struct Context<'a> {
 }
 
 #[cfg(test)]
-static NO_ADDITIONS: std::sync::LazyLock<crate::additions::Additions> =
-    std::sync::LazyLock::new(|| crate::additions::Additions::new("".into()));
+static NO_ADDITIONS: std::sync::LazyLock<crate::logbook::citations::Additions> =
+    std::sync::LazyLock::new(|| crate::logbook::citations::Additions::new("".into()));
 
 #[cfg(test)]
 impl Default for Context<'_> {
@@ -470,7 +470,7 @@ pub(super) struct Delivered {
     pub ack: io::Result<DeliveryAck>,
     pub items: Vec<ItemRef>,
     /// Still open: the receipt decides whether the references are added.
-    pub owed: Option<crate::additions::Owed>,
+    pub owed: Option<crate::logbook::citations::Owed>,
 }
 
 /// The grant owns the target and paste decision. Only the native outcome
@@ -770,7 +770,7 @@ pub(super) fn resolve_write(
     language: Language,
     preferences: &settings::Portable,
 ) -> Result<WriteResolution, ibis_core::contract::EngineError> {
-    let outcome = crate::delivered::Deliveries::beside(settings)
+    let outcome = crate::logbook::Logbook::beside(settings)
         .lookup(&request)
         .map_err(|_| ErrorCode::SourceUnavailable)?
         .ok_or(ErrorCode::NotFound)?;
@@ -982,7 +982,7 @@ pub(super) fn deliver(
             word
         };
         let held_for_word = word.is_some() || matches!(route, Write::Pane { .. });
-        let claims = crate::delivered::Deliveries::beside(settings_path);
+        let claims = crate::logbook::Logbook::beside(settings_path);
         let target = if held_for_word || action != DeliveryAction::Copy {
             WriteTarget::Document
         } else {
@@ -992,13 +992,14 @@ pub(super) fn deliver(
         let mut owed = writing
             .zip(citation)
             .filter(|(writing, citation)| {
-                bibliography.is_none() && crate::additions::Additions::wants(writing, citation)
+                bibliography.is_none() && crate::logbook::citations::Additions::wants(writing, citation)
             })
-            .map(|(writing, citation)| context.additions.owe(&request.delivery, writing, citation))
+            .map(|(writing, citation)| context.additions.owe(&request.delivery, target, writing, citation))
             .transpose()?;
-        if !claims
-            .claim(&request.delivery, target)
-            .map_err(|_| ErrorCode::SourceUnavailable)?
+        if owed.is_none()
+            && !claims
+                .claim(&request.delivery, target)
+                .map_err(|_| ErrorCode::SourceUnavailable)?
         {
             return Err(ErrorCode::AlreadyDelivered.into());
         }
@@ -1012,7 +1013,7 @@ pub(super) fn deliver(
         // Recorded first, so a lost answer is never taken for a citation not sent.
         if send_until.is_some() {
             claims
-                .send(&request.delivery, context.draft.clone())
+                .sending(&request.delivery, context.draft.clone())
                 .map_err(|_| ErrorCode::SourceUnavailable)?;
         }
         // Ask after the bridge has prepared the command, before it releases it.
@@ -1594,7 +1595,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let settings = folder.path().join("settings.json");
         let id: ibis_core::contract::picker::DeliveryId = "a".repeat(32).try_into().unwrap();
-        let claims = crate::delivered::Deliveries::beside(&settings);
+        let claims = crate::logbook::Logbook::beside(&settings);
         let receipt = || {
             let request = WriteLookup {
                 operation: id.clone().into(),
@@ -1606,7 +1607,7 @@ mod tests {
         assert!(receipt().is_err());
         assert!(claims.claim(&id, WriteTarget::Document).unwrap());
         assert!(receipt().unwrap().is_none());
-        claims.send(&id, None).unwrap();
+        claims.sending(&id, None).unwrap();
         let said = receipt().unwrap().unwrap();
         assert_eq!(
             said.text,
@@ -1617,13 +1618,13 @@ mod tests {
         claims.not_sent(&id).unwrap();
         assert!(receipt().unwrap().is_none());
         // A known outcome replaces the doubt, and stays.
-        claims.send(&id, None).unwrap();
+        claims.sending(&id, None).unwrap();
         let sent = DeliveryEffect::DestinationSent {
             send: DestinationSend::Confirmed,
             copied: true,
         };
         claims.finish(&id, sent).unwrap();
-        assert!(claims.send(&id, None).is_err());
+        assert!(claims.sending(&id, None).is_err());
         assert_eq!(receipt().unwrap().unwrap().effect, sent);
     }
 
@@ -1680,7 +1681,7 @@ mod tests {
 
     #[test]
     fn a_collected_citation_comes_back_unless_it_left_for_a_document() {
-        use crate::delivered::Deliveries;
+        use crate::logbook::Logbook;
         use crate::picker::draft::Drafts;
         use ibis_core::contract::picker::DeliveryId;
         use serde_json::json;
@@ -1688,7 +1689,7 @@ mod tests {
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
         std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
-        let (drafts, deliveries) = (Drafts::beside(&settings_path), Deliveries::beside(&settings_path));
+        let (drafts, deliveries) = (Drafts::beside(&settings_path), Logbook::beside(&settings_path));
         let ids = ["a", "b", "c", "d"].map(|id| DeliveryId::try_from(id.repeat(32)).unwrap());
         let paste = |id: &DeliveryId, expire_on_claim: bool, answer: io::Result<DeliveryAck>| {
             let mut session = tests::session(&engine, "apa");

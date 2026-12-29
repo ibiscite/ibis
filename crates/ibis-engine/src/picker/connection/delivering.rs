@@ -18,7 +18,7 @@ pub(super) struct Delivered {
     pub(super) identity: Option<String>,
     pub(super) name: Option<String>,
     pub(super) document: Option<PickerHistoryDocument>,
-    pub(super) owed: Option<crate::additions::Owed>,
+    pub(super) owed: Option<crate::logbook::citations::Owed>,
 }
 
 impl<'a> Connection<'a> {
@@ -52,8 +52,8 @@ impl<'a> Connection<'a> {
     }
 
     pub(super) fn record_write(&self, outcome: crate::write::WriteOutcome) -> Result<(), EngineError> {
-        crate::delivered::Deliveries::beside(&self.settings)
-            .record(outcome, true)
+        crate::logbook::Logbook::beside(&self.settings)
+            .record_outcome(outcome, true)
             .map_err(|_| ErrorCode::SourceUnavailable)?;
         Ok(())
     }
@@ -102,7 +102,7 @@ impl<'a> Connection<'a> {
         let promised_paste = request.intent.promised_paste();
         // Check before looking up a spent ticket, even after reconnecting.
         // The atomic claim under the writer leases also catches races.
-        if crate::delivered::Deliveries::beside(&self.settings).contains(&delivery) {
+        if crate::logbook::Logbook::beside(&self.settings).contains(&delivery) {
             return refuse(self, ErrorCode::AlreadyDelivered.into());
         }
         if self.pending.is_some() {

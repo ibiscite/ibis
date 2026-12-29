@@ -12,15 +12,15 @@ use std::path::PathBuf;
 const MAX_WAITING: usize = 50;
 const MAX_DECIDED: usize = 100;
 const MAX_BYTES: u64 = 256 * 1024;
-const NAME: &str = "waiting-";
+pub(super) const NAME: &str = "waiting-";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Waiting {
+pub(crate) struct Waiting<C = Change> {
     pub at: u64,
     /// The app's name as a person reads it.
     pub app: String,
-    pub change: Change,
+    pub change: C,
     pub became: Became,
 }
 
@@ -34,6 +34,32 @@ pub(crate) enum Became {
         seen: bool,
     },
     Declined,
+}
+
+/// Read the answers at most once for a page of undecided questions.
+type Latest = std::collections::BTreeMap<Fingerprint, (u64, Fingerprint)>;
+#[derive(Default)]
+pub(super) struct Answers(std::cell::OnceCell<Latest>);
+
+impl Answers {
+    pub fn find(&self, book: &Logbook, id: &Fingerprint) -> Option<Fingerprint> {
+        let answers = self.0.get_or_init(|| {
+            let mut all = Latest::new();
+            for (made, ..) in book.places() {
+                let Some(record) = book.record(&made) else { continue };
+                let Some(question) = record.change.answers else {
+                    continue;
+                };
+                if record.states.iter().flatten().any(|state| *state != State::NotDone)
+                    && all.get(&question).is_none_or(|(at, _)| *at < record.at)
+                {
+                    all.insert(question, (record.at, made));
+                }
+            }
+            all
+        });
+        answers.get(id).map(|(_, made)| made.clone())
+    }
 }
 
 impl Logbook {
@@ -84,12 +110,13 @@ impl Logbook {
     /// Every change an app asked for, the oldest first.
     pub fn waiting(&self) -> Vec<(Fingerprint, Waiting)> {
         let entries = std::fs::read_dir(&self.dir).into_iter().flatten().flatten();
+        let answers = Answers::default();
         let mut all: Vec<_> = entries
             .filter_map(|entry| {
                 let name = entry.file_name();
                 let id =
                     serde_json::from_value(name.to_str()?.strip_prefix(NAME)?.strip_suffix(".json")?.into()).ok()?;
-                Some((self.asked(&id)?, id))
+                Some((self.question(&id, &answers)?, id))
             })
             .map(|(waiting, id)| (id, waiting))
             .collect();
@@ -100,26 +127,21 @@ impl Logbook {
     /// One of them. A stop between the change and the note that it was made
     /// leaves the change in the logbook, and that decides.
     pub fn asked(&self, id: &Fingerprint) -> Option<Waiting> {
+        self.question(id, &Answers::default())
+    }
+
+    fn question(&self, id: &Fingerprint, answers: &Answers) -> Option<Waiting> {
         let path = self.waiting_place(id);
         if std::fs::metadata(&path).ok()?.len() > MAX_BYTES {
             return None;
         }
         let mut waiting: Waiting = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
         if waiting.became == Became::Undecided
-            && let Some(change) = self.made_for(id)
+            && let Some(change) = answers.find(self, id)
         {
             waiting.became = Became::Made { change, seen: false };
         }
         Some(waiting)
-    }
-
-    pub(crate) fn made_for(&self, id: &Fingerprint) -> Option<Fingerprint> {
-        let mut places = self.places().into_iter();
-        places.find_map(|(made, ..)| {
-            let record = self.record(&made)?;
-            let nothing = record.states.iter().flatten().all(|state| *state == State::NotDone);
-            (record.change.answers.as_ref() == Some(id) && !nothing).then_some(made)
-        })
     }
 
     pub(super) fn answered(&self, request: &Fingerprint, change: &Fingerprint) -> Result<(), WriteError> {

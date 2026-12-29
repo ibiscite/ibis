@@ -63,7 +63,58 @@ pub(super) fn overlaps(document: &Document, steps: &[Step]) -> bool {
     })
 }
 
+/// The device's answer about a loose PDF. No file name or PDF.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Link {
+    pub attachment: String,
+    pub revision: String,
+    pub item: String,
+}
+
+const LINKS: &str = "reader-links";
+const LINK_LIMIT: u64 = 8 * 1024 * 1024;
+
 impl Logbook {
+    pub(crate) fn links(&self) -> io::Result<Vec<Link>> {
+        self.read_data(LINKS, LINK_LIMIT)
+    }
+
+    pub(crate) fn link(&self, change: impl FnOnce(&mut Vec<Link>) -> bool) -> io::Result<()> {
+        let _turn = self.turn().map_err(|_| io::ErrorKind::WouldBlock)?;
+        self.known().map_err(|_| io::ErrorKind::InvalidData)?;
+        let mut links = self.links()?;
+        if change(&mut links) {
+            self.put_data(LINKS, &links, LINK_LIMIT)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn read_data<T: serde::de::DeserializeOwned + Default>(&self, name: &str, limit: u64) -> io::Result<T> {
+        use std::io::Read;
+        let path = self.dir.join(name);
+        match path.symlink_metadata() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
+            Err(error) => return Err(error),
+            Ok(meta) if !meta.is_file() || meta.len() > limit => return Err(io::ErrorKind::InvalidData.into()),
+            Ok(_) => {}
+        }
+        let mut bytes = Vec::new();
+        fs::File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > limit || !bytes.ends_with(b"\n") {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    pub(super) fn put_data(&self, name: &str, data: &impl Serialize, limit: u64) -> io::Result<()> {
+        let mut bytes = serde_json::to_vec(data)?;
+        bytes.push(b'\n');
+        if bytes.len() as u64 > limit {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        disk::put(&self.dir.join(name), &bytes)
+    }
+
     pub(super) fn place(&self, id: &Fingerprint) -> PathBuf {
         let open = self.dir.join(format!("{OPEN}{}", id.as_str()));
         if open.exists() {
@@ -149,5 +200,285 @@ impl Logbook {
             inventory.blocked.push(Blocked { id, path, documents });
         }
         Ok(inventory)
+    }
+
+    pub(crate) fn waiting_files(&self) -> Vec<(Fingerprint, PathBuf)> {
+        let Ok(inventory) = self.scan() else { return Vec::new() };
+        inventory.waiting()
+    }
+
+    pub(crate) fn let_go(&self, path: &Path, named: Option<&Fingerprint>) -> Result<Vec<PathBuf>, WriteError> {
+        let _turn = self.turn()?;
+        let mut left = Vec::new();
+        let inventory = self.scan()?;
+        let waiting = inventory.waiting();
+        for held in &inventory.blocked {
+            if held.place() == path && named.is_none_or(|id| id == &held.id) {
+                let keep = held.path.with_extension("acknowledged");
+                ibis_os::atomic_file::rename_free(&held.path, &keep).map_err(|_| WriteProblem::NotSaved)?;
+                left.push(path.to_owned());
+            }
+        }
+        for (id, list) in waiting {
+            if inventory.blocked.iter().any(|held| held.id == id) {
+                continue;
+            }
+            if path != list || named.is_some_and(|named| named != &id) {
+                continue;
+            }
+            let record = self.record(&id).ok_or(WriteProblem::Changed)?;
+            for (at, states) in record.states.iter().enumerate() {
+                let states = states
+                    .iter()
+                    .map(|state| match state {
+                        State::Planned => State::NotDone,
+                        State::Started | State::TakingBack => State::Unknown,
+                        other => other.clone(),
+                    })
+                    .collect();
+                self.add(&id, &said(at, states), true)?;
+            }
+            self.close(&id);
+            left.extend(
+                record
+                    .change
+                    .steps
+                    .into_iter()
+                    .filter_map(|step| step.document.file().map(Path::to_owned)),
+            );
+        }
+        if named.is_some() && left.is_empty() {
+            return Err(WriteProblem::Changed.into());
+        }
+        Ok(left)
+    }
+
+    pub fn beside(settings: &Path) -> Self {
+        Self {
+            dir: settings.with_file_name("logbook"),
+        }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// The turn to write a line. Held only that long.
+    pub(super) fn turn(&self) -> Result<FileLock, WriteError> {
+        let failed = |_| WriteError::from(WriteProblem::NotSaved);
+        let note = |path: &Path| AtomicFile::new(path, b"").and_then(AtomicFile::replace).map_err(failed);
+        if self.is_lost() && !self.lost().exists() {
+            note(&self.lost())?;
+        }
+        ibis_os::paths::private_folder(&self.dir).map_err(failed)?;
+        if !self.begun().exists() {
+            note(&self.begun())?;
+        }
+        let file = open_private(&self.dir.join(".lock")).map_err(failed)?;
+        FileLock::acquire(file, Duration::from_secs(3)).map_err(failed)
+    }
+
+    /// Says that there was a logbook: without it, a lost one would read as none.
+    fn begun(&self) -> PathBuf {
+        self.dir.with_file_name("logbook-begun")
+    }
+
+    /// Says that one was lost, until the person knows.
+    fn lost(&self) -> PathBuf {
+        self.dir.with_file_name("logbook-lost")
+    }
+
+    pub fn is_lost(&self) -> bool {
+        self.lost().exists() || self.begun().exists() && !self.dir.exists()
+    }
+
+    /// Tell the person of what the logbook can't say any more. Once.
+    pub fn tell_losses(&self, files: &Locked) {
+        if self.is_lost() && files.report(&[("recovered-no-logbook".into(), Vec::new())]).is_ok() && self.turn().is_ok()
+        {
+            let _ = std::fs::remove_file(self.lost());
+        }
+        if let Ok(inventory) = self.scan() {
+            for held in inventory.blocked {
+                if held.path.extension().is_none() {
+                    files.damaged(&held.path);
+                }
+            }
+        }
+    }
+
+    /// The changes that Undo can take back, the oldest first.
+    pub fn undoable(&self) -> Vec<(Fingerprint, Record)> {
+        let records = self.places().into_iter().filter(|(_, _, open)| !open);
+        let records = records.filter_map(|(id, ..)| Some((self.record(&id)?, id)));
+        let mut records: Vec<_> = records
+            .filter(|(record, _)| record.undoable())
+            .map(|(record, id)| (id, record))
+            .collect();
+        records.sort_by_key(|(_, record)| record.at);
+        records
+    }
+
+    /// The other files of the change, and manuscripts corrected on their own.
+    pub(super) fn documents_with(&self, document: &Document) -> Vec<PathBuf> {
+        let records = self.places().into_iter().filter_map(|(id, ..)| self.record(&id));
+        let steps = records.map(|record| record.change.steps);
+        let steps = steps.filter(|steps| {
+            let text = |step: &Step| matches!(step.document, Document::Text { .. });
+            steps
+                .iter()
+                .any(|step| step.document == *document || step.relies.iter().any(|input| input.document == *document))
+                || matches!(steps.as_slice(), [step] if text(step))
+        });
+        let named = steps.flatten().flat_map(|step| {
+            let relies = step.relies.into_iter().map(|relied| relied.document);
+            std::iter::once(step.document).chain(relies).collect::<Vec<_>>()
+        });
+        let others = named.filter(|named| named != document && !matches!(named, Document::Output { .. }));
+        others.filter_map(|named| named.file().map(Path::to_owned)).collect()
+    }
+
+    /// Refused while a record is there that only a newer Ibis can follow.
+    pub fn known(&self) -> Result<(), WriteError> {
+        self.scan()?.check(&[])
+    }
+
+    pub(super) fn available(&self, change: &Change) -> Result<(), WriteError> {
+        let inventory = self.scan()?;
+        inventory.check(&change.steps)?;
+        for (id, other) in inventory.open {
+            if other
+                .change
+                .steps
+                .iter()
+                .any(|held| store::overlaps(&held.document, &change.steps))
+            {
+                if other.warned && matches!(other.change.undo, Undo::List { .. }) {
+                    let paths: Vec<_> = other
+                        .change
+                        .steps
+                        .iter()
+                        .zip(&other.states)
+                        .filter(|(_, states)| states.iter().any(State::open))
+                        .map(|(step, _)| step.document.place())
+                        .collect();
+                    return Err(WriteError::naming(
+                        WriteProblem::MergeHalfway,
+                        paths.iter().map(String::as_str),
+                    ));
+                }
+                ibis_os::sync::log(format_args!("change {} is still under way", id.as_str()));
+                return Err(WriteProblem::Busy.into());
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn history_off(&self) -> bool {
+        crate::recents::disabled(&self.dir.with_file_name("settings.json"))
+    }
+
+    /// Give a change that ended its name for good, and make room.
+    pub(super) fn close(&self, id: &Fingerprint) {
+        let Some(mut record) = self.record(id).filter(|r| !r.under_way()) else {
+            return;
+        };
+        // Pass it on before closing, so a stop can repeat the same handover.
+        let swaps = record
+            .change
+            .steps
+            .iter()
+            .filter_map(|step| {
+                let staged = step.staged.as_ref()?;
+                let old = staged.replaces.as_ref()?;
+                (file::identity(step.document.file()?)? == staged.file).then_some((&step.document, old, &staged.file))
+            })
+            .collect::<Vec<_>>();
+        if !swaps.is_empty() {
+            for (other, mut earlier) in self.undoable() {
+                let mut changed = false;
+                for owner in &mut earlier.change.steps {
+                    if let Some((_, _, new)) = swaps
+                        .iter()
+                        .find(|(doc, old, _)| **doc == owner.document && owner.created.as_ref() == Some(*old))
+                    {
+                        owner.created = Some((*new).clone());
+                        changed = true;
+                    }
+                }
+                if changed {
+                    let _ = write(&self.place(&other), &earlier);
+                }
+            }
+        }
+        let off = self.history_off();
+        if off || record.states.iter().flatten().any(|s| *s == State::NotDone) {
+            if off || record.states.iter().flatten().all(|s| *s == State::NotDone) {
+                record.forget();
+            } else {
+                record.drop_text(|s| *s != State::NotDone);
+            }
+            if write(&self.place(id), &record).is_err() {
+                return;
+            }
+        }
+        if record.back.is_empty()
+            && let Some(request) = &record.change.answers
+            && record.states.iter().flatten().any(|state| *state != State::NotDone)
+        {
+            let _ = self.answered(request, id);
+        }
+        let _ = disk::rename(
+            &self.dir.join(format!("{OPEN}{}", id.as_str())),
+            &self.dir.join(id.as_str()),
+        );
+        let undoable = self.undoable();
+        let mut kept = std::collections::BTreeSet::new();
+        for (id, mut record) in undoable.into_iter().rev() {
+            // An import into Zotero has one offer even when it took many requests.
+            let group = match record.change.steps.as_slice() {
+                [
+                    Step {
+                        document: Document::Zotero { .. },
+                        edits,
+                        ..
+                    },
+                ] => edits.first().and_then(|edit| edit.at.as_deref()),
+                _ => None,
+            };
+            let name = group.unwrap_or(id.as_str());
+            if kept.contains(name) || kept.len() < MAX_UNDO {
+                kept.insert(name.to_owned());
+                continue;
+            }
+            if record.collection.as_ref().is_some_and(|made| made.pending) {
+                continue;
+            }
+            record.forget();
+            let _ = write(&self.dir.join(id.as_str()), &record);
+        }
+        let mut ended: Vec<_> = self.places().into_iter().filter(|(_, _, open)| !open).collect();
+        if ended.len() > MAX_CHANGES {
+            ended.sort_by_cached_key(|(id, ..)| self.record(id).map(|record| record.at));
+            for (name, path, _) in &ended[..ended.len() - MAX_CHANGES] {
+                if self
+                    .record(name)
+                    .is_some_and(|record| !record.collection.is_some_and(|made| made.pending))
+                {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+    }
+
+    pub(super) fn add(&self, id: &Fingerprint, line: &Line, flush: bool) -> Result<(), WriteError> {
+        let added = || -> std::io::Result<()> {
+            let mut bytes = b"\n".to_vec();
+            serde_json::to_writer(&mut bytes, line)?;
+            // The new line in front ends one that a stop cut short.
+            bytes.push(b'\n');
+            disk::add(&self.place(id), &bytes, flush)
+        };
+        added().map_err(|_| WriteProblem::NotSaved.into())
     }
 }

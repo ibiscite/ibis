@@ -344,7 +344,7 @@ pub struct PickerSession {
     notices: notice::Notices,
     /// Undo took this library switch back; the connection owns the settings.
     pub(super) undone_library: Option<u64>,
-    pub(super) additions: Option<crate::additions::Additions>,
+    pub(super) additions: Option<crate::logbook::citations::Additions>,
     pub(super) assistant_notice: Option<PickerNotice>,
     pub(super) project_reference: Option<ibis_core::contract::picker::ProjectOpenReference>,
     choices: PickerChoices,
@@ -3960,7 +3960,9 @@ impl PickerSession {
         self.notices.shown(notice.as_mut().filter(|_| input.is_none()), now);
         if let Some(notice) = notice.as_mut() {
             notice.opening = match &self.project_reference {
-                Some(open) if notice.prompt == Some(NoticePrompt::ProjectReference) => crate::additions::message(open),
+                Some(open) if notice.prompt == Some(NoticePrompt::ProjectReference) => {
+                    crate::logbook::citations::message(open)
+                }
                 _ => self.notice_generation,
             };
             notice::resolve_action_label(notice, language);

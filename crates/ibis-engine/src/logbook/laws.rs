@@ -8,7 +8,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Barrier;
 
 trait Rig {
-    const ACTION: &'static str = "invent";
+    const LIST: bool = false;
     const COUNT: usize = 1;
     const MARKED: bool = true;
     fn arrange(dir: &Path, i: usize) -> Site;
@@ -166,7 +166,7 @@ impl Rig for Typst {
 struct Merge;
 impl Rig for Merge {
     const COUNT: usize = 3;
-    const ACTION: &'static str = "merge";
+    const LIST: bool = true;
     fn arrange(dir: &Path, i: usize) -> Site {
         let list = Bib::arrange(dir, 0);
         if i == 0 {
@@ -407,6 +407,14 @@ pub(crate) fn when(path: &Path, event: &'static str, act: fn(&Path)) {
     HOOK.set(Some((path.into(), event, act)));
 }
 
+pub(super) fn at(path: &Path, event: &str) {
+    HOOK.with_borrow(|hook| {
+        if let Some((path, _, act)) = hook.as_ref().filter(|(p, e, _)| p == path && *e == event) {
+            act(path);
+        }
+    });
+}
+
 struct Watch<'a>(&'a Path, Box<dyn Carrier + 'a>);
 pub(super) fn carrier(path: &Path) -> Box<dyn Carrier + '_> {
     watched(path, Box::new(Memory(path)))
@@ -416,11 +424,7 @@ pub(super) fn watched<'a>(path: &'a Path, carrier: Box<dyn Carrier + 'a>) -> Box
 }
 impl Watch<'_> {
     fn at(&self, event: &str) {
-        HOOK.with_borrow(|hook| {
-            if let Some((path, _, act)) = hook.as_ref().filter(|(p, e, _)| p == self.0 && *e == event) {
-                act(path);
-            }
-        });
+        at(self.0, event);
     }
 }
 impl Carrier for Watch<'_> {
@@ -460,7 +464,7 @@ impl Carrier for Watch<'_> {
 }
 
 struct Trial {
-    action: &'static str,
+    list: bool,
     _dir: tempfile::TempDir,
     files: Proposals,
     book: Logbook,
@@ -473,7 +477,7 @@ fn trial<R: Rig>() -> Trial {
     let files = Proposals::beside(&root.join("settings.json"));
     let sites = (0..R::COUNT).map(|i| R::arrange(&root, i)).collect();
     Trial {
-        action: R::ACTION,
+        list: R::LIST,
         _dir: dir,
         book: files.logbook(),
         files,
@@ -513,7 +517,15 @@ fn stopped<T>(f: impl FnOnce() -> T) {
 impl Trial {
     fn change(&self) -> Change {
         Change {
-            action: self.action.into(),
+            action: "invent".into(),
+            undo: if self.list {
+                Undo::List {
+                    file: self.sites[0].path.clone(),
+                    paper: None,
+                }
+            } else {
+                Undo::Here
+            },
             title: "Invent".into(),
             proposed_by: None,
             answers: None,
@@ -536,6 +548,9 @@ impl Trial {
                     let staged = record.change.steps[i].staged.as_ref().unwrap();
                     assert_eq!(file::identity(path).as_ref(), Some(&staged.file));
                     assert!(staged.replaces.is_some());
+                    if matches!(step.document, Document::Bib { .. }) {
+                        step.created = file::identity(path);
+                    }
                     step.staged = Some(staged.clone());
                 }
                 if let Document::Output { .. } = step.document {
@@ -629,7 +644,7 @@ fn stops<R: Rig>(back: bool, power: bool) {
             for (i, s) in t.sites.iter().enumerate() {
                 let earlier = if back { i > at } else { i < at };
                 // A merge asks the list only once the manuscripts are back.
-                let restored = back && R::ACTION == "merge" && at == 0 && i > 0;
+                let restored = back && R::LIST && at == 0 && i > 0;
                 let moved = restored || writing && (earlier || (i == at && event == "carried"));
                 expected.push(if moved != back { s.added() } else { s.old.clone() });
                 states.push(match (back, moved) {
@@ -808,6 +823,25 @@ fn a_stopped_merge_waits_for_the_drive_until_the_person_lets_go() {
 }
 
 #[test]
+fn a_lost_attachment_reply_stops_the_upload_and_keeps_the_item() {
+    let t = trial::<Bib>();
+    let library = ibis_core::contract::LibraryId::new("invented").unwrap();
+    let step = |key: &str| zotero::step(&library, key, Fingerprint::of_bytes(key.as_bytes()), None, None);
+    let change = Change::by_person("add", "Atlas".into(), vec![step("item"), step("child"), step("file")]).unwrap();
+    let id = t
+        .book
+        .requests(change, |requests| {
+            requests.next(|_| Ok(()))?;
+            assert!(requests.next::<()>(|_| Err(WriteProblem::ZoteroWrite.into())).is_err());
+            assert!(requests.next::<()>(|_| panic!("sent the file")).is_err());
+            Ok(requests.id.clone())
+        })
+        .unwrap();
+    t.twice();
+    assert_eq!(t.states(&id), [Done, Unknown, NotDone]);
+}
+
+#[test]
 fn a_stop_after_an_item_may_have_reached_zotero_never_repeats_it() {
     let t = trial::<Bib>();
     let library = ibis_core::contract::LibraryId::new("invented").unwrap();
@@ -815,6 +849,7 @@ fn a_stop_after_an_item_may_have_reached_zotero_never_repeats_it() {
     let step = zotero::step(&library, "VANT2345", question.clone(), None, None);
     let mut change = Change::by_person("give-keys", "Give keys".into(), vec![step]).unwrap();
     change.answers = Some(question.clone());
+    change.undo = Undo::Item { step: 0 };
     let id = t.book.begin(change).unwrap();
     t.book.start(&id, 0).unwrap();
     disk::cut_power();
@@ -1020,6 +1055,25 @@ fn undo_keeps_what_is_used() {
     let left = s.all().replace(&s.second, "\n");
     assert_eq!(t.undo(&id).unwrap(), ["a0"]);
     assert_eq!(s.all(), left, "child needs a0");
+}
+
+#[test]
+fn two_requests_in_one_service_and_no_late_success() {
+    let t = trial::<Bib>();
+    let mut plan = t.change();
+    plan.steps[0].document = Document::Upload {
+        service: "invented".into(),
+    };
+    plan.steps.push(plan.steps[0].clone());
+    let id = t.book.begin(plan.clone()).unwrap();
+    assert!(t.book.begin(plan).is_err());
+    let first = t.book.start(&id, 0).unwrap();
+    t.book.ended(&first, Done).unwrap();
+    let mut second = t.book.start(&id, 1).unwrap();
+    assert!(t.book.ended(&first, Done).is_err());
+    second.until = 0;
+    assert!(t.book.ended(&second, Done).is_err());
+    assert_eq!(t.states(&id), [Done, Unknown]);
 }
 
 #[test]

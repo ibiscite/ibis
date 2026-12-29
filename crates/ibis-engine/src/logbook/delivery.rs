@@ -1,30 +1,28 @@
-//! Bounded private write journal. Claim before handing anything to a host.
-//! A missing acknowledgement stays unknown, even across a process restart.
-//! Store no citation, path or app name.
-//!
-//! Nothing here is flushed to disk: the person waits for the claim, and on a
-//! busy disk a flush can outlast the whole delivery. The journal outlives the
-//! engine and the app. A power cut ends every app that could ask about it.
-
-use crate::private_list::PrivateList;
+//! Claim a delivery and the references it owes together, before the host
+//! can receive it. A lost answer remains unknown, also after a restart.
+use super::{Logbook, citations::Row};
 use crate::service::now_ms;
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::picker::{DeliveryEffect, DeliveryId, DestinationSend, PasteUncertainty};
 use ibis_core::contract::write::{WriteLookup, WriteOutcome, WriteStatus, WriteTarget};
 use serde::{Deserialize, Serialize};
 use std::io;
-use std::path::{Path, PathBuf};
+
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Deliveries remembered at most; the oldest goes first.
 pub const MAX_KEPT: usize = 64;
 /// A shell that has not heard back by then has told the person already.
 pub const KEPT_FOR: Duration = Duration::from_secs(60 * 60);
-const LIST: PrivateList = PrivateList {
-    version: 2,
-    max_bytes: 64 * 1024,
-    max_entries: MAX_KEPT,
-};
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Deliveries {
+    entries: Vec<Entry>,
+    pub rows: Vec<Row>,
+    /// A later citation may rely on the entry even when the file needed no edit.
+    pub latest: Vec<(Fingerprint, DeliveryId)>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Entry {
@@ -37,31 +35,36 @@ struct Entry {
     outcome: WriteOutcome,
 }
 
-/// The deliveries of one profile. Holds no state of its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Deliveries {
-    path: PathBuf,
-}
-
-impl Deliveries {
-    pub fn open(path: PathBuf) -> Self {
-        Self { path }
+impl Logbook {
+    pub(super) fn deliveries(&self) -> io::Result<Deliveries> {
+        let deliveries: Deliveries = self.read_data("deliveries", 16 * 1024 * 1024)?;
+        if deliveries.entries.len() > MAX_KEPT || deliveries.latest.len() > MAX_KEPT {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(deliveries)
     }
 
-    /// The file beside a profile's `settings.json`.
-    pub fn beside(settings: &Path) -> Self {
-        Self::open(settings.with_file_name("deliveries.json"))
+    pub(super) fn dispatch(&self, change: impl FnOnce(&mut Deliveries) -> bool) -> io::Result<bool> {
+        let _turn = self.turn().map_err(|_| io::ErrorKind::WouldBlock)?;
+        self.known().map_err(|_| io::ErrorKind::InvalidData)?;
+        let mut held = self.deliveries()?;
+        if !change(&mut held) {
+            return Ok(false);
+        }
+        self.put_data("deliveries", &held, 16 * 1024 * 1024)?;
+        Ok(true)
     }
 
     pub fn contains(&self, id: &DeliveryId) -> bool {
         let operation = String::from(id.clone());
-        LIST.read::<Entry>(&self.path)
+        self.deliveries()
+            .map(|d| d.entries)
             .is_ok_and(|entries| entries.iter().any(|entry| entry.outcome.operation == operation))
     }
 
     /// The window's random delivery ID is the capability to ask about it.
     pub(crate) fn lookup(&self, request: &WriteLookup) -> io::Result<Option<WriteOutcome>> {
-        let entries: Vec<Entry> = LIST.read(&self.path)?;
+        let entries = self.deliveries()?.entries;
         Ok(entries
             .into_iter()
             .rev()
@@ -73,7 +76,7 @@ impl Deliveries {
                 if matches!(
                     outcome.target,
                     WriteTarget::Zotero | WriteTarget::Bibtex | WriteTarget::Project
-                ) && let Ok(proposal) = crate::write::Proposals::beside(&self.path).get(&outcome.operation)
+                ) && let Ok(proposal) = crate::write::Proposals::beside(self.dir()).get(&outcome.operation)
                     && let Some(current) = proposal.outcome()
                     && current.target == outcome.target
                 {
@@ -83,44 +86,12 @@ impl Deliveries {
             }))
     }
 
-    pub(crate) fn record(&self, outcome: WriteOutcome, settled: bool) -> io::Result<bool> {
-        self.update(|entries| {
-            // A retry that is refused cannot erase an earlier successful
-            // write or Undo. A proposal may progress from unknown to known.
-            for entry in entries
-                .iter()
-                .filter(|entry| entry.outcome.operation == outcome.operation)
-            {
-                if !settled || entry.outcome == outcome || outcome.status == WriteStatus::Refused {
-                    return false;
-                }
-            }
-            let now = now_ms();
-            let oldest = now.saturating_sub(KEPT_FOR.as_millis() as u64);
-            entries.retain(|entry| entry.at_ms >= oldest && entry.outcome.operation != outcome.operation);
-            entries.push(Entry {
-                at_ms: now,
-                settled,
-                draft: None,
-                outcome,
-            });
-            let excess = entries.len().saturating_sub(MAX_KEPT);
-            entries.drain(..excess);
-            true
-        })
+    pub(crate) fn record_outcome(&self, outcome: WriteOutcome, settled: bool) -> io::Result<bool> {
+        self.dispatch(|held| held.note(outcome, settled))
     }
 
     pub(crate) fn claim(&self, id: &DeliveryId, target: WriteTarget) -> io::Result<bool> {
-        self.record(
-            WriteOutcome {
-                operation: id.clone().into(),
-                target,
-                status: WriteStatus::Unknown,
-                effect: None,
-                undo: None,
-            },
-            false,
-        )
+        self.dispatch(|held| held.reserve(id, target))
     }
 
     /// The collected citation `draft` is about to leave for a document. From here
@@ -132,7 +103,7 @@ impl Deliveries {
 
     /// Ibis itself sends the citation into an app. Until the outcome is known,
     /// nobody can say whether it went in, not even the shell.
-    pub(crate) fn send(&self, id: &DeliveryId, draft: Option<Fingerprint>) -> io::Result<()> {
+    pub(crate) fn sending(&self, id: &DeliveryId, draft: Option<Fingerprint>) -> io::Result<()> {
         self.amend(id, false, |entry| {
             entry.draft = draft;
             entry.outcome.effect = Some(DeliveryEffect::Unknown {
@@ -155,7 +126,7 @@ impl Deliveries {
     /// document since then, or may be.
     pub(crate) fn may_be_in_a_document(&self, draft: &Fingerprint, since: SystemTime) -> bool {
         let since = since.duration_since(UNIX_EPOCH).map_or(0, |at| at.as_millis() as u64);
-        LIST.read::<Entry>(&self.path).is_ok_and(|entries| {
+        self.deliveries().map(|d| d.entries).is_ok_and(|entries| {
             entries.iter().any(|entry| {
                 let elsewhere = matches!(
                     entry.outcome.effect,
@@ -194,7 +165,8 @@ impl Deliveries {
     fn amend(&self, id: &DeliveryId, settled: bool, change: impl FnOnce(&mut Entry)) -> io::Result<WriteOutcome> {
         let operation = String::from(id.clone());
         let mut result = None;
-        self.update(|entries| {
+        self.dispatch(|held| {
+            let entries = &mut held.entries;
             let Some(entry) = entries
                 .iter_mut()
                 .find(|entry| entry.outcome.operation == operation && !entry.settled)
@@ -208,9 +180,46 @@ impl Deliveries {
         })?;
         result.ok_or(io::ErrorKind::NotFound.into())
     }
+}
 
-    fn update(&self, change: impl FnOnce(&mut Vec<Entry>) -> bool) -> io::Result<bool> {
-        LIST.update(&self.path, change)
+impl Deliveries {
+    pub fn reserve(&mut self, id: &DeliveryId, target: WriteTarget) -> bool {
+        self.note(
+            WriteOutcome {
+                operation: id.clone().into(),
+                target,
+                status: WriteStatus::Unknown,
+                effect: None,
+                undo: None,
+            },
+            false,
+        )
+    }
+
+    fn note(&mut self, outcome: WriteOutcome, settled: bool) -> bool {
+        let entries = &mut self.entries;
+        // A retry that is refused cannot erase an earlier successful
+        // write or Undo. A proposal may progress from unknown to known.
+        for entry in entries
+            .iter()
+            .filter(|entry| entry.outcome.operation == outcome.operation)
+        {
+            if !settled || entry.outcome == outcome || outcome.status == WriteStatus::Refused {
+                return false;
+            }
+        }
+        let now = now_ms();
+        let oldest = now.saturating_sub(KEPT_FOR.as_millis() as u64);
+        entries.retain(|entry| entry.at_ms >= oldest && entry.outcome.operation != outcome.operation);
+        entries.push(Entry {
+            at_ms: now,
+            settled,
+            draft: None,
+            outcome,
+        });
+        let excess = entries.len().saturating_sub(MAX_KEPT);
+        entries.drain(..excess);
+        true
     }
 }
 

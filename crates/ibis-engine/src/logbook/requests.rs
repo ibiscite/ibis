@@ -1,11 +1,16 @@
 //! The requests behind a change. The request ID binds a decision to the
 //! source, destination and contents shown to the person. Only the logbook
 //! can say what came of it.
-use crate::logbook::Logbook;
+use super::waiting::{Answers, Became, NAME, Waiting};
+use super::{Logbook, State};
 use crate::service::now_ms;
-use crate::write::{self, FORMAT, MAX_PENDING, MAX_PROPOSAL_BYTES, Proposal, Status, Target, WriteError, WriteProblem};
+use crate::write::{
+    self, FORMAT, MAX_PENDING, MAX_PROPOSAL_BYTES, ReferenceRequest, ReviewState, Target, WriteError, WriteProblem,
+};
+use crate::write::{AddedTo, Destination, Edit, Source, Unverified};
 use ibis_core::contract::{Fingerprint, Language};
 use ibis_os::atomic_file::{AtomicFile, FileLock, open_private};
+use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
@@ -16,12 +21,20 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const MAX_HISTORY: usize = 200;
 const ID_DIGITS: usize = 16;
 
+/// The question only. What was actually written and what can be
+/// taken back are read from the change that answered it.
 #[derive(serde::Serialize, serde::Deserialize)]
-struct Stored {
-    #[serde(flatten)]
-    proposal: Proposal,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+#[serde(deny_unknown_fields)]
+struct Reference {
+    source: Option<String>,
+    target: Destination,
+    fields: Map<String, Value>,
+    edit: Option<Edit>,
+    preferred_key: Option<String>,
+    unverified: Option<Unverified>,
     question: Option<String>,
+    notified: bool,
+    decided_ms: Option<u64>,
 }
 
 const RECOVERED: &str = "recovered-";
@@ -71,17 +84,22 @@ impl Proposals {
     }
 
     /// Every readable proposal, newest first.
-    pub fn list(&self) -> Result<Vec<Proposal>, WriteError> {
-        let entries = match fs::read_dir(&self.dir) {
+    pub fn list(&self) -> Result<Vec<ReferenceRequest>, WriteError> {
+        let entries = match fs::read_dir(self.logbook().dir()) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(_) => return Err(WriteProblem::StoreUnreadable.into()),
         };
         let names = entries.flatten().map(|entry| entry.file_name());
+        let answers = Answers::default();
         let mut proposals: Vec<_> = names
             .filter_map(|name| {
-                let id = name.to_str()?.strip_suffix(".json").filter(|id| valid_id(id))?;
-                self.read(id).ok()?
+                let id = name
+                    .to_str()?
+                    .strip_prefix(NAME)?
+                    .strip_suffix(".json")
+                    .filter(|id| valid_id(id))?;
+                self.read(id, &answers).ok()?
             })
             .collect();
         proposals.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then_with(|| a.id.cmp(&b.id)));
@@ -89,14 +107,15 @@ impl Proposals {
     }
 
     /// One proposal by id.
-    pub fn get(&self, id: &str) -> Result<Proposal, WriteError> {
+    pub fn get(&self, id: &str) -> Result<ReferenceRequest, WriteError> {
         if !valid_id(id) {
             return Err(WriteProblem::UnknownProposal.into());
         }
-        self.read(id)?.ok_or(WriteProblem::ProposalUnreadable.into())
+        self.read(id, &Answers::default())?
+            .ok_or(WriteProblem::ProposalUnreadable.into())
     }
 
-    fn read(&self, id: &str) -> Result<Option<Proposal>, WriteError> {
+    fn read(&self, id: &str, answers: &Answers) -> Result<Option<ReferenceRequest>, WriteError> {
         let path = self.path(id);
         let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
@@ -112,22 +131,134 @@ impl Proposals {
         fs::File::open(&path)
             .and_then(|file| file.take(MAX_PROPOSAL_BYTES as u64 + 1).read_to_end(&mut bytes))
             .map_err(|_| WriteProblem::ProposalUnreadable)?;
-        Ok(serde_json::from_slice::<Stored>(&bytes)
-            .ok()
-            .map(|mut stored| {
-                stored.proposal.question = stored.question;
-                stored.proposal
-            })
-            .filter(|proposal| {
-                proposal.ibis_proposal == FORMAT
-                    && proposal.id == id
-                    && bytes.len() <= MAX_PROPOSAL_BYTES
-                    && (request_id(proposal).is_ok_and(|name| name == id)
-                        || proposal.status == Status::Rejected
-                            && proposal.fields.is_empty()
-                            && proposal.receipt.is_none()
-                            && proposal.edit.is_none())
-            }))
+        let Ok(waiting) = serde_json::from_slice::<Waiting<Reference>>(&bytes) else {
+            return Ok(None);
+        };
+        if bytes.len() > MAX_PROPOSAL_BYTES {
+            return Ok(None);
+        }
+        let reference = waiting.change;
+        let mut request = ReferenceRequest {
+            ibis_proposal: FORMAT,
+            id: id.into(),
+            created_ms: waiting.at,
+            source: reference.source.map(|app| Source { app, name: waiting.app }),
+            target: reference.target,
+            fields: reference.fields,
+            edit: reference.edit,
+            preferred_key: reference.preferred_key,
+            unverified: reference.unverified,
+            question: reference.question,
+            notified: reference.notified,
+            decided_ms: reference.decided_ms,
+            receipt: None,
+            status: ReviewState::Pending,
+        };
+        if waiting.became == Became::Declined {
+            request.status = ReviewState::Rejected;
+            return Ok(Some(request));
+        }
+        if request_id(&request)? != id {
+            return Ok(None);
+        }
+        let book = self.logbook();
+        let (change, seen) = match waiting.became {
+            Became::Made { change, seen } => (change, seen),
+            _ => {
+                let Some(change) = answers.find(&book, &request.question()) else {
+                    return Ok(Some(request));
+                };
+                (change, false)
+            }
+        };
+        let Some(record) = book.record(&change) else {
+            request.status = ReviewState::Writing;
+            return Ok(Some(request));
+        };
+        if record.change.answers.as_ref() != Some(&request.question()) {
+            return Ok(None);
+        }
+        let written = if seen || request.source.is_none() {
+            ReviewState::Kept
+        } else {
+            ReviewState::Applied
+        };
+        let library = request.target.library();
+        match &request.target {
+            Destination::Bibtex { file } => {
+                let at = record
+                    .change
+                    .steps
+                    .iter()
+                    .position(|step| step.document.file() == Some(file.resolved.as_path()))
+                    .ok_or(WriteProblem::ProposalUnreadable)?;
+                let step = &record.change.steps[at];
+                let states = &record.states[at];
+                let Some(edit) = step.edits.first() else {
+                    return Ok(None);
+                };
+                let key = edit.spot.clone();
+                let pdf = step.relies.iter().find_map(|input| {
+                    let super::Document::Output { path } = &input.document else {
+                        return None;
+                    };
+                    Some(path.strip_prefix(file.resolved.parent()?).ok()?.to_str()?.to_owned())
+                });
+                let mut undo = record.undoable() || states.contains(&State::TakingBack);
+                request.status = if states.iter().all(|s| *s == State::NotDone) {
+                    return Ok(Some(request));
+                } else if states.iter().any(|s| {
+                    matches!(s, State::Started | State::Planned) || *s == State::Unknown && record.back.is_empty()
+                }) {
+                    ReviewState::Writing
+                } else if undo {
+                    written
+                } else if states.iter().any(State::stands) {
+                    ReviewState::Kept
+                } else if states.iter().all(|s| matches!(s, State::TakenBack | State::Gone)) {
+                    ReviewState::Undone
+                } else if let Ok(text) = write::bib::read(&file.path)
+                    && let Ok(list) = ibis_sources::bibtex_edit::BibFile::for_adding(&text)
+                {
+                    if request.edit_stands(&list).unwrap_or_else(|| list.key_taken(&key)) {
+                        ReviewState::Kept
+                    } else {
+                        ReviewState::Undone
+                    }
+                } else {
+                    ReviewState::Writing
+                };
+                if request.edit.is_some()
+                    && request.status == ReviewState::Applied
+                    && !states.contains(&State::TakingBack)
+                    && !write::undo::still_undoes(self, &file.path, &change)
+                {
+                    request.status = ReviewState::Kept;
+                    undo = false;
+                }
+                request.receipt = Some(AddedTo::Bibtex {
+                    key,
+                    pdf,
+                    change: undo.then_some(change),
+                });
+            }
+            Destination::Zotero { .. } => {
+                if let Some(added) = record.added() {
+                    if added.target.library() != library {
+                        return Ok(None);
+                    }
+                    request.receipt = Some(added.receipt);
+                }
+                request.status = match record.item().and_then(|(at, _)| record.states[at].first()) {
+                    Some(State::Gone | State::TakenBack) => ReviewState::Undone,
+                    Some(State::NotDone) => ReviewState::Pending,
+                    Some(State::Done | State::Left(_)) => written,
+                    _ if seen => ReviewState::Kept,
+                    _ => ReviewState::Writing,
+                };
+            }
+        }
+        Ok(Some(request))
     }
 
     /// Exclusively hold the journal and library writer across Ibis processes.
@@ -181,7 +312,7 @@ impl Proposals {
             }
         }
         for proposal in self.list()? {
-            if !matches!(proposal.status, Status::Pending | Status::Writing) {
+            if !matches!(proposal.status, ReviewState::Pending | ReviewState::Writing) {
                 fs::remove_file(self.path(&proposal.id)).map_err(|_| WriteProblem::NotSaved)?;
             }
         }
@@ -261,10 +392,6 @@ impl Proposals {
         }
         self.logbook().tell_losses(&self.lock().ok()?);
         let _lock = self.lock().ok()?;
-        let known = write::undo::known(self);
-        for mut proposal in self.list().unwrap_or_default() {
-            let _ = self.follow_change(&mut proposal, &known);
-        }
         let mut messages = Vec::new();
         for id in self.notes(RECOVERED) {
             if let Some(lines) = self.read_note::<Vec<Line>>(RECOVERED, &id) {
@@ -306,33 +433,45 @@ impl Proposals {
     }
 
     /// Insert within the journal's bounds while holding its writer lock.
-    pub(crate) fn create(&self, mut proposal: Proposal, kept: Vec<Proposal>) -> Result<Proposal, WriteError> {
+    pub(crate) fn create(
+        &self,
+        mut proposal: ReferenceRequest,
+        kept: Vec<ReferenceRequest>,
+    ) -> Result<ReferenceRequest, WriteError> {
         if proposal.source.is_some()
             && kept
                 .iter()
                 .filter(|proposal| {
-                    proposal.status == Status::Pending
-                        || proposal.edit.is_some() && matches!(proposal.status, Status::Writing | Status::Applied)
+                    proposal.status == ReviewState::Pending
+                        || proposal.edit.is_some()
+                            && matches!(proposal.status, ReviewState::Writing | ReviewState::Applied)
                 })
                 .count()
                 >= MAX_PENDING
         {
             return Err(WriteProblem::TooMany.into());
         }
-        let mut decided: Vec<&Proposal> = kept
+        let mut decided: Vec<&ReferenceRequest> = kept
             .iter()
-            .filter(|proposal| matches!(proposal.status, Status::Kept | Status::Rejected | Status::Undone))
+            .filter(|proposal| {
+                matches!(
+                    proposal.status,
+                    ReviewState::Kept | ReviewState::Rejected | ReviewState::Undone
+                )
+            })
             .collect();
         decided.sort_by_key(|proposal| proposal.decided_ms.unwrap_or(proposal.created_ms));
         let excess = decided.len().saturating_sub(MAX_HISTORY);
         for old in decided.into_iter().take(excess) {
             let _ = fs::remove_file(self.path(&old.id));
         }
+        let book = self.logbook();
+        let _turn = book.turn()?;
         let now = now_ms();
         for attempt in 0..8 {
             proposal.created_ms = now + attempt;
             proposal.id = request_id(&proposal)?;
-            let saved = AtomicFile::new(&self.path(&proposal.id), &text(&proposal)?).and_then(AtomicFile::create);
+            let saved = AtomicFile::new(&self.path(&proposal.id), &text(&proposal, None)?).and_then(AtomicFile::create);
             match saved {
                 Ok(()) => return Ok(proposal),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -343,7 +482,7 @@ impl Proposals {
     }
 
     /// Save a decision on a proposal.
-    pub(crate) fn decide(&self, id: &str, status: Status) -> Result<Proposal, WriteError> {
+    pub(crate) fn decide(&self, id: &str, status: ReviewState) -> Result<ReferenceRequest, WriteError> {
         let mut proposal = self.get(id)?;
         proposal.status = status;
         proposal.decided_ms = Some(now_ms());
@@ -351,23 +490,31 @@ impl Proposals {
         Ok(proposal)
     }
 
-    pub(crate) fn save(&self, proposal: &Proposal) -> Result<(), WriteError> {
+    pub(crate) fn save(&self, proposal: &ReferenceRequest) -> Result<(), WriteError> {
         if request_id(proposal)? != proposal.id {
             return Err(WriteProblem::Changed.into());
         }
-        if !matches!(proposal.status, Status::Pending | Status::Writing | Status::Rejected)
-            && self.logbook().history_off()
+        if !matches!(
+            proposal.status,
+            ReviewState::Pending | ReviewState::Writing | ReviewState::Rejected
+        ) && self.logbook().history_off()
         {
             return fs::remove_file(self.path(&proposal.id)).map_err(|_| WriteProblem::NotSaved.into());
         }
-        AtomicFile::new(&self.path(&proposal.id), &text(proposal)?)
+        let book = self.logbook();
+        let _turn = book.turn()?;
+        let change = proposal
+            .change()
+            .cloned()
+            .or_else(|| Answers::default().find(&book, &proposal.question()));
+        AtomicFile::new(&self.path(&proposal.id), &text(proposal, change)?)
             .and_then(AtomicFile::replace)
             .map_err(|_| WriteProblem::NotSaved)?;
         Ok(())
     }
 
-    fn path(&self, id: &str) -> PathBuf {
-        self.dir.join(format!("{id}.json"))
+    pub(crate) fn path(&self, id: &str) -> PathBuf {
+        self.logbook().dir().join(format!("{NAME}{id}.json"))
     }
 
     /// The folder, private to this person when Ibis makes it.
@@ -376,7 +523,7 @@ impl Proposals {
     }
 }
 
-fn request_id(proposal: &Proposal) -> Result<String, WriteError> {
+fn request_id(proposal: &ReferenceRequest) -> Result<String, WriteError> {
     let held = serde_json::to_vec(&(
         proposal.created_ms,
         &proposal.source,
@@ -391,19 +538,41 @@ fn request_id(proposal: &Proposal) -> Result<String, WriteError> {
     Ok(Fingerprint::of_bytes(&held).as_str()[..ID_DIGITS].into())
 }
 
-fn text(proposal: &Proposal) -> Result<Vec<u8>, WriteError> {
+fn text(proposal: &ReferenceRequest, made: Option<Fingerprint>) -> Result<Vec<u8>, WriteError> {
     let mut proposal = proposal.clone();
-    if proposal.status == Status::Rejected {
+    if proposal.status == ReviewState::Rejected {
         proposal.fields.clear();
         proposal.source = None;
         proposal.edit = None;
         proposal.unverified = None;
         proposal.preferred_key = None;
-        proposal.receipt = None;
         proposal.question = None;
     }
-    let question = proposal.question.take();
-    let mut bytes = serde_json::to_vec_pretty(&Stored { proposal, question }).map_err(|_| WriteProblem::NotSaved)?;
+    let became = match (proposal.status, made) {
+        (ReviewState::Rejected, _) => Became::Declined,
+        (ReviewState::Applied | ReviewState::Kept | ReviewState::Undone, Some(change)) => Became::Made {
+            change,
+            seen: proposal.status != ReviewState::Applied,
+        },
+        _ => Became::Undecided,
+    };
+    let waiting = Waiting {
+        at: proposal.created_ms,
+        app: proposal.source.as_ref().map(|s| s.name.clone()).unwrap_or_default(),
+        change: Reference {
+            source: proposal.source.map(|s| s.app),
+            target: proposal.target,
+            fields: proposal.fields,
+            edit: proposal.edit,
+            preferred_key: proposal.preferred_key,
+            unverified: proposal.unverified,
+            question: proposal.question,
+            notified: proposal.notified,
+            decided_ms: proposal.decided_ms,
+        },
+        became,
+    };
+    let mut bytes = serde_json::to_vec(&waiting).map_err(|_| WriteProblem::NotSaved)?;
     bytes.push(b'\n');
     if bytes.len() > MAX_PROPOSAL_BYTES {
         return Err(WriteProblem::TooLarge.into());

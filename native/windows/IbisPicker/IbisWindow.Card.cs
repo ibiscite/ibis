@@ -192,8 +192,21 @@ public sealed partial class IbisWindow
                 dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
                 var act = await next.Task;
                 if (source != libraryGeneration) break;
-                var answer = await JobAsync(client, new HomeWorkCard(act, card.Revision,
-                    typed.Select(text => new CardTyped(text.Key, text.Value)).ToArray()));
+                var lost = act is CardActPress press ? Button(press.Button)?.Lost : null;
+                HomeResult? answer;
+                try
+                {
+                    answer = await JobAsync(client, new HomeWorkCard(act, card.Revision,
+                        typed.Select(text => new CardTyped(text.Key, text.Value)).ToArray()));
+                }
+                catch (Exception error) when (lost is not null && error is not PickerRequestException { ClosesConnection: false }
+                    && PickerWindow.IsEngineError(error))
+                {
+                    engine?.Dispose();
+                    engine = null;
+                    if (source == libraryGeneration) ShowProblem(lost);
+                    return;
+                }
                 if (source != libraryGeneration) break;
                 waiting = false;
                 list.IsHitTestVisible = true;

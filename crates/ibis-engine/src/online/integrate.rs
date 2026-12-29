@@ -174,7 +174,7 @@ fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) ->
     let outcome = engine
         .add(
             &settings,
-            write::Proposal::by_person(target, fields.plain().clone()),
+            write::ReferenceRequest::by_person(target, fields.plain().clone()),
             write::Review::Confirm(request.confirm),
             pdf,
             cancel,
@@ -197,7 +197,7 @@ fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) ->
     };
     let undo = proposal.id.clone();
     match proposal.receipt.ok_or(write::WriteProblem::NotWritten)? {
-        write::Receipt::Bibtex { key, .. } => {
+        write::AddedTo::Bibtex { key, .. } => {
             let with = if attachment_saved.is_some() {
                 " with the PDF"
             } else {
@@ -215,7 +215,7 @@ fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) ->
                 false,
             )
         }
-        write::Receipt::Zotero { key, .. } => {
+        write::AddedTo::Zotero { key, .. } => {
             let item = ItemRef {
                 library: proposal.target.library().clone(),
                 key,
@@ -309,7 +309,7 @@ pub(crate) fn undo(engine: &Engine, request: UndoRequest, cancel: &Cancellation)
         .undo_addition(&settings, &request.undo, cancel)
         .map_err(EngineError::from)?;
     let (undone, text) = match removed.receipt.ok_or(write::WriteProblem::NotWritten)? {
-        write::Receipt::Bibtex { key, pdf, .. } => {
+        write::AddedTo::Bibtex { key, pdf, .. } => {
             let pdf = pdf.filter(|pdf| removed.target.holds(pdf));
             let mut text = format!("Removed {key} from BibTeX.");
             if let Some(pdf) = &pdf {
@@ -324,7 +324,7 @@ pub(crate) fn undo(engine: &Engine, request: UndoRequest, cancel: &Cancellation)
                 text,
             )
         }
-        write::Receipt::Zotero { key, .. } => {
+        write::AddedTo::Zotero { key, .. } => {
             let text = "Moved the Zotero addition to Trash.".into();
             (
                 Undone {

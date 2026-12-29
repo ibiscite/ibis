@@ -23,7 +23,13 @@ fn plan(known: &Known) -> Result<Checked<Answer>, EngineError> {
     let project = known.project()?;
     let adding = known.adding()?;
     let there = |key: &String| known.word_with("add-to-project-there", &[("key", key), ("project", &project.name)]);
+    use crate::logbook::Undo;
+    let undo = match known.origin {
+        super::Origin::Window(_) => known.engine.library_print().map_or(Undo::Here, Undo::Library),
+        _ => Undo::Here,
+    };
     known.checked(Answer::Change(Plan {
+        undo,
         title: known.word_with("add-to-project-title-for", &[("project", &project.name)]),
         notices: adding.there.iter().map(there).collect(),
         steps: adding.step.into_iter().collect(),

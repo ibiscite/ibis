@@ -8,7 +8,7 @@
 //! once it is delivered or emptied, and ignored when older than [`KEPT_FOR`].
 
 use super::session::PickerSession;
-use crate::delivered::Deliveries;
+use crate::logbook::Logbook;
 use crate::recents::DocumentScope;
 use crate::service::now_ms;
 use crate::service::verification::ConfirmedWork;
@@ -236,7 +236,7 @@ impl Drafts {
     pub(super) fn unsent(
         &self,
         library: Option<&LibrarySetting>,
-        deliveries: &Deliveries,
+        deliveries: &Logbook,
     ) -> Option<(PickerDraft, Duration)> {
         let (saved, age) = self.saved(library)?;
         // Reconstructing this from the age after a pause can put it after the handover.

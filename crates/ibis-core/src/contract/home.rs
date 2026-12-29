@@ -920,6 +920,9 @@ pub enum CardRole {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CardButton {
     pub role: CardRole,
+    /// When the answer is lost, close the review and say this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lost: Option<String>,
     pub label: String,
     pub enabled: bool,
     /// Ask for one file with one of these extensions and send it along.
