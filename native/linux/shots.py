@@ -230,10 +230,13 @@ def check_home_document(window, frame, document, out, appearance):
     # An unknown key without a suggested repair offers Open Document.
     with document.open("a") as manuscript:
         manuscript.write("\nA second survey [@nowhere1943].\n")
-    check.click(frame, check.say("home-check-document"))
-    check.wait(lambda: missing() and not checked_offline(),
-               "the explicit check did not use the online-enabled settings")
+    # Let the file watcher finish its local check before requesting the full one.
     unknown = check.say("home-check-missing", key="nowhere1943")
+    check.wait(lambda: missing(unknown) and checked_offline(),
+               "the saved manuscript did not refresh offline")
+    check.click(frame, check.say("home-check-document"))
+    check.wait(lambda: missing() and missing(unknown) and not checked_offline(),
+               "the explicit check did not use the online-enabled settings")
     row = check.wait(lambda: missing(unknown), "the finding without a repair was absent")
     check.click(row, check.say("home-open-document"))
     opened = document.with_name("opened")
