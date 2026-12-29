@@ -628,8 +628,12 @@ struct Waiting {
 impl Opening {
     /// The style this document is written in, once it has one.
     pub(crate) fn style(&self) -> Option<String> {
-        let prefs = crate::Field::joined_preferences(self.properties.clone())?;
-        crate::Field::document_style(crate::FieldsApp::Libreoffice, Some(&prefs), std::iter::empty())
+        let document = crate::word::Snapshot::new(String::new(), self.properties.clone(), vec![]);
+        crate::Field::document_style(
+            crate::FieldsApp::Libreoffice,
+            document.prefs.as_deref(),
+            std::iter::empty(),
+        )
     }
 
     /// Writer runs the menu command synchronously. Never wait here for the
