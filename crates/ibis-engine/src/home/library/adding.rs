@@ -178,7 +178,7 @@ impl Work {
         let newest = offered(&self.settings, Some(&self.engine), self.words);
         // A project's file is not the open library, so its own newest counts.
         let project = |offer: &change::Offer| {
-            matches!(offer.step, change::Step::Add)
+            matches!(offer.step, change::Step::Add | change::Step::Named { .. })
                 && change::offers(&store)
                     .into_iter()
                     .rfind(|other| other.file == offer.file)
