@@ -50,6 +50,9 @@ fn at(engine: &Engine, now: i64) -> Checked<ShownRows> {
         words: Words(Language::English),
         cancel: &Cancellation::default(),
         app: None,
+        online: Online::Never,
+        answers: &Default::default(),
+        document: None,
         project: None,
         works: Vec::new(),
     };

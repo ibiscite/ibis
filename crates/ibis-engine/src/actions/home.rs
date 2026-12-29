@@ -6,7 +6,20 @@ use std::path::Path;
 impl Words {
     pub(crate) fn action(self, offer: HomeOffer, target: &Target) -> HomeAction {
         use Target::*;
+        if let Ability { request, .. } = target {
+            let id = format!("{}-title", request.id);
+            return HomeAction {
+                target: target.shape(offer),
+                line: None,
+                batch: None,
+                label: self.get(&id),
+                label_id: id,
+                help: self.get(&format!("{}-help", request.id)),
+            };
+        }
         let (id, help) = match target {
+            // Its words are in its folder.
+            Ability { .. } => unreachable!(),
             CheckDocument { .. } => ("home-check-document", "home-check-document-help"),
             CompareReply { .. } => ("reply-compare", "reply-compare-help"),
             RevealReply { .. } => ("reply-reveal", "home-reveal-file-help"),
@@ -27,7 +40,6 @@ impl Words {
             Carry { from: None, .. } => ("home-carry", "home-carry-help"),
             Carry { confirm: None, .. } => ("home-carry-show", "home-carry-show-help"),
             Carry { .. } => ("home-carry-do", "home-carry-do-help"),
-            GrantReport { .. } => ("home-grant-report", "home-grant-report-help"),
             Add { entries, .. } if entries.len() == 1 => ("home-fix-add", "home-review-help"),
             Add { .. } => ("home-review-changes", "home-fix-add"),
             Rename(_) => ("home-fix-rename", "home-fix-rename-help"),

@@ -644,8 +644,10 @@ impl Work {
         report
             .actions
             .extend(self.offers_carry(&document.path).map(|target| self.action(target)));
-        let grant = (read.complete && !comments).then(|| self.offers_grant(&document.path));
-        report.actions.extend(grant.flatten().map(|target| self.action(target)));
+        if read.complete && !comments {
+            let offered = self.for_document(&document.path);
+            report.actions.extend(offered.map(|target| self.action(target)));
+        }
         report.tools = Some(Box::new(tools));
         report.citations = citations;
         report.note = (!notes.is_empty()).then(|| notes.join(" "));
@@ -1550,23 +1552,27 @@ pub(super) fn export_summary(words: Words, mut summary: String, records: &Citati
 }
 
 pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<String>) -> HomeResult {
-    HomeResult::Report {
-        report: HomeReport {
-            actions: Vec::new(),
-            tools: None,
-            message,
-            form: None,
-            corrections: None,
-            findings,
-            saved,
-            files: Vec::new(),
-            citations: Vec::new(),
-            note: None,
-            fixes: None,
-            batch: None,
-            link: None,
-            undo: None,
-        },
+    let mut report = plain_report(message, findings);
+    report.saved = saved;
+    HomeResult::Report { report }
+}
+
+pub(super) fn plain_report(message: String, findings: Vec<HomeFinding>) -> HomeReport {
+    HomeReport {
+        actions: Vec::new(),
+        tools: None,
+        message,
+        form: None,
+        corrections: None,
+        findings,
+        saved: None,
+        files: Vec::new(),
+        citations: Vec::new(),
+        note: None,
+        fixes: None,
+        batch: None,
+        link: None,
+        undo: None,
     }
 }
 

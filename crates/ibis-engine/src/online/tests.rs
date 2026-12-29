@@ -6,8 +6,6 @@ use std::sync::{Arc, Mutex, Weak};
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, Transport};
 
 mod catalogues;
-#[path = "grant_report/tests.rs"]
-mod grant_report;
 mod later_citations;
 mod new_works;
 mod shared_bib;
