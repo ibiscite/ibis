@@ -1018,23 +1018,59 @@ fn reset_row(portable: &mut Portable, device: &mut Device, row: &declaration::Ro
             }
         }
         (_, R::ResetPickerKeys) => reset_picker_keys(portable),
-        (_, R::PinnedStyles) => portable.pinned_styles.clear(),
-        (_, R::DefaultFormat) => portable.output = None,
-        (_, R::DefaultKeyFormat) => portable.key_output = None,
         (_, R::AppFormats) => device.app_outputs.retain(|entry| {
             entry.app.system != crate::SYSTEM && entry.app.system != ibis_core::destination::System::Web
         }),
-        (_, R::CitationLocale) => portable.citation_locale = None,
-        (_, R::ZoteroProfile) => device.zotero_profile = None,
-        (_, R::EditorEndpoint) => device.editor_endpoint = None,
         (
             Binding::Native {
                 key: Native::OpeningShortcut,
             },
             _,
         ) if matches!(Platform::HERE, Platform::MacOS) => portable.shortcut.set_here(None),
-        _ => {}
+        (_, id) => {
+            if let Some(kept) = kept(portable, device, id) {
+                kept.clear();
+            }
+        }
     }
+}
+
+/// A value one row keeps, as nothing until the person chooses.
+trait Kept {
+    fn is_kept(&self) -> bool;
+    fn clear(&mut self);
+}
+
+impl<T> Kept for Option<T> {
+    fn is_kept(&self) -> bool {
+        self.is_some()
+    }
+    fn clear(&mut self) {
+        *self = None;
+    }
+}
+
+impl<T> Kept for Vec<T> {
+    fn is_kept(&self) -> bool {
+        !self.is_empty()
+    }
+    fn clear(&mut self) {
+        Self::clear(self);
+    }
+}
+
+/// What a reset clears for a row beside the preferences and the keys.
+fn kept<'a>(portable: &'a mut Portable, device: &'a mut Device, row: SettingsRowId) -> Option<&'a mut dyn Kept> {
+    use SettingsRowId as R;
+    Some(match row {
+        R::DefaultFormat => &mut portable.output,
+        R::DefaultKeyFormat => &mut portable.key_output,
+        R::CitationLocale => &mut portable.citation_locale,
+        R::PinnedStyles => &mut portable.pinned_styles,
+        R::ZoteroProfile => &mut device.zotero_profile,
+        R::EditorEndpoint => &mut device.editor_endpoint,
+        _ => return None,
+    })
 }
 
 fn reset_one(owner: &Owner, opened: Option<&Opened>, id: SettingsRowId) -> Result<SettingsResult, EngineError> {
@@ -1059,6 +1095,7 @@ fn changed_rows(
 ) -> Vec<SettingsRowId> {
     use SettingsRowId as R;
     let defaults = self::preferences(&Portable::default());
+    let (mut portable, mut device) = (settings.portable.clone(), settings.device.clone());
     declaration::platform_pages(Platform::HERE)
         .iter()
         .flat_map(page_rows)
@@ -1072,14 +1109,8 @@ fn changed_rows(
                     _,
                 ) => settings.portable.shortcut.here().is_some(),
                 (Binding::Command, id) => keys.iter().any(|key| key.row == Some(id) && key.custom),
-                (_, R::PinnedStyles) => !settings.portable.pinned_styles.is_empty(),
-                (_, R::DefaultFormat) => settings.portable.output.is_some(),
-                (_, R::DefaultKeyFormat) => settings.portable.key_output.is_some(),
                 (_, R::AppFormats) => has_formats,
-                (_, R::CitationLocale) => settings.portable.citation_locale.is_some(),
-                (_, R::ZoteroProfile) => settings.device.zotero_profile.is_some(),
-                (_, R::EditorEndpoint) => settings.device.editor_endpoint.is_some(),
-                _ => false,
+                (_, id) => kept(&mut portable, &mut device, id).is_some_and(|kept| kept.is_kept()),
             };
             changed.then_some(row.id)
         })
@@ -2644,49 +2675,6 @@ mod tests {
             )
             .unwrap();
             let expected_library = match &request {
-                SettingsChangeRequest::Set { .. }
-                | SettingsChangeRequest::SetEditorEndpoint { .. }
-                | SettingsChangeRequest::SetShortcut { .. }
-                | SettingsChangeRequest::SetKey { .. }
-                | SettingsChangeRequest::SetAppDelivery { .. }
-                | SettingsChangeRequest::ResetPage { .. }
-                | SettingsChangeRequest::ResetRow { .. }
-                | SettingsChangeRequest::ResetPickerKeys {}
-                | SettingsChangeRequest::ClearHistory {}
-                | SettingsChangeRequest::ClearSearchHistory {}
-                | SettingsChangeRequest::ClearAiActivity { .. }
-                | SettingsChangeRequest::PauseAi { .. }
-                | SettingsChangeRequest::SetAttachmentText { .. }
-                | SettingsChangeRequest::SetAiSearch { .. }
-                | SettingsChangeRequest::SetAiEdits { .. }
-                | SettingsChangeRequest::SetAiOutputs { .. }
-                | SettingsChangeRequest::SetAiAdding { .. }
-                | SettingsChangeRequest::SetAiHighlights { .. }
-                | SettingsChangeRequest::SetProjectAppend { .. }
-                | SettingsChangeRequest::SetAiQueryLog { .. }
-                | SettingsChangeRequest::SetOnlineService { .. }
-                | SettingsChangeRequest::SetUniversityLibrary { .. }
-                | SettingsChangeRequest::SetPinnedStyle { .. }
-                | SettingsChangeRequest::SetProjectFormat { .. }
-                | SettingsChangeRequest::RemoveProject { .. }
-                | SettingsChangeRequest::SetDefaultFormat { .. }
-                | SettingsChangeRequest::SetDefaultKeyFormat { .. }
-                | SettingsChangeRequest::FinishWelcome { .. }
-                | SettingsChangeRequest::SetAppFormat { .. }
-                | SettingsChangeRequest::ForgetApp { .. }
-                | SettingsChangeRequest::SetCitationLocale { .. }
-                | SettingsChangeRequest::SetZoteroProfile { .. }
-                | SettingsChangeRequest::SetZoteroBetterBibtex { .. }
-                | SettingsChangeRequest::SetOutsideFiles { .. }
-                | SettingsChangeRequest::ReplaceKeptBib { .. }
-                | SettingsChangeRequest::ResetAll {}
-                | SettingsChangeRequest::StartFile { .. }
-                | SettingsChangeRequest::ApplyFolderBackup { .. }
-                | SettingsChangeRequest::KeepMySettings { .. }
-                | SettingsChangeRequest::SyncZoteroWeb {}
-                | SettingsChangeRequest::AskZotero {}
-                | SettingsChangeRequest::Enter { .. }
-                | SettingsChangeRequest::UndoReset { .. } => None,
                 SettingsChangeRequest::SetZoteroWebLibrary { .. } => Some(LibrarySetting::ZoteroWeb(
                     crate::settings::WebLibraries::new(vec![crate::settings::WebLibrary::User(475)]).unwrap(),
                 )),
@@ -2697,6 +2685,7 @@ mod tests {
                 SettingsChangeRequest::RestoreNightly {} => {
                     Some(LibrarySetting::Zotero(ZoteroLibrary::Group(42).into()))
                 }
+                _ => None,
             };
             let editor_on = matches!(request, SettingsChangeRequest::SetEditorEndpoint { on: true });
             let expected_paste = match &request {
