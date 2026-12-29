@@ -1059,8 +1059,8 @@ impl Work {
                     Some(settings::LibrarySetting::Bibtex(path)) => Some(path.as_path()),
                     _ => None,
                 });
-                if result.is_ok() {
-                    self.checked_now(source.as_ref());
+                if let Ok(result) = &result {
+                    self.checked_now(source.as_ref(), result);
                 }
                 result
             }

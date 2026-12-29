@@ -2102,7 +2102,10 @@ home-library-checked = { $changes ->
     [one] 1 change to review
    *[other] { $changes } changes to review
 }, { $findings ->
-    [0] nothing else found.
+    [0] { $part ->
+        [0] nothing else found.
+       *[other] nothing else found in what was checked.
+    }
     [one] 1 other finding.
    *[other] { $findings } other findings.
 }
@@ -3161,6 +3164,7 @@ cli-destination-remote = note: Ibis copies for { $name }, because keystrokes rea
 cli-destination-shortcut = note: Ibis copies for { $name }, because its paste key does something else.
 cli-destination-copy = note: Ibis copies for { $name }.
 cli-doctor-all-good = All good.
+cli-doctor-rest-good = No problems found. Not checked: { $checks }.
 cli-doctor-one-finding = 1 thing to look at.
 cli-doctor-findings = { $count } things to look at.
 cli-doctor-last-read = Last good read: { $age }.
@@ -4691,10 +4695,19 @@ home-library-unread = { $count ->
    *[other] { $count } entries can’t be read
 }
 home-library-checked-never = Not checked yet
-home-library-checked-today = Checked today
-home-library-checked-days = { $count ->
-    [one] Checked yesterday
-   *[other] Checked { $count } days ago
+home-library-checked-today = { $part ->
+    [0] Checked today
+   *[other] Partly checked today
+}
+home-library-checked-days = { $part ->
+    [0] { $count ->
+        [one] Checked yesterday
+       *[other] Checked { $count } days ago
+    }
+   *[other] { $count ->
+        [one] Partly checked yesterday
+       *[other] Partly checked { $count } days ago
+    }
 }
 
 ## PDF previews
