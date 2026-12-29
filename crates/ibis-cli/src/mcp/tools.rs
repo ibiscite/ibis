@@ -60,6 +60,16 @@ enum Answer {
     ProposesOutput(SessionTool),
     ProposesEdit(SessionTool),
     Lists(SessionTool),
+    Ability(&'static ibis_engine::abilities::Ability),
+}
+
+impl Tool {
+    fn input(&self) -> Value {
+        match self.answer {
+            Answer::Ability(ability) => abilities::input(ability),
+            _ => (self.input)(),
+        }
+    }
 }
 
 // An adapter replaces just the parts of the row that differ for MCP.
@@ -124,6 +134,7 @@ const TOOLS: &[Tool] = &[
     },
 ];
 
+mod abilities;
 mod checking;
 mod online;
 mod reading;
@@ -210,7 +221,7 @@ fn plain(schema: &mut Value, definitions: &Value) {
 fn entry(tool: &Tool, online: bool, searches: bool) -> Value {
     let writes = matches!(
         tool.answer,
-        Answer::Adds(_) | Answer::ProposesEdit(_) | Answer::ProposesOutput(_)
+        Answer::Adds(_) | Answer::Ability(_) | Answer::ProposesEdit(_) | Answer::ProposesOutput(_)
     );
     let annotations = json!({
         "readOnlyHint": !writes && !matches!(tool.answer, Answer::Action(Method::IndexPdfs, _)),
@@ -219,7 +230,7 @@ fn entry(tool: &Tool, online: bool, searches: bool) -> Value {
         "openWorldHint": matches!(tool.answer, Answer::Adds(_))
             || matches!(tool.answer, Answer::Action(method, _) if online && method.network() == Network::OptIn),
     });
-    let mut input = plain_input((tool.input)());
+    let mut input = plain_input(tool.input());
     if !searches && let Answer::Action(method, _) = tool.answer {
         online::value_only(method, &mut input);
     }
@@ -392,6 +403,7 @@ fn tools() -> impl Iterator<Item = &'static Tool> {
         .chain(reading::TOOLS)
         .chain(online::TOOLS)
         .chain(writing::TOOLS)
+        .chain(abilities::TOOLS.iter())
         .filter(|tool| !matches!(tool.answer, Answer::Action(method, _) if !method.offered()))
 }
 
@@ -430,12 +442,14 @@ fn grants<'a>(
                 access
             }
             Answer::AttachmentFile => AgentAccess::Attachments,
-            Answer::Adds(_) | Answer::Lists(_) if session.access_path().is_none() => {
+            Answer::Adds(_) | Answer::Ability(_) | Answer::Lists(_) if session.access_path().is_none() => {
                 return Err(Refusal::bad(ToolProblem::Writes, &[]));
             }
-            Answer::Adds(_) | Answer::Lists(_) | Answer::ProposesEdit(_) | Answer::ProposesOutput(_) => {
-                AgentAccess::Search
-            }
+            Answer::Adds(_)
+            | Answer::Ability(_)
+            | Answer::Lists(_)
+            | Answer::ProposesEdit(_)
+            | Answer::ProposesOutput(_) => AgentAccess::Search,
         };
         // Search is the door to the library. Without it an app gets only the
         // tools that work on what it sends itself.
@@ -463,7 +477,7 @@ fn grants<'a>(
             Answer::ProposesEdit(_) => {
                 Ok(app.is_some_and(|id| saved.is_some_and(|s| agent_access::edits_enabled(s, id))))
             }
-            Answer::Adds(_) if !adding => {
+            Answer::Adds(_) | Answer::Ability(_) if !adding => {
                 Err(ibis_engine::write::WriteError::from(ibis_engine::write::WriteProblem::AddingDisabled).into())
             }
             _ => Ok(true),
@@ -571,7 +585,7 @@ pub(super) fn call(
 /// PDFs waiting to be read.
 fn saved(tool: &Tool, data: &Value) -> bool {
     match tool.answer {
-        Answer::Adds(_) | Answer::ProposesEdit(_) | Answer::ProposesOutput(_) => true,
+        Answer::Adds(_) | Answer::Ability(_) | Answer::ProposesEdit(_) | Answer::ProposesOutput(_) => true,
         Answer::Action(Method::IndexPdfs, _) => data["queued"] != 0,
         _ => false,
     }
@@ -654,12 +668,16 @@ fn answer(
     let fields = arguments
         .as_object()
         .ok_or_else(|| Refusal::bad(ToolProblem::Arguments, &[]))?;
-    known(fields, &(tool.input)(), tool.name)?;
+    known(fields, &tool.input(), tool.name)?;
     let reads_library = match tool.answer {
         Answer::Action(Method::Cite, _) => !fields.contains_key("records"),
         Answer::Action(Method::Verify, _) | Answer::Lists(_) => false,
         Answer::Action(method, _) => method.needs() != Needs::Nothing,
-        Answer::Adds(_) | Answer::ProposesEdit(_) | Answer::ProposesOutput(_) | Answer::AttachmentFile => true,
+        Answer::Adds(_)
+        | Answer::Ability(_)
+        | Answer::ProposesEdit(_)
+        | Answer::ProposesOutput(_)
+        | Answer::AttachmentFile => true,
     };
     if reads_library {
         if let Some(problem) = &session.library_problem {
@@ -696,6 +714,7 @@ fn answer(
             data
         }
         Answer::AttachmentFile => reading::attachment_file(engine, session, fields, cancel)?,
+        Answer::Ability(ability) => abilities::ask(engine, session, ability, fields, cancel)?,
         Answer::Action(_, Some(answer))
         | Answer::ProposesEdit(answer)
         | Answer::ProposesOutput(answer)
@@ -705,7 +724,14 @@ fn answer(
     if !saved(tool, &data) {
         cancel.check()?;
     }
-    let text = super::summary::text(tool.name, &mut data);
+    let text = super::summary::text(
+        if matches!(tool.answer, Answer::Ability(_)) {
+            "add_reference"
+        } else {
+            tool.name
+        },
+        &mut data,
+    );
     Ok((data, text))
 }
 

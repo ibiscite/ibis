@@ -275,6 +275,9 @@ private struct HomeReferenceActions: View {
             if row.canOpen && (inspected == nil || row.hasPdf) { Button(words.openReference) { store.openReference(row.item) } }
             if row.canAttach && (inspected == nil || row.hasPdf || row.canOpen) { Button(library.words.attachPdf) { store.attachPdf(to: row) } }
         }
+        ForEach(library.words.onReferences) { ability in
+            Button(ability.title) { store.start(ability, on: items) }.disabled(store.busy)
+        }
         if !toolbar, let model = store.model {
             Menu(model.words.exportReferences) {
                 HomeExportOptions(choices: model.exports) { store.exportReferences(items, choice: $0) }

@@ -1049,14 +1049,14 @@ fn preview_text(
 }
 
 /// A text whose citations follow the merge.
-pub(super) struct Text {
+pub(in crate::write) struct Text {
     pub path: PathBuf,
     pub before: String,
     pub after: String,
 }
 
 /// What a merge writes, and the files it was made from.
-pub(super) struct Merged {
+pub(in crate::write) struct Merged {
     pub after: String,
     pub texts: Vec<Text>,
     pub inputs: Vec<(PathBuf, Fingerprint)>,
@@ -1064,8 +1064,9 @@ pub(super) struct Merged {
 
 /// Write the merged list and the texts as one change, once the inputs are read
 /// to be as the preview showed them.
-pub(super) fn write(
+pub(in crate::write) fn write(
     store: &Proposals,
+    step: change::Step,
     list: &Path,
     before: &str,
     merged: Merged,
@@ -1073,9 +1074,11 @@ pub(super) fn write(
 ) -> Result<Fingerprint, WriteError> {
     let store = store.lock()?;
     let mut merge = change::Plan::edit(&bib::target(Chosen::saved(list))?, before, &merged.after);
-    merge.step = change::Step::Merge;
-    // The first is the other list.
-    merge.read = merged.inputs.iter().skip(1).map(|(path, _)| path.clone()).collect();
+    if matches!(step, change::Step::Merge) {
+        // The first is the other list.
+        merge.read = merged.inputs.iter().skip(1).map(|(path, _)| path.clone()).collect();
+    }
+    merge.step = step;
     for text in merged.texts {
         merge.edits.push(change::Edit {
             target: manuscript::target(&text.path)?,

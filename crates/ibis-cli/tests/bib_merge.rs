@@ -897,27 +897,30 @@ fn a_later_text_only_merge_changes_two_keys_on_one_line_and_undo_leaves_the_bibl
 /// Undo of the older change would leave the text citing nothing.
 #[test]
 fn an_added_reference_that_a_later_merge_counts_on_is_not_undone_first() {
+    let Some(ability) = crate::changes_a_project() else {
+        return;
+    };
     let reeds = |key: &str| {
         format!("@book{{{key},title={{Reeds}},author={{Vale, Ada}},year={{2020}},doi={{10.5555/reeds}}}}\n")
     };
     let pair = Pair::new(CLOUDS, &reeds("old"));
     pair.write("library.bib", &reeds("reed"));
     let out = pair.start(&[
-        "project",
+        ability.id,
         "ours.bib",
         "reed",
-        "--append",
+        "--yes",
         "--file",
         "library.bib",
         "--json",
     ]);
     let added: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let added = added["data"]["mutation"]["undo"].as_str().unwrap();
+    let added = added["data"]["made"].as_str().unwrap();
     pair.write("later.md", "See [@old].\n");
     let merged = pair.json(&["--document", "later.md", "--change-text", "--yes"]);
     assert_eq!(pair.read("later.md"), "See [@reed].\n");
     let with = pair.read("ours.bib");
-    let undo = || pair.start(&["project", "ours.bib", "--undo", added]).status.success();
+    let undo = || pair.start(&["undo", added, "--yes"]).status.success();
     assert!(!undo());
     assert_eq!(pair.read("ours.bib"), with);
     assert!(

@@ -3033,7 +3033,6 @@ mcp-strict-help = 如有损失、拒绝或来源问题则拒绝处理。
 mcp-citation-hidden = 此引用包含隐藏字符，无法原样返回。请让用户修正来源或选择其他输出。
 mcp-add-instructions = 使用 add_reference 提议添加新文献。每次添加都需要用户在 Ibis 中确认。
 mcp-add-description = 通过 DOI、arXiv ID、ISBN、PubMed ID 或 CSL-JSON 字段提议添加新文献。即使在目录中找到匹配项，也要等待用户在 Ibis 中确认。已有文献不会更改。
-mcp-append-description = 提议将文献添加到已保存项目的 .bib 文件中，除非其所有者已关闭添加。请使用准确的项目名称和搜索结果中的 ref。用户在 Ibis 中确认。
 mcp-duplicate-id = 请求 ID 重复
 mcp-cite-description = 按顺序引用搜索返回的 ref，可指定页码等位置。请原样使用返回的文本，并告知用户所有通知、损失和警告。
 mcp-error-arguments = arguments 必须是对象。

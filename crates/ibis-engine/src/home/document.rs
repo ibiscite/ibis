@@ -641,6 +641,9 @@ impl Work {
             }));
         }
         report.actions.extend(new_works.map(|target| self.action(target)));
+        report
+            .actions
+            .extend(self.offers_carry(&document.path).map(|target| self.action(target)));
         let grant = (read.complete && !comments).then(|| self.offers_grant(&document.path));
         report.actions.extend(grant.flatten().map(|target| self.action(target)));
         report.tools = Some(Box::new(tools));
@@ -751,21 +754,28 @@ impl Work {
         use crate::write::change;
         let store = self.engine.project_store().ok()?;
         let real = std::fs::canonicalize(document).ok()?;
-        let offer = change::offers(&store)
-            .into_iter()
-            .rfind(|offer| offer.file == real && offer.cited.is_some())?;
-        let change = offer.change;
-        let key = offer.cited?;
-        let record = store.logbook().record(&change)?;
-        let step = record.change.steps.first()?;
-        let seen = step.document.carrier().look(step).ok()?;
-        if !seen.now.contains(&crate::logbook::Now::After) {
-            return None;
-        }
         let name = document.file_name().unwrap_or_default().to_string_lossy();
-        let label = self
-            .words
-            .with("home-fix-renamed", &[("document", &name), ("key", &key)]);
+        let stands = |change: &str| {
+            let record = store.logbook().record(change)?;
+            let step = record.change.steps.first()?;
+            let seen = step.document.carrier().look(step).ok()?;
+            seen.now.contains(&crate::logbook::Now::After).then_some(())
+        };
+        let (change, label) = change::offers(&store).into_iter().rev().find_map(|offer| {
+            if let Some(key) = offer.cited.as_deref().filter(|_| offer.file == real) {
+                let args = [("document", &*name), ("key", key)];
+                let label = self.words.with("home-fix-renamed", &args);
+                return Some(stands(&offer.change).map(|()| (offer.change, label)));
+            }
+            match &offer.step {
+                change::Step::Carry { document } if *document == real => {
+                    let label = self.words.with("home-carry-done", &[("document", &name)]);
+                    let can = change::can_undo(&store, &offer.file, &offer.change);
+                    Some(can.then_some((offer.change, label)))
+                }
+                _ => None,
+            }
+        })??;
         Some(Box::new(UndoOffer { change, label }))
     }
 
@@ -776,10 +786,13 @@ impl Work {
             return Ok(report(self.words.get("collection-undone"), Vec::new(), None));
         }
         let undo = |store: crate::write::Proposals| {
-            let offer = change::offer(&store, change)
-                .filter(|offer| offer.cited.is_some())
-                .ok_or(WriteProblem::Changed)?;
-            change::undo(&store, &offer.file, change, &self.cancel).map(|left| (offer.file, left.claims))
+            let offer = change::offer(&store, change).ok_or(WriteProblem::Changed)?;
+            let left = change::undo(&store, &offer.file, change, &self.cancel)?;
+            let document = match offer.step {
+                change::Step::Carry { document } => document,
+                _ => offer.file,
+            };
+            Ok((document, left.claims))
         };
         let (path, claims) = self
             .engine

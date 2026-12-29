@@ -1992,6 +1992,8 @@ drop-unsupported = Ibis can’t use this file. Drop a document, a PDF or a libra
 drop-on-library = To add these references, open the Library and drop the file there.
 home-report-changed = This report is out of date. Check the document again.
 home-bib-damaged-at = The entry at line { $line } can’t be read, so Ibis leaves the file alone. Fix it, then try again.
+home-bib-keyless-at = The entry at line { $line } has no citation key, so it is left out of your library.
+home-give-keys = Give It a Key…
 home-check-document-help = Check citations in a document or in Python and Rust comments.
 home-reveal-file-help = Select the document in its folder.
 home-open-link-help = Open the link in your browser.
@@ -2397,6 +2399,48 @@ home-new-works-ask = { $count ->
    *[other] Find newer works that cite the same references as “{ $label }”? OpenAlex gets the { $count } DOIs below and the dates to search, never the document, its name or your label.
 }
 home-new-works-searching = Looking for new related works…
+# Citations that came along with a copied paragraph. $file is a .bib file, $title and $here are titles, $key and $now citation keys.
+carry-none = No line with a citation stands in both documents. Copy the paragraph first, and leave it as it was.
+carry-right = { $count ->
+    [one] The copied line cites the right papers in { $file }.
+   *[other] All { $count } copied lines cite the right papers in { $file }.
+}
+carry-add = { $count ->
+    [one] Add 1 paper to { $file }.
+   *[other] Add { $count } papers to { $file }.
+}
+carry-change = { $count ->
+    [one] Change keys on 1 copied line.
+   *[other] Change keys on { $count } copied lines.
+}
+carry-added = { $count ->
+    [one] Added 1 paper to { $file }.
+   *[other] Added { $count } papers to { $file }.
+}
+carry-changed = { $count ->
+    [one] Changed keys on 1 copied line.
+   *[other] Changed keys on { $count } copied lines.
+}
+carry-clash = “{ $key }” is “{ $here }” here. The copied lines mean “{ $title }”, so they cite it as “{ $now }”.
+carry-other-key = “{ $title }” is “{ $now }” here, not “{ $key }”.
+carry-unknown = The other document’s bibliography doesn’t have { $keys } either.
+cli-carry-confirm = To do this, add --confirm { $token }
+cli-carry-undo = To take it back: ibis bib undo { $file } { $token }
+home-carry = Bring Citations from Another Text…
+home-carry-help = After you paste a paragraph from another text, add the papers it cites and fix keys that name another paper here.
+home-carry-ask = Which text did you copy from? Ibis looks for lines with citations that stand in both.
+home-carry-found = { $count ->
+    [one] { $document }: 1 copied line
+   *[other] { $document }: { $count } copied lines
+}
+home-carry-file = The other text
+home-carry-no-file = Enter the full path of a LaTeX, Markdown or Typst file.
+home-carry-show = Show What Changes
+home-carry-show-help = See which papers and keys change. Nothing is written yet.
+home-carry-do = Bring Citations Along
+home-carry-do-help = Write both files as shown. One Undo takes everything back.
+home-carry-done = The copied lines in { $document } cite the right papers.
+home-carry-line = Line { $line }: { $after }
 # A report on a grant, compared with the papers Crossref lists for the award number.
 home-grant-report = Compare with a Grant…
 home-grant-report-help = See which papers that name a grant are missing from this document.
@@ -2726,7 +2770,6 @@ mcp-strict-help = Refuse losses, refusals or source problems.
 mcp-citation-hidden = This citation contains hidden characters and can’t be returned unchanged. Ask the user to fix the source or choose another output.
 mcp-add-instructions = Use add_reference to propose a new reference. Every addition needs the user's confirmation in Ibis.
 mcp-add-description = Propose a new reference by DOI, arXiv ID, ISBN, PubMed ID or CSL-JSON fields. Even a catalog match waits for confirmation in Ibis. Existing references never change.
-mcp-append-description = Propose a reference for a saved project's .bib file, unless its owner turned additions off. Use the exact project name and a ref from search. The user confirms in Ibis.
 mcp-duplicate-id = Duplicate request id
 mcp-cite-description = Cite refs from search, in order, with optional locators. Use the returned text unchanged and tell the user about notices, losses and warnings.
 
@@ -2946,6 +2989,12 @@ cli-add-undo = To undo: ibis undo { $addition }
 cli-add-group = only group libraries are open, and their members would see it. Name one with --library: { $ids }
 cli-add-choose = several works fit these words. Add the one you mean by its identifier:
     { $works }
+cli-change-ask = Make this change? [y/N]
+cli-change-say-yes = Nothing has changed yet. Add --yes to make this change.
+cli-change-not-made = Nothing was changed.
+cli-change-made = Done. To take it back: ibis undo { $undo }
+cli-change-partly = { $became } To take back what was done: ibis undo { $undo }
+cli-change-nothing = There is nothing to change.
 cli-undo-ask = Remove “{ $title }” from { $name }? [y/N]
 cli-undo-say-yes = this would remove “{ $title }” from { $name }. Add --yes to remove it.
 cli-grant-sends = Crossref gets the award number. The report stays on this computer.
@@ -4095,6 +4144,14 @@ ai-add-remove = Remove
 ai-add-keep-all = Keep All Verified
 ai-add-review-previous = Previous
 ai-add-review-next = Next
+ai-change-title = { $app } asks to change a document
+ai-change-message = { $title }. Nothing has changed yet.
+    { $change }
+ai-change-mcp-nothing = There is nothing to add. Tell the user that the project has it already.
+ai-change-mcp-unknown = Ibis can’t tell whether this change is in the document. Ask the user to look there.
+ai-change-no = Don’t Change
+home-change-made = Done: { $change }.
+ai-change-yes = Make This Change
 ai-add-confirm-title = { $app } wants to add a reference
 ai-add-confirm-message = This request hasn’t changed { $library }.
     Choosing Add creates a new entry for “{ $reference }”.

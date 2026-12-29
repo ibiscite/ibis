@@ -118,7 +118,7 @@ final class EngineClientTests: XCTestCase {
             *'"preview/words"'*|*'"preview/outline"'*)
               result='{"kind":"empty"}' ;;
             *'"preview/keys"'*)
-              result='{"kind":"keys","shortcuts":[{"id":"cite-page","key":{"key":"Return","modifiers":[]},"label":"Return","title":"Cite"}]}' ;;
+              result='{"kind":"keys","shortcuts":[{"id":"cite-page","key":{"key":"Return","modifiers":[]},"label":"Return","title":"Cite"},{"id":"open-preview","key":{"key":"Return","modifiers":["command"]},"label":"Command Return","title":"Open PDF"}]}' ;;
             *passages.pdf*)
               result='{"kind":"open","value":{"doc":3,"identity":"passages","handle_key":"passages","pages":9,"title":"Passages","menu":[{"action":"share","title":"Share","with":["none","text"]}],"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
             *'"preview/select"'*)
@@ -217,7 +217,7 @@ final class EngineClientTests: XCTestCase {
             request: PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("passages.pdf"))),
             connectedPicker: connected, citeAdded: { _ in added() })
         reader.open()
-        try await eventually { reader.isReady && !reader.commands.joined().isEmpty }
+        try await eventually { reader.isReady && reader.openKey != nil }
         return reader
     }
 
@@ -237,7 +237,8 @@ final class EngineClientTests: XCTestCase {
         XCTAssertTrue(reason.contains("selected passage"))
         reader.act(.open)
         try await eventually { reader.status != reason }
-        reader.run(share)
+        XCTAssertFalse(reader.allows(share))
+        reader.act(.share)
         XCTAssertEqual(reader.status, reason)
         reader.setSelection(nil)
         reader.run(share)
@@ -351,7 +352,7 @@ final class EngineClientTests: XCTestCase {
         view.mouseDown(with: try mouse(.leftMouseDown, in: view))
         reader.act(.share)
         view.removeFromSuperview()
-        XCTAssertFalse(reader.allows(.init(action: .copy, cites: false, needs: .text, title: "Copy")))
+        XCTAssertFalse(reader.allows(.init(action: .copy, title: "Copy", with: [.text])))
         reader.setSelection(passage())
         reader.cite()
         try await eventually(observed: reader.status) { reader.status == "cite 41" }

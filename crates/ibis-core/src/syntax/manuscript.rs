@@ -279,7 +279,7 @@ pub fn uncommented(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Optio
     let mut work = Work::new(text.len().max(marker::MAX_MARKER_BYTES), stop);
     let (masked, openers): (_, &[(&str, &str)]) = match kind {
         TextKind::Markdown | TextKind::Quarto => (mask_markdown(text, &mut work)?.0, &[("<!--", "-->")]),
-        TextKind::Latex => (mask_latex(text, &mut work, None)?, &[("%", "\n")]),
+        TextKind::Latex => (Tex::read(text, &mut work)?.text, &[("%", "\n")]),
         TextKind::Typst => (lex_typst(text, &mut work)?.masked, &[("//", "\n"), ("/*", "*/")]),
     };
     let mut bytes = text.as_bytes().to_vec();
