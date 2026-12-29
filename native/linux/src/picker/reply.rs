@@ -178,7 +178,7 @@ impl Picker {
                 .find(|b| b.id == "cmd-SearchFromScreen" && b.off.is_none())
         {
             self.press(
-                Drawn::new(&scene, self.clipboard_changes.get()),
+                Drawn::new(&scene, self),
                 PickerTouch::Button {
                     id: button.id.clone(),
                     on: None,
@@ -193,10 +193,7 @@ impl Picker {
             && !self.composing.get()
             && self.search.is_mapped()
         {
-            self.press(
-                Drawn::new(&scene, self.clipboard_changes.get()),
-                PickerTouch::Page { page: *page },
-            );
+            self.press(Drawn::new(&scene, self), PickerTouch::Page { page: *page });
         }
     }
 
@@ -464,10 +461,7 @@ impl Picker {
         clear(&self.notice);
         if let Some(say) = scene.says.first() {
             if say.kind == PickerSayKind::Offer {
-                self.press(
-                    Drawn::new(scene, self.clipboard_changes.get()),
-                    PickerTouch::Shown { say: say.id },
-                );
+                self.press(Drawn::new(scene, self), PickerTouch::Shown { say: say.id });
             }
             let line = bar();
             line.add_css_class("ibis-action-row");
@@ -480,7 +474,7 @@ impl Picker {
             self.actions(scene, &line, say.buttons.iter().chain(&say.close));
             if say.close.is_some() {
                 let weak = Rc::downgrade(self);
-                let at = Drawn::new(scene, self.clipboard_changes.get());
+                let at = Drawn::new(scene, self);
                 let say = say.id;
                 let state = Cell::new((false, false));
                 let update = Rc::new(move |hover: Option<bool>, focus: Option<bool>| {

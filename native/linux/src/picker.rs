@@ -101,17 +101,20 @@ impl Drop for Outside {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Drawn {
+    // Opening and scene numbers can both be reused after an engine restart.
+    connection: Option<u64>,
     opening: u64,
     scene: u64,
     clipboard: u64,
 }
 
 impl Drawn {
-    fn new(scene: &PickerScene, clipboard: u64) -> Self {
+    fn new(scene: &PickerScene, picker: &Picker) -> Self {
         Self {
+            connection: picker.process.borrow().as_ref().map(Process::id),
             opening: scene.opening,
             scene: scene.number,
-            clipboard,
+            clipboard: picker.clipboard_changes.get(),
         }
     }
 
@@ -204,10 +207,7 @@ fn only_close(layout: &str) -> &'static str {
 
 impl Picker {
     fn drawn(&self) -> Option<Drawn> {
-        self.scene
-            .borrow()
-            .as_deref()
-            .map(|scene| Drawn::new(scene, self.clipboard_changes.get()))
+        self.scene.borrow().as_deref().map(|scene| Drawn::new(scene, self))
     }
 
     fn close(&self) {

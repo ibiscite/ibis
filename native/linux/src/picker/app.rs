@@ -93,6 +93,7 @@ impl PickerApplication {
                         && window.window.is_visible()
                         && picker.outside.get() == 0
                         && let Some(at) = at
+                        && picker.process.borrow().as_ref().map(Process::id) == at.connection
                     {
                         picker.press(at, PickerTouch::Leave {});
                         if picker.opening.get() == Some(at.opening)
@@ -495,7 +496,7 @@ impl PickerApplication {
                 })
                 .await
                 else {
-                    return;
+                    break;
                 };
                 stream = next;
                 let Some(state) = owner.upgrade() else { return };
@@ -506,6 +507,12 @@ impl PickerApplication {
                     state.can_suggest_manuscript.set(saved.can_suggest_manuscript);
                     tray::settings(&saved);
                 }
+            }
+            if let Some(state) = owner.upgrade()
+                && state.tray_session.borrow().as_ref().map(Process::id) == Some(id)
+                && state.window.borrow().is_none()
+            {
+                state.follow_tray();
             }
         });
     }
@@ -578,7 +585,7 @@ impl PickerApplication {
                     owner.set_ai_additions(None);
                     owner.editor_changed(&app, None, &mut shown);
                 }
-                glib::timeout_future(Duration::from_secs(2)).await;
+                glib::timeout_future(ibis_link::RECONNECT_DELAY).await;
             }
         });
     }

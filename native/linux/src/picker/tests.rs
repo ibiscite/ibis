@@ -606,7 +606,12 @@ fn a_message_comes_and_goes_without_moving_the_search_or_the_citation() {
 fn return_variants_use_the_drawn_buttons_once_even_if_marked_repeatable() {
     use key_presses::{Shortcut, shortcut};
     let first = scene(7, 2);
-    let at = Drawn::new(&first, 0);
+    let at = Drawn {
+        connection: None,
+        opening: first.opening,
+        scene: first.number,
+        clipboard: 0,
+    };
     for (mods, id) in [
         (gdk::ModifierType::empty(), "Send"),
         (gdk::ModifierType::SHIFT_MASK, "Keep"),

@@ -532,7 +532,7 @@ impl Picker {
                     }
                 }
                 picker.press(
-                    Drawn::new(scene, picker.clipboard_changes.get()),
+                    Drawn::new(scene, &picker),
                     PickerTouch::Details {
                         reference: *reference,
                         control,

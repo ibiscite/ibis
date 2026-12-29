@@ -101,7 +101,7 @@ impl Picker {
         let key = keys::latin(key, code, mods);
         let drawn = self.scene.borrow();
         let Some(scene) = drawn.as_deref() else { return Proceed };
-        let at = Drawn::new(scene, self.clipboard_changes.get());
+        let at = Drawn::new(scene, self);
         let focus = self.search.root().and_then(|root| root.focus());
         let searching = focus
             .as_ref()
