@@ -382,7 +382,7 @@ fn extension() -> Vec<u8> {
         ("unlink-tracked", "word-pane-unlink-tracked"),
         ("unlink-confirm", "word-pane-unlink-confirm"),
         ("step-typed", "word-pane-find-typed"),
-        ("typed-none", "word-pane-typed-none"),
+        ("typed-none", "libreoffice-addon-typed-none"),
         ("typed-notes", "word-pane-action-typed-notes"),
         ("typed-changed", "word-pane-action-typed-changed"),
         ("typed-work-changed", "word-pane-action-typed-work-changed"),
