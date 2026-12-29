@@ -313,9 +313,14 @@ impl Session {
                             .and_then(crate::outputs::find)
                             .map(|f| f.forms.clone())
                             .unwrap_or_default(),
-                        locators: ibis_core::contract::LocatorTerm::ALL.into_iter().map(|term| ibis_core::contract::picker::PickerLocator {
-                            term, name: say(&crate::catalogue::id("locator",term)), short_name: say(&crate::catalogue::id("locator-short",term)),
-                        }).collect(),
+                        locators: ibis_core::contract::LocatorTerm::ALL
+                            .into_iter()
+                            .map(|term| ibis_core::contract::picker::PickerLocator {
+                                term,
+                                name: say(&crate::catalogue::id("locator", term)),
+                                short_name: say(&crate::catalogue::id("locator-short", term)),
+                            })
+                            .collect(),
                         tab_order: {
                             use ibis_core::contract::picker::PickerDetailControl::*;
                             vec![LocatorKind, LocatorValue, Prefix, Suffix, ShowAs]
@@ -476,8 +481,14 @@ impl Session {
             filters: vec![],
             clue: None,
             citation,
-            format: self.person.draft.style.as_deref().and_then(crate::outputs::find)
-                .map(|f| crate::picker::output_name(&f,language)).unwrap_or_else(||format.into()),
+            format: self
+                .person
+                .draft
+                .style
+                .as_deref()
+                .and_then(crate::outputs::find)
+                .map(|f| crate::picker::output_name(&f, language))
+                .unwrap_or_else(|| format.into()),
             format_button: None,
             search_tools: vec![],
             says,
@@ -490,7 +501,9 @@ impl Session {
             tour_step: None,
             announcement: None,
         };
-        if self.panel.is_none() { self.commands(&screen, &mut scene, &mut bindings); }
+        if self.panel.is_none() {
+            self.commands(&screen, &mut scene, &mut bindings);
+        }
         self.screens.back_mut().unwrap().bindings = bindings;
         scene
     }

@@ -77,13 +77,7 @@ macro_rules! spec {
     }
 }
 
-const fn row(
-    id: PickerActionId,
-    label: &'static str,
-    symbol: &'static str,
-    group: &'static str,
-    rank: u8,
-) -> Command {
+const fn row(id: PickerActionId, label: &'static str, symbol: &'static str, group: &'static str, rank: u8) -> Command {
     Command {
         id,
         label,
@@ -95,7 +89,7 @@ const fn row(
         shortcut: None,
         keys: NONE,
         repeat: false,
-        web:None,
+        web: None,
     }
 }
 ibis_core::picker_commands!(commands);

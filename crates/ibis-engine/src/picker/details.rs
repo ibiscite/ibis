@@ -1,8 +1,8 @@
 use super::*;
 use crate::PreparedCitation;
 use crate::service::verification::ConfirmedWork;
-use serde::{Serialize, Deserialize};
-use std::collections::{BTreeMap,BTreeSet};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn tidy(mut details: PickerDetails) -> PickerDetails {
     let keep = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
     details.locator = details.locator.filter(|locator| !locator.value.trim().is_empty());

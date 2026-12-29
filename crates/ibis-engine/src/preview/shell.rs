@@ -892,7 +892,7 @@ impl Shell {
                     (None, None, None, Some(peek.handoff(&mut target, revision, &anchor)?))
                 } else {
                     let picker = cx.picker.as_ref().ok_or(ErrorCode::BadInput)?;
-                    picker.check_row(revision,id)?;
+                    picker.check_row(revision, id)?;
                     (open.printed, None, open.words, None)
                 }
             }
@@ -1931,7 +1931,7 @@ impl View {
             .and_then(citable_label)
             .is_some();
         let current = self.place.unwrap_or(PreviewPlace { page, y: 0 });
-        let _ = places.remember_reader(&request,labeled,&info.revision,current);
+        let _ = places.remember_reader(&request, labeled, &info.revision, current);
     }
 
     /// The number a citation of `page` gives it. The PDF's own number stays.

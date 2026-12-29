@@ -169,7 +169,6 @@ impl Drop for Connection<'_> {
         self.stop_check();
         self.stop_loading();
         self.leave_editor();
-
     }
 }
 
@@ -213,7 +212,8 @@ impl<'a> Connection<'a> {
             preview: Default::default(),
             preview_picker_open: false,
             spotlight: crate::system_actions::Spotlight::default(),
-            sample:false, choose:None,
+            sample: false,
+            choose: None,
             samples: None,
             language: Language::default(),
             greeted: false,
@@ -240,7 +240,9 @@ impl<'a> Connection<'a> {
         let quote = self
             .quote_desktop()
             .and_then(|(changes, owner)| owner.quotes.recover_lock().deadline(changes));
-        quote.into_iter().chain(self.runner.as_ref().and_then(runner::Runner::deadline))
+        quote
+            .into_iter()
+            .chain(self.runner.as_ref().and_then(runner::Runner::deadline))
             .min()
     }
 
@@ -647,7 +649,10 @@ impl<'a> Connection<'a> {
                 // A changed format does not: the shown preview stops delivering, as for any
                 // format chosen in Settings while the picker is open.
                 if let Ok(settings) = self.owner().read().cites() {
-                    if let Some(runner)=&mut self.runner {runner.session.controls=settings.portable.picker_choices();runner.draw();}
+                    if let Some(runner) = &mut self.runner {
+                        runner.session.controls = settings.portable.picker_choices();
+                        runner.draw();
+                    }
                 }
                 saved.recent_copies = history.recent_copies(&self.settings);
                 Ok(saved)
@@ -884,26 +889,38 @@ impl<'a> Connection<'a> {
         mut request: PickerOpenRequest,
         asked: Option<crate::Asked>,
     ) -> Result<PickerOpenResult, EngineError> {
-        if let Some(practice)=request.practice.take(){
-            let samples=super::practice::samples()?;
-            let _speaking=self.speak_as(request.language)?;
+        if let Some(practice) = request.practice.take() {
+            let samples = super::practice::samples()?;
+            let _speaking = self.speak_as(request.language)?;
             self.stop_loading();
             self.stop_check();
             self.home.clear();
-            self.engine=samples;
-            self.selection=None;
-            self.sample=true;
-            self.choose=None;
-            self.citing=None;
-            self.target=None;
-            self.site=None;
-            self.writer_style=None;
-            self.runner=None;
-            let mut result=super::open_result(&self.settings,super::Destination::App{app:None,site:None},None,
-                Library::Read(None),request.language,super::next_offer());
+            self.engine = samples;
+            self.selection = None;
+            self.sample = true;
+            self.choose = None;
+            self.citing = None;
+            self.target = None;
+            self.site = None;
+            self.writer_style = None;
+            self.runner = None;
+            let mut result = super::open_result(
+                &self.settings,
+                super::Destination::App { app: None, site: None },
+                None,
+                Library::Read(None),
+                request.language,
+                super::next_offer(),
+            );
             result.status.clear();
-            result.format_scope.format=Some(practice.output.unwrap_or_else(||"apa".into()));
-            self.start_picker(&Opening{language:request.language,..Default::default()},&result);
+            result.format_scope.format = Some(practice.output.unwrap_or_else(|| "apa".into()));
+            self.start_picker(
+                &Opening {
+                    language: request.language,
+                    ..Default::default()
+                },
+                &result,
+            );
             self.library_for_picker(true);
             return Ok(result);
         }
@@ -955,17 +972,16 @@ impl<'a> Connection<'a> {
                 WriterBinding::Unverified
             }
         });
-        let selection= super::open_library_setting(&request, choice)?.map(|source| {
-                let mut selection = Selection::new(source, choice);
-                selection.explicit = request.file.is_some();
-                selection
-            });
+        let selection = super::open_library_setting(&request, choice)?.map(|source| {
+            let mut selection = Selection::new(source, choice);
+            selection.explicit = request.file.is_some();
+            selection
+        });
         let join = self
             .loading
             .as_ref()
             .is_some_and(|loading| loading.can_join(selection.as_ref(), request.reload));
         self.leave_editor();
-
 
         let _speaking = self.speak_as(request.language)?;
 
@@ -976,8 +992,8 @@ impl<'a> Connection<'a> {
             request.identity,
         );
         self.writer_style = writer_style.filter(|_| writer_binding.token().is_some());
-        self.sample=false;
-        self.choose=request.choose;
+        self.sample = false;
+        self.choose = request.choose;
         self.writer_binding = writer_binding;
         self.history_document = request.history_document;
 
@@ -991,7 +1007,10 @@ impl<'a> Connection<'a> {
         let library = selection.as_ref().map(|selection| selection.source.clone());
         let continuing = library == self.citing && (request.resume || request.reload);
         self.citing = library;
-        let library = if join { Library::Loading } else { self.read_library(selection.as_ref(), request.reload)?
+        let library = if join {
+            Library::Loading
+        } else {
+            self.read_library(selection.as_ref(), request.reload)?
         };
         let mut opening = Opening {
             language: request.language,

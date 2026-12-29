@@ -20,9 +20,9 @@ fn next_offer() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-pub(crate) mod links;
-pub(crate) mod details;
 mod add_page;
+pub(crate) mod details;
+pub(crate) mod links;
 
 pub mod assistant;
 
@@ -41,8 +41,6 @@ pub mod layout;
 mod near;
 pub(crate) mod pdf_places;
 mod practice;
-
-
 
 pub(crate) mod watches;
 mod words;
@@ -1274,7 +1272,6 @@ pub(crate) struct SearchPresentation<'a> {
     details: RowDetails,
     sort: PickerSort,
     context: recents::learning::Context<'a>,
-
 }
 
 impl From<RowDetails> for SearchPresentation<'_> {
@@ -1366,7 +1363,6 @@ pub(crate) fn search(
         details,
         sort,
         context,
-
     } = presentation;
     if typed.len() > 64 * 1024 {
         return Err(ErrorCode::BadInput.into());

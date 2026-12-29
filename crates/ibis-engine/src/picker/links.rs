@@ -1,5 +1,5 @@
 use super::*;
-use crate::request::{ItemSelector,ZoteroLinkRequest,ZoteroLinkTarget};
+use crate::request::{ItemSelector, ZoteroLinkRequest, ZoteroLinkTarget};
 use std::num::NonZeroU32;
 pub(super) fn link(record: &Record) -> Option<String> {
     let ids = ibis_core::identifier::of_record(record);
@@ -81,7 +81,6 @@ impl Links {
         };
         link(record)
     }
-
 }
 /// Where a reference's PDF opens: a Zotero link carries its page itself; a
 /// local file's page goes beside it, for the shell to open the way the

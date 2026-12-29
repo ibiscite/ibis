@@ -39,4 +39,3 @@ pub(super) fn paper(engine: &Engine, request: PickerPracticePaperRequest) -> Res
         references: Vec::new(),
     })
 }
-

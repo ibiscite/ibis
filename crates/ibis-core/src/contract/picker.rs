@@ -939,7 +939,6 @@ pub enum PasteUncertainty {
     NoAnswer,
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum DestinationSend {
@@ -1087,7 +1086,6 @@ pub struct PickerSearchHint {
     pub text: String,
 }
 
-
 /// A place on screen in the shell's own units, from its top left corner down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1177,7 +1175,6 @@ pub enum PickerStayRule {
     ChooserOpen,
     OwnWindowActive,
 }
-
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerAdditionReview {
@@ -1513,7 +1510,6 @@ macro_rules! action_ids {
 }
 picker_commands!(action_ids);
 
-
 /// A modifier held with a key. Chords list them in this order. `Alt` is the
 /// Option key on a Mac and `Command` is the Mac's ⌘; Windows and Linux bind
 /// no Super or Windows key.
@@ -1551,7 +1547,6 @@ pub enum PickerEmptyKind {
     Unreadable,
 }
 
-
 /// What the person may change about one reference in the citation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1586,7 +1581,6 @@ pub struct PickerEntry {
     /// The kind its locator field starts at: the saved one, else what suits the reference.
     pub locator_kind: LocatorTerm,
 }
-
 
 // The fields listed for each variant must agree before the newest queued
 // intent can replace the previous one. Commands, deliveries, relative moves
@@ -1650,7 +1644,6 @@ pub struct PickerResultAnnouncement {
     pub keep_count: bool,
     pub delay_ms: u32,
 }
-
 
 /// The open command panel. Its commands are the screen's sections; the papers it
 /// lies over stay here, so the list behind it need not change.
@@ -1819,8 +1812,6 @@ pub struct PickerPracticeOpenRequest {
     pub output: Option<String>,
 }
 
-
-
 /// The practice sheet in one output, as a document would have it.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1837,7 +1828,6 @@ pub struct PickerPracticePaper {
     /// Empty for keys: the editor builds the list itself.
     pub references: Vec<DocumentEntry>,
 }
-
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

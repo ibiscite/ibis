@@ -5,8 +5,6 @@
 //! as the citation holds it. Return sends every reference back with what the
 //! person changed about it, never with what the library says of it now.
 
-
-
 use crate::service::{CorrectedCite, Field};
 use crate::{Engine, outputs};
 use ibis_core::contract::picker::{PickerDetails, PickerEntry, PickerOver, PickerRow, PickerWordReference};
@@ -69,4 +67,3 @@ fn shown_as_held(cited: &[crate::service::CitedInField]) -> Option<(Snapshot, Ve
     let snapshot = Snapshot::new(read.records.into_iter().map(LibraryObject::Record).collect()).ok()?;
     Some((snapshot, names))
 }
-

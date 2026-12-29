@@ -4,7 +4,11 @@ impl Connection<'_> {
     pub(super) fn learn_project(&self) {
         let owner = self.owner();
         let loaded = owner.view();
-        if let Some(name) = self.runner.as_ref().map(|r|&r.scope).and_then(|scope| scope.project.as_deref())
+        if let Some(name) = self
+            .runner
+            .as_ref()
+            .map(|r| &r.scope)
+            .and_then(|scope| scope.project.as_deref())
             && let Ok(saved) = loaded.cites()
             && let Ok(writing) = settings::writings::find(saved, name)
             && let Some(path) = &writing.bibliography
@@ -13,7 +17,10 @@ impl Connection<'_> {
         }
     }
 
-    pub(super) fn format_choices(&self, saved: &settings::Settings) -> crate::picker::format_scope::PickerFormatChoices {
+    pub(super) fn format_choices(
+        &self,
+        saved: &settings::Settings,
+    ) -> crate::picker::format_scope::PickerFormatChoices {
         let history = self.history();
         let formats = history
             .formats

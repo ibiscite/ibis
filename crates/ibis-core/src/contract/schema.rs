@@ -40,10 +40,7 @@ mod tests {
             include_str!("../../../../plugins/word/taskpane.mjs"),
             include_str!("../../../../plugins/word/session.mjs")
         );
-        for (name, sent, least) in [
-            ("scene", fields(&schema), 4),
-
-        ] {
+        for (name, sent, least) in [("scene", fields(&schema), 4)] {
             let chains = page.split(|char: char| !(char.is_alphanumeric() || "_.?".contains(char)));
             let read: std::collections::BTreeSet<_> = chains
                 .flat_map(|chain| chain.split('.').zip(chain.split('.').skip(1)))

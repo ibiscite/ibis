@@ -18,7 +18,10 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
-pub enum PickerChoose { One, Many }
+pub enum PickerChoose {
+    One,
+    Many,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickedWork {
@@ -62,9 +65,13 @@ pub enum PickerTouch {
         on: Option<PickerSpot>,
     },
     /// An arrow in the list. Page keys send more steps.
-    Move { steps: i32 },
+    Move {
+        steps: i32,
+    },
     /// A row was clicked once.
-    Row { row: usize },
+    Row {
+        row: usize,
+    },
     /// Backspace in an empty search field.
     Backspace {},
     /// Fields of one reference, after each change.
@@ -77,30 +84,63 @@ pub enum PickerTouch {
     /// Cancel a waiting key without sending unfinished text.
     Composing {},
     /// Opening facts can arrive after the first scene.
-    Selected { text: String },
-    Cursor { before: String, after: String },
-    CitationHere { citation: String },
-    Browser { url: String },
-    Manager { zotero: super::settings::ZoteroPresence, previous: bool },
-    Shown { say: u64 },
-    Used { button: Option<String>, mouse: bool },
-    Drag { row: Option<usize>, provider: String },
+    Selected {
+        text: String,
+    },
+    Cursor {
+        before: String,
+        after: String,
+    },
+    CitationHere {
+        citation: String,
+    },
+    Browser {
+        url: String,
+    },
+    Manager {
+        zotero: super::settings::ZoteroPresence,
+        previous: bool,
+    },
+    Shown {
+        say: u64,
+    },
+    Used {
+        button: Option<String>,
+        mouse: bool,
+    },
+    Drag {
+        row: Option<usize>,
+        provider: String,
+    },
     /// Search inside a menu without replacing the search field.
-    Filter { text: String },
-    Mark { id: String },
+    Filter {
+        text: String,
+    },
+    Mark {
+        id: String,
+    },
     /// The style read from this pane's own document, including an unsaved one.
-    DocumentStyle { id: String },
+    DocumentStyle {
+        id: String,
+    },
     /// The same captured destination regained or lost paste capability.
     Front {
         paste_ready: bool,
         copy: Option<crate::destination::CopyReason>,
     },
     /// A reference was dragged this many places in the citation.
-    Reorder { reference: usize, steps: i32 },
+    Reorder {
+        reference: usize,
+        steps: i32,
+    },
     /// The page shown in the reader, to cite it.
-    Page { page: PickerReaderPage },
+    Page {
+        page: PickerReaderPage,
+    },
     /// A file or text was dropped on the window.
-    Drop { what: PickerDropped },
+    Drop {
+        what: PickerDropped,
+    },
     /// Another window has the focus now.
     Leave {},
 }
@@ -374,8 +414,13 @@ pub struct PickerTaskNews {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "task", rename_all = "kebab-case")]
 pub enum PickerTask {
-    Chosen { works: Vec<PickedWork> },
-    Drag { provider: String, content: super::picker::PickerDragResult },
+    Chosen {
+        works: Vec<PickedWork>,
+    },
+    Drag {
+        provider: String,
+        content: super::picker::PickerDragResult,
+    },
     Reload {},
     ResetPosition {},
     Capture {

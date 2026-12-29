@@ -1,15 +1,20 @@
 //! One plan for the footer and the held write, and one vocabulary for its outcome.
 use super::{Bibliography, WriterBinding};
-#[derive(Debug,Clone,Copy,PartialEq,Eq)]
-pub(super) enum Dispatch {Written, Declined, Stopped, Held}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Dispatch {
+    Written,
+    Declined,
+    Stopped,
+    Held,
+}
 
 use crate::citations::{SessionError, SessionId};
 use crate::grants::Grants;
 use crate::{Engine, settings};
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend,
-    PasteUncertainty, PickerDeliverRequest, PickerDeliverResult, PickerEditorDelivery, PickerFix, PickerOver,
-    PickerWordReference, WordInsertion, WordRefusal,
+    DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend, PasteUncertainty,
+    PickerDeliverRequest, PickerDeliverResult, PickerEditorDelivery, PickerFix, PickerOver, PickerWordReference,
+    WordInsertion, WordRefusal,
 };
 use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
 use ibis_core::contract::{ClipboardContent, EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};

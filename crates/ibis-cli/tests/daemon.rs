@@ -3846,10 +3846,7 @@ fn picker_connections_answer_the_shell_methods_and_refuse_the_rest() {
         for method in ShellMethod::ALL {
             let answered = matches!(
                 method,
-                ShellMethod::Hello
-                    | ShellMethod::Open
-                    | ShellMethod::PracticePaper
-                    | ShellMethod::WelcomeStep
+                ShellMethod::Hello | ShellMethod::Open | ShellMethod::PracticePaper | ShellMethod::WelcomeStep
             );
             assert_eq!(
                 code(&mut engine, method.as_str()) != UNKNOWN,

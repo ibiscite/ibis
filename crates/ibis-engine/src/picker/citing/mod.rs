@@ -11,14 +11,14 @@ pub(super) mod delivery;
 mod draft;
 mod field;
 pub(super) mod known;
+mod menu;
 #[cfg(test)]
 mod random;
+mod reader;
 #[cfg(test)]
 mod tests;
 mod view;
 mod wire;
-mod menu;
-mod reader;
 use menu::Menu;
 
 use delivery::{Delivery, Front, Order, Outcome, Way};
@@ -37,7 +37,7 @@ use std::sync::Arc;
 const SCREENS: usize = 64;
 
 pub(crate) struct Session {
-    reader:Option<(ibis_core::contract::picker::PickerRow,PickerDetails)>,
+    reader: Option<(ibis_core::contract::picker::PickerRow, PickerDetails)>,
     pub opening: u64,
     language: Language,
     pub person: Person,
@@ -181,9 +181,12 @@ impl Session {
             next_screen: 1,
             held: None,
             delivery: Delivery::Idle,
-            reader:None,
+            reader: None,
             last_order: 0,
-            menu: None, controls: Default::default(), stays: false, fixed_style: false,
+            menu: None,
+            controls: Default::default(),
+            stays: false,
+            fixed_style: false,
             panel: None,
             kind: None,
             notice: None,
@@ -191,8 +194,14 @@ impl Session {
         }
     }
 
-    pub(in crate::picker) fn picked(&self)->Vec<ibis_core::contract::picking::PickedWork> {
-        self.citation().iter().map(|c|ibis_core::contract::picking::PickedWork{item:c.row.id.clone(),cite:c.row.cite.clone()}).collect()
+    pub(in crate::picker) fn picked(&self) -> Vec<ibis_core::contract::picking::PickedWork> {
+        self.citation()
+            .iter()
+            .map(|c| ibis_core::contract::picking::PickedWork {
+                item: c.row.id.clone(),
+                cite: c.row.cite.clone(),
+            })
+            .collect()
     }
 
     pub(in crate::picker) fn delivery_draft(&self) -> PickerDraft {
@@ -403,7 +412,9 @@ impl Session {
         match press {
             Press::StartOver => {
                 self.edit(Edit::Take(screen.added.clone()), out);
-                if screen.typing == self.person.field.number() { self.clear_search(out); }
+                if screen.typing == self.person.field.number() {
+                    self.clear_search(out);
+                }
             }
             Press::Formats(query) => out.push(Out::Formats(query)),
             Press::Commands => self.menu = Some(Menu::Commands(String::new())),
@@ -412,9 +423,11 @@ impl Session {
                 Some(Menu::Formats(_)) => out.push(Out::Formats(query)),
                 None => (),
             },
-            Press::Mark(id) => if let Some(Menu::Formats(menu)) = &mut self.menu {
-                menu.preferred_selection = id.strip_prefix("style-").map(str::to_owned);
-            },
+            Press::Mark(id) => {
+                if let Some(Menu::Formats(menu)) = &mut self.menu {
+                    menu.preferred_selection = id.strip_prefix("style-").map(str::to_owned);
+                }
+            }
             Press::Remember(id) => out.push(Out::Remember(id)),
             Press::Command(id) => self.run_command(id, out),
             Press::Add | Press::Cite(_) => self.take(screen, press, out),
@@ -587,7 +600,11 @@ impl Session {
                 let order = self.person.draft.order();
                 self.edit(Edit::Order { order, keep }, out);
             }
-            Press::Style(style) => if !self.fixed_style { self.edit(Edit::Style(style), out) },
+            Press::Style(style) => {
+                if !self.fixed_style {
+                    self.edit(Edit::Style(style), out)
+                }
+            }
             Press::AcceptChanged(occurrence) => {
                 if let Some(Standing::Changed(row)) = self.known.standing_of(occurrence)
                     && self.person.draft.accept(occurrence, &row.clone())

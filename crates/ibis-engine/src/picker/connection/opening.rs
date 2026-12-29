@@ -108,5 +108,4 @@ impl<'a> Connection<'a> {
         self.language = language;
         Ok(crate::catalogue::speak(language))
     }
-
 }

@@ -111,33 +111,56 @@ impl Runner {
                         cancel.cancel();
                     }
                 }
-                Out::Task(task) => if let Ok(id)=task_id(){ self.task(id,task); },
+                Out::Task(task) => {
+                    if let Ok(id) = task_id() {
+                        self.task(id, task);
+                    }
+                }
                 Out::Formats(query) => {
                     let owner = cx.owner();
                     let loaded = owner.read();
                     if let Ok(saved) = loaded.cites() {
                         let current = self.session.current_style();
-                        let menu = crate::picker::format_scope::menu(cx.language,
-                            &PickerFormatMenuRequest { revision:self.session.opening, query, selection:None },
-                            cx.format_choices(saved), &self.scope, current, saved, false);
+                        let menu = crate::picker::format_scope::menu(
+                            cx.language,
+                            &PickerFormatMenuRequest {
+                                revision: self.session.opening,
+                                query,
+                                selection: None,
+                            },
+                            cx.format_choices(saved),
+                            &self.scope,
+                            current,
+                            saved,
+                            false,
+                        );
                         self.session.show_formats(menu);
                     }
                 }
                 Out::Remember(format) => {
-                    let change = PickerChangeFormatRequest::Remember {expected:self.scope.clone(),format:format.clone()};
-                    match crate::picker::change_format(change,&cx.owner(),cx.target.as_ref(),cx.site.as_ref()) {
+                    let change = PickerChangeFormatRequest::Remember {
+                        expected: self.scope.clone(),
+                        format: format.clone(),
+                    };
+                    match crate::picker::change_format(change, &cx.owner(), cx.target.as_ref(), cx.site.as_ref()) {
                         Ok(scope) => {
                             self.scope = scope;
-                            let mut front=self.session.known.front.clone();
-                            front.format=Some(format.clone());
-                            self.format=crate::outputs::find(&format).map(|f|crate::picker::output_name(&f,cx.language)).unwrap_or(format);
-                            self.step(cx,Input::Front(front));
+                            let mut front = self.session.known.front.clone();
+                            front.format = Some(format.clone());
+                            self.format = crate::outputs::find(&format)
+                                .map(|f| crate::picker::output_name(&f, cx.language))
+                                .unwrap_or(format);
+                            self.step(cx, Input::Front(front));
                         }
-                        Err(_) => self.session.notice=Some(crate::catalogue::say(cx.language,"picker-format-save-failed",&[])),
+                        Err(_) => {
+                            self.session.notice =
+                                Some(crate::catalogue::say(cx.language, "picker-format-save-failed", &[]))
+                        }
                     }
                 }
                 Out::Save(draft) => {
-                    if !cx.sample && cx.choose.is_none() && !cx.memory_only_draft && cx.history().enabled(&cx.settings) {
+                    if !cx.sample && cx.choose.is_none() && !cx.memory_only_draft && cx.history().enabled(&cx.settings)
+                    {
                         let _ = cx.drafts.save(cx.citing.as_ref(), &draft);
                     }
                 }
@@ -172,17 +195,24 @@ impl Runner {
             return None;
         }
         if cx.sample || cx.choose.is_some() {
-            if !self.session.still_offered(&order) {return None;}
-            let draft=self.session.delivery_draft();
-            let task=if cx.sample {
-                PickerTask::PracticeComplete {citation:self.session.known.citation_now()?.shown.text.clone(),items:draft.items.into_iter().map(|i|i.item).collect()}
+            if !self.session.still_offered(&order) {
+                return None;
+            }
+            let draft = self.session.delivery_draft();
+            let task = if cx.sample {
+                PickerTask::PracticeComplete {
+                    citation: self.session.known.citation_now()?.shown.text.clone(),
+                    items: draft.items.into_iter().map(|i| i.item).collect(),
+                }
             } else {
-                let works=self.session.picked();
-                if works.is_empty() || cx.choose==Some(PickerChoose::One) && works.len()!=1 {return None;}
-                PickerTask::Chosen{works}
+                let works = self.session.picked();
+                if works.is_empty() || cx.choose == Some(PickerChoose::One) && works.len() != 1 {
+                    return None;
+                }
+                PickerTask::Chosen { works }
             };
-            self.task(task_id().ok()?,task);
-            self.receipt(cx,order.id,Outcome::Arrived);
+            self.task(task_id().ok()?, task);
+            self.receipt(cx, order.id, Outcome::Arrived);
             return Some(());
         }
         let _turn = match &cx.access {
@@ -358,10 +388,10 @@ fn task_id() -> Result<DeliveryId, EngineError> {
 
 impl Connection<'_> {
     pub(super) fn reader_changed(&mut self) {
-        if let Some(mut r)=self.runner.take() {
+        if let Some(mut r) = self.runner.take() {
             r.step(self, Input::Reader);
             r.draw();
-            self.runner=Some(r);
+            self.runner = Some(r);
         }
     }
 
@@ -370,7 +400,11 @@ impl Connection<'_> {
         let history = self.history();
         history.picked.library(self.citing.as_ref());
         let app = self.target.as_ref().map(AppId::normalized);
-        let recent = if self.sample {vec![]}else{history.refs.lock().ids(app.as_deref())};
+        let recent = if self.sample {
+            vec![]
+        } else {
+            history.refs.lock().ids(app.as_deref())
+        };
         let saved = settings::load(&self.settings);
         let choices = saved.cites().map(|s| s.portable.picker_choices()).unwrap_or_default();
         let presentation = opening.presentation.clone().unwrap_or_default();
@@ -379,8 +413,7 @@ impl Connection<'_> {
             .copy
             .or_else(|| self.opening_paste_refusal(result.paste_enabled))
             .or_else(|| (!presentation.paste_ready).then_some(CopyReason::PasteUnavailable));
-        let format = self.writer_style.clone()
-            .or_else(|| result.format_scope.format.clone());
+        let format = self.writer_style.clone().or_else(|| result.format_scope.format.clone());
         let name = result
             .formats
             .iter()
@@ -404,8 +437,8 @@ impl Connection<'_> {
             ..Default::default()
         };
         let mut session = citing::Session::new(result.revision, opening.language, recent);
-        session.controls=choices;
-        session.fixed_style=pane || self.writer_style.is_some();
+        session.controls = choices;
+        session.fixed_style = pane || self.writer_style.is_some();
         session.step(Input::Front(front));
         let status = result.status.clone();
         let mut sent = None;
@@ -437,7 +470,9 @@ impl Connection<'_> {
                     selected: false,
                 });
             }
-        } else if !self.sample && self.choose.is_none() && !self.memory_only_draft
+        } else if !self.sample
+            && self.choose.is_none()
+            && !self.memory_only_draft
             && opening.restore
             && history.enabled(&self.settings)
             && let Some((draft, _, unknown)) = self.drafts.unsent(

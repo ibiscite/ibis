@@ -1,7 +1,10 @@
 //! A short sample of the searches the person can try instead.
 use super::*;
 #[derive(Clone)]
-pub(super) struct Picked {pub item:ItemRef,pub group:Option<String>}
+pub(super) struct Picked {
+    pub item: ItemRef,
+    pub group: Option<String>,
+}
 use crate::service::SearchResult;
 use ibis_core::search::{
     normalize,
