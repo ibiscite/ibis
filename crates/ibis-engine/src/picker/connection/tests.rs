@@ -3208,7 +3208,12 @@ fn a_damaged_delivery_record_brings_the_citation_back_with_a_warning() {
     // Once the person has done something, they have seen it.
     assert!(picker.act(PickerIntent::Preview).screen.notice.is_some());
     let typed = picker.act(PickerIntent::Type { query: "island".into() });
-    assert!(typed.screen.notice.is_none_or(|notice| !notice.text.contains("Check the document")));
+    assert!(
+        typed
+            .screen
+            .notice
+            .is_none_or(|notice| !notice.text.contains("Check the document"))
+    );
 }
 
 #[test]

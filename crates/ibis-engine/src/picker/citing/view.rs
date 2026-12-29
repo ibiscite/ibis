@@ -1,0 +1,316 @@
+//! The screen: what the person did together with what Ibis knows, and what a press on it does.
+use super::Session;
+use super::delivery::Arrives;
+use super::field::{Choice, Pick};
+use super::known::{Asked, CitationAsked, Found, Rows, Standing};
+use ibis_core::contract::picker::{PickerDetails, PickerPreviewResult, PickerRow, PickerSection, PickerStatus};
+use ibis_core::contract::{Fingerprint, ItemRef};
+use std::sync::Arc;
+
+pub(in crate::picker) struct Screen {
+    pub shown: Shown,
+    pub text: String,
+    pub sections: Vec<PickerSection>,
+    pub marked: Option<ItemRef>,
+    /// The citation as it would be made, the shelf first.
+    pub citation: Vec<Cite>,
+    /// How it reads. The one before stays until this one is written.
+    pub written: Option<PickerPreviewResult>,
+    pub writing: bool,
+    pub status: Vec<PickerStatus>,
+    pub count_label: Option<String>,
+    pub empty: Option<String>,
+    pub hint: Option<String>,
+    /// The rows are for an earlier search.
+    pub searching: bool,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub keep_order: bool,
+}
+
+/// What a press on a screen needs to know about it.
+#[derive(Clone)]
+pub(in crate::picker) struct Shown {
+    pub number: u64,
+    /// The typing it was drawn for.
+    pub typing: u64,
+    /// The words that found its papers.
+    pub words: String,
+    pub picks: Arc<Vec<Arc<Pick>>>,
+    pub marked: Option<usize>,
+    /// The marked paper is only typed, and stands last in the citation.
+    pub marked_typed: bool,
+    /// An order that may have arrived.
+    pub unknown: Option<u64>,
+    pub added: Vec<u64>,
+    pub offer: Option<Offer>,
+}
+
+/// What a press that cites would take. Two are the same only when all of it is: a page or
+/// signal typed later is the one thing that may differ, so it is not in here.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::picker) struct Offer {
+    pub works: Vec<Work>,
+    /// None while it isn't written yet, or can't be. It can be put on the shelf even so.
+    pub arrives: Option<Arrives>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::picker) struct Work {
+    pub item: ItemRef,
+    pub cite: Fingerprint,
+}
+
+impl Work {
+    pub fn of(row: &PickerRow) -> Self {
+        Self {
+            item: row.id.clone(),
+            cite: row.cite.clone(),
+        }
+    }
+}
+
+/// A reference of the citation: one on the shelf, or one that is only typed.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::picker) enum Token {
+    Added(u64),
+    Typed(Work),
+}
+
+#[derive(Clone)]
+pub(in crate::picker) struct Cite {
+    pub token: Token,
+    pub row: PickerRow,
+    pub details: PickerDetails,
+    /// Ibis read the page from a highlight, and nobody typed one.
+    pub page_proposed: bool,
+}
+
+impl Cite {
+    pub fn occurrence(&self) -> Option<u64> {
+        match self.token {
+            Token::Added(occurrence) => Some(occurrence),
+            Token::Typed(_) => None,
+        }
+    }
+}
+
+impl Session {
+    /// The paper marked in the list: the chosen one while the list has it. When the person
+    /// typed on and it is gone, the first match; when only the library changed, none.
+    fn marked(&self, rows: &Rows) -> Option<usize> {
+        let field = &self.person.field;
+        let part = field.parts().last()?;
+        let place = |pick: &Pick| rows.picks.iter().position(|row| row.row.id == pick.row.id);
+        match &part.choice {
+            // The recent papers of an empty search wait to be pointed at.
+            None => rows.first().filter(|_| !part.text.trim().is_empty()).map(|_| 0),
+            Some(choice) => {
+                let moved_on = matches!(choice, Choice::Chosen { words, .. } if *words != rows.words);
+                place(choice.pick()).or_else(|| rows.first().filter(|_| moved_on).map(|_| 0))
+            }
+        }
+    }
+
+    /// The citation: the shelf, then what each finished part of the search names, then
+    /// the marked paper of the last part.
+    pub(super) fn citation(&self) -> Vec<Cite> {
+        let person = &self.person;
+        let mut cites: Vec<Cite> = Vec::new();
+        for item in &person.draft.items {
+            let row = match self.known.standing_of(item.occurrence) {
+                Some(Standing::Same(row)) => Some(row),
+                _ => item.row.as_ref(),
+            };
+            if let Some(row) = row {
+                cites.push(Cite {
+                    token: Token::Added(item.occurrence),
+                    row: row.clone(),
+                    details: item.kept.details.clone(),
+                    page_proposed: item.kept.page_proposed,
+                });
+            }
+        }
+        let Some(rows) = self.known.rows_now(person) else {
+            return cites;
+        };
+        let parts = person.field.parts();
+        let nothing = Found::default();
+        for (at, part) in parts.iter().enumerate() {
+            let found = rows.part(at).unwrap_or(&nothing);
+            if let Some(list) = &found.list {
+                for pick in list.iter().filter(|pick| !part.removed.contains(&pick.row.id)) {
+                    typed(&mut cites, pick, found, true);
+                }
+                continue;
+            }
+            let marked = || Some(&rows.picks[self.marked(rows)?]);
+            let pick = if at + 1 == parts.len() {
+                marked()
+            } else {
+                part.choice.as_ref().map(Choice::pick)
+            };
+            if let Some(pick) = pick.filter(|pick| !part.removed.contains(&pick.row.id)) {
+                let own = part.page_for.as_ref().is_none_or(|owner| *owner == pick.row.id);
+                typed(&mut cites, pick, found, own);
+            }
+        }
+        cites
+    }
+
+    /// Why nothing can be cited now although something is typed or on the shelf.
+    pub(super) fn blocked(&self) -> bool {
+        let person = &self.person;
+        let shelf = person
+            .draft
+            .items
+            .iter()
+            .any(|item| !matches!(self.known.standing_of(item.occurrence), Some(Standing::Same(_))));
+        let Some(rows) = self.known.rows_now(person) else {
+            return true;
+        };
+        let parts = person.field.parts();
+        shelf
+            || parts.iter().enumerate().any(|(at, part)| {
+                let last = at + 1 == parts.len();
+                // A finished part that is empty names nothing, and asks for nothing.
+                !part.text.trim().is_empty()
+                    && rows.part(at).is_none_or(|found| {
+                        found.unresolved && (last || part.choice.is_none())
+                            || last && found.list.is_none() && self.marked(rows).is_none()
+                    })
+            })
+    }
+
+    /// What a press that cites would take now. None while it isn't settled or there is nothing.
+    pub(super) fn offer(&self) -> Option<Offer> {
+        if self.known.searching(&self.person, self.language) || self.blocked() {
+            return None;
+        }
+        let cites = self.citation();
+        let works: Vec<_> = cites.iter().map(|cite| Work::of(&cite.row)).collect();
+        (!works.is_empty()).then(|| Offer {
+            works,
+            arrives: self.arrives(cites),
+        })
+    }
+
+    /// The question for the citation as it stands, once its papers are settled.
+    pub(super) fn citation_asked(&self, cites: Vec<Cite>) -> Option<CitationAsked> {
+        let draft = &self.person.draft;
+        let front = &self.known.front;
+        Some(CitationAsked {
+            cites: cites.into_iter().map(Asked).collect(),
+            format: draft.style.clone().or_else(|| front.format.clone())?,
+            locale: front.locale.clone(),
+            keep_order: draft.keep_order,
+            language: self.language,
+            library: self.known.library?,
+            spent: self.known.spent,
+        })
+        .filter(|asked| !asked.cites.is_empty())
+    }
+
+    /// Nothing goes out while an order is on its way, or may have arrived.
+    fn arrives(&self, cites: Vec<Cite>) -> Option<Arrives> {
+        let asked = self.citation_asked(cites).filter(|_| self.sent().is_none())?;
+        let citation = self.known.citation_for(&asked)?.as_ref().ok()?;
+        let shares = crate::outputs::find(&asked.format).is_some_and(|output| output.exports_records);
+        let (plan, live) = self.known.front.plan(self.language, citation.editable, shares);
+        Some(Arrives {
+            format: asked.format,
+            app: plan.target_label,
+            action: plan.action,
+            reason: plan.reason,
+            live,
+            left_out: citation.left_out(live).cloned(),
+        })
+    }
+
+    /// Whether the citation for the papers there are now is still being written.
+    pub(super) fn writing(&self) -> bool {
+        let settled = !self.known.searching(&self.person, self.language) && !self.blocked();
+        settled
+            && self
+                .citation_asked(self.citation())
+                .is_some_and(|asked| self.known.citation_for(&asked).is_none())
+    }
+
+    pub(super) fn screen(&self, number: u64) -> Screen {
+        let person = &self.person;
+        let shown = self.known.rows_shown().and_then(|rows| rows.as_ref().ok());
+        let marked = shown.and_then(|rows| self.marked(rows));
+        let picks = shown.map(|rows| rows.picks.clone()).unwrap_or_default();
+        let citation = self.citation();
+        let marked_typed = marked.is_some_and(|at| {
+            let typed = Token::Typed(Work::of(&picks[at].row));
+            citation.last().is_some_and(|cite| cite.token == typed)
+        });
+        let written = (!citation.is_empty()).then(|| self.known.citation_now()).flatten();
+        let refused = self
+            .citation_asked(citation.clone())
+            .and_then(|asked| self.known.citation_for(&asked)?.as_ref().err());
+        let status = self.failure().into_iter().chain(refused);
+        Screen {
+            text: person.field.text().to_owned(),
+            sections: shown.map(|rows| rows.sections.clone()).unwrap_or_default(),
+            marked: marked.map(|at| picks[at].row.id.clone()),
+            written: written.map(|written| written.shown.clone()),
+            writing: self.writing(),
+            status: status
+                .chain(shown.into_iter().flat_map(|rows| &rows.status))
+                .cloned()
+                .collect(),
+            count_label: shown.and_then(|rows| rows.count_label.clone()),
+            empty: shown.and_then(|rows| rows.empty.clone()),
+            hint: shown.and_then(|rows| rows.hint.clone()),
+            searching: self.known.searching(person, self.language),
+            can_undo: !person.undo.is_empty(),
+            can_redo: !person.redo.is_empty(),
+            keep_order: person.draft.keep_order,
+            shown: Shown {
+                number,
+                typing: person.field.number(),
+                words: shown.map(|rows| rows.words.clone()).unwrap_or_default(),
+                picks,
+                marked,
+                marked_typed,
+                unknown: self.unknown(),
+                added: person.draft.order(),
+                offer: self.offer(),
+            },
+            citation,
+        }
+    }
+}
+
+/// Put a typed paper in the citation. One that is there already takes the page typed for
+/// it, where it has none of its own and stands there once.
+fn typed(cites: &mut Vec<Cite>, pick: &Pick, found: &Found, own: bool) {
+    let locator = found.locator.clone().filter(|_| own);
+    let prefix = found.prefix.clone().filter(|_| own);
+    let mut there = cites.iter_mut().filter(|cite| cite.row.id == pick.row.id);
+    if let Some(cite) = there.next() {
+        if there.next().is_none() {
+            if locator.is_some() && (cite.details.locator.is_none() || cite.page_proposed) {
+                cite.details.locator = locator;
+                cite.page_proposed = false;
+            }
+            if cite.details.prefix.is_none() {
+                cite.details.prefix = prefix;
+            }
+        }
+        return;
+    }
+    let page_proposed = locator.is_none() && pick.page.is_some();
+    cites.push(Cite {
+        token: Token::Typed(Work::of(&pick.row)),
+        row: pick.row.clone(),
+        details: PickerDetails {
+            locator: locator.or_else(|| pick.page.clone()),
+            prefix,
+            ..PickerDetails::default()
+        },
+        page_proposed,
+    });
+}

@@ -24,6 +24,7 @@ pub(super) mod again;
 mod drag;
 mod enter;
 mod notice;
+pub(super) use notice::left_out;
 mod online;
 pub(crate) mod palette;
 pub(crate) mod peek;
@@ -36,7 +37,7 @@ use notice::{NoticeCandidates, NoticeOpening, NoticeProjection};
 pub use notice::{NoticeMemory, today};
 use suggestion::{SuggestionCard, SuggestionRead};
 
-fn tidy(mut details: PickerDetails) -> PickerDetails {
+pub(super) fn tidy(mut details: PickerDetails) -> PickerDetails {
     let keep = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
     details.locator = details.locator.filter(|locator| !locator.value.trim().is_empty());
     details.prefix = keep(details.prefix);
@@ -120,7 +121,7 @@ struct DetailRow {
 
 /// Compare the words independently of the library: it may no longer hold
 /// the original paper. A partly typed page still belongs to that paper.
-fn detail_words(text: &str, labels: &[(String, LocatorTerm)]) -> String {
+pub(super) fn detail_words(text: &str, labels: &[(String, LocatorTerm)]) -> String {
     let text = text.trim();
     let text = text
         .rsplit_once(',')
@@ -4349,7 +4350,7 @@ impl PickerSession {
 }
 
 /// Films, songs and broadcasts are cited by time and laws by section; the rest start at a page.
-fn locator_kind(row: &PickerRow, details: &PickerDetails) -> LocatorTerm {
+pub(super) fn locator_kind(row: &PickerRow, details: &PickerDetails) -> LocatorTerm {
     if let Some(locator) = &details.locator {
         return locator.term;
     }

@@ -456,7 +456,7 @@ pub(super) fn ai_additions(language: Language, count: usize) -> Option<PickerNot
 /// Why the preview lacks something the person typed, or has the same year
 /// twice, in one line. `live` is a citation Word keeps up to date: the document
 /// gives it its number and its year letter, so neither is missing there.
-pub(super) fn left_out(language: Language, citation: &PreparedCitation, live: bool) -> Option<String> {
+pub(in crate::picker) fn left_out(language: Language, citation: &PreparedCitation, live: bool) -> Option<String> {
     let result = citation.result();
     let numbered = result.notices.contains(&Notice::ReferenceEntry);
     let typed = |loss: &&Loss| {

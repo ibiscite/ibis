@@ -24,6 +24,8 @@ mod actions;
 mod add_page;
 mod announcements;
 pub mod assistant;
+#[allow(dead_code, reason = "the picker moves to it now")]
+mod citing;
 pub(crate) mod commands;
 pub mod connection;
 pub(crate) mod correction;
