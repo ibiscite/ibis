@@ -593,6 +593,17 @@ end run
         Some(format!("field {index} of text object of {kind} {note} of d"))
     }
 
+    #[test]
+    fn no_script_compares_text_among_words_own_terms() {
+        for source in [include_str!("desktop.rs"), include_str!("desktop/mac/read.rs")] {
+            let mut in_word = false;
+            for line in source.lines().map(str::trim) {
+                in_word = line == "tell application \"Microsoft Word\"" || in_word && line != "end tell";
+                assert!(!(in_word && line.starts_with("considering ")), "{line}");
+            }
+        }
+    }
+
     // An empty range's content is missing value in Word; it is read as "".
     const PLAIN: &str = r#"
 on shownText(v)
@@ -600,7 +611,14 @@ on shownText(v)
   return v
 end shownText"#;
 
+    // Word has words of its own for case and hyphens: inside a `tell` to Word
+    // such a comparison does not even compile, and nothing of the script runs.
     const BOUND_DOCUMENT: &str = r#"
+on isSame(a, b)
+  considering case, diacriticals, hyphens, punctuation and white space
+    return a is b
+  end considering
+end isSame
 on checkBoundDocument(d, expectedPath)
   if expectedPath is "" then return
   tell application "Microsoft Word" to set observedPath to full name of d
@@ -1574,9 +1592,7 @@ on writeField{index}(d, args)
         set content of field code of {field} to code
       on error whyNot number whyNumber
         -- Only Ibis's own text goes back, never words typed meanwhile.
-        considering case, diacriticals, hyphens, punctuation and white space
-          if (content of result range of {field}) is txt then set content of result range of {field} to oldText
-        end considering
+        if my isSame(content of result range of {field}, txt) then set content of result range of {field} to oldText
         error whyNot number whyNumber
       end try
     end if
