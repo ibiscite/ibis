@@ -46,6 +46,10 @@ pub(crate) enum Step {
     Repair {
         key: String,
     },
+    /// Copied lines in a document, and the references they brought to the list.
+    Carry {
+        document: PathBuf,
+    },
     /// References added to Zotero, which has their changes, by journal ID.
     Zotero {
         library: LibraryId,
