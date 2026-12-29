@@ -825,6 +825,7 @@ pub(super) struct Scanned {
 
 /// One citation the window lists, in document order.
 pub(crate) struct DocumentCitation {
+    #[allow(dead_code, reason = "the page review may be removed")]
     pub(crate) quoted_page: bool,
     /// For an explicit local comparison. Never included in the window's citation rows.
     pub(crate) quote: Option<String>,
@@ -998,8 +999,6 @@ pub(crate) struct DocumentCheck {
     pub online: Option<OnlineDocument>,
     pub citations: Vec<DocumentCitation>,
     pub additions_file: Option<PathBuf>,
-    /// Reference sets saved beside the document, to offer a comparison with.
-    pub saved_sets: Vec<PathBuf>,
     /// The `[cite: …]` marks, with what each may stand for.
     pub marks: Vec<OpenMark>,
 }
@@ -1054,16 +1053,19 @@ impl Engine {
     /// files the manuscript names (else the open library), and lists the
     /// citations it read in document order.
     pub(crate) fn check_with_links(&self, path: &Path, cancel: &Cancellation) -> Result<DocumentCheck, EngineError> {
-        self.check_with_links_against(path, None, cancel)
+        self.check_with_links_against(path, None, cancel, |_, _| Ok(()))
+            .map(|(check, ())| check)
     }
 
     /// The same check, also against the reference set at `set`.
-    pub(crate) fn check_with_links_against(
+    pub(crate) fn check_with_links_against<T>(
         &self,
         path: &Path,
         set: Option<&Path>,
         cancel: &Cancellation,
-    ) -> Result<DocumentCheck, EngineError> {
+        // Offers use the library that did the check. A headless read needs no discovery.
+        after: impl FnOnce(&Engine, &DocumentCheck) -> Result<T, EngineError>,
+    ) -> Result<(DocumentCheck, T), EngineError> {
         let found = self.bibliography_for_check(path, cancel)?;
         let help_from = self.library_beside(&found)?;
         let own_bibliography::Bibliography {
@@ -1082,11 +1084,6 @@ impl Engine {
         let manuscript_marks = manuscript
             .filter(|scan| !scan.manuscript.marks.is_empty())
             .map(|scan| (scan.state.clone(), scan.manuscript.marks.clone()));
-        let saved_sets = if manuscript.is_some_and(|scan| !scan.manuscript.citations.is_empty()) {
-            checker.sets_beside(path, set, cancel)?
-        } else {
-            Vec::new()
-        };
         let set = match set {
             Some(_) if manuscript.is_none() => return Err(error(ErrorCode::BadInput)),
             Some(set) => Some(self.read_set(set, &mut scanned, cancel)?),
@@ -1110,14 +1107,15 @@ impl Engine {
             .checked(scanned, set, &request, help_from.as_deref(), cancel)?
             .value;
         result.note_unread_bibliography(&failed);
-        Ok(DocumentCheck {
+        let check = DocumentCheck {
             result,
             online,
             citations,
             additions_file,
-            saved_sets,
             marks,
-        })
+        };
+        let offers = after(checker, &check)?;
+        Ok((check, offers))
     }
 
     /// Only an explicit local check reads source code. Never discover a

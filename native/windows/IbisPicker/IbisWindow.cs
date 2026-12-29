@@ -630,7 +630,7 @@ public sealed partial class IbisWindow : Window
             var button = new AppBarButton { Label = action.Label, Icon = action.Target switch
             {
                 HomeTargetCheckDocument => new SymbolIcon(Symbol.Find),
-                HomeTargetCompareReply => new SymbolIcon(Symbol.Find),
+                HomeTargetWithFile => new SymbolIcon(Symbol.Find),
                 HomeTargetOpenDocument => new SymbolIcon(Symbol.OpenFile),
                 HomeTargetReveal => new SymbolIcon(Symbol.Folder),
                 _ => null,
@@ -760,18 +760,18 @@ public sealed partial class IbisWindow : Window
         }
     }
 
-    private async Task<HomeResult?> JobAsync(PickerEngine client, HomeWork work, string? libraryFile = null)
+    private async Task<HomeResult?> JobAsync(PickerEngine client, HomeWork work, string? libraryFile = null, Action<HomeJobState>? preparing = null, bool fromLibrary = false)
     {
         var token = closing.Token;
         var source = libraryGeneration;
-        bool Switched() => source != libraryGeneration && work is HomeWorkLibraryChange or HomeWorkCard or HomeWorkExportReferences
+        bool Switched() => source != libraryGeneration && (fromLibrary || work is HomeWorkLibraryChange or HomeWorkCard or HomeWorkExportReferences
             or HomeWorkReviewBibliography { View: not null } or HomeWorkCopyCitation or HomeWorkOpenReference
-            or HomeWorkCheckLibrary or HomeWorkSaveRevision or HomeWorkAbility;
+            or HomeWorkSaveRevision or HomeWorkAbility);
         await client.EnsureSubscribedAsync(token);
         if (Switched()) return null;
         using var cancel = new CancellationTokenSource();
         cancelJob = cancel;
-        if (work is HomeWorkCheckDocument or HomeWorkRecheckDocument or HomeWorkCompareReply or HomeWorkUndoRename)
+        if (work is HomeWorkCheckDocument or HomeWorkRecheckDocument or HomeWorkUndoRename)
             ClearFindings();
         bool showedDocument = false;
         void Draw(HomeJobState state)
@@ -783,6 +783,7 @@ public sealed partial class IbisWindow : Window
                 showedDocument = true;
             }
             if (state.Running) JobStatus.Text = state.Status;
+            if (state.Running && state.Result is HomeResultCard) preparing?.Invoke(state);
             canCancel = state.Cancellable;
             RefreshControls();
         }
@@ -794,7 +795,7 @@ public sealed partial class IbisWindow : Window
         if (job.Result is null)
             ShowProblem(job.Status);
         // The new report takes the place of the one its action came from.
-        if (work is (HomeWorkOffered or HomeWorkAnswered) && job.Result is HomeResultReport) ClearFindings();
+        if (!fromLibrary && work is (HomeWorkOffered or HomeWorkAnswered) && job.Result is HomeResultReport) ClearFindings();
         if (job.Result is HomeResultReport { Report.Tools: { } checkedTools })
         {
             tools = checkedTools;

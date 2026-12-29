@@ -582,6 +582,9 @@ pub struct AbilityRequest {
     /// Never accepted over the wire or serialized into a request.
     #[serde(skip)]
     pub(crate) quotation: Option<Box<crate::abilities::Quotation>>,
+    /// A local file offered beside the document, kept behind the window’s offer.
+    #[serde(skip)]
+    pub(crate) second: Option<PathBuf>,
     /// The public address to check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -614,6 +617,7 @@ impl AbilityRequest {
             items: Vec::new(),
             document: None,
             quotation: None,
+            second: None,
             url: None,
             publish: false,
             answers: Default::default(),

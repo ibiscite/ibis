@@ -3,28 +3,68 @@
 //! or ask for a change that was not offered. A new fix is a new `Target`.
 
 use super::Words;
-use crate::Engine;
 use crate::request::{AbilityRequest, BibRequest, CitedAs};
 use crate::write::bibtools::BibResult;
+use crate::{
+    Engine,
+    chosen::Chosen,
+    picker::connection::Selection,
+    settings::{LibrarySetting, Settings},
+};
 use ibis_core::contract::change::EntryFields;
 use ibis_core::contract::home::*;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId};
 use std::path::{Path, PathBuf};
+
+/// Remember both the choice (including local Zotero's profile) and what the
+/// window actually opened. A different file may now stand behind the same link.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Displayed {
+    selection: Selection,
+    pub(crate) real: Option<PathBuf>,
+    revisions: std::collections::BTreeMap<LibraryId, Fingerprint>,
+}
+
+impl Displayed {
+    pub(crate) fn read(engine: &Engine, source: &LibrarySetting, saved: Option<&Settings>) -> Option<Self> {
+        let real = match source {
+            LibrarySetting::Bibtex(path) => Some(Chosen::file(path).ok()?.into()),
+            _ => None,
+        };
+        let revisions = engine
+            .libraries()
+            .ok()?
+            .libraries
+            .into_iter()
+            .map(|info| (info.id, info.revision))
+            .collect();
+        Some(Self {
+            selection: Selection::new(source.clone(), saved),
+            real,
+            revisions,
+        })
+    }
+
+    pub(crate) fn chosen(&self, source: &LibrarySetting, saved: &Settings) -> bool {
+        self.selection == Selection::new(source.clone(), Some(saved))
+            && match source {
+                LibrarySetting::Bibtex(path) => {
+                    Chosen::file(path).is_ok_and(|file| self.real.as_deref() == Some(&*file))
+                }
+                _ => true,
+            }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Target {
     CheckDocument {
         path: String,
     },
-    CompareReply {
+    WithFile {
+        id: &'static str,
         path: String,
-    },
-    RevealReply {
-        path: String,
-    },
-    CopyReply {
-        text: String,
-        message: String,
+        extensions: &'static [&'static str],
     },
     OpenDocument {
         path: String,
@@ -35,8 +75,13 @@ pub(crate) enum Target {
     OpenLink {
         url: String,
     },
-    CheckLibrary,
+    LibraryReport {
+        id: &'static str,
+        displayed: Box<Displayed>,
+    },
+    #[allow(dead_code, reason = "its ability may be removed")]
     SaveRevision {
+        displayed: Box<Displayed>,
         key: String,
         confirm: Fingerprint,
         file: HomeSave,
@@ -48,15 +93,6 @@ pub(crate) enum Target {
         library: LibraryId,
         name: String,
         confirm: Option<Fingerprint>,
-    },
-    /// Check the document against a reference set saved beside it. Nothing is written.
-    CompareSet {
-        path: String,
-        set: PathBuf,
-    },
-    /// Look for the new pages of the document's quotations. Nothing is written.
-    PageReview {
-        path: String,
     },
     BackToCheck {
         path: String,
@@ -85,6 +121,7 @@ pub(crate) enum Target {
         entries: Vec<CitedAs>,
     },
     /// Give the entries of a `.bib` that have no citation key one each.
+    #[allow(dead_code, reason = "its ability may be removed")]
     GiveKeys {
         path: PathBuf,
     },
@@ -98,6 +135,7 @@ pub(crate) enum Target {
         path: PathBuf,
     },
     /// What a library check corrects in its own file.
+    #[allow(dead_code, reason = "its ability may be removed")]
     Correct {
         path: PathBuf,
         set: Vec<EntryFields>,
@@ -136,19 +174,13 @@ impl Target {
     pub(crate) fn shape(&self, offer: HomeOffer) -> HomeTarget {
         match self {
             Self::CheckDocument { path } => HomeTarget::CheckDocument { path: path.clone() },
-            Self::CompareReply { path } => HomeTarget::CompareReply {
+            Self::WithFile { path, extensions, .. } => HomeTarget::WithFile {
+                offer,
                 path: path.clone(),
-                extensions: crate::reviewer_reply::EXTENSIONS
-                    .iter()
-                    .map(|ext| (*ext).into())
-                    .collect(),
-            },
-            Self::CopyReply { text, message } => HomeTarget::CopyReply {
-                text: text.clone(),
-                message: message.clone(),
+                extensions: extensions.iter().map(|ext| (*ext).into()).collect(),
             },
             Self::OpenDocument { path } => HomeTarget::OpenDocument { path: path.clone() },
-            Self::Reveal { path } | Self::RevealReply { path } => HomeTarget::Reveal { path: path.clone() },
+            Self::Reveal { path } => HomeTarget::Reveal { path: path.clone() },
             Self::OpenLink { url } => HomeTarget::OpenLink { url: url.clone() },
             Self::Merge => HomeTarget::Merge {
                 extensions: vec!["bib".into()],
@@ -157,10 +189,8 @@ impl Target {
                 offer,
                 file: file.clone(),
             },
-            Self::CheckLibrary => HomeTarget::CheckLibrary {},
+            Self::LibraryReport { .. } => HomeTarget::LibraryReport { offer },
             Self::ZoteroCollection { .. }
-            | Self::CompareSet { .. }
-            | Self::PageReview { .. }
             | Self::BackToCheck { .. }
             | Self::Ability { .. }
             | Self::Carry { .. }
@@ -186,7 +216,8 @@ impl Target {
     pub(super) fn ends_report(&self) -> bool {
         matches!(
             self,
-            Self::Rename(_)
+            Self::WithFile { .. }
+                | Self::Rename(_)
                 | Self::FillMark(..)
                 | Self::Carry { confirm: Some(_), .. }
                 | Self::ZoteroCollection { confirm: Some(_), .. }
@@ -258,6 +289,9 @@ pub(super) fn revision() -> Result<u64, EngineError> {
 pub(super) struct Memory {
     /// The document last checked with Check Document, which may ask online services.
     pub online: Option<String>,
+    /// The selected document survives a report refresh. Only a new selection
+    /// or a closed session retires its file buttons.
+    pub files: Vec<(HomeOffer, Target)>,
     pub document: Option<Offers>,
     pub library: Option<Offers>,
     pub overview: Option<Offers>,
@@ -272,6 +306,7 @@ impl Memory {
             .flatten()
             .find(|offers| offers.revision == offer.revision)
             .and_then(|offers| Some((offers, offers.targets.get(offer.number)?)))
+            .filter(|(_, target)| !matches!(target, Target::WithFile { .. }))
     }
 
     /// The overview's actions. Reading the same ones again keeps their
@@ -279,7 +314,15 @@ impl Memory {
     pub(super) fn overview(&mut self, words: Words, targets: Vec<Target>) -> Result<Vec<HomeAction>, EngineError> {
         let revision = match &self.overview {
             Some(last) if last.targets == targets => last.revision,
-            _ => revision()?,
+            _ => {
+                let reports = |target: &&Target| matches!(target, Target::LibraryReport { .. });
+                if let Some(last) = &self.overview
+                    && !last.targets.iter().filter(reports).eq(targets.iter().filter(reports))
+                {
+                    self.library = None;
+                }
+                revision()?
+            }
         };
         let actions = targets
             .iter()

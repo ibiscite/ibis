@@ -63,7 +63,6 @@ pub mod kept;
 pub mod libreoffice;
 pub mod lyx;
 pub mod obsidian;
-pub mod reviewer_reply;
 pub mod trials;
 
 pub mod catalogue;

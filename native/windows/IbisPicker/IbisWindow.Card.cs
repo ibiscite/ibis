@@ -68,25 +68,63 @@ public sealed partial class IbisWindow
     private StackPanel InlineCard(HomeCard card)
     {
         var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
+        void Answer(CardAct act)
+        {
+            var revision = card.Revision;
+            _ = WhenFreeAsync(() => RunAsync(async client =>
+            {
+                var answer = await JobAsync(client, new HomeWorkCard(act, card.Base, []));
+                if (answer is HomeResultCard next && shownReport?.Card?.Revision == revision)
+                {
+                    card = next.Card;
+                    shownReport = shownReport with { Card = card };
+                }
+                else if (answer is HomeResultPage page && libraryPane == LibraryPaneKind.Card && ReferenceEquals(LibraryCard.Content, panel))
+                    card = page.Card;
+                else return;
+                Draw();
+            }));
+        }
         void Draw()
         {
             panel.Children.Clear();
             var heading = ReviewText(card.Heading);
             AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
             panel.Children.Add(heading);
+            if (card.Message is { } message) panel.Children.Add(ReviewText(message));
             foreach (var row in card.Rows)
             {
-                if (row.Tick is not { } tick) continue;
-                var check = CardCheck(row, tick, async act => await WhenFreeAsync(() => RunAsync(async client =>
+                if (row.Choice is { } choice)
                 {
-                    if (await JobAsync(client, new HomeWorkCard(act, card.Revision, [])) is HomeResultCard next
-                        && shownReport?.Card?.Revision == card.Revision)
+                    var menu = new ComboBox { ItemsSource = choice.Options, SelectedIndex = (int)choice.Selected };
+                    AutomationProperties.SetName(menu, card.Heading);
+                    menu.SelectionChanged += (_, _) =>
                     {
-                        card = next.Card;
-                        shownReport = shownReport with { Card = card };
-                        Draw();
-                    }
-                })));
+                        if (menu.SelectedIndex >= 0 && (ulong)menu.SelectedIndex != choice.Selected)
+                            Answer(new CardActChoose((ulong)menu.SelectedIndex, row.Id));
+                    };
+                    if (card.Focus == row.Id) menu.Loaded += (_, _) => menu.Focus(FocusState.Keyboard);
+                    panel.Children.Add(menu);
+                }
+                if (row.Heading is { } title) panel.Children.Add(ReviewText(title));
+                if (row.Action is { Target: HomeTargetOpenLink link } action)
+                {
+                    var open = new HyperlinkButton
+                    {
+                        Content = new TextBlock { Text = action.Label, TextWrapping = TextWrapping.Wrap },
+                        HorizontalContentAlignment = HorizontalAlignment.Left,
+                    };
+                    AutomationProperties.SetName(open, action.Label);
+                    open.Click += async (_, _) => await OpenLinkAsync(link.Url);
+                    panel.Children.Add(open);
+                }
+                if (row.Tick is not { } tick)
+                {
+                    if (row.Title is { } text) panel.Children.Add(ReviewText(text));
+                    foreach (var detail in row.Details ?? []) panel.Children.Add(ReviewText(detail));
+                    continue;
+                }
+                var check = CardCheck(row, tick, Answer);
                 if (card.Focus == row.Id) check.Loaded += (_, _) => check.Focus(FocusState.Keyboard);
                 panel.Children.Add(check);
             }
@@ -103,6 +141,14 @@ public sealed partial class IbisWindow
                 panel.Children.Add(save);
             }
         }
+        void OnActivated(object sender, WindowActivatedEventArgs args)
+        {
+            if (!busy && args.WindowActivationState != WindowActivationState.Deactivated
+                && libraryPane == LibraryPaneKind.Card && ReferenceEquals(LibraryCard.Content, panel))
+                Answer(new CardActRefresh());
+        }
+        panel.Loaded += (_, _) => Activated += OnActivated;
+        panel.Unloaded += (_, _) => Activated -= OnActivated;
         Draw();
         return panel;
     }
@@ -126,6 +172,13 @@ public sealed partial class IbisWindow
         AutomationProperties.SetLiveSetting(message, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         content.Children.Add(message);
         var next = new TaskCompletionSource<CardAct>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool waiting = false;
+        bool preparing = false;
+        void Edit(CardAct act)
+        {
+            if (waiting && !preparing) return;
+            if (next.TrySetResult(act) && preparing) cancelJob?.Cancel();
+        }
         var typed = new Dictionary<string, string>();
         var focus = card.Focus;
         void StartIn(CardRow row, Control control)
@@ -144,7 +197,7 @@ public sealed partial class IbisWindow
             }
             if (row.Tick is { } tick)
             {
-                var check = CardCheck(row, tick, act => next.TrySetResult(act));
+                var check = CardCheck(row, tick, Edit);
                 if (tick.Enabled && row.Input is null) StartIn(row, check);
                 panel.Children.Add(check);
             }
@@ -153,7 +206,11 @@ public sealed partial class IbisWindow
             if (row.Input is { } input)
             {
                 var box = new TextBox { Header = input.Label, Text = typed.GetValueOrDefault(row.Id, input.Value) };
-                box.TextChanged += (_, _) => typed[row.Id] = box.Text;
+                box.TextChanged += (_, _) =>
+                {
+                    typed[row.Id] = box.Text;
+                    if (preparing && row.Tick is { } current) Edit(new CardActSet(current.On, row.Id));
+                };
                 StartIn(row, box);
                 panel.Children.Add(box);
             }
@@ -164,8 +221,8 @@ public sealed partial class IbisWindow
                 bool open = more.Lines is not null;
                 var disclosure = new Expander { Header = more.Label, Content = lines, IsExpanded = open };
                 AutomationProperties.SetName(disclosure, $"{more.Label} {row.Title}");
-                disclosure.Expanding += (_, _) => { if (!open) next.TrySetResult(new CardActOpen(row.Id)); };
-                disclosure.Collapsed += (_, _) => { if (open) next.TrySetResult(new CardActOpen(row.Id)); };
+                disclosure.Expanding += (_, _) => { if (!open) Edit(new CardActOpen(true, row.Id)); };
+                disclosure.Collapsed += (_, _) => { if (open) Edit(new CardActOpen(false, row.Id)); };
                 panel.Children.Add(disclosure);
             }
             if (row.Action is { } action)
@@ -194,7 +251,6 @@ public sealed partial class IbisWindow
             if (button.Ask is not CardAskOpen { Extensions: var extensions }) next.TrySetResult(new CardActPress(button.Role));
             else if (PickLocalFile(extensions, button.Label) is { } file) next.TrySetResult(new CardActPress(button.Role, file));
         };
-        bool waiting = false;
         dialog.Closing += (_, args) =>
         {
             args.Cancel = waiting && source == libraryGeneration && !closing.IsCancellationRequested;
@@ -238,16 +294,22 @@ public sealed partial class IbisWindow
             while (await Task.WhenAny(shown, next.Task) != shown)
             {
                 waiting = true;
-                list.IsHitTestVisible = false;
                 dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
                 var act = await next.Task;
                 if (source != libraryGeneration) break;
+                next = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                var key = act is CardActPress ? card.Revision : card.Base;
+                var sent = typed.Select(text => new CardTyped(text.Key, text.Value)).ToArray();
                 var lost = act is CardActPress press ? Button(press.Button)?.Lost : null;
                 HomeResult? answer;
                 try
                 {
-                    answer = await JobAsync(client, new HomeWorkCard(act, card.Revision,
-                        typed.Select(text => new CardTyped(text.Key, text.Value)).ToArray()));
+                    answer = await JobAsync(client, new HomeWorkCard(act, key, sent), preparing: job =>
+                    {
+                        preparing = true;
+                        message.Text = job.Status;
+                        message.Visibility = Visibility.Visible;
+                    });
                 }
                 catch (Exception error) when (lost is not null && error is not PickerRequestException { ClosesConnection: false }
                     && PickerWindow.IsEngineError(error))
@@ -258,14 +320,18 @@ public sealed partial class IbisWindow
                     return;
                 }
                 if (source != libraryGeneration) break;
-                waiting = false;
-                list.IsHitTestVisible = true;
-                next = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                preparing = waiting = false;
+                if (next.Task.IsCompleted)
+                {
+                    Problem.IsOpen = false;
+                    continue;
+                }
                 if (answer is HomeResultCard updated)
                 {
                     card = updated.Card;
                     focus = card.Focus;
-                    typed.Clear();
+                    foreach (var field in sent)
+                        if (typed.GetValueOrDefault(field.Row) == field.Text) typed.Remove(field.Row);
                     DrawRows();
                 }
                 else if (answer is not null)

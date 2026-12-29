@@ -24,12 +24,9 @@ final class HomeStore: ObservableObject {
     var librarySelection: ItemRef? { chosen.count == 1 ? chosen.first : nil }
     @Published private(set) var libraryLoading = false
     /// Beside the list, or over it in a narrow window: one reference, or what Check Library found.
-    enum LibraryPane { case reference, check }
+    enum LibraryPane { case reference, check, card }
     @Published var libraryPane: LibraryPane?
-    @Published var ability: AbilityOffer?
-    @Published private(set) var shownRows: ShownRows?
-    private var abilityRunning = false
-    private var asked: AbilityOffer?
+    @Published private(set) var libraryCard: HomeCard?
     private var libraryTask: Task<Void, Never>?
     private var selectingAll = false
     private var pendingLibraryFiles: [HomeLibraryChange] = []
@@ -383,6 +380,7 @@ final class HomeStore: ObservableObject {
         libraryTask?.cancel()
         overviewTask?.cancel()
         dropTask?.cancel()
+        pendingEdits.removeAll()
         pendingLibraryFiles.removeAll()
         Task { [engine] in await engine.closeHome() }
     }
@@ -523,10 +521,26 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    /// Act on the card on screen. An older one does nothing.
+    private var pendingEdits: [HomeWork] = []
+
+    var preparingCard: Bool {
+        if case .card = job?.result { return job?.running == true }
+        return false
+    }
+
+    /// A press confirms exactly this revision. An edit can overtake a lookup.
     func answer(_ act: CardAct, typed: [String: String] = [:], revision: UInt64) {
-        guard card?.revision == revision else { return }
-        run(.card(act: act, revision: revision, typed: typed.map { CardTyped(row: $0.key, text: $0.value) }), in: .library)
+        guard let card else { return }
+        if case .press = act, card.revision != revision { return }
+        let work = HomeWork.card(act: act, revision: revision, typed: typed.map { CardTyped(row: $0.key, text: $0.value) })
+        if busy {
+            guard preparingCard else { return }
+            if case .press = act { return }
+            pendingEdits.append(work)
+            cancel()
+        } else {
+            run(work, in: .library)
+        }
     }
 
     private var recordReply: ((RecordForm?) -> Void)?
@@ -568,6 +582,7 @@ final class HomeStore: ObservableObject {
     private func resetSelection() {
         chosen = []
         libraryPane = nil
+        libraryCard = nil
     }
 
     func clearFilters() {
@@ -621,11 +636,9 @@ final class HomeStore: ObservableObject {
 
     func show(_ offer: AbilityOffer) {
         guard !busy else { return }
-        shownRows = nil
+        libraryCard = nil
         messages[.library] = nil
-        ability = offer
-        asked = nil
-        abilityRunning = true
+        libraryPane = .card
         run(.ability(id: offer.id, items: []), in: .library)
     }
 
@@ -633,13 +646,7 @@ final class HomeStore: ObservableObject {
     func start(_ offer: AbilityOffer, on items: [ItemRef]) {
         guard !busy else { return }
         messages[.library] = nil
-        asked = offer
         run(.ability(id: offer.id, items: items), in: .library)
-    }
-
-    func closeAbility() {
-        if abilityRunning { cancel() }
-        shownRows = nil
     }
 
     func selectAllLibraryItems() { readLibrary(all: true) }
@@ -805,7 +812,7 @@ final class HomeStore: ObservableObject {
                     overview = result
                     if pendingLibraryCheck, !busy, result.readAgainMs == nil {
                         pendingLibraryCheck = false
-                        if let check = result.actions.first(where: { $0.target == .checkLibrary }) {
+                        if let check = result.actions.first(where: { $0.isLibraryReport }) {
                             perform(check)
                         }
                     }
@@ -885,23 +892,25 @@ final class HomeStore: ObservableObject {
             }
         case let .checkDocument(path):
             run(.checkDocument(path: path))
-        case let .compareReply(extensions, path):
+        case let .withFile(extensions, offer, path):
             guard let window else { return }
             let panel = NSOpenPanel()
             panel.message = action.help
             panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
             panel.beginSheetModal(for: window) { [weak self] result in
                 guard let self, result == .OK, let file = panel.url, self.document?.path == path else { return }
-                self.run(.compareReply(path: path, reply: file.path), in: .thisDocument)
+                guard !self.busy else { return }
+                self.clearDocumentReport()
+                self.run(.answered(offer: offer, values: [RecordValue(id: "file", value: file.path)]), in: .thisDocument)
             }
-        case let .copyReply(message, text):
+        case let .copyText(message, text):
             messages[section] = write(text, html: nil, rtf: nil, token: ibis_native_begin(false))
                 ? message : PickerWords.text(.requestFailed)
         case let .merge(extensions):
             chooseFile(extensions: extensions) { [weak self] in self?.changeLibrary(.readMerge(path: $0)) }
         case let .openReference(item): openReference(item)
-        case .checkLibrary:
-            run(.checkLibrary)
+        case let .libraryReport(offer):
+            run(.offered(offer: offer), in: .library)
         }
     }
 
@@ -1047,7 +1056,7 @@ final class HomeStore: ObservableObject {
         }
         switch work {
         case .checkDocumentLocal: refreshing = true
-        case .checkDocument, .recheckDocument, .compareReply, .undoRename: clearDocumentReport()
+        case .checkDocument, .recheckDocument, .undoRename: clearDocumentReport()
         case .finishDocument, .exportDocument, .exportReferences, .saveRevision, .card(act: .press, revision: _, typed: _): savedFiles[destination] = nil
         default: break
         }
@@ -1089,6 +1098,7 @@ final class HomeStore: ObservableObject {
     private func complete(_ answer: HomeJobState, work: HomeWork, section destination: HomeSection,
                           checkOnlineAfterChoosing: Bool) {
         guard !retired else { return close() }
+        if !pendingEdits.isEmpty { return end(section: destination) }
         guard let result = answer.result else {
             if case .send = work {
                 sendEnded(nil, problem: answer.status.isEmpty ? nil : answer.status)
@@ -1165,9 +1175,9 @@ final class HomeStore: ObservableObject {
                 addingReference = false
                 card = next
             }
-        case let .rows(rows):
-            if ability == nil { ability = asked }
-            if ability != nil { shownRows = rows }
+        case let .page(next):
+            if case let .ability(_, items) = work, !items.isEmpty { libraryPane = .card }
+            if libraryPane == .card { libraryCard = next }
         case let .read(item): openPreview?(item)
         case let .recordProblems(form):
             recordReply?(form)
@@ -1185,7 +1195,7 @@ final class HomeStore: ObservableObject {
             libraryNotice = LibraryNotice(text: message, change: undo?.change, problem: problem)
             readOverview()
         }
-        if case .checkLibrary = work, case let .report(report) = result {
+        if destination == .library, case .offered = work, case let .report(report) = result {
             readOverview()
             messages[destination] = nil
             libraryPane = .check
@@ -1213,14 +1223,15 @@ final class HomeStore: ObservableObject {
     }
 
     private func end(section destination: HomeSection, reviewing report: HomeReport? = nil) {
-        abilityRunning = false
         recordReply = nil
         guard !retired else { return close() }
         busy = false
         refreshing = false
         job = nil
         task = nil
-        if let fixes = report?.fixes {
+        if !pendingEdits.isEmpty {
+            run(pendingEdits.removeFirst(), in: .library)
+        } else if let fixes = report?.fixes {
             preview(in: destination, fixes)
         } else if sharing?.again == true {
             prepareShare()
@@ -1301,5 +1312,12 @@ private extension HomeWork {
         case .prepareShare, .acknowledgeShare, .send: true
         default: false
         }
+    }
+}
+
+extension HomeAction {
+    var isLibraryReport: Bool {
+        if case .libraryReport = target { return true }
+        return false
     }
 }

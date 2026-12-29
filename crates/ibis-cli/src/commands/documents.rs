@@ -93,10 +93,28 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
         format!("ibis check --{} 10.5555/invented.1 < quotation.txt\n  ", ability.id)
     });
     let alternatives = ["library", "item"].into_iter().chain(quotation.map(|a| a.id));
-    let reply_conflicts = ["online", "set", "quotes"]
-        .into_iter()
-        .chain(quotation.map(|a| a.id))
-        .chain(["item", "library"]);
+    let mut sample = String::new();
+    let mut extra = String::new();
+    let mut companions = Vec::new();
+    for ability in ibis_engine::abilities::file_checks() {
+        if let Some(example) = ability.after_help {
+            sample.push_str(example);
+            sample.push_str("\n  ");
+        }
+        extra.push_str(&format!(", or plain text with --{}", ability.id));
+        let conflicts = ["online", "set", "quotes"]
+            .into_iter()
+            .chain(quotation.map(|a| a.id))
+            .chain(["item", "library"]);
+        companions.push(
+            Arg::new(ability.id)
+                .long(ability.id)
+                .value_name(ability.id.to_ascii_uppercase())
+                .value_parser(clap::value_parser!(PathBuf))
+                .conflicts_with_all(conflicts)
+                .help(ability.docs),
+        );
+    }
     let optional = quotation.into_iter().flat_map(|ability| {
         let confirm = format!("confirm-{}", ability.id);
         [
@@ -127,8 +145,7 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
          links, open-access), every open library (--library) or one DOI or link (--item). identifiers\n\
          and names suggest changes to a library and print a diff; nothing is written.\n\n\
          Examples:\n  \
-         ibis check revision.md --reply response.txt\n  \
-         ibis check thesis.md --file library.bib\n  \
+         {sample}ibis check thesis.md --file library.bib\n  \
          ibis check model.py --file library.bib\n  \
          ibis check thesis.tex --set references.json --quotes --json\n  \
          {examples}ibis check --online retractions --item 10.5555/invented.1\n  \
@@ -139,11 +156,9 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
             .value_name("MANUSCRIPT")
             .required_unless_present_any(alternatives)
             .value_parser(clap::value_parser!(PathBuf))
-            .help("A Markdown, Quarto, R Markdown, LaTeX, Typst, Word, OpenDocument, Python or Rust file, or plain text with --reply. Ibis never changes it."),
+            .help(format!("A Markdown, Quarto, R Markdown, LaTeX, Typst, Word, OpenDocument, Python or Rust file{extra}. Ibis never changes it.")),
     )
-    .arg(Arg::new("reply").long("reply").value_name("REPLY")
-        .value_parser(clap::value_parser!(PathBuf)).conflicts_with_all(reply_conflicts)
-        .help("Compare double-quoted sentences and line references in a reviewer reply with the manuscript. Both must be local UTF-8 text or Markdown files. Skips citation checks."))
+    .args(companions)
     .arg(flag("set", "SET_FILE").conflicts_with("online").value_parser(clap::value_parser!(PathBuf)))
     .arg(flag("citation", "KEY").requires("set"))
     .arg(flag("quotes", "").conflicts_with("online"))
