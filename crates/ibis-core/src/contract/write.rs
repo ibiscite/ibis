@@ -72,6 +72,8 @@ pub enum WriteProblem {
     MergeHalfway,
     /// The record of changes is a newer Ibis's, and this one can't follow it.
     NewerIbis,
+    /// Two others saved the file while Ibis wrote. Both versions are there.
+    OtherSave,
 }
 
 impl WriteProblem {
@@ -148,7 +150,12 @@ impl WriteProblem {
             | Self::MergeHalfway
             | Self::ZoteroWrite
             | Self::LookupUnavailable => R::Retry,
-            Self::Decided | Self::Cancelled | Self::FilesReplaced | Self::NoSafeRename | Self::NewerIbis => R::Close,
+            Self::Decided
+            | Self::Cancelled
+            | Self::FilesReplaced
+            | Self::NoSafeRename
+            | Self::NewerIbis
+            | Self::OtherSave => R::Close,
             Self::TooLarge | Self::Invalid | Self::LookupNotFound => R::EditInput,
             Self::LookupOff | Self::EditsDisabled => R::ReviewSettings,
             Self::NoTarget
