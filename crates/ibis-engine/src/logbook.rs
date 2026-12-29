@@ -263,8 +263,8 @@ impl State {
         *self == if back { Self::TakingBack } else { Self::Started }
     }
 
-    /// What a person is told of it.
-    fn claim(&self, spot: &str) -> Claim {
+    /// What a person is told of `edit` in `document`, in this state.
+    fn claim(&self, document: &Document, edit: &Edit) -> Claim {
         let (is, by) = match self {
             Self::Done => (Became::Done, None),
             Self::NotDone => (Became::NotDone, None),
@@ -275,8 +275,12 @@ impl State {
             Self::Left(Why::CantTell) => (Became::CantTell, None),
             Self::Planned | Self::Started | Self::TakingBack | Self::Unknown => (Became::Unknown, None),
         };
-        let spot = spot.to_owned();
-        Claim { spot, is, by }
+        Claim {
+            spot: edit.spot.clone(),
+            is,
+            by,
+            folder_asked: *self == Self::TakenBack && document.asks_folder(edit),
+        }
     }
 
     fn open(&self) -> bool {
@@ -305,6 +309,15 @@ impl Document {
             Self::Bib { path } => crate::write::place(path),
             #[cfg(test)]
             Self::Invented { path } => crate::write::place(path),
+        }
+    }
+
+    /// Whether taking `edit` back asks the texts in the document's folder.
+    fn asks_folder(&self, edit: &Edit) -> bool {
+        match self {
+            Self::Bib { .. } => bib::adds_entry(edit),
+            #[cfg(test)]
+            Self::Invented { .. } => false,
         }
     }
 
@@ -924,7 +937,7 @@ impl Logbook {
             )?;
         }
         for at in (0..steps.len()).rev() {
-            let going = &record.states[at];
+            let going = &record.states[at].clone();
             if !going.contains(&State::TakingBack) {
                 continue;
             }
@@ -936,8 +949,10 @@ impl Logbook {
                 permit.check().and_then(|()| cancel.check().map_err(cancelled))
             };
             let Err(error) = carrier.carry_out(&step.order(&permit, going), &check) else {
-                // Not written down, the next look finds it.
+                // Not written down, the next look finds it. The person is told now.
                 let _ = self.ended(&permit, State::Done);
+                let going = record.states[at].iter_mut().filter(|state| state.runs(true));
+                going.for_each(|state| *state = State::TakenBack);
                 continue;
             };
             // Without an answer it stays open, for the next look.
@@ -946,23 +961,30 @@ impl Logbook {
             };
             let came = came(going, &seen);
             let _ = self.became(&permit, |at| came[at].clone());
-            if came.contains(&State::TakenBack) {
+            record.states[at] = came;
+            if record.states[at].contains(&State::TakenBack) {
                 continue;
             }
             // Nothing was sent for the steps before it.
             for before in 0..at {
                 let _ = self.ended(&self::permit(id, &record, before, true), State::NotDone);
+                let going = record.states[before].iter_mut().filter(|state| state.runs(true));
+                going.for_each(|state| *state = State::Done);
             }
-            return Err(error);
+            if !record.states.iter().flatten().any(|state| *state == State::TakenBack) {
+                return Err(error);
+            }
+            break;
         }
         let _turn = self.turn();
         self.close(id);
-        let ended = self.record(id).unwrap_or(record);
-        let edits = ended.edits().zip(was.iter().flatten());
-        let claims = edits.filter(|((edit, _), was)| ours(edit, was));
-        let claims = claims.map(|((edit, state), _)| state.claim(&edit.spot)).collect();
-        if !ended.under_way() {
-            let mut ended = ended;
+        let documents = steps.iter().flat_map(|step| step.edits.iter().map(|_| &step.document));
+        let edits = record.edits().zip(was.iter().flatten()).zip(documents);
+        let edits = edits.filter(|(((edit, _), was), _)| ours(edit, was));
+        let claims = edits
+            .map(|(((edit, state), _), document)| state.claim(document, edit))
+            .collect();
+        if let Some(mut ended) = self.record(id).filter(|record| !record.under_way()) {
             ended.drop_text(State::stands);
             let _ = write(&self.place(id), &ended);
         }
