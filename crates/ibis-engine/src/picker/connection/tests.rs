@@ -2200,6 +2200,7 @@ fn text_size_commands_persist_without_changing_the_search() {
     ] {
         p.press(&scene, button(id), 0);
         scene = p.scene();
+        assert_eq!(scene.text_size, size);
         assert_eq!(settings::load(&rig.settings).settings.portable.text_size(), size);
         assert!(scene.field.set.is_none());
         assert_eq!(scene.citation.as_ref().unwrap().text, citation);
@@ -2340,7 +2341,9 @@ fn undo_library_uses_only_the_live_settings_receipt() {
     p.choose(&other);
     p.open(true);
     let switched = p.scene();
-    assert!(switched.buttons.iter().any(|b| b.id == "undo-library"));
+    assert_eq!(switched.library.as_deref(), Some("other"));
+    assert!(switched.says[0].buttons.iter().any(|id| id == "undo-library"));
+    assert!(switched.says[0].close.is_some());
     p.press(&switched, button("undo-library"), 1);
     let (_, tasks) = p.settle();
     assert!(tasks.iter().any(|t| matches!(t.task, PickerTask::Reload {})));
@@ -2573,7 +2576,7 @@ fn welcome_practice_keeps_the_page_and_returns_to_the_unfinished_search() {
 fn library_selection_says_use_references_and_only_returns_the_selected_work() {
     let rig = Switching::new();
     let mut p = books(&rig);
-    let opening = p.open_with(json!({"language":"en-US","choose":"one"}));
+    let opening = p.open_with(json!({"language":"en-US","choose":"many"}));
     p.type_in(opening, 1, "atlas");
     let shown = p.scene();
     assert!(
@@ -2747,7 +2750,7 @@ fn why_format_offers_a_reversible_pin_and_a_way_back_to_references() {
 fn removal_names_the_work_and_a_dismissed_undo_cannot_change_a_later_edit() {
     let rig = Switching::new();
     let mut p = books(&rig);
-    let opening = p.open(false);
+    let opening = p.open_with(json!({"language":"en-US","presentation":{"word_pane":true}}));
     p.type_in(opening, 1, "atlas, p. 9");
     let hit = p.scene();
     p.press(&hit, button("add"), 2);
@@ -2757,12 +2760,15 @@ fn removal_names_the_work_and_a_dismissed_undo_cannot_change_a_later_edit() {
     let receipt = removed.says.first().unwrap();
     assert!(receipt.text.contains("Island Atlas"));
     let undo = &receipt.buttons[0];
+    let deadline = p.picker.runner.as_ref().unwrap().deadline().unwrap();
     for paused in [true, false] {
         p.press(
             &removed,
             json!({"touch":"pause-notice","say":receipt.id,"paused":paused}),
             3,
         );
+        let after = p.picker.runner.as_ref().unwrap().deadline().unwrap();
+        assert_eq!(after > deadline + Duration::from_secs(30), paused);
     }
     p.press(&removed, button(undo), 3);
     let restored = p.scene();
@@ -3220,4 +3226,43 @@ fn a_moved_library_offers_locate_and_replace_and_keeps_typing() {
     assert!(matches!(tasks[0].task, PickerTask::LocateLibrary {}));
     assert_eq!(scene.field.typed, 1);
     assert!(scene.field.set.is_none());
+
+    // The pane may reload the selected source but never launch a chooser.
+    p.open_with(json!({"language":"en-US","presentation":{"word_pane":true}}));
+    let pane = p.scene();
+    let notice = pane.says.iter().find(|say| say.text.contains("atlas")).unwrap();
+    assert!(notice.id < (1 << 53));
+    assert_eq!(notice.buttons, ["cmd-Reload"]);
+    assert!(
+        pane.buttons
+            .iter()
+            .any(|b| b.id == "cmd-Reload" && b.symbol.as_deref() == Some("refresh"))
+    );
+    p.press(&pane, button(&notice.buttons[0]), 0);
+    let (_, tasks) = p.settle();
+    assert!(matches!(tasks[0].task, PickerTask::Reload {}));
+}
+
+#[test]
+fn a_manager_observation_requests_the_zotero_selection_only_before_typing() {
+    use crate::picker::citing::known::Fact;
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    let scene = p.scene();
+    // Exercise the live manager path with an offline library and no Zotero server.
+    p.picker.runner.as_mut().unwrap().session.zotero = true;
+    let manager = json!({"touch":"manager","zotero":"available","previous":false});
+    p.press(&scene, manager.clone(), 0);
+    assert!(matches!(
+        p.picker.runner.as_ref().unwrap().session.fact,
+        Some(Fact::Zotero(_))
+    ));
+    p.type_in(opening, 1, "atlas");
+    p.press(&scene, manager, 0);
+    assert!(!matches!(
+        p.picker.runner.as_ref().unwrap().session.fact,
+        Some(Fact::Zotero(_))
+    ));
+    assert_eq!(p.scene().field.typed, 1);
 }

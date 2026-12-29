@@ -86,6 +86,10 @@ pub(crate) fn apply_result_style(
             results.remove_css_class(class);
         }
     }
+    apply_text_size(window, size);
+}
+
+pub(super) fn apply_text_size(window: &impl IsA<gtk::Widget>, size: TextSize) {
     let class = match size {
         TextSize::Smaller => Some("ibis-text-smaller"),
         TextSize::Default => None,

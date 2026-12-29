@@ -252,6 +252,7 @@ fn allowed(frame: &Value) -> bool {
             p["what"]["touch"].as_str(),
             Some(
                 "document-style"
+                    | "pause-notice"
                     | "passage"
                     | "button"
                     | "mark"
@@ -267,7 +268,7 @@ fn allowed(frame: &Value) -> bool {
         ),
         Some(ShellMethod::Done) => {
             p["outcome"]["word"].is_null()
-                && (p["outcome"]["outcome"] == "done"
+                && (matches!(p["outcome"]["outcome"].as_str(), Some("done" | "failed"))
                     || p["outcome"]["outcome"] == "delivered"
                         && serde_json::from_value::<ibis_core::contract::picker::DeliveryEffect>(
                             p["outcome"]["effect"].clone(),
@@ -348,6 +349,17 @@ fn valid(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pane_receipts_and_refusals_cannot_supply_native_task_results() {
+        let touch = |kind| allowed(&json!({"method":"picker/press","params":{"what":{"touch":kind}}}));
+        assert!(touch("pause-notice"));
+        assert!(!touch("manager"));
+        let answer = |outcome| allowed(&json!({"method":"picker/done","params":{"outcome":outcome}}));
+        assert!(answer(json!({"outcome":"failed"})));
+        assert!(!answer(json!({"outcome":"chosen","path":"private"})));
+        assert!(!answer(json!({"outcome":"failed","word":{}})));
+    }
 
     #[test]
     fn revocation_after_enqueue_blocks_dispatch_only_for_the_revoked_grant() {

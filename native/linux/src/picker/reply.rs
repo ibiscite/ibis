@@ -52,9 +52,13 @@ impl Picker {
         }
         preview_window::picker_changed();
         if let Some(demo) = crate::demo_window::current() {
-            demo.observe(old.as_deref(), &scene);
+            demo.observe(&scene);
         }
-        if self.picker_size.replace(scene.size) != scene.size {
+        let resize = old.as_ref().is_none_or(|s| s.text_size != scene.text_size);
+        if resize && let Some(window) = self.search.root().and_downcast::<gtk::Window>() {
+            apply_text_size(&window, scene.text_size);
+        }
+        if self.picker_size.replace(scene.size) != scene.size || resize {
             self.fit_frame();
         }
         // A replacement engine has no record of the search still in GtkEntry.

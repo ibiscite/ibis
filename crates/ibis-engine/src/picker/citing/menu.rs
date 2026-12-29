@@ -334,9 +334,15 @@ impl Session {
             }
             let keys = self.controls.chords(id);
             let enabled = press.is_some();
+            let symbol = if self.known.front.pane {
+                spec.web_icon
+            } else {
+                Some(spec.symbol)
+            }
+            .map(str::to_owned);
             if let Some(button) = scene.buttons.iter_mut().find(|b| b.id == key) {
                 button.keys = keys;
-                button.symbol = Some(spec.symbol.into());
+                button.symbol = symbol;
                 button.checked = checked;
             } else {
                 let off = press.is_none().then(|| {
@@ -351,7 +357,7 @@ impl Session {
                 scene.buttons.push(PickerButton {
                     id: key.clone(),
                     label: label.clone(),
-                    symbol: Some(spec.symbol.into()),
+                    symbol,
                     short: spec.short.map(say),
                     description: None,
                     keys,

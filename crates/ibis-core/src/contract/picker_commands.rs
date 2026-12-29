@@ -7,13 +7,13 @@
 #[rustfmt::skip]
 macro_rules! picker_commands {
     ($emit:ident) => { $emit! {
-    FocusFooter => { "picker-native-focus-footer", symbol("arrow.down.to.line", "\u{E74B}", "go-bottom-symbolic"), "palette-citation", 0, keys: all(&["Shift+Tab"]),
+    FocusFooter => { "picker-native-focus-footer", symbol("arrow.down.to.line", "\u{E74B}", "go-bottom-symbolic"), "palette-citation", 0, web_icon: Some("chevron-down"), keys: all(&["Shift+Tab"]),
         existing: Some("focus-footer"), bind: |c| c.s.menu.is_none().then_some(Press::Cancel) }
-    Toggle => { "key-add-to-citation", symbol("plus.circle", "\u{E710}", "list-add-symbolic"), "palette-citation", 1, keys: all(&["Shift+Return"]),
+    Toggle => { "key-add-to-citation", symbol("plus.circle", "\u{E710}", "list-add-symbolic"), "palette-citation", 1, web_icon: Some("add"), keys: all(&["Shift+Return"]),
         existing: Some("add"), bind: |_| Some(Press::QuickAdd) }
-    Page [KeyPage, Citing, 0] => { "picker-native-edit-page", symbol("pencil", "\u{E70F}", "document-edit-symbolic"), "palette-citation", 2, keys: desktop(&["Command+l", "Alt+Return"], &["Control+l", "Alt+Return"]), web: Some(&["Control+l"]),
+    Page [KeyPage, Citing, 0] => { "picker-native-edit-page", symbol("pencil", "\u{E70F}", "document-edit-symbolic"), "palette-citation", 2, web_icon: Some("document-pdf"), keys: desktop(&["Command+l", "Alt+Return"], &["Control+l", "Alt+Return"]), web: Some(&["Control+l"]),
         bind: |c| c.screen.shown.target.clone().map(Press::OpenDetails) }
-    CitationDetails [KeyCitationDetails, Citing, 7] => { "picker-citation-details", symbol("quote.bubble", "\u{E8A5}", "text-x-generic-symbolic"), "palette-citation", 3,
+    CitationDetails [KeyCitationDetails, Citing, 7] => { "picker-citation-details", symbol("quote.bubble", "\u{E8A5}", "text-x-generic-symbolic"), "palette-citation", 3, web_icon: Some("document-search"),
         bind: |c| c.screen.shown.target.clone().map(Press::OpenDetails) }
     AddReference [KeyAddReference, Library, 4] => { "picker-add-reference", symbol("plus.rectangle.on.rectangle", "\u{E710}", "list-add-symbolic"), "palette-library", 37, keys: desktop(&["Command+n"], &["Control+n"]),
         desktop: true, bind: |c| c.library(), run: |_, out| out.push(Out::Task(PickerTask::Home { page: "add-reference".into() })) }
@@ -23,17 +23,17 @@ macro_rules! picker_commands {
         desktop: true, row: Some("quick-look"), bind: |c| c.file(Action::QuickLook) }
     OpenReference => { "palette-open-reference", symbol("arrow.up.right.square", "\u{E8E5}", "document-open-symbolic"), "palette-reference", 26, keys: desktop(&["Command+Return"], &["Control+Return"]), web: Some(&[]),
         desktop: true, row: Some("open-paper"), bind: |c| c.open(false) }
-    Format [KeyFormat, Citing, 1] => { PickerFix::ChooseFormat.label_id(), symbol("textformat", "\u{E8D2}", "preferences-desktop-font-symbolic"), "palette-citation", 6, keys: desktop(&["Shift+Command+f"], &["Control+Shift+f"]),
+    Format [KeyFormat, Citing, 1] => { PickerFix::ChooseFormat.label_id(), symbol("textformat", "\u{E8D2}", "preferences-desktop-font-symbolic"), "palette-citation", 6, web_icon: Some("text-font"), keys: desktop(&["Shift+Command+f"], &["Control+Shift+f"]),
         suggest: true, bind: |c| (!c.s.fixed_style).then(|| Press::Formats(String::new())) }
-    WhyFormat [KeyWhyFormat, Citing, 2] => { "picker-why-format", symbol("questionmark.circle", "\u{E9CE}", "help-about-symbolic"), "palette-citation", 7,
+    WhyFormat [KeyWhyFormat, Citing, 2] => { "picker-why-format", symbol("questionmark.circle", "\u{E9CE}", "help-about-symbolic"), "palette-citation", 7, web_icon: Some("info"),
         bind: |c| ((c.s.scope.is_some() && !c.s.fixed_style) || c.s.why.is_some()).then_some(Press::Command(c.id)), run: |s, out| if s.fixed_style { s.notice = s.why.clone() } else { out.push(Out::Formats(String::new())) } }
-    KeepOrder [KeyKeepOrder, Citing, 3] => { "picker-keep-my-order", symbol("arrow.up.arrow.down", "\u{E8CB}", "view-sort-ascending-symbolic"), "palette-citation", 8,
+    KeepOrder [KeyKeepOrder, Citing, 3] => { "picker-keep-my-order", symbol("arrow.up.arrow.down", "\u{E8CB}", "view-sort-ascending-symbolic"), "palette-citation", 8, web_icon: Some("checkmark"),
         existing: Some("order"), off: Some("picker-native-order-unavailable"), bind: |c| (c.screen.shown.added.len() > 1).then_some(Press::KeepOrder(!c.screen.keep_order)) }
-    Undo [KeyUndo, Citing, 8] => { "picker-undo", symbol("arrow.uturn.backward", "\u{E7A7}", "edit-undo-symbolic"), "palette-citation", 9, keys: desktop(&["Command+z"], &["Control+z"]),
+    Undo [KeyUndo, Citing, 8] => { "picker-undo", symbol("arrow.uturn.backward", "\u{E7A7}", "edit-undo-symbolic"), "palette-citation", 9, web_icon: Some("arrow-left"), keys: desktop(&["Command+z"], &["Control+z"]),
         existing: Some("undo"), off: Some("picker-native-nothing-to-undo"), bind: |c| c.screen.can_undo.then_some(Press::Undo) }
-    Redo [KeyRedo, Citing, 9] => { "picker-native-redo", symbol("arrow.uturn.forward", "\u{E7A6}", "edit-redo-symbolic"), "palette-citation", 10, keys: (&["Shift+Command+z"], &["Control+y"], &["Control+Shift+z"]),
+    Redo [KeyRedo, Citing, 9] => { "picker-native-redo", symbol("arrow.uturn.forward", "\u{E7A6}", "edit-redo-symbolic"), "palette-citation", 10, web_icon: Some("chevron-right"), keys: (&["Shift+Command+z"], &["Control+y"], &["Control+Shift+z"]),
         existing: Some("redo"), off: Some("picker-native-nothing-to-redo"), bind: |c| c.screen.can_redo.then_some(Press::Redo) }
-    StartOver [KeyStartOver, Citing, 10] => { "picker-native-start-over", symbol("trash", "\u{E74D}", "edit-clear-all-symbolic"), "palette-citation", 11,
+    StartOver [KeyStartOver, Citing, 10] => { "picker-native-start-over", symbol("trash", "\u{E74D}", "edit-clear-all-symbolic"), "palette-citation", 11, web_icon: Some("dismiss"),
         off: Some("picker-native-no-draft"), bind: |c| (!c.screen.shown.added.is_empty() || !c.screen.shown.words.is_empty()).then_some(Press::StartOver) }
     ReopenLast [KeyReopenLast, Citing, 11] => { "picker-reopen-last", symbol("clock.arrow.circlepath", "\u{E81C}", "document-open-recent-symbolic"), "palette-citation", 12, keys: desktop(&["Command+e"], &["Control+e"]),
         desktop: true, off: Some("picker-no-last"), bind: |c| c.reopen(true) }
@@ -45,7 +45,7 @@ macro_rules! picker_commands {
         desktop: true, off: Some("picker-no-list"), bind: |c| c.reopen(false) }
     RowMenu => { "picker-row-menu", symbol("ellipsis.circle", "\u{E712}", "view-more-symbolic"), "palette-reference", 13, keys: all(&["Shift+F10"]),
         desktop: true, existing: Some("row-menu"), bind: |c| (c.s.menu.is_none() && !c.screen.searching && c.screen.shown.marked.is_some()).then_some(Press::Cancel) }
-    ClearSearch [KeyClearSearch, Navigation, 0] => { PickerFix::ClearSearch.label_id(), symbol("xmark.circle", "\u{E894}", "edit-clear-symbolic"), "palette-citation", 14, keys: desktop(&[], &["Escape"]),
+    ClearSearch [KeyClearSearch, Navigation, 0] => { PickerFix::ClearSearch.label_id(), symbol("xmark.circle", "\u{E894}", "edit-clear-symbolic"), "palette-citation", 14, web_icon: Some("dismiss"), keys: desktop(&[], &["Escape"]),
         off: Some("picker-native-no-search"), bind: |c| (!c.screen.shown.words.is_empty()).then_some(Press::ClearSearch) }
     SuggestClipboard [KeySuggestClipboard, Navigation, 4] => { "picker-native-suggest-clipboard", symbol("doc.on.clipboard", "\u{E77F}", "edit-paste-symbolic"), "palette-citation", 55, desktop: true, bind: |c| c.library(), run: |_, out| out.push(Out::Task(PickerTask::Capture { source: PickerCapture::ClipboardMatch })) }
     SearchFromScreen [KeySearchFromScreen, Navigation, 1] => { "picker-native-search-from-screen", symbol("text.viewfinder", "\u{EE6F}", "edit-find-symbolic"), "palette-citation", 16, keys: desktop(&["Shift+Command+s"], &["Control+Shift+s"]), desktop: true, bind: |c| c.library(), run: |s, out| s.read_image(PickerCapture::Screen, out) }
@@ -72,13 +72,13 @@ macro_rules! picker_commands {
         suggest: true, desktop: true, bind: |c| c.simple(), run: |_, out| out.push(Out::Task(PickerTask::ChooseLibrary {})) }
     ChooseManuscript [KeyChooseManuscript, Library, 10] => { "picker-choose-manuscript", symbol("doc.text", "\u{E8A5}", "document-open-symbolic"), "palette-library", 72,
         desktop: true, bind: |c| (c.s.can_choose_document && c.s.person.field.is_empty() && c.s.sent().is_none() && c.s.correction.is_none() && c.s.refused.is_none() && !c.s.unsaved).then_some(Press::Command(c.id)), run: choose_manuscript }
-    Reload [KeyReload, Library, 3] => { PickerFix::ReloadLibrary.label_id(), symbol("arrow.clockwise", "\u{E72C}", "view-refresh-symbolic"), "palette-library", 31, keys: desktop(&["Command+r"], &["Control+r", "F5"]),
+    Reload [KeyReload, Library, 3] => { PickerFix::ReloadLibrary.label_id(), symbol("arrow.clockwise", "\u{E72C}", "view-refresh-symbolic"), "palette-library", 31, web_icon: Some("refresh"), keys: desktop(&["Command+r"], &["Control+r", "F5"]),
         bind: |c| c.simple(), run: |_, out| out.push(Out::Task(PickerTask::Reload {})) }
-    SortRelevance [KeySortRelevance, Library, 6] => { "picker-sort-by-relevance", symbol("arrow.up.arrow.down", "\u{E8CB}", "view-sort-descending-symbolic"), "palette-library", 41,
+    SortRelevance [KeySortRelevance, Library, 6] => { "picker-sort-by-relevance", symbol("arrow.up.arrow.down", "\u{E8CB}", "view-sort-descending-symbolic"), "palette-library", 41, web_icon: Some("search"),
         words: "picker-sort", suggest: true, bind: |_| Some(Press::Sort(PickerSort::Relevance)) }
-    SortYear [KeySortYear, Library, 7] => { "picker-sort-by-year", symbol("calendar", "\u{E787}", "x-office-calendar-symbolic"), "palette-library", 42,
+    SortYear [KeySortYear, Library, 7] => { "picker-sort-by-year", symbol("calendar", "\u{E787}", "x-office-calendar-symbolic"), "palette-library", 42, web_icon: Some("chevron-down"),
         words: "picker-sort", suggest: true, bind: |_| Some(Press::Sort(PickerSort::Year)) }
-    SortDateAdded [KeySortDateAdded, Library, 8] => { "picker-sort-by-date-added", symbol("clock", "\u{E823}", "document-open-recent-symbolic"), "palette-library", 43,
+    SortDateAdded [KeySortDateAdded, Library, 8] => { "picker-sort-by-date-added", symbol("clock", "\u{E823}", "document-open-recent-symbolic"), "palette-library", 43, web_icon: Some("chevron-down"),
         words: "picker-sort", suggest: true, bind: |_| Some(Press::Sort(PickerSort::DateAdded)) }
     CitedSinceOpening [KeyCitedSinceOpening, Library, 9] => { "picker-cited-since-opening", symbol("clock.arrow.circlepath", "\u{E81C}", "document-open-recent-symbolic"), "palette-library", 38,
         suggest: true, desktop: true, bind: |c| c.library(), run: |_, out| out.push(Out::Task(PickerTask::Home { page: "cited-since-opening".into() })) }
@@ -96,13 +96,13 @@ macro_rules! picker_commands {
         desktop: true, bind: |c| c.simple(), run: |_, out| out.push(Out::Task(PickerTask::ResetPosition {})) }
     Settings [KeySettings, Help, 1] => { "app-tray-settings", symbol("gearshape", "\u{E713}", "emblem-system-symbolic"), "palette-ibis", 35, keys: desktop(&["Command+,"], &["Control+,"]),
         words: "palette-words-settings", suggest: true, desktop: true, bind: |c| c.simple(), run: |_, out| out.push(Out::Task(PickerTask::Settings { page: None })) }
-    Actions [KeyActions, Help, 0] => { "palette-actions-title", symbol("command", "\u{E756}", "view-more-symbolic"), "", 36, keys: desktop(&["Command+k"], &["Control+k"]),
+    Actions [KeyActions, Help, 0] => { "palette-actions-title", symbol("command", "\u{E756}", "view-more-symbolic"), "", 36, web_icon: Some("more-horizontal"), keys: desktop(&["Command+k"], &["Control+k"]),
         bind: |_| Some(Press::Commands) }
     KeyboardHelp [KeyKeyboardHelp, Help, 2] => { "picker-keyboard-help", symbol("keyboard", "\u{E765}", "input-keyboard-symbolic"), "palette-ibis", 44, keys: (&["Command+/"], &["Control+/"], &["Control+?"]),
         suggest: true, desktop: true, bind: |c| c.simple(), run: |_, out| out.push(Out::Task(PickerTask::Help {})) }
     Copy [KeyCopy, Citing, 4] => { "picker-native-copy-citation", symbol("doc.on.doc", "\u{E8C8}", "edit-copy-symbolic"), "", 46, keys: desktop(&["Command+c"], &["Control+c"]), short: Some("key-copy"), web: Some(&["Control+Shift+c"]),
         desktop: true, existing: Some("copy"), bind: |c| (c.ready && c.s.correction.is_none()).then_some(Press::Cite(Way::Copy)) }
-    Deliver => { "settings-key-deliver", symbol("text.insert", "\u{E77F}", "edit-paste-symbolic"), "", 48, keys: all(&["Return"]),
+    Deliver => { "settings-key-deliver", symbol("text.insert", "\u{E77F}", "edit-paste-symbolic"), "", 48, web_icon: Some("checkmark"), keys: all(&["Return"]),
         existing: Some("cite"), bind: |_| Some(Press::Cite(Way::Main)) }
     DeliverByNumber => { "picker-key-deliver-by-number", symbol("number", "\u{E77F}", "edit-paste-symbolic"), "", 101,
         existing: Some("cite-row"), bind: |c| c.ready.then_some(Press::CiteRow(c.row?, Way::Main)), keys: desktop(

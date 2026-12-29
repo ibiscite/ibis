@@ -55,8 +55,10 @@ fn format_for_list(format: &str) -> Option<bool> {
 }
 
 pub(in crate::picker) fn notice_id(text: &str) -> u64 {
+    // The Word pane round-trips this identifier through a JavaScript Number.
     text.bytes()
         .fold(0u64, |n, c| n.wrapping_mul(31).wrapping_add(c.into()))
+        & ((1 << 53) - 1)
 }
 
 /// How many earlier screens a press may still name.
@@ -137,6 +139,7 @@ pub(crate) struct Session {
     pub(in crate::picker) notice: Option<String>,
     pub(in crate::picker) unsaved: bool,
     spoken_notice: Option<u64>,
+    shown_format: Option<String>,
     pub(in crate::picker) confirmation: Option<String>,
 }
 
@@ -418,6 +421,7 @@ impl Session {
             notice: None,
             unsaved: false,
             spoken_notice: None,
+            shown_format: None,
             confirmation: None,
         }
     }

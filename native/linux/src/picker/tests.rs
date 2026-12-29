@@ -191,6 +191,8 @@ fn scene(number: u64, count: usize) -> PickerScene {
         footer: vec![],
         stays: false,
         size: PickerSize::default(),
+        text_size: TextSize::Default,
+        library: None,
         tour_step: None,
         announcement: None,
     }

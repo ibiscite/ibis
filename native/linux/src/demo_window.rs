@@ -672,14 +672,12 @@ impl DemoWindow {
 
     // The tour
 
-    pub fn observe(&self, previous: Option<&PickerScene>, scene: &PickerScene) {
-        match scene.panel {
-            Some(PickerPanel::Menu { .. }) => self.record(DemoEvent::Commands),
-            Some(PickerPanel::Paper { .. }) => self.record(DemoEvent::Peek),
+    pub fn observe(&self, scene: &PickerScene) {
+        match scene.tour_step.as_deref() {
+            Some("commands") => self.record(DemoEvent::Commands),
+            Some("peek") => self.record(DemoEvent::Peek),
+            Some("format") => self.record(DemoEvent::Format),
             _ => {}
-        }
-        if previous.is_some_and(|old| old.format != scene.format) {
-            self.record(DemoEvent::Format);
         }
     }
 

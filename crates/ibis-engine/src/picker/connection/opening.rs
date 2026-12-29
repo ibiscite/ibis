@@ -108,14 +108,17 @@ impl<'a> Connection<'a> {
                 })
                 .flatten();
             if opening.reload
+                && self.retained_failure.is_none()
                 && ready
-                && session.can_use_library
+                && (session.can_use_library || session.known.front.pane)
+                && session.library_undo.is_none()
+                && session.notice.is_none()
                 && let Some(lib) = &session.source
             {
                 session.notice = Some(crate::catalogue::say(
                     self.language,
                     "library-reloaded",
-                    &[("name", &lib.name)],
+                    &[("name", &crate::picker::library_display_name(lib.kind, &lib.name))],
                 ));
             }
         }

@@ -103,7 +103,12 @@ impl Session {
             && let Some(cite) = scene.buttons.iter_mut().find(|b| b.id == "cite")
         {
             let mut description = cite.description.take().unwrap_or_else(|| cite.label.clone());
-            description.push_str(&format!("\n{} ({key})", say("picker-copy-instead")));
+            description.push('\n');
+            description.push_str(&crate::catalogue::say(
+                self.language,
+                "picker-copy-instead",
+                &[("key", &key)],
+            ));
             cite.description = Some(description);
         }
     }

@@ -1734,21 +1734,21 @@ impl Connection<'_> {
 
     pub(super) fn drain_picker(&mut self, events: &mut VecDeque<Event>) {
         let Some(mut r) = self.runner.take() else { return };
+        if r.removal_until.is_some_and(|(_, until)| Instant::now() >= until) {
+            r.removal_until = None;
+            r.session.removed = None;
+            r.draw();
+        }
+        if r.library_until.is_some_and(|until| Instant::now() >= until) {
+            r.library_until = None;
+            r.session.library_undo = None;
+            r.draw();
+        }
         if self.before_practice.is_none()
             && self.choose.is_none()
             && !self.memory_only_draft
             && r.session.correction.is_none()
         {
-            if r.removal_until.is_some_and(|(_, until)| Instant::now() >= until) {
-                r.removal_until = None;
-                r.session.removed = None;
-                r.draw();
-            }
-            if r.library_until.is_some_and(|until| Instant::now() >= until) {
-                r.library_until = None;
-                r.session.library_undo = None;
-                r.draw();
-            }
             let problem = r
                 .project
                 .as_ref()
@@ -1913,7 +1913,7 @@ impl Connection<'_> {
         // Observations about the shell are not input from the person.
         if let PickerTouch::Manager {
             zotero: ibis_core::contract::settings::ZoteroPresence::Available,
-            previous: true,
+            ..
         }
         | PickerTouch::ZoteroRows { .. } = &press.what
         {
