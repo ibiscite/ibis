@@ -38,7 +38,9 @@ pub(super) fn create(sending: &Sending, files: Files) -> Result<Sent, EngineErro
     let body = json!({"description": title, "public": false, "files": contents});
     cancel.check()?;
     let api = Url::parse(API).map_err(|_| refused())?;
-    let response = engine.online_http(cancel)?.send("POST", &api, token, "application/json", body.to_string())?;
+    let response = engine
+        .online_http(cancel)?
+        .send("POST", &api, token, "application/json", body.to_string())?;
     let created: Value = match response.status().as_u16() {
         // The Gist exists by now, whatever is wrong with the answer.
         200..=299 => json(response).map_err(|_| refused())?,
