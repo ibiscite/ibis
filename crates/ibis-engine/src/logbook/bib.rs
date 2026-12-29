@@ -1,6 +1,6 @@
 //! A `.bib` as a document of the logbook. A spot is a citation key.
 use super::{Carrier, Document, Edit, Move, Now, Order, Seen, Step, Text};
-use crate::write::{self, Target, WriteError, WriteProblem};
+use crate::write::{self, Locked, Target, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::AtomicFile;
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
@@ -134,6 +134,10 @@ fn moved(list: &str, moves: &[Move<'_>]) -> Result<String, WriteError> {
 }
 
 impl Carrier for Bib<'_> {
+    fn settle(&self, files: &Locked) -> Result<(), WriteError> {
+        write::change::settle_beside(files, self.0)
+    }
+
     fn look(&self, step: &Step) -> Result<Seen, WriteError> {
         let text = write::bib::read(self.0)?;
         let file = BibFile::for_adding(&text).map_err(write::bib::problem)?;
@@ -162,6 +166,6 @@ impl Carrier for Bib<'_> {
         check()?;
         let print = Fingerprint::of_bytes(before.as_bytes());
         write::bib::check_same(&Target::real(self.0), &print, &Default::default())?;
-        write::change::replace(staged, &print)
+        write::change::replace(self.0, staged, &print, &Fingerprint::of_bytes(after.as_bytes()))
     }
 }

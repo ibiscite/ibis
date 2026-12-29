@@ -159,6 +159,10 @@ impl Permit {
 /// What writes into one kind of document. It decides nothing: it is given
 /// edits, and says what stands.
 pub(crate) trait Carrier {
+    /// After a stop in the middle of a write, put away what it left, before
+    /// anyone looks. What someone else wrote is never deleted.
+    fn settle(&self, files: &Locked) -> Result<(), WriteError>;
+
     /// What stands at each spot. An error when nobody can tell now.
     fn look(&self, step: &Step) -> Result<Seen, WriteError>;
 
@@ -595,7 +599,9 @@ impl Logbook {
                 if !undoing && !matches!(state, State::Planned | State::Started) {
                     return Ok(());
                 }
-                let seen = step.document.carrier().look(step)?;
+                let carrier = step.document.carrier();
+                carrier.settle(files)?;
+                let seen = carrier.look(step)?;
                 let is = match undoing {
                     // It is one write: with one edit still there, it didn't come.
                     true if seen.now.contains(&Now::After) => State::Done,

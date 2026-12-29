@@ -4,6 +4,9 @@ use super::*;
 use crate::write::Proposals;
 use std::cell::Cell;
 
+type All = dyn Fn() -> String;
+type Someone = dyn Fn(Option<&str>);
+
 /// A document to try, with the two spots of a change in it.
 struct Tried {
     _dir: tempfile::TempDir,
@@ -11,9 +14,9 @@ struct Tried {
     logbook: Logbook,
     step: Step,
     /// Everything it holds.
-    all: Box<dyn Fn() -> String>,
+    all: Box<All>,
     /// Someone else changes the spot, or what stands apart from all spots.
-    someone: Box<dyn Fn(Option<&str>)>,
+    someone: Box<Someone>,
 }
 
 fn a_bib() -> Tried {
@@ -209,6 +212,42 @@ fn an_ibis_that_does_not_know_the_record_changes_nothing() {
     assert_eq!(tried.make().unwrap_err().kind(), WriteProblem::NewerIbis);
     assert_eq!((tried.all)(), before);
     assert_eq!(std::fs::read_to_string(&place).unwrap(), newer);
+}
+
+/// Someone saved right before the files traded places, and Ibis stopped before
+/// it looked at what came out.
+#[test]
+fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
+    let tried = a_bib();
+    let before = (tried.all)();
+    let id = tried.logbook.begin(tried.change()).unwrap();
+    tried.logbook.start(&id, 0).unwrap();
+    tried.write(&id, false);
+    let Document::Bib { path } = &tried.step.document;
+    let print = Fingerprint::of_bytes(before.as_bytes());
+    let aside = crate::write::change::aside(path, &print, &tried.step.mark).unwrap();
+    std::fs::write(&aside, "@book{theirs,title={A Quiet Save}}").unwrap();
+    let told = tried.files.interrupted(ibis_core::contract::Language::default());
+    assert!(told.unwrap().contains("project (other save 1).bib"));
+    let kept = std::fs::read_to_string(path.with_file_name("project (other save 1).bib"));
+    assert!(kept.unwrap().contains("A Quiet Save") && !aside.exists());
+    assert_eq!(tried.logbook.record(&id).unwrap().states[0].0, State::Done);
+    // What Ibis replaced itself just goes.
+    let id = tried.undo(&id).and_then(|_| tried.make()).unwrap();
+    std::fs::write(&aside, before).unwrap();
+    std::fs::rename(
+        tried.logbook.place(&id),
+        tried.logbook.dir.join(format!("{OPEN}{}", id.as_str())),
+    )
+    .unwrap();
+    tried.logbook.add(&id, &said(0, State::Started), true).unwrap();
+    assert!(
+        tried
+            .files
+            .interrupted(ibis_core::contract::Language::default())
+            .is_none()
+            && !aside.exists()
+    );
 }
 
 /// The words of a change without its proof can be someone else's.
