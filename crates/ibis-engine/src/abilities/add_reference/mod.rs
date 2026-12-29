@@ -39,7 +39,7 @@ pub(super) static ABILITY: Ability = Ability {
             Save { draft, library } => Some(work.save_new(draft.clone(), library.clone())),
             ReadIntake { paths, text } => Some(
                 intake::Inputs::given(paths.clone(), text.clone())
-                    .and_then(|inputs| work.read_intake(inputs, None, Default::default()))
+                    .and_then(|inputs| work.read_intake(inputs, None, Default::default(), Work::save_intake))
                     .map_err(|err| work.words.error(err)),
             ),
             _ => None,
@@ -47,11 +47,14 @@ pub(super) static ABILITY: Ability = Ability {
     }),
 };
 
+use crate::write::WriteError;
 use crate::{
     home::library::{fields, intake},
     write::WriteProblem,
 };
-use ibis_core::contract::LibraryId;
+use ibis_core::contract::{LibraryId, SnapshotObject};
+use intake::Proposal;
+use std::sync::Arc;
 impl Work {
     fn save_new(&self, draft: RecordDraft, library: Option<LibraryId>) -> Result<HomeResult, String> {
         let mut form = fields::form(self.words, Some(draft));
@@ -80,5 +83,19 @@ impl Work {
                 Ok(HomeResult::RecordProblems { form: Box::new(form) })
             }
         }
+    }
+    fn save_intake(&self, proposal: &Proposal) -> std::result::Result<crate::write::Batch, WriteError> {
+        let picks = proposal.picked();
+        if proposal.sources.iter().any(|(path, read)| !read.is_current(path)) {
+            return Err(WriteProblem::Changed.into());
+        }
+        if self.engine.add_library() != proposal.library {
+            return Err(WriteProblem::Changed.into());
+        }
+        let library = proposal.library.as_ref().ok_or(WriteProblem::NoTarget)?;
+        let destination = self.engine.add_destination(&self.settings, Some(library))?;
+        let choose = |there: &[Arc<SnapshotObject>]| proposal.chosen(self, &picks, there);
+        self.engine
+            .add_works(&self.settings, &destination, choose, &self.cancel)
     }
 }

@@ -104,14 +104,17 @@ impl Inputs {
     }
 }
 
-pub(in crate::home) struct Proposal {
+type Submit = fn(&Work, &Proposal) -> std::result::Result<crate::write::Batch, WriteError>;
+
+pub(crate) struct Proposal {
+    submit: Submit,
     pub(in crate::home) base: u64,
     pub(in crate::home) previous: Option<Box<Self>>,
     pub(super) review: Review,
     /// The library the review names and compares with: nothing is saved elsewhere.
-    library: Option<LibraryId>,
+    pub(crate) library: Option<LibraryId>,
     inputs: Inputs,
-    sources: BTreeMap<PathBuf, SourceRevision>,
+    pub(crate) sources: BTreeMap<PathBuf, SourceRevision>,
     candidates: Vec<Candidate>,
     /// How many of them have a row of their own, in the same order.
     listed: usize,
@@ -503,7 +506,13 @@ fn disagree(a: &Record, b: &Record) -> bool {
 }
 
 impl Work {
-    pub(crate) fn read_intake(&self, inputs: Inputs, again: Option<String>, decided: Decisions) -> Result<HomeResult> {
+    pub(crate) fn read_intake(
+        &self,
+        inputs: Inputs,
+        again: Option<String>,
+        decided: Decisions,
+        submit: Submit,
+    ) -> Result<HomeResult> {
         let mut read = Read {
             work: self,
             bytes: 0,
@@ -519,6 +528,7 @@ impl Work {
             pdfs: HashMap::new(),
             known: Known::default(),
             proposal: Proposal {
+                submit,
                 base: 0,
                 previous: None,
                 review: Review {
@@ -1473,7 +1483,7 @@ impl Proposal {
     }
 
     /// Every work the ticked rows stand for.
-    fn picked(&self) -> Vec<usize> {
+    pub(crate) fn picked(&self) -> Vec<usize> {
         let mut works = vec![];
         for (index, _) in self.review.rows.iter().enumerate().filter(|(_, row)| row.ticked()) {
             if index < self.listed {
@@ -1657,7 +1667,7 @@ impl Proposal {
 
     /// The ticked works as they will be written, unless what the person decided
     /// on is no longer so.
-    fn chosen(
+    pub(crate) fn chosen(
         &self,
         work: &Work,
         picks: &[usize],
@@ -1718,6 +1728,7 @@ impl Work {
         let Some(Held::Intake(proposal)) = held.as_mut().filter(|held| held.revision() == revision) else {
             return Err(self.card_ended());
         };
+        let submit = proposal.submit;
         let count = proposal.count();
         if *button == CardRole::Main && (count == 0 || count > proposal.review.limit) {
             return Err(self.card_ended());
@@ -1738,7 +1749,7 @@ impl Work {
                     return Ok(HomeResult::Card { card: Box::new(card) });
                 }
             },
-            CardRole::Main => match self.save_intake(proposal) {
+            CardRole::Main => match submit(self, proposal) {
                 Err(error) if error.kind() == WriteProblem::Changed => {
                     // Something changed since the review: show it again as it is now.
                     let (mut inputs, decided) = proposal.again();
@@ -1760,22 +1771,7 @@ impl Work {
             _ => return Err(self.card_ended()),
         };
         drop(held);
-        self.read_intake(inputs, why, decided)
+        self.read_intake(inputs, why, decided, submit)
             .map_err(|error| self.words.error(error))
-    }
-
-    fn save_intake(&self, proposal: &Proposal) -> std::result::Result<crate::write::Batch, WriteError> {
-        let picks = proposal.picked();
-        if proposal.sources.iter().any(|(path, read)| !read.is_current(path)) {
-            return Err(WriteProblem::Changed.into());
-        }
-        if self.engine.add_library() != proposal.library {
-            return Err(WriteProblem::Changed.into());
-        }
-        let library = proposal.library.as_ref().ok_or(WriteProblem::NoTarget)?;
-        let destination = self.engine.add_destination(&self.settings, Some(library))?;
-        let choose = |there: &[Arc<SnapshotObject>]| proposal.chosen(self, &picks, there);
-        self.engine
-            .add_works(&self.settings, &destination, choose, &self.cancel)
     }
 }

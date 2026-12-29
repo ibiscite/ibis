@@ -34,3 +34,107 @@ pub(super) static ABILITY: Ability = Ability {
 
 use crate::home::{Target, library::merge};
 use std::path::Path;
+
+use crate::{
+    home::Work,
+    request::{BibRequest, MergeChoice},
+    write::bibtools::BibResult,
+};
+use ibis_core::contract::home::HomeResult;
+use merge::{Selection, bibliography};
+use std::{path::PathBuf, sync::Arc};
+impl Work {
+    pub(crate) fn read_merge(&self, other: PathBuf) -> Result<HomeResult, String> {
+        if !other.is_absolute() || !bibliography(&other) {
+            return Err(self.words.get("home-merge-bib"));
+        }
+        let path = self.merge_library()?;
+        let other = PathBuf::from(crate::chosen::file(&other).map_err(|error| self.words.error(error))?);
+        let stop = self.cancel.clone();
+        if other == path
+            || matches!(
+                ibis_sources::zotero_local::closed::same_local_file(
+                    &path,
+                    &other,
+                    Arc::new(move || stop.is_cancelled()),
+                    ibis_sources::document::READ_BUDGET,
+                ),
+                Ok(Some(true))
+            )
+        {
+            return Err(self.words.get("home-merge-same"));
+        }
+        self.review_lists(Selection::new(path, other, Work::review_lists), false, false)
+    }
+    fn review_lists(&self, selection: Selection, apply: bool, changed: bool) -> Result<HomeResult, String> {
+        let _speaking = crate::catalogue::speak(self.words.0);
+        let ids = |take| {
+            selection
+                .choices
+                .iter()
+                .filter_map(|(&id, &chosen)| (chosen == take).then_some(MergeChoice::Id(id)))
+                .collect()
+        };
+        let mut request = BibRequest::Merge {
+            path: selection.path.clone(),
+            other: selection.other.clone(),
+            documents: selection.document.iter().cloned().collect(),
+            change_text: selection.document.is_some(),
+            revision: selection.inputs.clone(),
+            take: ids(true),
+            leave: ids(false),
+            apply: if apply { selection.confirm.clone() } else { None },
+        };
+        let run = |request: &BibRequest| {
+            self.engine
+                .bib(request, &self.cancel)
+                .map_err(|error| self.words.error(error))
+        };
+        let mut result = run(&request)?;
+        // A cheap tick invalidates the old write token. Derive a new one
+        // only after checking the original inputs and the exact displayed choices.
+        if apply
+            && selection.confirm.is_none()
+            && let BibResult::Preview(change) = &result
+            && let (Some(review), Some(card)) = (&change.review, &selection.card)
+            && review.can_apply
+            && review
+                .lines
+                .iter()
+                .map(|line| (line.id.to_string(), line.taken, &line.window_label))
+                .eq(card.rows.iter().filter_map(|row| {
+                    let tick = row.tick?;
+                    Some((row.id.clone(), tick.on, row.title.as_ref()?))
+                }))
+            && let BibRequest::Merge { apply, .. } = &mut request
+        {
+            *apply = Some(change.changes.confirm.clone());
+            result = run(&request)?;
+        }
+        match result {
+            BibResult::Preview(change) => self.show_merge(selection, change, changed || apply),
+            BibResult::Refused {
+                refreshed: Some(fresh), ..
+            } => {
+                // Even the meaning of a line number may have changed. Start
+                // with the defaults and require a fresh choice of text.
+                let fresh_selection = Selection::new(selection.path, selection.other, Work::review_lists);
+                if selection.document.is_some() {
+                    self.review_lists(fresh_selection, false, true)
+                } else {
+                    self.show_merge(fresh_selection, *fresh, true)
+                }
+            }
+            BibResult::Refused {
+                refusal,
+                message,
+                line,
+                files,
+                pdfs,
+                ..
+            } => Err(message.unwrap_or_else(|| self.words.refused(refusal, line, &files, &pdfs))),
+            BibResult::Applied(change) => Ok(self.merge_receipt(selection, change)),
+            _ => Err(self.words.get("picker-native-request-failed")),
+        }
+    }
+}
