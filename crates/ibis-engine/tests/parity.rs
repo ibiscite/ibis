@@ -360,10 +360,11 @@ fn shell_literals() -> BTreeSet<String> {
 
 /// Messages whose id is put together while Ibis runs, by the start of the id.
 /// A plugin gets every message under its prefix; the others end in a code.
-const BUILT_IDS: [&str; 16] = [
+const BUILT_IDS: [&str; 17] = [
     "ai-add-",
     "app-project-error-",
     "app-settings-error-",
+    "cli-outline-",
     "google-docs-",
     "intent-",
     "language-name-",

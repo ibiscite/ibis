@@ -547,7 +547,8 @@ pub fn citation(error: ibis_core::contract::CitationError, audience: Audience, a
     render(error.message_id(), audience, None, &arguments)
 }
 
-fn render(
+/// A message by its id, then what this audience can do about it.
+pub fn render(
     id: &str,
     audience: Audience,
     context: Option<ibis_core::contract::CitationSurface>,

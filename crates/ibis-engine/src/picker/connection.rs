@@ -738,20 +738,14 @@ impl<'a> Connection<'a> {
                 answer::<shell_methods::SettingsRead>(params, |request| self.read_settings(request))
             }
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
-                use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntryPurpose};
+                use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntry};
                 // Secret entry and removal never reach the settings owner or its history.
-                let account = match &request {
-                    // An address is a library choice, saved with Undo like any other.
-                    SettingsChangeRequest::Enter {
-                        purpose: SettingsEntryPurpose::SharedBib,
-                        ..
-                    } => None,
-                    SettingsChangeRequest::Enter { purpose, text } => Some((*purpose, Some(text.as_str()))),
-                    SettingsChangeRequest::ForgetAccount { purpose } => Some((*purpose, None)),
-                    _ => None,
-                };
-                if let Some((purpose, value)) = account {
-                    self.engine.change_account(purpose, value)?;
+                if let SettingsChangeRequest::Enter {
+                    entry: SettingsEntry::Account { account },
+                    text,
+                } = &request
+                {
+                    self.engine.change_account(*account, text.as_deref())?;
                     return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
                 }
                 if let SettingsChangeRequest::AskZotero {} = &request {
@@ -953,12 +947,6 @@ impl<'a> Connection<'a> {
                 answer::<shell_methods::SettingsCatalogue>(params, settings::native::settings_catalogue)
             }
             ShellMethod::SettingsLicences => answer::<shell_methods::SettingsLicences>(params, crate::about::licences),
-            ShellMethod::SettingsImport => answer::<shell_methods::SettingsImport>(params, |request| {
-                settings::native::settings_backup(request, &self.owner(), true)
-            }),
-            ShellMethod::SettingsExport => answer::<shell_methods::SettingsExport>(params, |request| {
-                settings::native::settings_backup(request, &self.owner(), false)
-            }),
             ShellMethod::WelcomeLookup => answer::<shell_methods::WelcomeLookup>(params, |request| {
                 if !self
                     .owner()
@@ -1035,7 +1023,7 @@ impl<'a> Connection<'a> {
             && !noted
         {
             self.services.problems.note(method.as_str(), *error);
-            if matches!(method, ShellMethod::SettingsChange | ShellMethod::SettingsImport) {
+            if matches!(method, ShellMethod::SettingsChange) {
                 let enabled = self.check_history();
                 if self.history().refs.lock().forget_failed {
                     return Ok(Turned::Reply(Err(ShellError {

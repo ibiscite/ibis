@@ -1136,10 +1136,6 @@ rows! {
         SettingsCatalogue "settings/catalogue": SettingsCatalogueRequest => SettingsCatalogueResult { turn: Read, deadline: Read }
         /// The bundled project licence and individual third-party licences.
         SettingsLicences "settings/licences": SettingsLicencesRequest => SettingsLicencesResult { action: SettingsLicences, turn: Read, deadline: Read }
-        /// Import portable settings from a file chosen by the person.
-        SettingsImport "settings/import": SettingsBackupRequest => SettingsBackupResult { action: SettingsImport, turn: Change, deadline: Change }
-        /// Export portable settings to a file chosen by the person.
-        SettingsExport "settings/export": SettingsBackupRequest => SettingsBackupResult { action: SettingsExport, turn: Change, deadline: Change }
         /// Advance the introduction without changing any settings.
         WelcomeStep "welcome/step": WelcomeRequest => WelcomeResult { turn: Read, deadline: Read }
         /// Cite a public DOI from Welcome using the person's online setting.
