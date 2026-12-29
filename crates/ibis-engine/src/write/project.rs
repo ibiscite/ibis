@@ -187,7 +187,7 @@ pub(crate) fn adding(
             }
             KeyCheck::MayNameAnother {
                 doubt: Doubt::Fields, ..
-            } if !read.conflicts(key, record) => {
+            } if !read.record(key).is_none_or(|held| another_work(held, record)) => {
                 there.push(key.to_owned());
                 continue;
             }
@@ -292,6 +292,34 @@ mod tests {
         let clash = read.named("old").find(|other| another_work(other, &cited));
         assert_eq!(clash, read.record("second"));
         assert!(clash.is_some());
+    }
+
+    #[test]
+    fn another_work_under_the_key_is_never_counted_as_there() {
+        let dir = crate::test_support::scratch().unwrap();
+        let path = dir.path().join("project.bib");
+        let store = Proposals::beside(&dir.path().join("settings.json"));
+        let theirs = "@book{vale,title={Winter Maps},author={Fen, Otto},year={1980}}\n";
+        std::fs::write(&path, theirs).unwrap();
+        let add = |records: &[&Record]| {
+            let file = fresh(&path, None).unwrap();
+            append(&store, &file, records, &|| true, &Cancellation::default())
+        };
+        let (vale, bridge) = (cited("vale", "Invented Lantern"), cited("bridge", "Imagined Bridge"));
+        for records in [&[&vale][..], &[&vale, &bridge]] {
+            assert_eq!(
+                add(records).err().map(|error| error.kind()),
+                Some(WriteProblem::KeyTaken)
+            );
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs);
+        }
+        // The same work with a longer title and another year is there.
+        std::fs::write(
+            &path,
+            "@book{vale,title={Invented Lantern: A Study},author={Vale, Ada},year={2025}}\n",
+        )
+        .unwrap();
+        assert!(add(&[&vale]).unwrap().is_none());
     }
 
     #[test]

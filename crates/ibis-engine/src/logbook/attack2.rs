@@ -179,6 +179,27 @@ probe!(utf16_is_not_a_clean_negative, p, {
 });
 
 #[cfg(unix)]
+probe!(a_text_of_a_kind_ibis_cannot_scan_keeps_what_it_names, p, {
+    let id = p.add(&["cedar"]);
+    for (name, text) in [
+        ("thesis.lyx", "LatexCommand cite\nkey \"cedar\"\n"),
+        ("thesis.Rnw", "See \\cite{cedar}."),
+        ("notes.org", "See [cite:@cedar]."),
+        ("notes.ipynb", "{\"source\": [\"See [@cedar].\"]}"),
+    ] {
+        p.draft(name, text);
+        p.keep_cedar(&id);
+        fs::remove_file(p.path.with_file_name(name)).unwrap();
+    }
+    // Neither what LaTeX makes, a copy of the list, a picture nor another key.
+    p.draft("thesis.aux", "\\citation{cedar}");
+    p.draft("refs.bib.ibis-backup-1", TREE);
+    p.draft("scan.raw", b"\0\0 cedar ");
+    p.draft("other.lyx", "key \"cedar-east\"");
+    p.undo(&id).unwrap();
+    assert!(!p.read().contains("cedar"));
+});
+
 probe!(absolute_tex_include_has_a_relative_namesake, p, {
     let id = p.add(&["cedar"]);
     let dir = p.path.parent().unwrap();
