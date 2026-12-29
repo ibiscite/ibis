@@ -236,6 +236,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     PlaceholderText = text.Placeholder is { } id ? Text(id) : "",
                     IsEnabled = false,
                     MinWidth = 180,
+                    InputScope = Keys(text.Typed),
                 };
                 AutomationProperties.SetName(field, label);
                 var line = new TextRow(row.Id, text.Entry, field);
@@ -341,6 +342,21 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     }
 
     /// <summary>A line of text saved with Enter or when the person leaves it.</summary>
+    /// <summary>The keys a touch keyboard offers.</summary>
+    internal static InputScope Keys(SettingsTextKind typed) => new()
+    {
+        Names =
+        {
+            new InputScopeName(typed switch
+            {
+                SettingsTextKind.Email => InputScopeNameValue.EmailSmtpAddress,
+                SettingsTextKind.Address => InputScopeNameValue.Url,
+                SettingsTextKind.Secret => InputScopeNameValue.Password,
+                _ => InputScopeNameValue.Default,
+            }),
+        },
+    };
+
     private sealed record TextRow(SettingsRowId Row, SettingsEntry Entry, TextBox Field)
     {
         private string shown = "";

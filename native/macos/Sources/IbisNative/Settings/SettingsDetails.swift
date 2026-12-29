@@ -279,9 +279,9 @@ struct SettingsDetailContents: View {
                 }
             }
             .labelsHidden()
-        case let .text(entry, title, placeholder, back, secret, value):
+        case let .text(entry, title, placeholder, back, typed, value):
             let send = { perform(.change(request: .enter(entry: entry, text: $0), returnToParent: back)) }
-            if secret {
+            if typed == .secret {
                 SettingsDetailEntry(label: label, title: title, placeholder: placeholder, submit: send).id(label)
             } else {
                 SettingsTextEntry(label: label, title: title, name: value,

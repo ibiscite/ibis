@@ -16,7 +16,7 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsEntry, SettingsFile,
-    SettingsLibrarySourceId, SettingsLibrarySources, SettingsManagerLine, SettingsResult,
+    SettingsLibrarySourceId, SettingsLibrarySources, SettingsManagerLine, SettingsResult, SettingsTextKind,
 };
 use ibis_core::contract::system_actions::{
     IntegrationAction, IntegrationButton, IntegrationResult, MaintenanceAction, MaintenanceOutcome, MaintenanceRequest,
@@ -509,10 +509,15 @@ impl Settings {
                             }
                             shown
                         }
-                        Control::Text { placeholder, ref entry } => {
+                        Control::Text {
+                            placeholder,
+                            typed,
+                            ref entry,
+                        } => {
                             let field =
                                 TextRow::new(row, &declaration.words, placeholder, entry.clone(), settings_act.clone());
                             let shown = field.row.clone();
+                            field.entry.set_input_purpose(input_purpose(typed));
                             texts.push(field);
                             shown
                         }
@@ -782,6 +787,16 @@ impl Settings {
         if let Some(access) = &self.paste_access {
             access.update(enabled, ready);
         }
+    }
+}
+
+/// The keys an on-screen keyboard offers.
+fn input_purpose(typed: SettingsTextKind) -> gtk::InputPurpose {
+    match typed {
+        SettingsTextKind::Plain => gtk::InputPurpose::FreeForm,
+        SettingsTextKind::Email => gtk::InputPurpose::Email,
+        SettingsTextKind::Address => gtk::InputPurpose::Url,
+        SettingsTextKind::Secret => gtk::InputPurpose::Password,
     }
 }
 

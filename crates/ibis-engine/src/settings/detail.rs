@@ -322,20 +322,29 @@ fn clear(entry: SettingsEntry) -> Effect {
     change(Change::Enter { entry, text: None })
 }
 
+/// An empty field, with a button that sends it.
+fn text(entry: SettingsEntry, label: String, placeholder: impl Into<String>) -> Control {
+    Control::Text {
+        value: String::new(),
+        placeholder: placeholder.into(),
+        label,
+        typed: entry.typed(),
+        entry,
+        return_to_parent: false,
+    }
+}
+
 fn secret_entry(account: SettingsAccount, saved: Result<bool, EngineError>) -> Control {
     let label = if saved == Ok(true) {
         "settings-zotero-web-key-replace"
     } else {
         "settings-zotero-web-key-add"
     };
-    Control::Text {
-        value: String::new(),
-        placeholder: crate::catalogue::say(None, "settings-zotero-web-key-placeholder", &[]),
-        label: crate::catalogue::say(None, label, &[]),
-        secret: true,
-        entry: SettingsEntry::Account { account },
-        return_to_parent: false,
-    }
+    text(
+        SettingsEntry::Account { account },
+        crate::catalogue::say(None, label, &[]),
+        crate::catalogue::say(None, "settings-zotero-web-key-placeholder", &[]),
+    )
 }
 
 /// One switch per online service, each with a line on what it sends.
@@ -473,14 +482,11 @@ fn university_group(device: &super::Device) -> Group {
     }
     rows.push(domain);
     let mut entry = Row::new("university-entry", word("university-entry"));
-    entry.controls.push(Control::Text {
-        value: String::new(),
-        placeholder: "campus.example".into(),
-        label: word("university-suggest"),
-        secret: false,
-        entry: SettingsEntry::UniversityDomain {},
-        return_to_parent: false,
-    });
+    entry.controls.push(text(
+        SettingsEntry::UniversityDomain {},
+        word("university-suggest"),
+        "campus.example",
+    ));
     rows.push(entry);
     Group {
         title: Some(word("university-title")),
@@ -772,14 +778,11 @@ fn shared_bib(engine: &crate::Engine) -> Page {
     if let Some(chosen) = chosen {
         address = address.value(&chosen);
     }
-    address.controls.push(Control::Text {
-        value: String::new(),
-        placeholder: say("settings-shared-bib-placeholder"),
-        label: say("settings-shared-bib-use"),
-        secret: true,
-        entry: SettingsEntry::SharedBib {},
-        return_to_parent: false,
-    });
+    address.controls.push(text(
+        SettingsEntry::SharedBib {},
+        say("settings-shared-bib-use"),
+        say("settings-shared-bib-placeholder"),
+    ));
     Page::new("settings-shared-bib", vec![address])
 }
 
@@ -1006,14 +1009,11 @@ fn projects(saved: &SettingsResult) -> Page {
         .collect();
     let mut add = Row::new("add", crate::catalogue::say(None, "settings-project-name", &[]))
         .help(crate::catalogue::say(None, "settings-projects-line", &[]));
-    add.controls.push(Control::Text {
-        value: String::new(),
-        placeholder: String::new(),
-        label: crate::catalogue::say(None, "settings-project-add", &[]),
-        secret: false,
-        entry: SettingsEntry::ProjectName { existing: None },
-        return_to_parent: false,
-    });
+    add.controls.push(text(
+        SettingsEntry::ProjectName { existing: None },
+        crate::catalogue::say(None, "settings-project-add", &[]),
+        String::new(),
+    ));
     rows.push(add);
     Page::new("settings-projects", rows)
 }
@@ -1027,7 +1027,7 @@ fn project(saved: &SettingsResult, name: &str) -> Result<Page, EngineError> {
         value: name.to_owned(),
         placeholder: String::new(),
         label: words("settings-project-save"),
-        secret: false,
+        typed: SettingsTextKind::Plain,
         entry: SettingsEntry::ProjectName {
             existing: Some(name.to_owned()),
         },
@@ -2233,6 +2233,7 @@ mod online_services_tests {
                 .filter_map(|control| {
                     if let Control::Text {
                         entry: super::SettingsEntry::Account { account },
+                        typed: super::SettingsTextKind::Secret,
                         ..
                     } = control
                     {

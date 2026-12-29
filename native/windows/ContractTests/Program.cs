@@ -241,7 +241,7 @@ try
 
     var account = await engine.SettingsDetailAsync(new SettingsDetailRequest(new SettingsDetailTargetZoteroWeb()), token);
     if (!account.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
-            .OfType<SettingsDetailControlText>().Any(text => text.Secret))
+            .OfType<SettingsDetailControlText>().Any(text => text.Typed == SettingsTextKind.Secret))
         throw new Exception("Missing secure account control.");
 
     var model = await engine.HomeModelAsync(new(engine.InterfaceLanguage), token);

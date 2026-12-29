@@ -909,8 +909,7 @@ pub enum SettingsDetailControl {
         value: String,
         placeholder: String,
         label: String,
-        /// Covered as it is typed, always blank at first, and cleared before it is sent.
-        secret: bool,
+        typed: SettingsTextKind,
         entry: SettingsEntry,
         return_to_parent: bool,
     },
@@ -951,6 +950,29 @@ pub enum SettingsEntry {
     Style {},
     /// Where the command line tool goes; none is the system's usual place.
     CliFolder {},
+}
+
+impl SettingsEntry {
+    pub fn typed(&self) -> SettingsTextKind {
+        match self {
+            // The address of a shared `.bib` can hold a token.
+            Self::Account { .. } | Self::SharedBib {} => SettingsTextKind::Secret,
+            Self::UnpaywallEmail {} => SettingsTextKind::Email,
+            Self::UniversityDomain {} => SettingsTextKind::Address,
+            _ => SettingsTextKind::Plain,
+        }
+    }
+}
+
+/// What a person types in a field, so each system can offer the right keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsTextKind {
+    Plain,
+    Email,
+    Address,
+    /// Covered as it is typed, always blank at first, and cleared before it is sent.
+    Secret,
 }
 
 /// The accounts whose tokens the password store keeps.
