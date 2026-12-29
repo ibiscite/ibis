@@ -33,14 +33,26 @@ impl PrivateList {
         path: &Path,
         change: impl FnOnce(&mut Vec<T>) -> bool,
     ) -> io::Result<bool> {
+        self.replace(path, |entries, _| change(entries), AtomicFile::replace_unflushed)
+    }
+
+    /// `change` also learns whether the file was cut short, so that a new one begins with it.
+    pub fn replace<T: Serialize + DeserializeOwned>(
+        &self,
+        path: &Path,
+        change: impl FnOnce(&mut Vec<T>, bool) -> bool,
+        save: impl FnOnce(AtomicFile) -> io::Result<()>,
+    ) -> io::Result<bool> {
         if let Some(directory) = path.parent().filter(|directory| !directory.as_os_str().is_empty()) {
             fs::create_dir_all(directory)?;
         }
         let lock = open_private(&path.with_extension("json.lock"))?;
         let _lock = FileLock::acquire(lock, LOCK_WAIT)?;
         // Never erase what cannot be read.
-        let mut entries = self.read(path)?;
-        if !change(&mut entries) {
+        let whole = self.read_whole(path)?;
+        let cut_short = whole.is_none();
+        let mut entries = whole.unwrap_or_default();
+        if !change(&mut entries, cut_short) {
             return Ok(false);
         }
         let json = serde_json::to_string(&File {
@@ -50,15 +62,19 @@ impl PrivateList {
         if json.len() as u64 >= self.max_bytes {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
-        AtomicFile::new(path, format!("{json}\n").as_bytes())?.replace_unflushed()?;
+        save(AtomicFile::new(path, format!("{json}\n").as_bytes())?)?;
         Ok(true)
     }
 
-    /// No file yet is an empty list.
     pub fn read<T: DeserializeOwned>(&self, path: &Path) -> io::Result<Vec<T>> {
+        Ok(self.read_whole(path)?.unwrap_or_default())
+    }
+
+    /// No file yet is an empty list. `None` is a file that a power cut damaged.
+    pub fn read_whole<T: DeserializeOwned>(&self, path: &Path) -> io::Result<Option<Vec<T>>> {
         let invalid = || io::Error::from(io::ErrorKind::InvalidData);
         match fs::symlink_metadata(path) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Some(Vec::new())),
             Err(error) => return Err(error),
             Ok(found) if !found.is_file() => return Err(invalid()),
             Ok(_) => {}
@@ -73,12 +89,12 @@ impl PrivateList {
         // A complete file ends its line. A power cut can leave it blank, zeroed or
         // cut short, and the next change then starts a new one.
         if !text.ends_with('\n') || text.contains('\0') {
-            return Ok(Vec::new());
+            return Ok(None);
         }
         let file: File<T> = serde_json::from_str(&text).map_err(|_| invalid())?;
         if file.version != self.version || file.entries.len() > self.max_entries {
             return Err(invalid());
         }
-        Ok(file.entries)
+        Ok(Some(file.entries))
     }
 }

@@ -1270,7 +1270,11 @@ impl<'a> Connection<'a> {
             let deliveries = crate::delivered::Deliveries::beside(&self.settings);
             self.drafts
                 .unsent(library.as_ref(), &deliveries)
-                .map(|(draft, age)| PickerResume {
+                .map(|(draft, age, unknown)| PickerResume {
+                    not_taken: unknown.then(|| {
+                        let text = crate::catalogue::say(self.language, "picker-delivery-no-answer", &[]);
+                        crate::picker::session::not_taken(&text)
+                    }),
                     citation: draft,
                     dismissed_for: fresh.then_some(age),
                     ..PickerResume::default()

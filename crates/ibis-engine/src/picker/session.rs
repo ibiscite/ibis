@@ -773,16 +773,7 @@ impl PickerSession {
     /// The app never took the citation. It stays here, with a button to send it again.
     pub(super) fn not_taken(&mut self, reason: &str) {
         self.forget_preview();
-        let cause = PickerProblemKind::NotTaken;
-        self.not_taken = Some(PickerStatus {
-            kind: cause.kind(),
-            cause,
-            text: reason.to_owned(),
-            fix: Some(PickerFix::DeliverAgain),
-            subject: None,
-            item: None,
-            occurrence: None,
-        });
+        self.not_taken = Some(not_taken(reason));
     }
 
     pub(super) fn last_search(&self) -> Option<&str> {
@@ -4444,6 +4435,19 @@ fn bound_format_preview(line: &mut PickerPeekText) {
         node.blocks.retain(|block| block.end <= node.content.len());
         !node.content.is_empty()
     });
+}
+
+pub(super) fn not_taken(reason: &str) -> PickerStatus {
+    let cause = PickerProblemKind::NotTaken;
+    PickerStatus {
+        kind: cause.kind(),
+        cause,
+        text: reason.to_owned(),
+        fix: Some(PickerFix::DeliverAgain),
+        subject: None,
+        item: None,
+        occurrence: None,
+    }
 }
 
 fn moved(rows: &[ItemRef], highlight: Option<&ItemRef>, step: i32) -> Option<ItemRef> {

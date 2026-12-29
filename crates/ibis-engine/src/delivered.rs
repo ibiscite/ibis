@@ -2,15 +2,17 @@
 //! A missing acknowledgement stays unknown, even across a process restart.
 //! Store no citation, path or app name.
 //!
-//! Nothing here is flushed to disk: the person waits for the claim, and on a
-//! busy disk a flush can outlast the whole delivery. The journal outlives the
-//! engine and the app. A power cut ends every app that could ask about it.
+//! What says that a citation leaves is on the disk before it goes. Otherwise a
+//! power cut could keep the text in the document and lose the record, and Ibis
+//! would offer the same citation again. A record that was cut short reads as
+//! unknown, never as empty.
 
 use crate::private_list::PrivateList;
 use crate::service::now_ms;
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::picker::{DeliveryEffect, DeliveryId, DestinationSend, PasteUncertainty};
 use ibis_core::contract::write::{WriteLookup, WriteOutcome, WriteStatus, WriteTarget};
+use ibis_os::atomic_file::AtomicFile;
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -35,6 +37,19 @@ struct Entry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     draft: Option<Fingerprint>,
     outcome: WriteOutcome,
+}
+
+/// Stands for everything a damaged file said, from the time it was found.
+const LOST: &str = "lost";
+
+/// Whether a collected citation is in a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Whereabouts {
+    NotSent,
+    /// It is in there, or went out and nobody heard back.
+    Sent,
+    /// The record was damaged, so nobody can say.
+    Unknown,
 }
 
 /// The deliveries of one profile. Holds no state of its own.
@@ -127,13 +142,14 @@ impl Deliveries {
     /// on it may be in there, until the outcome says otherwise. `None` takes that
     /// back: nothing left.
     pub(crate) fn hand_over(&self, id: &DeliveryId, draft: Option<Fingerprint>) -> io::Result<()> {
-        self.amend(id, false, |entry| entry.draft = draft).map(drop)
+        self.amend(id, false, AtomicFile::replace, |entry| entry.draft = draft)
+            .map(drop)
     }
 
     /// Ibis itself sends the citation into an app. Until the outcome is known,
     /// nobody can say whether it went in, not even the shell.
     pub(crate) fn send(&self, id: &DeliveryId, draft: Option<Fingerprint>) -> io::Result<()> {
-        self.amend(id, false, |entry| {
+        self.amend(id, false, AtomicFile::replace, |entry| {
             entry.draft = draft;
             entry.outcome.effect = Some(DeliveryEffect::Unknown {
                 uncertainty: PasteUncertainty::NoAnswer,
@@ -144,30 +160,37 @@ impl Deliveries {
 
     /// The app never got it.
     pub(crate) fn not_sent(&self, id: &DeliveryId) -> io::Result<()> {
-        self.amend(id, false, |entry| {
+        self.amend(id, false, AtomicFile::replace_unflushed, |entry| {
             entry.draft = None;
             entry.outcome.effect = None;
         })
         .map(drop)
     }
 
-    /// Whether the citation collected as `draft` and saved at `since` is in a
-    /// document since then, or may be.
-    pub(crate) fn may_be_in_a_document(&self, draft: &Fingerprint, since: SystemTime) -> bool {
+    /// What became of the citation collected as `draft` and saved at `since`.
+    pub(crate) fn whereabouts(&self, draft: &Fingerprint, since: SystemTime) -> Whereabouts {
         let since = since.duration_since(UNIX_EPOCH).map_or(0, |at| at.as_millis() as u64);
-        LIST.read::<Entry>(&self.path).is_ok_and(|entries| {
-            entries.iter().any(|entry| {
-                let elsewhere = matches!(
-                    entry.outcome.effect,
-                    Some(DeliveryEffect::Copied { .. } | DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {})
-                );
-                entry.draft.as_ref() == Some(draft) && entry.at_ms >= since && !elsewhere
-            })
-        })
+        let Ok(Some(entries)) = LIST.read_whole::<Entry>(&self.path) else {
+            return Whereabouts::Unknown;
+        };
+        let entries = || entries.iter().filter(|entry| entry.at_ms >= since);
+        if entries().any(|entry| {
+            let elsewhere = matches!(
+                entry.outcome.effect,
+                Some(DeliveryEffect::Copied { .. } | DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {})
+            );
+            entry.draft.as_ref() == Some(draft) && !elsewhere
+        }) {
+            Whereabouts::Sent
+        } else if entries().any(|entry| entry.outcome.operation == LOST) {
+            Whereabouts::Unknown
+        } else {
+            Whereabouts::NotSent
+        }
     }
 
     pub(crate) fn finish(&self, id: &DeliveryId, effect: DeliveryEffect) -> io::Result<WriteOutcome> {
-        self.amend(id, true, |entry| {
+        self.amend(id, true, AtomicFile::replace_unflushed, |entry| {
             let outcome = &mut entry.outcome;
             outcome.status = match effect {
                 DeliveryEffect::Copied { .. } => {
@@ -191,10 +214,16 @@ impl Deliveries {
         })
     }
 
-    fn amend(&self, id: &DeliveryId, settled: bool, change: impl FnOnce(&mut Entry)) -> io::Result<WriteOutcome> {
+    fn amend(
+        &self,
+        id: &DeliveryId,
+        settled: bool,
+        save: fn(AtomicFile) -> io::Result<()>,
+        change: impl FnOnce(&mut Entry),
+    ) -> io::Result<WriteOutcome> {
         let operation = String::from(id.clone());
         let mut result = None;
-        self.update(|entries| {
+        self.save(save, |entries| {
             let Some(entry) = entries
                 .iter_mut()
                 .find(|entry| entry.outcome.operation == operation && !entry.settled)
@@ -210,7 +239,32 @@ impl Deliveries {
     }
 
     fn update(&self, change: impl FnOnce(&mut Vec<Entry>) -> bool) -> io::Result<bool> {
-        LIST.update(&self.path, change)
+        self.save(AtomicFile::replace_unflushed, change)
+    }
+
+    fn save(
+        &self,
+        save: fn(AtomicFile) -> io::Result<()>,
+        change: impl FnOnce(&mut Vec<Entry>) -> bool,
+    ) -> io::Result<bool> {
+        let begin = |entries: &mut Vec<Entry>, cut_short| {
+            if cut_short {
+                entries.push(Entry {
+                    at_ms: now_ms(),
+                    settled: true,
+                    draft: None,
+                    outcome: WriteOutcome {
+                        operation: LOST.into(),
+                        target: WriteTarget::Document,
+                        status: WriteStatus::Unknown,
+                        effect: None,
+                        undo: None,
+                    },
+                });
+            }
+            change(entries) || cut_short
+        };
+        LIST.replace(&self.path, begin, save)
     }
 }
 

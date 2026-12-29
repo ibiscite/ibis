@@ -3191,6 +3191,27 @@ fn an_ordinary_draft_follows_into_any_document() {
 }
 
 #[test]
+fn a_damaged_delivery_record_brings_the_citation_back_with_a_warning() {
+    let rig = coast_library();
+    let mut picker = rig.picker();
+    picker.open(false);
+    type_in(&mut picker, "moss 12");
+    let staged = picker.act(add());
+    drop(picker);
+    let record = rig.settings.with_file_name("deliveries.json");
+    std::fs::write(record, "{\"version\":2,\"entries\":[{\"at").unwrap();
+    let mut picker = rig.picker();
+    let (_, back) = picker.open(false);
+    assert_eq!(cited(&back.state), cited(&staged));
+    let notice = back.state.screen.notice.unwrap();
+    assert!(notice.text.contains("Check the document"), "{}", notice.text);
+    // Once the person has done something, they have seen it.
+    assert!(picker.act(PickerIntent::Preview).screen.notice.is_some());
+    let typed = picker.act(PickerIntent::Type { query: "island".into() });
+    assert!(typed.screen.notice.is_none_or(|notice| !notice.text.contains("Check the document")));
+}
+
+#[test]
 fn a_saved_repeat_without_its_document_is_not_offered() {
     let rig = coast_library();
     let (mut picker, _) = remembered(&rig);
