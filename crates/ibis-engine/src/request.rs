@@ -523,25 +523,14 @@ pub struct ShareRequest {
     pub dialect: Option<ibis_core::syntax::BibDialect>,
 }
 
-/// Where a pack can be uploaded, each with the token saved for it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum UploadTo {
-    /// An unpublished Zenodo draft, which only the person can publish.
-    Zenodo,
-    /// The same on Zenodo's test site.
-    ZenodoSandbox,
-    /// A secret GitHub Gist of the pack's text files.
-    Gist,
-}
-
-/// Ask who would receive which files of a pack. Nothing leaves: only a person can say yes, in the app or at a terminal.
+/// A pack and where it would go. A request never sends it: only a person can say yes, in the app or at a terminal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct UploadRequest {
+pub struct SendRequest {
     /// The pack, as `pack` takes it. Its `destination` stays empty.
     pub pack: ShareRequest,
-    pub to: UploadTo,
+    /// The account's name, as `accounts` lists it.
+    pub to: String,
 }
 
 /// A page of the style list: the curated styles first, then the rest by id.
@@ -589,6 +578,9 @@ pub struct AbilityRequest {
     /// The `yes` of the change that was shown. Without it, a change is only shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yes: Option<ibis_core::contract::Fingerprint>,
+    /// The pack, for an ability that sends one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send: Option<Box<SendRequest>>,
 }
 
 impl AbilityRequest {
@@ -598,6 +590,7 @@ impl AbilityRequest {
             project: None,
             items: Vec::new(),
             yes: None,
+            send: None,
         }
     }
 }

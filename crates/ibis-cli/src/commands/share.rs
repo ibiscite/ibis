@@ -1,5 +1,6 @@
 use super::*;
-use ibis_engine::UploadState;
+use ibis_core::contract::ability::AbilityAnswer;
+use ibis_engine::abilities::sending::{SendState, Sends};
 
 pub(super) fn declare_share(_: Method, subcommand: Command) -> Command {
     subcommand
@@ -185,30 +186,23 @@ fn unpacked(
     }
 }
 
-pub(super) fn declare_upload(_: Method, subcommand: Command) -> Command {
-    subcommand
-        .about("Upload a pack of references to Zenodo, as a draft only you can publish, or to a secret GitHub Gist")
-        .after_help(
-            "Ibis first shows who receives which files, then asks. Save the service's token with ibis accounts.\n\
-             A Zenodo draft stays private until you publish it there. A Gist holds only the text files, and\n\
-             anyone with its link can read it. Without a terminal to ask in, Ibis only shows the list.\n\n\
-             Examples:\n  \
-             ibis upload vale2024lanterns fen2023clouds --to gist\n  \
-             ibis upload --document paper.qmd --file library.bib --to zenodo --pdfs",
-        )
-        .args(chosen_references())
-        .arg(
-            Arg::new("to")
-                .long("to")
-                .value_name("SERVICE")
-                .required(true)
-                .value_parser(["zenodo", "zenodo-sandbox", "gist"])
-                .help("Where the pack goes; zenodo-sandbox is Zenodo's test site, with accounts of its own"),
-        )
-        .args(pack_options())
+/// Which pack goes where, for an ability that sends one.
+pub(super) fn send_options(sends: &'static Sends) -> Vec<Arg> {
+    let mut options = chosen_references().to_vec();
+    options.push(
+        Arg::new("to")
+            .long("to")
+            .value_name("SERVICE")
+            .required(true)
+            .value_parser(sends.names().collect::<Vec<_>>())
+            .help("Where the pack goes"),
+    );
+    options.extend(pack_options());
+    options
 }
 
-pub(super) fn upload<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
+/// Shows who would receive which files, then asks. Nothing goes out before that.
+pub(super) fn send<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run {
         engine,
         matches,
@@ -217,20 +211,24 @@ pub(super) fn upload<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         mode,
         cancel,
         method,
+        command,
         ..
     } = run;
     let (keys, pack) = asked_pack(args, input)?;
-    let params = json!({"pack": pack, "to": args.get_one::<String>("to")});
+    let params = json!({"id": command, "send": {"pack": pack, "to": args.get_one::<String>("to")}});
     let refused = |error| unpacked(engine, matches, args, &keys, error);
     let json = matches.get_flag("json");
     if json || !mode.stdin_terminal() || !mode.stderr_terminal() {
         // Nobody can answer here, so this only shows the pack.
         let mut result = dispatch(engine, method, &params, cancel).map_err(refused)?;
-        if !json && let Response::Engine(Reply::Upload(preview)) = &result.data {
-            let mut text = human::upload_preview(&preview.value);
-            if preview.value.ready {
+        if !json
+            && let Response::Engine(Reply::Ability(answer)) = &result.data
+            && let AbilityAnswer::Send(preview) = &answer.value
+        {
+            let mut text = human::send_preview(preview);
+            if preview.ready {
                 text.push('\n');
-                text.push_str(&cli("cli-upload-terminal", &[]));
+                text.push_str(&cli("cli-send-terminal", &[]));
             }
             result.text = Some(text);
         }
@@ -241,22 +239,22 @@ pub(super) fn upload<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         return Err(EngineError::new(ErrorCode::Internal).into());
     };
     let request = serde_json::from_value(params).map_err(|_| EngineError::new(ErrorCode::Internal))?;
-    let review = engine.review_upload(&request, cancel).map_err(refused)?;
-    let shown = human::upload_preview(&review.preview);
+    let review = engine.review_send(&request, cancel).map_err(refused)?;
+    let shown = human::send_preview(&review.preview);
     let source_findings = !review.source_health.is_ok();
     let (text, exit_code) = if !review.preview.ready {
         (shown, ExitCode::Findings)
     } else {
         eprintln!("{shown}");
-        if super::online::agreed(input, &cli("cli-upload-ask", &[])) {
+        if super::online::agreed(input, &cli("cli-send-ask", &[])) {
             let sent = review.send(engine, cancel).map_err(refused)?;
             let exit_code = match sent.state {
-                UploadState::Complete => ExitCode::Ok,
-                UploadState::Partial | UploadState::Unknown => ExitCode::Unconfirmed,
+                SendState::Complete => ExitCode::Ok,
+                SendState::Partial | SendState::Unknown => ExitCode::Unconfirmed,
             };
-            (human::uploaded(&sent), exit_code)
+            (human::sent(&sent), exit_code)
         } else {
-            (cli("cli-upload-kept", &[]), ExitCode::Ok)
+            (cli("cli-send-kept", &[]), ExitCode::Ok)
         }
     };
     Ok(Step::Done(Box::new(Execution::Result(

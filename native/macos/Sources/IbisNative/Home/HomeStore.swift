@@ -1076,7 +1076,7 @@ final class HomeStore: ObservableObject {
                 throw LinkError.changed
             } catch {
                 guard !Task.isCancelled, let self else { return }
-                if case .upload = work { uploadEnded(nil, problem: model?.words.uploadUnknown) }
+                if case .send = work { sendEnded(nil) }
                 else if work.isShareWork { shareEnded(.failure(.init(text: problem(error)))) }
                 else { messages[destination] = problem(error) }
                 if destination == .thisDocument, document == nil { messages[self.section] = messages[destination] }
@@ -1089,8 +1089,8 @@ final class HomeStore: ObservableObject {
                           checkOnlineAfterChoosing: Bool) {
         guard !retired else { return close() }
         guard let result = answer.result else {
-            if case .upload = work {
-                uploadEnded(nil, problem: answer.status.isEmpty ? model?.words.uploadUnknown : answer.status)
+            if case .send = work {
+                sendEnded(nil, problem: answer.status.isEmpty ? nil : answer.status)
             }
             else if work.isShareWork { shareEnded(.failure(.init(text: answer.status))) }
             else { messages[destination] = answer.status }
@@ -1119,8 +1119,8 @@ final class HomeStore: ObservableObject {
             if let undo = report.undo, let document = document?.path {
                 receipt = ChangeReceipt(text: undo.label, document: document, undo: .manuscript(undo.change))
             }
-            if case .upload = work {
-                uploadEnded(report, problem: nil)
+            if case .send = work {
+                sendEnded(report)
             } else {
                 let earlier = reports[destination]
                 reports[destination] = report
@@ -1292,7 +1292,7 @@ final class HomeStore: ObservableObject {
 private extension HomeWork {
     var isShareWork: Bool {
         switch self {
-        case .prepareShare, .acknowledgeShare, .upload: true
+        case .prepareShare, .acknowledgeShare, .send: true
         default: false
         }
     }
