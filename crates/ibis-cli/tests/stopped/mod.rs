@@ -475,7 +475,11 @@ fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
         };
         let start = |work: &Value| json!({"language":"en-US","work":work});
         ask(1, "changes/subscribe", json!({}))?;
-        ask(2, "home/start", start(&json!({"action":"library-change","change":change})))?;
+        ask(
+            2,
+            "home/start",
+            start(&json!({"action":"library-change","change":change})),
+        )?;
         let mut reviewed = false;
         loop {
             let frame = read_response_frame(&mut window.output).ok()??;

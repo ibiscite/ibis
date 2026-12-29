@@ -3594,11 +3594,7 @@ fn intake_ignores_the_doi_of_a_cited_work_and_never_adds_a_paper_twice() {
     let two = "@article{a,title={Invented tides},author={Reed, Ana},year={2026},doi={10.5555/tides.one}}\n\
                @article{b,title={Invented tides},author={Reed, Ana},year={2026},doi={10.5555/tides.two}}";
     let review = run(read_intake(json!([]), two));
-    assert_eq!(
-        [state(&review, 0), state(&review, 1)],
-        [false, false],
-        "{review}"
-    );
+    assert_eq!([state(&review, 0), state(&review, 1)], [false, false], "{review}");
     engine.close();
 }
 
