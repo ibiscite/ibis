@@ -1,5 +1,7 @@
 //! A short sample of the searches the person can try instead.
 use super::*;
+#[derive(Clone)]
+pub(super) struct Picked {pub item:ItemRef,pub group:Option<String>}
 use crate::service::SearchResult;
 use ibis_core::search::{
     normalize,
@@ -17,7 +19,7 @@ pub(super) fn together(hit: &crate::service::SearchHit) -> bool {
 }
 
 /// Keeps the first `count` rows, and the one the person chose among them.
-pub(super) fn limit(rows: &mut Vec<PickerRow>, count: usize, picked: Option<&session::Picked>) {
+pub(super) fn limit(rows: &mut Vec<PickerRow>, count: usize, picked: Option<&Picked>) {
     if let Some(picked) = picked
         && let Some(index) = rows.iter().position(|row| row.id == picked.item)
         && index >= count
@@ -30,10 +32,10 @@ pub(super) fn limit(rows: &mut Vec<PickerRow>, count: usize, picked: Option<&ses
 pub(super) struct Request {
     filters: String,
     words: Vec<String>,
-    picked: Option<session::Picked>,
+    picked: Option<Picked>,
 }
 
-pub(super) fn request(words: &str, result: &SearchResult, picked: Option<&session::Picked>) -> Option<Request> {
+pub(super) fn request(words: &str, result: &SearchResult, picked: Option<&Picked>) -> Option<Request> {
     if words.len() > 512 || !crate::online::lookup_input::by_word(words) {
         return None;
     }
@@ -186,7 +188,7 @@ impl Request {
     }
 }
 
-fn trim(groups: &mut Vec<PickerSection>, picked: Option<&session::Picked>) {
+fn trim(groups: &mut Vec<PickerSection>, picked: Option<&Picked>) {
     // Keep the choice in its group, even if another word now matches it too.
     if let Some(picked) = picked {
         let has = |group: &PickerSection| group.rows.iter().any(|row| row.id == picked.item);

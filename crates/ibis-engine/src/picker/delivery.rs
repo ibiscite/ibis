@@ -1,10 +1,13 @@
 //! One plan for the footer and the held write, and one vocabulary for its outcome.
 use super::{Bibliography, WriterBinding};
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub(super) enum Dispatch {Written, Declined, Stopped, Held}
+
 use crate::citations::{SessionError, SessionId};
 use crate::grants::Grants;
 use crate::{Engine, settings};
 use ibis_core::contract::picker::{
-    DeliveryAck, DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend,
+    DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend,
     PasteUncertainty, PickerDeliverRequest, PickerDeliverResult, PickerEditorDelivery, PickerFix, PickerOver,
     PickerWordReference, WordInsertion, WordRefusal,
 };
@@ -397,7 +400,7 @@ pub(super) const CLIPBOARD_CHANGED: DeliveryEffect = DeliveryEffect::Copied {
 
 /// What the shell answered to a grant.
 pub(super) struct Delivered {
-    pub ack: io::Result<DeliveryAck>,
+    pub ack: io::Result<Dispatch>,
     pub items: Vec<ItemRef>,
     /// Still open: the receipt decides whether the references are added.
     pub owed: Option<crate::additions::Owed>,
@@ -678,7 +681,7 @@ pub(super) fn deliver(
     request: PickerDeliverRequest,
     context: Context<'_>,
     format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
-    mut write: impl FnMut(PickerDeliverResult) -> io::Result<DeliveryAck>,
+    mut write: impl FnMut(PickerDeliverResult) -> io::Result<Dispatch>,
 ) -> Result<Delivered, SessionError> {
     #[cfg(not(test))]
     let now = Instant::now;
@@ -908,7 +911,7 @@ pub(super) fn deliver(
                     over: None,
                 })
             });
-            matches!(answer, Ok(DeliveryAck::Held))
+            matches!(answer, Ok(Dispatch::Held))
         };
         // Both bridges return None only while a guarded paste is still
         // possible. Even an unconfirmed claim consumes the insertion.
@@ -945,7 +948,7 @@ pub(super) fn deliver(
                 .map_err(|_| ErrorCode::SourceUnavailable)?;
         }
         if let Some(answer) = permission
-            && !matches!(answer, Ok(DeliveryAck::Held))
+            && !matches!(answer, Ok(Dispatch::Held))
         {
             drop(guard);
             engine.citations().invalidate(SessionId::PICKER);
@@ -1027,8 +1030,8 @@ pub(super) fn deliver(
         drop(guard);
         // Held waits for the receipt. Without an answer, the person decides.
         let owed = match (&result, destination_send) {
-            (Ok(DeliveryAck::Held), None) => owed,
-            (Ok(DeliveryAck::Declined | DeliveryAck::Stopped), None) => {
+            (Ok(Dispatch::Held), None) => owed,
+            (Ok(Dispatch::Declined | Dispatch::Stopped), None) => {
                 if let Some(owed) = owed {
                     owed.failed();
                 }
@@ -1051,11 +1054,11 @@ pub(super) fn deliver(
         let immediate = match (&result, destination_send) {
             (ack, Some(send)) => Some(DeliveryEffect::DestinationSent {
                 send,
-                copied: matches!(ack, Ok(DeliveryAck::Written)),
+                copied: matches!(ack, Ok(Dispatch::Written)),
             }),
-            (Ok(DeliveryAck::Declined), _) => Some(DeliveryEffect::WriteFailed {}),
-            (Ok(DeliveryAck::Stopped), _) => Some(DeliveryEffect::Stopped {}),
-            (Ok(DeliveryAck::Written), _) if editor_copy.is_some() => {
+            (Ok(Dispatch::Declined), _) => Some(DeliveryEffect::WriteFailed {}),
+            (Ok(Dispatch::Stopped), _) => Some(DeliveryEffect::Stopped {}),
+            (Ok(Dispatch::Written), _) if editor_copy.is_some() => {
                 Some(if matches!(request.intent, DeliveryIntent::Copy {}) {
                     DeliveryEffect::Copied { reason: None }
                 } else {
@@ -1074,8 +1077,8 @@ pub(super) fn deliver(
         }
         // The optional clipboard write cannot undo a send already handed off.
         let completed = result.map(|ack| {
-            if destination_send.is_some() && matches!(ack, DeliveryAck::Declined | DeliveryAck::Stopped) {
-                DeliveryAck::Written
+            if destination_send.is_some() && matches!(ack, Dispatch::Declined | Dispatch::Stopped) {
+                Dispatch::Written
             } else {
                 ack
             }
@@ -1163,7 +1166,7 @@ mod tests {
             |_| true,
             |grant| {
                 received = Some(grant);
-                Ok(DeliveryAck::Written)
+                Ok(Dispatch::Written)
             },
         )
         .unwrap()
@@ -1330,12 +1333,12 @@ mod tests {
                     assert_eq!(grant.plan.action, action);
                     assert_eq!(grant.text, mark);
                     assert!(grant.word.is_none() && grant.destination_send.is_none() && !grant.authorize_send);
-                    Ok(DeliveryAck::Written)
+                    Ok(Dispatch::Written)
                 },
             )
             .unwrap();
             assert!(delivered.items.is_empty());
-            assert_eq!(delivered.ack.unwrap(), DeliveryAck::Written);
+            assert_eq!(delivered.ack.unwrap(), Dispatch::Written);
         }
     }
 
@@ -1513,7 +1516,7 @@ mod tests {
                 corrected: Some(&|_| None),
                 ..Context::default()
             };
-            let failed = |_| -> io::Result<DeliveryAck> { panic!("it went somewhere else") };
+            let failed = |_| -> io::Result<Dispatch> { panic!("it went somewhere else") };
             let error = deliver(&engine, &settings_path, request, context, |_| true, failed).err();
             assert!(matches!(
                 error,
@@ -1534,7 +1537,7 @@ mod tests {
         std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
         let (drafts, deliveries) = (Drafts::beside(&settings_path), Deliveries::beside(&settings_path));
         let ids = ["a", "b", "c", "d"].map(|id| DeliveryId::try_from(id.repeat(32)).unwrap());
-        let paste = |id: &DeliveryId, expire_on_claim: bool, answer: io::Result<DeliveryAck>| {
+        let paste = |id: &DeliveryId, expire_on_claim: bool, answer: io::Result<Dispatch>| {
             let mut session = tests::session(&engine, "apa");
             tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}));
             let preview = tests::act(&mut session, &engine, json!({"intent":"add"}))
@@ -1584,13 +1587,13 @@ mod tests {
             }
             left
         };
-        assert!(!paste(&ids[0], true, Ok(DeliveryAck::Written)));
+        assert!(!paste(&ids[0], true, Ok(Dispatch::Written)));
         assert!(deliveries.contains(&ids[0]));
         assert!(drafts.unsent(None, &deliveries).is_some());
         // Even if the receipt is lost, a stopped paste and a refused write stay distinct.
         for (id, ack, effect) in [
-            (&ids[1], DeliveryAck::Declined, DeliveryEffect::WriteFailed {}),
-            (&ids[2], DeliveryAck::Stopped, DeliveryEffect::Stopped {}),
+            (&ids[1], Dispatch::Declined, DeliveryEffect::WriteFailed {}),
+            (&ids[2], Dispatch::Stopped, DeliveryEffect::Stopped {}),
         ] {
             assert!(paste(id, false, Ok(ack)));
             assert!(drafts.unsent(None, &deliveries).is_some());
@@ -1637,7 +1640,7 @@ mod tests {
                 |_| true,
                 |grant| {
                     received = Some(grant);
-                    Ok(DeliveryAck::Written)
+                    Ok(Dispatch::Written)
                 },
             )
             .map(|_| received.unwrap())

@@ -109,22 +109,4 @@ impl<'a> Connection<'a> {
         Ok(crate::catalogue::speak(language))
     }
 
-    pub(super) fn open_practice(
-        &mut self,
-        request: PickerPracticeOpenRequest,
-    ) -> Result<PickerPracticeResult, EngineError> {
-        self.leave_editor();
-        self.session.clear_suggestion();
-        let _speaking = self.speak_as(request.language)?;
-        let choices = settings::load(&self.settings)
-            .cites()
-            .map(|saved| saved.portable.picker_choices())
-            .unwrap_or_default();
-        let (practice, result) = PickerPractice::open(request.language, request.words, request.output, choices)?;
-        self.stop_loading();
-        self.engine.citations().invalidate(SessionId::PICKER);
-        self.home.clear();
-        self.practice = Some(practice);
-        Ok(result)
-    }
 }

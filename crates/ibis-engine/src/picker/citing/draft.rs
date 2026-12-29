@@ -138,7 +138,7 @@ impl Draft {
     }
 
     pub fn set_details(&mut self, occurrence: u64, details: PickerDetails) -> bool {
-        let details = crate::picker::session::tidy(details);
+        let details = crate::picker::details::tidy(details);
         self.item(occurrence).is_some_and(|item| {
             let changed = item.kept.details != details;
             item.kept.page_proposed &= item.kept.details.locator == details.locator;

@@ -110,7 +110,7 @@ impl Subscription {
         self.with(|listener| {
             listener
                 .pending
-                .retain(|event| !matches!(event, Event::Opened { .. } | Event::WordSuggestion { .. }));
+                .retain(|event| !matches!(event, Event::Opened { .. }));
         });
     }
 }

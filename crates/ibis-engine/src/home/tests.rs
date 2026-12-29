@@ -1640,7 +1640,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
     assert_eq!(fs::read_to_string(&fixture.library).unwrap(), edited_library);
 
-    turn(&mut connection, ShellMethod::PracticeOpen, json!({"language":"en-US"}));
+    turn(&mut connection, ShellMethod::Open, json!({"language":"en-US","practice":{"language":"en-US"}}));
     let cancel = ShellMethod::HomeCancel;
     assert!(matches!(
         connection

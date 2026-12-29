@@ -16,12 +16,6 @@ impl Stream {
     pub fn request_library_open(&mut self, params: &<Open as ShellRow>::Params) -> io::Result<<Open as ShellRow>::Result> {
         self.call::<Open>(params)
     }
-    pub fn request_picker_practice_open(&mut self, params: &<PracticeOpen as ShellRow>::Params) -> io::Result<<PracticeOpen as ShellRow>::Result> {
-        self.call::<PracticeOpen>(params)
-    }
-    pub fn request_picker_practice(&mut self, params: &<Practice as ShellRow>::Params) -> io::Result<<Practice as ShellRow>::Result> {
-        self.call::<Practice>(params)
-    }
     pub fn request_picker_practice_paper(&mut self, params: &<PracticePaper as ShellRow>::Params) -> io::Result<<PracticePaper as ShellRow>::Result> {
         self.call::<PracticePaper>(params)
     }
@@ -34,32 +28,8 @@ impl Stream {
     pub fn request_picker_done(&mut self, params: &<Done as ShellRow>::Params) -> io::Result<<Done as ShellRow>::Result> {
         self.call::<Done>(params)
     }
-    pub fn request_picker_format(&mut self, params: &<Format as ShellRow>::Params) -> io::Result<<Format as ShellRow>::Result> {
-        self.call::<Format>(params)
-    }
-    pub fn request_picker_format_menu(&mut self, params: &<FormatMenu as ShellRow>::Params) -> io::Result<<FormatMenu as ShellRow>::Result> {
-        self.call::<FormatMenu>(params)
-    }
-    pub fn request_picker_format_preview(&mut self, params: &<FormatPreview as ShellRow>::Params) -> io::Result<<FormatPreview as ShellRow>::Result> {
-        self.call::<FormatPreview>(params)
-    }
-    pub fn request_picker_why_format(&mut self, params: &<WhyFormat as ShellRow>::Params) -> io::Result<<WhyFormat as ShellRow>::Result> {
-        self.call::<WhyFormat>(params)
-    }
-    pub fn request_picker_peek(&mut self, params: &<Peek as ShellRow>::Params) -> io::Result<<Peek as ShellRow>::Result> {
-        self.call::<Peek>(params)
-    }
     pub fn request_picker_place(&mut self, params: &<Place as ShellRow>::Params) -> io::Result<<Place as ShellRow>::Result> {
         self.call::<Place>(params)
-    }
-    pub fn request_picker_drag(&mut self, params: &<Drag as ShellRow>::Params) -> io::Result<<Drag as ShellRow>::Result> {
-        self.call::<Drag>(params)
-    }
-    pub fn request_picker_change_format(&mut self, params: &<ChangeFormat as ShellRow>::Params) -> io::Result<<ChangeFormat as ShellRow>::Result> {
-        self.call::<ChangeFormat>(params)
-    }
-    pub fn request_picker_forms(&mut self, params: &<Forms as ShellRow>::Params) -> io::Result<<Forms as ShellRow>::Result> {
-        self.call::<Forms>(params)
     }
     pub fn request_picker_pick(&mut self, params: &<Pick as ShellRow>::Params) -> io::Result<<Pick as ShellRow>::Result> {
         self.call::<Pick>(params)

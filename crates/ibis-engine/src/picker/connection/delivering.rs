@@ -72,7 +72,7 @@ impl<'a> Connection<'a> {
                 shelf: &[],
             };
             let _ = crate::recents::learning::record(&settings, context, &delivered.items);
-            self.session.has_last_citation = self.history().record(&settings, &mut delivered);
+            self.history().record(&settings, &mut delivered);
         }
         if let Some(app) = &delivered.target {
             crate::grants::Grants::beside(&settings).remember(

@@ -732,8 +732,8 @@ mod tests {
     }
 
     #[test]
-    fn command_declarations_project_consistent_keys_words_and_intents() {
-        use crate::picker::commands::{ALL, Run, Target as Subject};
+    fn command_declarations_project_consistent_keys_and_words() {
+        use crate::picker::commands::ALL;
         let mut ranks = std::collections::HashSet::new();
         let mut settings = std::collections::HashSet::new();
         let mut slots = std::collections::HashSet::new();
@@ -748,13 +748,6 @@ mod tests {
             if COMMANDS.contains(&id) {
                 assert_title(id);
                 assert!(row.shortcut.is_some() || SYSTEMS.iter().all(|&s| !defaults(id, s).is_empty()));
-            }
-            assert_eq!(
-                crate::test_support::engine_runs(id),
-                row.intent(None, None).is_some() || matches!(row.run, Run::Item(_) | Run::Placeholder)
-            );
-            if matches!(row.run, Run::Item(_)) {
-                assert!(row.target == Subject::Reference);
             }
             for system in SYSTEMS {
                 let chords = default_chords(id, system);

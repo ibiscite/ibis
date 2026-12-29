@@ -16,6 +16,16 @@ use super::picker::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerChoose { One, Many }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickedWork {
+    pub item: ItemRef,
+    pub cite: super::Fingerprint,
+}
+
 /// The text of the search field after a change. Send one for each change, but not
 /// while an input method still composes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -66,6 +76,18 @@ pub enum PickerTouch {
     },
     /// Cancel a waiting key without sending unfinished text.
     Composing {},
+    /// Opening facts can arrive after the first scene.
+    Selected { text: String },
+    Cursor { before: String, after: String },
+    CitationHere { citation: String },
+    Browser { url: String },
+    Manager { zotero: super::settings::ZoteroPresence, previous: bool },
+    Shown { say: u64 },
+    Used { button: Option<String>, mouse: bool },
+    Drag { row: Option<usize>, provider: String },
+    /// Search inside a menu without replacing the search field.
+    Filter { text: String },
+    Mark { id: String },
     /// The style read from this pane's own document, including an unsaved one.
     DocumentStyle { id: String },
     /// The same captured destination regained or lost paste capability.
@@ -152,6 +174,8 @@ pub struct PickerScene {
     pub footer: Vec<String>,
     /// Stay visible while another window has the focus.
     pub stays: bool,
+    pub size: super::settings::PickerSize,
+    pub tour_step: Option<String>,
     /// For a screen reader. Speak it once.
     pub announcement: Option<PickerAnnouncement>,
 }
@@ -272,6 +296,8 @@ pub struct PickerReference {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerSay {
+    /// Title-free wording permitted outside a hidden picker.
+    pub outside: Option<String>,
     /// The same for as long as it is the same message.
     pub id: u64,
     pub text: String,
@@ -307,6 +333,8 @@ pub enum PickerPanel {
     Details {
         reference: usize,
         forms: Vec<CitationForm>,
+        locators: Vec<super::picker::PickerLocator>,
+        tab_order: Vec<super::picker::PickerDetailControl>,
         examples: Option<super::draft::FormDetails>,
         close: String,
     },
@@ -346,6 +374,10 @@ pub struct PickerTaskNews {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "task", rename_all = "kebab-case")]
 pub enum PickerTask {
+    Chosen { works: Vec<PickedWork> },
+    Drag { provider: String, content: super::picker::PickerDragResult },
+    Reload {},
+    ResetPosition {},
     Capture {
         source: PickerCapture,
     },
@@ -388,6 +420,7 @@ pub enum PickerTask {
         extensions: Vec<String>,
     },
     SaveFile {
+        replace: bool,
         title: String,
         name: String,
     },
@@ -426,6 +459,8 @@ pub enum PickerPermission {
 /// stays; where the paste can't be done any more, copy the text and say why.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerHandOver {
+    /// Reviewed quotation immediately before the citation.
+    pub before: Option<String>,
     pub action: DeliveryAction,
     pub text: String,
     pub html: Option<String>,

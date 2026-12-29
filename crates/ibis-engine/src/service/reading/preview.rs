@@ -1,6 +1,6 @@
 //! Resolve a specific, readable attachment without running any text extractor.
 use super::*;
-use crate::picker::session::palette::Links;
+use crate::picker::links::Links;
 use crate::preview::{PreviewAttachment, PreviewError, PreviewSource, PreviewTarget, Tried};
 use ibis_sources::pdf::LocalPdf;
 use std::sync::Mutex;
