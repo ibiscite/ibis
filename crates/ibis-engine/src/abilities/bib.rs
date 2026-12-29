@@ -80,9 +80,21 @@ pub struct Flag {
     pub name: &'static str,
     pub help: &'static str,
     pub conflicts: &'static [&'static str],
-    /// A suggestion fills the reviewed set rather than switching on a field.
-    pub field: Option<&'static str>,
-    pub(crate) apply: fn(&mut BibRequest),
+    pub set: Set,
+}
+
+pub enum Set {
+    Field(&'static str, fn(&mut BibRequest)),
+    Suggest(crate::Method),
+}
+
+pub fn suggestions() -> impl Iterator<Item = (&'static str, crate::Method)> {
+    fixes()
+        .flat_map(|(_, fix)| fix.flags)
+        .filter_map(|flag| match flag.set {
+            Set::Suggest(method) => Some((flag.name, method)),
+            _ => None,
+        })
 }
 
 /// The button selects its switches together. The CLI can select each alone.
@@ -93,12 +105,11 @@ macro_rules! flag {
             name: $name,
             help: $help,
             conflicts: $conflicts,
-            field: Some(stringify!($field)),
-            apply: |request| {
+            set: super::bib::Set::Field(stringify!($field), |request| {
                 if let crate::request::BibRequest::Fix { $field, .. } = request {
                     *$field = true;
                 }
-            },
+            }),
         }
     };
 }
@@ -140,7 +151,9 @@ impl Fix {
             apply: None,
         };
         for flag in self.flags {
-            (flag.apply)(&mut request);
+            if let Set::Field(_, apply) = flag.set {
+                apply(&mut request);
+            }
         }
         Target::Bib(Box::new(Review {
             request,

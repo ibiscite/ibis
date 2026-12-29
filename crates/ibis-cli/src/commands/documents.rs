@@ -133,7 +133,7 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
         Arg::new("online")
             .long("online")
             .value_name("CHECK")
-            .value_parser(Targets(ONLINE_CHECKS.into_iter().filter(|(_, method)| public_actions().any(|m| m == *method)).collect()))
+            .value_parser(Targets(Method::online_options().filter(|(_, method)| public_actions().any(|m| m == *method)).collect()))
             .help("Ask an online service: identifiers, retractions, links, open-access or names"),
     )
     .arg(Arg::new("library").long("library").action(ArgAction::SetTrue).requires("online")

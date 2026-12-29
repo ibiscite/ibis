@@ -258,7 +258,7 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         "fix" => {
             for (_, fix) in jobs::fixes() {
                 for flag in fix.flags {
-                    if let Some(field) = flag.field {
+                    if let jobs::Set::Field(field, _) = flag.set {
                         params[field] = json!(args.get_flag(flag.name));
                     }
                 }

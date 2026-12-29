@@ -245,7 +245,7 @@ macro_rules! rows {
                 $(reuse: $reuse:ident,)?
                 $(command: $command:tt,)?
                 $(tool: $tool:tt,)?
-                $(scope: $scope:ident $service:ident,)?
+                $(scope: $scope:ident $service:ident $rank:literal $option:literal,)?
                 needs: $needs:ident,
                 network: $network:ident,
                 palette: [$($palette:ident),*],
@@ -307,6 +307,12 @@ macro_rules! rows {
         }
         impl Method {
             pub const ALL: [Self; [$($name),*].len()] = [$(Self::$variant),*];
+            /// The names and display order of the choices under check --online.
+            pub fn online_options() -> impl Iterator<Item=(&'static str,Self)> {
+                let mut options = [$($(($rank,$option,Self::$variant),)?)*];
+                options.sort_by_key(|&(order,_,_)|order);
+                options.into_iter().map(|(_,name,method)|(name,method))
+            }
             pub const fn online_check(self) -> Option<(CheckInput,Option<OnlineService>)> {
                 match self {
                     $($(Self::$variant => Some((CheckInput::$scope, rows!(@service $service))),)?)*
@@ -623,7 +629,7 @@ ibis_link::with_shell_rows! {rows
                 description: "Check Crossref for retractions, corrections and expressions of concern: one DOI, a manuscript or .bib file, or a library.",
                 input: online::doi_input,
             },
-            scope: Identifier Crossref,
+            scope: Identifier Crossref 2 "retractions",
             needs: Nothing,
             network: OptIn,
             palette: [Query, Reference],
@@ -641,7 +647,7 @@ ibis_link::with_shell_rows! {rows
                 description: "Check that web links still open and follow their redirects: one link, a manuscript or .bib file, or a library.",
                 input: online::link_input,
             },
-            scope: Url Websites,
+            scope: Url Websites 3 "links",
             needs: Nothing,
             network: OptIn,
             palette: [Query, Reference],
@@ -679,7 +685,7 @@ ibis_link::with_shell_rows! {rows
                 description: "Find a free, legal copy with Unpaywall for one DOI, or for the works of a manuscript, .bib file or library.",
                 input: online::doi_input,
             },
-            scope: Identifier Unpaywall,
+            scope: Identifier Unpaywall 4 "open-access",
             needs: Nothing,
             network: OptIn,
             palette: [Query, Reference],
@@ -697,7 +703,7 @@ ibis_link::with_shell_rows! {rows
                 description: "Check every DOI and ISBN of a library or .bib file, and suggest fixes without writing them.",
                 input: online::records_input,
             },
-            scope: Library Many,
+            scope: Library Many 1 "identifiers",
             needs: Nothing,
             network: OptIn,
             palette: [],
@@ -715,7 +721,7 @@ ibis_link::with_shell_rows! {rows
                 description: "Suggest fuller author names from ORCID for a library or .bib file, without writing them.",
                 input: online::records_input,
             },
-            scope: Library Orcid,
+            scope: Library Orcid 5 "names",
             needs: Nothing,
             network: OptIn,
             palette: [],

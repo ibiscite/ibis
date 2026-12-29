@@ -179,14 +179,6 @@ fn command_method(name: &str) -> Result<Method, ErrorCode> {
     })
 }
 
-const ONLINE_CHECKS: [(&str, Method); 5] = [
-    ("identifiers", Method::CheckIdentifiers),
-    ("retractions", Method::RetractionCheck),
-    ("links", Method::DeadLinkCheck),
-    ("open-access", Method::OpenAccess),
-    ("names", Method::SuggestNames),
-];
-
 fn reference_args() -> [Arg; 2] {
     [
         Arg::new("key")
@@ -1177,7 +1169,7 @@ fn suggested_fixes(
     cancel: &Cancellation,
 ) -> Result<Vec<EntryFields>, Failure> {
     let mut suggested = Vec::new();
-    for (flag, method) in [("dois", Method::CheckIdentifiers), ("names", Method::SuggestNames)] {
+    for (flag, method) in ibis_engine::abilities::bib::suggestions() {
         if !args.get_flag(flag) {
             continue;
         }

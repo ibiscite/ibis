@@ -848,20 +848,18 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
             return absolute_fields(&mut params["send"]["pack"], &["document"]);
         }
         Method::Ability => &["document"],
-        Method::RetractionCheck | Method::DeadLinkCheck | Method::OpenAccess
-            if params["target"]["scope"] == "manuscript" =>
-        {
-            return absolute_fields(&mut params["target"], &["document"]);
-        }
-        Method::RetractionCheck
-        | Method::DeadLinkCheck
-        | Method::OpenAccess
-        | Method::CheckIdentifiers
-        | Method::SuggestNames
-            if params["target"]["scope"] == "bib" =>
-        {
-            return absolute_fields(&mut params["target"], &["path"]);
-        }
+        method if method.online_check().is_some() => match params["target"]["scope"].as_str() {
+            Some("manuscript")
+                if !matches!(
+                    method.online_check(),
+                    Some((ibis_engine::actions::CheckInput::Library, _))
+                ) =>
+            {
+                return absolute_fields(&mut params["target"], &["document"]);
+            }
+            Some("bib") => return absolute_fields(&mut params["target"], &["path"]),
+            _ => &[],
+        },
         Method::AddLookup => {
             if params["destination"]["kind"] == "bibtex" {
                 absolute_fields(&mut params["destination"], &["path"])?;
