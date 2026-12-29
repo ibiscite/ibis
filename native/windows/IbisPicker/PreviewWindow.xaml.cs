@@ -148,14 +148,14 @@ public sealed partial class PreviewWindow : Window
         AutomationProperties.SetName(NextMatch, Word("reader-next-match"));
         AutomationProperties.SetName(CloseFind, Word("reader-close-find"));
         AutomationProperties.SetName(SidebarMode, Word("preview-sidebar"));
-        SidebarMode.Items.Add(Word("preview-contents"));
-        SidebarMode.Items.Add(Word("reader-thumbnails"));
+        OfferSection(Section.Contents, "preview-contents", true);
+        OfferSection(Section.Pages, "reader-thumbnails", true);
         Inferred.Text = Word("preview-inferred");
         Layout.SizeChanged += (_, args) =>
         {
             if (args.NewSize.Width < 650) Sidebar.Visibility = Visibility.Collapsed;
         };
-        SidebarMode.SelectedIndex = 0;
+        ShowSection(Section.Contents);
 
         Layout.Loaded += (_, _) =>
         {
@@ -231,6 +231,7 @@ public sealed partial class PreviewWindow : Window
             announcedPage = 0;
             announcedCitation = null;
             savedMarks = [];
+            OfferSection(Section.Highlights, "preview-highlights", false);
             outline = null;
             ShowReference(opened);
             AutomationProperties.SetLocalizedLandmarkType(Viewport, Word("preview-pages"));
@@ -414,10 +415,10 @@ public sealed partial class PreviewWindow : Window
             if (!opened.SameHandle(document))
                 return;
             outline = loaded;
-            if (SidebarMode.SelectedIndex == 0)
+            if (Shown == Section.Contents)
             {
                 if (outline.Entries.Length == 0)
-                    SidebarMode.SelectedIndex = 1;
+                    ShowSection(Section.Pages);
                 else
                     UpdateSidebar();
             }
@@ -425,8 +426,8 @@ public sealed partial class PreviewWindow : Window
         catch (OperationCanceledException) { }
         catch (Exception error) when (PickerWindow.IsEngineError(error))
         {
-            if (SidebarMode.SelectedIndex == 0 && !lifetime.IsCancellationRequested)
-                SidebarMode.SelectedIndex = 1;
+            if (Shown == Section.Contents && !lifetime.IsCancellationRequested)
+                ShowSection(Section.Pages);
         }
     }
 
@@ -708,7 +709,7 @@ public sealed partial class PreviewWindow : Window
             ApplyPaperContrast(view);
         if (accessibility.HighContrast)
             ClearSidebarImages();
-        else if (SidebarMode.SelectedIndex == 1)
+        else if (Shown == Section.Pages)
             UpdateSidebar();
         _ = DrawTiles();
     }

@@ -68,13 +68,6 @@ pub struct PickerHistoryDocument {
     pub identity: String,
 }
 
-/// Zero requests a complete initial snapshot. Otherwise wait for a change.
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WatchRequest {
-    pub after: u64,
-}
-
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerOpenResult {
     pub tray_library: TrayLibrary,
@@ -706,6 +699,22 @@ pub struct PickerDeliverResult {
     /// hold; the text pastes then.
     #[serde(default)]
     pub word: Option<PickerWordCitation>,
+    /// For a paste that replaces the citation the picker was opened on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<PickerOver>,
+}
+
+/// What a paste replaces, around the cursor as it was when the picker opened. The app
+/// selects it, and pastes only if the selection then is this text. Otherwise it writes
+/// nothing and answers Declined.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerOver {
+    /// UTF-16 units before the cursor.
+    pub before: usize,
+    /// UTF-16 units after the cursor.
+    pub after: usize,
+    pub text: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -771,6 +780,10 @@ pub struct PickerWordCitation {
     /// The CSL style the picker formatted it in, for a document with no style yet.
     pub style: String,
     pub references: Vec<PickerWordReference>,
+    /// For the citation the picker was opened on: what it becomes, instead of a new
+    /// one. Only `ibis word insert` reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1051,6 +1064,10 @@ pub enum WordRefusal {
     Citation,
     /// The style prints the citation without its page or section.
     Locator,
+    /// The citation to replace has text the person changed by hand.
+    Edited,
+    /// The citation to replace holds a change to accept or reject, a note or a picture.
+    Held,
     /// The document's style is unknown or cannot write its citations.
     Style,
     /// The document cites more than Ibis can write at once.
@@ -1124,7 +1141,10 @@ pub struct PickerScreen {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope_suggestions: Option<Vec<PickerScopeSuggestion>>,
     pub sort: PickerSort,
-    pub sort_options: Vec<PickerSortOption>,
+    /// The citation that Return replaces, as it stands in the document, for the line
+    /// above the preview: "(Vale, 2021) becomes".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
     /// What the finished citation leaves out, beside the preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left_out: Option<String>,
@@ -1393,6 +1413,27 @@ pub enum PickerRowAction {
     OpenFlagged,
 }
 
+/// What is true of some row actions, said once: a method here, and the same
+/// one in the Mac and Windows bindings.
+macro_rules! row_action_facts {
+    ($($(#[$doc:meta])* $fact:ident: $($action:ident)|+;)+) => {
+        impl PickerRowAction {
+            pub const FACTS: &[(&str, &[Self])] = &[$((stringify!($fact), &[$(Self::$action),+])),+];
+
+            $($(#[$doc])*
+            pub fn $fact(self) -> bool {
+                matches!(self, $(Self::$action)|+)
+            })+
+        }
+    };
+}
+
+row_action_facts! {
+    /// It ends on the clipboard, so a newer copy by the person always wins.
+    copies: CopyCitation | CopyKey | CopyDoi | CopyBibtex | CopyRis | CopyCslJson | CopyEntry | CopyLink
+        | CopyAtTimestamp | CopyAiQuestion | CopySelection | CopyPdfPath;
+}
+
 /// One resident file. Only the engine resolves its opaque identity to a path.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerAttachment {
@@ -1593,12 +1634,6 @@ pub enum PickerSort {
     DateAdded,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerSortOption {
-    pub value: PickerSort,
-    pub label: String,
-}
-
 macro_rules! action_ids {
     ($($id:ident $([$($key:tt)*])? => $body:tt)* @buttons $($button:ident => $extra:tt)*) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
@@ -1743,6 +1778,22 @@ pub enum PickerIntent {
     /// leaves with the picker when nobody touched it.
     Selected {
         text: String,
+    },
+    /// The citation at the cursor, as `ibis word insert --offer-citation` gave it. It
+    /// opens in the picker unless a citation is already being made there.
+    CitationHere {
+        /// `revision` of the opening it was read for. One for an earlier opening is dropped.
+        opening: u64,
+        citation: String,
+    },
+    /// The line the cursor is in, on either side of it, from an app that can also select
+    /// in it. A citation the cursor stands in opens in the picker, unless one is already
+    /// being made there. Read for this alone: Ibis keeps no more than that citation.
+    TextHere {
+        /// `revision` of the opening it was read for. One for an earlier opening is dropped.
+        opening: u64,
+        before: String,
+        after: String,
     },
     /// A single local clue, never an online lookup or a replacement search.
     Suggest {

@@ -181,66 +181,6 @@ fn a_named_missing_library_is_not_silently_an_empty_search() {
 }
 
 #[test]
-fn a_slow_subscriber_wakes_to_current_state_without_blocking_publications() {
-    let engine = Engine::new().unwrap();
-    let events = engine.subscribe(|| {}).unwrap();
-    let newest = Arc::new(case().library);
-    let library = newest.objects()[0].object.id().library.clone();
-    let publishing = engine.clone();
-    let latest = newest.clone();
-    let (completed, done) = std::sync::mpsc::channel();
-    let publisher = std::thread::spawn(move || {
-        for _ in 0..40 {
-            publishing
-                .publish_library(&ibis_sources::LoadedLibrary::new(
-                    library.clone(),
-                    ibis_core::contract::LibraryKind::Snapshot,
-                    ibis_engine::SourceCapability::SNAPSHOT,
-                    Snapshot::new(vec![]).unwrap(),
-                ))
-                .unwrap();
-        }
-        publishing
-            .publish_library(&ibis_sources::LoadedLibrary::new(
-                library,
-                ibis_core::contract::LibraryKind::Snapshot,
-                ibis_engine::SourceCapability::SNAPSHOT,
-                (*latest).clone(),
-            ))
-            .unwrap();
-        completed.send(()).unwrap();
-    });
-    // The publisher must finish while the subscriber leaves its single wake queued.
-    done.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
-    publisher.join().unwrap();
-    let changes = events.drain();
-    assert_eq!(changes.len(), 1);
-    assert_eq!(changes[0].sequence, 42);
-    assert_eq!(engine.snapshot().unwrap().fingerprints(), newest.fingerprints());
-
-    engine
-        .publish_library(&ibis_sources::LoadedLibrary::new(
-            newest.objects()[0].object.id().library.clone(),
-            ibis_core::contract::LibraryKind::Snapshot,
-            ibis_engine::SourceCapability::SNAPSHOT,
-            Snapshot::new(vec![]).unwrap(),
-        ))
-        .unwrap();
-    assert_eq!(events.drain().len(), 1);
-    assert!(engine.snapshot().unwrap().objects().is_empty());
-}
-
-#[test]
-fn library_subscriptions_are_limited_and_drop_releases_a_slot() {
-    let engine = Engine::new().unwrap();
-    let mut events: Vec<_> = (0..64).map(|_| engine.subscribe(|| {}).unwrap()).collect();
-    assert!(matches!(engine.subscribe(|| {}), Err(error) if error.code == ErrorCode::ResourceLimit));
-    drop(events.pop());
-    events.push(engine.subscribe(|| {}).unwrap());
-    assert!(matches!(engine.subscribe(|| {}), Err(error) if error.code == ErrorCode::ResourceLimit));
-}
-
-#[test]
 fn search_reads_shorthand_only_when_asked() {
     let case = case();
     let engine = Engine::from_snapshot(Arc::new(case.library.clone()));

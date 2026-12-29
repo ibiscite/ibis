@@ -7,12 +7,6 @@ internal sealed class DeliveryPresses
     private long revision;
     private Press? pending;
 
-    internal static bool Copies(PickerRowAction action) => action is
-        PickerRowAction.CopyCitation or PickerRowAction.CopyEntry or PickerRowAction.CopyKey or PickerRowAction.CopyDoi
-        or PickerRowAction.CopyBibtex or PickerRowAction.CopyRis or PickerRowAction.CopyCslJson or PickerRowAction.CopyLink
-        or PickerRowAction.CopyAtTimestamp or PickerRowAction.CopyAiQuestion or PickerRowAction.CopySelection
-        or PickerRowAction.CopyPdfPath;
-
     internal ulong Revision => (ulong)Interlocked.Read(ref revision);
 
     internal Press Begin(long input, string? editor, nint? background = null) =>

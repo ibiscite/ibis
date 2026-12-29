@@ -128,7 +128,7 @@ struct PickerFormatChooser: View {
         .anchor(.results)
         .anchor(.emptyBody)
 
-        Spacer(minLength: 0)
+        Spacer(minLength: 0).fillsPicker()
         footer
             .padding(.horizontal, scale.inset)
             .padding(.vertical, scale.rowInset)
@@ -208,29 +208,44 @@ struct PickerFormatChooser: View {
         }
     }
 
+    /// Words are never cut: with larger text the way back is its arrow alone, then the buttons stand one above another.
     private var footer: some View {
-        let layout = compact ? AnyLayout(VStackLayout(alignment: .trailing, spacing: scale.tightSpacing))
-                             : AnyLayout(HStackLayout(spacing: scale.spacing))
-        return layout {
-            Button { store.closeFormatMenu() } label: {
-                Label(PickerWords.text(.formatBackToReferences), systemImage: "chevron.backward")
+        ViewThatFits(in: .horizontal) {
+            if !compact {
+                HStack(spacing: scale.spacing) { backButton; options; Spacer(minLength: 0); useButtons }.lineLimit(1)
+                HStack(spacing: scale.spacing) {
+                    backButton.labelStyle(.iconOnly); options; Spacer(minLength: 0); useButtons
+                }.lineLimit(1)
             }
-            .anchor(.recoveryAction("Format Back"), if: ReviewState.requested != nil)
-            if let menu = mode.menu { formatOptions(menu) }
-            if !compact { Spacer(minLength: 0) }
-            if let label = mode.menu?.rememberLabel {
-                Button(label) { mode.accept(remember: true) }.disabled(!mode.canRemember)
-                    .anchor(.recoveryAction("Remember Format"), if: mode.canRemember && ReviewState.requested != nil)
-            }
-            Button(PickerWords.text(.useOnce)) { mode.accept() }
-                .layoutPriority(Double(CollapseRole.content.rawValue))
-                .buttonStyle(.borderedProminent)
-                .disabled(!mode.canUse)
-                .anchor(.systemButton, if: mode.canUse && ReviewState.requested != nil)
+            VStack(alignment: .trailing, spacing: scale.tightSpacing) { backButton; options; useButtons }
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
         // Every footer control is one bordered button at one size.
         .buttonStyle(.bordered)
         .controlSize(scale.footerControlSize)
+    }
+
+    private var backButton: some View {
+        Button { store.closeFormatMenu() } label: {
+            Label(PickerWords.text(.formatBackToReferences), systemImage: "chevron.backward")
+        }
+        .help(PickerWords.text(.formatBackToReferences))
+        .anchor(.recoveryAction("Format Back"), if: ReviewState.requested != nil)
+    }
+
+    @ViewBuilder private var options: some View {
+        if let menu = mode.menu { formatOptions(menu) }
+    }
+
+    @ViewBuilder private var useButtons: some View {
+        if let label = mode.menu?.rememberLabel {
+            Button(label) { mode.accept(remember: true) }.disabled(!mode.canRemember)
+                .anchor(.recoveryAction("Remember Format"), if: mode.canRemember && ReviewState.requested != nil)
+        }
+        Button(PickerWords.text(.useOnce)) { mode.accept() }
+            .buttonStyle(.borderedProminent)
+            .disabled(!mode.canUse)
+            .anchor(.systemButton, if: mode.canUse && ReviewState.requested != nil)
     }
 
     private func formatOptions(_ menu: PickerFormatMenu) -> some View {

@@ -52,8 +52,8 @@ if bash scripts/serial.sh bash -c '
   result=success code=0 text="Passed on the maintainer's Mac"
 else
   # A test or a compiler names what is wrong. Anything else, such as a full disk
-  # or a missing tool, says nothing about the commit.
-  faults=$(grep -E '^error\[E|\.(swift|rs):[0-9]+(:[0-9]+)?: error:|: error: -\[|^ +(FAIL|TIMEOUT|SIG[A-Z]+) \[|panicked at|Test .* (failed|recorded an issue)' "$log" | head -20 || true)
+  # or a missing tool, says nothing about the commit. Swift colours its errors.
+  faults=$(sed $'s/\x1b\\[[0-9;]*m//g' "$log" | grep -E '^error\[E|\.(swift|rs):[0-9]+(:[0-9]+)?: error:|: error: -\[|^ +(FAIL|TIMEOUT|SIG[A-Z]+) \[|panicked at|Test .* (failed|recorded an issue)' | head -20 || true)
   [[ $faults ]] || { tail -5 "$log" >&2; could_not_run "see $log"; }
   echo "$faults"
   result=failure code=1 text="Failed on the maintainer's Mac"

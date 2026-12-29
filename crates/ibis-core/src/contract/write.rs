@@ -238,14 +238,12 @@ fn listed(files: &[String]) -> String {
     names.join(", ")
 }
 
-/// Read-only recovery. Use the operation sent before the write and, for a
-/// subscribed writer, the original snapshot capability even after a restart.
-/// A missing receipt never authorizes another write.
+/// Read-only recovery, also after a restart. The random operation sent before
+/// the write is the capability to ask about it. A missing receipt never authorizes another write.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WriteLookup {
     pub operation: String,
-    pub session: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

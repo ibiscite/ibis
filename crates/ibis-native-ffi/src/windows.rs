@@ -9,7 +9,10 @@
 //! they name, so a summon that retargets the picker mid-turn cannot lend the
 //! new app an answer meant for the old one.
 
-use ibis_core::contract::ClipboardContent;
+use ibis_core::contract::{
+    ClipboardContent,
+    picker::{DeliveryEffect, PasteUncertainty},
+};
 use ibis_core::destination::{AppPaste, CopyReason, System, lookup};
 use ibis_native::paste::windows::{self, GiveBack, Host};
 use ibis_native::paste::{Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture};
@@ -19,7 +22,7 @@ use std::sync::{LazyLock, Mutex};
 use std::task::Poll;
 
 pub use crate::text::IbisUtf8;
-use crate::text::give;
+use crate::text::{give, give_effect};
 
 static TARGET: LazyLock<LastTarget> = LazyLock::new(LastTarget::default);
 static SITE: Mutex<Option<&'static str>> = Mutex::new(None);
@@ -353,64 +356,31 @@ pub extern "C" fn ibis_native_hidden() {
     GENERATION.fetch_add(1, Ordering::AcqRel);
 }
 
-/// What became of a delivery, for the picker to word.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IbisDelivery {
-    Pasted = 0,
-    Copied = 1,
-    PasteOff = 2,
-    NoTarget = 3,
-    CopyOnly = 4,
-    TargetChanged = 5,
-    SecureField = 6,
-    PasteUnavailable = 8,
-    ClipboardChanged = 12,
-    ElevatedApp = 13,
-    /// Pasted, but Ctrl, V or both that Ibis pressed are still down. The
-    /// words name the keys and never ask for a second paste.
-    PastedCtrlHeld = 14,
-    PastedVHeld = 15,
-    PastedCtrlAndVHeld = 16,
-    PasteExpired = 17,
-    PartialInput = 19,
-}
-
-impl From<CopyReason> for IbisDelivery {
-    fn from(reason: CopyReason) -> Self {
-        match reason {
-            CopyReason::PasteOff => Self::PasteOff,
-            CopyReason::NoTarget => Self::NoTarget,
-            CopyReason::CopyOnly
-            | CopyReason::Terminal
-            | CopyReason::RemoteDesktop
-            | CopyReason::VirtualMachine
-            | CopyReason::NonstandardShortcut => Self::CopyOnly,
-            CopyReason::TargetChanged => Self::TargetChanged,
-            CopyReason::SecureField | CopyReason::SecureInput => Self::SecureField,
-            CopyReason::ClipboardChanged => Self::ClipboardChanged,
-            CopyReason::ElevatedApp => Self::ElevatedApp,
-            CopyReason::PasteExpired => Self::PasteExpired,
-            CopyReason::NoPermission
-            | CopyReason::AccessibilityRequired
-            | CopyReason::SelectionNotShown
-            | CopyReason::CitationNotSelected
-            | CopyReason::UnsupportedSystem
-            | CopyReason::PriorPaste
-            | CopyReason::PasteUnavailable => Self::PasteUnavailable,
-        }
-    }
-}
-
 /// After `ibis_native_hidden`: wait for the captured window to have the
 /// keyboard and press Ctrl+V once, only if every proof still holds and
 /// `peer_open` says the engine still holds the grant, both when delivery
 /// decides and as the keys go out. Waits for the app, so call it off the UI
 /// thread. A receipt of 0 only releases keys.
-// SAFETY: This unique symbol takes a value token, and a callback with its
-// context that the caller keeps valid for the call.
+///
+/// # Safety
+///
+/// The caller keeps the callback and its context valid for the call, and
+/// `out` writable for `capacity` bytes.
+// SAFETY: This symbol is unique and takes a value token.
 #[unsafe(no_mangle)]
-pub extern "C" fn ibis_native_paste(receipt: u32, peer_open: Option<IbisPeerOpen>, context: usize) -> IbisDelivery {
+pub unsafe extern "C" fn ibis_native_paste(
+    receipt: u32,
+    peer_open: Option<IbisPeerOpen>,
+    context: usize,
+    out: *mut u8,
+    capacity: usize,
+) -> usize {
+    // SAFETY: The caller's buffer contract is passed on.
+    unsafe { give_effect(paste_receipt(receipt, peer_open, context), out, capacity) }
+}
+
+fn paste_receipt(receipt: u32, peer_open: Option<IbisPeerOpen>, context: usize) -> DeliveryEffect {
+    let unknown = |uncertainty| DeliveryEffect::Unknown { uncertainty };
     let ticket = (receipt != 0).then(|| TARGET.take_ticket(Some(receipt))).flatten();
     let picker = Picker {
         peer: peer_open.map(|open| (open, context)),
@@ -419,18 +389,18 @@ pub extern "C" fn ibis_native_paste(receipt: u32, peer_open: Option<IbisPeerOpen
         Delivered::Pasted { .. } => {
             BACK.landed(receipt, PICKER.load(Ordering::Acquire));
             match windows::keys_pending() {
-                (false, false) => IbisDelivery::Pasted,
-                (true, false) => IbisDelivery::PastedCtrlHeld,
-                (false, true) => IbisDelivery::PastedVHeld,
-                (true, true) => IbisDelivery::PastedCtrlAndVHeld,
+                (false, false) => DeliveryEffect::PasteSent {},
+                (true, false) => unknown(PasteUncertainty::CtrlHeld),
+                (false, true) => unknown(PasteUncertainty::VHeld),
+                (true, true) => unknown(PasteUncertainty::CtrlAndVHeld),
             }
         }
         Delivered::Copied {
             reason: CopiedReason::Decided(reason),
-        } => reason.into(),
+        } => DeliveryEffect::Copied { reason: Some(reason) },
         Delivered::Copied {
             reason: CopiedReason::Delivery(_),
-        } => IbisDelivery::PartialInput,
+        } => unknown(PasteUncertainty::PartialInput),
     }
 }
 

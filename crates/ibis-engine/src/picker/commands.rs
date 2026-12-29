@@ -52,7 +52,7 @@ pub(crate) enum Run {
     Connection(fn() -> PickerIntent),
     Item(fn(ItemRef, Option<PickerEditTarget>) -> PickerIntent),
     Online,
-    Sort(PickerSort, &'static str),
+    Sort(PickerSort),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -134,7 +134,7 @@ impl Command {
                 command: self.id,
                 sends: None,
             },
-            Run::Sort(sort, _) => I::Sort { sort },
+            Run::Sort(sort) => I::Sort { sort },
         })
     }
 }

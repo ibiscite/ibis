@@ -188,7 +188,7 @@ mod tests {
     #[test]
     fn share_saves_and_hands_off_only_the_rendered_bytes() {
         let session = Session::default();
-        let changes = crate::events::Feed::default().subscribe(None, || {}).unwrap();
+        let changes = crate::events::Feed::default().subscribe(|| {}).unwrap();
         let words = Words(Language::English);
         let job = Job::new(1, words, Arc::new(changes), true, false);
         session.state.recover_lock().last = Some(job);
