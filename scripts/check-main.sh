@@ -5,10 +5,16 @@
 #   scripts/dev.sh check pull NUMBER     a pull request from this repository, joined
 #                                        with main as GitHub joins it
 # Exit: 0 passed, 1 a test or the build failed, 2 it could not run. Only 0 and 1
-# mark the commit. It takes no lock, so whoever schedules it must.
+# mark the commit. A second one waits for the first; other builds get in between its steps.
 set -euo pipefail
 could_not_run() { echo "Could not test ${name:-this}: $1" >&2; exit 2; }
 [[ $(uname -s) == Darwin ]] || could_not_run "this needs a Mac."
+root=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+mkdir -p "$root/.local"
+# They share one checkout. Before looking anything up, which can be old after a wait.
+if [[ ! ${IBIS_CHECK_MAIN:-} ]]; then
+  IBIS_CHECK_MAIN=1 exec /usr/bin/lockf -k "$root/.local/check-main.lock" bash "$0" "$@"
+fi
 repo=repos/ibiscite/ibis
 pull=
 if [[ ${1:-} == pull ]]; then
@@ -36,20 +42,44 @@ else
 fi
 
 # One checkout, kept, so the next commit builds only what changed.
-root=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 checkout=$root/.worktrees/check-main
 log=$root/.local/check-main.log
-mkdir -p "$root/.local"
 git worktree prune
 if [[ -e $checkout/.git ]]; then git -C "$checkout" checkout --quiet --force --detach "$commit"
 else git worktree add --quiet --detach "$checkout" "$commit"; fi || could_not_run "$checkout is not usable."
 cd "$checkout"
 unset CARGO_TARGET_DIR
-# One turn for all three, so no other build comes between them.
-if bash scripts/serial.sh bash -c '
-  bash scripts/dev.sh check native && bash scripts/dev.sh build &&
-  bash scripts/dev.sh check tests -E "not rdeps(=ibis)"' >"$log" 2>&1; then
-  result=success code=0 text="Passed on the maintainer's Mac"
+
+# "Test Mac core" on GitHub runs the same tests. Main's own time tells whether it saw this main.
+# With IBIS_CHECK_CORE=1 they run here anyway.
+core_passed() {
+  local since main=$commit
+  if [[ $pull ]]; then main=$commit^1; fi
+  since=$(git log -1 --format=%ct "$main") || return
+  [[ $(gh api "$repo/commits/$marked/check-runs?check_name=Test%20Mac%20core" --jq "any(.check_runs[];
+    .app.slug == \"github-actions\" and .conclusion == \"success\" and (.started_at | fromdateiso8601) >= $since)") == true ]]
+}
+# Each step takes its own turn, and pauses first so that a build that waits gets in.
+without=
+steps() {
+  echo "$(date +%T) Mac app tests" && bash scripts/dev.sh check native && sleep 2 &&
+  echo "$(date +%T) app" && bash scripts/dev.sh build && sleep 2 || return
+  # GitHub's Macs have no Word, so nothing else sees whether Word understands these scripts.
+  if [[ -d "/Applications/Microsoft Word.app" ]]; then
+    echo "$(date +%T) scripts for Word" &&
+    bash scripts/dev.sh check tests -p ibis --lib --run-ignored all \
+      -E 'test(/^word::desktop::/) - test(compare_word_readings)' && sleep 2 || return
+  else
+    echo "The scripts for Word were not compiled: Microsoft Word is not in /Applications."
+    without=", but Word is missing there, so its scripts were not compiled"
+  fi
+  if [[ ! ${IBIS_CHECK_CORE:-} ]] && core_passed; then echo "$(date +%T) GitHub has run the core tests on a Mac"; return; fi
+  # The bridge's own tests ran with the app's. Leaving ibis out saves compiling its tests, which run on Linux.
+  echo "$(date +%T) core tests" && bash scripts/dev.sh check tests --workspace --exclude ibis --exclude ibis-native-ffi &&
+  echo "$(date +%T) done"
+}
+if steps >"$log" 2>&1; then
+  result=success code=0 text="Passed on the maintainer's Mac$without"
 else
   # A test or a compiler names what is wrong. Anything else, such as a full disk
   # or a missing tool, says nothing about the commit. Swift colours its errors.

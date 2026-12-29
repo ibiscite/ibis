@@ -321,7 +321,7 @@ impl View {
             title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
             authors: source.authors.clone(),
             year: source.year.clone(),
-            zotero: self.linked.as_ref().is_some_and(|binding| binding.zotero.is_some()),
+            menu: self.menu(),
             resume: self.after_link.is_some(),
         })
     }
@@ -335,6 +335,7 @@ impl View {
         let info = self.authorize(cx.engine)?;
         if let PreviewResult::Restored { doc: restored, binding } = result {
             self.info = Some(restored);
+            self.in_zotero = binding.zotero.is_some();
             self.linked = Some(binding);
             self.dialog = None;
             return self.linked(doc);
@@ -411,7 +412,7 @@ impl View {
             Command::Previous {} | Command::Next {} => {
                 let step = if matches!(command, Command::Next {}) { 1 } else { -1 };
                 let current = dialog.chosen.map(|i| i as usize);
-                if let Some(index) = crate::picker::session::moved_index(dialog.rows.len(), current, step) {
+                if let Some(index) = crate::picker::details::moved_index(dialog.rows.len(), current, step) {
                     dialog.chosen = Some(index as u32);
                     dialog.create = false;
                 }

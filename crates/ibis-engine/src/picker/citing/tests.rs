@@ -73,7 +73,7 @@ fn undo_brings_a_reference_back_and_leaves_later_pages_alone() {
 #[test]
 fn a_press_takes_only_what_its_screen_offered() {
     let mut desk = Desk::new(LIBRARY);
-    // Shift+Return before the matches are drawn shows them and adds nothing.
+    // Ordinary Add needs an offer. QuickAdd is the Shift+Return exception.
     desk.type_only("atlas");
     let screen = desk.press(Press::Add);
     assert!(screen.shown.added.is_empty());
@@ -273,7 +273,9 @@ fn a_screen_of_a_large_library_is_quick() {
     desk.search("quartz");
     let began = std::time::Instant::now();
     for _ in 0..1_000 {
-        desk.screen();
+        std::hint::black_box(desk.session.scene(None, true, "APA", &[]));
     }
-    println!("a screen takes {:?}", began.elapsed() / 1_000);
+    let mean = began.elapsed() / 1_000;
+    println!("a screen takes {mean:?}");
+    assert!(mean < std::time::Duration::from_millis(4));
 }

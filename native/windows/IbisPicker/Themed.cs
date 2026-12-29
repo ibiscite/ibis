@@ -27,7 +27,4 @@ internal static class Themed
         new() { Style = (Style)Application.Current.Resources["Secondary" + style] };
 
     internal static CornerRadius FullRadius(double diameter) => new(diameter / 2);
-
-    /// <summary>A band under a 1 px divider, as Fluent separates a footer.</summary>
-    internal static Border Divided() => new() { Style = (Style)Application.Current.Resources["DividedBand"], Padding = new Thickness(0, DesignTokens.GapRelated, 0, 0) };
 }

@@ -2,6 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using IbisPicker;
 
+await CheckPickerMessages();
+if (args is ["--picker-messages"]) return;
+
 CheckDesktopQuotes();
 if (args is ["--quote-offer"])
     return;
@@ -134,7 +137,7 @@ try
 
     var account = await engine.SettingsDetailAsync(new SettingsDetailRequest(new SettingsDetailTargetZoteroWeb()), token);
     if (!account.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
-            .OfType<SettingsDetailControlSecretEntry>().Any())
+            .OfType<SettingsDetailControlText>().Any(text => text.Typed == SettingsTextKind.Secret))
         throw new Exception("Missing secure account control.");
 
     var model = await engine.HomeModelAsync(new(engine.InterfaceLanguage), token);
@@ -144,8 +147,8 @@ try
     var reviewPack = await engine.RunHomeAsync(packWork, token, file);
     if (reviewPack.Result is not HomeResultShare { Share.Handoff: { Files: [var file0] } pack } || !File.Exists(file0.Path))
         throw new Exception($"Missing staged pack: {reviewPack.Status}");
-    if (pack.Uploads is not [{ Confirmation: null, Review.Length: > 0 }])
-        throw new Exception("An upload was offered without an account.");
+    if (pack.Sends.Any(offer => offer.Confirmation != null || offer.Review.Length == 0))
+        throw new Exception("A pack could be sent without an account.");
     var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
     if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
         || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
@@ -342,11 +345,11 @@ static async Task CheckReaderSelection()
         var read = new TaskCompletionSource<WinPreviewSelection?>();
         passage.Start(point, to, mode, () => read.Task);
         var share = passage.ForAction();
-        if (!passage.Allows(text: true) || !passage.Allows(text: false))
+        if (passage.Kind != PreviewWirePassage.Text)
             throw new Exception($"Commands unavailable while reading {mode}.");
         if (share.IsCompleted) throw new Exception($"Share did not wait for {mode}.");
         read.SetResult(null);
-        if ((await share).Ready || (await passage.ForAction()).Ready || passage.Allows(text: false))
+        if ((await share).Ready || (await passage.ForAction()).Ready || passage.Kind != PreviewWirePassage.Refused)
             throw new Exception($"An empty {mode} became the PDF.");
         passage.Start(point, to, mode, () => Task.FromResult<WinPreviewSelection?>(words with { Text = " " }));
         if ((await passage.ForAction()).Ready) throw new Exception($"Shared blank {mode}.");
@@ -390,12 +393,12 @@ static async Task CheckReaderSelection()
     confirm.SetResult(true);
     try { await sharing; }
     catch (OperationCanceledException) when (review.IsCancellationRequested) { }
-    if (!review.IsCancellationRequested || passage.Allows(text: true) || !passage.Allows(text: false))
+    if (!review.IsCancellationRequested || passage.Kind != PreviewWirePassage.Area)
         throw new Exception("A replacement region kept the previous review or text commands.");
     if (await passage.ForAction() != (true, words.Id)) throw new Exception("Lost an image region.");
     review = passage.ReviewToken;
     passage.Clear();
-    if (!review.IsCancellationRequested || passage.Allows(text: false)) throw new Exception("Review survived clear.");
+    if (!review.IsCancellationRequested || passage.Kind != PreviewWirePassage.None) throw new Exception("Review survived clear.");
 }
 
 static async Task CheckReaderSave()
@@ -558,6 +561,111 @@ static async Task CheckReaderShare()
     }
 }
 
+static async Task CheckPickerMessages()
+{
+    using var fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "windows-picker.json")));
+    var tasks = new List<PickerTaskNews>();
+    var panels = new HashSet<Type>();
+    ulong last = 0;
+    foreach (var frame in fixture.RootElement.EnumerateArray())
+    {
+        switch (frame.Deserialize(EngineContractJson.Default.Event))
+        {
+            case EventScene { Scene: var scene } when scene.Opening == 7 && scene.Number > last:
+                last = scene.Number;
+                if (scene.Panel is { } panel) panels.Add(panel.GetType());
+                break;
+            case EventTask { Task: var task } when task.Opening == 7 && task.ClipboardGuard == 33:
+                tasks.Add(task);
+                break;
+            default: throw new Exception("Lost a scene, task or initiating clipboard count.");
+        }
+    }
+    static void AllCases<T>(IEnumerable<Type> read)
+    {
+        var variants = typeof(T).GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonDerivedTypeAttribute), false)
+            .Cast<System.Text.Json.Serialization.JsonDerivedTypeAttribute>().Select(a => a.DerivedType);
+        if (!read.ToHashSet().SetEquals(variants)) throw new Exception($"Missing fixture for {typeof(T).Name}.");
+    }
+    AllCases<PickerPanel>(panels);
+    AllCases<PickerTask>(tasks.Select(task => task.Task.GetType()));
+
+    int calls = 0;
+    bool fail = false;
+    bool Called()
+    {
+        calls++;
+        if (fail) throw new IOException();
+        return true;
+    }
+    void Run() => Called();
+    Task<bool> Try() => Task.FromResult(Called());
+    var actions = new PickerOperations(
+        Deliver: (value, guard) =>
+        {
+            Called();
+            if (guard.Value != 33 || !value.GiveBack) throw new Exception("Lost clipboard protection.");
+            return Task.FromResult(new PickerOutcomeDelivered(new DeliveryEffectPasteSent()));
+        },
+        Copy: (_, guard) => Task.FromResult(guard.Value == 33 && Called()),
+        Capture: (_, _) => Task.FromResult<string?>(Called() ? "Vale" : null),
+        Open: _ => Try(), Reveal: _ => Called(), Read: _ => Called(),
+        ChooseFile: _ => { Run(); return Task.FromResult<string?>(null); },
+        SaveFile: _ => Task.FromResult<string?>(Called() ? "test.pdf" : null),
+        Settings: _ => Called(), Permission: _ => Try(), Home: _ => Called(), Chosen: _ => Called(),
+        ChooseLibrary: Try, CheckDocument: Try, PracticeComplete: _ => Called(),
+        Reload: Run, ResetPosition: Run, Help: Run, Close: Run);
+
+    foreach (var mode in new[] { "success", "failure", "retired" })
+    {
+        fail = mode == "failure";
+        var consumer = new PickerTasks();
+        foreach (var news in tasks)
+        {
+            calls = 0;
+            var reply = await consumer.Answer(news, mode != "retired", actions);
+            bool unsupported = news.Task is PickerTaskDrag;
+            if (reply?.Id != news.Id || await consumer.Answer(news, true, actions) is not null ||
+                calls != (mode == "retired" || unsupported ? 0 : 1))
+                throw new Exception($"Expected one answer to {news.Task.GetType().Name} in {mode}.");
+            using var wire = JsonDocument.Parse(PickerEngine.Request(EngineMethods.PickerDone, 1, reply));
+            var result = wire.RootElement.GetProperty("params").Deserialize(EngineMethods.PickerDone.Parameters);
+            bool correct = (mode, news.Task, result?.Outcome) switch
+            {
+                ("failure", PickerTaskDeliver, PickerOutcomeDelivered { Effect: DeliveryEffectUnknown }) => true,
+                ("retired", PickerTaskDeliver, PickerOutcomeDelivered { Effect: DeliveryEffectStopped }) => true,
+                ("success", PickerTaskDeliver, PickerOutcomeDelivered { Effect: DeliveryEffectPasteSent }) => true,
+                ("success", PickerTaskCapture, PickerOutcomeText { Text: "Vale" }) => true,
+                ("success", PickerTaskChooseFile, PickerOutcomeChosen { Path: null }) => true,
+                ("success", PickerTaskSaveFile, PickerOutcomeChosen { Path: "test.pdf" }) => true,
+                (_, _, PickerOutcomeFailed) => unsupported || mode != "success" && news.Task is not PickerTaskDeliver,
+                ("success", _, PickerOutcomeDone) => !unsupported && news.Task is not
+                    (PickerTaskDeliver or PickerTaskCapture or PickerTaskChooseFile or PickerTaskSaveFile),
+                _ => false,
+            };
+            if (!correct || result?.Id != news.Id) throw new Exception($"Wrong {mode} outcome for {news.Task.GetType().Name}.");
+        }
+    }
+    fail = false;
+    calls = 0;
+    var waiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var once = new PickerTasks();
+    var copy = tasks.First(t => t.Task is PickerTaskCopy);
+    var pending = once.Answer(copy, true, actions with { Copy = (_, _) => waiting.Task });
+    if (pending.IsCompleted || await once.Answer(copy, true, actions) is not null || calls != 0)
+        throw new Exception("A duplicate overtook a pending copy.");
+    waiting.SetResult(false);
+    if (await pending is not { Outcome: PickerOutcomeFailed })
+        throw new Exception("A declined copy needs an answer.");
+    foreach (var news in tasks.Where(t => t.Task is PickerTaskDeliver or PickerTaskCopy))
+        if (await actions.Perform(news with { ClipboardGuard = null }) is not
+            (PickerOutcomeDelivered { Effect: DeliveryEffectStopped } or PickerOutcomeFailed) || calls != 0)
+            throw new Exception("A missing clipboard count authorized a write.");
+    if (PickerGuard.Capture(1, 0) is not null || PickerGuard.Capture(1, 33) is not { } start ||
+        !start.Matches(1, 33) || start.Matches(1, 34) || start.Matches(2, 33))
+        throw new Exception("A delayed citation borrowed another gesture's clipboard or target.");
+}
+
 static async Task CheckPickerReplies()
 {
     static T Read<T>(string json) => JsonSerializer.Deserialize(json, (JsonTypeInfo<T>)EngineContractJson.Default.GetTypeInfo(typeof(T))!) ?? throw new JsonException();
@@ -589,22 +697,6 @@ static async Task CheckPickerReplies()
     foreach (var key in Enum.GetValues<SettingsPreference>())
         if (!saved.Contains(SettingsPreferenceConverter.Wire(key)))
             throw new Exception($"No saved value for the {key} setting.");
-
-    const string receipt = """
-        {"copied_text":"Vale, p. 7","text":"Copied","show":true,"effect":{"reason":null,"outcome":"copied"},"counts_for_login":true,"keep_draft":false,"needs_attention":false,"say_outside":false}
-        """;
-    if (Read<DeliveryReceipt>(receipt) is not { CopiedText: "Vale, p. 7", CountsForLogin: true, NeedsAttention: false, Effect: DeliveryEffectCopied })
-        throw new Exception("Lost copied text or login eligibility.");
-    Reject<DeliveryReceipt>(receipt.Replace("copied", "future"));
-    Reject<DeliveryReceipt>(receipt.Replace("counts_for_login", "missing"));
-    Reject<DeliveryReceipt>(receipt.Replace("keep_draft", "missing"));
-    Reject<DeliveryReceipt>(receipt.Replace("needs_attention", "missing"));
-    Reject<DeliveryReceipt>(receipt.Replace("say_outside", "missing"));
-    Reject<DeliveryReceipt>(receipt[..^1]);
-    if (DeliveryReceipt.Disconnected(new DeliveryEffectUnknown(PasteUncertainty.CtrlHeld), false)
-        is not { Text: "deliveryCtrlHeld", CopiedText: null, Fix: null, Show: true, NeedsAttention: true, SayOutside: true, CountsForLogin: false, KeepDraft: false }
-        || DeliveryReceipt.Disconnected(new DeliveryEffectWriteFailed(), true) is not { Text: "wordInsertFailed", KeepDraft: true })
-        throw new Exception("Lost the private receipt after a disconnected paste or Word grant.");
 
     foreach (string frame in new[] { "Content-Len", "Content-Length: 16777217\r\n\r\n", "Content-Length: 3\r\n\r\n{}", "Content-Length: -1\r\n\r\n" })
     {
@@ -748,10 +840,10 @@ static void CheckPreviewReplies()
         throw new Exception("Expected a selected Reader proposal.");
     const string linked = """
         {"kind":"linked","doc":4,"reference":{"key":"tides","library":"atlas"},
-         "title":"Invented Tides","authors":"B. Reed","year":"2026","zotero":false,"resume":true}
+         "title":"Invented Tides","authors":"B. Reed","year":"2026","menu":[],"resume":true}
         """;
     if (JsonSerializer.Deserialize(linked, EngineMethods.PreviewLink.Reply) is not PreviewWireReplyLinked
-        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Zotero: false, Resume: true } binding)
+        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Menu: [], Resume: true } binding)
         throw new Exception("Expected the linked reference on the same Reader document.");
 
     var rows = shown.Value;
@@ -763,7 +855,7 @@ static void CheckPreviewReplies()
         throw new Exception("Only idle, displayed results may be confirmed.");
 
     var rendering = new WinPreviewDoc(new object(), 4, "pdf", "loose", "tides.pdf", null, null, 1, null,
-        null, null, new(new(1, 0), "revision"), null, false, "Link", true);
+        null, null, new(new(1, 0), "revision"), [], "Link");
     var updated = rendering.Linked(binding);
     if (updated.Identity != rendering.Identity || updated.HandleKey != rendering.HandleKey ||
         updated.LinkLabel is not null || updated.Title != "Invented Tides" || !rendering.SameHandle(updated) ||

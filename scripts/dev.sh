@@ -298,7 +298,8 @@ case "$system:$command" in
     serial dotnet build native/windows/IbisPicker -p:Platform=x64 --output "$bundle"
     "$PYTHON" scripts/pdfium.py win-x64 --output "$bundle"
     exec cp "$rust_bin"/{ibis.exe,ibis_native_ffi.dll,IbisOCR.exe} "$bundle" ;;
-  windows:run) exec "$windows_app" ;;
+  windows:run) bash scripts/dev.sh build
+    exec "$windows_app" ;;
   windows:shots) out=${1:-.local/shots/windows}; shift || true
     exec python native/windows/qualification/shots.py "$windows_app" "$out" ${1:+--only "$@"} ;;
   windows:try)

@@ -108,9 +108,7 @@ impl Subscription {
     /// The opening ended: what waits about it is old.
     pub(crate) fn clear_opening(&self) {
         self.with(|listener| {
-            listener
-                .pending
-                .retain(|event| !matches!(event, Event::Opened { .. } | Event::WordSuggestion { .. }));
+            listener.pending.retain(|event| !matches!(event, Event::Opened { .. }));
         });
     }
 }

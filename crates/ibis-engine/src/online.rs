@@ -5,7 +5,6 @@ pub mod catalogue_search;
 mod download;
 pub(crate) mod find;
 mod free_copy;
-pub(crate) mod gist;
 mod grant;
 pub(crate) mod grant_report;
 pub(crate) mod http;
@@ -15,6 +14,7 @@ pub(crate) mod legal;
 pub(crate) mod lookup_input;
 mod medical;
 mod new_works;
+pub(crate) use new_works::today;
 mod place;
 mod providers;
 mod review;
@@ -22,7 +22,6 @@ pub(crate) mod shared_bib;
 mod software;
 pub(crate) mod status;
 pub(crate) mod university;
-pub(crate) mod zenodo;
 
 include!(concat!(env!("OUT_DIR"), "/catalogues.rs"));
 
@@ -52,13 +51,12 @@ pub use grant_report::{GrantPaper, GrantReportRequest, GrantReportResult};
 use http::{Http, location};
 pub use ibis_core::contract::picker::CopyLink;
 pub use integrate::{AddRequest, Added, AdditionPreview, Destination, UndoRequest, Undone};
-pub(crate) use integrate::{add, undo, zotero_item};
+pub(crate) use integrate::{add, add_reference, undo, zotero_item};
 pub use later_citations::LaterCitation;
 pub(crate) use legal::identity as legal_identity;
-#[cfg(test)]
-pub(crate) use lookup_input::sent;
-pub(crate) use lookup_input::{Disclosure, accepts_text, outgoing, say_sent, say_sent_identifier, shows_first};
-pub(crate) use lookup_input::{local_pdf_reference, pdf_draft, pdf_identifier};
+pub(crate) use lookup_input::local_pdf_reference;
+pub(crate) use lookup_input::{Disclosure, accepts_text, outgoing, say_sent, shows_first};
+pub(crate) use lookup_input::{pdf_draft, pdf_identifier};
 pub(crate) use lookup_wayback::archive;
 pub use new_works::{NewWork, NewWorksRequest, NewWorksResult, SharedReference, baseline};
 pub(crate) use new_works::{asked, document_dois, months_ago, new_works, new_works_label, search as search_new_works};
@@ -69,9 +67,7 @@ pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions, fixes,
 };
-pub(crate) use review::{
-    identifiers, initials_of, names, open_access, open_access_checks, picker_copies, unpaywall_ready,
-};
+pub(crate) use review::{identifiers, initials_of, names, open_access, open_access_checks, unpaywall_ready};
 pub use university::CopyOptions;
 
 /// The filename supplies the stable ID. Named software is requested

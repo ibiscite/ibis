@@ -4,9 +4,9 @@ import AppKit
 /// find the keys here, and macOS moves those that a keyboard layout can't type.
 @MainActor
 final class CommandMenu: NSObject, NSMenuDelegate {
-    private weak var picker: PickerPanel?
+    private weak var picker: CitationWindow?
 
-    init(picker: PickerPanel?) { self.picker = picker }
+    init(picker: CitationWindow?) { self.picker = picker }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -17,10 +17,11 @@ final class CommandMenu: NSObject, NSMenuDelegate {
     func items(for window: NSWindow?) -> [NSMenuItem] {
         guard window?.attachedSheet == nil else { return [] }
         if let window, window === picker, let store = picker?.store {
-            // The Ibis and Edit menus have these already.
-            let elsewhere: Set<PickerActionId> = [.copy, .undo, .redo, .settings]
-            return (store.screen?.actions ?? []).filter { !elsewhere.contains($0.id) }.compactMap { action in
-                item(action.label, key: action.keys.first, enabled: store.canRun(action.id)) { store.run(action.id) }
+            guard let scene = store.scene else { return [] }
+            return scene.buttons.compactMap { button in
+                item(button.label, key: button.keys.first, enabled: button.off == nil) {
+                    store.press(.button(id: button.id, on: nil), on: scene)
+                }
             }
         }
         if let reader = (window as? PreviewNativeWindow)?.reader {

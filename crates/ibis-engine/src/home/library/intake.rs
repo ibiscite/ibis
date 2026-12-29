@@ -1707,7 +1707,7 @@ impl Work {
                     // published the new edition for this comparison.
                     self.engine.read_changed_files(&self.cancel);
                     let mut said = vec![self.words.get("intake-changed")];
-                    said.extend(self.words.pdfs_stay(error.pdfs()));
+                    said.extend(self.words.left(error.pdfs(), &[]));
                     why = Some(said.join(" "));
                     (inputs, decided)
                 }

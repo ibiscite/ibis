@@ -19,7 +19,6 @@ internal sealed record WinPreviewTarget(string Kind, ItemRef? Item = null, strin
 
 internal sealed record WinPreviewClip(uint X, uint Y, uint Width, uint Height);
 internal sealed record WinPreviewShortcut(string Id, string Title, PickerKeyChord Key, string Label);
-internal sealed record WinPreviewShortcuts(WinPreviewShortcut[] Shortcuts, PreviewWireCommand[] Commands);
 internal sealed record WinPreviewBookmark(string Title, uint Level, WinPreviewPlace Place);
 internal sealed record WinPreviewOutline(WinPreviewBookmark[] Entries, bool Inferred);
 internal sealed record WinPreviewHit(WinPreviewPlace Place, WinPreviewRect[] Rects, string Snippet);
@@ -80,15 +79,14 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
 
     internal static WinPreviewPlace Place(PdfRenderPreviewPlace place) => WinPreviewPlace.From(place);
     internal static WinPreviewPage Page(PreviewWirePageReply page) => new(checked((uint)page.Page),
-        checked((int)page.Width), checked((int)page.Height), checked((int)page.Rotation), page.Label, page.Through, page.Short, page.Indicator, page.Description, page.CiteLabel, page.Adds, page.Reader);
+        checked((int)page.Width), checked((int)page.Height), checked((int)page.Rotation), page.Label, page.Through, page.Short, page.Indicator, page.Description, page.CiteLabel, page.Menu, page.Reader);
     internal static WinPreviewRect Rect(PdfRenderPreviewRect rect) => new(checked((int)rect.Left),
         checked((int)rect.Top), checked((int)rect.Right), checked((int)rect.Bottom));
     internal static WinPreviewHit Hit(PreviewWireHit hit) => new(Place(hit.Place), hit.Rects.Select(Rect).ToArray(), hit.Snippet);
 
-    internal async Task<WinPreviewShortcuts> Keys(CancellationToken token) =>
+    internal async Task<WinPreviewShortcut[]> Keys(CancellationToken token) =>
         await PreviewKeysAsync(new(), token) is PreviewWireReplyKeys keys
-            ? new(keys.Shortcuts.Select(key => new WinPreviewShortcut(key.Id, key.Title, key.Key, key.Label)).ToArray(),
-                keys.Commands)
+            ? keys.Shortcuts.Select(key => new WinPreviewShortcut(key.Id, key.Title, key.Key, key.Label)).ToArray()
             : throw InvalidReply();
 
     internal async Task<PreviewWireReplyWords> Words(CancellationToken token) =>
@@ -97,8 +95,7 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
             : throw InvalidReply();
 
     internal async Task<WinPreviewDoc> Open(WinPreviewTarget target, string? printed, string? libraryFile,
-        CancellationToken token, ulong? peek = null, PreviewWireAnchor? handoff = null,
-        string? words = null)
+        CancellationToken token, string? words = null)
     {
         PreviewWireOpenRequest request;
         if (target.Quote is { } quote)
@@ -114,7 +111,7 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
                 { Key: { } key } => new PreviewWireTargetRequestKey(key),
                 _ => throw InvalidReply(),
             };
-            request = new(source, LibraryFile: libraryFile, Printed: printed, Peek: peek, Handoff: handoff, Words: words);
+            request = new(source, LibraryFile: libraryFile, Printed: printed, Words: words);
         }
         if (await PreviewOpenAsync(request, token) is not PreviewWireReplyOpen { Value: not null } opened)
             throw InvalidReply();
@@ -128,7 +125,7 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
                 throw InvalidReply();
             return new(this, doc.Doc, doc.Identity, doc.HandleKey, doc.Title, doc.Authors, doc.Year, checked((uint)doc.Pages),
                 doc.First is { } first ? Page(first) : null, doc.Choose,
-                doc.Reference, doc.Anchor, doc.PeekOpenLabel, doc.Zotero, doc.LinkLabel, doc.CiteEnabled, doc.Passage);
+                doc.Reference, doc.Anchor, doc.Menu, doc.LinkLabel, doc.Passage);
         }
         catch
         {
@@ -176,11 +173,6 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
             PreviewWireReplyEmpty => null,
             _ => throw InvalidReply(),
         };
-
-    internal async Task<PreviewWireEffect> Act(ulong doc, string action, uint? page, PreviewWirePageField? pages, ulong? selection,
-        CancellationToken token) =>
-        await ActionReply(doc, action, page, pages, selection, token) is PreviewWireReplyEffect result
-            ? result.Value : throw InvalidReply();
 
     internal Task<PreviewWireReply> ActionReply(ulong doc, string action, uint? page, PreviewWirePageField? pages, ulong? selection,
         CancellationToken token, bool? preview = null, string? revision = null, string? original = null) =>

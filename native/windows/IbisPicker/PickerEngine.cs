@@ -349,7 +349,7 @@ internal sealed class PickerEngine : IDisposable
     {
         return this.LibraryOpenAsync(new PickerOpenRequest(Language: language, App: app, AppRun: editor is null ? AppRun : null, Editor: editor, File: file, Identity: identity,
             HistoryDocument: editor is null ? historyDocument : null, WriterToken: editor is null ? writerToken : null, Presentation: presentation,
-            Reload: reload, Resume: resume, RowsFirst: true, Site: site, Summoned: summoned), cancellation);
+            Reload: reload, Resume: editor is null && resume, Site: site, Summoned: summoned), cancellation);
     }
 
     private volatile bool desktopSubscribed;

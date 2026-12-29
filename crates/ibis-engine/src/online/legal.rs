@@ -262,19 +262,6 @@ fn reporter_id(volume: &str, series: &str, page: &str) -> Option<String> {
     Some(format!("{volume} {series} {page}"))
 }
 
-/// Build a browser destination locally. Only the printed reporter citation
-/// belongs in the search, never the parties, court or surrounding text.
-pub(crate) fn case_link(text: &str) -> Option<String> {
-    let (citation, name, _) = reported_case(text)?;
-    if text.contains("://") || super::may_leave(text).is_err() {
-        return None;
-    }
-    if name.is_some_and(|name| name.matches(" v. ").count() > 1) {
-        return None;
-    }
-    opinion_search(&citation)
-}
-
 pub(crate) fn record_case_link(csl: &Csl) -> Option<String> {
     opinion_search(&record_case(csl)?)
 }

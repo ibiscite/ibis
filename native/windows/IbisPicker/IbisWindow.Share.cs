@@ -86,7 +86,7 @@ public sealed partial class IbisWindow
         var send = ActionButton(words.Share, Symbol.Share);
         var save = ActionButton(words.SaveAs, Symbol.Save);
         Grid.SetRow(actions, 1);
-        var uploads = new StackPanel { Spacing = DesignTokens.GapRelated };
+        var offers = new StackPanel { Spacing = DesignTokens.GapRelated };
         actions.Children.Add(send);
         actions.Children.Add(save);
         layout.Children.Add(actions);
@@ -102,7 +102,7 @@ public sealed partial class IbisWindow
         body.Children.Add(exclusions);
         body.Children.Add(page);
         body.Children.Add(detail);
-        body.Children.Add(uploads);
+        body.Children.Add(offers);
 
         static Button ActionButton(string label, Symbol symbol)
         {
@@ -291,8 +291,8 @@ public sealed partial class IbisWindow
                 (SharesFiles(answer) ? payload.Files.Length > 0 : payload.Text != null));
             save.Visibility = Visible(answer.Main != HomeShareMain.Save && answer.Handoff?.Files.Length > 0);
             actions.Visibility = Visible(send.Visibility == Visibility.Visible || save.Visibility == Visibility.Visible);
-            uploads.Children.Clear();
-            if (answer.Handoff is { Uploads.Length: > 0 } pack) DrawUploads(pack);
+            offers.Children.Clear();
+            if (answer.Handoff is { Sends.Length: > 0 } pack) DrawOffers(pack);
             ready = answer;
             drawing = false;
             SetActions();
@@ -306,7 +306,7 @@ public sealed partial class IbisWindow
             dialog.IsPrimaryButtonEnabled = !sending && (ready?.Acknowledge != null ||
                 (ready?.Main == HomeShareMain.Copy ? ready.CanCopy && handoff?.Text != null : handoff?.Files.Length > 0));
             send.IsEnabled = save.IsEnabled = !sending && handoff != null;
-            foreach (Expander offer in uploads.Children.OfType<Expander>()) offer.IsEnabled = send.IsEnabled;
+            foreach (Expander offer in offers.Children.OfType<Expander>()) offer.IsEnabled = send.IsEnabled;
         }
 
         void SetSending(bool value)
@@ -398,29 +398,29 @@ public sealed partial class IbisWindow
             return true;
         }
 
-        void DrawUploads(HomeShareHandoff pack)
+        void DrawOffers(HomeShareHandoff pack)
         {
-            foreach (var offer in pack.Uploads)
+            foreach (var offer in pack.Sends)
             {
                 var details = new StackPanel { Spacing = DesignTokens.GapRelated };
                 details.Children.Add(ReviewText(offer.Review));
                 if (offer.Confirmation is { } id)
                 {
-                    var upload = new Button { Content = new TextBlock { Text = offer.Label, TextWrapping = TextWrapping.Wrap } };
-                    AutomationProperties.SetName(upload, offer.Label);
-                    upload.Click += async (_, _) =>
+                    var give = new Button { Content = new TextBlock { Text = offer.Label, TextWrapping = TextWrapping.Wrap } };
+                    AutomationProperties.SetName(give, offer.Label);
+                    give.Click += async (_, _) =>
                     {
                         if (ready?.Handoff != pack || sending || Switched()) return;
                         SetSending(true);
-                        uploads.Children.Clear();
-                        var receipt = await UploadPack(client, id, loaded.Words);
+                        offers.Children.Clear();
+                        var receipt = await SendPack(client, id, offer.Unknown, loaded.Words);
                         if (closed || closing.IsCancellationRequested) return;
-                        uploads.Children.Add(receipt);
+                        offers.Children.Add(receipt);
                         SetSending(false);
                     };
-                    details.Children.Add(upload);
+                    details.Children.Add(give);
                 }
-                uploads.Children.Add(new Expander
+                offers.Children.Add(new Expander
                 {
                     Header = offer.Destination, Content = details,
                     HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -461,17 +461,17 @@ public sealed partial class IbisWindow
         if (!copied) throw new IOException();
     }
 
-    private async Task<FrameworkElement> UploadPack(PickerEngine client, string confirmation, HomeWords words)
+    private async Task<FrameworkElement> SendPack(PickerEngine client, string confirmation, string unknown, HomeWords words)
     {
         try
         {
-            if (await JobAsync(client, new HomeWorkUpload(confirmation)) is not HomeResultReport { Report: var report })
-                return ReviewText(Problem.Title ?? words.UploadUnknown);
+            if (await JobAsync(client, new HomeWorkSend(confirmation)) is not HomeResultReport { Report: var report })
+                return ReviewText(Problem.Title ?? unknown);
             var receipt = new StackPanel { Spacing = DesignTokens.GapRelated };
             receipt.Children.Add(ReviewText(report.Message));
             if (report.Link is { } link)
             {
-                var open = new HyperlinkButton { Content = words.OpenUpload };
+                var open = new HyperlinkButton { Content = words.OpenSent };
                 open.Click += async (_, _) => await OpenLinkAsync(link);
                 receipt.Children.Add(open);
             }
@@ -485,7 +485,7 @@ public sealed partial class IbisWindow
         {
             engine?.Dispose();
             engine = null;
-            return ReviewText(words.UploadUnknown);
+            return ReviewText(unknown);
         }
     }
 

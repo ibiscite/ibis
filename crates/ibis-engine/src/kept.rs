@@ -598,8 +598,9 @@ mod tests {
 
         let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
         let change = |request| crate::settings::native::change_settings(request, &owner, None, |_, _| unreachable!());
-        change(SettingsChangeRequest::KeepBib {
-            file: Some(file.to_string_lossy().into_owned()),
+        change(SettingsChangeRequest::Enter {
+            entry: ibis_core::contract::settings::SettingsEntry::KeptBib {},
+            text: Some(file.to_string_lossy().into_owned()),
         })
         .unwrap();
         let replace = || {

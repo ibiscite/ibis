@@ -22,17 +22,8 @@ extension SettingsPreferences {
     }
 }
 
-/// A read tied to the displayed revision must use the existing socket.
-protocol ShownPickerRequest: Sendable { var revision: UInt64 { get } }
-extension PickerFormatMenuRequest: ShownPickerRequest {}
-extension PickerFormatPreviewRequest: ShownPickerRequest {}
-extension PickerWhyFormatRequest: ShownPickerRequest {}
-extension PickerDragRequest: ShownPickerRequest {}
-extension PickerPeekRequest: ShownPickerRequest {}
-
 /// Blocking file descriptors and daemon launches stay on one utility queue.
-/// Reads may reconnect and replay the opening. Picker intents and clipboard
-/// writes never replay.
+/// Picker presses stay on the connection that produced their scenes.
 final class EngineClient: @unchecked Sendable {
     let binary: URL
     private let configuration: URL?
@@ -42,7 +33,6 @@ final class EngineClient: @unchecked Sendable {
     private let relay: EngineRelay
     private let subscribes: Bool
     private var socket: EngineChannel?
-    private var lastOpening: PickerOpenRequest?
     private var linkGeneration: UInt64 = 0
     /// Whether this link was asked for its changes. A link is asked once.
     private var subscribed = false
@@ -67,17 +57,12 @@ final class EngineClient: @unchecked Sendable {
     }
 
     private var previews: [UInt64: Pending<PreviewWireReply>] = [:]
-    private var peeks: [PickerPeekRequest: [UUID: Pending<PickerPeek>]] = [:]
-    /// What the engine adds to the open picker without being asked: a suggestion or a citation.
     let pickerChanges = AsyncStream<Event>.makeStream()
     /// The checked document, each time it or a bibliography behind it was saved again.
     let savedDocuments = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingNewest(1))
 
     typealias HomeJobs = AsyncThrowingStream<HomeJobState, Error>
     private var home: (id: UInt64, continuation: HomeJobs.Continuation)?
-    private var practicing = false
-    /// After reconnecting, the shell must read the recovered session before editing or delivering.
-    private var restoredSession = false
     private var nextID: UInt64 = 0
     /// For Copy Diagnostics: why the last connection failed, and the latest deliveries.
     private var lastConnectionError: String?
@@ -210,17 +195,30 @@ final class EngineClient: @unchecked Sendable {
     func open(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
         // A dismissal queued behind this opening must reach its request.
         try await onQueue(cancellable: request.editor == nil) {
-            self.lastOpening = request
-            self.practicing = false
-            let opened = try self.read(LibraryOpenMethod.self, request, restoring: false)
+            let link = try self.connect(restoring: false)
+            try self.subscribe(on: link)
+            let opened = try self.exchange(LibraryOpenMethod.self, request, on: link)
             self.observe(opened)
-            self.restoredSession = false
             return opened
         }
     }
 
+    func pickerInput<M: PickerRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws
+        where M.Parameters: Sendable {
+        try await onQueue(cancellable: false) {
+            guard let socket = self.socket else { throw LinkError.changed }
+            _ = try self.exchange(M.self, request, on: socket)
+        }
+    }
+
+    func pasteCitation(_ receipt: UInt32) async -> DeliveryEffect {
+        (try? await onQueue(cancellable: false) {
+            guard let socket = self.socket else { return DeliveryEffect.stopped }
+            return Self.paste(receipt, on: socket, native: self.nativePaste)
+        }) ?? .unknown(uncertainty: .noAnswer)
+    }
+
     private func observe(_ opened: PickerOpenResult) {
-        discardPeeks()
         loading?.continuation.finish(throwing: LinkError.changed)
         loading = nil
         if opened.libraries.first?.condition == .loading {
@@ -271,12 +269,7 @@ final class EngineClient: @unchecked Sendable {
             }
         case .settings: settingsListener?.yield(())
         case let .preview(job, reply): previews[job]?.complete(reply)
-        case let .peek(includePdf, item, peek, revision):
-            let request = PickerPeekRequest(includePdf: includePdf ? true : nil, item: item, revision: revision)
-            if let waiters = peeks.removeValue(forKey: request) {
-                for waiter in waiters.values { waiter.complete(peek) }
-            }
-        case .suggestion, .picker: pickerChanges.continuation.yield(change)
+        case .scene, .task: pickerChanges.continuation.yield(change)
         case let .document(path): savedDocuments.continuation.yield(path)
         default: break
         }
@@ -309,18 +302,8 @@ final class EngineClient: @unchecked Sendable {
         loading = nil
         for pending in previews.values { pending.continuation.finish(throwing: error) }
         previews.removeAll()
-        discardPeeks(error: error)
     }
 
-    private func discardPeeks(except revision: UInt64? = nil, error: Error = LinkError.changed) {
-        for request in peeks.keys.filter({ $0.revision != revision }) {
-            if let waiters = peeks.removeValue(forKey: request) {
-                for pending in waiters.values { pending.continuation.finish(throwing: error) }
-            }
-        }
-    }
-
-    /// Await a single pushed completion outside the ordered request queue.
     func libraryChange(revision: UInt64) async throws -> PickerOpenResult {
         let stream = try await onQueue {
             guard let loading = self.loading, loading.revision == revision else { throw LinkError.changed }
@@ -340,140 +323,6 @@ final class EngineClient: @unchecked Sendable {
 
     /// A practice opening is safe to retry. The sample lives on that connection,
     /// so subsequent turns fail on a lost link and never recreate or replay it.
-    func openPractice(_ language: Language, words: String? = nil, output: String? = nil) async throws -> PickerPracticeResult {
-        try await onQueue {
-            let opened = try self.read(PickerPracticeOpenMethod.self, PickerPracticeOpenRequest(language: language, output: output, words: words),
-                                       restoring: false)
-            self.endHome()
-            self.loading?.continuation.finish(throwing: LinkError.changed)
-            self.loading = nil
-            self.lastOpening = nil
-            self.practicing = true
-            self.restoredSession = false
-            return opened
-        }
-    }
-
-    func practice(_ request: PickerPracticeRequest) async throws -> PickerPracticeResult {
-        try await onQueue {
-            guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }
-            do {
-                return try self.exchange(PickerPracticeMethod.self, request, on: socket)
-            } catch let error as Rejected {
-                throw error
-            } catch {
-                if error as? LinkError == .timedOut { throw error }
-                throw LinkError.changed
-            }
-        }
-    }
-
-    /// End the transient connection before the next ordinary capture or opening.
-    func leavePractice() async throws {
-        try await onQueue {
-            guard self.practicing else { return }
-            self.socket = nil
-            self.practicing = false
-        }
-    }
-
-    /// One intent to the engine's picker session. An intent changes the
-    /// citation the shell shows, so it never replays, and it is refused once
-    /// a reconnect has started a new session: the shell must open again.
-    func act(_ intent: PickerIntent) async throws -> PickerState {
-        try await onQueue {
-            if !self.restoredSession, let socket = self.socket {
-                do {
-                    let state = try self.exchange(PickerActMethod.self, intent, on: socket)
-                    switch state.effect {
-                    case .copyCitation?, .copy?: self.beforeGrant()
-                    default: break
-                    }
-                    return state
-                } catch let error as Rejected {
-                    throw error
-                } catch {
-                    if error as? LinkError == .timedOut { throw error }
-                }
-            }
-            // A new connection holds a new, empty session. Connect now, so an
-            // engine that must not be replaced says so, then open again.
-            _ = try self.connect(restoring: true)
-            throw LinkError.changed
-        }
-    }
-
-    /// The session as the engine holds it now, with its destination's format scope.
-    func readFormat(for opening: PickerOpenRequest) async throws -> PickerState {
-        try await onQueue {
-            guard self.lastOpening == opening else { throw LinkError.changed }
-            return try self.read(PickerFormatMethod.self, PickerFormatRequest())
-        }
-    }
-
-    func changeFormat(_ request: PickerChangeFormatRequest, for opening: PickerOpenRequest) async throws -> PickerState {
-        try await onQueue {
-            guard self.lastOpening == opening else { throw LinkError.changed }
-            do {
-                return try self.exchange(PickerChangeFormatMethod.self, request, on: self.connect(restoring: true))
-            } catch let error as Rejected {
-                throw error
-            } catch {
-                self.socket = nil
-                throw error
-            }
-        }
-    }
-
-    /// These read the revision on screen, so reconnecting to a new session cannot answer them.
-    func renderedPeek(_ request: PickerPeekRequest) async throws -> PickerPeek {
-        let token = UUID()
-        let pending = try await onQueue {
-            let reply = try self.exchangeShown(PickerPeekMethod.self, request)
-            let pending = Pending<PickerPeek>()
-            if reply.pending {
-                self.peeks[request, default: [:]][token] = pending
-            } else {
-                pending.complete(reply)
-            }
-            return pending
-        }
-        do {
-            var iterator = pending.stream.makeAsyncIterator()
-            guard let reply = try await iterator.next() else { throw CancellationError() }
-            try Task.checkCancellation()
-            return reply
-        } catch {
-            try? await onQueue(cancellable: false) {
-                self.peeks[request]?.removeValue(forKey: token)
-                if self.peeks[request]?.isEmpty == true { self.peeks.removeValue(forKey: request) }
-            }
-            throw error
-        }
-    }
-
-    /// Drag startup needs the offered types at once. Call only for a settled picker.
-    func drag(_ request: PickerDragRequest) throws -> PickerDragResult {
-        try queue.sync { try self.exchangeShown(PickerDragMethod.self, request) }
-    }
-
-    func sendRead<M: ReconnectableRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
-        where M.Parameters: ShownPickerRequest {
-        try await onQueue { try self.exchangeShown(method, request) }
-    }
-
-    private func exchangeShown<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) throws -> M.Reply {
-        guard let socket, !restoredSession else { throw LinkError.changed }
-        do {
-            return try exchange(method, request, on: socket)
-        } catch let error as Rejected {
-            throw error
-        } catch {
-            lastConnectionError = Diagnostics.connectionCode(error)
-            throw error
-        }
-    }
-
     /// Install the waiter on the ordered queue before the reader can deliver its
     /// event. Wait outside the queue so typing and cancellation can send turns.
     func previewRequest<M: PickerRPC>(
@@ -554,10 +403,6 @@ final class EngineClient: @unchecked Sendable {
         return try exchange(method, params, on: socket)
     }
 
-    func forms(_ request: PickerFormsRequest) async throws -> FormDetails {
-        try await onQueue { try self.read(PickerFormsMethod.self, request) }
-    }
-
     func citationFormats(matching query: String, includingKeys: Bool = false) async throws -> [SettingsCatalogueOption] {
         try await onQueue {
             let request: SettingsCatalogueRequest = includingKeys ? .appFormats(query: query) : .formats(query: query)
@@ -583,17 +428,6 @@ final class EngineClient: @unchecked Sendable {
 
     func readSettings(_ request: SettingsReadRequest = .read) async throws -> SettingsResult {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
-    }
-
-    func backupSettings(_ file: URL, importing: Bool) async throws -> String {
-        try await onQueue {
-            let link = try self.connect(restoring: false)
-            let request = SettingsBackupRequest(file: file.path)
-            if importing {
-                return try self.exchange(SettingsImportMethod.self, request, on: link).message
-            }
-            return try self.exchange(SettingsExportMethod.self, request, on: link).message
-        }
     }
 
     func searchSettings(_ query: String) async throws -> [SettingsHit] {
@@ -646,9 +480,6 @@ final class EngineClient: @unchecked Sendable {
     func setEditorEndpoint(_ on: Bool) async throws -> SettingsResult {
         try await changeSettings(.setEditorEndpoint(on: on), confirming: { $0.editorEndpoint.on == on })
     }
-    func setUnpaywallEmail(_ email: String?) async throws -> SettingsResult {
-        try await changeSettings(.setUnpaywallEmail(email: email), confirming: { $0.unpaywallEmail == email })
-    }
     func undoSettingsReset(_ token: UInt64) async throws -> SettingsResult {
         try await changeSettings(.undoReset(token: token))
     }
@@ -678,149 +509,22 @@ final class EngineClient: @unchecked Sendable {
         if insertWord == nil { destination.readAhead(binary, configuration) }
     }
 
-    /// A nil receipt means the picker changed before writing, zero a failed write.
-    /// A nonzero write receipt is reported to the daemon even when paste is
-    /// refused. The shell holds the daemon's grant through copy and paste.
-    ///
-    /// A paste into Word that can be a live citation is held: `write` gets the
-    /// grant first and only closes the picker (`WordPane.held`), the daemon is
-    /// told it can release the turn, and then the citation goes into the document.
-    /// A definite refusal keeps the draft available for Copy.
-    func deliver(
-        _ request: PickerDeliverRequest,
-        started: ContinuousClock.Instant? = Diagnostics.timingStart(),
-        current: @escaping @MainActor @Sendable () -> Bool = { true },
-        pasteCurrent: @escaping @Sendable () -> Bool = { true },
-        copyCurrent: @escaping @MainActor @Sendable (UInt32) -> Bool = { _ in true },
-        wordDestination: @escaping @MainActor @Sendable () -> AccessibilityWindow.WordDestination.Answer = { .elsewhere },
-        write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32?
-    ) async throws -> DeliveryReceipt? {
-        try await onQueue {
-            guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }
-            let app = self.lastOpening?.app
-            let lookup = WriteLookup(operation: request.delivery)
-            do {
-                var heldUntil: ContinuousClock.Instant?
-                var effectAt: ContinuousClock.Instant?
-                var isWord = false
-                let facts = try { () throws -> PickerDeliveryReceiptRequest? in
-                    var grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
-                    self.beforeGrant()
-                    if grant.authorizeSend == true {
-                        let allowed = DispatchQueue.main.sync { socket.peerIsOpen && ContinuousClock.now < socket.deadline && current() }
-                        if allowed {
-                            try socket.send(self.encoder.encode(DeliveryAck.held))
-                            grant = try Self.reply(PickerDeliverMethod.self, id: self.nextID, from: socket.receive(), decoder: self.decoder)
-                        }
-                    }
-                    isWord = grant.word != nil
-                    Diagnostics.timing("return-to-grant", since: started, word: isWord)
-                    let answer: UInt32? = DispatchQueue.main.sync {
-                        guard grant.authorizeSend != true, current() else { return nil }
-                        return socket.peerIsOpen && ContinuousClock.now < socket.deadline ? write(grant) : 0
-                    }
-                    var stopped = answer == nil && grant.destinationSend == nil
-                    let receipt = answer ?? 0
-                    let pasting = grant.plan.action == .paste
-                    let held = receipt == WordPane.held
-                    var word: WordInsertion?
-                    let written = receipt != 0 && !held
-                    var effect: DeliveryEffect = !written ? .writeFailed
-                        : pasting ? Self.paste(receipt, on: socket, native: self.nativePaste, current: pasteCurrent)
-                        : .copied(reason: nil)
-                    // A refused paste may have republished the citation as an ordinary copy.
-                    let replaced = written && effect != .pasteSent && grant.editor == nil
-                        && (effect.copyReason == .clipboardChanged || !DispatchQueue.main.sync { copyCurrent(receipt) })
-                    if replaced { effect = .copied(reason: .clipboardChanged) }
-                    if !held { effectAt = Diagnostics.timingStart() }
-                    do {
-                        let ack: DeliveryAck = stopped ? .stopped : held ? .held : (receipt == 0 || replaced) ? .declined : .written
-                        if held { heldUntil = .now + .milliseconds(PickerDeliveryReceiptMethod.deadlineMs) }
-                        try socket.send(self.encoder.encode(ack))
-                    } catch {
-                        self.socket = nil
-                        // A hidden picker still owes a receipt if Word never got the grant.
-                        if held { return nil }
-                        if grant.editor != nil { throw error }
-                        // A clipboard write already happened. Report its actual effect below.
-                    }
-                    if grant.editor != nil {
-                        let completed = try Self.reply(Bool.self, id: self.nextID, from: socket.receive(), decoder: self.decoder)
-                        guard completed else { throw LinkError.invalidFrame }
-                        self.lastOpening = nil
-                        return nil
-                    }
-                    if held, let deadline = heldUntil, let citation = grant.word {
-                        let insertion: WordInsertion?
-                        if ContinuousClock.now >= deadline || !socket.peerIsOpen {
-                            insertion = .refused(reason: .failed)
-                        } else if let insert = self.insertWord {
-                            // Demo binds the disposable document itself.
-                            let front = DispatchQueue.main.sync { self.frontApp()?.lowercased() }
-                            if !DispatchQueue.main.sync(execute: current) { insertion = nil }
-                            else if front == app?.lowercased() { insertion = insert(citation, self.lastOpening?.file) }
-                            else { insertion = .refused(reason: .notInFront) }
-                        } else {
-                            switch Self.settled(ask: { DispatchQueue.main.sync(execute: wordDestination) }) {
-                            case let .inFront(destination):
-                                insertion = WordPane.insert(citation, binary: self.binary, configuration: self.configuration,
-                                                            destination: destination,
-                                                            until: deadline - .seconds(5), authorize: current)
-                            case .elsewhere: insertion = DispatchQueue.main.sync(execute: current) ? .refused(reason: .notInFront) : nil
-                            case .silent: insertion = DispatchQueue.main.sync(execute: current) ? .refused(reason: .noAnswer) : nil
-                            }
-                        }
-                        effectAt = Diagnostics.timingStart()
-                        if let insertion {
-                            word = insertion
-                            switch insertion {
-                            case .written, .writtenWithWarning: effect = .wordInserted
-                            case .unconfirmed, .trackingOff: effect = .unknown(uncertainty: .wordField)
-                            case .refused, .damaged: break
-                            }
-                        } else {
-                            stopped = true
-                        }
-                    }
-                    if let sent = grant.destinationSend {
-                        effect = .destinationSent(copied: receipt != 0 && !replaced, send: sent)
-                    } else if stopped {
-                        effect = .stopped
-                    }
-                    if !stopped { self.deliveries.record(app: app, effect: effect) }
-                    return PickerDeliveryReceiptRequest(delivery: request.delivery, effect: effect,
-                                                        word: word)
-                }()
-                guard let facts else {
-                    guard heldUntil != nil else { return nil } // Editor completion.
-                    self.deliveries.record(app: app, effect: .writeFailed)
-                    return DeliveryReceipt.disconnected(.writeFailed, held: true)
+    func insertCitation(_ word: PickerWordCitation, into target: AccessibilityWindow.WordDestination) async -> (DeliveryEffect, WordInsertion?) {
+        do {
+            return try await onQueue(cancellable: false) {
+                guard let socket = self.socket, socket.peerIsOpen,
+                      case let .inFront(destination) = Self.settled(ask: { DispatchQueue.main.sync { target.answer } })
+                else { return (.stopped, nil) }
+                let insertion = WordPane.insert(word, binary: self.binary, configuration: self.configuration,
+                                                destination: destination, until: .now + .seconds(20),
+                                                authorize: { target.active != nil })
+                switch insertion {
+                case .written, .writtenWithWarning: return (.wordInserted, insertion)
+                case .unconfirmed, .trackingOff: return (.unknown(uncertainty: .wordField), insertion)
+                default: return (.stopped, insertion)
                 }
-                // Only this connection owns the fence. Never repeat a native
-                // effect when its receipt or the daemon was lost.
-                do {
-                    let receipt = try self.exchange(PickerDeliveryReceiptMethod.self, facts, on: socket, until: heldUntil)
-                    Diagnostics.timing("effect-to-receipt", since: effectAt, word: isWord)
-                    return receipt
-                } catch {
-                    self.socket = nil
-                    if let receipt = self.recordedReceipt(lookup) { return receipt }
-                    return DeliveryReceipt.disconnected(facts.effect, held: heldUntil != nil)
-                }
-            } catch let error as Rejected {
-                self.deliveries.record(app: app, effect: .writeFailed)
-                if error.data.code == .timedOut, let receipt = self.recordedReceipt(lookup) { return receipt }
-                if error.data.code == .alreadyDelivered || error.data.code == .timedOut
-                    || error.data.reason == .notTaken { throw error }
-                throw LinkError.changed
-            } catch {
-                self.deliveries.record(app: app, effect: .writeFailed)
-                self.socket = nil
-                // No grant came, but the engine may already have sent the citation into an app.
-                if let receipt = self.recordedReceipt(lookup) { return receipt }
-                throw error
             }
-        }
+        } catch { return (.unknown(uncertainty: .noAnswer), nil) }
     }
 
     /// A busy Word is asked again for a few seconds. Nothing is written until it says which document it shows.
@@ -832,14 +536,6 @@ final class EngineClient: @unchecked Sendable {
             guard case .silent = answer, ContinuousClock.now < end else { return answer }
             Thread.sleep(forTimeInterval: 0.1)
         }
-    }
-
-    /// What the engine recorded about a delivery whose answer was lost. Only read, never resend.
-    private func recordedReceipt(_ lookup: WriteLookup) -> DeliveryReceipt? {
-        let recovery = separateConnection()
-        guard let link = try? recovery.connect(restoring: false),
-              let reply = try? recovery.exchange(WriteLookupMethod.self, lookup, on: link) else { return nil }
-        return reply.receipt
     }
 
     typealias NativePaste = (UInt32, UnsafeMutableRawPointer?, (@convention(c) (UnsafeMutableRawPointer?) -> Bool)?) -> DeliveryEffect
@@ -933,16 +629,6 @@ final class EngineClient: @unchecked Sendable {
             _ = try exchange(PickerHelloMethod.self, PickerHelloRequest(language: PickerWords.language), on: connected)
         }
         if subscribes { try subscribe(on: connected) }
-        if restoring, let opening = lastOpening, opening.editor == nil {
-            // The same opening continues, so the new engine takes back the saved citation.
-            let continued = PickerOpenRequest(app: opening.app, appRun: opening.appRun, editor: nil, file: opening.file,
-                                              historyDocument: opening.historyDocument, identity: opening.identity,
-                                              language: opening.language, presentation: opening.presentation,
-                                              reload: opening.reload, resume: true,
-                                              rowsFirst: opening.rowsFirst, site: opening.site, summoned: false, writerToken: opening.writerToken)
-            observe(try exchange(LibraryOpenMethod.self, continued, on: connected))
-            restoredSession = true
-        }
         socket = connected
         return connected
     }
@@ -978,7 +664,6 @@ final class EngineClient: @unchecked Sendable {
             try socket.expect(id: nextID)
             try socket.send(encoder.encode(request))
             let reply = try Self.reply(method, id: nextID, from: socket.receive(), decoder: decoder)
-            if let state = reply as? PickerState { discardPeeks(except: state.revision) }
             return reply
         } catch let error as Rejected {
             if error.data.code == .timedOut {

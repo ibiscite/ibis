@@ -12,38 +12,34 @@ final class EngineClientTests: XCTestCase {
         try fixture.identifyDaemon()
         let ledger = fixture.settings.deletingLastPathComponent().appendingPathComponent("deliveries.json")
         let document = fixture.root.appendingPathComponent("invented-document")
-        let client = EngineClient(binary: fixture.binary, configuration: fixture.configuration,
-                                  frontApp: { "com.microsoft.Word" }, insertWord: { _, _ in
-            // The claim must already be durable and still uncertain at insertion.
-            guard let data = try? Data(contentsOf: ledger),
-                  String(decoding: data, as: UTF8.self).contains("unknown"),
-                  !FileManager.default.fileExists(atPath: document.path),
-                  FileManager.default.createFile(atPath: document.path, contents: Data("Vale".utf8)) else {
-                return .unconfirmed
-            }
-            return .written(edited: 0, stale: nil)
-        })
+        let client = fixture.client()
         let presentation = PickerPresentation(copy: nil, foregroundDocument: nil, hasPreviousZotero: nil, pasteReady: true, targetName: nil,
                                               wordPane: nil, zoteroPresence: nil)
-        let opening = PickerOpenRequest(app: "com.microsoft.Word", appRun: nil, editor: nil, file: fixture.library.path,
-                                        historyDocument: nil, identity: nil, language: .enUS, presentation: presentation,
-                                        reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil, writerToken: nil)
-        _ = try await client.openWhenRead(opening)
-        _ = try await client.act(.useFormat(id: "apa"))
-        let state = try await client.typed("north")
-        let preview = try XCTUnwrap(state.screen.preview)
-        let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(),
-                                           intent: .return(shown: .paste, shownReason: nil), refusal: nil, ticket: preview.ticket)
-        let result = try await client.deliver(request, write: { grant in
-            XCTAssertNotNil(grant.word)
-            return WordPane.held
-        })
-        XCTAssertEqual(result?.effect, .wordInserted)
-        XCTAssertEqual(try String(contentsOf: document, encoding: .utf8), "Vale")
-        // Only Held followed by a matching receipt updates this entry.
-        let recorded = try String(contentsOf: ledger, encoding: .utf8)
-        XCTAssertTrue(recorded.contains(request.delivery))
-        XCTAssertTrue(recorded.contains("word-inserted"))
+        let opening = PickerOpenRequest(app: "com.microsoft.Word", appRun: nil, choose: nil, editor: nil, file: fixture.library.path,
+                                        historyDocument: nil, identity: nil, language: .enUS, practice: nil, presentation: presentation,
+                                        reload: nil, resume: nil, site: nil, summoned: nil, writerToken: nil)
+        let result = try await client.openWhenRead(opening)
+        let first = try await client.find("north", in: result.revision)
+        try await client.press(try XCTUnwrap(first.formatButton), in: first)
+        let menu = try await client.draw(in: result.revision, after: first.number) { $0.panel != nil }
+        let apa = try XCTUnwrap(menu.buttons.first { $0.id.hasSuffix("apa") })
+        try await client.press(apa.id, in: menu)
+        let scene = try await client.draw(in: result.revision, after: menu.number) { $0.panel == nil && $0.main != nil }
+        try await client.press(try XCTUnwrap(scene.main), in: scene)
+        for await event in client.pickerChanges.stream {
+            guard case let .task(news) = event else { continue }
+            guard case let .deliver(delivery) = news.task else { return XCTFail("Expected a delivery") }
+            XCTAssertNotNil(delivery.word)
+            let before = try String(contentsOf: ledger, encoding: .utf8)
+            XCTAssertTrue(before.contains(news.id) && before.contains("unknown"))
+            XCTAssertTrue(FileManager.default.createFile(atPath: document.path, contents: Data("Vale".utf8)))
+            let outcome = PickerOutcome.delivered(effect: .wordInserted, word: .written(edited: 0, stale: nil))
+            try await client.pickerInput(PickerDoneMethod.self, .init(id: news.id, outcome: outcome))
+            let recorded = try String(contentsOf: ledger, encoding: .utf8)
+            XCTAssertTrue(recorded.contains(news.id) && recorded.contains("word-inserted"))
+            return
+        }
+        XCTFail("No delivery")
     }
 
     @MainActor
@@ -86,7 +82,7 @@ final class EngineClientTests: XCTestCase {
                 *) exit 10 ;;
               esac
               result='{"kind":"started","job":14}'
-              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"preview","job":14,"reply":{"kind":"open","value":{"doc":4,"identity":"tides","handle_key":"quote","cite_enabled":false,"pages":9,"title":"Tides","zotero":false,"anchor":{"place":{"page":8,"y":2500},"revision":"spring"}}}}}' ;;
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"preview","job":14,"reply":{"kind":"open","value":{"doc":4,"identity":"tides","handle_key":"quote","pages":9,"title":"Tides","menu":[{"action":"share","title":"Share","with":["none","text"]}],"anchor":{"place":{"page":8,"y":2500},"revision":"spring"}}}}}' ;;
             *'"preview/cancel"'*)
               case "$request" in
                 *'"job":7'*) touch cancelled ;;
@@ -97,7 +93,7 @@ final class EngineClientTests: XCTestCase {
               esac
               result='{"kind":"empty"}' ;;
             *atlas.pdf*)
-              result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","cite_enabled":true,"pages":9,"title":"Atlas","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
+              result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","pages":9,"title":"Atlas","menu":[{"action":"share","title":"Share","with":["none","text"]}],"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
             *'"query":"ebb"'*)
               result='{"kind":"hits","value":{"review":false,"done":true,"searched_pages":9,"hits":[{"place":{"page":7,"y":0},"rects":[{"top":1,"left":1,"right":20,"bottom":20}],"snippet":"ebb"}]}}' ;;
             *'"printed":"hold"'*)
@@ -109,18 +105,18 @@ final class EngineClientTests: XCTestCase {
             *'"preview/place"'*|*'"preview/close"'*)
               result='{"kind":"empty"}' ;;
             *'"preview/page"'*'"page":8'*|*'"page":8'*'"preview/page"'*)
-              result='{"kind":"page","value":{"page":8,"width":612000,"height":792000,"rotation":0,"label":"xv","adds":true,"cite_label":"Cite","short":"xv","indicator":"Page xv of 9","description":"Page xv"}}' ;;
+              result='{"kind":"page","value":{"page":8,"width":612000,"height":792000,"rotation":0,"label":"xv","menu":[{"action":"share","title":"Share","with":["none","text"]}],"cite_label":"Cite","short":"xv","indicator":"Page xv of 9","description":"Page xv"}}' ;;
             *'"preview/page"'*)
               [ -e remembered ] || exit 5
-              result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","adds":true,"cite_label":"Cite","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}}' ;;
+              result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","menu":[{"action":"share","title":"Share","with":["none","text"]}],"cite_label":"Cite","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}}' ;;
             *'"preview/highlights"'*)
               result='{"kind":"highlights","value":{"highlights":[]}}' ;;
             *'"preview/words"'*|*'"preview/outline"'*)
               result='{"kind":"empty"}' ;;
             *'"preview/keys"'*)
-              result='{"kind":"keys","commands":[{"action":"share","cites":false,"needs":"page","title":"Share"}],"shortcuts":[{"id":"cite-page","key":{"key":"Return","modifiers":[]},"label":"Return","title":"Cite"}]}' ;;
+              result='{"kind":"keys","shortcuts":[{"id":"cite-page","key":{"key":"Return","modifiers":[]},"label":"Return","title":"Cite"},{"id":"open-preview","key":{"key":"Return","modifiers":["command"]},"label":"Command Return","title":"Open PDF"}]}' ;;
             *passages.pdf*)
-              result='{"kind":"open","value":{"doc":3,"identity":"passages","handle_key":"passages","cite_enabled":true,"pages":9,"title":"Passages","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
+              result='{"kind":"open","value":{"doc":3,"identity":"passages","handle_key":"passages","pages":9,"title":"Passages","menu":[{"action":"share","title":"Share","with":["none","text"]}],"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
             *'"preview/select"'*)
               case "$request" in
                 *'"mode":"word"'*) result='{"kind":"empty"}' ;;
@@ -132,9 +128,9 @@ final class EngineClientTests: XCTestCase {
                   fi ;;
               esac ;;
             *loose.pdf*)
-              result='{"kind":"open","value":{"doc":2,"identity":"loose","handle_key":"loose","cite_enabled":true,"link_label":"Link","pages":9,"title":"loose.pdf","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
+              result='{"kind":"open","value":{"doc":2,"identity":"loose","handle_key":"loose","link_label":"Link","pages":9,"title":"loose.pdf","menu":[{"action":"share","title":"Share","with":["none","text"]}],"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
             *'"preview/link"'*)
-              result='{"kind":"linked","doc":2,"reference":{"library":"atlas","key":"tides"},"resume":true,"title":"Tides","zotero":false}' ;;
+              result='{"kind":"linked","doc":2,"reference":{"library":"atlas","key":"tides"},"resume":true,"title":"Tides","menu":[{"action":"share","title":"Share","with":["none","text"]}]}' ;;
             *'"preview/act"'*'"doc":3'*|*'"doc":3'*'"preview/act"'*)
               # Report the request without opening a share sheet or writing the clipboard.
               action=$(printf '%s' "$request" | sed -n 's/.*"action":"\([^"]*\)".*/\1/p')
@@ -158,7 +154,7 @@ final class EngineClientTests: XCTestCase {
                 *'"doc":2'*) result='{"kind":"link","value":{"cancel_label":"Cancel","confirm_enabled":true,"confirm_label":"Link","count_label":"","create_enabled":true,"create_label":"Create","create_selected":true,"doc":2,"empty":"","query":"","rows":[],"search_label":"Find","title":"Link","turn":1}}' ;;
                 *'"text":"xiv"'*)
                   touch remembered
-                  result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","adds":true,"cite_label":"Cite","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}],"value":{"kind":"added","next":"deliver"}}' ;;
+                  result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","menu":[{"action":"share","title":"Share","with":["none","text"]}],"cite_label":"Cite","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}],"value":{"kind":"added","next":"deliver"}}' ;;
                 *'"text":"chap."'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"page","problem":"Not a page number"}}' ;;
                 *) exit 6 ;;
               esac ;;
@@ -217,7 +213,7 @@ final class EngineClientTests: XCTestCase {
             request: PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("passages.pdf"))),
             connectedPicker: connected, citeAdded: { _ in added() })
         reader.open()
-        try await eventually { reader.isReady && !reader.commands.joined().isEmpty }
+        try await eventually { reader.isReady && reader.openKey != nil }
         return reader
     }
 
@@ -237,7 +233,8 @@ final class EngineClientTests: XCTestCase {
         XCTAssertTrue(reason.contains("selected passage"))
         reader.act(.open)
         try await eventually { reader.status != reason }
-        reader.run(share)
+        XCTAssertFalse(reader.allows(share))
+        reader.act(.share)
         XCTAssertEqual(reader.status, reason)
         reader.setSelection(nil)
         reader.run(share)
@@ -351,7 +348,7 @@ final class EngineClientTests: XCTestCase {
         view.mouseDown(with: try mouse(.leftMouseDown, in: view))
         reader.act(.share)
         view.removeFromSuperview()
-        XCTAssertFalse(reader.allows(.init(action: .copy, cites: false, needs: .text, title: "Copy")))
+        XCTAssertFalse(reader.allows(.init(action: .copy, title: "Copy", with: [.text])))
         reader.setSelection(passage())
         reader.cite()
         try await eventually(observed: reader.status) { reader.status == "cite 41" }
@@ -453,8 +450,7 @@ final class EngineClientTests: XCTestCase {
         let window = NSWindow()
         for action in [PreviewAction.copy, .copyWithCitation, .citeSelection] {
             reader.setSelection(passage())
-            let command = PreviewWireCommand(action: action, cites: action != .copy,
-                                             needs: action == .citeSelection ? .selection : .text, title: action.rawValue)
+            let command = PreviewWireCommand(action: action, title: action.rawValue, with: [.text])
             XCTAssertTrue(reader.allows(command))
             reader.run(command)
             try await eventually(observed: reader.status) { reader.status == "\(action.rawValue) 41" }
@@ -474,7 +470,7 @@ final class EngineClientTests: XCTestCase {
         try await eventually(observed: reader.status) { reader.status == "share 41" && reader.pages == "xv" }
         reader.cite()
         try await eventually(observed: reader.status) { reader.status == "cite 41" }
-        reader.run(PreviewWireCommand(action: .citeSelection, cites: true, needs: .selection, title: "Cite Selection"))
+        reader.run(PreviewWireCommand(action: .citeSelection, title: "Cite Selection", with: [.area, .text]))
         try await eventually(observed: reader.status) { reader.status == "cite-selection 41" }
     }
 
@@ -804,8 +800,8 @@ final class EngineClientTests: XCTestCase {
         try fixture.identifyDaemon()
         let picker = fixture.client()
         let settings = fixture.client()
-        let opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
-                                        presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: false, writerToken: nil)
+        let opening = PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
+                                        presentation: nil, reload: nil, resume: nil, site: nil, summoned: false, writerToken: nil)
         let regular = try await picker.openWhenRead(opening)
         XCTAssertEqual(regular.libraries.map(\.kind), [], "Nothing is chosen for the person.")
         let practice = try await picker.openPractice(.enUS)
@@ -836,8 +832,8 @@ final class EngineClientTests: XCTestCase {
 
         try await picker.leavePractice()
         _ = try await picker.requestPickerCapturePolicy(capture)
-        let resuming = PickerOpenRequest(app: capture.app, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
-                                         presentation: nil, reload: nil, resume: true, rowsFirst: nil, site: nil, summoned: false, writerToken: nil)
+        let resuming = PickerOpenRequest(app: capture.app, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
+                                         presentation: nil, reload: nil, resume: true, site: nil, summoned: false, writerToken: nil)
         let empty = try await picker.openWhenRead(resuming)
         XCTAssertEqual(empty.libraries.map(\.kind), [], "Nothing is chosen for the person.")
         _ = try await settings.chooseLibrary(fixture.library)
@@ -854,8 +850,8 @@ final class EngineClientTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let settings = fixture.client()
-        let opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
-                                        presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil, writerToken: nil)
+        let opening = PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
+                                        presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil, writerToken: nil)
         let empty = try await settings.openWhenRead(opening)
         XCTAssertEqual(empty.libraries.map(\.kind), [], "Nothing is chosen for the person.")
         let saved = try await settings.chooseLibrary(fixture.library)
@@ -1166,8 +1162,8 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(stored.rememberedFor, text.app)
 
         func browser(_ site: String) -> PickerOpenRequest {
-            PickerOpenRequest(app: "com.apple.Safari", appRun: nil, editor: nil, file: fixture.library.path, historyDocument: nil, identity: nil, language: .enUS,
-                              presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: site, summoned: nil, writerToken: nil)
+            PickerOpenRequest(app: "com.apple.Safari", appRun: nil, choose: nil, editor: nil, file: fixture.library.path, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
+                              presentation: nil, reload: nil, resume: nil, site: site, summoned: nil, writerToken: nil)
         }
         let overleaf = browser("overleaf.com")
         let googleDocs = browser("docs.google.com")
@@ -1396,9 +1392,15 @@ extension EngineClientTests {
     /// With no daemon to be had, an engine of the app's own answers the same turns.
     func testAPrivateEngineAnswersPickerTurnsOnItsStandardStreams() throws {
         let fixture = try Fixture()
-        let changed = expectation(description: "library completion")
+        let changed = expectation(description: "scene for typed text")
         let engine = try EngineProcess(binary: fixture.binary, configuration: fixture.configuration, arguments: ["__picker_stdio"]) {
-            if case .success = $0 { changed.fulfill() }
+            guard case let .success(data) = $0,
+                  let frame = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let event = frame["params"] as? [String: Any],
+                  let scene = event["scene"] as? [String: Any],
+                  let field = scene["field"] as? [String: Any],
+                  field["typed"] as? Int == 1, scene["main"] is String else { return }
+            changed.fulfill()
         }
         func call(_ id: Int, _ method: String, _ params: [String: Any]) throws -> [String: Any] {
             let request: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method, "params": params]
@@ -1407,13 +1409,12 @@ extension EngineClientTests {
             XCTAssertEqual(reply["id"] as? Int, id)
             return try XCTUnwrap(reply["result"] as? [String: Any], "\(reply)")
         }
+        _ = try call(0, "changes/subscribe", [:])
         let opened = try call(1, "library/open", ["app": NSNull(), "file": fixture.library.path, "language": "en-US"])
-        XCTAssertNotNil(opened["state"])
+        XCTAssertNil(opened["state"])
+        let revision = try XCTUnwrap(opened["revision"])
+        _ = try call(2, "picker/typed", ["opening": revision, "number": 1, "text": "north"])
         wait(for: [changed], timeout: 10)
-        let state = try call(2, "picker/act", ["intent": "type", "query": "north"])
-        let screen = try XCTUnwrap(state["screen"] as? [String: Any])
-        let preview = try XCTUnwrap(screen["preview"] as? [String: Any])
-        XCTAssertFalse(try XCTUnwrap(preview["ticket"] as? String).isEmpty)
         XCTAssertTrue(engine.peerIsOpen)
     }
 }

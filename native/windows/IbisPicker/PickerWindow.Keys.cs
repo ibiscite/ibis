@@ -26,7 +26,7 @@ public sealed partial class PickerWindow
             CancelDelivery();
         // While an input method composes, its keys are its own: Enter picks a candidate, arrows move
         // through them, Escape cancels the composition. The picker acts on none of them.
-        if (composing || (int)args.Key == VkProcessKey)
+        if (composing || editor?.Composing is true || (int)args.Key == VkProcessKey)
             return;
         if (RunKey(args))
             args.Handled = true;
@@ -48,13 +48,20 @@ public sealed partial class PickerWindow
                 DismissPopup(returnFocus: true);
             return pressed is "Escape" or "Return" or "Up" or "Down";
         }
+        if (pressed is "Return" or "Space" && focused is ButtonBase or Microsoft.UI.Xaml.Documents.Hyperlink && repeat)
+            return true;
         // Return and Space press a focused button.
         if (pressed is "Return" or "Space" && focused is ButtonBase or Microsoft.UI.Xaml.Documents.Hyperlink)
             return false;
+        if (pressed == "Space" && focused is ListViewItem { Content: PickerResult row })
+        {
+            if (!repeat) ChooseResult(row);
+            return true;
+        }
         if (focused is ComboBox { IsDropDownOpen: true })
             return false;
         if (pressed is "Tab" or "Shift+Tab" && editor is { } details && focused is Control field &&
-            details.Tab(field, catalog?.DetailsTabOrder ?? [], pressed == "Shift+Tab", CloseDetails))
+            shown.Panel is PickerPanelDetails panel && details.Tab(field, panel.TabOrder, pressed == "Shift+Tab", CloseDetails))
             return true;
         // Text the person selected is copied as text.
         if (pressed == "Control+c" && (focused is TextBlock { SelectedText.Length: > 0 } ||
@@ -67,10 +74,32 @@ public sealed partial class PickerWindow
                 ToggleReferences();
             return true;
         }
+        if (referencesOpen && pressed == "Return") return true;
+        if (shown.Panel is PickerPanelMenu menu)
+        {
+            SendFilter();
+            if (pressed == "Return")
+            {
+                if (!repeat && !filterWaiting && menu.Marked is { } choice &&
+                    MenuList.SelectedItem is ListViewItem { Tag: string selected } && selected == choice)
+                    PressButton(choice);
+                return true;
+            }
+            if (pressed is "Up" or "Down" or "PageUp" or "PageDown")
+            {
+                string[] ids = menu.Groups.SelectMany(group => group.Buttons).ToArray();
+                int at = Array.IndexOf(ids, menu.Marked);
+                int step = pressed is "PageUp" or "PageDown" ? (int)PageRows : 1;
+                if (pressed is "Up" or "PageUp") step = -step;
+                if (ids.Length > 0)
+                    Press(new PickerTouchMark(ids[Math.Clamp(at + step, 0, ids.Length - 1)]));
+                return true;
+            }
+        }
         if (shown.Buttons.FirstOrDefault(button => PickerKeys.Has(button.Keys, pressed)) is { } match)
         {
             if (!repeat || match.Repeats)
-                PressButton(match.Id, stops: pressed == "Escape");
+                PressButton(match.Id);
             return true;
         }
         if (pressed == "Escape")
@@ -132,8 +161,11 @@ public sealed partial class PickerWindow
             dispatcher.TryEnqueue(() =>
             {
                 // Inside the open citation, a reference's menu hands focus back to its row.
-                if (!menuOpen && PanelArea.Visibility == Visibility.Collapsed && active && AppWindow.IsVisible && settingsWindow is null)
-                    Search.Focus(FocusState.Programmatic);
+                if (!menuOpen && active && AppWindow.IsVisible && settingsWindow is null)
+                {
+                    if (referencesOpen) ShowPanel(scene);
+                    else if (PanelArea.Visibility == Visibility.Collapsed) FocusPicker();
+                }
                 HideIfInactive();
             });
         };
@@ -148,8 +180,11 @@ public sealed partial class PickerWindow
     }
 
     /// <summary>The engine's ways to choose a library, in its order and words, in a menu on the picker.</summary>
-    private void ChooseLibrary() => Enqueue(async client =>
+    private void ChooseLibrary() => Enqueue(async client => { await OfferLibraries(client); });
+
+    private async Task<bool> OfferLibraries(PickerEngine client)
     {
+        ulong opening = session;
         SettingsLibrarySources? offered;
         try
         {
@@ -158,10 +193,10 @@ public sealed partial class PickerWindow
         catch (PickerRequestException refusal)
         {
             SetStatus(refusal.Error.Text);
-            return;
+            return false;
         }
-        if (offered is null || !AppWindow.IsVisible || !CanChooseLibraryFile)
-            return;
+        if (offered is null || opening != session || !AppWindow.IsVisible || !CanChooseLibraryFile)
+            return false;
 
         System.Action? chosen = null;
         var menu = new MenuFlyout();
@@ -188,7 +223,8 @@ public sealed partial class PickerWindow
                 dispatcher.TryEnqueue(() => choose());
         };
         menu.ShowAt(Search);
-    });
+        return true;
+    }
 
     /// Opens what the engine named. Windows launches no `file:` link, so a
     /// local file opens in its own app; when the engine gives a page and that

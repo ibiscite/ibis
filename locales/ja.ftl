@@ -97,7 +97,6 @@ reason-duplicate-record = リクエストの2つのレコードに同じ IDが�
 reason-rejected-record = リクエストに無効なCSL-JSONレコードが含まれています。Ibisは一部のレコードだけを省くことはせず、引用の作成を中止しました。
 reason-no-attachment-text = 添付ファイルのテキストを読み込めません。Zoteroで索引が作成されていない、添付がリンクである、またはファイルがない、破損している、対応形式でない可能性があります。
 reason-no-pdf-text = このPDFに検索できるテキストがありません。スキャン画像の場合は OCRが必要です。
-reason-pdf-indexing = IbisはこのPDFのテキストを準備中です。PDFの索引の状態を確認し、添付ファイルを開き直してください。
 reason-import-format = BibTeX、RIS、EndNote XMLのファイルを選んでください。
 reason-no-such-pages = 指定ページのテキストがないか、ページの開始位置が不明です。
 reason-quote-not-found = PDFの同じページ内に、この語句と完全に一致する箇所がありませんでした。語句を確認するか、語句を短くしてPDFを検索してください。
@@ -1120,7 +1119,6 @@ key-remove-from-citation = 引用から削除
 row-et-al = ほか
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = 「{ $project }」の文献リストへの追加を取り消す
-picker-project-undone = 「{ $project }」の文献リストを復元しました。
 picker-project-missing =
     { $count ->
         [0] 「{ $title }」はまだ「{ $project }」の文献リストにありません。
@@ -2739,12 +2737,7 @@ settings-zotero-web-key-line = キーは設定ファイルではなく、この�
 settings-zotero-web-key-saved = このコンピュータに保存済み
 settings-zotero-web-key-none = 未追加
 account-identity = { $name } · キー ID { $id }
-account-zenodo = Zenodo（本番）
-account-zenodo-sandbox = Zenodo サンドボックス
-account-gist = GitHub Gist
 account-manage = トークンを管理
-account-sandbox-help = 権限が deposit:write のみのサンドボックス用トークンを使用してください。本番用トークンとは別に保存されます。
-account-gist-help = 権限が gist のみの GitHub トークンを使用してください。シークレット Gist はリンクを知っている人なら誰でも読めます。
 settings-zotero-web-key-placeholder = キーを貼り付け
 settings-zotero-web-key-add = キーを追加
 settings-zotero-web-key-replace = キーを置き換え
@@ -2836,18 +2829,10 @@ home-checking-free-copies = 無料版を検索中…
 home-free-copy = 「{ $title }」の無料版
 home-twice = 「{ $title }」がこのライブラリに複数あります
 home-twice-keys = 「{ $title }」がこのライブラリに複数あります: { $keys }
-home-uploading = パックをアップロード中…
-home-uploaded-gist = ファイル { $files } 件を含むシークレットGistを作成しました。一覧には表示されませんが、リンクを知っている人は誰でも読めます。
-home-upload-draft = { $account } で下書きを作成
-home-upload-gist = シークレット Gist を作成
-home-review-gist = { $account } には以下のテキストファイルを送信します。Gist に PDF は含められません。この Gist は一覧に表示されませんが、リンクを知っている人なら誰でも読めます。
-home-upload-open = サービスで開く
-home-upload-unknown = アップロードを確認できませんでした。再度アップロードする前に、下書きや Gist を確認してください。Ibis は自動で再試行しません。
-home-upload-partial = Zenodo に下書きが作成されましたが、すべてのファイルを確認できませんでした。続行する前に下書きを開いて内容を確認してください。
-home-upload-changed = アカウントまたはパックが変更されました。アップロード前にパックを再確認してください。
-home-upload-limit = サービスの上限を超えています。小さいパックにして再確認してください。
-home-zenodo-token-help = 権限をdeposit:writeに限定してZenodoトークンを作成
-home-uploaded-zenodo = ファイル { $files } 件を含むZenodoの下書きを作成しました。自分だけが閲覧できます。開いて著者を追加し、準備ができたらZenodoで「公開」を押してください。
+send-status = パックをアップロード中…
+send-open = サービスで開く
+send-changed = アカウントまたはパックが変更されました。アップロード前にパックを再確認してください。
+send-limit = サービスの上限を超えています。小さいパックにして再確認してください。
 home-check-hint = { $finding }。{ $hint }
 home-check-near = { $keys } のことですか？
 home-check-candidate = { $work } かもしれません。
@@ -2861,15 +2846,23 @@ home-library-kind-zotero = Zoteroライブラリ
 home-library = ライブラリ
 home-library-kind-file = ライブラリファイル
 home-library-checked-never = 未チェック
-home-library-checked-today = 今日チェック済み
+home-library-checked-today = { $part ->
+    [0] 今日チェック済み
+   *[other] 今日一部をチェック済み
+}
 home-library-references = { $count ->
    *[other] 参考文献 { $count } 件
 }
 home-library-unread = { $count ->
    *[other] { $count } 件の項目を読み取れません
 }
-home-library-checked-days = { $count ->
-   *[other] { $count } 日前にチェック済み
+home-library-checked-days = { $part ->
+    [0] { $count ->
+       *[other] { $count } 日前にチェック済み
+    }
+   *[other] { $count ->
+       *[other] { $count } 日前に一部をチェック済み
+    }
 }
 maintenance-repair-title = Ibisを修復しますか？
 maintenance-repair-line = Ibisが次の操作を行います。
@@ -2925,7 +2918,7 @@ picker-suggestion-zotero-selection = { $count ->
 picker-native-reference-bibtex-detail = { $count ->
    *[other] Ibisを開いてから { $app } で引用した文献 { $count } 件のBibTeX（.bibファイル用）
 }
-reason-upload-sign-in = サービスがサインイントークンを拒否しました。Ibisが指定する権限で新しいトークンを作成し、追加し直してください。
+reason-token-refused = サービスがサインイントークンを拒否しました。Ibisが指定する権限で新しいトークンを作成し、追加し直してください。
 reason-attachment-outside-library = この添付ファイルはライブラリとZoteroのフォルダ外にあります。読み取るかパックに含めるには、Ibisの「設定」›「ライブラリ」で「ライブラリフォルダ外の添付ファイルを読み取る」をオンにしてください。自分で開くことはできます。
 reason-settings-invalid = 設定ファイルを読み込めませんでした。「設定」を開いて問題を確認するか、設定をリセットしてください。ライブラリに変更はありません。
 reason-settings-unavailable = 現在、設定を読み込むことも保存することもできませんでした。何も変更されていません。もう一度お試しください。
@@ -2963,7 +2956,10 @@ home-library-checked = { $changes ->
     [0] 変更の提案はありません
    *[other] 確認する変更は { $changes } 件です
 }。{ $findings ->
-    [0] ほかに問題はありません。
+    [0] { $part ->
+        [0] ほかに問題はありません。
+       *[other] チェックした範囲では、ほかに問題はありません。
+    }
    *[other] ほかに { $findings } 件見つかりました。
 }
 
@@ -3203,7 +3199,6 @@ mcp-strict-help = 欠落、拒否、出典の問題があれば処理を拒否�
 mcp-citation-hidden = 引用に非表示文字があり、そのまま返せません。出典の修正または別の出力の選択をユーザーに依頼してください。
 mcp-add-instructions = 新しい参考文献の提案には add_reference を使います。追加するたびに、ユーザーが Ibis で確認する必要があります。
 mcp-add-description = DOI、arXiv ID、ISBN、PubMed ID または CSL-JSON のフィールドを使って、新しい参考文献を提案します。カタログと一致しても、Ibis での確認を待ちます。既存の参考文献は変更されません。
-mcp-append-description = 保存済みプロジェクトの .bib ファイルに追加する文献を提案します。所有者が追加をオフにしたプロジェクトには使えません。正確なプロジェクト名と検索結果の ref を使ってください。ユーザーが Ibis で確認します。
 mcp-duplicate-id = リクエスト ID が重複しています
 mcp-cite-description = 検索結果のrefを順に引用します。位置指定は任意です。返されたテキストを変更せずに使い、通知、欠落、警告をユーザーに伝えてください。
 mcp-error-arguments = argumentsにはオブジェクトが必要です。
@@ -3378,8 +3373,6 @@ cli-outline-too-large = テキストなし：Ibisの読み取り上限を超過
 cli-outline-not-yet = テキストなし：Ibisでまだ読み取れないファイル
 cli-outline-missing = テキストなし：ライブラリが示す場所にファイルなし
 cli-outline-not-local = テキストなし：リンクやオンライン専用など、ローカルの通常ファイルではありません
-cli-outline-cloud-only = テキストなし：オンライン専用です。このコンピュータにダウンロードして再試行してください
-cli-outline-not-downloaded = テキストなし：Zoteroで未ダウンロードです。Zoteroで一度開いて再試行してください
 cli-outline-not-pdf = テキストなし：PDF以外のファイル
 cli-outline-damaged = テキストなし：PDFが破損
 cli-outline-locked = テキストなし：PDFを開くにはパスワードが必要
@@ -3426,7 +3419,6 @@ cli-key-empty = 引用キーを空にはできません。
 cli-styles-showing = スタイル { $total } 件中 { $shown } 件を表示。絞り込み：ibis styles WORDS
 cli-project-unreadable = { $name } を読み取れません：{ $reason }。
 cli-project-appended = { $name } に { $count } 件追加しました。取り消しトークン：{ $undo }
-cli-project-undone = { $name } を追加前の状態に戻しました。
 cli-project-damaged = { $name } 全体を読み取れません。{ $lines } 行目を確認してください。
 cli-warning-text-kept = { $subject } を完全には変換できず、原文を使用します
 cli-warning-date = { $subject } を完全には変換できず、文献を保持しました。引用前に日付を確認してください

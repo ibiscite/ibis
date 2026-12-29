@@ -11,11 +11,15 @@ pub(super) mod delivery;
 mod draft;
 mod field;
 pub(super) mod known;
+mod menu;
 #[cfg(test)]
 mod random;
+mod reader;
 #[cfg(test)]
 mod tests;
 mod view;
+mod wire;
+use menu::Menu;
 
 use delivery::{Delivery, Front, Order, Outcome, Way};
 use draft::{Draft, Edit, Item};
@@ -32,16 +36,37 @@ use std::sync::Arc;
 /// How many earlier screens a press may still name.
 const SCREENS: usize = 64;
 
-pub(super) struct Session {
+pub(crate) struct Session {
+    pub(in crate::picker) paper: Option<(ItemRef, ibis_core::contract::picker::PickerPeek)>,
+    pub(in crate::picker) why: Option<String>,
+    fact: Option<known::Fact>,
+    selection: Option<String>,
+    pub(in crate::picker) save_entry: bool,
+    pub(in crate::picker) online: bool,
+    lookup: Option<(String, String)>,
+    pub(in crate::picker) review: Option<(known::Entry, crate::online::AdditionPreview)>,
+    reader: Option<(ibis_core::contract::picker::PickerRow, PickerDetails)>,
     pub opening: u64,
     language: Language,
-    pub person: Person,
-    pub known: Known,
+    pub(super) person: Person,
+    pub(super) known: Known,
     screens: VecDeque<Shown>,
     next_screen: u64,
     held: Option<Held>,
     delivery: Delivery,
     last_order: u64,
+    menu: Option<Menu>,
+    pub(super) last: Option<Arc<PickerDraft>>,
+    pub(super) list: Option<Arc<PickerDraft>>,
+    pub controls: crate::picker::PickerChoices,
+    pub stays: bool,
+    pub fixed_style: bool,
+    panel: Option<u64>,
+    kind: Option<ibis_core::contract::LocatorTerm>,
+    pub(in crate::picker) notice: Option<String>,
+    pub(in crate::picker) unsaved: bool,
+    spoken_notice: Option<u64>,
+    pub(in crate::picker) confirmation: Option<String>,
 }
 
 /// Changed by presses and typing.
@@ -59,10 +84,11 @@ pub(super) struct Person {
 /// A press that cites, waiting for the match of what was typed after its screen.
 struct Held {
     press: Press,
-    offer: Offer,
+    offer: Option<Offer>,
 }
 
 pub(super) enum Input {
+    Reader,
     /// The search field, and the app's number for this typing.
     Typed {
         text: String,
@@ -93,6 +119,18 @@ pub(super) enum Input {
 /// What a press names is on its screen: a row there, or a reference of its citation.
 #[derive(Clone, PartialEq)]
 pub(super) enum Press {
+    RetrySave,
+    Repeat(u64),
+    Paper(ItemRef, ibis_core::contract::Fingerprint),
+    Fact(known::Fact),
+    Selection(String),
+    Initial(String),
+    Search(String),
+    Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
+    DismissClue,
+    Lookup(String, String),
+    Review(known::Entry),
+    Confirm(ibis_core::contract::Fingerprint),
     Move(i32),
     Choose(ItemRef),
     /// Put what the screen offers on the shelf, and search for the next.
@@ -117,11 +155,39 @@ pub(super) enum Press {
     Redo,
     Sort(PickerSort),
     ClearSearch,
+    Cancel,
+    Escape,
+    QuickAdd,
+    Commands,
+    Reopen(Arc<PickerDraft>),
+    Open(ItemRef, ibis_core::contract::Fingerprint, Option<std::num::NonZeroU32>),
+    Formats(String),
+    Filter(String),
+    Mark(String),
+    Remember(String),
+    StartOver,
+    Command(ibis_core::contract::picker::PickerActionId),
+    AddRow(usize),
+    AcceptRecord(u64, ibis_core::contract::Fingerprint),
+    OpenDetails(Token),
+    ChangeDetails(
+        u64,
+        ibis_core::contract::picker::PickerDetailControl,
+        ibis_core::contract::LocatorTerm,
+        PickerDetails,
+    ),
 }
 
 /// What the caller does.
 pub(super) enum Out {
+    Paper(ItemRef, ibis_core::contract::Fingerprint),
+    Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
+    SaveEntry(known::Entry, Option<ibis_core::contract::Fingerprint>),
     Start(u64, Question),
+    Open(ItemRef, ibis_core::contract::Fingerprint, Option<std::num::NonZeroU32>),
+    Formats(String),
+    Remember(String),
+    Task(ibis_core::contract::picking::PickerTask),
     Stop(u64),
     /// Keep the citation for the next start of Ibis, or forget it when it is empty.
     Save(PickerDraft),
@@ -145,16 +211,85 @@ impl Session {
             next_screen: 1,
             held: None,
             delivery: Delivery::Idle,
+            paper: None,
+            why: None,
+            fact: None,
+            selection: None,
+            reader: None,
+            save_entry: false,
+            online: false,
+            lookup: None,
+            review: None,
             last_order: 0,
+            menu: None,
+            last: None,
+            list: None,
+            controls: Default::default(),
+            stays: false,
+            fixed_style: false,
+            panel: None,
+            kind: None,
+            notice: None,
+            unsaved: false,
+            spoken_notice: None,
+            confirmation: None,
         }
     }
 
-    pub fn step(&mut self, input: Input) -> Vec<Out> {
+    pub(in crate::picker) fn picked(&self) -> Vec<ibis_core::contract::picking::PickedWork> {
+        self.citation()
+            .iter()
+            .map(|c| ibis_core::contract::picking::PickedWork {
+                item: c.row.id.clone(),
+                cite: c.row.cite.clone(),
+            })
+            .collect()
+    }
+
+    pub(in crate::picker) fn delivery_draft(&self) -> PickerDraft {
+        let mut draft = self.person.draft.kept();
+        draft.items = self
+            .citation()
+            .iter()
+            .map(|c| KeptItem::new(&c.row, &c.details, c.page_proposed))
+            .collect();
+        draft
+    }
+
+    pub(in crate::picker) fn resume(&mut self, earlier: &mut Self) {
+        self.person = std::mem::take(&mut earlier.person);
+        self.person.field.restart();
+        self.unsaved = earlier.unsaved;
+        self.last_order = earlier.last_order;
+        self.delivery = std::mem::take(&mut earlier.delivery);
+        self.known.spent = earlier.known.spent;
+    }
+
+    pub(super) fn step(&mut self, input: Input) -> Vec<Out> {
         let mut out = Vec::new();
+        let cancelled = self.held.is_some()
+            && matches!(
+                input,
+                Input::Press {
+                    what: Press::Escape,
+                    ..
+                }
+            );
+        let opening_answer = self.known.library.is_none() && matches!(input, Input::Library(Some(_)));
+        if !opening_answer && !matches!(input, Input::Answer { .. }) {
+            self.held = None;
+        }
         match input {
             Input::Typed { text, number } => {
                 if number > self.person.field.number() {
                     self.dismiss();
+                    self.paper = None;
+                    self.fact = None;
+                    self.selection = None;
+                    self.lookup = None;
+                    self.review = None;
+                    self.menu = None;
+                    self.panel = None;
                     self.person.field.retype(&text, number, self.language);
                 }
             }
@@ -162,7 +297,11 @@ impl Session {
                 self.dismiss();
                 let screen = self.screens.iter().find(|shown| shown.number == screen).cloned();
                 if let Some(screen) = screen.filter(|_| opening == self.opening) {
-                    self.press(&screen, what, &mut out);
+                    if !cancelled {
+                        self.press(&screen, what, &mut out);
+                    } else {
+                        self.notice = Some(crate::catalogue::say(self.language, "picker-delivery-stopped", &[]));
+                    }
                 }
             }
             Input::Answer { job, answer } => {
@@ -170,7 +309,13 @@ impl Session {
                     self.choose_first();
                 }
             }
-            Input::Library(library) => self.known.library = library,
+            Input::Reader => self.add_reader(&mut out),
+            Input::Library(library) => {
+                self.paper = None;
+                self.lookup = None;
+                self.review = None;
+                self.known.library = library
+            }
             Input::Front(front) => {
                 // A press meant for one app never reaches another.
                 if front != self.known.front {
@@ -184,6 +329,12 @@ impl Session {
                     self.person.draft.restore(kept);
                 }
             }
+        }
+        if self
+            .panel
+            .is_some_and(|id| !self.person.draft.items.iter().any(|i| i.occurrence == id))
+        {
+            self.panel = None;
         }
         self.ask(&mut out);
         self.release(&mut out);
@@ -202,29 +353,40 @@ impl Session {
         let rows = self.known.rows_asked(&self.person, self.language);
         let works = self.known.works_asked(&self.person, self.language);
         self.known.want(rows, works, out);
+        if self.person.field.is_empty() {
+            self.lookup = None;
+            self.review = None;
+        }
+        self.known.lookup(self.lookup.clone(), out);
+        self.known.want_clue(self.fact.clone(), self.language, out);
         // The citation is written for settled papers only.
         let settled = !self.known.searching(&self.person, self.language) && !self.blocked();
         let citation = settled.then(|| self.citation_asked(self.citation())).flatten();
-        if settled {
-            self.known.want_citation(citation, out);
-        }
+        self.known.want_citation(citation, out);
+        self.ask_panels(out);
     }
 
     /// The next thing the person does ends a waiting press and what was said about the last.
     fn dismiss(&mut self) {
         self.held = None;
+        self.notice = None;
+        self.confirmation = None;
         if self.failure().is_some() {
             self.delivery = Delivery::Idle;
         }
     }
 
     fn hold(&mut self, press: Press, offer: Offer) {
-        self.held = Some(Held { press, offer });
+        self.held = Some(Held {
+            press,
+            offer: Some(offer),
+        });
     }
 
     /// Whether an answer this press depends on is still on its way.
     fn waits(&self, press: &Press) -> bool {
-        self.known.searching(&self.person, self.language) || matches!(press, Press::Cite(_)) && self.writing()
+        self.known.searching(&self.person, self.language)
+            || matches!(press, Press::Cite(_) | Press::Add) && self.writing()
     }
 
     /// Whether what was offered then is offered now. Putting papers on the shelf sends
@@ -232,7 +394,13 @@ impl Session {
     fn stands(&self, press: &Press, offer: &Offer) -> bool {
         self.offer().is_some_and(|now| match press {
             Press::Cite(_) => now == *offer && now.arrives.is_some(),
-            _ => now.works == offer.works,
+            _ => {
+                now.works == offer.works
+                    && now.front == offer.front
+                    && now.style == offer.style
+                    && now.keep_order == offer.keep_order
+                    && (offer.arrives.is_none() || now.arrives == offer.arrives)
+            }
         })
     }
 
@@ -241,18 +409,48 @@ impl Session {
         if self.held.as_ref().is_none_or(|held| self.waits(&held.press)) {
             return;
         }
-        if let Some(Held { press, offer }) = self.held.take()
-            && self.stands(&press, &offer)
-        {
-            self.cite(&press, out);
+        let Some(Held { press, offer }) = self.held.take() else {
+            return;
+        };
+        if let Some(offer) = offer {
+            if self.stands(&press, &offer) {
+                self.cite(&press, out);
+                self.ask(out);
+            }
+            return;
+        }
+        // Only Shift+Return can take a match before it was drawn. Nothing
+        // except answers can intervene, even typing the same words again.
+        let clear = !self.person.field.is_empty()
+            && self.person.field.parts().len() == 1
+            && self
+                .known
+                .rows_now(&self.person)
+                .is_some_and(|rows| rows.picks.len() == 1 && rows.first().is_some())
+            && self.offer().is_some()
+            && self.citation().iter().any(|cite| cite.occurrence().is_none());
+        if clear {
+            self.add(out);
             self.ask(out);
+        } else {
+            self.notice = Some(crate::catalogue::say(
+                self.language,
+                "picker-not-added",
+                &[("words", self.person.field.text())],
+            ));
         }
     }
 
     /// One rule for every press that takes a reference: its screen made the offer, and it
     /// still stands. A press on a screen without one only lets the match be seen.
     fn take(&mut self, screen: &Shown, press: Press, out: &mut Vec<Out>) {
+        if screen.spent != self.known.spent || matches!(press, Press::Cite(_)) && self.sent().is_some() {
+            return;
+        }
         let Some(offer) = &screen.offer else { return };
+        if matches!(press, Press::Cite(_)) && offer.arrives.is_none() {
+            return;
+        }
         if self.waits(&press) {
             self.hold(press, offer.clone());
         } else if self.stands(&press, offer) {
@@ -268,10 +466,254 @@ impl Session {
     }
 
     fn press(&mut self, screen: &Shown, press: Press, out: &mut Vec<Out>) {
+        if self.paper.take().is_some() {
+            return;
+        }
+        if let Some((record, preview)) = self.review.take() {
+            if let Press::Confirm(token) = press
+                && token == preview.changes.confirm
+            {
+                out.push(Out::SaveEntry(record, Some(token)));
+            }
+            return;
+        }
+        if !matches!(press, Press::Filter(_) | Press::Mark(_)) && self.menu.take().is_some() && press == Press::Escape {
+            return;
+        }
         match press {
+            Press::Repeat(id) => {
+                if screen.added.contains(&id)
+                    && screen.offer.as_ref().is_some_and(|o| self.stands(&Press::Add, o))
+                    && let Some(mut item) = self.person.draft.items.iter().find(|i| i.occurrence == id).cloned()
+                {
+                    item.occurrence = self.person.draft.next_occurrence();
+                    item.kept.details = PickerDetails::default();
+                    item.kept.page_proposed = false;
+                    self.edit(Edit::Insert(vec![(self.person.draft.items.len(), item)]), out);
+                }
+            }
+            Press::Paper(item, cite) => out.push(Out::Paper(item, cite)),
+            Press::Fact(fact) => {
+                if screen.typing == self.person.field.number() && self.person.field.is_empty() {
+                    self.fact = Some(fact);
+                }
+            }
+            Press::Initial(text) => {
+                if self.person.field.number() == 0 && self.person.field.is_empty() && self.person.draft.is_empty() {
+                    self.person.field.retype(&text, 0, self.language);
+                    out.push(Out::SetField { text, replaces: 0 });
+                }
+            }
+            Press::Selection(text) => {
+                if screen.typing == self.person.field.number() && self.person.field.is_empty() {
+                    self.selection = Some(text);
+                }
+            }
+            Press::Stage(fact, item, cite) => {
+                if screen.typing == self.person.field.number()
+                    && self.fact.as_ref() == Some(&fact)
+                    && self
+                        .known
+                        .clue(&fact, self.language)
+                        .is_some_and(|r| r.id == item && r.cite == cite)
+                {
+                    self.fact = None;
+                    out.push(Out::Stage(fact, item, cite));
+                }
+            }
+            Press::Search(text) => {
+                let replaces = self.person.field.number();
+                if screen.typing == replaces && self.selection.as_ref() == Some(&text) {
+                    self.selection = None;
+                    self.fact = None;
+                    self.person.field.retype(&text, replaces, self.language);
+                    out.push(Out::SetField { text, replaces });
+                }
+            }
+            Press::DismissClue => {
+                self.selection = None;
+                self.fact = None;
+            }
+            Press::Lookup(query, token) => {
+                if self.online
+                    && self.lookup.is_none()
+                    && screen.typing == self.person.field.number()
+                    && self
+                        .known
+                        .rows_now(&self.person)
+                        .and_then(|r| r.disclosure.as_ref())
+                        .is_some_and(|(q, t, _)| q == &query && t == &token)
+                {
+                    self.lookup = Some((query, token));
+                }
+            }
+            Press::Review(record) => {
+                if self.save_entry
+                    && screen.typing == self.person.field.number()
+                    && (self.known.rows_now(&self.person).and_then(|r| r.entry.as_ref()) == Some(&record)
+                        || self
+                            .lookup
+                            .as_ref()
+                            .and_then(|q| self.known.results(q))
+                            .is_some_and(|r| r.as_ref().is_ok_and(|v| v.contains(&record))))
+                {
+                    out.push(Out::SaveEntry(record, None));
+                }
+            }
+            Press::Confirm(_) => (),
+            Press::Open(item, cite, page) => out.push(Out::Open(item, cite, page)),
+            Press::Reopen(draft) => {
+                if self.person.draft.is_empty()
+                    && self.person.field.is_empty()
+                    && (self.last.as_ref() == Some(&draft) || self.list.as_ref() == Some(&draft))
+                {
+                    let items = draft
+                        .items
+                        .iter()
+                        .cloned()
+                        .map(|kept| {
+                            (
+                                0,
+                                Item {
+                                    occurrence: self.person.draft.next_occurrence(),
+                                    kept,
+                                    row: None,
+                                },
+                            )
+                        })
+                        .collect();
+                    self.edit(Edit::Insert(items), out);
+                }
+            }
+            Press::StartOver => {
+                self.edit(Edit::Take(screen.added.clone()), out);
+                if screen.typing == self.person.field.number() {
+                    self.clear_search(out);
+                }
+            }
+            Press::Formats(query) => out.push(Out::Formats(query)),
+            Press::Commands => self.menu = Some(Menu::Commands(String::new(), None)),
+            Press::Filter(query) => match &mut self.menu {
+                Some(Menu::Commands(filter, marked)) => {
+                    *filter = query;
+                    *marked = None;
+                }
+                Some(Menu::Formats(_)) => out.push(Out::Formats(query)),
+                None => (),
+            },
+            Press::Mark(id) => {
+                if let Some(Menu::Commands(_, marked)) = &mut self.menu {
+                    *marked = Some(id.clone());
+                }
+                if let Some(Menu::Formats(menu)) = &mut self.menu {
+                    menu.preferred_selection = id.strip_prefix("style-").map(str::to_owned);
+                }
+            }
+            Press::Remember(id) => out.push(Out::Remember(id)),
+            Press::Command(id) => self.run_command(id, out),
             Press::Add | Press::Cite(_) => self.take(screen, press, out),
+            Press::QuickAdd if screen.typing == self.person.field.number() && screen.offer.is_some() => {
+                self.take(screen, Press::Add, out)
+            }
+            Press::QuickAdd => self.held = Some(Held { press, offer: None }),
+            Press::RetrySave => {
+                if self.unsaved {
+                    self.save(out);
+                }
+            }
+            Press::Cancel => (),
+            Press::AddRow(at) => {
+                if let Some(pick) = screen.picks.get(at)
+                    && screen.spent == self.known.spent
+                    && screen.offer.as_ref().map_or_else(
+                        || screen.tokens.is_empty() && self.citation().is_empty(),
+                        |offer| self.stands(&Press::Add, offer),
+                    )
+                    && screen.typing == self.person.field.number()
+                    && !self.known.searching(&self.person, self.language)
+                    && self
+                        .known
+                        .rows_now(&self.person)
+                        .is_some_and(|r| r.picks.contains(pick))
+                    && self.person.draft.order() == screen.added
+                {
+                    self.person.field.choose(pick, &screen.words, Some((screen.number, at)));
+                    if self.offer().is_some() && self.citation().iter().any(|cite| cite.row.id == pick.row.id) {
+                        self.add(out);
+                    }
+                }
+            }
+            Press::AcceptRecord(id, print) => {
+                if let Some(Standing::Changed(row)) = self.known.standing_of(id)
+                    && row.cite == print
+                {
+                    self.press(screen, Press::AcceptChanged(id), out);
+                }
+            }
+            Press::Escape => {
+                if self.panel.take().is_some() {
+                    return;
+                }
+                if self.sent().is_some() || screen.spent != self.known.spent {
+                    self.notice = Some(crate::catalogue::say(self.language, "picker-delivery-too-late", &[]));
+                } else if screen.typing == self.person.field.number() {
+                    self.clear_search(out);
+                }
+            }
+            Press::OpenDetails(token) => {
+                let id = match token {
+                    Token::Added(id) => Some(id),
+                    Token::Typed(_) => {
+                        if !screen
+                            .offer
+                            .as_ref()
+                            .is_some_and(|offer| self.stands(&Press::Add, offer))
+                        {
+                            return;
+                        }
+                        let Some(at) = screen.tokens.iter().position(|t| *t == token) else {
+                            return;
+                        };
+                        self.add(out);
+                        self.person.draft.items.get(at).map(|i| i.occurrence)
+                    }
+                };
+                self.panel = id;
+                self.kind = None;
+            }
+            Press::ChangeDetails(id, control, kind, details) => {
+                use ibis_core::contract::picker::PickerDetailControl::*;
+                if self.panel != Some(id) {
+                    return;
+                }
+                let Some(item) = self.person.draft.items.iter().find(|i| i.occurrence == id) else {
+                    return;
+                };
+                let mut changed = item.kept.details.clone();
+                match control {
+                    LocatorKind => {
+                        self.kind = Some(kind);
+                        if let Some(l) = &mut changed.locator {
+                            l.term = kind;
+                        }
+                    }
+                    LocatorValue => {
+                        changed.locator = details.locator;
+                        if let Some(l) = &mut changed.locator {
+                            l.term = self.kind.unwrap_or(kind);
+                        }
+                    }
+                    Prefix => changed.prefix = details.prefix,
+                    Suffix => changed.suffix = details.suffix,
+                    ShowAs => changed.form = details.form,
+                }
+                self.press(screen, Press::Details(Token::Added(id), changed), out);
+            }
             Press::CiteRow(item, way) => {
-                if let Some(at) = screen.picks.iter().position(|pick| pick.row.id == item) {
+                if screen.spent == self.known.spent
+                    && self.sent().is_none()
+                    && let Some(at) = screen.picks.iter().position(|pick| pick.row.id == item)
+                {
                     self.cite_row(screen, at, way, out);
                 }
             }
@@ -320,6 +762,13 @@ impl Session {
             }
             // A page given to a match by hand is a decision to cite it.
             Press::Details(Token::Typed(work), details) => {
+                if !screen
+                    .offer
+                    .as_ref()
+                    .is_some_and(|offer| self.stands(&Press::Add, offer))
+                {
+                    return;
+                }
                 let at = self
                     .citation()
                     .into_iter()
@@ -337,7 +786,11 @@ impl Session {
                 let order = self.person.draft.order();
                 self.edit(Edit::Order { order, keep }, out);
             }
-            Press::Style(style) => self.edit(Edit::Style(style), out),
+            Press::Style(style) => {
+                if !self.fixed_style {
+                    self.edit(Edit::Style(style), out)
+                }
+            }
             Press::AcceptChanged(occurrence) => {
                 if let Some(Standing::Changed(row)) = self.known.standing_of(occurrence)
                     && self.person.draft.accept(occurrence, &row.clone())
@@ -422,7 +875,7 @@ impl Session {
     }
 
     /// The screen as it is now. A press can name it from here on.
-    pub fn view(&mut self) -> Arc<Screen> {
+    pub(super) fn view(&mut self) -> Arc<Screen> {
         let screen = Arc::new(self.screen(self.next_screen));
         self.next_screen += 1;
         if self.screens.len() == SCREENS {

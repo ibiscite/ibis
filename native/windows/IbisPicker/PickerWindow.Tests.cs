@@ -153,7 +153,7 @@ public sealed partial class PickerWindow
     private static PickerScene Scene(PickerPanel? panel = null, PickerSetText? set = null, PickerButton[]? buttons = null,
         string? main = null, PickerSection[]? sections = null, ulong? marked = null, string? hint = null, PickerSay[]? says = null,
         PickerCitationLine? citation = null, string? count = null, string[]? footer = null, bool stays = false) =>
-        new(buttons ?? [], new("Search", 0, set), [], footer ?? [], "APA", 1, 7, [], says ?? [], false, sections ?? [], stays,
+        new(buttons ?? [], new("Search", 0, set), [], footer ?? [], "APA", 1, 7, [], says ?? [], [], false, sections ?? [], PickerSize.Standard, stays,
             Citation: citation, Count: count, Hint: hint, Main: main, Marked: marked, Panel: panel);
 
     // The window has no engine here, so nothing is sent. It only draws, and says what it would press.
@@ -239,6 +239,7 @@ public sealed partial class PickerWindow
     // The window's own handlers, without an engine, a clipboard or Word.
     private void CheckDeliveryCancellation()
     {
+        long pressedTurn = 0;
         bool Wanted() => pressedTurn == Interlocked.Read(ref deliveryTurn);
         void Pressed()
         {
@@ -324,8 +325,8 @@ public sealed partial class PickerWindow
         var hit = new PickerResult(source with { Sentence = match });
         ShowDensity(paper, hit);
         ShowRowWords(row, hit);
-        if (paper.Height != ReferenceHeight || line.Visibility != Visibility.Visible || about.Visibility != Visibility.Collapsed ||
-            title.MaxLines != 1 || row.Children[0] is not StackPanel { VerticalAlignment: VerticalAlignment.Center } words || !words.Children.Contains(title) ||
+        if (paper.MinHeight != ReferenceHeight || line.Visibility != Visibility.Visible || about.Visibility != Visibility.Collapsed ||
+            title.MaxLines != (ReadingScale > 1 ? 2 : 1) || row.Children[0] is not StackPanel { VerticalAlignment: VerticalAlignment.Center } words || !words.Children.Contains(title) ||
             !hit.ToString().Contains(source.KindLabel))
             throw new InvalidOperationException("Centre a three-line match and keep the type in the spoken label.");
         var plain = new PickerResult(source);
@@ -346,7 +347,7 @@ public sealed partial class PickerWindow
         density = Density.Large;
         ShowDensity(paper, plain);
         ShowRowWords(row, plain);
-        if (paper.Height != ReferenceHeight || about.Visibility != Visibility.Visible || about.Text != source.About ||
+        if (paper.MinHeight != ReferenceHeight || about.Visibility != Visibility.Visible || about.Text != source.About ||
             about.MaxLines != 2 || about.TextWrapping != TextWrapping.Wrap)
             throw new InvalidOperationException("A large row must leave two lines for its abstract.");
         ShowRowWords(row, hit);
@@ -355,12 +356,12 @@ public sealed partial class PickerWindow
         density = previous;
         ShowDensity(paper, plain);
         ShowRowWords(row, plain);
-        if (paper.Height != ReferenceHeight || line.Visibility != Visibility.Collapsed || line.Inlines.Count != 0 ||
+        if (paper.MinHeight != ReferenceHeight || line.Visibility != Visibility.Collapsed || line.Inlines.Count != 0 ||
             about.Visibility != Visibility.Collapsed)
             throw new InvalidOperationException("A recycled two-line row must keep its height without a blank third line.");
 
         scene = Scene(sections: [new(PickerSectionKind.Best, [hit.Row])]);
-        var peek = PeekPanel(new("close", hit.Row.Id, new PickerPeek("Preview", [], false, [],
+        var peek = PeekPanel(new([], "close", hit.Row.Id, new PickerPeek("Preview", [], false, [],
             Entry: new(new DisplayTree([]), "Entry", "Vale, 2026"), Sentence: match)));
         scene = null;
         if (peek.Child is not ScrollViewer { Content: StackPanel contents } ||

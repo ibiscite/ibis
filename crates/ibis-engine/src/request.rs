@@ -217,18 +217,12 @@ pub struct RecordItem {
     pub suppress_author: bool,
 }
 
-/// Exact keys to check or append in one project's own `.bib`.
+/// Exact keys to check in one project's own `.bib`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectRequest {
     pub path: PathBuf,
-    #[serde(default)]
     pub keys: Vec<String>,
-    /// Append missing entries from the open libraries in one write.
-    #[serde(default)]
-    pub append: bool,
-    /// Undo the latest append only if the file still matches that write.
-    pub undo: Option<ibis_core::contract::Fingerprint>,
 }
 
 /// Shells return the line id. The command accepts its readable name.
@@ -281,6 +275,10 @@ pub enum BibRequest {
         /// them: DOIs, ISBNs, links and fuller names.
         #[serde(default)]
         set: Vec<EntryFields>,
+        /// Give each entry without a citation key one in the file's own
+        /// pattern. Until then it is left out of the library. Not with `keys`.
+        #[serde(default)]
+        missing_keys: bool,
         #[serde(default)]
         apply: Option<Fingerprint>,
     },
@@ -525,25 +523,14 @@ pub struct ShareRequest {
     pub dialect: Option<ibis_core::syntax::BibDialect>,
 }
 
-/// Where a pack can be uploaded, each with the token saved for it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum UploadTo {
-    /// An unpublished Zenodo draft, which only the person can publish.
-    Zenodo,
-    /// The same on Zenodo's test site.
-    ZenodoSandbox,
-    /// A secret GitHub Gist of the pack's text files.
-    Gist,
-}
-
-/// Ask who would receive which files of a pack. Nothing leaves: only a person can say yes, in the app or at a terminal.
+/// A pack and where it would go. A request never sends it: only a person can say yes, in the app or at a terminal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct UploadRequest {
+pub struct SendRequest {
     /// The pack, as `pack` takes it. Its `destination` stays empty.
     pub pack: ShareRequest,
-    pub to: UploadTo,
+    /// The account's name, as `accounts` lists it.
+    pub to: String,
 }
 
 /// A page of the style list: the curated styles first, then the rest by id.
@@ -582,6 +569,30 @@ pub struct OutputsRequest {}
 pub struct AbilityRequest {
     /// The ability's name, such as its command.
     pub id: String,
+    /// A saved project's name, or the path of a `.bib`, for an ability that takes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// The references, for an ability that takes them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ItemSelector>,
+    /// The `yes` of the change that was shown. Without it, a change is only shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yes: Option<ibis_core::contract::Fingerprint>,
+    /// The pack, for an ability that sends one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send: Option<Box<SendRequest>>,
+}
+
+impl AbilityRequest {
+    pub fn of(id: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            project: None,
+            items: Vec::new(),
+            yes: None,
+            send: None,
+        }
+    }
 }
 
 /// What the `choices` method answers for.

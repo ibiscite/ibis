@@ -1,0 +1,294 @@
+import AppKit
+import CIbisNative
+import Combine
+
+/// A drawing belongs to one connection and opening. Capture input before waiting for any RPC.
+@MainActor
+final class SceneDriver: ObservableObject {
+    let engine: EngineClient
+    weak var window: CitationWindow?
+    @Published private(set) var scene: PickerScene?
+    @Published private(set) var catalog: PickerOpenResult?
+    @Published var appearance: Appearance = .system
+    @Published var textSize: TextSize = .default
+    @Published var homeShortcuts: [HomeShortcut] = []
+    var pickerPlacement: OpeningPlacement = .sentence
+    var file: URL?
+    var historyEnabled = false
+    var smallSurprises = false
+    var libraryComing = false
+    var didDeliver: (() -> Void)?
+    var didReceiveDelivery: ((String, DeliveryEffect) -> Void)?
+    var practiceCompleted: ((String, [CitationItem]) -> Void)?
+    var editor: String? { request?.editor }
+    var practiceDestination: String? { request?.practice == nil ? nil : "sample" }
+    var citation: [PickerReference] { scene?.citation?.references ?? [] }
+    var references: [PickerRow] { scene?.sections.flatMap(\.rows) ?? [] }
+    var previewClient: PreviewClient { PreviewClient(engine: engine) }
+    var previewConnection: () -> Bool {
+        let generation = openingGeneration
+        return { [weak self] in self?.openingGeneration == generation && self?.window?.isVisible == true }
+    }
+    var settled: Bool { scene?.searching == false && scene?.field.typed == typed }
+    var isDelivering: Bool { writing || scene?.citation?.writing == true }
+    var canRestartForUpdate: Bool { !isDelivering && !libraryComing }
+    private var writing = false
+    private var request: PickerOpenRequest?
+    private var typed: UInt64 = 0
+    private var assigned: UInt64?
+    private var capture: PickerTouch?
+    private var received = Set<DeliveryId>()
+    private var opening: Task<Void, Never>?
+    private var listener: Task<Void, Never>?
+    private(set) var openingGeneration: UInt64 = 0
+    private(set) var dismissal: Task<Void, Never>?
+    private let writeCitation: ((PickerHandOver) -> UInt32)?
+    private static let run = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+
+    init(engine: EngineClient, file: URL? = nil, writeCitation: ((PickerHandOver) -> UInt32)? = nil) {
+        self.engine = engine
+        self.file = file
+        self.writeCitation = writeCitation
+        listener = Task { [weak self] in
+            for await event in engine.pickerChanges.stream {
+                guard let self else { break }
+                await self.opening?.value
+                switch event {
+                case let .scene(next) where next.opening == self.catalog?.revision:
+                    guard self.scene.map({ $0.number < next.number }) ?? true else { continue }
+                    if let set = next.field.set, set.id != self.assigned, set.after == self.typed,
+                       self.window?.composing == false {
+                        self.assigned = set.id
+                        self.window?.assign(set.text, selected: set.selected)
+                    }
+                    self.scene = next
+                    self.window?.draw(next)
+                    if let fact = self.capture {
+                        self.capture = nil
+                        if self.typed == 0, self.window?.composing == false {
+                            self.press(fact, on: next)
+                        }
+                    }
+                case let .task(task) where task.opening == self.catalog?.revision:
+                    if self.received.insert(task.id).inserted { await self.perform(task) }
+                default: break
+                }
+            }
+        }
+    }
+
+    func applySettings(_ settings: SettingsResult) {
+        historyEnabled = settings.preferences.recentCitations
+        smallSurprises = settings.preferences.smallSurprises
+        appearance = settings.preferences.appearance
+        pickerPlacement = settings.preferences.pickerPlacement
+        textSize = settings.preferences.textSize
+        homeShortcuts = settings.homeShortcuts
+    }
+
+    func open(app: NSRunningApplication?, name: String?, choose: PickerChoose? = nil,
+              practice: PickerPracticeOpenRequest? = nil, reload: Bool = false, writer: String? = nil, editor: String? = nil) {
+        let destination = practice == nil && editor == nil ? app : nil
+        let pid = destination?.processIdentifier ?? 0
+        let focus = !reload && pid != 0 ? ibis_native_opening_focus(pid) : 0
+        openingGeneration += 1
+        scene = nil
+        catalog = nil
+        typed = 0
+        assigned = nil
+        capture = nil
+        if !reload, choose == nil, editor == nil, practice == nil, NSApp.isActive,
+           let reader = (NSApp.keyWindow as? PreviewNativeWindow)?.reader,
+           let page = reader.pageInfo[reader.current.page]?.reader, reader.document?.reference == page.item {
+            capture = .page(page: page)
+        }
+        received.removeAll()
+        let generation = openingGeneration
+        let previous = dismissal
+        opening = Task {
+            await previous?.value
+            guard generation == openingGeneration else { return }
+            var identity = reload ? request?.identity : nil
+            var site = reload ? request?.site : nil
+            if !reload, let app = destination?.bundleIdentifier {
+                var bytes = [UInt8](repeating: 0, count: 64)
+                let length = ibis_native_capture_identity(pid, &bytes, bytes.count)
+                identity = length > 0 ? String(decoding: bytes.prefix(length), as: UTF8.self) : nil
+                let choice = try? await engine.requestPickerCapturePolicy(PickerCapturePolicyRequest(app: app, identity: identity))
+                guard generation == openingGeneration, let window, window.pickerIsOpen else { return }
+                let policy: IbisCaptureChoice = switch choice {
+                case .none: IbisCaptureUnavailable
+                case .some(let value) where !value.enabled: IbisCaptureOff
+                case .some(let value): switch value.preference {
+                    case .copyOnly: IbisCaptureCopyOnly
+                    case .paste: IbisCapturePaste
+                    case .none: IbisCaptureDefault
+                }
+                }
+                let captured = withUtf8(app) { id in
+                    withUtf8(identity) { key in ibis_native_capture(window.windowNumber, pid, focus, id, key, policy) }
+                }
+                var text = [UInt8](repeating: 0, count: 1024)
+                let count = ibis_native_take_text(0, &text, text.count)
+                let selected = String(decoding: text.prefix(count), as: UTF8.self)
+                let link = ibis_native_take_text(1, &text, text.count)
+                if typed == 0, count > 0 {
+                    capture = .selected(text: selected)
+                } else if link > 0, choice?.enabled == true {
+                    capture = .browser(url: String(decoding: text.prefix(link), as: UTF8.self))
+                }
+                site = captured.data.map { String(decoding: UnsafeBufferPointer(start: $0, count: captured.len), as: UTF8.self) }
+            }
+            let decision: DeliveryEffect = window?.changedTarget == true ? .copied(reason: .targetChanged)
+                : pid == 0 ? .copied(reason: .noTarget) : NativeDelivery.decision(expected: pid, enabled: true)
+            let presentation = PickerPresentation(copy: decision.copyReason, foregroundDocument: nil,
+                hasPreviousZotero: nil, pasteReady: decision == .pasteSent, targetName: name,
+                wordPane: nil, zoteroPresence: nil)
+            let document = historyEnabled ? destination.flatMap(AccessibilityWindow.reportedDocument).map(AccessibilityWindow.historyDocument) : nil
+            let ask = PickerOpenRequest(app: destination?.bundleIdentifier ?? window?.pinned?.app,
+                appRun: editor == nil ? Self.run : nil, choose: choose, editor: editor,
+                file: practice == nil && editor == nil ? file?.path : nil, historyDocument: document, identity: identity,
+                language: PickerWords.language, practice: practice, presentation: practice == nil && editor == nil ? presentation : nil,
+                reload: reload, resume: editor == nil && practice == nil && choose == nil, site: site, summoned: !reload, writerToken: writer)
+            request = ask
+            window?.present()
+            do {
+                let result = try await engine.open(ask)
+                guard generation == openingGeneration else { return }
+                catalog = result
+                if result.libraries.first?.condition == .loading {
+                    Task {
+                        let loaded = try? await engine.libraryChange(revision: result.revision)
+                        if generation == openingGeneration, let loaded { catalog = loaded }
+                    }
+                }
+            } catch { window?.refuse(pickerError(error)) }
+        }
+        dismissal = opening
+    }
+
+    func reload() {
+        open(app: window?.target, name: request?.presentation?.targetName, choose: request?.choose,
+             practice: request?.practice, reload: true, editor: editor)
+        if let text = window?.field.stringValue, !text.isEmpty { type(text) }
+    }
+
+    func useSavedLibrary() { file = nil; if window?.isVisible == true { reload() } }
+    func reportLibraryChoice(_ libraries: LibrarySources) {
+        if let message = libraries.replacementProblem { window?.refuse(message) }
+    }
+
+    private func enqueue(_ input: @escaping @MainActor (UInt64) async throws -> Void) {
+        let generation = openingGeneration
+        let previous = dismissal
+        dismissal = Task {
+            await previous?.value
+            guard generation == openingGeneration, let revision = catalog?.revision else { return }
+            do { try await input(revision) }
+            catch { window?.refuse(pickerError(error)) }
+        }
+    }
+
+    func type(_ text: String) {
+        if window?.field.stringValue != text { window?.assign(text, selected: false) }
+        typed += 1
+        enqueue { [typed, engine] revision in
+            try await engine.pickerInput(PickerTypedMethod.self, PickerTyped(number: typed, opening: revision, text: text))
+        }
+    }
+
+    func press(_ what: PickerTouch, on drawing: PickerScene) {
+        if case .button = what { ibis_native_pressed() }
+        let press = PickerPress(clipboardGuard: UInt64(NSPasteboard.general.changeCount),
+                                opening: drawing.opening, scene: drawing.number, what: what)
+        enqueue { [engine] revision in
+            guard press.opening == revision else { return }
+            try await engine.pickerInput(PickerPressMethod.self, press)
+        }
+    }
+
+    func key(for command: PickerActionId) -> PickerActionKey? {
+        PickerActionKey(scene?.buttons.first { $0.id == command.rawValue }?.keys.first)
+    }
+
+    func canRun(_ command: PickerActionId) -> Bool {
+        scene?.buttons.contains { $0.id == command.rawValue && $0.off == nil } == true
+    }
+
+    func run(_ command: PickerActionId) {
+        if let scene, canRun(command) { press(.button(id: command.rawValue, on: nil), on: scene) }
+    }
+
+    private func perform(_ news: PickerTaskNews) async {
+        var outcome = PickerOutcome.done
+        switch news.task {
+        case let .deliver(delivery):
+            writing = true
+            let result = await deliver(delivery, guardCount: news.clipboardGuard)
+            outcome = .delivered(effect: result.0, word: result.1)
+            switch result.0 {
+            case .pasteSent, .copied, .wordInserted:
+                if delivery.reopen { window?.makeKeyAndOrderFront(nil) } else { window?.dismiss(forDelivery: true) }
+            default: window?.makeKeyAndOrderFront(nil)
+            }
+            writing = false
+        case .reload: reload()
+        case .resetPosition: window?.place(reset: true)
+        case .close: window?.dismiss(forDelivery: true)
+        case .chooseLibrary: window?.chooseLibrary(nil)
+        case .settings: window?.openSettings?()
+        case .home: window?.openHome?([])
+        case let .chosen(works):
+            window?.dismiss(forDelivery: true)
+            window?.openHome?(works.map(\.item))
+        case let .practiceComplete(text, items):
+            practiceCompleted?(text, items.map { CitationItem(annotation: nil, expectedAnnotationCite: nil,
+                expectedCite: nil, form: nil, item: $0, locator: nil, prefix: nil, suffix: nil, suppressAuthor: nil) })
+        case let .open(_, uri):
+            if let url = URL(string: uri), ["https", "http", "file", "zotero"].contains(url.scheme ?? "") {
+                if !NSWorkspace.shared.open(url) { outcome = .failed }
+            } else { outcome = .failed }
+        default: outcome = .failed
+        }
+        do {
+            try await engine.pickerInput(PickerDoneMethod.self, PickerDone(id: news.id, outcome: outcome))
+            if case let .delivered(effect, _) = outcome {
+                switch effect {
+                case .pasteSent, .copied, .wordInserted: didDeliver?()
+                default: break
+                }
+            }
+        } catch { window?.refuse(pickerError(error)) }
+    }
+
+    private func deliver(_ grant: PickerHandOver, guardCount: UInt64?) async -> (DeliveryEffect, WordInsertion?) {
+        guard let window, window.isVisible, grant.over == nil, grant.before == nil else { return (.stopped, nil) }
+        if let writeCitation {
+            return (writeCitation(grant) == 0 ? .writeFailed : .pasteSent, nil)
+        }
+        let target = window.target
+        let paste = grant.action == .paste
+        guard grant.action != .sendToEditor else { return (.stopped, nil) }
+        if paste || grant.word != nil {
+            guard let target, !target.isTerminated, !window.changedTarget, !window.suspended else { return (.stopped, nil) }
+            window.orderOut(nil)
+            target.activate()
+            for _ in 0..<25 where !target.isActive { try? await Task.sleep(for: .milliseconds(20)) }
+            guard target.isActive, !window.changedTarget else { return (.stopped, nil) }
+        }
+        if let word = grant.word {
+            guard let destination = window.word else { return (.stopped, nil) }
+            return await engine.insertCitation(word, into: destination)
+        }
+        guard guardCount == UInt64(NSPasteboard.general.changeCount) else { return (.stopped, nil) }
+        let token = ibis_native_begin(true)
+        guard token != 0, guardCount == UInt64(NSPasteboard.general.changeCount) else { return (.stopped, nil) }
+        let receipt = withUtf8(grant.text) { text in
+            withUtf8(grant.html) { html in
+                withUtf8(grant.rtf) { rtf in ibis_native_write(token, text, html, rtf, paste, grant.giveBack) }
+            }
+        }
+        guard receipt != 0 else { return (.writeFailed, nil) }
+        return (paste ? await engine.pasteCitation(receipt) : .copied(reason: nil), nil)
+    }
+}

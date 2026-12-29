@@ -826,6 +826,7 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
         Method::Format | Method::CorrectPages => &["document", "output"],
         Method::Authorities => &["document", "output"],
         Method::Trials | Method::NewWorks | Method::GrantReport => &["document"],
+        Method::Carry => &["document", "from"],
         Method::ReferenceSet => {
             if let Some(edit) = params.get_mut("edit") {
                 absolute_fields(edit, &["bibliography"])?;
@@ -833,7 +834,9 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
             &["path"]
         }
         Method::Share | Method::ExportBib => &["destination", "document"],
-        Method::Upload => return absolute_fields(&mut params["pack"], &["document"]),
+        Method::Ability if params["send"].is_object() => {
+            return absolute_fields(&mut params["send"]["pack"], &["document"]);
+        }
         Method::RetractionCheck | Method::DeadLinkCheck | Method::OpenAccess
             if params["target"]["scope"] == "manuscript" =>
         {

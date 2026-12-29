@@ -29,10 +29,10 @@ public sealed partial class PickerWindow
         forceForeground |= fromShortcut || pickerLink is not null;
         if (welcomeWindow is { } welcome)
         {
-            if (fromShortcut && welcome.WaitingForShortcut)
-            {
+            if (practice is not null)
+                BringForward(this, true);
+            else if (fromShortcut && welcome.WaitingForShortcut)
                 welcome.PracticeFromShortcut();
-            }
             else
                 BringForward(welcome, forceForeground);
             return;
@@ -149,6 +149,7 @@ public sealed partial class PickerWindow
             EnableWelcomeShortcut);
         window.Rows.ZoteroWeb = () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb());
         welcomeWindow = window;
+        window.Practice = StartPractice;
         window.Activated += (_, change) =>
         {
             if (change.WindowActivationState != WindowActivationState.Deactivated)
@@ -158,12 +159,70 @@ public sealed partial class PickerWindow
         window.Closed += (_, _) =>
         {
             welcomeWindow = null;
+            if (practice is not null)
+            {
+                practice = null;
+                HidePopup();
+                ResetScene();
+            }
             // Skipping the practice page must not leave the shortcut off.
             if (!closing.IsCancellationRequested)
                 EnableWelcomeShortcut();
         };
         UpdateSettingsRows(discovered: libraryDiscovery is not null);
         BringForward(window, fromShortcut);
+    }
+
+    private PickerPracticeOpenRequest? practice;
+    private bool practiceTyped;
+
+    private void StartPractice(PickerPracticeOpenRequest request)
+    {
+        if (practice is not null || welcomeWindow is not { } welcome || !EnsureEngine()) return;
+        practice = request;
+        practiceTyped = false;
+        welcome.Content.IsHitTestVisible = false;
+        openedLibrary = null;
+        capture = openedFor = null;
+        editorRequest = null;
+        PresentPopup(WinRT.Interop.WindowNative.GetWindowHandle(welcome), openLibrary: false);
+        BringForward(this, true);
+        FocusPicker();
+        BeginLibraryOpen();
+        Enqueue(async client =>
+        {
+            if (!ReferenceEquals(practice, request)) return;
+            try
+            {
+                var opened = await client.LibraryOpenAsync(new PickerOpenRequest(Language: request.Language, Practice: request), closing.Token);
+                if (!ReferenceEquals(practice, request)) return;
+                opening = false;
+                catalog = opened;
+                ApplyLook(opened.TextSize, opened.Density);
+                ShowSearchMark(opened.SearchIcon);
+                showItemType = opened.ShowItemType;
+                welcome.Progress(new WelcomeActionOpened());
+                Opened(client, opened.Revision);
+            }
+            catch (Exception error) when (IsEngineError(error))
+            {
+                if (ReferenceEquals(practice, request)) EndPractice();
+                throw;
+            }
+        });
+    }
+
+    private bool EndPractice(PickerTaskPracticeComplete? completed = null)
+    {
+        if (practice is null || welcomeWindow is not { } welcome) return false;
+        practice = null;
+        HidePopup(forDelivery: true);
+        ResetScene();
+        welcome.Content.IsHitTestVisible = true;
+        welcome.Progress(completed is null ? new WelcomeActionCancelPractice() :
+            new WelcomeActionLand(completed.Items.Select(item => new CitationItem(Item: item)).ToArray(), completed.Citation));
+        BringForward(welcome, true);
+        return true;
     }
 
     internal void ShowUpdateSettings() => ShowSettingsPage(SettingsPageId.General);
@@ -532,8 +591,7 @@ public sealed partial class PickerWindow
             origin.Complete(request, SettingsDeclaration.Text("disconnected"));
             return;
         }
-        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
-            SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory)
+        if (request is not SettingsChangeRequestFinishWelcome && !ChoosesLibrary(request)
             && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;
         Enqueue(async client =>
@@ -691,11 +749,11 @@ public sealed partial class PickerWindow
     private bool CanChooseLibraryFile => !choosingLibraryFile && !opening && engine is not null &&
         settingsReadProblem is null && !closing.IsCancellationRequested;
 
-    private bool CanDropFiles => CanChooseLibraryFile && AppWindow.IsVisible && !menuOpen;
+    private bool CanDropFiles => practice is null && CanChooseLibraryFile && AppWindow.IsVisible && !menuOpen;
 
     private void FilesDragOver(object sender, DragEventArgs args)
     {
-        if (args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (!args.Handled && (args.DataView.Contains(StandardDataFormats.StorageItems) || args.DataView.Contains(StandardDataFormats.Text)))
         {
             args.AcceptedOperation = CanDropFiles ? DataPackageOperation.Copy : DataPackageOperation.None;
             args.Handled = true;
@@ -704,10 +762,20 @@ public sealed partial class PickerWindow
 
     private async void FilesDropped(object sender, DragEventArgs args)
     {
-        if (!CanDropFiles)
-            return;
-
+        if (!CanDropFiles || args.Handled && !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var at = Drawn();
         args.Handled = true;
+        if (!args.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            if (!args.DataView.Contains(StandardDataFormats.Text)) return;
+            try
+            {
+                var text = await args.DataView.GetTextAsync().AsTask(closing.Token);
+                if (CanDropFiles) Press(at, new PickerTouchDrop(new PickerDroppedText(text)));
+            }
+            catch (Exception error) when (IsShellError(error)) { SetStatus(SettingsDeclaration.Text("requestFailed")); }
+            return;
+        }
         // Escape takes the drop back, also when the picker is open again by the time an answer comes.
         long drop = showing;
         var (paths, _) = await DroppedPaths.ReadAsync(args);
@@ -731,7 +799,7 @@ public sealed partial class PickerWindow
                         ? new SettingsChangeRequestChooseFile(library.Path) : null);
                     break;
                 case DroppedFilesLookUpPdf pdf:
-                    DropWhenOpen(new PickerDroppedFile(pdf.Path));
+                    Press(at, new PickerTouchDrop(new PickerDroppedFile(pdf.Path)));
                     break;
                 case DroppedFilesOpenDocument document:
                     OpenIbisWindow()?.OpenDocument(document.Path);
@@ -798,6 +866,10 @@ public sealed partial class PickerWindow
         });
     }
 
+    /// <summary>The changes after which the picker opens another library; every other one only saves.</summary>
+    private static bool ChoosesLibrary(SettingsChangeRequest request) => request is SettingsChangeRequestChooseFile or
+        SettingsChangeRequestStartFile or SettingsChangeRequestChooseZotero or SettingsChangeRequestRestoreNightly;
+
     private async Task<string?> ApplySettingsChange(PickerEngine client, SettingsChangeRequest request, bool showPicker = false)
     {
         bool shown = AppWindow.IsVisible;
@@ -809,9 +881,7 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (request is SettingsChangeRequestPauseAi or SettingsChangeRequestSet or SettingsChangeRequestFinishWelcome or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or
-            SettingsChangeRequestSetShortcut or SettingsChangeRequestSetAppDelivery or
-            SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory || closing.IsCancellationRequested)
+        if (practice is not null || !ChoosesLibrary(request) || closing.IsCancellationRequested)
             return null;
 
         // Escape while the choice was being saved: the library opens, the picker stays away.

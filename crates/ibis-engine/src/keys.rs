@@ -583,49 +583,6 @@ pub fn check(
     Ok(binding.to_string())
 }
 
-/// A key the navigation help names, with its modifiers.
-type Navigation = (&'static [Modifier], &'static str);
-
-/// Fixed navigation handled by the toolkit and the picker, alongside the
-/// command bindings above. The context determines which keys do useful work.
-/// The run `1–9` is no single key, so these are written as chords.
-pub(crate) fn navigation_keys(palette: bool, mac: bool) -> &'static [(&'static str, &'static [Navigation])] {
-    const UP_DOWN: &[Navigation] = &[(&[], "Up"), (&[], "Down")];
-    const ESCAPE: &[Navigation] = &[(&[], "Escape")];
-    if palette {
-        &[
-            ("picker-key-move", UP_DOWN),
-            ("picker-key-run-action", &[(&[], "Return")]),
-            ("picker-key-close", ESCAPE),
-        ]
-    } else if mac {
-        &[
-            ("picker-key-move", UP_DOWN),
-            ("picker-key-next-control", &[(&[], "Tab")]),
-            ("picker-key-close", ESCAPE),
-            ("picker-key-remove-last", &[(&[], "Backspace")]),
-            ("picker-key-move-token", &[(&[], "Left"), (&[], "Right")]),
-            ("picker-key-deliver-by-number", &[(&[Modifier::Command], "1–9")]),
-        ]
-    } else {
-        &[
-            ("picker-key-move", UP_DOWN),
-            ("picker-key-next-control", &[(&[], "Tab")]),
-            ("picker-key-previous-control", &[(&[Modifier::Shift], "Tab")]),
-            ("picker-key-close", ESCAPE),
-            ("picker-key-deliver-by-number", &[(&[Modifier::Alt], "1–9")]),
-        ]
-    }
-}
-
-/// A navigation key as the contract carries it.
-pub(crate) fn navigation_chord((modifiers, key): &Navigation) -> PickerKeyChord {
-    PickerKeyChord {
-        modifiers: modifiers.to_vec(),
-        key: (*key).to_owned(),
-    }
-}
-
 /// A command's default keys on one system, as the contract carries them.
 pub fn default_chords(command: PickerActionId, system: System) -> Vec<PickerKeyChord> {
     defaults(command, system)
@@ -732,8 +689,8 @@ mod tests {
     }
 
     #[test]
-    fn command_declarations_project_consistent_keys_words_and_intents() {
-        use crate::picker::commands::{ALL, Run, Target as Subject};
+    fn command_declarations_project_consistent_keys_and_words() {
+        use crate::picker::commands::ALL;
         let mut ranks = std::collections::HashSet::new();
         let mut settings = std::collections::HashSet::new();
         let mut slots = std::collections::HashSet::new();
@@ -748,13 +705,6 @@ mod tests {
             if COMMANDS.contains(&id) {
                 assert_title(id);
                 assert!(row.shortcut.is_some() || SYSTEMS.iter().all(|&s| !defaults(id, s).is_empty()));
-            }
-            assert_eq!(
-                crate::test_support::engine_runs(id),
-                row.intent(None, None).is_some() || matches!(row.run, Run::Item(_) | Run::Placeholder)
-            );
-            if matches!(row.run, Run::Item(_)) {
-                assert!(row.target == Subject::Reference);
             }
             for system in SYSTEMS {
                 let chords = default_chords(id, system);

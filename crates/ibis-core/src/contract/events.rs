@@ -2,7 +2,7 @@
 //! notifications after `changes/subscribe`: first what stands now, then each
 //! change, in order.
 use super::home::HomeJobState;
-use super::picker::{PickerOpenResult, PickerState};
+use super::picker::PickerOpenResult;
 use super::picking::{PickerScene, PickerTaskNews};
 use super::settings::Preferences;
 use schemars::JsonSchema;
@@ -55,9 +55,6 @@ pub enum Event {
         open: Vec<super::picker::ProjectOpenReference>,
         notice: Option<ProjectNotice>,
     },
-    WordSuggestion {
-        opening: u64,
-    },
     Job {
         job: Arc<HomeJobState>,
     },
@@ -70,23 +67,6 @@ pub enum Event {
     Preview {
         job: u64,
         reply: Arc<super::preview::PreviewReply>,
-    },
-    Peek {
-        /// The picker state that was asked about.
-        revision: u64,
-        item: super::ItemRef,
-        include_pdf: bool,
-        peek: Arc<super::picker::PickerPeek>,
-    },
-    Suggestion {
-        /// The picker state it belongs to.
-        revision: u64,
-        suggestion: Option<super::picker::PickerSuggestion>,
-    },
-    /// The citation a `rows_first` reply left `preview_pending`, once the
-    /// shell has sent nothing for a moment. Draw it as a newer reply.
-    Picker {
-        state: Arc<PickerState>,
     },
     /// The picker as it is now. Draw it in place of the one before.
     Scene {

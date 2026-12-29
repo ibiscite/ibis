@@ -15,10 +15,9 @@ use crate::service::{
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest,
     PlacementResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply,
-    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, UploadResult, ZoteroLinkResult, answers,
-    parameters,
+    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, answers, parameters,
 };
-use ibis_core::contract::ability::ShownRows;
+use ibis_core::contract::ability::AbilityAnswer;
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::events::{Subscribe, Subscribed};
 use ibis_core::contract::home::*;
@@ -26,7 +25,7 @@ use ibis_core::contract::picker::*;
 use ibis_core::contract::picking::{PickerDone, PickerHeard, PickerPress, PickerTyped};
 use ibis_core::contract::settings::*;
 use ibis_core::contract::system_actions::*;
-use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, FormDetails};
+use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode};
 use ibis_sources::SourceCapability;
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -421,9 +420,6 @@ macro_rules! rows {
                     "turn": Turn::$turn,
                     "deadline": Deadline::$deadline,
                     "deadline_ms": Deadline::$deadline.millis(),
-                    "minimum": (Self::$shell == Self::DeliveryReceipt).then(crate::picker::delivery::minimum),
-                    "held_failure": (Self::$shell == Self::DeliveryReceipt).then_some("wordInsertFailed"),
-                    "ack": (Turn::$turn == Turn::Held).then(|| schema_for!(DeliveryAck)),
                     "news": (Self::$shell == Self::ChangesSubscribe).then(|| schema_for!(ibis_core::contract::events::Event)),
                     "docs": concat!($($shell_doc),+).trim(),
                     "params": Self::$shell.params_schema(),
@@ -601,6 +597,17 @@ rows! {
             palette: [],
             facts: [ReadsApp],
         }
+        /// Bring along the papers a paragraph copied from another text cites, and settle keys that mean two papers.
+        Carry "carry": crate::write::carry::CarryRequest => crate::write::carry::CarryResult {
+            action: Carry,
+            deadline: Change,
+            answer: crate::write::carry::answer,
+            reply: Reply::Carry,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+            facts: [],
+        }
         /// Papers that name a grant and are missing from a report on it.
         GrantReport "grant-report": GrantReportRequest => GrantReportResult {
             action: GrantReport,
@@ -660,7 +667,7 @@ rows! {
             palette: [],
             facts: [Repeatable, WordPane],
         }
-        /// Check keys, append missing references or undo an append in one project's own `.bib`.
+        /// Check keys against one project's own `.bib`.
         Project "project": ProjectRequest => Checked<ProjectResult> {
             action: Project,
             deadline: Change,
@@ -868,7 +875,7 @@ rows! {
             facts: [ReadsApp, Repeatable, WordPane],
         }
         /// Run one of Ibis's abilities by its name. Each is also a command of its own.
-        Ability "ability": AbilityRequest => Checked<ShownRows> {
+        Ability "ability": AbilityRequest => Checked<AbilityAnswer> {
             action: Ability,
             deadline: Inventory,
             answer: answers::ability,
@@ -901,17 +908,6 @@ rows! {
             network: Offline,
             palette: [Reference, References],
             facts: [ReadsApp],
-        }
-        /// Preview a pack as Zenodo or GitHub would receive it. It sends nothing: `ibis upload` asks a person at a terminal first.
-        Upload "upload": UploadRequest => Checked<UploadResult> {
-            deadline: Document,
-            answer: answers::upload,
-            reply: |result| Reply::Upload(Box::new(result)),
-            needs: Records,
-            network: Offline,
-            palette: [],
-            facts: [ReadsApp],
-            rests: Uploads,
         }
         /// One `.bib` kept in step with chosen references, for Overleaf's Git or Dropbox sync: sorted by key, the same bytes every run, replaced atomically only when it changes.
         ExportBib "export-bib": ExportBibRequest => Checked<ExportBibResult> {
@@ -1031,10 +1027,6 @@ rows! {
         CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => PasteChoice { turn: Read, deadline: Read }
         /// Open the picker for a destination, or open it again after a reconnect.
         Open "library/open": PickerOpenRequest => PickerOpenResult { action: Open, turn: Read, deadline: Startup }
-        /// Open the practice, apart from any library.
-        PracticeOpen "picker/practice-open": PickerPracticeOpenRequest => PickerPracticeResult { action: PracticeOpen, turn: Read, deadline: Read }
-        /// The practice's typing, moves and completion.
-        Practice "picker/practice": PickerPracticeRequest => PickerPracticeResult { action: Practice, turn: Change, deadline: Change }
         /// The practice sheet's citations and reference list in one output.
         PracticePaper "picker/practice-paper": PickerPracticePaperRequest => PickerPracticePaper { action: PracticePaper, turn: Read, deadline: Read }
         /// The search field changed. The next scene answers.
@@ -1043,22 +1035,8 @@ rows! {
         Press "picker/press": PickerPress => PickerHeard { turn: Change, deadline: Change }
         /// What became of a task.
         Done "picker/done": PickerDone => PickerHeard { turn: Change, deadline: Change }
-        /// One intent to the picker session.
-        Act "picker/act": PickerIntent => PickerState { turn: Change, deadline: Change }
-        /// The session again, with the format scope its destination has now.
-        Format "picker/format": PickerFormatRequest => PickerState { action: PickerFormat, turn: Read, deadline: Read }
-        /// Filter the picker catalogue for the current destination.
-        FormatMenu "picker/format-menu": PickerFormatMenuRequest => PickerFormatMenu { action: FormatMenu, turn: Read, deadline: Read }
-        /// Display the current citation in a format being considered.
-        FormatPreview "picker/format-preview": PickerFormatPreviewRequest => PickerFormatPreviewResult { action: FormatPreview, turn: Read, deadline: Read }
-        /// Explain and compare the current format and a useful alternative.
-        WhyFormat "picker/why-format": PickerWhyFormatRequest => PickerWhyFormat { action: WhyFormat, turn: Read, deadline: Read }
-        /// Render one visible reference independently of the citation to deliver.
-        Peek "picker/peek": PickerPeekRequest => PickerPeek { action: Peek, turn: Read, deadline: Read }
         /// Where the picker opens, without covering the sentence being written.
         Place "picker/place": PickerPlaceRequest => PickerPlace { turn: Read, deadline: Read }
-        /// Read the native drag representations for a row or the whole citation on this revision.
-        Drag "picker/drag": PickerDragRequest => PickerDragResult { action: Drag, turn: Read, deadline: Read }
         /// Open a PDF preview, optionally at a printed page.
         PreviewOpen "preview/open": PreviewOpenRequest => PreviewReply { action: PreviewOpen, turn: Change, deadline: Read }
         /// Read one physical page’s dimensions and printed label.
@@ -1093,18 +1071,10 @@ rows! {
         PreviewKeys "preview/keys": PreviewCatalogueRequest => PreviewReply { turn: Change, deadline: Read }
         /// Read the preview’s catalogue words.
         PreviewWords "preview/words": PreviewCatalogueRequest => PreviewReply { turn: Change, deadline: Read }
-        /// Remember or forget the format for the captured destination.
-        ChangeFormat "picker/change-format": PickerChangeFormatRequest => PickerState { action: ChangeFormat, turn: Change, deadline: Change }
-        /// The citation forms of one reference in a preview.
-        Forms "picker/forms": PickerFormsRequest => FormDetails { action: Forms, turn: Read, deadline: Read }
-        /// Copy or paste the previewed citation; held open until the shell's native write ends.
-        Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { action: Deliver, turn: Held, deadline: Delivery }
         /// Ask the open app's picker for one citation for a Google document.
         Pick "picker/pick": PickerPickRequest => PickerPickResult { turn: Change, deadline: Read }
         /// Reconcile one operation after a lost reply, without repeating it.
         WriteLookup "write/lookup": ibis_core::contract::write::WriteLookup => ibis_core::contract::write::WriteResolution { turn: Read, deadline: Read }
-        /// The receipt for the native effect, in the picker's words.
-        DeliveryReceipt "picker/delivery-receipt": PickerDeliveryReceiptRequest => ibis_core::contract::picker::DeliveryReceipt { turn: Change, deadline: HeldWrite }
         /// Change a .bib file as a report or the overview offers: shown as one change set, applied when confirmed and undone exactly.
         Bib "bib/run": HomeChange => HomeChangeResult { action: RunBib, turn: Change, deadline: Change }
         /// Undo the latest unchanged append to a saved project's bibliography.
@@ -1143,10 +1113,6 @@ rows! {
         SettingsCatalogue "settings/catalogue": SettingsCatalogueRequest => SettingsCatalogueResult { turn: Read, deadline: Read }
         /// The bundled project licence and individual third-party licences.
         SettingsLicences "settings/licences": SettingsLicencesRequest => SettingsLicencesResult { action: SettingsLicences, turn: Read, deadline: Read }
-        /// Import portable settings from a file chosen by the person.
-        SettingsImport "settings/import": SettingsBackupRequest => SettingsBackupResult { action: SettingsImport, turn: Change, deadline: Change }
-        /// Export portable settings to a file chosen by the person.
-        SettingsExport "settings/export": SettingsBackupRequest => SettingsBackupResult { action: SettingsExport, turn: Change, deadline: Change }
         /// Advance the introduction without changing any settings.
         WelcomeStep "welcome/step": WelcomeRequest => WelcomeResult { turn: Read, deadline: Read }
         /// Cite a public DOI from Welcome using the person's online setting.
@@ -1229,9 +1195,6 @@ pub enum Turn {
     Read,
     /// Changes the session or settings: sent once, never again.
     Change,
-    /// A delivery, held open from its grant until the shell acknowledges its
-    /// native write; sent once, never again.
-    Held,
 }
 
 pub trait ShellVisitor {

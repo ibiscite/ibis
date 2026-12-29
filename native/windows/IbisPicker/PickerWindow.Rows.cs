@@ -2,6 +2,9 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.System;
 
 namespace IbisPicker;
 
@@ -13,12 +16,47 @@ public sealed partial class PickerWindow
     private IbisWindow? ibisWindow;
     private bool checkingLibrary;
 
-    private readonly HashSet<ListViewItem> trackedRows = [];
+    private (PickerResult Row, Gesture? At, PickerTouch? Touch)? rowDown;
+    private sealed record Tap(ItemRef Item, string Cite, ulong Row, ulong Time, Windows.Foundation.Point Where);
+    private Tap? lastTap, pendingTap;
+
+    private void RowDown(ListViewItem container, PointerRoutedEventArgs args)
+    {
+        rowDown = null;
+        var tap = lastTap;
+        lastTap = pendingTap = null;
+        if (container.Content is not PickerResult result || PlaceOf(result) is not { } row || scene is null) return;
+        var point = args.GetCurrentPoint(Results);
+        for (var node = args.OriginalSource as DependencyObject; node is not null && node != container; node = VisualTreeHelper.GetParent(node))
+            if (node is Button)
+            {
+                rowDown = (result, Drawn(), null);
+                return;
+            }
+        var place = scene.RowMenus.FirstOrDefault(menu => menu.Rows.Contains(row));
+        bool twice = tap is not null && point.Properties.IsLeftButtonPressed && tap.Row == row &&
+            tap.Item == result.Row.Id && tap.Cite == result.Row.Cite &&
+            point.Timestamp - tap.Time <= appearance.DoubleClickTime * 1000UL &&
+            Math.Abs(point.Position.X - tap.Where.X) <= 4 && Math.Abs(point.Position.Y - tap.Where.Y) <= 4;
+        var id = PickerKeys.IsDown(VirtualKey.Control) ? place?.Toggle : twice ? place?.Activate : null;
+        pendingTap = twice || !point.Properties.IsLeftButtonPressed || id is not null ? null :
+            new(result.Row.Id, result.Row.Cite, row, point.Timestamp, point.Position);
+        rowDown = (result, Drawn(), id is null ? new PickerTouchRow(row) : new PickerTouchButton(id, new PickerSpotRow(row)));
+    }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListViewItem, object> trackedRows = new();
 
     private void TrackRow(ListViewItem container)
     {
-        if (!trackedRows.Add(container))
+        if (!trackedRows.TryAdd(container, this))
             return;
+        container.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) => RowDown(container, args)), true);
+        container.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) =>
+        {
+            var held = rowDown;
+            dispatcher.TryEnqueue(() => { if (rowDown == held) rowDown = null; });
+        }), true);
+        container.PointerCanceled += (_, _) => { rowDown = null; pendingTap = null; };
         container.Loaded += (_, _) => ShowRowWords(container.ContentTemplateRoot, container.Content as PickerResult);
         container.ContextRequested += (_, args) =>
         {
@@ -33,12 +71,17 @@ public sealed partial class PickerWindow
         if (PlaceOf(result) is not { } row ||
             scene?.RowMenus.FirstOrDefault(menu => menu.Rows.Contains(row)) is not { } place)
             return;
-        FillMenu(rowMenu, place.Groups, new PickerSpotRow(row));
+        if (place.Groups.Length == 0) return;
+        var down = rowDown;
+        rowDown = null;
+        var at = down?.At ?? Drawn();
+        if (down is { } hit && (hit.Row != result || at?.Scene != scene.Number)) return;
+        FillMenu(rowMenu, place.Groups, new PickerSpotRow(row), at);
         rowMenu.ShowAt(Results.ContainerFromItem(result) as FrameworkElement ?? Search);
     }
 
     /// <summary>A group with a name is a menu of its own.</summary>
-    private void FillMenu(MenuFlyout menu, PickerButtonGroup[] groups, PickerSpot spot)
+    private void FillMenu(MenuFlyout menu, PickerButtonGroup[] groups, PickerSpot spot, Gesture? start)
     {
         menu.Items.Clear();
         foreach (var group in groups)
@@ -56,12 +99,14 @@ public sealed partial class PickerWindow
             {
                 var item = button.Checked is { } on ? new ToggleMenuFlyoutItem { IsChecked = on } : new MenuFlyoutItem();
                 item.Text = button.Label;
-                item.Opacity = button.Off is null ? 1 : 0.45;
+                AutomationProperties.SetAutomationId(item, button.Id);
+                if (button.Checked is null) item.Icon = Picture(button);
+                item.Opacity = button.Off is null || accessibility.HighContrast ? 1 : 0.6;
                 item.KeyboardAcceleratorTextOverride = button.Keys.FirstOrDefault() is { } key ? PickerKeys.Shown(key) : "";
                 AutomationProperties.SetHelpText(item, button.Off ?? button.Description ?? "");
                 if (button.Off is { } reason)
                     ToolTipService.SetToolTip(item, reason);
-                item.Click += (_, _) => dispatcher.TryEnqueue(() => PressButton(button.Id, spot));
+                item.Click += (_, _) => Press(start, new PickerTouchButton(button.Id, spot));
                 items.Add(item);
             }
         }
@@ -92,9 +137,22 @@ public sealed partial class PickerWindow
             row.FindName("RowAbout") is not TextBlock about)
             return;
 
-        title.MaxLines = !result.IsCommand ? 1 : 0;
+        if (row.FindName("RowButtons") is PickerFooter buttons && PlaceOf(result) is { } index)
+        {
+            var inline = scene?.RowMenus.FirstOrDefault(menu => menu.Rows.Contains(index))?.Inline;
+            buttons.MaxWidth = Math.Max(100, Layout.ActualWidth / 3);
+            ShowButtons(buttons, Named(inline), on: new PickerSpotRow(index));
+            buttons.Visibility = Shown(buttons.Children.Count > 0);
+        }
+        title.MaxLines = result.IsCommand ? 0 : ReadingScale > 1 ? 2 : 1;
         if (result.Row.Citation is { } citation)
             ShowDisplay(title, citation, result.Row.Title, singleLine: true);
+        else if (title.Text != result.Row.Title)
+        {
+            title.Inlines.Clear();
+            title.Text = result.Row.Title;
+            if (ReferenceEquals(title.Tag, result.Row)) MarkFound(title);
+        }
         ToolTipService.SetToolTip(title, result.Row.Title);
         var found = !result.IsCommand ? result.Row.Sentence : null;
         sentence.Visibility = found is null ? Visibility.Collapsed : Visibility.Visible;

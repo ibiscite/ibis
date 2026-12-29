@@ -1,6 +1,6 @@
 use super::*;
 use ibis_core::contract::home::{
-    HomeShare, HomeShareAs, HomeShareChoice, HomeShareFile, HomeShareMain, HomeShareWords, HomeUploadOffer,
+    HomeShare, HomeShareAs, HomeShareChoice, HomeShareFile, HomeShareMain, HomeShareWords, HomeSendOffer,
 };
 
 /// The Share sheet: what is shared, as what, how it will look, and one main button. Every choice
@@ -29,7 +29,7 @@ pub(super) struct Sheet {
     withheld: gtk::Box,
     proceed: gtk::Button,
     problem: gtk::Label,
-    uploads: gtk::Box,
+    offers: gtk::Box,
     copy: gtk::Button,
     save: gtk::MenuButton,
     open: gtk::Button,
@@ -286,34 +286,36 @@ impl Home {
         }
         sheet.save.insert_action_group("refs", Some(&actions));
         sheet.save.set_menu_model(Some(&menu));
-        clear(&sheet.uploads);
-        for offer in share.handoff.iter().flat_map(|handoff| &handoff.uploads) {
-            self.upload_offer(&sheet.uploads, offer);
+        clear(&sheet.offers);
+        for offer in share.handoff.iter().flat_map(|handoff| &handoff.sends) {
+            self.send_offer(&sheet.offers, offer);
         }
         sheet.share.replace(Some(share));
     }
 
-    fn upload_offer(self: &Rc<Self>, uploads: &gtk::Box, offer: &HomeUploadOffer) {
+    fn send_offer(self: &Rc<Self>, offers: &gtk::Box, offer: &HomeSendOffer) {
         let review = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
         review.append(&label(&offer.review));
         if let Some(confirmation) = offer.confirmation.clone() {
-            let upload = button(&offer.label, false);
-            let group = uploads.downgrade();
-            self.on_click(&upload, move |home| {
+            let send = button(&offer.label, false);
+            let group = offers.downgrade();
+            let unknown = offer.unknown.clone();
+            self.on_click(&send, move |home| {
                 if !home.busy.get()
                     && let Some(group) = group.upgrade()
                     && group.is_visible()
                 {
-                    // One confirmation is one upload. The staged file stays for Save As and Open With.
+                    // One confirmation is sent once. The staged file stays for Save As and Open With.
                     group.set_visible(false);
-                    home.run(HomeWork::Upload {
+                    home.unknown.replace(unknown.clone());
+                    home.run(HomeWork::Send {
                         confirmation: confirmation.clone(),
                     });
                 }
             });
-            review.append(&upload);
+            review.append(&send);
         }
-        uploads.append(
+        offers.append(
             &gtk::Expander::builder()
                 .label(&offer.destination)
                 .child(&review)
@@ -321,11 +323,11 @@ impl Home {
         );
     }
 
-    pub(super) fn upload_result(&self, words: &HomeWords, message: &str, link: Option<&str>) {
+    pub(super) fn send_result(&self, words: &HomeWords, message: &str, link: Option<&str>) {
         let dialog = adw::AlertDialog::new(Some(&words.share_pack), Some(message));
         dialog.add_response("close", &words.cancel);
         if let Some(link) = link {
-            dialog.set_extra_child(Some(&gtk::LinkButton::with_label(link, &words.open_upload)));
+            dialog.set_extra_child(Some(&gtk::LinkButton::with_label(link, &words.open_sent)));
         }
         dialog.present(Some(&self.window));
     }
@@ -520,7 +522,7 @@ impl Sheet {
         let preview = column(design::GAP_RELATED);
         let left_out = column(design::GAP_RELATED);
         left_out.set_visible(false);
-        let uploads = column(design::GAP_RELATED);
+        let offers = column(design::GAP_RELATED);
         let problem = label("");
         problem.add_css_class("error");
         problem.set_visible(false);
@@ -528,7 +530,7 @@ impl Sheet {
             options.upcast_ref::<gtk::Widget>(),
             preview.upcast_ref(),
             left_out.upcast_ref(),
-            uploads.upcast_ref(),
+            offers.upcast_ref(),
         ] {
             page.append(part);
         }
@@ -615,7 +617,7 @@ impl Sheet {
             withheld,
             proceed,
             problem,
-            uploads,
+            offers,
             copy,
             save,
             open,
@@ -664,7 +666,7 @@ impl Sheet {
             self.save.upcast_ref(),
             self.open.upcast_ref(),
             self.proceed.upcast_ref(),
-            self.uploads.upcast_ref(),
+            self.offers.upcast_ref(),
         ] {
             part.set_sensitive(!waiting);
         }

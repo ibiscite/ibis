@@ -173,7 +173,7 @@ final class WordPane {
         server = child
         serverReady = false
         serverTask = Task { [weak self] in
-            let frame = try? await child.receiveInBackground(until: .now + .milliseconds(PickerDeliveryReceiptMethod.deadlineMs))
+            let frame = try? await child.receiveInBackground(until: .now + .milliseconds(PickerDoneMethod.deadlineMs))
             guard let self, !Task.isCancelled, self.server === child else { return }
             let status = frame.flatMap { try? JSONDecoder().decode(String.self, from: $0) }
             self.serverReady = status == "ready" && child.peerIsOpen

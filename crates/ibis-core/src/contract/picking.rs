@@ -16,6 +16,19 @@ use super::picker::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerChoose {
+    One,
+    Many,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickedWork {
+    pub item: ItemRef,
+    pub cite: super::Fingerprint,
+}
+
 /// The text of the search field after a change. Send one for each change, but not
 /// while an input method still composes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -35,6 +48,9 @@ pub struct PickerTyped {
 pub struct PickerPress {
     pub opening: u64,
     pub scene: u64,
+    /// Opaque native change count at key-down. No clipboard contents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clipboard_guard: Option<u64>,
     pub what: PickerTouch,
 }
 
@@ -49,19 +65,82 @@ pub enum PickerTouch {
         on: Option<PickerSpot>,
     },
     /// An arrow in the list. Page keys send more steps.
-    Move { steps: i32 },
+    Move {
+        steps: i32,
+    },
     /// A row was clicked once.
-    Row { row: usize },
+    Row {
+        row: usize,
+    },
     /// Backspace in an empty search field.
     Backspace {},
     /// Fields of one reference, after each change.
-    Details { reference: usize, details: PickerDetails },
+    Details {
+        reference: usize,
+        control: super::picker::PickerDetailControl,
+        locator_kind: LocatorTerm,
+        details: PickerDetails,
+    },
+    /// Cancel a waiting key without sending unfinished text.
+    Composing {},
+    /// Opening facts can arrive after the first scene.
+    Selected {
+        text: String,
+    },
+    Cursor {
+        before: String,
+        after: String,
+    },
+    CitationHere {
+        citation: String,
+    },
+    Browser {
+        url: String,
+    },
+    Manager {
+        zotero: super::settings::ZoteroPresence,
+        previous: bool,
+    },
+    Shown {
+        say: u64,
+    },
+    Used {
+        button: Option<String>,
+        mouse: bool,
+    },
+    Drag {
+        row: Option<usize>,
+        provider: String,
+    },
+    /// Search inside a menu without replacing the search field.
+    Filter {
+        text: String,
+    },
+    Mark {
+        id: String,
+    },
+    /// The style read from this pane's own document, including an unsaved one.
+    DocumentStyle {
+        id: String,
+    },
+    /// The same captured destination regained or lost paste capability.
+    Front {
+        paste_ready: bool,
+        copy: Option<crate::destination::CopyReason>,
+    },
     /// A reference was dragged this many places in the citation.
-    Reorder { reference: usize, steps: i32 },
+    Reorder {
+        reference: usize,
+        steps: i32,
+    },
     /// The page shown in the reader, to cite it.
-    Page { page: PickerReaderPage },
+    Page {
+        page: PickerReaderPage,
+    },
     /// A file or text was dropped on the window.
-    Drop { what: PickerDropped },
+    Drop {
+        what: PickerDropped,
+    },
     /// Another window has the focus now.
     Leave {},
 }
@@ -119,6 +198,8 @@ pub struct PickerScene {
     pub citation: Option<PickerCitationLine>,
     /// The name of the format, for its button.
     pub format: String,
+    pub format_button: Option<String>,
+    pub search_tools: Vec<String>,
     /// What was done or went wrong, the most important first. Show the first; the
     /// others wait.
     pub says: Vec<PickerSay>,
@@ -133,6 +214,8 @@ pub struct PickerScene {
     pub footer: Vec<String>,
     /// Stay visible while another window has the focus.
     pub stays: bool,
+    pub size: super::settings::PickerSize,
+    pub tour_step: Option<String>,
     /// For a screen reader. Speak it once.
     pub announcement: Option<PickerAnnouncement>,
 }
@@ -186,6 +269,10 @@ pub struct PickerButtonGroup {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerRowMenuPlace {
     pub rows: Vec<usize>,
+    /// Inline controls, double click and modifier click, all with a Row spot.
+    pub inline: Vec<String>,
+    pub activate: Option<String>,
+    pub toggle: Option<String>,
     pub groups: Vec<PickerButtonGroup>,
 }
 
@@ -249,6 +336,8 @@ pub struct PickerReference {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerSay {
+    /// Title-free wording permitted outside a hidden picker.
+    pub outside: Option<String>,
     /// The same for as long as it is the same message.
     pub id: u64,
     pub text: String,
@@ -278,17 +367,22 @@ pub enum PickerPanel {
         groups: Vec<PickerButtonGroup>,
         /// The marked button.
         marked: Option<String>,
+        preview: Option<super::picker::PickerFormatPreviewResult>,
     },
     /// The fields of one reference of the citation.
     Details {
         reference: usize,
         forms: Vec<CitationForm>,
+        locators: Vec<super::picker::PickerLocator>,
+        tab_order: Vec<super::picker::PickerDetailControl>,
+        examples: Option<super::draft::FormDetails>,
         close: String,
     },
     /// A paper beside the list.
     Paper {
         item: ItemRef,
         paper: Box<PickerPeek>,
+        buttons: Vec<String>,
         close: String,
     },
     /// A question before something is saved or leaves the computer.
@@ -310,12 +404,38 @@ pub enum PickerPanel {
 pub struct PickerTaskNews {
     pub opening: u64,
     pub id: DeliveryId,
+    /// Echo from the initiating press. Compare before any clipboard write.
+    /// On mismatch do nothing and report Stopped. Guard paste and restoration
+    /// separately with the change count returned by your own write.
+    pub clipboard_guard: Option<u64>,
     pub task: PickerTask,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "task", rename_all = "kebab-case")]
 pub enum PickerTask {
+    Chosen {
+        works: Vec<PickedWork>,
+    },
+    Drag {
+        provider: String,
+        content: super::picker::PickerDragResult,
+    },
+    Reload {},
+    ResetPosition {},
+    Capture {
+        source: PickerCapture,
+    },
+    Home {
+        page: String,
+    },
+    ChooseLibrary {},
+    CheckDocument {},
+    Help {},
+    PracticeComplete {
+        citation: String,
+        items: Vec<ItemRef>,
+    },
     Deliver {
         delivery: Box<PickerHandOver>,
     },
@@ -345,6 +465,7 @@ pub enum PickerTask {
         extensions: Vec<String>,
     },
     SaveFile {
+        replace: bool,
         title: String,
         name: String,
     },
@@ -361,6 +482,15 @@ pub enum PickerTask {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
+pub enum PickerCapture {
+    Clipboard,
+    Selection,
+    Screen,
+    Photo,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
 pub enum PickerPermission {
     Paste,
     ScreenRecording,
@@ -368,10 +498,14 @@ pub enum PickerPermission {
     Files,
 }
 
-/// The citation to put in the document. A paste closes the window first, unless it
+/// The citation to put in the document. In a pane, SendToEditor means insert
+/// into that document using the live field if present, otherwise the text.
+/// A paste closes the window first, unless it
 /// stays; where the paste can't be done any more, copy the text and say why.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerHandOver {
+    /// Reviewed quotation immediately before the citation.
+    pub before: Option<String>,
     pub action: DeliveryAction,
     pub text: String,
     pub html: Option<String>,
@@ -402,6 +536,10 @@ pub enum PickerOutcome {
         /// What `ibis word insert` answered, unread.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         word: Option<WordInsertion>,
+    },
+    /// Text supplied by the requested capture.
+    Text {
+        text: String,
     },
     /// After a file dialog. None when it was cancelled.
     Chosen {

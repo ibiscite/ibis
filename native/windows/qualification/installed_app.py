@@ -81,7 +81,7 @@ def capture(spec, path):
 def search(pid, query, expected):
     picker = window(pid)
     control(picker, auto_id="Search").iface_value.SetValue(query)
-    control(picker, auto_id="CitationPreviewButton", title_re=".*" + re.escape(expected))
+    control(picker, auto_id="CitationPreviewButton", title_re=".*" + re.escape(expected) + r"[\u2066-\u2069]*$")
     return picker
 
 
@@ -95,7 +95,7 @@ def welcome(pid, shots):
     control(guide, auto_id="PlaceWord").iface_invoke.Invoke()
     next_button("app-tray-open").iface_invoke.Invoke()
     practice = search(pid, "shannon", "(Shannon, 1948)")
-    control(practice, auto_id="CopyCitation", title=say("picker-native-practice-confirm")).iface_invoke.Invoke()
+    control(practice, auto_id="PracticeConfirm").iface_invoke.Invoke()
     proceed = next_button("welcome-cite-next")
     capture(guide, shots / "02-practice.png")
     proceed.iface_invoke.Invoke()
@@ -187,7 +187,7 @@ def cite(pid, shots, document):
     capture(picker, shots / "03-updated.png")
     handle = picker.wrapper_object().handle
     # Paste is off. Only a paste gives the previous clipboard back.
-    copy = control(picker, auto_id="CopyCitation", title=say("picker-native-copy-citation"))
+    copy = control(picker, auto_id="MainButton", title=say("picker-native-copy-citation"))
     before = ctypes.windll.user32.GetClipboardSequenceNumber()
     front, holders = foreground(handle), set()
     copy.iface_invoke.Invoke()

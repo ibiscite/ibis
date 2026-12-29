@@ -1,6 +1,6 @@
 use super::Work;
 use super::document::{absolute, export_output, export_text, report, style};
-use crate::picker::session::palette::Links;
+use crate::picker::links::Links;
 use crate::request::ShareRequest;
 use crate::{outputs, settings};
 use ibis_core::contract::home::*;
@@ -68,7 +68,7 @@ pub(super) struct StagedPack {
     pub(super) bytes: u64,
     pub(super) filename: String,
     pub(super) path: String,
-    pub(super) uploads: Vec<HomeUploadOffer>,
+    pub(super) sends: Vec<HomeSendOffer>,
     /// Copy as a formatted list only when no extra files were requested.
     pub(super) text: Option<String>,
     pub(super) html: Option<String>,
@@ -334,7 +334,7 @@ impl Work {
         self.cancel.check().map_err(|error| self.words.error(error))?;
         // Native sheets, drags and clipboard recipients can read after this
         // window or process exits. Keep the staging directory for a day.
-        let uploads = self.upload_offers(review.upload)?;
+        let sends = self.send_offers(review.sending)?;
         let _ = stage.keep();
         Ok(StagedPack {
             references: review.titles.len(),
@@ -344,7 +344,7 @@ impl Work {
             bytes: pack.total_bytes,
             filename,
             path: path.to_string_lossy().into_owned(),
-            uploads,
+            sends,
             text: review.text,
             html: review.html,
         })

@@ -121,7 +121,7 @@ impl Engine {
         settings::with_delivery_settings(settings, |saved| {
             permitted(saved, app, &file)?;
             bib::check_write(&file, &before, cancel)?;
-            let target = Destination::Bibtex { file, project: None };
+            let target = Destination::Bibtex { file };
             if let Some(same) = entries.iter().find(|other| {
                 other.status == Status::Pending
                     && other.source.as_ref() == Some(&source)
@@ -148,9 +148,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<(), WriteError> {
         let mut row = store.get(id)?;
-        let (Some(source), Some(edit), Destination::Bibtex { file, project: None }) =
-            (&row.source, &row.edit, &row.target)
-        else {
+        let (Some(source), Some(edit), Destination::Bibtex { file }) = (&row.source, &row.edit, &row.target) else {
             return Err(WriteProblem::Decided.into());
         };
         // A shell decision runs in a fresh engine. Match the saved library

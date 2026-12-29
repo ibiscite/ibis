@@ -1,18 +1,26 @@
 //! One plan for the footer and the held write, and one vocabulary for its outcome.
 use super::{Bibliography, WriterBinding};
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Dispatch {
+    Written,
+    Declined,
+    Stopped,
+    Held,
+}
+
 use crate::citations::{SessionError, SessionId};
 use crate::grants::Grants;
 use crate::{Engine, settings};
 use ibis_core::contract::picker::{
-    DeliveryAck, DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend,
-    PasteUncertainty, PickerDeliverRequest, PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery,
-    PickerFix, PickerOver, PickerWordReference, WordInsertion, WordRefusal,
+    DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend, PasteUncertainty,
+    PickerDeliverRequest, PickerDeliverResult, PickerEditorDelivery, PickerFix, PickerOver, PickerWordReference,
+    WordInsertion, WordRefusal,
 };
 use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
 use ibis_core::contract::{ClipboardContent, EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
 use ibis_core::destination::{
     AppId, AppPaste, CitationHost, CopyReason, Decision, PASTE_DEADLINE_MS, PastePermission, System, Target,
-    citation_host, decide, finds_in_app, lookup, paste_hazard, takes_word_fields,
+    citation_host, decide, finds_in_app, paste_hazard, takes_word_fields,
 };
 use std::io;
 use std::path::Path;
@@ -89,23 +97,6 @@ impl Default for Context<'_> {
             keep_open: false,
         }
     }
-}
-
-pub(super) fn target_label(
-    language: Language,
-    system: System,
-    app: Option<&AppId>,
-    name: Option<&str>,
-) -> Option<String> {
-    name.filter(|name| !name.trim().is_empty() && !name.chars().any(char::is_control))
-        .map(str::to_owned)
-        .or_else(|| app.map(|app| lookup(app).map_or_else(|| app.normalized(), |known| known.name.to_owned())))
-        // Word, as people call it.
-        .map(|name| name.strip_prefix("Microsoft ").map_or(name.clone(), str::to_owned))
-        .or_else(|| {
-            (system == System::Linux)
-                .then(|| crate::catalogue::say(language, "picker-native-linux-paste-destination", &[]))
-        })
 }
 
 fn policy(
@@ -246,12 +237,6 @@ pub(super) fn copy_title(language: Language, shares_references: bool) -> String 
     )
 }
 
-pub(super) fn label_correction(plan: &mut DeliveryPlan, language: Language) {
-    let title = crate::catalogue::say(language, "word-pane-update-citation", &[]);
-    plan.title = title.clone();
-    plan.short_title = title;
-}
-
 /// The button says how many references go together, so one kept from before
 /// never reaches a document unseen.
 pub(super) fn label_several(plan: &mut DeliveryPlan, count: usize, language: Language) {
@@ -349,7 +334,7 @@ fn keeps_draft(effect: DeliveryEffect) -> bool {
     effect == CLIPBOARD_CHANGED || matches!(effect, DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {})
 }
 
-/// `MINIMUM` with that rule, for the generated clients.
+#[cfg(test)]
 pub(crate) fn minimum() -> Vec<(DeliveryEffect, &'static str, bool)> {
     MINIMUM
         .iter()
@@ -391,141 +376,16 @@ pub(super) fn permission_fix(system: System, reason: Option<CopyReason>) -> Opti
     .then_some(PickerFix::AllowPaste)
 }
 
-/// The pane can insert either a field or plain text. Only the former can
-/// report a confirmed field insertion. Both can lose their host reply.
-pub fn held_effect(field: bool, effect: DeliveryEffect) -> bool {
-    match effect {
-        DeliveryEffect::WordInserted {} => field,
-        DeliveryEffect::PasteSent {} => !field,
-        DeliveryEffect::Stopped {}
-        | DeliveryEffect::WriteFailed {}
-        | DeliveryEffect::Unknown {
-            uncertainty: PasteUncertainty::WordField,
-        } => true,
-        _ => false,
-    }
-}
-
-/// Keep the facts of the grant until its one matching receipt. The desktop
-/// can report its clipboard result, but cannot upgrade an unconfirmed send.
-pub(super) enum Expected {
-    Held(bool),
-    Sent(DestinationSend, bool),
-    Clipboard(DeliveryAction, Option<CopyReason>),
-    Refused(DeliveryEffect),
-}
-
 pub(super) const CLIPBOARD_CHANGED: DeliveryEffect = DeliveryEffect::Copied {
     reason: Some(CopyReason::ClipboardChanged),
 };
 
-pub(super) fn clipboard_changed(language: Language) -> DeliveryReceipt {
-    DeliveryReceipt {
-        effect: DeliveryEffect::WriteFailed {},
-        keep_draft: true,
-        text: crate::catalogue::say(language, "picker-delivery-clipboard-changed", &[]),
-        show: true,
-        needs_attention: true,
-        say_outside: true,
-        counts_for_login: false,
-        copied_text: None,
-        fix: None,
-    }
-}
-
-impl Expected {
-    pub(super) fn from_grant(grant: &PickerDeliverResult, ack: DeliveryAck) -> Self {
-        if let Some(send) = grant.destination_send {
-            return Self::Sent(send, ack == DeliveryAck::Written);
-        }
-        match ack {
-            DeliveryAck::Held => Self::Held(grant.word.is_some()),
-            DeliveryAck::Written => Self::Clipboard(grant.plan.action, grant.plan.reason),
-            DeliveryAck::Declined => Self::Refused(DeliveryEffect::WriteFailed {}),
-            DeliveryAck::Stopped => Self::Refused(DeliveryEffect::Stopped {}),
-        }
-    }
-
-    pub(super) fn accepts(&self, effect: DeliveryEffect) -> bool {
-        match *self {
-            Self::Held(field) => held_effect(field, effect),
-            Self::Sent(send, copied) => effect == DeliveryEffect::DestinationSent { send, copied },
-            Self::Refused(DeliveryEffect::WriteFailed {}) if effect == CLIPBOARD_CHANGED => true,
-            Self::Refused(expected) => effect == expected,
-            Self::Clipboard(action, _) => match effect {
-                DeliveryEffect::Copied { .. } => true,
-                DeliveryEffect::PasteSent {} => action == DeliveryAction::Paste,
-                DeliveryEffect::Unknown { uncertainty } => {
-                    action == DeliveryAction::Paste
-                        && !matches!(uncertainty, PasteUncertainty::WordField | PasteUncertainty::NoAnswer)
-                }
-                _ => false,
-            },
-        }
-    }
-}
-
 /// What the shell answered to a grant.
 pub(super) struct Delivered {
-    pub ack: io::Result<DeliveryAck>,
+    pub ack: io::Result<Dispatch>,
     pub items: Vec<ItemRef>,
     /// Still open: the receipt decides whether the references are added.
     pub owed: Option<crate::additions::Owed>,
-}
-
-/// The grant owns the target and paste decision. Only the native outcome
-/// and an OS permission refusal come back across the wire.
-pub(super) struct Granted {
-    pub id: ibis_core::contract::picker::DeliveryId,
-    pub promised_paste: bool,
-    pub left_out: Option<String>,
-    pub expected: Expected,
-    pub text: String,
-    pub target_label: Option<String>,
-    pub language: Language,
-}
-
-impl Granted {
-    /// Normalize before saving the outcome so a lost reply cannot change its reason.
-    pub fn validate(&self, report: &mut PickerDeliveryReceiptRequest) -> Result<(), ErrorCode> {
-        if self.id != report.delivery || !self.expected.accepts(report.effect) {
-            return Err(ErrorCode::BadInput);
-        }
-        if let Expected::Clipboard(DeliveryAction::Copy, reason) = self.expected {
-            report.effect = DeliveryEffect::Copied { reason };
-        }
-        Ok(())
-    }
-
-    pub fn finish(self, report: PickerDeliveryReceiptRequest, preferences: &settings::Portable) -> DeliveryReceipt {
-        let effect = report.effect;
-        if effect == CLIPBOARD_CHANGED && matches!(self.expected, Expected::Refused(_)) {
-            return clipboard_changed(self.language);
-        }
-        let facts = ReceiptFacts {
-            effect,
-            language: self.language,
-            target_label: self.target_label,
-            attempted_paste: self.promised_paste
-                || matches!(self.expected, Expected::Clipboard(DeliveryAction::Paste, _)),
-            word: report.word.or_else(|| {
-                (matches!(self.expected, Expected::Held(_)) && matches!(effect, DeliveryEffect::WriteFailed {}))
-                    .then_some(WordInsertion::Refused {
-                        reason: WordRefusal::Failed,
-                    })
-            }),
-        };
-        let mut receipt = receipt(crate::SYSTEM, facts, preferences, Some(self.text));
-        if matches!(effect, DeliveryEffect::Copied { .. } | DeliveryEffect::PasteSent {})
-            && let Some(line) = self.left_out
-        {
-            receipt.text.push(' ');
-            receipt.text.push_str(&line);
-            receipt.show = true;
-            receipt.needs_attention = true;
-        }
-        receipt
-    }
 }
 
 pub(super) struct ReceiptFacts {
@@ -803,7 +663,7 @@ pub(super) fn deliver(
     request: PickerDeliverRequest,
     context: Context<'_>,
     format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
-    mut write: impl FnMut(PickerDeliverResult) -> io::Result<DeliveryAck>,
+    mut write: impl FnMut(PickerDeliverResult) -> io::Result<Dispatch>,
 ) -> Result<Delivered, SessionError> {
     #[cfg(not(test))]
     let now = Instant::now;
@@ -1033,7 +893,7 @@ pub(super) fn deliver(
                     over: None,
                 })
             });
-            matches!(answer, Ok(DeliveryAck::Held))
+            matches!(answer, Ok(Dispatch::Held))
         };
         // Both bridges return None only while a guarded paste is still
         // possible. Even an unconfirmed claim consumes the insertion.
@@ -1070,7 +930,7 @@ pub(super) fn deliver(
                 .map_err(|_| ErrorCode::SourceUnavailable)?;
         }
         if let Some(answer) = permission
-            && !matches!(answer, Ok(DeliveryAck::Held))
+            && !matches!(answer, Ok(Dispatch::Held))
         {
             drop(guard);
             engine.citations().invalidate(SessionId::PICKER);
@@ -1133,7 +993,7 @@ pub(super) fn deliver(
         // Recorded at the last moment, and taken back if that took too long: only
         // what left Ibis may be in a document.
         let mut recorded = Ok(());
-        if leaving.is_some() && in_time() {
+        if destination_send.is_none() && in_time() {
             recorded = claims.hand_over(&request.delivery, leaving);
             if recorded.is_ok() && !in_time() {
                 recorded = claims.hand_over(&request.delivery, None);
@@ -1152,8 +1012,8 @@ pub(super) fn deliver(
         drop(guard);
         // Held waits for the receipt. Without an answer, the person decides.
         let owed = match (&result, destination_send) {
-            (Ok(DeliveryAck::Held), None) => owed,
-            (Ok(DeliveryAck::Declined | DeliveryAck::Stopped), None) => {
+            (Ok(Dispatch::Held), None) => owed,
+            (Ok(Dispatch::Declined | Dispatch::Stopped), None) => {
                 if let Some(owed) = owed {
                     owed.failed();
                 }
@@ -1176,11 +1036,11 @@ pub(super) fn deliver(
         let immediate = match (&result, destination_send) {
             (ack, Some(send)) => Some(DeliveryEffect::DestinationSent {
                 send,
-                copied: matches!(ack, Ok(DeliveryAck::Written)),
+                copied: matches!(ack, Ok(Dispatch::Written)),
             }),
-            (Ok(DeliveryAck::Declined), _) => Some(DeliveryEffect::WriteFailed {}),
-            (Ok(DeliveryAck::Stopped), _) => Some(DeliveryEffect::Stopped {}),
-            (Ok(DeliveryAck::Written), _) if editor_copy.is_some() => {
+            (Ok(Dispatch::Declined), _) => Some(DeliveryEffect::WriteFailed {}),
+            (Ok(Dispatch::Stopped), _) => Some(DeliveryEffect::Stopped {}),
+            (Ok(Dispatch::Written), _) if editor_copy.is_some() => {
                 Some(if matches!(request.intent, DeliveryIntent::Copy {}) {
                     DeliveryEffect::Copied { reason: None }
                 } else {
@@ -1199,8 +1059,8 @@ pub(super) fn deliver(
         }
         // The optional clipboard write cannot undo a send already handed off.
         let completed = result.map(|ack| {
-            if destination_send.is_some() && matches!(ack, DeliveryAck::Declined | DeliveryAck::Stopped) {
-                DeliveryAck::Written
+            if destination_send.is_some() && matches!(ack, Dispatch::Declined | Dispatch::Stopped) {
+                Dispatch::Written
             } else {
                 ack
             }
@@ -1258,15 +1118,7 @@ mod tests {
         )
         .unwrap();
         let app = AppId { system, id: id.into() };
-        let mut session = tests::session(&engine, format);
-        let preview = tests::act(
-            &mut session,
-            &engine,
-            serde_json::json!({"intent":"type","query":"lanterns"}),
-        )
-        .screen
-        .preview
-        .unwrap();
+        let (preview, _draft) = tests::reviewed(&engine, format);
         let request = PickerDeliverRequest {
             ticket: preview.ticket,
             content_hash: preview.content_hash,
@@ -1288,46 +1140,13 @@ mod tests {
             |_| true,
             |grant| {
                 received = Some(grant);
-                Ok(DeliveryAck::Written)
+                Ok(Dispatch::Written)
             },
         )
         .unwrap()
         .ack
         .unwrap();
         received.unwrap()
-    }
-
-    #[test]
-    fn ending_a_refused_editor_request_keeps_the_draft_but_retires_its_ticket() {
-        let (_dir, engine) = tests::two_books();
-        let mut session = super::super::PickerSession::default();
-        let mut opening = tests::ready_library();
-        opening.editor_form = Some(ibis_core::contract::CitationForm::Normal);
-        session.open(
-            &engine,
-            opening,
-            tests::scope("pandoc"),
-            Vec::new(),
-            Language::English,
-            None,
-        );
-        tests::act(
-            &mut session,
-            &engine,
-            serde_json::json!({"intent":"type","query":"vale p12"}),
-        );
-        let before = tests::act(&mut session, &engine, serde_json::json!({"intent":"add"}));
-        assert_eq!(before.citation.len(), 1);
-        assert!(before.citation[0].added && before.citation[0].details.locator.is_some());
-        session.end_editor(tests::scope("apa"));
-        let after = session.refresh(&engine);
-        assert!(!session.is_editor() && !session.keeps_draft());
-        assert_eq!(after.citation.len(), 1);
-        assert_eq!(after.citation[0].note, before.citation[0].note);
-        assert_ne!(
-            after.screen.preview.unwrap().ticket,
-            before.screen.preview.unwrap().ticket
-        );
     }
 
     #[test]
@@ -1385,37 +1204,6 @@ mod tests {
                     "Ctrl+V"
                 })
         );
-    }
-
-    #[test]
-    fn only_the_granted_destination_can_confirm_an_insertion() {
-        let sent = |send, copied| DeliveryEffect::DestinationSent { send, copied };
-        for send in [DestinationSend::Confirmed, DestinationSend::Unconfirmed] {
-            for copied in [false, true] {
-                let grant = Expected::Sent(send, copied);
-                assert!(grant.accepts(sent(send, copied)));
-                assert!(!grant.accepts(sent(send, !copied)));
-                assert_eq!(
-                    grant.accepts(sent(DestinationSend::Confirmed, copied)),
-                    send == DestinationSend::Confirmed
-                );
-                assert!(!grant.accepts(DeliveryEffect::PasteSent {}));
-                assert!(!grant.accepts(DeliveryEffect::Stopped {}));
-            }
-        }
-        for field in [false, true] {
-            let held = Expected::Held(field);
-            assert_eq!(held.accepts(DeliveryEffect::WordInserted {}), field);
-            assert_eq!(held.accepts(DeliveryEffect::PasteSent {}), !field);
-            assert!(held.accepts(DeliveryEffect::Unknown {
-                uncertainty: PasteUncertainty::WordField
-            }));
-            assert!(!held.accepts(DeliveryEffect::Unknown {
-                uncertainty: PasteUncertainty::PartialInput
-            }));
-            assert!(held.accepts(DeliveryEffect::WriteFailed {}));
-            assert!(held.accepts(DeliveryEffect::Stopped {}));
-        }
     }
 
     #[test]
@@ -1486,12 +1274,12 @@ mod tests {
                     assert_eq!(grant.plan.action, action);
                     assert_eq!(grant.text, mark);
                     assert!(grant.word.is_none() && grant.destination_send.is_none() && !grant.authorize_send);
-                    Ok(DeliveryAck::Written)
+                    Ok(Dispatch::Written)
                 },
             )
             .unwrap();
             assert!(delivered.items.is_empty());
-            assert_eq!(delivered.ack.unwrap(), DeliveryAck::Written);
+            assert_eq!(delivered.ack.unwrap(), Dispatch::Written);
         }
     }
 
@@ -1649,14 +1437,11 @@ mod tests {
 
     #[test]
     fn a_changed_citation_goes_into_its_document_or_nowhere() {
-        use serde_json::json;
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
         std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
         for (serial, shown) in [DeliveryAction::Paste, DeliveryAction::Copy].into_iter().enumerate() {
-            let mut session = tests::session(&engine, "apa");
-            let typed = json!({"intent":"type","query":"lanterns"});
-            let preview = tests::act(&mut session, &engine, typed).screen.preview.unwrap();
+            let (preview, _draft) = tests::reviewed(&engine, "apa");
             let request = PickerDeliverRequest {
                 ticket: preview.ticket,
                 content_hash: preview.content_hash,
@@ -1669,7 +1454,7 @@ mod tests {
                 corrected: Some(&|_| None),
                 ..Context::default()
             };
-            let failed = |_| -> io::Result<DeliveryAck> { panic!("it went somewhere else") };
+            let failed = |_| -> io::Result<Dispatch> { panic!("it went somewhere else") };
             let error = deliver(&engine, &settings_path, request, context, |_| true, failed).err();
             assert!(matches!(
                 error,
@@ -1683,21 +1468,15 @@ mod tests {
         use crate::delivered::Deliveries;
         use crate::picker::draft::Drafts;
         use ibis_core::contract::picker::DeliveryId;
-        use serde_json::json;
 
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
         std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
         let (drafts, deliveries) = (Drafts::beside(&settings_path), Deliveries::beside(&settings_path));
         let ids = ["a", "b", "c", "d"].map(|id| DeliveryId::try_from(id.repeat(32)).unwrap());
-        let paste = |id: &DeliveryId, expire_on_claim: bool, answer: io::Result<DeliveryAck>| {
-            let mut session = tests::session(&engine, "apa");
-            tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}));
-            let preview = tests::act(&mut session, &engine, json!({"intent":"add"}))
-                .screen
-                .preview
-                .unwrap();
-            drafts.save(None, &session.draft()).unwrap();
+        let paste = |id: &DeliveryId, expire_on_claim: bool, answer: io::Result<Dispatch>| {
+            let (preview, _draft) = tests::reviewed(&engine, "apa");
+            drafts.save(None, &_draft).unwrap();
             let request = PickerDeliverRequest {
                 ticket: preview.ticket,
                 content_hash: preview.content_hash,
@@ -1717,7 +1496,7 @@ mod tests {
             };
             let context = Context {
                 system: System::Linux,
-                draft: session.draft().fingerprint(),
+                draft: _draft.fingerprint(),
                 until,
                 now: &now,
                 ..Context::default()
@@ -1740,13 +1519,13 @@ mod tests {
             }
             left
         };
-        assert!(!paste(&ids[0], true, Ok(DeliveryAck::Written)));
+        assert!(!paste(&ids[0], true, Ok(Dispatch::Written)));
         assert!(deliveries.contains(&ids[0]));
         assert!(drafts.unsent(None, &deliveries).is_some());
         // Even if the receipt is lost, a stopped paste and a refused write stay distinct.
         for (id, ack, effect) in [
-            (&ids[1], DeliveryAck::Declined, DeliveryEffect::WriteFailed {}),
-            (&ids[2], DeliveryAck::Stopped, DeliveryEffect::Stopped {}),
+            (&ids[1], Dispatch::Declined, DeliveryEffect::WriteFailed {}),
+            (&ids[2], Dispatch::Stopped, DeliveryEffect::Stopped {}),
         ] {
             assert!(paste(id, false, Ok(ack)));
             assert!(drafts.unsent(None, &deliveries).is_some());
@@ -1764,16 +1543,10 @@ mod tests {
 
     #[test]
     fn linux_desktop_delivery_requires_opt_in_and_claims_the_delivery_once() {
-        use serde_json::json;
-
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
         let deliver_linux = |id: &str, until| {
-            let mut session = tests::session(&engine, "apa");
-            let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
-                .screen
-                .preview
-                .unwrap();
+            let (preview, _draft) = tests::reviewed(&engine, "apa");
             let mut received = None;
             deliver(
                 &engine,
@@ -1793,7 +1566,7 @@ mod tests {
                 |_| true,
                 |grant| {
                     received = Some(grant);
-                    Ok(DeliveryAck::Written)
+                    Ok(Dispatch::Written)
                 },
             )
             .map(|_| received.unwrap())

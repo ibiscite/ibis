@@ -813,8 +813,7 @@ pub fn status() -> io::Result<Status> {
 /// authenticated socket, holding one picker session from search through Copy,
 /// or, when no daemon of this build can be used, an engine of the shell's own.
 ///
-/// WinUI and GTK perform the desktop write. Their relay holds the delivery
-/// fence until they acknowledge that the write has finished.
+/// The runner holds the delivery fence through the native task.
 pub fn picker_app() -> io::Result<()> {
     picker::app()
 }
@@ -839,114 +838,27 @@ pub fn picker_daemon() -> io::Result<()> {
     }
 }
 
-/// The endpoint fence belongs to the relay, independent of daemon lifetime.
-/// Even a lost Held acknowledgement must not release it during a Word write.
-fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> {
-    use crate::rpc::{self, Message, Request};
-    use ibis_core::contract::{ErrorCode, picker::DeliveryAck};
+fn relay_picker(mut relay: picker::Relay, _endpoint: Endpoint) -> io::Result<()> {
+    use crate::rpc::{self, Message};
     use ibis_engine::ShellMethod;
-
-    let mut lease = picker::Lease::default();
-    while let Some((start, frame)) = relay.request(lease.limit())? {
-        let (id, method, params) = match rpc::parse_message(&frame, ShellMethod::parse) {
-            Message::Request(Request {
-                id: Some(id),
-                method,
-                params,
-            }) => (id, method, params),
-            Message::Reply(_) => {
-                let until = lease.deadline(start, Deadline::Read);
-                relay.forward(&frame, until)?;
-                let reply = relay.reply(until)?;
-                relay.send(&reply, until)?;
-                continue;
+    while let Some((start, frame)) = relay.request(None)? {
+        let (until, id) = match rpc::parse_message(&frame, ShellMethod::parse) {
+            Message::Request(request) if request.id.is_some() => {
+                (start + request.method.deadline().duration(), request.id)
             }
+            Message::Reply(_) => (start + Deadline::Read.duration(), None),
             _ => continue,
         };
-        let until = lease.deadline(start, method.deadline());
-        let refusal = |code: ErrorCode| {
-            let error = ibis_engine::picker::connection::refusal(ibis_engine::catalogue::language(), code.into());
-            rpc::shell_failure(Some(&id), &error)
-        };
-        let held = method.turn() == ibis_engine::Turn::Held;
-        let lock = if held {
-            let Some(lock) = endpoint.0.lock("delivery")? else {
-                relay.send(&refusal(ErrorCode::Cancelled), until)?;
-                continue;
-            };
-            Some(lock)
-        } else {
-            None
-        };
-        let receipt = lease.matches(method, params);
-        let response = |relay: &mut picker::Relay, until: Instant| -> io::Result<Value> {
-            let reply = relay.reply(until)?;
-            if reply["jsonrpc"] != "2.0"
-                || rpc::RequestId::parse(&reply["id"]).as_ref() != Some(&id)
-                || reply.get("result").is_some() == reply.get("error").is_some()
-            {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            Ok(reply)
-        };
-        let reply = relay.forward(&frame, until).and_then(|()| response(&mut relay, until));
-        let reply = match reply {
-            Ok(reply) => reply,
-            Err(error) => {
-                let code = match error.kind() {
-                    io::ErrorKind::InvalidData => ErrorCode::BadInput,
-                    io::ErrorKind::TimedOut => ErrorCode::TimedOut,
-                    _ => ErrorCode::SourceUnavailable,
-                };
-                if let Some(limit) = lease.limit()
-                    && !receipt
-                {
-                    // The upstream turn is over. Keep the Word fence while the
-                    // shell finishes its native write and sends the receipt.
-                    relay.lost = true;
-                    relay.send(&refusal(code), limit.min(Instant::now() + WRITE_TIMEOUT))?;
-                    continue;
-                }
-                if code != ErrorCode::SourceUnavailable || receipt {
-                    relay.send(&refusal(code), until)?;
-                }
-                return Err(error);
-            }
-        };
-        let reply = if held && reply["result"]["authorize_send"] == true {
-            relay.send(&reply, until)?;
-            let ack_until = until.min(Instant::now() + Deadline::Ack.duration());
-            let ack = relay.acknowledgement(ack_until)?;
-            relay.forward(&serde_json::to_value(ack)?, ack_until)?;
-            if ack != DeliveryAck::Held {
-                continue;
-            }
-            response(&mut relay, until)?
-        } else {
-            reply
-        };
+        relay.forward(&frame, until)?;
+        let reply = relay.reply(until)?;
+        if let Some(id) = id
+            && (reply["jsonrpc"] != "2.0"
+                || rpc::RequestId::parse(&reply["id"]) != Some(id)
+                || reply.get("result").is_some() == reply.get("error").is_some())
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         relay.send(&reply, until)?;
-        if receipt && reply.get("result").is_some() {
-            lease.finish();
-        }
-        if held && reply.get("result").is_some() {
-            // The engine waits this long too, however late its answer was.
-            let until = Instant::now() + Deadline::Ack.duration();
-            let ack = relay.acknowledgement(until)?;
-            if ack == DeliveryAck::Held {
-                if reply["result"]["editor"].is_object() {
-                    return Err(io::ErrorKind::InvalidData.into());
-                }
-                lease.hold(params["delivery"].clone(), reply["result"]["word"].is_object(), lock);
-                relay.lost = relay.forward(&serde_json::to_value(ack)?, until).is_err();
-            } else {
-                relay.forward(&serde_json::to_value(ack)?, until)?;
-                if reply["result"]["editor"].is_object() {
-                    let reply = response(&mut relay, until)?;
-                    relay.send(&reply, until)?;
-                }
-            }
-        }
     }
     Ok(())
 }

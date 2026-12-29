@@ -9,6 +9,8 @@
   <ItemGroup>
     <Compile Include="../IbisPicker/EngineContract.g.cs" />
     <Compile Include="../IbisPicker/PickerEngine.cs" />
+    <Compile Include="../IbisPicker/PickerTasks.cs" />
+    <None Include="../../../fixtures/windows-picker.json" Link="windows-picker.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../IbisPicker/ReaderShare.cs" />
     <Compile Include="../IbisPicker/SaveDestination.cs" />
     <Compile Include="../IbisPicker/HighContrastEvents.cs" />

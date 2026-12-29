@@ -10,6 +10,7 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
+    private const string Monospace = "Cascadia Mono, Consolas";
     private const double PeekWidth = 300;
     private const double PeekGap = DesignTokens.GapRelated;
 
@@ -28,7 +29,7 @@ public sealed partial class PickerWindow
             HidePeek();
             return;
         }
-        if (shownPaper is { } same && same.Item == paper.Item && same.Close == paper.Close &&
+        if (shownPaper is { } same && same.Item == paper.Item && same.Close == paper.Close && same.Buttons.SequenceEqual(paper.Buttons) &&
             JsonSerializer.Serialize(same.Paper, EngineContractJson.Default.PickerPeek) ==
             JsonSerializer.Serialize(paper.Paper, EngineContractJson.Default.PickerPeek))
             return;
@@ -124,6 +125,9 @@ public sealed partial class PickerWindow
         }
         else if (paper.Entry is null && row is not null)
             AddPeekMetadata(stack, row);
+        foreach (var paragraph in paper.Publication)
+            AddText(paragraph, "BodyTextBlockStyle");
+        if (paper.Pending) stack.Children.Add(new ProgressBar { IsIndeterminate = true });
         AddText(paper.Heading, "CaptionTextBlockStyle");
         foreach (var part in new[] { paper.Citation, paper.Entry }.OfType<PickerPeekText>())
         {
@@ -142,6 +146,8 @@ public sealed partial class PickerWindow
             foreach (var place in places)
                 AddText(place, "BodyTextBlockStyle");
         }
+        foreach (var button in Named(panel.Buttons))
+            stack.Children.Add(SceneButton(button, keys: true));
         if (Named(panel.Close) is { } close)
             stack.Children.Add(SceneButton(close, keys: true));
 
@@ -187,7 +193,7 @@ public sealed partial class PickerWindow
             stack.Children.Add(new TextBlock
             {
                 Text = key,
-                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                FontFamily = new FontFamily(Monospace),
                 IsTextSelectionEnabled = true,
                 Style = (Style)Application.Current.Resources["SecondaryBodyTextBlockStyle"],
             });

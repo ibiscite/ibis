@@ -9,9 +9,8 @@ pub(super) fn cases(s: &mut Session<'_>, root: &Path, file: &str) {
     let overview = s.run(ShellMethod::HomeOverview, json!({"language":language}));
     assert!(overview["problem"].is_null(), "{overview}");
     preferences(s, root, file);
-    let state = picker(s, file);
-    delivery(s, file, &state["screen"]["preview"]);
-    system_actions(s, &state["highlight"], file);
+    let item = picker(s, file);
+    system_actions(s, &item, file);
     home(s, root, file);
     preview_cases(s);
     library_page(s, root, file);
@@ -64,11 +63,13 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     assert_eq!(updates["state"], "never");
     let licence = s.request::<SettingsLicences>(json!({"operation":"project"})).unwrap();
     assert!(!licence["text"].as_str().unwrap().is_empty());
-    let backup = json!({"file":root.join("backup.json")});
-    let exported = s.request::<SettingsExport>(backup.clone()).unwrap();
-    snapshot(&exported, json!({"message":"Settings exported."}));
-    let imported = s.request::<SettingsImport>(backup).unwrap();
-    snapshot(&imported, json!({"message":"Settings imported."}));
+    for (entry, notice) in [
+        ("export-settings", "Settings exported."),
+        ("import-settings", "Settings imported."),
+    ] {
+        let request = json!({"operation":"enter","entry":{"kind":entry},"text":root.join("backup.json")});
+        assert_eq!(s.run(ShellMethod::SettingsChange, request)["notice"], notice);
+    }
     let lookup = s.request::<WelcomeLookup>(json!({"doi":"10.1234/invented"}));
     assert_eq!(lookup.unwrap_err().reason, Some(ErrorReason::OnlineActionsOff));
 }
@@ -76,19 +77,7 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
 fn picker(s: &mut Session<'_>, file: &str) -> Value {
     use shell_methods::*;
     let language = Language::English;
-    let exercise = s.request::<PracticeOpen>(json!({"language":language})).unwrap();
-    assert!(exercise["state"]["query"].as_str().unwrap().is_empty());
-    let practice = s
-        .request::<Practice>(json!({"action":"type","query":"shannon"}))
-        .unwrap();
-    assert_eq!(practice["preview"]["text"], "(Shannon, 1948)");
-    let landed = s.run(ShellMethod::Practice, json!({"action":"complete"}));
-    assert_eq!(landed["completed"], practice["preview"]["text"]);
-    let sheet = s
-        .request::<PracticePaper>(json!({"citations":[landed["cited"]],"output":"ieee"}))
-        .unwrap();
-    assert_eq!(sheet["citations"], json!(["[1]"]));
-
+    s.case::<PracticePaper>();
     let opened = s
         .request::<Open>(json!({"language":language,"app":"com.apple.TextEdit","file":file,
         "history_document":{"name":"Invented Draft.md","identity":"a".repeat(64)}}))
@@ -103,112 +92,26 @@ fn picker(s: &mut Session<'_>, file: &str) -> Value {
         .unwrap();
     assert_eq!(result.revision, opened["revision"].as_u64().unwrap());
     assert_eq!(result.libraries[0].file.as_deref(), Some(file));
-    let format = s.request::<Format>(json!({})).unwrap();
-    assert_eq!(format["format_scope"], opened["format_scope"]);
-    let changed = s
-        .request::<ChangeFormat>(json!({"action":"remember","format":"apa","expected":format["format_scope"]}))
-        .unwrap();
-    assert_eq!(changed["format"], "apa");
-    let state = s.run(ShellMethod::Act, json!({"intent":"type","query":"lantern"}));
-    let revision = &state["revision"];
-    let item = &state["highlight"];
-    let preview = &state["screen"]["preview"];
-    assert_eq!(preview["text"], "(Vale, 2026)");
-    let menu = s
-        .request::<FormatMenu>(json!({"revision":revision,"query":"apa","selection":"apa"}))
-        .unwrap();
-    assert_eq!(menu["preferred_selection"], "apa");
-    let edition = s.run(
-        ShellMethod::FormatMenu,
-        json!({"revision":revision,"query":"chicago 17th author-date"}),
-    );
-    assert_eq!(edition["preferred_selection"], "chicago-author-date-17th-edition");
-    assert_eq!(edition["groups"][0]["label"], "More");
-    let empty = s.run(
-        ShellMethod::FormatMenu,
-        json!({"revision":revision,"query":"zzqxvnoformat"}),
-    );
-    snapshot(&empty, json!({"groups":[],"preferred_selection":null}));
-    let sample = s
-        .request::<FormatPreview>(json!({"revision":revision,"id":"apa"}))
-        .unwrap();
-    assert_eq!(sample["citation"]["text"], preview["text"]);
-    let why = s.request::<WhyFormat>(json!({"revision":revision})).unwrap();
-    assert_eq!(why["title"], "Why This Format?");
-    let row = json!({"revision":revision,"item":item});
+    s.case::<SystemAction>();
+    s.request::<SettingsRead>(json!({"operation":"read"})).unwrap();
     s.run(ShellMethod::ChangesSubscribe, json!({}));
-    let pending = s.request::<Peek>(row.clone()).unwrap();
-    assert_eq!(pending["pending"], true);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let peek = loop {
-        if let Some(peek) = s.connection.drain_changes().into_iter().find_map(|change| {
-            if let ibis_core::contract::events::Event::Peek {
-                revision: asked,
-                item: completed,
-                peek,
-                ..
-            } = change
-            {
-                assert_eq!(&json!(asked), revision);
-                assert_eq!(&json!(completed), item);
-                return Some(json!(peek));
-            }
-            None
-        }) {
-            break peek;
-        }
-        assert!(Instant::now() < deadline, "Peek did not finish on its subscription");
-        std::thread::sleep(Duration::from_millis(2));
-    };
-    assert_eq!(peek["citation"]["text"], preview["text"]);
-    let drag = s.request::<Drag>(row).unwrap();
-    let shelf = s.run(ShellMethod::Drag, json!({"revision":revision}));
-    for payload in [drag, shelf] {
-        snapshot(&payload, json!({"text":preview["text"],"html":null,"rtf":null}));
-    }
-    let forms = s
-        .request::<Forms>(json!({"item":0,"ticket":preview["ticket"],"content_hash":preview["content_hash"]}))
-        .unwrap();
-    assert!(!forms["forms"].as_array().unwrap().is_empty());
-
-    state
-}
-
-fn delivery(s: &mut Session<'_>, file: &str, preview: &Value) {
-    use shell_methods::*;
-    let language = Language::English;
-    let deliver = s.case::<Deliver>();
-    let request = json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],
-        "intent":{"action":"copy"},"delivery":"0123456789abcdef0123456789abcdef"});
-    let until = Instant::now() + deliver.deadline().duration();
-    let outcome = s
-        .connection
-        .answer(deliver, &request, until, |grant| {
-            assert_eq!(grant.text, preview["text"]);
-            Ok(DeliveryAck::Written)
-        })
-        .unwrap();
-    assert!(matches!(outcome, Turned::Delivered));
-
-    let saved = s.request::<SettingsRead>(json!({"operation":"read"})).unwrap();
-    let copies = saved["recent_copies"].as_array().unwrap();
-    assert_eq!(
-        copies
-            .iter()
-            .map(|c| c["action"]["bibliography"].as_bool().unwrap())
-            .collect::<Vec<_>>(),
-        [false, true]
+    s.run(
+        ShellMethod::Type,
+        json!({"opening":result.revision,"number":1,"text":"lantern"}),
     );
-    let system = s.case::<SystemAction>();
-    for copy in copies {
-        let action = json!({"action":"recent","copy":copy["action"]});
-        let answer = s.run(system, json!({"language":language,"file":file,"action":action}));
-        let expected = if copy["action"]["bibliography"] == true {
-            &preview["entry"]
-        } else {
-            preview
-        };
-        assert_eq!(answer["citation"]["text"], expected["text"]);
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        for event in s.connection.drain_changes() {
+            if let ibis_core::contract::events::Event::Scene { scene } = event
+                && scene.field.typed == 1
+                && let Some(line) = &scene.citation
+                && line.text.is_some()
+            {
+                return json!(line.references[0].item);
+            }
+        }
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -339,7 +242,7 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
             {"section":"this-document","title":"This Document"}
         ]}),
     );
-    snapshot(&model["words"], json!({"open_upload":"Open on service"}));
+    snapshot(&model["words"], json!({"open_sent":"Open on service"}));
     let overview = json!({"language":language});
     let before = s.request::<HomeOverview>(overview.clone()).unwrap();
     assert_eq!(before["path"], file);
@@ -402,7 +305,8 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
     job(s, file, json!({"action":"check-library"}));
     assert_eq!(
         s.run(ShellMethod::HomeOverview, overview.clone())["checked"],
-        "Checked today"
+        "Partly checked today",
+        "without the network, the lookups are left out"
     );
     document(s, root);
     let library = std::fs::read(file).unwrap();

@@ -213,7 +213,6 @@ fn no_tool_tells_which_references_exist_after_search_is_turned_off() {
     let call = |id, name, arguments: &Value| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}});
     for (name, arguments) in [
         ("add_reference", json!({"fields":{"type":"book","title":"KEY"}})),
-        ("project_append", json!({"project":"Invented","ref":"KEY"})),
         ("read", json!({"attachment":"KEY"})),
         ("propose_insert", json!({"refs":["KEY"]})),
         ("propose_export", json!({"refs":["KEY"]})),
@@ -383,6 +382,10 @@ fn mcp_keeps_the_choose_library_recovery_until_a_library_is_named() {
 /// The app is told which projects it may add to, and only those.
 #[test]
 fn an_unknown_project_is_answered_with_the_ones_that_take_additions() {
+    let Some(ability) = crate::changes_a_project() else {
+        return;
+    };
+    let tool = ability.id.replace('-', "_");
     let home = Home::new();
     let settings = home.home.config_dir().join(ibis_engine::settings::PROFILE);
     std::fs::create_dir_all(&settings).unwrap();
@@ -395,7 +398,7 @@ fn an_unknown_project_is_answered_with_the_ones_that_take_additions() {
             &["mcp", "--file", "refs.bib"],
             &[
                 call(1, "libraries", json!({})),
-                call(2, "project_append", json!({"project":"Unknown","ref":"lee2024"})),
+                call(2, &tool, json!({"project":"Unknown","refs":["lee2024"]})),
             ],
         );
         (

@@ -161,8 +161,11 @@ fn fix(report: &HomeReport) -> &HomeAction {
 fn the_window_runs_every_ability_and_never_on_another_library() {
     let server = crate::service::sources::zotero_fixture::Server::new();
     let mut fixture = Fixture::new();
-    for ability in crate::abilities::ALL {
-        let work = || HomeWork::Ability { id: ability.id.into() };
+    for ability in crate::abilities::ALL.iter().filter(|ability| ability.takes.is_empty()) {
+        let work = || HomeWork::Ability {
+            id: ability.id.into(),
+            items: vec![],
+        };
         if ability.reads == crate::abilities::Reads::LocalZotero {
             assert!(fixture.run(work()).result.is_none(), "{} read a .bib", ability.id);
         }
@@ -184,8 +187,99 @@ fn the_window_runs_every_ability_and_never_on_another_library() {
         };
         assert_eq!(rows.title, ability.offer(Words(Language::English)).title);
     }
-    let unknown = HomeWork::Ability { id: "gone".into() };
+    let unknown = HomeWork::Ability {
+        id: "gone".into(),
+        items: vec![],
+    };
     assert!(fixture.run(unknown).result.is_none());
+}
+
+/// Whichever ability brings references into a project, from the window's card to its Undo.
+#[test]
+fn a_change_waits_on_a_card_for_the_project_and_the_yes_and_can_be_undone() {
+    use crate::abilities::{ALL, Takes};
+    let takes = [Takes::Project, Takes::Works];
+    let Some(ability) = ALL.iter().find(|ability| ability.takes == takes) else {
+        return;
+    };
+    let mut fixture = Fixture::new();
+    let words = |fixture: &Fixture| {
+        let saved = settings::load(&fixture.settings);
+        super::ability::for_works(Words(Language::English), saved.cites().unwrap(), false)
+    };
+    assert!(words(&fixture).is_empty(), "offered with no project to change");
+    let files = ["essay.bib", "thesis.bib"].map(|name| fixture.path(name));
+    for file in &files {
+        fs::write(file, "% Invented\n").unwrap();
+    }
+    let project = |name: &str, file: &str, takes: bool| serde_json::json!({"name":name, "format":"pandoc", "bibliography":file, "append_to_bibliography":takes});
+    let writings = [
+        project("Essay", &files[0], true),
+        project("Notes", &files[0], false),
+        project("Thesis", &files[1], true),
+    ];
+    let saved = serde_json::json!({"schema_version":2, "online_actions":false, "writings":writings});
+    fs::write(&fixture.settings, saved.to_string()).unwrap();
+    assert_eq!(words(&fixture)[0].id, ability.id);
+
+    let item = fixture.rows().rows[0].item.clone();
+    let mut run = |work| {
+        let settings = fixture.settings.clone();
+        let engine = move || Ok(Fixture::engine()?.with_online_settings(settings));
+        let request = HomeStartRequest {
+            language: Language::English,
+            library_file: Some(fixture.library.to_str().unwrap().into()),
+            work,
+        };
+        let settings = fixture.settings.clone();
+        let job = fixture
+            .jobs
+            .start(request, engine, settings, fixture.changes.clone())
+            .unwrap();
+        let done = fixture.wait_for(job.id, |state| !state.running);
+        done.result.ok_or(done.status)
+    };
+    let card = |result| match result {
+        Ok(HomeResult::Card { card }) => *card,
+        Ok(_) => panic!("no card"),
+        Err(status) => panic!("{status}"),
+    };
+    let first = card(run(HomeWork::Ability {
+        id: ability.id.into(),
+        items: vec![item],
+    }));
+    let ticked = |card: &HomeCard| -> Vec<(String, bool)> {
+        let rows = card.rows.iter();
+        rows.filter_map(|row| Some((row.title.clone()?, row.tick?.on)))
+            .collect()
+    };
+    assert_eq!(ticked(&first), [("Essay".into(), true), ("Thesis".into(), false)]);
+    let answer = |card: &HomeCard, act| HomeWork::Card {
+        revision: card.revision,
+        act,
+        typed: vec![],
+    };
+    let second = card(run(answer(&first, CardAct::Tick { row: "1".into() })));
+    assert_eq!(ticked(&second), [("Essay".into(), false), ("Thesis".into(), true)]);
+    let shown = second.rows.last().unwrap();
+    assert_eq!(shown.heading.as_deref(), Some("thesis.bib"));
+    assert!(shown.details[0].contains("lantern2026"), "{:?}", shown.details);
+    for file in &files {
+        assert_eq!(fs::read_to_string(file).unwrap(), "% Invented\n");
+    }
+    let press = || CardAct::Press {
+        button: CardRole::Main,
+        file: None,
+    };
+    let Ok(HomeResult::LibraryChanged { undo: Some(undo), .. }) = run(answer(&second, press())) else {
+        panic!("no change with an Undo");
+    };
+    assert!(fs::read_to_string(&files[1]).unwrap().contains(&shown.details[0]));
+    assert_eq!(fs::read_to_string(&files[0]).unwrap(), "% Invented\n");
+    assert!(run(answer(&second, press())).is_err(), "one yes made two changes");
+    let change = HomeLibraryChange::Undo { change: undo.change };
+    assert!(run(HomeWork::LibraryChange { change }).is_ok());
+    assert_eq!(fs::read_to_string(&files[1]).unwrap(), "% Invented\n");
 }
 
 #[test]
@@ -515,16 +609,16 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
         ["Reading list.html", "Reading list.md", "Reading list.txt"]
     );
     assert!(light.exclusions.is_empty());
-    let [blocked] = light.handoff.as_ref().unwrap().uploads.as_slice() else {
-        panic!("expected one recovery for all destinations")
-    };
-    assert!(blocked.confirmation.is_none());
-    assert_eq!(blocked.destination, Words(Language::default()).get("account-uploads"));
-    let denied = fixture.run(HomeWork::Upload {
+    // One line for each ability that sends a pack, while none has an account.
+    let blocked = &light.handoff.as_ref().unwrap().sends;
+    assert!(blocked.iter().all(|offer| offer.confirmation.is_none()));
+    let titles = crate::abilities::sends().map(|sends| Words(Language::default()).get(sends.title));
+    assert!(blocked.iter().map(|offer| offer.destination.clone()).eq(titles));
+    let denied = fixture.run(HomeWork::Send {
         confirmation: "invented".into(),
     });
     assert!(denied.result.is_none());
-    assert_eq!(denied.status, Words(Language::default()).get("home-upload-changed"));
+    assert_eq!(denied.status, Words(Language::default()).get("send-changed"));
     assert!(
         light
             .handoff
@@ -1326,7 +1420,7 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     );
     let offer = report.fixes.unwrap();
     // Reading the overview again must not end the review the check opened.
-    fixture.overview();
+    assert_eq!(fixture.overview().checked, "Partly checked today");
     let change = fixture.jobs.change(HomeChange::Offered { offer, apply: None }).unwrap();
     let BibRequest::Fix { path, set, .. } = change.request else {
         panic!("expected corrections")
@@ -1341,6 +1435,18 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     );
     let words = Words(Language::default());
     assert_eq!(report.note.unwrap(), words.get("review-offline"));
+
+    fs::write(
+        &fixture.library,
+        "@article{fen, author={Fen, Rui}, title={Invented Bridges}, year={2025}, doi={10.5555/bridges}}\n",
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckLibrary {});
+    assert_eq!(report.note.unwrap(), words.get("review-offline"));
+    assert_eq!(
+        report.message,
+        "No changes to suggest, nothing else found in what was checked."
+    );
 }
 
 #[test]
@@ -1534,12 +1640,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     };
     let mut connection = Connection::new(services, Access::Private { paste: false }, fixture.settings.clone()).unwrap();
     let turn = |connection: &mut Connection, method: ShellMethod, params| match connection
-        .answer(
-            method,
-            &params,
-            Instant::now() + method.deadline().duration(),
-            |_| unreachable!(),
-        )
+        .answer(method, &params, Instant::now() + method.deadline().duration())
         .unwrap()
     {
         Turned::Reply(reply) => reply.unwrap(),
@@ -1645,16 +1746,15 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
     assert_eq!(fs::read_to_string(&fixture.library).unwrap(), edited_library);
 
-    turn(&mut connection, ShellMethod::PracticeOpen, json!({"language":"en-US"}));
+    turn(
+        &mut connection,
+        ShellMethod::Open,
+        json!({"language":"en-US","practice":{"language":"en-US"}}),
+    );
     let cancel = ShellMethod::HomeCancel;
     assert!(matches!(
         connection
-            .answer(
-                cancel,
-                &json!({"id":2}),
-                Instant::now() + cancel.deadline().duration(),
-                |_| unreachable!(),
-            )
+            .answer(cancel, &json!({"id":2}), Instant::now() + cancel.deadline().duration(),)
             .unwrap(),
         Turned::Reply(Err(_))
     ));
@@ -1703,12 +1803,7 @@ fn undo_of_a_corrected_key_outlives_the_window() {
         Connection::new(services, Access::Private { paste: false }, fixture.settings.clone()).unwrap()
     };
     let turn = |window: &mut Connection, method: ShellMethod, params| match window
-        .answer(
-            method,
-            &params,
-            Instant::now() + method.deadline().duration(),
-            |_| unreachable!(),
-        )
+        .answer(method, &params, Instant::now() + method.deadline().duration())
         .unwrap()
     {
         Turned::Reply(reply) => reply.unwrap(),
@@ -2586,6 +2681,83 @@ fn a_document_is_compared_with_a_grant_after_the_window_says_what_goes_out() {
 }
 
 #[test]
+fn an_entry_without_a_key_is_named_and_offered_one() {
+    let mut fixture = Fixture::new();
+    let kept = fs::read_to_string(&fixture.library).unwrap();
+    fs::write(
+        &fixture.library,
+        format!("{kept}\n@book{{, title={{Tide songs}}, author={{Moss, Lee}}, year={{2020}}}}\n"),
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckLibrary {});
+    let finding = (report.findings.iter())
+        .find(|finding| finding.text.contains("has no citation key"))
+        .unwrap();
+    let action = finding.action.as_ref().unwrap();
+    assert_eq!(action.label_id, "home-give-keys");
+    assert!(matches!(fixture.target(action), Target::GiveKeys { .. }));
+}
+
+#[test]
+fn a_copied_paragraph_brings_its_paper_along_from_a_text_checked_before() {
+    let mut fixture = Fixture::new();
+    let line = "Lanterns stood along the invented harbour [@vale2024].\n";
+    for (name, entry) in [
+        ("one", "title={Harbour lanterns}"),
+        ("two", "title={Quiet orchards},year={1990}"),
+    ] {
+        let text = format!("---\nbibliography: {name}.bib\n---\n{line}");
+        fs::write(fixture.path(&format!("{name}.md")), text).unwrap();
+        fs::write(
+            fixture.path(&format!("{name}.bib")),
+            format!("@book{{vale2024,{entry}}}\n"),
+        )
+        .unwrap();
+    }
+    fixture.report(HomeWork::CheckDocumentLocal {
+        path: fixture.path("one.md"),
+    });
+    let two = fixture.path("two.md");
+    let before = fs::read_to_string(&two).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: two.clone() });
+    let press = |fixture: &mut Fixture, report: &HomeReport, id: &str| {
+        let found = report.findings.iter().filter_map(|finding| finding.action.as_ref());
+        let action = found.chain(&report.actions).find(|action| action.label_id == id);
+        let offer = offer(action.unwrap_or_else(|| panic!("no {id}")));
+        fixture.report(HomeWork::Offered { offer })
+    };
+    let ask = press(&mut fixture, &report, "home-carry");
+    let typed = |value: String| {
+        [RecordValue {
+            id: "from".into(),
+            value,
+        }]
+        .to_vec()
+    };
+    let again = fixture.report(HomeWork::Answered {
+        offer: ask.form.as_ref().unwrap().offer,
+        values: typed("one.md".into()),
+    });
+    assert!(again.form.as_ref().unwrap().fields[0].problem.is_some());
+    let shown = fixture.report(HomeWork::Answered {
+        offer: again.form.unwrap().offer,
+        values: typed(fixture.path("one.md")),
+    });
+    assert!(
+        shown
+            .findings
+            .iter()
+            .any(|finding| finding.text.contains("Quiet orchards"))
+    );
+    let done = press(&mut fixture, &shown, "home-carry-do");
+    assert!(fs::read_to_string(&two).unwrap().contains("[@vale2024a]"));
+    let undo = done.undo.unwrap();
+    let undone = fixture.report(HomeWork::UndoRename { change: undo.change });
+    assert!(undone.undo.is_none());
+    assert_eq!(fs::read_to_string(&two).unwrap(), before);
+}
+
+#[test]
 fn a_document_report_places_a_paper_that_cites_a_work_withdrawn_before_it() {
     let fixture = Fixture::new();
     let on = r#"{"online_actions":true,"online_services":["crossref"]}"#;
@@ -2969,7 +3141,12 @@ fn jobs_refuse_a_different_work_at_the_same_key() {
     assert!(matches!(f.run(copy.clone()).result, Some(HomeResult::Copied { .. })));
     fs::write(&f.library, LIBRARY.replace("An Invented Lantern", "Coastal tides")).unwrap();
     let destination = f.path("out.bib");
-    for work in [
+    let ability = crate::abilities::ALL.iter().find(|ability| !ability.takes.is_empty());
+    let ability = ability.map(|ability| HomeWork::Ability {
+        id: ability.id.into(),
+        items: items.clone(),
+    });
+    let others = [
         copy,
         HomeWork::ExportReferences {
             replace: false,
@@ -2983,7 +3160,8 @@ fn jobs_refuse_a_different_work_at_the_same_key() {
             source: HomePackSource::Selection { items },
             choice: as_pack(),
         },
-    ] {
+    ];
+    for work in others.into_iter().chain(ability) {
         let job = f.run(work);
         assert!(
             job.result.is_none() && job.status.contains("Invented Lantern"),
@@ -2999,22 +3177,17 @@ fn picker_and_window_share_the_work_collected() {
     let mut f = Fixture::new();
     let engine = Fixture::engine().unwrap();
     engine.open_file(&f.library, &Cancellation::default()).unwrap();
-    let mut picker = crate::picker::tests::session(&engine, "bibtex");
-    picker
-        .shown_works
+    let snapshot = engine.snapshot().unwrap();
+    let item = snapshot.unique_key_owner("lantern2026").unwrap().clone();
+    let row = crate::picker::row(snapshot.get(&item).unwrap(), Language::English, Default::default()).unwrap();
+    f.jobs
+        .picked
         .library(Some(&settings::LibrarySetting::Bibtex(f.library.clone())));
-    f.jobs.picked = picker.shown_works.clone();
-    use crate::picker::tests::act;
-    act(
-        &mut picker,
-        &engine,
-        serde_json::json!({"intent":"type","query":"lantern"}),
-    );
-    let added = act(&mut picker, &engine, serde_json::json!({"intent":"add"}));
+    f.jobs
+        .picked
+        .remember(&item, crate::service::verification::ConfirmedWork::shown(&row));
     let share = HomeWork::PrepareShare {
-        source: HomePackSource::Draft {
-            items: vec![added.citation[0].row.id.clone()],
-        },
+        source: HomePackSource::Draft { items: vec![item] },
         choice: as_pack(),
     };
     let job = f.run(share.clone());

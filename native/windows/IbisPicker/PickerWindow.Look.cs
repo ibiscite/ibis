@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
 using Windows.Foundation;
 using Windows.Graphics;
 
@@ -41,6 +42,8 @@ public sealed partial class PickerWindow
         double bands = SuggestionArea.DesiredSize.Height + PreviewStrip.DesiredSize.Height + CitationFooter.DesiredSize.Height + ClueArea.DesiredSize.Height;
         if (Results.Visibility != Visibility.Visible)
             bands += NoticeBar.DesiredSize.Height;
+        if (MenuArea.Visibility == Visibility.Visible)
+            bands += MenuHeading.DesiredSize.Height + SampleViewport.DesiredSize.Height;
         double minimum = bands + (Results.Visibility == Visibility.Visible
             ? ReferenceHeight : LayoutTokens.PickerRowMedium);
         double height = Math.Max(BodyViewport.ActualHeight, minimum);
@@ -50,7 +53,7 @@ public sealed partial class PickerWindow
 
     private void ApplyFrame()
     {
-        var size = scene?.Panel is PickerPanelAsk ? PickerSize.Large : pickerSize;
+        var size = scene?.Panel is PickerPanelAsk ? PickerSize.Large : scene?.Size ?? pickerSize;
         if (size == shownSize)
             return;
         shownSize = size;
@@ -80,6 +83,8 @@ public sealed partial class PickerWindow
         Grid.SetRow(PreviewStrip, FooterRow(PickerFooterBand.Citation));
         Grid.SetRow(CitationFooter, FooterRow(PickerFooterBand.Actions));
         BodyViewport.SizeChanged += FitBody;
+        MenuHeading.SizeChanged += FitBody;
+        SampleViewport.SizeChanged += FitBody;
         foreach (var band in PickerBody.Children.OfType<FrameworkElement>())
             band.SizeChanged += FitBody;
         Results.ContainerContentChanging += (_, args) =>
@@ -87,6 +92,7 @@ public sealed partial class PickerWindow
             if (args.ItemContainer is ListViewItem container)
             {
                 ShowDensity(container, args.Item);
+                if (args.Item is PickerResult row) AutomationProperties.SetName(container, row.ToString());
                 TrackRow(container);
                 ShowRowWords(container.ContentTemplateRoot, args.Item as PickerResult);
             }
@@ -99,7 +105,7 @@ public sealed partial class PickerWindow
         double width = CitationFooter.ActualWidth - CitationFooter.Padding.Left - CitationFooter.Padding.Right;
         if (width <= 0)
             return;
-        FormatLabel.MaxWidth = MainButton.MaxWidth = Math.Max(0, (width - 2 * DesignTokens.GapRelated) / 3);
+        FormatAction.MaxWidth = FormatLabel.MaxWidth = MainButton.MaxWidth = Math.Max(0, (width - 2 * DesignTokens.GapRelated) / 3);
         CitationPreviewButton.MinHeight = BodyLine * 2 * ReadingScale + DesignTokens.GapRelated;
         CitationLine.MinHeight = CitationPreviewButton.MinHeight;
     }
@@ -134,8 +140,8 @@ public sealed partial class PickerWindow
     private void ShowDensity(ListViewItem container, object? item)
     {
         bool command = item is PickerResult { IsCommand: true };
-        container.MinHeight = command ? LayoutTokens.PickerPaletteRow : 0;
-        container.Height = command ? double.NaN : ReferenceHeight;
+        container.MinHeight = command ? LayoutTokens.PickerPaletteRow : ReferenceHeight;
+        container.Height = double.NaN;
     }
 
     // Large rows also have room for two lines of abstract.

@@ -32,11 +32,11 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void OpenPreviewWindow(WinPreviewTarget target, string? printed = null, string? find = null,
+    private bool OpenPreviewWindow(WinPreviewTarget target, string? printed = null, string? find = null,
         string? libraryFile = null, bool fromPicker = false, string? words = null)
     {
         if (closing.IsCancellationRequested)
-            return;
+            return false;
         try
         {
             var request = (target, libraryFile);
@@ -89,15 +89,17 @@ public sealed partial class PickerWindow
                 if (!closing.IsCancellationRequested && AppWindow.IsVisible)
                 {
                     Activate();
-                    Search.Focus(FocusState.Programmatic);
+                    FocusPicker();
                 }
             };
             ApplyAppearance(reader);
             FocusPreview(reader, origin);
+            return true;
         }
         catch (Exception error) when (IsEngineError(error))
         {
             ReportRequestFailure();
+            return false;
         }
     }
 

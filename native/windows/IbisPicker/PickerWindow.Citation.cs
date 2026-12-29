@@ -13,9 +13,17 @@ public sealed partial class PickerWindow
 {
     // The list of references is folded out by the window. Everything in it comes from the scene.
     private bool referencesOpen;
+    private Action? invokePage;
+    private PickerAddPage? pageLink;
+    private (Gesture? At, ulong From)? reorder;
 
     private void ShowCitation(PickerCitationLine? citation)
     {
+        var addPage = Named(citation?.AddPage?.Button);
+        Grid.SetColumn(CitationPreviewButton, addPage is null ? 0 : 1);
+        PagePreview.Visibility = Shown(addPage is not null);
+        Preview.Visibility = Shown(addPage is null);
+        if (addPage is null) pageLink = null;
         Replaces.Text = citation?.Replaces ?? "";
         Replaces.Visibility = Shown(Replaces.Text.Length > 0);
         LeftOut.Text = citation?.LeftOut ?? "";
@@ -31,19 +39,28 @@ public sealed partial class PickerWindow
             Preview.Text = "";
             return;
         }
-        if (citation.AddPage is { } missing)
+        if (addPage is not null && citation.AddPage is { } missing)
         {
-            // The word where the page will stand is never delivered. It gets its button once the scene names one.
-            Preview.Inlines.Clear();
-            AppendDisplayRuns(Preview.Inlines, missing.Before, singleLine: true);
-            Preview.Inlines.Add(new Run { Text = missing.Label, TextDecorations = TextDecorations.Underline });
-            AppendDisplayRuns(Preview.Inlines, missing.After, singleLine: true);
+            invokePage ??= TrackGesture(PagePreview, () => pageLink?.Button);
+            if (pageLink is not { } previous || previous with { Before = missing.Before, After = missing.After } != missing ||
+                !previous.Before.SequenceEqual(missing.Before) || !previous.After.SequenceEqual(missing.After))
+            {
+                pageLink = missing;
+                PagePreview.Inlines.Clear();
+                AppendDisplayRuns(PagePreview.Inlines, missing.Before, singleLine: true);
+                var link = new Hyperlink { Inlines = { new Run { Text = missing.Label } } };
+                AutomationProperties.SetName(link, missing.Description);
+                link.Click += (_, _) => invokePage();
+                PagePreview.Inlines.Add(link);
+                AppendDisplayRuns(PagePreview.Inlines, missing.After, singleLine: true);
+                ToolTipService.SetToolTip(PagePreview, missing.Description);
+            }
         }
         else if (citation is { Text: not null, Display: { } display })
             ShowDisplay(Preview, display, text, singleLine: true);
         else
             Preview.Text = text;
-        Preview.Opacity = citation.Writing ? 0.6 : 1;
+        PagePreview.Opacity = Preview.Opacity = citation.Writing && !accessibility.HighContrast ? 0.6 : 1;
         string[] problems = citation.References.Select(reference => reference.Problem).OfType<string>().ToArray();
         AutomationProperties.SetName(CitationPreviewButton, string.Join(", ",
             new[] { citation.Replaces, SettingsDeclaration.Text("token", text), citation.LeftOut, citation.Count }.OfType<string>()));
@@ -108,7 +125,7 @@ public sealed partial class PickerWindow
     /// <summary>One line for each reference; a click opens what can be done with it.</summary>
     private void ShowReferences(PickerReference[] references)
     {
-        int focused = PanelContent.Children.ToList().FindIndex(child => child is Button { FocusState: not FocusState.Unfocused });
+        string? focused = PanelContent.Children.OfType<Button>().FirstOrDefault(child => child.FocusState != FocusState.Unfocused)?.Tag as string;
         PanelContent.Children.Clear();
         for (int index = 0; index < references.Length; index++)
         {
@@ -127,7 +144,7 @@ public sealed partial class PickerWindow
             line.Children.Add(text);
             var row = new Button
             {
-                Content = line,
+                Content = line, Tag = reference.Id,
                 Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -137,13 +154,46 @@ public sealed partial class PickerWindow
                 new[] { reference.Label, reference.Note, reference.Problem }.OfType<string>()));
             var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
             TrackFlyout(menu);
-            FillMenu(menu, reference.Menu, new PickerSpotReference(place));
-            row.Click += (_, _) => menu.ShowAt(row);
-            row.ContextFlyout = menu;
+            void OpenMenu()
+            {
+                if (scene?.Citation?.References.ElementAtOrDefault((int)place)?.Id != reference.Id) return;
+                FillMenu(menu, reference.Menu, new PickerSpotReference(place), Drawn());
+                if (menu.Items.Count > 0) menu.ShowAt(row);
+            }
+            row.Click += (_, _) => OpenMenu();
+            row.ContextRequested += (_, args) => { args.Handled = true; OpenMenu(); };
+            if (reference.Added)
+            {
+                row.CanDrag = row.AllowDrop = true;
+                row.DragStarting += (_, args) =>
+                {
+                    args.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+                    reorder = (Drawn(), place);
+                };
+                row.DropCompleted += (_, _) => reorder = null;
+                row.DragOver += (_, args) =>
+                {
+                    if (reorder is not null)
+                    {
+                        args.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+                        args.Handled = true;
+                    }
+                };
+                row.Drop += (_, args) =>
+                {
+                    if (reorder is { } move)
+                    {
+                        reorder = null;
+                        args.Handled = true;
+                        if (move.At?.Scene == scene?.Number && move.From != place)
+                            Press(move.At, new PickerTouchReorder(move.From, (long)place - (long)move.From));
+                    }
+                };
+            }
             PanelContent.Children.Add(row);
         }
-        if (focused >= 0 && references.Length > 0)
-            ((Button)PanelContent.Children[Math.Min(focused, references.Length - 1)]).Focus(FocusState.Programmatic);
+        if (focused is not null)
+            PanelContent.Children.OfType<Button>().FirstOrDefault(row => row.Tag as string == focused)?.Focus(FocusState.Programmatic);
     }
 
     private TextBlock PanelText(string text, string style = "BodyTextBlockStyle")

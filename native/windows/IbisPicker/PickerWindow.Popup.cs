@@ -64,8 +64,8 @@ public sealed partial class PickerWindow
             {
                 if (command.Command == NotificationArea.Command.Open) CancelDelivery();
                 // The clipboard counts from the press, not from when the menu has gone.
-                if (command.Command == NotificationArea.Command.Recent) BeginPress();
-                dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous));
+                var guard = CaptureGuard();
+                dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous, guard));
             });
         }
     }
@@ -149,7 +149,7 @@ public sealed partial class PickerWindow
 
         if (forceForeground)
             SetForegroundWindow(Handle);
-        Search.Focus(FocusState.Programmatic);
+        FocusPicker();
     }
 
     /// <summary>Before the picker shows: the app in front is where Return pastes.</summary>
@@ -345,25 +345,46 @@ public sealed partial class PickerWindow
 
     private void HideIfInactive()
     {
-        if (moveStart is not null || active || menuOpen || closing.IsCancellationRequested || !AppWindow.IsVisible)
+        if (handingOff || moveStart is not null || active || menuOpen || closing.IsCancellationRequested || !AppWindow.IsVisible)
             return;
 
         nint foreground = GetForegroundWindow();
-        if (foreground == Handle || pickerPreview is { } reader && foreground == WinRT.Interop.WindowNative.GetWindowHandle(reader))
+        if (foreground == Handle) return;
+        if (OwnWindowActive(foreground) && demo is null && !choosingLibraryFile)
+        {
+            ReportFront(true);
             return;
+        }
 
         // One of Ibis's own windows is no other app, but the Demo stands in for one.
         if (OwnWindowActive(foreground) && !(demo is not null && foreground == demo.Handle) ||
             choosingLibraryFile || screenSearch is not null)
             return;
-        if (!handingOff)
-            CancelDelivery();
+        CancelDelivery();
         if (scene?.Stays is true)
         {
+            if (foreground != 0 && foreground != capture?.Window && !captureSuperseded)
+            {
+                captureSuperseded = true;
+                ReportFront(false);
+            }
             SayLeft();
             return;
         }
         DismissPopup();
+    }
+
+    private bool suspended;
+
+    private void ReportFront(bool suspend)
+    {
+        if (scene is null || practice is not null || demo is not null || editorRequest is not null) return;
+        if (suspend) CancelDelivery();
+        suspended = suspend;
+        CopyReason? reason = suspend || captureSuperseded || openedFor != capture ? CopyReason.TargetChanged :
+            openedFor?.Target is not { } target ? CopyReason.NoTarget :
+            target.Refusal ?? (openedChoice is null ? CopyReason.PasteUnavailable : null);
+        Press(new PickerTouchFront(PasteReady: reason is null, Copy: reason));
     }
 
     private bool leftWindow;
@@ -408,6 +429,7 @@ public sealed partial class PickerWindow
 
     private void DismissPopup(bool returnFocus = false)
     {
+        if (EndPractice()) return;
         if (ShortcutRegistered || notificationArea?.IsRegistered == true)
             HidePopup(returnFocus: returnFocus);
         else if (notificationArea?.WasRegistered != true)
@@ -424,7 +446,7 @@ public sealed partial class PickerWindow
 
         // NativePaste spent the showing's generation on the paste. Rearm only the same window and
         // target. If they changed while the picker was hidden, the old showing can still copy.
-        if (capture is { Target: not null } previous && capture == openedFor &&
+        if (!captureSuperseded && capture is { Target: not null } previous && capture == openedFor &&
             previous.Window != 0 && previous.Window == targetWindow && GetForegroundWindow() == previous.Window)
         {
             captureSuperseded = true;
@@ -437,8 +459,11 @@ public sealed partial class PickerWindow
             }
         }
 
+        else if (capture is not null)
+            captureSuperseded = true;
         AppWindow.IsShownInSwitchers = true;
         AppWindow.Show(false);
+        if (captureSuperseded) ReportFront(false);
     }
 
     private void HidePopup(bool returnFocus = false, bool forDelivery = false)
@@ -487,7 +512,10 @@ public sealed partial class PickerWindow
     {
         // WM_ACTIVATEAPP also catches leaving from the PDF window.
         if (message == 0x001C && key == 0 && AppWindow.IsVisible)
+        {
             Deactivated(ownWindow: false);
+            dispatcher.TryEnqueue(HideIfInactive);
+        }
         if (message == 0x0016 && key != 0) // WM_ENDSESSION, confirmed sign-out or shutdown
         {
             Close();
@@ -556,7 +584,7 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void RunNotificationCommand(NotificationArea.Selection selection, nint previous)
+    private void RunNotificationCommand(NotificationArea.Selection selection, nint previous, PickerGuard? guard)
     {
         if (closing.IsCancellationRequested)
             return;
@@ -640,14 +668,14 @@ public sealed partial class PickerWindow
                 OpenPreviewWindow(preview.Target, libraryFile: preview.LibraryFile);
                 break;
             case NotificationArea.Command.Recent when selection.Copy is { } copy:
-                long turn = pressedTurn;
-                bool Current() => turn == Interlocked.Read(ref deliveryTurn) && !closing.IsCancellationRequested;
+                if (guard is not { } mark) break;
+                bool Current() => mark.Current(Interlocked.Read(ref deliveryTurn)) && !closing.IsCancellationRequested;
                 RunTrayChange(async client =>
                 {
                     if (await client.SystemActionAsync(new SystemActionRecent(copy), closing.Token)
                         is not SystemActionResultCitation { Citation: var citation })
                         return SettingsDeclaration.Text("requestFailed");
-                    return await WriteCopy(citation.Text, citation.Html, citation.Rtf, Current) is DeliveryEffectWriteFailed
+                    return await WriteCopy(citation.Text, citation.Html, citation.Rtf, mark, Current) is DeliveryEffectWriteFailed
                         ? SettingsDeclaration.Text("requestFailed") : null;
                 });
                 break;

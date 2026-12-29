@@ -534,6 +534,56 @@ fn make(home: &Home, given: &str, command: Command) -> Answer {
     change(home, command, &serde_json::from_str(given).unwrap())
 }
 
+fn append(home: &Home, mut command: Command) -> Command {
+    let library = home.0.path().join("Library.bib");
+    command.arg(crate::changes_a_project().unwrap().id).arg(bib(home));
+    command.args(["beacon", "--yes", "--file"]).arg(library);
+    command
+}
+
+fn library(home: &Home) {
+    std::fs::write(bib(home), BIB).unwrap();
+    let library = home.0.path().join("Library.bib");
+    std::fs::write(library, "@book{beacon,title={Invented Beacon},year={2026}}\n").unwrap();
+}
+
+#[test]
+fn a_reference_added_to_a_project() {
+    if crate::changes_a_project().is_none() {
+        return;
+    }
+    Save {
+        arrange: |home| {
+            library(home);
+            String::new()
+        },
+        save: |home, _, command| run(append(home, command)),
+        look: text,
+    }
+    .holds();
+}
+
+#[test]
+fn an_undo_of_a_reference_added_to_a_project() {
+    if crate::changes_a_project().is_none() {
+        return;
+    }
+    Save {
+        arrange: |home| {
+            library(home);
+            let done = append(home, alone(home)).arg("--json").output().unwrap();
+            let said: Value = serde_json::from_slice(&done.stdout).unwrap();
+            said["data"]["made"].as_str().unwrap().to_owned()
+        },
+        save: |_, undo, mut command| {
+            command.args(["undo", undo, "--yes"]);
+            run(command)
+        },
+        look: text,
+    }
+    .holds();
+}
+
 #[test]
 fn a_new_reference_in_the_chosen_file() {
     Save {

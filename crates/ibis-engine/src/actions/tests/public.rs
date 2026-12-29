@@ -98,6 +98,17 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             let document = dir.join("invented-draft.md");
             online_off(public(json!({"document": document, "since": "2026-01-31"})));
         }
+        ActionId::Carry => {
+            let list = "---\nbibliography: carried.bib\n---\n";
+            let line = "Lanterns stood along the invented harbour [@carried2026].\n";
+            let texts = ["carried-from.md", "carried-to.md"].map(|name| dir.join(name));
+            for text in &texts {
+                std::fs::write(text, format!("{list}{line}")).unwrap();
+            }
+            std::fs::write(dir.join("carried.bib"), "@book{carried2026,title={Lanterns}}\n").unwrap();
+            let found = public(json!({"document": texts[1], "from": texts[0]})).unwrap();
+            assert!(serde_json::to_string(&found.data).unwrap().contains("\"copied\":1"));
+        }
         ActionId::GrantReport => {
             let document = dir.join("invented-report.md");
             online_off(public(json!({"document": document, "grant": "AB-42"})));
@@ -131,6 +142,13 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             );
         }
         ActionId::Bib => {
+            let path = dir.join("keyless.bib");
+            fs::write(&path, "\n@book{, title={Lanterns}}\n@book{, title={Broken}").unwrap();
+            let checked = answer(public(json!({"action": "check", "path": path})));
+            assert_eq!(
+                checked.data["findings"],
+                json!([{"code":"missing-key","line":2}, {"code":"malformed","line":3}])
+            );
             let before = fs::read_to_string(file).unwrap();
             let data = answer(public(json!({
                 "action": "replace", "path": file, "find": "Lantern",
@@ -212,7 +230,7 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
                     json!({"path":draft,"edit":{"action":"zotero-collection","library":library,"confirm":confirm}}),
                 )
                 .unwrap_err();
-                assert_eq!(err.refusal, Some(crate::write::WriteProblem::LibraryKind));
+                assert_eq!(err.refusal, Some(crate::write::WriteProblem::CollectionNeedsZotero));
             }
         }
         ActionId::Entry => {
@@ -249,8 +267,12 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
         ActionId::Ability => {
             assert!(id.spec().agent.is_none());
             for ability in crate::abilities::ALL {
-                let empty = answer(public(json!({"id": ability.id}))).data;
-                assert_eq!(empty["rows"], json!([]), "{}", ability.id);
+                let alone = public(json!({"id": ability.id}));
+                if ability.takes.is_empty() {
+                    assert_eq!(answer(alone).data["rows"], json!([]), "{}", ability.id);
+                } else {
+                    assert_eq!(alone.unwrap_err().code, ErrorCode::BadInput, "{}", ability.id);
+                }
             }
             assert_eq!(public(json!({"id": "gone"})).unwrap_err().code, ErrorCode::Usage);
         }

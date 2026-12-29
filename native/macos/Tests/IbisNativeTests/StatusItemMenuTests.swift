@@ -363,11 +363,7 @@ final class StatusItemMenuTests: XCTestCase {
 
         let chosen = try await state.libraries.replace(with: .file(fixture.library), using: engine)
         state.appliedSettings(chosen)
-        let store = PickerStore(engine: engine, file: fixture.library)
-        defer { store.dismiss() }
-        store.present(app: nil)
-        try await eventually { store.settled && store.libraryReady }
-        let opened = try XCTUnwrap(store.catalog)
+        let opened = try await engine.openWhenRead(fixture.opening)
         state.opened(opened)
         pasteGranted = true
         openMenu()

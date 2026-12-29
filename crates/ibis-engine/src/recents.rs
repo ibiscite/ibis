@@ -39,16 +39,6 @@ pub(crate) struct DocumentScope {
     identity: String,
 }
 
-impl DocumentScope {
-    /// None unless both are known.
-    pub(crate) fn of(app: Option<&str>, document: Option<&PickerHistoryDocument>) -> Option<Self> {
-        Some(Self {
-            app: app.filter(|app| valid(app))?.to_owned(),
-            identity: document.filter(|document| valid_document(document))?.identity.clone(),
-        })
-    }
-}
-
 /// A citation with its pages, to offer again where it was made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -319,11 +309,6 @@ impl List {
         list
     }
 
-    pub(crate) fn current(&self, epoch: &Arc<u64>) -> bool {
-        let saved = self.path.as_deref().and_then(SavedHistory::read);
-        Arc::ptr_eq(epoch, &self.epoch) && saved.is_some_and(|history| history.generation == **epoch)
-    }
-
     pub(crate) fn refresh(&mut self) -> bool {
         let Some(saved) = self.path.as_deref().and_then(SavedHistory::read) else {
             return false;
@@ -375,24 +360,10 @@ impl List {
         &self.entries
     }
 
-    /// Whole citations belong to a known document.
-    pub(crate) fn cited(&self, document: Option<&DocumentScope>) -> Vec<Cited> {
-        let Some(document) = document else {
-            return Vec::new();
-        };
-        let scope = (document.app.as_str(), Some(document.identity.as_str()));
-        let group = self.entries.iter().find(|group| group.scope() == scope);
-        group.map(|group| group.cited.clone()).unwrap_or_default()
-    }
-
     pub(crate) fn opening_groups(&self) -> Vec<RecentGroup> {
         self.opening.clone()
     }
 
-    /// Apps ordered by the latest delivery recorded for each.
-    pub(crate) fn apps(&self) -> impl Iterator<Item = &str> {
-        self.entries.iter().map(|group| group.app.as_str())
-    }
     pub(crate) fn consent(&mut self, enabled: bool) {
         self.enabled = enabled;
         self.forget();

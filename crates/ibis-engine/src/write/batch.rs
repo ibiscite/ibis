@@ -277,16 +277,18 @@ impl Engine {
         settings: &Path,
         offer: &change::Offer,
         cancel: &Cancellation,
-    ) -> Result<Vec<String>, WriteError> {
+    ) -> Result<change::Undone, WriteError> {
         let store = Proposals::beside(settings);
         let result = if offer.stuck {
-            change::let_go(&store, &offer.file).map(|_| Vec::new())
+            change::let_go(&store, &offer.file).map(|_| change::Undone::default())
         } else if let change::Step::Zotero { library, ids } = &offer.step {
             self.undo_zotero(settings, &store, &offer.change, (library, ids), cancel)
         } else {
             store.lock().and_then(|store| {
                 let undone = change::undo_locked(&store, &offer.file, &offer.change, cancel);
                 match &undone {
+                    Ok(undone) if undone.can_pass() => {}
+                    Ok(undone) if undone.refused() => change::refused(&store, &offer.change),
                     Ok(_) => {
                         for added in store.list().unwrap_or_default() {
                             if added.change() == Some(&offer.change) {
@@ -311,7 +313,7 @@ impl Engine {
         settings: &Path,
         named: Option<&Fingerprint>,
         cancel: &Cancellation,
-    ) -> Result<Vec<String>, WriteError> {
+    ) -> Result<change::Undone, WriteError> {
         let offer = named.and_then(|named| change::offer(&Proposals::beside(settings), named));
         self.undo_change(settings, &offer.ok_or(WriteProblem::Changed)?, cancel)
     }
@@ -323,7 +325,7 @@ impl Engine {
         named: &Fingerprint,
         (library, ids): (&LibraryId, &[String]),
         cancel: &Cancellation,
-    ) -> Result<Vec<String>, WriteError> {
+    ) -> Result<change::Undone, WriteError> {
         let mut left = vec![];
         let mut why = None;
         for id in ids.iter().rev() {
@@ -345,7 +347,7 @@ impl Engine {
         } else if left != ids {
             change::keep_zotero(&store, library, left, std::slice::from_ref(named))?;
         }
-        why.map_or(Ok(Vec::new()), Err)
+        why.map_or(Ok(change::Undone::default()), Err)
     }
 }
 

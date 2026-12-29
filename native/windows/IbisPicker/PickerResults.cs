@@ -25,10 +25,8 @@ public sealed partial class PickerResultList : ListView
         if (args.OriginalSource is not ListViewItem { Content: PickerResult origin })
             return;
         var key = PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode);
-        if (key == "Space")
-            Choose?.Invoke(origin);
         // Let WinUI navigate group headings, then take only a row the key moved to.
-        else if (key is "Up" or "Down" or "Home" or "End" or "PageUp" or "PageDown" &&
+        if (key is "Up" or "Down" or "Home" or "End" or "PageUp" or "PageDown" &&
             FocusManager.GetFocusedElement(XamlRoot) is ListViewItem { Content: PickerResult target } && target != origin)
             Choose?.Invoke(target);
     }
@@ -75,7 +73,16 @@ public sealed class PickerResult(PickerRow row, string? note = null) : INotifyPr
             .Prepend(Missing ?? "").Where(part => part.Length > 0));
     /// <summary>The words a closest match lacks. They lead the line, so a narrow row never cuts them.</summary>
     private string? Missing => Row.LineParts.FirstOrDefault(part => part.Priority == 3)?.Text;
-    private string? Note { get; } = note;
+    internal string? Note
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Changed(nameof(Byline));
+        }
+    } = note;
 
     internal bool ShowItemType
     {
@@ -97,7 +104,7 @@ public sealed class PickerResult(PickerRow row, string? note = null) : INotifyPr
             .Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => $"\u2068{part}\u2069"));
     }
 
-    private PickerRowFlag? Flag => Row.Flag is { Kind: not PickerRowFlagKind.DeadLink } flag ? flag : null;
+    private PickerRowFlag? Flag => Row.Flag;
     public string FlagTitle => Flag?.Title ?? "";
     public string FlagLine => Flag?.Line ?? "";
     public Visibility FlagVisibility => Flag is null ? Visibility.Collapsed : Visibility.Visible;
@@ -138,9 +145,11 @@ public sealed class PickerResult(PickerRow row, string? note = null) : INotifyPr
         return string.Join(", ", parts.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => $"\u2068{part}\u2069"));
     }
 
-    internal bool Matches(PickerRow next, string? nextNote) =>
+    internal bool Matches(PickerRow next) =>
         Row.Command == next.Command &&
-        Row.Id == next.Id && Row.Title == next.Title && Row.Flag == next.Flag &&
+        Row.Id == next.Id && Row.Cite == next.Cite && Row.FullByline == next.FullByline && Row.Authors.SequenceEqual(next.Authors) &&
+        Row.Journal == next.Journal && Row.CitationKey == next.CitationKey && Row.LineParts.SequenceEqual(next.LineParts) &&
+        Row.Title == next.Title && Row.Flag == next.Flag &&
         (Row.Citation is null ? next.Citation is null : next.Citation is not null &&
             Row.Citation.Nodes.SelectMany(node => node.Content)
                 .SequenceEqual(next.Citation.Nodes.SelectMany(node => node.Content))) &&
@@ -149,7 +158,7 @@ public sealed class PickerResult(PickerRow row, string? note = null) : INotifyPr
         Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) && Row.About == next.About &&
         Row.Sentence?.Place == next.Sentence?.Place &&
         (Row.Sentence?.Words ?? []).SequenceEqual(next.Sentence?.Words ?? []) &&
-        Row.DateText == next.DateText && Row.ItemType == next.ItemType && Row.KindLabel == next.KindLabel && Note == nextNote;
+        Row.DateText == next.DateText && Row.ItemType == next.ItemType && Row.KindLabel == next.KindLabel;
 }
 
 public sealed class PickerResultGroup(PickerSection section, IReadOnlyDictionary<ItemRef, string>? notes = null, bool first = false)
@@ -194,16 +203,17 @@ public sealed class PickerResultGroup(PickerSection section, IReadOnlyDictionary
     /// <summary>What UI Automation reads for the group's heading, rather than the type name.</summary>
     public override string ToString() => Label;
 
-    internal bool Matches(PickerSection next, IReadOnlyDictionary<ItemRef, string> notes) => Kind == next.Kind && Title == next.Title &&
+    internal bool Matches(PickerSection next) => Kind == next.Kind && Title == next.Title &&
         Heading == (next.Heading is true) && Word == next.Word && More == next.More &&
         Count == next.Rows.Length &&
-        this.Zip(next.Rows, (result, row) => result.Matches(row, notes.GetValueOrDefault(row.Id))).All(matches => matches);
+        this.Zip(next.Rows, (result, row) => result.Matches(row)).All(matches => matches);
 }
 
 public sealed partial class PickerWindow
 {
     private readonly CollectionViewSource resultsView = new() { IsSourceGrouped = true };
     private PickerResultGroup[] resultGroups = [];
+    private readonly Dictionary<PickerResult, ulong> places = [];
 
     // The word is only typed: the engine reads it like any other search.
     private void WordClicked(object sender, RoutedEventArgs args)
@@ -247,9 +257,12 @@ public sealed partial class PickerWindow
         var notes = references.Where(reference => reference.Note is not null)
             .GroupBy(reference => reference.Item).ToDictionary(group => group.Key, group => group.First().Note!);
         if (resultGroups.Length != shown.Sections.Length ||
-            resultGroups.Where((group, index) => !group.Matches(shown.Sections[index], notes)).Any())
+            resultGroups.Where((group, index) => !group.Matches(shown.Sections[index])).Any())
         {
             resultGroups = shown.Sections.Select((section, index) => new PickerResultGroup(section, notes, first: index == 0)).ToArray();
+            places.Clear();
+            foreach (var row in resultGroups.SelectMany(group => group))
+                places.Add(row, (ulong)places.Count);
             resultsView.Source = resultGroups;
             Results.ItemsSource = resultsView.View;
         }
@@ -259,10 +272,17 @@ public sealed partial class PickerWindow
         ulong place = 0;
         foreach (var row in resultGroups.SelectMany(group => group))
         {
+            row.Note = notes.GetValueOrDefault(row.Row.Id);
             row.ShowItemType = showItemType;
-            row.MarkAdded(added.Contains(row.Row.Id));
+            row.MarkAdded(row.Row.IsReference && added.Contains(row.Row.Id));
             if (place++ == shown.Marked)
                 marked = row;
+        }
+        foreach (var container in Results.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
+        {
+            if (container.Content is not PickerResult row) continue;
+            AutomationProperties.SetName(container, row.ToString());
+            ShowRowWords(container.ContentTemplateRoot, row);
         }
         if (!ReferenceEquals(Results.SelectedItem, marked))
         {
@@ -274,6 +294,9 @@ public sealed partial class PickerWindow
 
     private void ClearResults()
     {
+        lastTap = null;
+        rowDown = null;
+        places.Clear();
         resultGroups = [];
         Results.ItemsSource = null;
         resultsView.Source = null;
@@ -282,12 +305,21 @@ public sealed partial class PickerWindow
     /// <summary>The place of a row over every section, as the scene counts it.</summary>
     private ulong? PlaceOf(PickerResult result)
     {
-        int index = resultGroups.SelectMany(group => group).ToList().IndexOf(result);
-        return index < 0 ? null : (ulong)index;
+        return places.TryGetValue(result, out ulong index) ? index : null;
     }
 
     private void ChooseResult(PickerResult result)
     {
+        if (rowDown is { } hit)
+        {
+            rowDown = null;
+            if (hit.Row == result && hit.Touch is { } touch)
+            {
+                lastTap = pendingTap;
+                Press(hit.At, touch);
+            }
+            return;
+        }
         if (PlaceOf(result) is { } row)
             Press(new PickerTouchRow(row));
     }

@@ -17,7 +17,26 @@ use ibis_core::contract::{EngineError, ItemRef, Language, Locator};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+pub(in crate::picker) type Entry = Arc<serde_json::Value>;
+use ibis_core::contract::{
+    FormDetails,
+    picker::{PickerFormatPreviewResult, PickerFormsRequest, PickerPeekText},
+};
+#[derive(Clone, PartialEq)]
+pub(in crate::picker) enum Fact {
+    Browser(String),
+    Pdf(String),
+    Page(ibis_core::contract::picker::PickerReaderPage),
+}
+type Clue = (Fact, Library, Language);
+type Forms = (String, String, usize);
+type Results = Result<Vec<Entry>, String>;
+
 pub(in crate::picker) struct Known {
+    clue: Slot<Clue, Option<PickerRow>>,
+    sample: Slot<CitationAsked, Option<PickerFormatPreviewResult>>,
+    examples: Slot<Forms, Option<FormDetails>>,
+    lookup: Slot<(String, String), Results>,
     rows: Slot<RowsAsked, Result<Rows, EngineError>>,
     works: Slot<WorksAsked, HashMap<u64, Standing>>,
     citation: Slot<CitationAsked, Result<Citation, PickerStatus>>,
@@ -86,12 +105,20 @@ impl<Q: PartialEq + Clone, A> Slot<Q, A> {
 
 #[derive(Clone, PartialEq)]
 pub(in crate::picker) enum Question {
+    Clue(Clue),
+    Sample(CitationAsked),
+    Examples(Forms),
+    Lookup((String, String)),
     Rows(RowsAsked),
     Works(WorksAsked),
     Citation(CitationAsked),
 }
 
 pub(in crate::picker) enum Answer {
+    Clue(Option<PickerRow>),
+    Sample(Option<PickerFormatPreviewResult>),
+    Examples(Option<FormDetails>),
+    Lookup(Results),
     Rows(Result<Rows, EngineError>),
     Works(HashMap<u64, Standing>),
     Citation(Result<Citation, PickerStatus>),
@@ -119,6 +146,7 @@ pub(in crate::picker) struct WorksAsked {
 pub(in crate::picker) struct CitationAsked {
     pub cites: Vec<Asked>,
     pub format: String,
+    pub form: ibis_core::contract::CitationForm,
     pub locale: Option<String>,
     pub keep_order: bool,
     pub language: Language,
@@ -139,6 +167,7 @@ impl PartialEq for Asked {
 
 pub(in crate::picker) struct Citation {
     pub shown: PickerPreviewResult,
+    pub add_page: Option<ibis_core::contract::picker::PickerAddPage>,
     pub bibliography: Option<Bibliography>,
     /// Word and Writer can keep it editable.
     pub editable: bool,
@@ -164,6 +193,8 @@ pub(in crate::picker) enum Standing {
 pub(in crate::picker) struct Rows {
     /// The words that found the last part's papers.
     pub words: String,
+    pub entry: Option<Entry>,
+    pub disclosure: Option<(String, String, String)>,
     pub sections: Vec<PickerSection>,
     /// The papers of `sections`, in order.
     pub picks: Arc<Vec<Arc<Pick>>>,
@@ -188,6 +219,10 @@ pub(in crate::picker) struct Found {
     pub unresolved: bool,
 }
 
+pub(super) fn paper(row: &PickerRow) -> bool {
+    row.is_reference() && row.id.library != crate::online::lookup_library()
+}
+
 impl Rows {
     pub fn part(&self, at: usize) -> Option<&Found> {
         self.parts.get(at)
@@ -199,7 +234,13 @@ impl Rows {
         self.picks.first().filter(|_| !self.near && !listed)
     }
 
-    fn new(asked: &RowsAsked, found: PickerSearchResult) -> Self {
+    fn new(asked: &RowsAsked, mut found: PickerSearchResult) -> Self {
+        let entry = crate::online::lookup_input::pasted_record(&asked.text).map(Arc::new);
+        if entry.is_some() {
+            found.sections.clear();
+            found.segments.clear();
+            found.count_label = None;
+        }
         let pages = found.evidence.pages;
         let pick = |row: &PickerRow, page: Option<&Locator>| {
             Arc::new(Pick {
@@ -208,10 +249,7 @@ impl Rows {
             })
         };
         let rows = found.sections.iter().flat_map(|section| &section.rows);
-        let picks = rows
-            .filter(|row| row.is_reference())
-            .map(|row| pick(row, None))
-            .collect();
+        let picks = rows.filter(|row| paper(row)).map(|row| pick(row, None)).collect();
         // The search answers for the parts that say something, in order.
         let mut segments = found.segments.iter();
         let mut parts: Vec<_> = crate::picker::pieces(&asked.text)
@@ -236,6 +274,8 @@ impl Rows {
             parts.push(Found::default());
         }
         Self {
+            entry,
+            disclosure: None,
             words: found.words.trim().to_owned(),
             picks: Arc::new(picks),
             sections: found.sections,
@@ -252,6 +292,10 @@ impl Rows {
 impl Known {
     pub fn new(recent: Vec<ItemRef>) -> Self {
         Self {
+            clue: Slot::default(),
+            sample: Slot::default(),
+            examples: Slot::default(),
+            lookup: Slot::default(),
             rows: Slot::default(),
             works: Slot::default(),
             citation: Slot::default(),
@@ -295,6 +339,13 @@ impl Known {
     }
 
     pub fn want_citation(&mut self, citation: Option<CitationAsked>, out: &mut Vec<Out>) {
+        // A different preparation can spend the old ticket even if cancelled
+        // before its answer arrives. Going back must prepare a fresh ticket.
+        if let Some((running, _)) = &self.citation.running
+            && citation.as_ref() != Some(running)
+        {
+            self.citation.have = None;
+        }
         self.citation.want(citation, &mut self.jobs, Question::Citation, out);
     }
 
@@ -303,8 +354,38 @@ impl Known {
         self.works.want(works, &mut self.jobs, Question::Works, out);
     }
 
+    pub fn want_clue(&mut self, fact: Option<Fact>, language: Language, out: &mut Vec<Out>) {
+        let ask = fact.zip(self.library).map(|(f, l)| (f, l, language));
+        self.clue.want(ask, &mut self.jobs, Question::Clue, out);
+    }
+    pub fn clue(&self, fact: &Fact, language: Language) -> Option<&PickerRow> {
+        self.clue.now(&(fact.clone(), self.library?, language))?.as_ref()
+    }
+
+    pub fn panels(&mut self, sample: Option<CitationAsked>, examples: Option<Forms>, out: &mut Vec<Out>) {
+        self.sample.want(sample, &mut self.jobs, Question::Sample, out);
+        self.examples.want(examples, &mut self.jobs, Question::Examples, out);
+    }
+    pub fn sample(&self, question: &CitationAsked) -> Option<PickerFormatPreviewResult> {
+        self.sample.now(question)?.clone()
+    }
+    pub fn examples(&self, question: &Forms) -> Option<FormDetails> {
+        self.examples.now(question)?.clone()
+    }
+
+    pub fn lookup(&mut self, query: Option<(String, String)>, out: &mut Vec<Out>) {
+        self.lookup.want(query, &mut self.jobs, Question::Lookup, out);
+    }
+    pub fn results(&self, query: &(String, String)) -> Option<&Results> {
+        self.lookup.now(query)
+    }
+
     pub fn take(&mut self, job: u64, answer: Answer) -> bool {
         match answer {
+            Answer::Clue(result) => self.clue.take(job, result),
+            Answer::Sample(result) => self.sample.take(job, result),
+            Answer::Examples(result) => self.examples.take(job, result),
+            Answer::Lookup(result) => self.lookup.take(job, result),
             Answer::Rows(rows) => self.rows.take(job, rows),
             Answer::Works(works) => self.works.take(job, works),
             Answer::Citation(citation) => self.citation.take(job, citation),
@@ -315,7 +396,9 @@ impl Known {
     /// have changed since: `searching` says so, and nothing is offered until it is read.
     pub fn rows_now(&self, person: &Person) -> Option<&Rows> {
         let (asked, rows) = self.rows.have.as_ref()?;
-        rows.as_ref().ok().filter(|_| asked.text == person.field.asked())
+        rows.as_ref().ok().filter(|_| {
+            Some(asked.library) == self.library && asked.sort == person.sort && asked.text == person.field.asked()
+        })
     }
 
     /// The newest rows there are. They stay on screen until the next ones come.
@@ -356,13 +439,68 @@ pub(in crate::picker) fn answer(
     cancel: &Cancellation,
 ) -> Answer {
     match question {
+        Question::Clue((fact, _, language)) => Answer::Clue(clue(engine, fact, *language, cancel)),
+        Question::Examples((ticket, hash, item)) => Answer::Examples(
+            crate::picker::forms(
+                engine,
+                PickerFormsRequest {
+                    ticket: ticket.clone(),
+                    content_hash: hash.clone(),
+                    item: *item,
+                },
+                cancel.clone(),
+            )
+            .ok(),
+        ),
+        Question::Sample(asked) => Answer::Sample(sample(engine, asked, cancel)),
+        Question::Lookup((query, token)) => {
+            use crate::online::*;
+            if !Disclosure::new(engine, query).is_some_and(|d| d.token() == *token) {
+                return Answer::Lookup(Ok(vec![]));
+            }
+            let request = LookupRequest {
+                identifier: query.clone(),
+                style: None,
+                related: None,
+                cff: None,
+                pdf: None,
+            };
+            Answer::Lookup(
+                picker_lookup(engine, request, Some(token), cancel)
+                    .map(|r| {
+                        r.data
+                            .found
+                            .into_iter()
+                            .map(|f| f.record)
+                            .chain(r.data.choices.into_iter().map(|c| c.record))
+                            .filter(|r| r["title"].as_str().is_some_and(|t| !t.is_empty()))
+                            .map(Arc::new)
+                            .collect()
+                    })
+                    .map_err(|e| crate::catalogue::error(&e, crate::catalogue::Audience::App)),
+            )
+        }
         Question::Rows(asked) => {
             let presentation = SearchPresentation {
                 sort: asked.sort,
                 ..Default::default()
             };
             let found = crate::picker::search(engine, &asked.text, &asked.recent, asked.language, presentation, cancel);
-            Answer::Rows(found.map(|found| Rows::new(asked, found)))
+            Answer::Rows(found.map(|found| {
+                let mut rows = Rows::new(asked, found);
+                if rows.picks.is_empty() && rows.entry.is_none() {
+                    let query = crate::online::outgoing(&asked.text);
+                    if !query.is_empty()
+                        && query.chars().count() <= 300
+                        && crate::online::accepts_text(&query)
+                        && crate::online::lookup_input::offers_row(engine, &query)
+                        && let Some(d) = crate::online::Disclosure::new(engine, &query)
+                    {
+                        rows.disclosure = Some((query, d.token(), d.say(asked.language, "picker-online-sends", &[])));
+                    }
+                }
+                rows
+            }))
         }
         Question::Works(asked) => {
             let read = |kept: &KeptItem| {
@@ -387,9 +525,71 @@ pub(in crate::picker) fn answer(
     }
 }
 
+pub(in crate::picker) fn clue(
+    engine: &Engine,
+    fact: &Fact,
+    language: Language,
+    cancel: &Cancellation,
+) -> Option<PickerRow> {
+    match fact {
+        Fact::Page(page) => {
+            if !engine.matches_reader_page(page, cancel) {
+                return None;
+            }
+            let snapshot = engine.snapshot().ok()?;
+            crate::picker::row(snapshot.get(&page.item)?, language, Default::default())
+        }
+        Fact::Pdf(path) => {
+            let pdf = crate::online::local_pdf_reference(engine, std::path::Path::new(path), cancel).ok()?;
+            // An identifier alone can point to a different version.
+            if !pdf.attached {
+                return None;
+            }
+            let snapshot = engine.snapshot().ok()?;
+            crate::picker::row(snapshot.get(&pdf.existing?.id)?, language, Default::default())
+        }
+        Fact::Browser(url) => {
+            let page = ibis_core::identifier::BrowserPage::read(url)?;
+            crate::picker::row(engine.page_reference(&page)?.as_ref(), language, Default::default())
+        }
+    }
+}
+
+// A menu sample is never published as a ticket.
+fn sample(engine: &Engine, asked: &CitationAsked, cancel: &Cancellation) -> Option<PickerFormatPreviewResult> {
+    let items = asked.cites.iter().map(|Asked(c)| (&c.row, &c.details));
+    let mut draft = crate::picker::citation_draft(items, &asked.format, asked.keep_order && asked.cites.len() > 1);
+    draft.form = asked.form;
+    draft.output_locale.clone_from(&asked.locale);
+    let request = crate::citations::draft_request(draft).ok()?;
+    let prepared = engine.prepare_picker_citation(&request, None, cancel).ok()?;
+    let result = prepared.result();
+    result.copy_content(asked.cites.len())?;
+    Some(PickerFormatPreviewResult {
+        citation: Some(PickerPeekText {
+            label: asked.format.clone(),
+            text: result.text.clone(),
+            display: result.display.clone(),
+            html: result.html.clone(),
+            rtf: result.rtf.clone(),
+        }),
+        entry: crate::picker::render_bibliography(
+            engine,
+            asked.cites.iter().map(|Asked(c)| &c.row),
+            &asked.format,
+            asked.keep_order,
+            asked.locale.as_deref(),
+            asked.language,
+            None,
+        )
+        .map(|b| b.content),
+        sample: None,
+    })
+}
+
 fn write(engine: &Engine, drawn: &mut Entries, asked: &CitationAsked) -> Result<Citation, PickerStatus> {
     let entry = |(index, Asked(cite)): (usize, &Asked)| PickerEntry {
-        locator_kind: crate::picker::session::locator_kind(&cite.row, &cite.details),
+        locator_kind: crate::picker::details::locator_kind(&cite.row, &cite.details),
         row: cite.row.clone(),
         details: cite.details.clone(),
         added: cite.occurrence().is_some(),
@@ -404,6 +604,7 @@ fn write(engine: &Engine, drawn: &mut Entries, asked: &CitationAsked) -> Result<
     let entries: Vec<_> = asked.cites.iter().enumerate().map(entry).collect();
     let items = entries.iter().map(|entry| (&entry.row, &entry.details));
     let mut draft = crate::picker::citation_draft(items, &asked.format, asked.keep_order && entries.len() > 1);
+    draft.form = asked.form;
     draft.output_locale.clone_from(&asked.locale);
     let written = crate::picker::preview(engine, drawn, &entries, draft, &asked.format, asked.language, None)?;
     let prepared = engine
@@ -412,9 +613,23 @@ fn write(engine: &Engine, drawn: &mut Entries, asked: &CitationAsked) -> Result<
         .ok();
     let left_out = |live| {
         let prepared = prepared.as_deref()?;
-        crate::picker::session::left_out(asked.language, prepared, live)
+        crate::picker::details::left_out(asked.language, prepared, live)
     };
+    let add_page = crate::picker::add_page::find(
+        engine,
+        &entries,
+        |items| {
+            let mut draft = crate::picker::citation_draft(items, &asked.format, asked.keep_order && entries.len() > 1);
+            draft.form = asked.form;
+            draft.output_locale.clone_from(&asked.locale);
+            draft
+        },
+        &written.shown,
+        asked.language,
+        None,
+    );
     Ok(Citation {
+        add_page,
         editable: prepared
             .as_ref()
             .is_some_and(|citation| citation.word_citation().is_some()),

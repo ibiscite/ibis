@@ -44,6 +44,7 @@ public sealed partial class WelcomeWindow : Window
     private WelcomeState State { get; set; } = null!;
     private OnboardingPlace Place => Words.Places.First(p => p.Id == State.Place);
     private OnboardingMoment Moment => Words.Moments.First(m => m.Id == State.Moment);
+    internal Action<PickerPracticeOpenRequest>? Practice { get; set; }
     internal bool WaitingForShortcut => !navigating && session.State is { Instruction: PracticeProgress.Opened } && !Rows.Recording;
 
     internal WelcomeWindow(WelcomeSession session, bool firstRun,
@@ -83,7 +84,7 @@ public sealed partial class WelcomeWindow : Window
 
     private async void Step(WelcomeAction action, bool fromPicker = false)
     {
-        if (Rows.IsClosed || saving || (!fromPicker && navigating))
+        if (Rows.IsClosed || saving || (!fromPicker && (navigating || !Content.IsHitTestVisible)))
             return;
         if (!fromPicker)
             navigating = true;
@@ -128,8 +129,8 @@ public sealed partial class WelcomeWindow : Window
         switch (reply.Effect)
         {
             case WelcomeEffect.Practice:
-                // The practice comes back with the new picker. Until then its page goes on, never into a dead end.
-                Progress(new WelcomeActionSkip());
+                Practice?.Invoke(new(SettingsDeclaration.Language, Output: State.Output,
+                    Words: Moment.Instructions.FirstOrDefault(i => i.Event == PracticeProgress.Typed)?.Key));
                 return;
             case WelcomeEffect.Finish:
                 saving = true;
@@ -353,6 +354,11 @@ public sealed partial class WelcomeWindow : Window
 
     private void WelcomeKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        if (!Content.IsHitTestVisible)
+        {
+            args.Handled = true;
+            return;
+        }
         if (Rows.LibraryMenuOpen || Rows.DialogOpen || Rows.Recording || Styles.IsDropDownOpen)
             return;
         if (args.Key == VirtualKey.Escape)

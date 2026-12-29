@@ -43,7 +43,7 @@ impl Fixture {
             &self.settings,
             Some(app),
             "Invented untrusted name",
-            AddReference::Library {
+            AddReference {
                 library: None,
                 identifier: None,
                 fields,
@@ -416,7 +416,7 @@ fn an_identifier_alone_is_refused_for_what_its_lookup_found() {
                 &fixture.settings,
                 Some("codex"),
                 "Invented app",
-                AddReference::Library {
+                AddReference {
                     library: None,
                     identifier: Some(identifier.into()),
                     fields: Map::new(),
@@ -462,7 +462,6 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
     .clone();
     let target = Destination::Bibtex {
         file: bib::target(Chosen::saved(&bib.canonicalize().unwrap())).unwrap(),
-        project: None,
     };
     let add = |review| {
         engine.add(
@@ -509,7 +508,7 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
             &settings,
             Some("codex"),
             "Invented app",
-            AddReference::Library {
+            AddReference {
                 library: None,
                 identifier: None,
                 fields: fields.clone(),
@@ -1041,7 +1040,7 @@ fn an_addition_beside_repeated_keys_is_the_only_change_shown() {
 fn an_ai_app_hears_that_a_paper_is_there_without_a_lookup() {
     let fixture = messy(MESSY);
     let ask = |identifier: &str| {
-        let request = AddReference::Library {
+        let request = AddReference {
             library: None,
             identifier: Some(identifier.into()),
             fields: Map::new(),
@@ -1591,9 +1590,14 @@ fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
     let theirs = format!("{before}\n@book{{theirs,title={{A Quiet Save}}}}\n");
     let aside = {
         let print = |text: &str| Fingerprint::of_bytes(text.as_bytes());
-        change::aside(&path, &print(&before), &print(&after)).unwrap()
+        crate::logbook::file::aside(&path, &print(&before), &print(&after)).unwrap()
     };
-    for (came_out, kept) in [(&before, false), (&theirs, true)] {
+    let newer = format!("{theirs}% Saved again\n");
+    for (came_out, now, ends, kept) in [
+        (&before, &after, &after, false),
+        (&theirs, &after, &theirs, false),
+        (&theirs, &newer, &newer, true),
+    ] {
         fs::write(&path, &before).unwrap();
         let file = bib::target(crate::chosen::Chosen::saved(&path)).unwrap();
         let plan = change::Plan::edit(&file, &before, &after);
@@ -1602,6 +1606,7 @@ fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
         drop(locked);
         // As it stood when Ibis stopped.
         fs::write(&aside, came_out).unwrap();
+        fs::write(&path, now).unwrap();
         let folder = fs::read_dir(store.dir()).unwrap();
         for note in folder.flatten().map(|note| note.path()) {
             let name = note
@@ -1616,7 +1621,7 @@ fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
         let other = path.with_file_name("lanterns (other save 1).bib");
         assert_eq!(told.contains("other save 1"), kept, "{told}");
         assert_eq!(fs::read_to_string(other).ok(), kept.then(|| theirs.clone()));
-        assert_eq!(fs::read_to_string(&path).unwrap(), after);
+        assert_eq!(fs::read_to_string(&path).unwrap(), *ends);
         assert!(!aside.exists());
     }
 }

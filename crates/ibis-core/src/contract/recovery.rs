@@ -278,7 +278,7 @@ impl EngineError {
                 | ErrorReason::OnlinePdf
                 | ErrorReason::ImportFormat => R::EditInput,
                 ErrorReason::OnlineZotero => R::OpenZotero,
-                ErrorReason::AiAddingDisabled | ErrorReason::ZoteroAddAuthorization | ErrorReason::UploadSignIn => {
+                ErrorReason::AiAddingDisabled | ErrorReason::ZoteroAddAuthorization | ErrorReason::TokenRefused => {
                     R::ReviewSettings
                 }
                 ErrorReason::AdditionDuplicate | ErrorReason::ReferenceGone => R::SearchReferences,

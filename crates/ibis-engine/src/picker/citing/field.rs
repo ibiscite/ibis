@@ -59,10 +59,19 @@ pub(in crate::picker) struct Pick {
 
 fn search_words(text: &str, language: Language) -> String {
     let labels = crate::picker::locator_labels(language);
-    crate::picker::session::detail_words(text, &labels).trim().to_owned()
+    crate::picker::details::detail_words(text, &labels).trim().to_owned()
 }
 
 impl Field {
+    pub fn restart(&mut self) {
+        self.number = 0;
+        for part in &mut self.parts {
+            if let Some(Choice::Chosen { at, .. }) = &mut part.choice {
+                *at = None;
+            }
+        }
+    }
+
     pub fn number(&self) -> u64 {
         self.number
     }

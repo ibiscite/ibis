@@ -8,7 +8,7 @@ namespace IbisPicker;
 internal sealed record PasteTarget(string App, string? Identity, string? Name, string? Site, CopyReason? Refusal);
 
 /// <summary>One showing's capture: its generation, and the app to paste into when there was one.</summary>
-internal sealed record NativeCapture(ulong Generation, PasteTarget? Target, nint Window, string? Selection = null);
+internal sealed record NativeCapture(ulong Generation, PasteTarget? Target, nint Window, string? Selection = null, string? Browser = null);
 
 // The Win32 effects live in Rust (crates/ibis-native-ffi/src/windows.rs): the
 // capture, the checked clipboard write and the one Ctrl+V. The engine decides
@@ -38,7 +38,7 @@ internal static class NativePaste
                     CopyReasonConverter.Parse(Read("refusal"))) : null;
             nint window = root.TryGetProperty("window", out var handle) && handle.TryGetUInt64(out ulong raw)
                 ? unchecked((nint)raw) : 0;
-            return new NativeCapture(value, target, window, Read("selection"));
+            return new NativeCapture(value, target, window, Read("selection"), Read("browser"));
         }
         catch (JsonException)
         {
@@ -61,8 +61,8 @@ internal static class NativePaste
     /// replaced.</summary>
     internal static void Pressed(nint picker, ulong press) => ibis_native_pressed((nuint)picker, press);
 
-    /// <summary>Before asking the engine for the citation: freeze the target of the showing the picker opened for, and
-    /// start the paste's deadline. Returns the request for
+    /// <summary>Freeze the target of the showing the picker opened for and start the native paste deadline.
+    /// Returns the request for
     /// <see cref="WriteAsync"/>; a capture a later showing replaced only copies.</summary>
     internal static uint Begin(NativeCapture? openedFor, ulong press) => ibis_native_begin(openedFor?.Generation ?? 0, press);
 

@@ -341,39 +341,6 @@ fn an_unread_library_leaves_the_owner_open() {
 }
 
 #[test]
-fn removed_work_keeps_its_prefix_when_cited_from_the_reader() {
-    use crate::picker::tests::{act, session};
-    use serde_json::json;
-
-    let f = Fixture::new("@book{a,title={Wind},author={Vale, Ada},year={2024},file={loose.pdf}}");
-    let mut picker = session(&f.engine, "apa");
-    let found = act(&mut picker, &f.engine, json!({"intent":"type","query":"see vale"}));
-    let toggle = json!({"intent":"toggle","item":found.highlight});
-    act(&mut picker, &f.engine, toggle.clone());
-    act(&mut picker, &f.engine, toggle);
-    let target = PreviewTarget::Item {
-        item: ItemSelector::Key("a".into()),
-        attachment: None,
-    };
-    let (source, revision, _) = f.engine.preview_snapshot(target, &Cancellation::default()).unwrap();
-    let mut view = f.view();
-    let info = Arc::make_mut(view.info.as_mut().unwrap());
-    (info.source, info.revision) = (source, revision);
-    let mut cx = f.context();
-    cx.picker = Some(&mut picker);
-    let mut cite = Act::new(1, Action::Cite);
-    cite.pages = Some(PreviewPageField {
-        text: "17".into(),
-        filled: Some(String::new()),
-    });
-    view.act(cite, &mut cx).unwrap();
-    let sent = act(&mut picker, &f.engine, json!({"intent":"enter","run_action":true}));
-    assert!(sent.deliver.is_some());
-    assert_eq!(sent.citation[0].note.as_deref(), Some("p. 17"));
-    assert_eq!(sent.citation[0].details.prefix.as_deref(), Some("see"));
-}
-
-#[test]
 fn an_answer_holds_for_every_copy_of_a_pdf_until_two_places_disagree() {
     let f = Fixture::new("@book{a,title={Reed Lamps}}\n@book{b,title={Fen Harbors}}");
     let linked = |mut view: View| match f.prepare(&mut view, &f.context(), true) {
@@ -650,14 +617,10 @@ fn a_restored_zotero_link_reveals_its_item() {
     let external = f.confirm(&mut first);
     zotero("Invented Tides", &f.engine);
     let mut view = zotero_view(&f, title.clone());
-    let Reply::Linked {
-        reference,
-        zotero: true,
-        ..
-    } = f.prepare(&mut view, &f.context(), true)
-    else {
+    let Reply::Linked { reference, menu, .. } = f.prepare(&mut view, &f.context(), true) else {
         panic!()
     };
+    assert!(menu.iter().any(|row| row.action == Action::Zotero));
     assert_eq!(reference, external);
     let reply = view.act(Act::new(1, Action::Zotero), &mut f.context()).unwrap();
     assert!(

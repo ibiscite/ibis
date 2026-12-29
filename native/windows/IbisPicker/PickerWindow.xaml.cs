@@ -44,6 +44,8 @@ public sealed partial class PickerWindow : Window
     private PickerScene? scene;
     // News of an opening can overtake the answer that names it.
     private readonly List<Event> early = [];
+    private readonly List<string> initialTyping = [];
+    private PickerTouch? openingFact;
     private ulong typed;
     // The search text the engine knows: what was sent last, or what it put there itself.
     private string fieldText = "";
@@ -106,7 +108,10 @@ public sealed partial class PickerWindow : Window
         active = activated;
         // ReturnFocus can deactivate synchronously or after Hide. A pinned picker may never hide.
         if (active)
+        {
             handingOff = leftWindow = false;
+            if (suspended) ReportFront(false);
+        }
         // WM_ACTIVATEAPP distinguishes leaving Ibis from moving to Preview,
         // even while GetForegroundWindow still reports no window.
         else if (popupSubclass is null)
@@ -194,6 +199,7 @@ public sealed partial class PickerWindow : Window
         try
         {
             engine = SettingsDeclaration.OpenEngine();
+            replies = new();
             Subscribe(engine);
             var origin = engine;
             origin.Changed += change => dispatcher.TryEnqueue(() => Heard(origin, change));
@@ -246,7 +252,6 @@ public sealed partial class PickerWindow : Window
         string? editor = editorRequest;
         long source = libraryRevision;
         opening = true;
-        early.Clear();
         try
         {
             // Keep this showing's identity on a library reload. A new
@@ -290,11 +295,10 @@ public sealed partial class PickerWindow : Window
         opening = false;
         if (editor is not null)
         {
-            if (editor != editorRequest)
-                return;
-            if (opened is null)
+            if (editor != editorRequest || opened is null)
             {
-                HidePopup();
+                ResetScene();
+                if (editor == editorRequest) HidePopup();
                 return;
             }
         }
@@ -309,6 +313,13 @@ public sealed partial class PickerWindow : Window
         else if (opened is not null)
         {
             ConfirmOpening(opened);
+            if (summoned && demo is null && editor is null && writerToken is null && !captureSuperseded)
+            {
+                openingFact = previewWindows.FirstOrDefault(w => WinRT.Interop.WindowNative.GetWindowHandle(w) == targetWindow)?.ReaderPage is { } page
+                    ? new PickerTouchPage(page) : captured is { Target: not null, Selection: { Length: > 0 } selection }
+                    ? new PickerTouchSelected(selection) : openedChoice?.Enabled is true && captured is { Target: not null, Browser: { Length: > 0 } url }
+                    ? new PickerTouchBrowser(url) : null;
+            }
             SetAppearance(opened.Appearance);
             SetAccent(opened.Accent);
             ApplyLook(opened.TextSize, opened.Density);
@@ -322,6 +333,7 @@ public sealed partial class PickerWindow : Window
         }
         else
         {
+            ResetScene();
             openedLibrary = null;
             SetStatus(problem ?? "");
         }
@@ -336,6 +348,9 @@ public sealed partial class PickerWindow : Window
     private void Opened(PickerEngine client, ulong revision)
     {
         session = revision;
+        foreach (string text in initialTyping)
+            SendText(text);
+        initialTyping.Clear();
         Type();
         var news = early.ToArray();
         early.Clear();
@@ -401,7 +416,7 @@ public sealed partial class PickerWindow : Window
 
     private void ReloadLibrary()
     {
-        if (opening || !EnsureEngine())
+        if (practice is not null || opening || !EnsureEngine())
             return;
 
         BeginLibraryOpen();
@@ -429,45 +444,70 @@ public sealed partial class PickerWindow : Window
         Search.Select(text.Length, 0);
     }
 
-    private void CompositionStarted(TextBox sender, TextCompositionStartedEventArgs args) => composing = true;
+    private void CompositionStarted(TextBox sender, TextCompositionStartedEventArgs args)
+    {
+        composing = true;
+        CancelDelivery();
+        Press(new PickerTouchComposing());
+    }
 
     // The committed text searches once the composition ends; TextChanged may come before or after.
     private void CompositionEnded(TextBox sender, TextCompositionEndedEventArgs args)
     {
         composing = false;
-        dispatcher.TryEnqueue(Type);
+        dispatcher.TryEnqueue(() =>
+        {
+            Type();
+            SendFilter();
+            if (scene is { } current) SetField(current.Field);
+        });
     }
 
-    private void QueryChanged(object sender, TextChangedEventArgs args) => Type();
+    private void QueryChanged(TextBox sender, TextBoxTextChangingEventArgs args) => Type();
 
     /// <summary>Only committed text is sent, so half-typed readings never flash results.</summary>
     private void Type()
     {
-        if (composing || session == 0 || Search.Text == fieldText)
+        if (composing) return;
+        if (session == 0)
+        {
+            if (opening && Search.Text != (initialTyping.LastOrDefault() ?? ""))
+                initialTyping.Add(Search.Text);
             return;
-        fieldText = Search.Text;
+        }
+        if (Search.Text != fieldText) SendText(Search.Text);
+    }
+
+    private void SendText(string text)
+    {
+        fieldText = text;
+        lastTap = null;
         remark = null;
         CancelResultAnnouncement();
         Tell(EngineMethods.PickerTyped, new PickerTyped(++typed, session, fieldText));
+        if (practice is not null && !practiceTyped && text.Length > 0)
+        {
+            practiceTyped = true;
+            welcomeWindow?.Progress(new WelcomeActionTyped());
+        }
     }
 
-    /// <summary>Something was pressed on the scene the person sees.</summary>
-    private void Press(PickerTouch what)
+    private readonly record struct Gesture(ulong Opening, ulong Scene, PickerGuard? Guard);
+    private Gesture? Drawn() => scene is { } shown ? new(shown.Opening, shown.Number, CaptureGuard()) : null;
+
+    private void Press(PickerTouch what) => Press(Drawn(), what);
+
+    private void Press(Gesture? start, PickerTouch what)
     {
-        if (session == 0 || scene is not { } shown)
-            return;
-        // A key can arrive after the text changes but before TextChanged.
+        if (start is not { } at || session == 0 || at.Opening != session) return;
         Type();
         remark = null;
-        Tell(EngineMethods.PickerPress, new PickerPress(session, shown.Number, what));
+        Tell(EngineMethods.PickerPress, new PickerPress(at.Opening, at.Scene, what, ClipboardGuard: at.Guard?.Value));
+        if (scene?.Number == at.Scene && what is PickerTouchButton button && Named(button.Id)?.Off is { } reason)
+            SetStatus(reason);
     }
 
-    private void PressButton(string id, PickerSpot? on = null, bool stops = false)
-    {
-        if (!stops)
-            BeginPress();
-        Press(new PickerTouchButton(id, on));
-    }
+    private void PressButton(string id, PickerSpot? on = null) => Press(new PickerTouchButton(id, on));
 
     private void Tell<T>(EngineMethod<T, PickerHeard> method, T message)
     {
@@ -485,7 +525,10 @@ public sealed partial class PickerWindow : Window
         catch (PickerRequestException refusal)
         {
             if (client == engine && !closing.IsCancellationRequested)
-                SetStatus(refusal.Error.Text);
+            {
+                if (refusal.ClosesConnection) ShowFailure();
+                else SetStatus(refusal.Error.Text);
+            }
         }
         catch (Exception error) when (IsEngineError(error))
         {
@@ -498,15 +541,14 @@ public sealed partial class PickerWindow : Window
     {
         if (!ReferenceEquals(engine, origin) || closing.IsCancellationRequested)
             return;
-        if (session == 0)
+        if (opening && change is EventScene or EventTask)
         {
-            if (opening && change is EventScene or EventTask)
-                early.Add(change);
+            early.Add(change);
             return;
         }
         switch (change)
         {
-            case EventScene { Scene: var next } when next.Opening == session && next.Number > (scene?.Number ?? 0):
+            case EventScene { Scene: var next } when session != 0 && next.Opening == session && (scene is null || next.Number > scene.Number):
                 Draw(next);
                 break;
             case EventTask { Task: var news }:
@@ -518,11 +560,10 @@ public sealed partial class PickerWindow : Window
     private void FocusPicker()
     {
         // Focus set on open shows no keyboard ring until a key is used.
-        if (Search.FocusState == FocusState.Unfocused)
-            Search.Focus(FocusState.Programmatic);
+        var field = scene?.Panel is PickerPanelMenu ? MenuFilter : Search;
+        if (field.FocusState == FocusState.Unfocused)
+            field.Focus(FocusState.Programmatic);
     }
-
-    private bool PickerHasFocus => active || OwnWindowActive(GetForegroundWindow());
 
     /// <summary>Openings, settings and the reader's requests, one after another. Typing and presses never wait here.</summary>
     private async void Enqueue(Func<PickerEngine, Task> turn)
@@ -589,6 +630,12 @@ public sealed partial class PickerWindow : Window
         session = typed = 0;
         opening = false;
         scene = null;
+        CancelDelivery();
+        openingFact = null;
+        suspended = false;
+        initialTyping.Clear();
+        if (engine is { } client)
+            foreach (var task in early.OfType<EventTask>()) Carry(client, task.Task);
         early.Clear();
         fieldText = "";
         appliedText = null;
@@ -613,7 +660,7 @@ public sealed partial class PickerWindow : Window
         tasks.Clear();
         libraryRevision++;
         CancelDelivery();
-        ResetScene();
+        if (!EndPractice()) ResetScene();
         SetStatus(SettingsDeclaration.Text("disconnected"));
         ShowSettingsReadProblem(SettingsDeclaration.Text("disconnected"));
     }

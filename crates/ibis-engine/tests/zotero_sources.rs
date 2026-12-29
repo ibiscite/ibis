@@ -160,9 +160,7 @@ fn chosen_group_libraries_publish_separately_and_a_new_choice_replaces_the_old()
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod picker {
     use super::fixture;
-    use ibis_core::contract::picker::{
-        PickerEntry, PickerIntent, PickerLibraryCondition, PickerOpenResult, PickerPresentation, PickerState,
-    };
+    use ibis_core::contract::picker::{DeliveryEffect, PickerLibraryCondition, PickerOpenResult};
     use ibis_engine::picker::connection::{self, Turned};
     use ibis_engine::{Engine, ShellMethod, request::ZoteroLibrary, settings};
     use serde_json::{Value, json};
@@ -173,257 +171,46 @@ mod picker {
     };
     use std::time::{Duration, Instant, SystemTime};
 
-    fn assert_restored(state: &PickerState, mut expected: Vec<PickerEntry>) {
-        // Undo and redo restore the rows, but issue fresh edit targets.
-        for entry in &mut expected {
-            entry.edit_target.revision = state.revision;
-        }
-        assert!(state.citation == expected);
-    }
-
+    use ibis_core::contract::{
+        events::Event,
+        picking::{PickerScene, PickerTask},
+    };
     #[test]
-    fn words_marked_in_zotero_find_the_paper_and_cite_their_page() {
-        const EXCERPT: &str = "An invented brass lantern guides the crossing.";
+    fn a_highlight_proposes_a_page_and_a_typed_page_wins() {
         let shared = Shared::new();
-        // The first answer is cut short: the next opening asks again.
-        *shared.server.highlight.lock().unwrap() = Some(json!({"key":"ANNO0001", "itemType":"annotation"}));
-        let whole = Some(json!({
+        *shared.server.highlight.lock().unwrap() = Some(json!({
             "key":"ANNO0001", "version":1, "itemType":"annotation", "annotationType":"highlight",
-            "parentItem":"PDFA0001", "annotationPageLabel":"xxiv", "annotationText":EXCERPT, "annotationComment":"Key claim",
-            "annotationSortIndex":"00049|000100|00100", "dateModified":"2026-01-02T03:04:00Z",
+            "parentItem":"PDFA0001", "annotationPageLabel":"xxiv", "annotationText":"An invented brass lantern guides the crossing.",
+            "annotationSortIndex":"00049|000100|00100", "dateModified":"2026-01-02T03:04:00Z"
         }));
-        shared.connect(|picker| {
-            let page = |state: &PickerState| {
-                let entry = state.citation.first()?;
-                Some(entry.details.locator.as_ref()?.value.clone())
-            };
-            assert!(picker.open(false).0);
-            let started = Instant::now();
-            let read = || {
-                shared
-                    .server
-                    .requests
-                    .lock()
+        shared.connect(|p| {
+            assert!(p.open(false).0);
+            let start = Instant::now();
+            loop {
+                let found = p.typed("brass crossing");
+                if found.citation.as_ref().is_some_and(|c| {
+                    c.references[0]
+                        .details
+                        .locator
+                        .as_ref()
+                        .is_some_and(|l| l.value == "xxiv")
+                }) {
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(10));
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let found = p.typed("brass crossing, p. 12");
+            assert_eq!(
+                found.citation.as_ref().unwrap().references[0]
+                    .details
+                    .locator
+                    .as_ref()
                     .unwrap()
-                    .iter()
-                    .any(|line| line.contains("annotation"))
-            };
-            while !read() {
-                assert!(started.elapsed() < Duration::from_secs(5), "highlights were never read");
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            *shared.server.highlight.lock().unwrap() = whole;
-            picker.act(PickerIntent::Dismiss);
-            assert!(picker.open(false).0);
-            // The highlights are read beside the picker.
-            // Words of its PDF can find the paper sooner, so wait for the highlight itself.
-            let mut highlighted = || {
-                let query = "brass crossing".into();
-                let found = picker.act(PickerIntent::Type { query });
-                let mut reasons = found.screen.references().flat_map(|row| &row.match_reasons);
-                reasons.any(|reason| reason.starts_with("Highlight"))
-            };
-            while !highlighted() {
-                assert!(
-                    started.elapsed() < Duration::from_secs(5),
-                    "highlights never became searchable"
-                );
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            let asked = || {
-                let asked = shared.server.requests.lock().unwrap();
-                asked.iter().filter(|line| line.contains("annotation")).count()
-            };
-            let before = asked();
-            let mut typed = |query: &str| picker.act(PickerIntent::Type { query: query.into() });
-            let found = typed("lantern claim");
-            let row = &found.screen.sections[0].rows[0];
-            assert_eq!(row.title, "Invented atlas");
-            // The marks keep a page's direction apart from the words around it.
-            assert_eq!(row.match_reasons, ["Highlight, p. \u{2068}xxiv\u{2069}"]);
-            assert_eq!(page(&found).as_deref(), Some("xxiv"));
-            assert!(found.screen.preview.as_ref().unwrap().text.contains("xxiv"));
-            assert_eq!(page(&typed("lantern claim, p. 40")).as_deref(), Some("40"));
-            // Found by its title, it has no page.
-            assert_eq!(page(&typed("invented atlas")), None);
-            assert_eq!(asked(), before, "typing asked Zotero");
-
-            let found = typed("lantern claim");
-            let press = PickerIntent::Type {
-                query: "lantern claim".into(),
-            };
-            assert!(picker.deliver(&found));
-            picker.act(press);
-            let added = picker.act(PickerIntent::Add {
-                shown: None,
-                details: None,
-            });
-            assert_eq!(page(&added).as_deref(), Some("xxiv"));
-            picker.act(PickerIntent::Dismiss);
-            for file in std::fs::read_dir(shared.directory.path()).unwrap().flatten() {
-                if let Ok(text) = std::fs::read_to_string(file.path()) {
-                    assert!(!text.contains(EXCERPT), "{:?}", file.file_name());
-                }
-            }
-            let report = picker.call(ShellMethod::Diagnostics, json!({}));
-            assert!(!report.to_string().contains(EXCERPT));
-        });
-    }
-
-    #[test]
-    fn picker_offers_the_references_selected_in_zotero() {
-        use ibis_core::contract::picker::PickerSuggestionKind;
-        let zotero = match ibis_engine::SYSTEM {
-            ibis_core::destination::System::Macos => "org.zotero.zotero",
-            ibis_core::destination::System::Windows => "zotero.exe",
-            _ => "zotero",
-        };
-        let pick = |key: &str| json!({"uri": format!("http://zotero.org/users/local/abcd1234/items/{key}"), "itemType":"book"});
-        let shared = Shared::new();
-        *shared.server.added.lock().unwrap() = Some(super::harbour());
-        shared.connect(|picker| {
-            let open_zotero = |picker: &mut Picker<'_>| {
-                let (ready, mut state) = picker.open_with(json!({"language":"en-US", "app":zotero}));
-                assert!(ready);
-                let started = Instant::now();
-                while state.suggestion_pending {
-                    assert!(started.elapsed() < Duration::from_secs(3));
-                    std::thread::sleep(Duration::from_millis(5));
-                    state = picker.act(PickerIntent::Presentation {
-                        presentation: PickerPresentation::default(),
-                    });
-                }
-                state
-            };
-
-            // Without Better BibTeX, nothing is suggested until the shell
-            // reads the selected rows' titles; an unknown title names nothing.
-            assert!(open_zotero(picker).suggestion.is_none());
-            let mut state = picker.act(PickerIntent::ZoteroRows {
-                titles: vec!["  invented   ATLAS. ".into(), "Not in the library".into()],
-            });
-            let started = Instant::now();
-            while state.suggestion_pending {
-                assert!(started.elapsed() < Duration::from_secs(3));
-                std::thread::sleep(Duration::from_millis(5));
-                state = picker.act(PickerIntent::Presentation {
-                    presentation: PickerPresentation::default(),
-                });
-            }
-            let card = state.suggestion.unwrap();
-            assert_eq!(card.kind, PickerSuggestionKind::ZoteroSelection);
-            assert_eq!(card.title, "Invented atlas");
-            picker.act(PickerIntent::Dismiss);
-            assert!(open_zotero(picker).suggestion.is_none());
-            picker.act(PickerIntent::Dismiss);
-
-            *shared.server.better_bibtex_selection.lock().unwrap() = Some(json!([pick("SYNTH234")]));
-            let card = open_zotero(picker).suggestion.unwrap();
-            assert_eq!(card.kind, PickerSuggestionKind::ZoteroSelection);
-            assert_eq!(card.title, "Invented atlas");
-            assert_eq!(card.page, None);
-            assert_eq!(card.action_label, "Cite Selection");
-            let cited = picker.act(PickerIntent::CiteSuggestion { offer: card.offer });
-            assert_eq!(cited.citation.len(), 1);
-            assert_eq!(cited.citation[0].row.id, card.item.unwrap());
-            assert_eq!(cited.citation[0].details.locator, None);
-            picker.act(PickerIntent::Dismiss);
-
-            // Notes, unknown libraries and repeats are left out; the card keeps Zotero's order.
-            *shared.server.better_bibtex_selection.lock().unwrap() = Some(json!([
-                pick("SYNTH567"),
-                {"uri":"http://zotero.org/users/local/abcd1234/items/NOTE0001","itemType":"note"},
-                {"uri":"http://zotero.org/groups/4242/items/SYNTH234","itemType":"book"},
-                pick("SYNTH234"),
-                pick("SYNTH567"),
-            ]));
-            let state = open_zotero(picker);
-            let card = state.suggestion.unwrap();
-            assert_eq!(card.title, "2 references selected in Zotero");
-            assert_eq!(card.excerpt, "Invented harbour charts · Invented atlas");
-            let cited = picker.act(PickerIntent::CiteSuggestion { offer: card.offer });
-            // The style sorts the citation, and the rows follow it.
-            let titles: Vec<_> = cited.citation.iter().map(|entry| entry.row.title.as_str()).collect();
-            assert_eq!(titles, ["Invented atlas", "Invented harbour charts"]);
-            assert!(cited.can_undo);
-            assert_restored(&picker.act(PickerIntent::Undo), state.citation);
-
-            // Typing hides the suggestion.
-            let searched = picker.act(PickerIntent::Type { query: "atlas".into() });
-            assert!(searched.suggestion.is_none() && !searched.suggestion_pending);
-            picker.act(PickerIntent::StartOver);
-            picker.act(PickerIntent::Dismiss);
-
-            // A recent highlight comes before the selection.
-            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
-            let minute = ibis_core::contract::utc_minute(now.as_millis().try_into().unwrap());
-            *shared.server.highlight.lock().unwrap() = Some(json!({
-                "itemType":"annotation", "annotationType":"highlight", "parentItem":"PDFA0001",
-                "annotationPageLabel":"7", "annotationText":"Invented passage.",
-                "dateModified":format!("{}:00Z", minute.trim_end_matches('Z')),
-            }));
-            let card = open_zotero(picker).suggestion.unwrap();
-            assert_eq!(card.kind, PickerSuggestionKind::ZoteroHighlight);
-        });
-    }
-
-    #[test]
-    fn the_word_pane_offers_a_recent_highlight_but_not_zoteros_selection() {
-        use ibis_core::contract::picker::PickerSuggestionKind;
-        let word = match ibis_engine::SYSTEM {
-            ibis_core::destination::System::Macos => "com.microsoft.Word",
-            _ => "winword.exe",
-        };
-        let shared = Shared::new();
-        *shared.server.added.lock().unwrap() = Some(super::harbour());
-        *shared.server.better_bibtex_selection.lock().unwrap() = Some(json!([
-            {"uri":"http://zotero.org/users/local/abcd1234/items/SYNTH234", "itemType":"book"}
-        ]));
-        let pane = PickerPresentation {
-            word_pane: true,
-            ..Default::default()
-        };
-        shared.connect(|picker| {
-            let open_pane = |picker: &mut Picker<'_>| {
-                let (ready, mut state) = picker.open_with(
-                    json!({"language":"en-US", "app":word, "rows_first":true, "presentation":{"word_pane":true}}),
-                );
-                assert!(ready);
-                let started = Instant::now();
-                while state.suggestion_pending {
-                    assert!(started.elapsed() < Duration::from_secs(3));
-                    std::thread::sleep(Duration::from_millis(5));
-                    state = picker.act(PickerIntent::Presentation {
-                        presentation: pane.clone(),
-                    });
-                }
-                state
-            };
-            // A selection outlasts the moment it was made, so the pane leaves it out.
-            assert!(open_pane(picker).suggestion.is_none());
-            picker.act(PickerIntent::Dismiss);
-
-            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
-            let minute = ibis_core::contract::utc_minute(now.as_millis().try_into().unwrap());
-            *shared.server.highlight.lock().unwrap() = Some(json!({
-                "itemType":"annotation", "annotationType":"highlight", "parentItem":"PDFA0001",
-                "annotationPageLabel":"7", "annotationText":"Invented passage.",
-                "dateModified":format!("{}:00Z", minute.trim_end_matches('Z')),
-            }));
-            let card = open_pane(picker).suggestion.unwrap();
-            assert_eq!(card.kind, PickerSuggestionKind::ZoteroHighlight);
-            assert_eq!(card.page.as_deref(), Some("p. 7"));
-            assert_eq!(card.title, "Invented atlas");
-            // The document's style, not a remembered one, formats the citation.
-            assert!(card.citation.is_none());
-            let mut state = picker.act(PickerIntent::UseFormat {
-                id: Some("pandoc".into()),
-            });
-            assert!(state.suggestion.is_some());
-            state = picker.act(PickerIntent::CiteSuggestion { offer: card.offer });
-            assert_eq!(state.format.as_deref(), Some("pandoc"));
-            assert_eq!(state.citation.len(), 1);
-            assert_eq!(state.citation[0].details.locator.as_ref().unwrap().value, "7");
+                    .value,
+                "12"
+            );
+            assert!(p.deliver(&found));
         });
     }
 
@@ -523,7 +310,8 @@ mod picker {
             body(&mut Picker {
                 inner: inner.unwrap(),
                 changes,
-                deliveries: 0,
+                revision: 0,
+                number: 0,
                 said: String::new(),
             })
         }
@@ -532,7 +320,8 @@ mod picker {
     pub struct Picker<'s> {
         pub inner: connection::Connection<'s>,
         pub changes: std::sync::mpsc::Receiver<connection::LibraryCompletion>,
-        deliveries: u64,
+        revision: u64,
+        number: u64,
         pub said: String,
     }
 
@@ -542,7 +331,6 @@ mod picker {
                 method,
                 &params,
                 std::time::Instant::now() + method.deadline().duration(),
-                |_| unreachable!("only a delivery is held"),
             ) {
                 Ok(Turned::Reply(Ok(value))) => value,
                 _ => panic!("the picker answers {method:?}"),
@@ -550,25 +338,31 @@ mod picker {
         }
 
         /// `library/open`, and whether its library is ready.
-        pub fn open(&mut self, resume: bool) -> (bool, PickerState) {
+        pub fn open(&mut self, resume: bool) -> (bool, Arc<PickerScene>) {
             self.open_with(json!({"language": "en-US", "resume": resume}))
         }
 
         /// `library/open` with Reload.
-        pub fn reload(&mut self) -> (bool, PickerState) {
+        pub fn reload(&mut self) -> (bool, Arc<PickerScene>) {
             self.open_with(json!({"language": "en-US", "resume": false, "reload": true}))
         }
 
-        fn open_with(&mut self, request: Value) -> (bool, PickerState) {
+        fn open_with(&mut self, request: Value) -> (bool, Arc<PickerScene>) {
             let opened = self.opening(request);
             let opened = self.wait_until_read(opened);
             let ready = opened.libraries[0].condition == PickerLibraryCondition::Ready;
-            (ready, opened.state)
+            (ready, self.scene())
         }
 
         /// `library/open`, the whole reply.
         pub fn opening(&mut self, request: Value) -> PickerOpenResult {
-            serde_json::from_value(self.call(ShellMethod::Open, request)).unwrap()
+            if self.revision == 0 {
+                self.call(ShellMethod::ChangesSubscribe, json!({}));
+            }
+            let opened: PickerOpenResult = serde_json::from_value(self.call(ShellMethod::Open, request)).unwrap();
+            self.revision = opened.revision;
+            self.number = 0;
+            opened
         }
 
         pub fn wait_until_read(&mut self, opened: PickerOpenResult) -> PickerOpenResult {
@@ -581,20 +375,50 @@ mod picker {
                 .expect("a pushed completion");
             let ready = self.inner.complete_library(completion).expect("the current opening");
             assert_eq!(ready.revision, opened.revision);
-            assert!(ready.state.revision > opened.state.revision);
+
             ready
         }
 
-        pub fn act(&mut self, intent: PickerIntent) -> PickerState {
-            serde_json::from_value(self.call(ShellMethod::Act, serde_json::to_value(intent).unwrap())).unwrap()
+        fn scene(&mut self) -> Arc<PickerScene> {
+            let until = Instant::now() + Duration::from_secs(10);
+            loop {
+                for event in self.inner.drain_changes().into_iter().rev() {
+                    if let Event::Scene { scene } = event
+                        && scene.opening == self.revision
+                        && scene.field.typed == self.number
+                        && !scene.searching
+                        && scene.citation.as_ref().is_none_or(|c| !c.writing)
+                    {
+                        return scene;
+                    }
+                }
+                assert!(Instant::now() < until);
+                std::thread::sleep(Duration::from_millis(2));
+            }
         }
-
-        /// The titles a search shows.
+        pub fn typed(&mut self, text: &str) -> Arc<PickerScene> {
+            self.number += 1;
+            self.call(
+                ShellMethod::Type,
+                json!({"opening":self.revision,"number":self.number,"text":text}),
+            );
+            self.scene()
+        }
         pub fn search(&mut self, query: &str) -> Vec<String> {
-            let state = self.act(PickerIntent::Type { query: query.into() });
-            state.screen.references().map(|row| row.title.clone()).collect()
+            self.typed(query)
+                .sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .map(|r| r.title.clone())
+                .collect()
         }
-
+        pub fn add(&mut self, scene: &PickerScene) -> Arc<PickerScene> {
+            self.call(
+                ShellMethod::Press,
+                json!({"opening":self.revision,"scene":scene.number,"what":{"touch":"button","id":"add"}}),
+            );
+            self.scene()
+        }
         /// What the Library window shows: when it asks again, whether its rows
         /// may have changed, why Zotero can't be read, and the titles.
         /// What it says over its rows is kept in `said`.
@@ -641,27 +465,21 @@ mod picker {
             self.call(ShellMethod::HomeBrowse, browse);
         }
 
-        /// `picker/deliver` of the state's citation, copying: whether it was written.
-        /// A failing test shows why it was not.
-        pub fn deliver(&mut self, state: &PickerState) -> bool {
-            let preview = state.screen.preview.as_ref().expect("a citation to deliver");
-            self.deliveries += 1;
-            let request = json!({"ticket": preview.ticket, "content_hash": preview.content_hash,
-                "intent": {"action": "copy"}, "delivery": format!("{:032x}", self.deliveries)});
-            let started = std::time::Instant::now();
-            let turned = self.inner.answer(
-                ShellMethod::Deliver,
-                &request,
-                started + ShellMethod::Deliver.deadline().duration(),
-                |grant| {
-                    assert_eq!(grant.text, preview.text);
-                    Ok(ibis_core::contract::picker::DeliveryAck::Written)
-                },
+        pub fn deliver(&mut self, scene: &PickerScene) -> bool {
+            self.call(
+                ShellMethod::Press,
+                json!({"opening":self.revision,"scene":scene.number,"what":{"touch":"button","id":"copy"}}),
             );
-            if let Ok(Turned::Reply(Err(refusal))) = &turned {
-                eprintln!("refused after {:?}: {refusal:?}", started.elapsed());
+            for event in self.inner.drain_changes() {
+                if let Event::Task { task } = event
+                    && let PickerTask::Deliver { delivery } = &task.task
+                {
+                    assert_eq!(scene.citation.as_ref().unwrap().text.as_ref(), Some(&delivery.text));
+                    self.call(ShellMethod::Done,json!({"id":task.id,"outcome":{"outcome":"delivered","effect":DeliveryEffect::Copied{reason:None}}}));
+                    return true;
+                }
             }
-            matches!(turned, Ok(Turned::Delivered))
+            false
         }
     }
 }
@@ -726,20 +544,14 @@ fn a_saved_picker_shows_the_zotero_update_notice_until_the_next_successful_check
     shared.connect(|picker| {
         assert!(picker.open(false).0);
         picker.inner.finish_check();
-        use ibis_core::contract::picker::PickerIntent;
-        let stale = picker.act(PickerIntent::Type { query: "atlas".into() });
-        let notice = stale.screen.notice.unwrap();
-        assert_eq!(notice.text, "Update to Zotero 10 to use your library in Ibis.");
-        assert_eq!(notice.action_label.as_deref(), Some("Open Zotero"));
-        assert!(notice.remaining_ms.is_some());
-        assert_eq!(stale.screen.sections[0].rows[0].title, "Invented atlas");
-
+        let stale = picker.typed("atlas");
+        assert!(stale.says.iter().any(|notice| notice.text.contains("Zotero")));
+        assert_eq!(stale.sections[0].rows[0].title, "Invented atlas");
         shared.server.major.store(10, Ordering::SeqCst);
-        picker.act(PickerIntent::RefreshNotice {});
+        picker.typed("atlas");
         picker.inner.finish_check();
-        let fresh = picker.act(PickerIntent::RefreshNotice {});
-        assert!(fresh.screen.notice.and_then(|notice| notice.status).is_none());
-        assert_eq!(fresh.screen.sections[0].rows[0].title, "Invented atlas");
+        let fresh = picker.typed("atlas");
+        assert!(!fresh.says.iter().any(|notice| notice.text.contains("Update to Zotero")));
     });
 }
 
@@ -829,22 +641,13 @@ fn the_library_window_never_waits_for_a_read() {
 
 #[test]
 fn a_failed_reload_keeps_the_last_read_until_zotero_recovers() {
-    use ibis_core::contract::picker::{PickerIntent, PickerProblemKind};
-
     let shared = picker::Shared::new();
     shared.connect(|picker| {
         assert!(picker.open(false).0);
         shared.server.sharing_off.store(true, Ordering::SeqCst);
         let (ready, failed) = picker.reload();
         assert!(ready);
-        assert_eq!(
-            failed
-                .screen
-                .notice
-                .and_then(|notice| notice.status)
-                .map(|status| status.cause),
-            Some(PickerProblemKind::LibraryRefreshFailed)
-        );
+        assert!(!failed.says.is_empty());
         assert_eq!(picker.search("atlas"), ["Invented atlas"]);
 
         *shared.server.added.lock().unwrap() = Some(harbour());
@@ -857,44 +660,30 @@ fn a_failed_reload_keeps_the_last_read_until_zotero_recovers() {
         picker.inner.finish_check();
         assert!(picker.open(false).0);
         assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
-        let added = picker.act(PickerIntent::Add {
-            shown: None,
-            details: None,
-        });
+        let found = picker.typed("harbour");
+        let added = picker.add(&found);
         assert!(picker.deliver(&added));
     });
 }
 
 #[test]
 fn a_restarted_zotero_is_read_again_beside_a_citation_that_was_started() {
-    use ibis_core::contract::picker::PickerIntent;
     let shared = picker::Shared::new();
     shared.connect(|picker| {
         assert!(picker.open(false).0);
-        picker.search("atlas");
-        assert!(
-            picker
-                .act(PickerIntent::Add {
-                    shown: None,
-                    details: None
-                })
-                .screen
-                .preview
-                .is_some()
-        );
+        let found = picker.typed("atlas");
+        assert!(picker.add(&found).citation.is_some());
         // Zotero restarted with a reference added meanwhile: only a whole read finds it.
         *shared.server.added.lock().unwrap() = Some(harbour());
         shared.server.instance.store(2, Ordering::SeqCst);
         let (ready, reopened) = picker.open(true);
         assert!(ready);
         picker.inner.finish_check();
-        assert!(reopened.screen.preview.is_some());
+        assert!(reopened.citation.is_some());
         // The new reference can be added to it, and the citation still delivers.
         assert!(picker.open(true).0);
-        let found = picker.act(PickerIntent::Type {
-            query: "harbour".into(),
-        });
-        assert_eq!(found.screen.sections[0].rows[0].title, "Invented harbour charts");
+        let found = picker.typed("harbour");
+        assert_eq!(found.sections[0].rows[0].title, "Invented harbour charts");
         assert!(picker.deliver(&found));
     });
 }

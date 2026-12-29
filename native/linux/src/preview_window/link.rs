@@ -10,14 +10,15 @@ impl Reader {
             title,
             authors,
             year,
-            zotero,
+            menu,
             reference,
             ..
         } = reply
             && self.doc.get() == Some(doc)
         {
             self.reference.replace(Some(reference));
-            self.show_reference(&title, authors, year, true, zotero);
+            self.show_reference(&title, authors, year);
+            self.take_menu(menu);
             self.link.set_visible(false);
             self.refresh_citation();
         }
@@ -28,8 +29,6 @@ impl Reader {
         title: &str,
         authors: Option<String>,
         year: Option<String>,
-        cite: bool,
-        zotero: bool,
     ) {
         self.title.set_label(title);
         if let Some(window) = self.window.upgrade() {
@@ -39,8 +38,6 @@ impl Reader {
         self.byline.set_label(&byline);
         self.byline.set_visible(!byline.is_empty());
         self.scroll.update_property(&[gtk::accessible::Property::Label(title)]);
-        self.can_cite.set(cite);
-        self.zotero.set_visible(zotero);
     }
 }
 

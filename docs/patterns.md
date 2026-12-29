@@ -534,6 +534,24 @@ a declaration before copying it.
   Windows Search, the portal) and its polish.
 - The apps stay native. Ibis does not move to a cross-platform UI toolkit.
 
+### Adding an ability
+
+Something new a person can ask for goes in one folder, `crates/ibis-engine/src/abilities/<name>`.
+The build finds it; no list names it, and deleting the folder takes it out again.
+
+- `mod.rs` declares its name, what it takes (a project, references) and whether AI apps may ask
+  for it, and holds one function: from what it is given to rows to show, or to a change.
+- `words/en-US.ftl` holds its words, `help.md` its page in the guide, `tests.rs` its tests.
+- It never writes. A change is a plan; the engine shows it, waits for a yes, writes it, keeps it
+  in the logbook and undoes it.
+- One that sends a pack to a service declares the services and their accounts, and how to hand over
+  the files. The engine shows what goes to whom, takes one yes from a person, and gives it exactly
+  the files that were shown. Settings, `ibis accounts` and the Share sheet list what is declared.
+  Give each service its row in [PRIVACY.md](../PRIVACY.md).
+
+The command, the menu entries, the window's view or card and the AI tool are made from the
+declaration on every system. Copy the ability there that is nearest to yours.
+
 ### Help and feedback
 
 - Help has the same items, order and words everywhere: Welcome to Ibis,

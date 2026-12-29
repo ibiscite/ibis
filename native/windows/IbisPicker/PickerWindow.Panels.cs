@@ -42,7 +42,7 @@ public sealed partial class PickerWindow
                 if (!referencesOpen)
                     PanelContent.Children.Clear();
                 // An open menu hangs from its row, so the row stays until the menu has gone.
-                else if (shownReferences is null || !menuOpen && !shownReferences.SequenceEqual(references))
+                else if (shownReferences is null || !menuOpen && !SameReferences(shownReferences, references))
                 {
                     shownReferences = references;
                     ShowReferences(references);
@@ -51,9 +51,15 @@ public sealed partial class PickerWindow
         }
         PanelArea.Visibility = Shown(PanelContent.Children.Count > 0);
         if (wasOpen && PanelArea.Visibility == Visibility.Collapsed && active)
-            Search.Focus(FocusState.Programmatic);
+            FocusPicker();
         ApplyFrame();
     }
+
+    private static bool SameReferences(PickerReference[] shown, PickerReference[] next) =>
+        shown.Length == next.Length && shown.Zip(next).All(pair =>
+            pair.First with { Menu = pair.Second.Menu } == pair.Second &&
+            pair.First.Menu.Length == pair.Second.Menu.Length && pair.First.Menu.Zip(pair.Second.Menu).All(group =>
+                group.First.Label == group.Second.Label && group.First.Buttons.SequenceEqual(group.Second.Buttons)));
 
     // The fields of one reference
 
@@ -65,12 +71,21 @@ public sealed partial class PickerWindow
         if (editor?.Shows(panel.Reference, reference) != true)
         {
             var row = scene?.Sections.SelectMany(section => section.Rows).FirstOrDefault(row => row.Id == reference.Item);
-            var opened = new CitationDetailsEditor(panel.Reference, reference, row, choices.Locators, showItemType,
-                details => Press(new PickerTouchDetails(details, panel.Reference)));
+            var opened = new CitationDetailsEditor(panel.Reference, reference, row, panel.Locators, showItemType,
+                (control, kind, details) =>
+                {
+                    if (scene?.Panel is PickerPanelDetails current && current.Reference == panel.Reference &&
+                        scene.Citation?.References.ElementAtOrDefault((int)current.Reference)?.Id == reference.Id)
+                        Press(new PickerTouchDetails(control, details, kind, panel.Reference));
+                }, () => Press(new PickerTouchComposing()));
             opened.Content.Width = double.NaN;
             opened.Content.Margin = new Thickness(DesignTokens.GapGroup, DesignTokens.GapRelated, DesignTokens.GapGroup, 0);
             if (Named(panel.Close) is { } close)
-                opened.Content.Children.Add(SceneButton(close, keys: true));
+            {
+                var done = SceneButton(close, keys: true);
+                AutomationProperties.SetAutomationId(done, "DetailsClose");
+                opened.Content.Children.Add(done);
+            }
             editor = opened;
             PanelContent.Children.Clear();
             PanelContent.Children.Add(opened.Content);
@@ -80,7 +95,7 @@ public sealed partial class PickerWindow
                     opened.FocusLocator();
             });
         }
-        editor!.ShowForms(choices.Forms.Where(option => panel.Forms.Contains(option.Form)).ToArray());
+        editor!.ShowForms(choices.Forms.Where(option => panel.Forms.Contains(option.Form)).ToArray(), panel.Examples);
     }
 
     private bool CloseDetails()
@@ -96,8 +111,12 @@ public sealed partial class PickerWindow
     private void ShowQuestion(PickerPanelAsk ask)
     {
         if (shownAsk is { } same && same.Title == ask.Title && same.Text.SequenceEqual(ask.Text) && same.Sends == ask.Sends &&
-            same.Changes?.Diff == ask.Changes?.Diff && same.Changes?.Summary == ask.Changes?.Summary && same.Buttons.SequenceEqual(ask.Buttons))
+            same.Changes?.Diff == ask.Changes?.Diff && same.Changes?.Summary == ask.Changes?.Summary && same.Buttons.SequenceEqual(ask.Buttons) &&
+            PanelContent.Children.LastOrDefault() is PickerFooter controls)
+        {
+            ShowButtons(controls, Named(ask.Buttons), accentFirst: true, keys: true);
             return;
+        }
         shownAsk = ask;
         PanelContent.Children.Clear();
         var title = PanelText(ask.Title, "SubtitleTextBlockStyle");
@@ -125,22 +144,57 @@ public sealed partial class PickerWindow
     private Border WordForWord(string text)
     {
         var words = PanelText(text);
-        words.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+        words.FontFamily = new FontFamily(Monospace);
         words.IsTextSelectionEnabled = true;
         return new Border { Child = words, Style = (Style)Layout.Resources["PeekSurface"] };
     }
 
     // Commands, formats or files. Typing filters them and the arrows move the mark, all through the engine.
 
+    private string filter = "";
+    private bool filterWaiting;
+    private (string Id, Gesture? At)? menuClick;
+    private string? shownSample;
+
+    private void FilterChanged(TextBox sender, TextBoxTextChangingEventArgs args) => SendFilter();
+
+    private void SendFilter()
+    {
+        if (composing || scene?.Panel is not PickerPanelMenu || MenuFilter.Text == filter) return;
+        filter = MenuFilter.Text;
+        filterWaiting = true;
+        Press(new PickerTouchFilter(filter));
+    }
+
     private void ShowMenu(PickerPanelMenu? menu)
     {
-        MenuArea.Visibility = Shown(menu is not null);
+        bool wasOpen = MenuArea.Visibility == Visibility.Visible;
+        MenuArea.Visibility = MenuFilter.Visibility = Shown(menu is not null);
+        Search.Visibility = Shown(menu is null);
         if (menu is null)
         {
             shownMenu = "";
-            MenuList.Items.Clear();
+            menuClick = null;
+            ShowSample(null);
+            if (MenuList.Items.Count > 0) MenuList.Items.Clear();
+            if (wasOpen)
+            {
+                filter = MenuFilter.Text = "";
+                filterWaiting = false;
+                if (active) FocusPicker();
+            }
             return;
         }
+        if (!wasOpen || MenuTitle.Text != menu.Title)
+        {
+            filter = "";
+            MenuFilter.Text = "";
+            if (active) MenuFilter.Focus(FocusState.Programmatic);
+        }
+        filterWaiting = false;
+        MenuFilter.PlaceholderText = menu.Title;
+        AutomationProperties.SetName(MenuFilter, menu.Title);
+        ShowSample(menu.Preview);
         MenuTitle.Text = menu.Title;
         MenuAbout.Text = menu.About ?? "";
         MenuAbout.Visibility = Shown(MenuAbout.Text.Length > 0);
@@ -148,7 +202,7 @@ public sealed partial class PickerWindow
 
         var groups = menu.Groups.Select(group => (group.Label, Buttons: Named(group.Buttons))).ToArray();
         string key = string.Join('\u001e', groups.SelectMany(group => group.Buttons.Select(button => string.Join('\u001f',
-            button.Id, button.Label, button.Description, button.Off, button.Checked, string.Concat(button.Keys.Select(PickerKeys.Written))))
+            button.Id, button.Label, button.Symbol, button.Description, button.Off, button.Checked, string.Concat(button.Keys.Select(PickerKeys.Written))))
             .Prepend(group.Label ?? "")));
         if (key != shownMenu)
         {
@@ -177,11 +231,10 @@ public sealed partial class PickerWindow
 
     private ListViewItem MenuRow(PickerButton button)
     {
-        var line = new Grid { ColumnSpacing = DesignTokens.GapGroup, Tag = button.Id, Opacity = button.Off is null ? 1 : 0.45 };
+        var line = new Grid { ColumnSpacing = DesignTokens.GapGroup, Tag = button.Id, Opacity = button.Off is null || accessibility.HighContrast ? 1 : 0.6 };
         foreach (var width in new[] { new GridLength(16), new GridLength(1, GridUnitType.Star), GridLength.Auto })
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
-        if (button.Checked is true)
-            line.Children.Add(new FontIcon { Glyph = "\uE73E", FontSize = 14 });
+        if (Picture(button) is { } icon) line.Children.Add(icon);
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(PanelText(button.Label));
         if ((button.Off ?? button.Description) is { } more)
@@ -201,7 +254,18 @@ public sealed partial class PickerWindow
             Content = line, Tag = button.Id, MinHeight = LayoutTokens.PickerPaletteRow,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
         };
+        item.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) =>
+            menuClick = (button.Id, Drawn())), true);
+        item.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) =>
+        {
+            var held = menuClick;
+            dispatcher.TryEnqueue(() => { if (menuClick == held) menuClick = null; });
+        }), true);
+        item.PointerCanceled += (_, _) => menuClick = null;
+        AutomationProperties.SetAutomationId(item, button.Id);
         AutomationProperties.SetName(item, button.Label);
+        if (button.Checked is true) AutomationProperties.SetItemStatus(item, scene?.Panel is PickerPanelMenu { About: not null }
+            ? SettingsDeclaration.Text("currentFormat") : "✓");
         AutomationProperties.SetHelpText(item, button.Off ?? button.Description ?? "");
         AutomationProperties.SetAcceleratorKey(item, shortcut);
         return item;
@@ -209,7 +273,56 @@ public sealed partial class PickerWindow
 
     private void MenuClicked(object sender, ItemClickEventArgs args)
     {
-        if (args.ClickedItem is FrameworkElement { Tag: string id })
-            PressButton(id);
+        var hit = menuClick;
+        menuClick = null;
+        if (args.ClickedItem is FrameworkElement { Tag: string id } && (hit is null || hit.Value.Id == id))
+            Press(hit is { } click ? click.At : Drawn(), new PickerTouchButton(id));
+    }
+
+    private void ShowSample(PickerFormatPreviewResult? preview)
+    {
+        string? key = preview is null ? null :
+            System.Text.Json.JsonSerializer.Serialize(preview, EngineContractJson.Default.PickerFormatPreviewResult);
+        if (shownSample == key) return;
+        shownSample = key;
+        SampleViewport.Visibility = Shown(preview is not null);
+        Sample.Children.Clear();
+        if (preview is null) return;
+        var sample = preview.Sample;
+        if (preview.Citation is { } citation)
+        {
+            var sentence = PanelText("");
+            AutomationProperties.SetAutomationId(sentence, "FormatPreviewSentence");
+            ShowDisplay(sentence, citation.Display, citation.Text, singleLine: false);
+            if (sample?.NoteMark is { } mark)
+            {
+                var context = PanelText(sample.Before + mark + sample.After);
+                AutomationProperties.SetAutomationId(context, "FormatPreviewSentence");
+                AutomationProperties.SetAutomationId(sentence, "FormatPreviewNote");
+                Sample.Children.Add(context);
+                sentence.Inlines.Insert(0, new Microsoft.UI.Xaml.Documents.Run { Text = mark + " " });
+            }
+            else if (sample is not null)
+            {
+                sentence.Inlines.Insert(0, new Microsoft.UI.Xaml.Documents.Run { Text = sample.Before });
+                sentence.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = sample.After });
+            }
+            else Sample.Children.Add(PanelText(citation.Label, "SecondaryCaptionTextBlockStyle"));
+            Sample.Children.Add(sentence);
+        }
+        if (preview.Entry is { } entry)
+        {
+            var heading = PanelText(sample?.Heading ?? entry.Label, "BodyStrongTextBlockStyle");
+            AutomationProperties.SetAutomationId(heading, "FormatPreviewHeading");
+            Sample.Children.Add(heading);
+            double indent = sample?.HangingIndent is true ? 20 : 0;
+            var paragraph = new Microsoft.UI.Xaml.Documents.Paragraph { TextIndent = -indent };
+            ShowDisplay(paragraph.Inlines, entry.Display, entry.Text, singleLine: false);
+            var words = new RichTextBlock { Margin = new Thickness(indent, 0, 0, 0), Blocks = { paragraph } };
+            AutomationProperties.SetAutomationId(words, "FormatPreviewBibliography");
+            AutomationProperties.SetName(words, entry.Text);
+            TrackPickerText(words);
+            Sample.Children.Add(words);
+        }
     }
 }

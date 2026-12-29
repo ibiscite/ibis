@@ -22,11 +22,9 @@ public sealed partial class PickerWindow
         Results.Choose = ChooseResult;
         Search.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => searchSelectionIsSeeded = false), true);
         TrackFlyout(rowMenu);
-        NoticeBar.CloseButtonClick += (_, _) =>
-        {
-            if (scene?.Says.FirstOrDefault()?.Close is { } close)
-                PressButton(close);
-        };
+        BindButton(MainButton, () => MainButton.Tag as string);
+        var closeNotice = TrackGesture(NoticeBar, () => scene?.Says.FirstOrDefault()?.Close);
+        NoticeBar.CloseButtonClick += (_, _) => closeNotice();
         Layout.ActualThemeChanged += (_, _) => ShowCitation(scene?.Citation);
         ShowScene(null);
     }
@@ -39,12 +37,18 @@ public sealed partial class PickerWindow
     private void Draw(PickerScene next)
     {
         bool cited = scene?.Citation?.Text != next.Citation?.Text || scene?.Format != next.Format;
+        TellOutside(next);
         scene = next;
         demo?.Observe(next);
         SetField(next.Field);
         ShowScene(next);
         Announce(next);
-        TellOutside(next);
+        if (openingFact is { } fact)
+        {
+            openingFact = null;
+            if (typed == 0 && !composing && AppWindow.IsVisible && pendingDrop is null)
+                Press(fact);
+        }
         if (pendingDrop is { } dropped)
         {
             pendingDrop = null;
@@ -62,6 +66,11 @@ public sealed partial class PickerWindow
         else
             ShowResults(shown);
         ShowPrompt(shown?.Field.Prompt ?? SettingsDeclaration.Text("search"));
+        Searching.IsActive = shown?.Searching is true;
+        Searching.Visibility = Shown(Searching.IsActive);
+        AutomationProperties.SetName(Searching, Search.PlaceholderText);
+        ShowButtons(SearchTools, Named(shown?.SearchTools));
+        SearchTools.Visibility = Shown(SearchTools.Children.Count > 0);
         ShowFilters(shown?.Filters ?? []);
         ShowEmpty(shown?.Empty);
         ShowClue(shown?.Clue);
@@ -112,36 +121,93 @@ public sealed partial class PickerWindow
 
     private static Visibility Shown(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
 
+    // Capture both the visible action and the drawing before a release, including
+    // a Space press. Automation can also invoke a button without pointer events.
+    private Action TrackGesture(UIElement owner, Func<string?> id, PickerSpot? on = null)
+    {
+        (Gesture? At, string? Id)? down = null;
+        (Gesture?, string?) Start() => (Drawn(), id());
+        owner.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => down = Start()), true);
+        void ClearAfterClick()
+        {
+            var held = down;
+            dispatcher.TryEnqueue(() => { if (down == held) down = null; });
+        }
+        owner.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => ClearAfterClick()), true);
+        owner.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler((_, _) => ClearAfterClick()), true);
+        owner.PreviewKeyDown += (_, args) =>
+        {
+            if (!args.KeyStatus.WasKeyDown && args.Key is Windows.System.VirtualKey.Space or Windows.System.VirtualKey.Enter)
+                down = Start();
+        };
+        owner.PointerCanceled += (_, _) => down = null;
+        return () =>
+        {
+            var (at, action) = down ?? Start();
+            down = null;
+            if (action is not null) Press(at, new PickerTouchButton(action, on));
+        };
+    }
+
+    private void BindButton(ButtonBase made, Func<string?> id, PickerSpot? on = null)
+    {
+        var invoke = TrackGesture(made, id, on);
+        made.Click += (_, _) => invoke();
+    }
+
+    private static FontIcon? Picture(PickerButton button)
+    {
+        // The Windows command catalogue resolves each symbol to a Segoe Fluent glyph.
+        string? glyph = button.Checked is true ? "\uE73E" : button.Symbol;
+        if (string.IsNullOrEmpty(glyph)) return null;
+        var icon = new FontIcon { Glyph = glyph, FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+        return icon;
+    }
+
     // Buttons
 
     /// <summary>One button of the scene. One that can't be used now looks so, and pressing it says why.</summary>
-    private Button SceneButton(PickerButton button, bool accent = false, bool keys = false)
+    private Button SceneButton(PickerButton button, bool accent = false, bool keys = false, PickerSpot? on = null)
     {
         string label = button.Short ?? button.Label;
         var words = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         TrackPickerText(words);
         string key = button.Keys.FirstOrDefault() is { } chord ? PickerKeys.Shown(chord) : "";
         var made = new Button { Tag = button.Id };
+        AutomationProperties.SetAutomationId(made, button.Id);
+        FrameworkElement caption = words;
+        if (Picture(button) is { } icon)
+        {
+            var line = new Grid { ColumnSpacing = DesignTokens.GapRelated };
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            line.ColumnDefinitions.Add(new ColumnDefinition());
+            Grid.SetColumn(words, 1);
+            line.Children.Add(icon);
+            line.Children.Add(words);
+            caption = line;
+        }
         if (accent)
             made.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
         if (keys && key.Length > 0)
         {
-            var cap = new TextBlock { Text = key, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 };
+            var cap = new TextBlock { Text = key, VerticalAlignment = VerticalAlignment.Center, Opacity = accessibility.HighContrast ? 1 : 0.7 };
             AutomationProperties.SetAccessibilityView(cap, AccessibilityView.Raw);
             TrackPickerText(cap);
-            made.Content = new PickerButtonLabel { Children = { words, cap } };
+            made.Content = new PickerButtonLabel { Children = { caption, cap } };
         }
         else
-            made.Content = words;
+            made.Content = caption;
         Describe(made, button, key);
-        made.Click += (_, _) => PressButton(button.Id);
+        BindButton(made, () => button.Id, on);
         return made;
     }
 
-    private static void Describe(ButtonBase made, PickerButton button, string key)
+    private void Describe(ButtonBase made, PickerButton button, string key)
     {
         if (made.Content is UIElement content)
-            content.Opacity = button.Off is null ? 1 : 0.45;
+            content.Opacity = button.Off is null || accessibility.HighContrast ? 1 : 0.6;
+        AutomationProperties.SetItemStatus(made, button.Off ?? "");
         AutomationProperties.SetName(made, button.Label);
         AutomationProperties.SetHelpText(made, button.Off ?? button.Description ?? "");
         AutomationProperties.SetAcceleratorKey(made, key);
@@ -149,17 +215,19 @@ public sealed partial class PickerWindow
         ToolTipService.SetToolTip(made, key.Length == 0 ? tip : $"{tip} ({key})");
     }
 
+    private sealed record ButtonSet(PickerButton[] Buttons, PickerSpot? On);
+
     /// <summary>The same buttons stay in place, so a scene that arrives between press and release loses no click.
     /// New ones keep the keyboard on the button that had it.</summary>
-    private void ShowButtons(Panel host, PickerButton[] buttons, bool accentFirst = false, bool keys = false)
+    private void ShowButtons(Panel host, PickerButton[] buttons, bool accentFirst = false, bool keys = false, PickerSpot? on = null)
     {
-        if (host.Tag is PickerButton[] shown && shown.Length == buttons.Length && shown.Zip(buttons).All(pair => Same(pair.First, pair.Second)))
+        if (host.Tag is ButtonSet { Buttons: var shown, On: var spot } && spot == on && shown.Length == buttons.Length && shown.Zip(buttons).All(pair => Same(pair.First, pair.Second)))
             return;
-        host.Tag = buttons;
+        host.Tag = new ButtonSet(buttons, on);
         string? focused = host.Children.OfType<Button>().FirstOrDefault(button => button.FocusState != FocusState.Unfocused)?.Tag as string;
         host.Children.Clear();
         foreach (var button in buttons)
-            host.Children.Add(SceneButton(button, accentFirst && host.Children.Count == 0, keys));
+            host.Children.Add(SceneButton(button, accentFirst && host.Children.Count == 0, keys, on));
         if (focused is not null &&
             host.Children.OfType<Button>().FirstOrDefault(button => button.Tag as string == focused)?.Focus(FocusState.Programmatic) != true)
             Search.Focus(FocusState.Programmatic);
@@ -172,22 +240,24 @@ public sealed partial class PickerWindow
     {
         ShowButtons(FooterButtons, Named(shown?.Footer.Where(id => id != shown.Main)), keys: true);
         FormatLabel.Text = shown?.Format ?? "";
-        FormatLabel.Visibility = Shown(FormatLabel.Text.Length > 0);
+        var format = Named(shown?.FormatButton);
+        ShowButtons(FormatAction, format is null ? [] : [format with { Short = shown!.Format }]);
+        if (FormatAction.Children.FirstOrDefault() is Button chooser)
+            AutomationProperties.SetAutomationId(chooser, "FormatChooser");
+        FormatAction.Visibility = Shown(format is not null);
+        FormatLabel.Visibility = Shown(format is null && FormatLabel.Text.Length > 0);
         ToolTipService.SetToolTip(FormatLabel, FormatLabel.Text);
         var main = Named(shown?.Main);
         MainButton.Visibility = Shown(main is not null);
         MainButton.Tag = main?.Id;
+        AutomationProperties.SetAutomationId(MainButton, practice is not null && main?.Id == "cite" ? "PracticeConfirm" : "MainButton");
         if (main is null)
             return;
         MainLabel.Text = main.Short ?? main.Label;
+        MainIcon.Glyph = main.Checked is true ? "\uE73E" : main.Symbol ?? "";
+        MainIcon.Visibility = Shown(MainIcon.Glyph.Length > 0);
         MainCap.Visibility = Shown(main.Keys.Any(key => PickerKeys.Written(key) == "Return"));
         Describe(MainButton, main, main.Keys.FirstOrDefault() is { } key ? PickerKeys.Shown(key) : "");
-    }
-
-    private void MainClicked(object sender, RoutedEventArgs args)
-    {
-        if (MainButton.Tag is string id)
-            PressButton(id);
     }
 
     // The bands, from the search down
@@ -212,11 +282,8 @@ public sealed partial class PickerWindow
             string remove = Named(filter.Button)?.Label ?? filter.Label;
             AutomationProperties.SetName(chip, remove);
             ToolTipService.SetToolTip(chip, remove);
-            chip.Click += (_, _) =>
-            {
-                Search.Focus(FocusState.Programmatic);
-                PressButton(filter.Button);
-            };
+            BindButton(chip, () => filter.Button);
+            chip.Click += (_, _) => Search.Focus(FocusState.Programmatic);
             Filters.Children.Add(chip);
         }
     }
@@ -228,6 +295,10 @@ public sealed partial class PickerWindow
         EmptyDetail.Text = empty?.Detail ?? "";
         EmptyDetail.Visibility = Shown(EmptyDetail.Text.Length > 0);
         ShowButtons(EmptyButtons, Named(empty?.Buttons), accentFirst: true, keys: true);
+        if (EmptyButtons.Children.FirstOrDefault() is Button primary)
+            AutomationProperties.SetAutomationId(primary, "EmptyPrimary");
+        if (EmptyButtons.Children.Skip(1).FirstOrDefault() is Button secondary)
+            AutomationProperties.SetAutomationId(secondary, "EmptySecondary");
         // The engine already announces the result count for a typed search.
         if (empty is not null && scene?.Count is null && before != empty.Title && AppWindow.IsVisible)
             FrameworkElementAutomationPeer.CreatePeerForElement(EmptyTitle)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);

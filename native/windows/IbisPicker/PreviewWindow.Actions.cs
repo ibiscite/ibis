@@ -156,7 +156,6 @@ public sealed partial class PreviewWindow
         Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
 
     private WinPreviewShortcut[] shortcuts = [];
-    private PreviewWireCommand[] commands = [];
     private Dictionary<string, string> templates = [];
 
     private string Phrase(string id, params (string Name, string Value)[] values)
@@ -171,9 +170,7 @@ public sealed partial class PreviewWindow
     {
         try
         {
-            var known = await engine.Keys(lifetime.Token);
-            shortcuts = known.Shortcuts;
-            commands = known.Commands;
+            shortcuts = await engine.Keys(lifetime.Token);
             templates = (await engine.Words(lifetime.Token)).Words.ToDictionary(word => word.Id, word => word.Text);
         }
         catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
@@ -217,7 +214,7 @@ public sealed partial class PreviewWindow
             MoveMatch(Held(VirtualKey.Shift) ? -1 : 1);
         else if (FindField.FocusState != FocusState.Unfocused || document is not { } opened)
             return;
-        else if (control && args.Key == VirtualKey.C && passage.Allows(text: true))
+        else if (control && args.Key == VirtualKey.C && passage.Kind is PreviewWirePassage.Text)
             _ = RunAction("copy");
         else if (args.Key is VirtualKey.PageUp or VirtualKey.PageDown || alt && args.Key is VirtualKey.Up or VirtualKey.Down)
             NavigateTo(new(args.Key is VirtualKey.PageUp or VirtualKey.Up
@@ -875,48 +872,30 @@ public sealed partial class PreviewWindow
         surface.Children.Add(shape);
     }
 
-    internal static Viewbox PeekImage(ImageSource source, WinPreviewPage page, PreviewWireHit? hit)
+    /// <summary>The newest list counts, whichever answer brought it.</summary>
+    private void TakeMenu(PreviewWireCommand[] menu)
     {
-        var paper = new Grid
-        {
-            FlowDirection = FlowDirection.LeftToRight,
-            Width = page.Width * DipPerMillipoint,
-            Height = page.Height * DipPerMillipoint,
-        };
-        paper.Children.Add(new Image { Source = source, Stretch = Stretch.Fill });
-        if (hit is not null && hit.Place.Page == page.Page)
-        {
-            var marks = new Canvas();
-            var system = new Windows.UI.ViewManagement.UISettings();
-            var ink = new SolidColorBrush(system.UIElementColor(Windows.UI.ViewManagement.UIElementType.Highlight));
-            foreach (var rect in PreviewEngine.Hit(hit).Rects)
-                DrawMark(marks, rect, ink, 0.48);
-            paper.Children.Add(marks);
-        }
-        return new Viewbox { Child = paper, MaxHeight = 240, Stretch = Stretch.Uniform };
+        if (document is not { } current) return;
+        document = current with { Menu = menu };
+        zotero.Visibility = document.Offers(PreviewWireAction.Zotero) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SelectionContext(object sender, ContextRequestedEventArgs args)
     {
-        if (document is null || commands.Length == 0)
+        if (document is not { Menu: { Length: > 0 } commands })
             return;
         var menu = new MenuFlyout();
         bool previousSelects = false;
         foreach (var command in commands)
         {
-            bool selects = command.Needs is PreviewWireCommandNeeds.Selection or PreviewWireCommandNeeds.Text;
-            if (command.Needs is PreviewWireCommandNeeds.Zotero && document is not { Zotero: true }
-                || command.Needs is PreviewWireCommandNeeds.Picker && page is not { Adds: true })
-                continue;
+            bool selects = !command.With.Contains(PreviewWirePassage.None);
             if (previousSelects && !selects)
                 menu.Items.Add(new MenuFlyoutSeparator());
             previousSelects = selects;
             var item = new MenuFlyoutItem
             {
                 Text = command.Title,
-                IsEnabled = (!command.Cites || CanCite)
-                    && (command.Action != PreviewWireAction.Share || !selectionRefused)
-                    && (!selects || passage.Allows(command.Needs is PreviewWireCommandNeeds.Text)),
+                IsEnabled = command.With.Contains(passage.Kind),
             };
             item.Click += (_, _) => _ = command.Action is PreviewWireAction.Print ? Print()
                 : RunAction(PreviewWireActionConverter.Wire(command.Action), requiresSelection: selects);
@@ -1062,6 +1041,7 @@ public sealed partial class PreviewWindow
             if (reply is not PreviewWireReplyEffect { Value: { } answer } first)
                 throw new IOException(Word("invalidFrame"));
             Relabel(first.Relabeled, first.Selected);
+            if (first.Menu is { } menu) TakeMenu(menu);
             switch (answer)
             {
                 case PreviewWireEffectCopy shared when action == "share":
@@ -1103,9 +1083,6 @@ public sealed partial class PreviewWindow
                     await ShareFile(file.Path, file.Name, token);
                     break;
                 case PreviewWireEffectNone when action == "zotero":
-                    if (document is { } current)
-                        document = current with { Zotero = false };
-                    UpdateActions();
                     ShowProblem(Word("preview-error-unavailable"));
                     break;
                 case PreviewWireEffectNone or PreviewWireEffectCopy:
