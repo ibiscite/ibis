@@ -738,7 +738,7 @@ impl<'a> Connection<'a> {
                     text,
                 } = &request
                 {
-                    self.engine.change_account(*account, text.as_deref())?;
+                    self.engine.change_account(account, text.as_deref())?;
                     return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
                 }
                 if let SettingsChangeRequest::AskZotero {} = &request {

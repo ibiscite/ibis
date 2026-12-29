@@ -1,6 +1,5 @@
 //! Native identities and account controls. Secrets never enter a settings snapshot.
 use crate::Engine;
-use ibis_core::contract::settings::SettingsAccount as Purpose;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_os::secrets::{self, Account, SecretError};
 
@@ -11,17 +10,22 @@ pub(crate) const ZOTERO: Account = Account {
 
 #[derive(Clone, Copy)]
 pub(crate) struct ServiceAccount {
-    pub purpose: Purpose,
+    /// What `ibis accounts` and Settings call it.
+    pub name: &'static str,
     pub store: Account<'static>,
     pub label: &'static str,
     pub help: &'static str,
     pub manage: &'static str,
     pub dashboard: &'static str,
+    /// Settings shows it only once a token is saved with `ibis accounts`.
+    pub quiet: bool,
+    /// The environment variable a server without a password store can use.
+    pub environment: Option<&'static str>,
 }
 
 /// Looks reported cases up.
 pub(crate) const COURTS: ServiceAccount = ServiceAccount {
-    purpose: Purpose::CourtListenerToken,
+    name: "courtlistener",
     store: Account {
         service: "com.ibiscite.ibis",
         name: "courtlistener.com",
@@ -30,11 +34,13 @@ pub(crate) const COURTS: ServiceAccount = ServiceAccount {
     help: "account-courts-help",
     manage: "https://www.courtlistener.com/profile/api-token/",
     dashboard: "https://www.courtlistener.com/profile/",
+    quiet: false,
+    environment: Some("COURTLISTENER_API_TOKEN"),
 };
 
 pub(crate) const UPLOADS: [ServiceAccount; 3] = [
     ServiceAccount {
-        purpose: Purpose::ZenodoToken,
+        name: "zenodo",
         // Preserve the Mac Keychain identity, including capitalization.
         store: Account {
             service: "com.ibiscite.ibis.native",
@@ -44,9 +50,11 @@ pub(crate) const UPLOADS: [ServiceAccount; 3] = [
         help: "home-zenodo-token-help",
         manage: "https://zenodo.org/account/settings/applications",
         dashboard: "https://zenodo.org/me/uploads",
+        quiet: false,
+        environment: None,
     },
     ServiceAccount {
-        purpose: Purpose::ZenodoSandboxToken,
+        name: "zenodo-sandbox",
         store: Account {
             service: "com.ibiscite.ibis.native",
             name: "Zenodo Sandbox",
@@ -55,9 +63,11 @@ pub(crate) const UPLOADS: [ServiceAccount; 3] = [
         help: "account-sandbox-help",
         manage: "https://sandbox.zenodo.org/account/settings/applications",
         dashboard: "https://sandbox.zenodo.org/me/uploads",
+        quiet: true,
+        environment: None,
     },
     ServiceAccount {
-        purpose: Purpose::GistToken,
+        name: "gist",
         store: Account {
             service: "com.ibiscite.ibis",
             name: "gist.github.com",
@@ -66,6 +76,8 @@ pub(crate) const UPLOADS: [ServiceAccount; 3] = [
         help: "account-gist-help",
         manage: "https://github.com/settings/tokens",
         dashboard: "https://gist.github.com/",
+        quiet: false,
+        environment: None,
     },
 ];
 
@@ -133,9 +145,7 @@ pub(crate) enum Kept {
 /// The token a request to this service carries, and where it is kept. The one
 /// saved wins; the environment counts only where nothing can be saved.
 pub(crate) fn token(account: &ServiceAccount) -> Result<Option<(String, Kept)>, EngineError> {
-    let environment = (account.purpose == Purpose::CourtListenerToken)
-        .then(|| std::env::var("COURTLISTENER_API_TOKEN").ok())
-        .flatten();
+    let environment = account.environment.and_then(|name| std::env::var(name).ok());
     chosen(read(account.store), environment)
 }
 
@@ -174,19 +184,17 @@ pub(crate) fn save(account: &ServiceAccount, token: Option<&str>) -> Result<(), 
 }
 
 impl Engine {
-    pub(crate) fn change_account(&self, purpose: Purpose, value: Option<&str>) -> Result<(), EngineError> {
-        if purpose == Purpose::ZoteroWebKey {
+    pub(crate) fn change_account(&self, name: &str, value: Option<&str>) -> Result<(), EngineError> {
+        if name == ZOTERO.name {
             return match value {
                 Some(key) => self.save_zotero_web_key(key, &crate::Cancellation::default()).map(drop),
                 None => self.forget_zotero_web(&[], true),
             };
         }
-        let account = UPLOADS
-            .iter()
-            .chain([&COURTS])
-            .find(|a| a.purpose == purpose)
+        let account = offered()
+            .find(|account| account.name == name)
             .ok_or(ErrorCode::BadInput)?;
-        save(account, value)
+        save(&account, value)
     }
 }
 
@@ -231,7 +239,7 @@ mod tests {
             assert!(
                 all[..i]
                     .iter()
-                    .all(|a| a.store != entry.store && a.purpose != entry.purpose)
+                    .all(|a| a.store != entry.store && a.name != entry.name && ZOTERO.name != entry.name)
             );
         }
     }
