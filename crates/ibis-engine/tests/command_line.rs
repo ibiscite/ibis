@@ -22,7 +22,6 @@ const COMMANDS: &[(&str, &str)] = &[
     ("read", "preview/text"),
     ("quote", "preview/act"),
     ("highlights", "preview/highlights"),
-    ("reading-week", "document:reading-week"),
     ("page-image", "preview/tile"),
     ("zotero-link", "open-source reveal-in-zotero"),
     (
@@ -110,11 +109,12 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
 /// answering between it and the engine.
 /// `read-page-photo` is a local file chooser and transient selection editor. Its photo and text stay in the window.
 /// `picker/pick` is the Google Docs connection asking for the window's picker. `ibis cite` picks by name.
+/// `document:ability` runs an ability, and each is a command by itself.
 /// `document:card` is a press on a card the window shows. Each card belongs to a command, such as `ibis bib merge`.
 const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo start-over row-menu clear-search suggest-clipboard \
     read-page-photo respond-to-notice dismiss-notice open-ibis-window reload cited-since-opening larger-text smaller-text \
     reset-text-size larger-picker keep-open reset-position actions practice allow-paste allow-file-access library \
-    document:choose-document document:card document:acknowledge-pack document:acknowledge-share document:library-change \
+    document:choose-document document:card document:acknowledge-pack document:acknowledge-share document:library-change document:ability \
     picker/hello changes/subscribe picker/capture-policy picker/place library/open picker/practice-open \
     picker/practice picker/practice-paper welcome/step picker/act picker/format picker/why-format picker/drag picker/delivery-receipt picker/pick write/lookup \
     preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close \
@@ -142,6 +142,10 @@ fn every_window_action_has_a_command_or_is_written_down() {
     for (command, _) in COMMANDS {
         let listed = guide.contains(&format!("**`ibis {command}`**"));
         assert!(listed, "docs/cli.md lists no command `ibis {command}`");
+    }
+    for ability in ibis_engine::abilities::ALL {
+        let listed = guide.contains(&format!("**`ibis {}`**", ability.id));
+        assert!(listed, "docs/cli.md lists no command `ibis {}`", ability.id);
     }
     let mut left: BTreeMap<String, usize> = BTreeMap::new();
     let written = COMMANDS.iter().chain(ONLY_WINDOWS).map(|(_, actions)| *actions);
