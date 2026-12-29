@@ -1,6 +1,7 @@
 //! Overlapped local named pipes and detached daemon launch.
 #![allow(unsafe_code)]
 
+use super::same_user as same_sid;
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::open_private;
 use std::fs::{self, File};
@@ -31,8 +32,8 @@ use windows_sys::Win32::{
     System::{
         Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId},
         Threading::{
-            CREATE_NEW_PROCESS_GROUP, CreateProcessW, DETACHED_PROCESS, GetCurrentProcess, OpenProcess,
-            OpenProcessToken, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW,
+            CREATE_NEW_PROCESS_GROUP, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS, GetCurrentProcess,
+            OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW,
             WaitForSingleObject,
         },
     },
@@ -140,7 +141,7 @@ fn user_only<T>(sid: &str, create: impl FnOnce(*mut SECURITY_ATTRIBUTES) -> io::
 }
 
 /// Exclusively create a file readable only by the current user, from its first byte.
-pub(crate) fn create_user_file(path: &Path) -> io::Result<File> {
+pub fn create_user_file(path: &Path) -> io::Result<File> {
     let path: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
     // SAFETY: GetCurrentProcess returns a borrowed pseudohandle valid for this process.
     let user = sid(unsafe { GetCurrentProcess() })?;
@@ -165,7 +166,7 @@ pub(crate) fn create_user_file(path: &Path) -> io::Result<File> {
     })
 }
 
-pub(super) struct Listener {
+pub struct Listener {
     address: Address,
     pending: NamedPipeServer,
 }
@@ -211,14 +212,6 @@ fn check(success: i32) -> io::Result<()> {
         Err(io::Error::last_os_error())
     } else {
         Ok(())
-    }
-}
-
-fn same_sid(expected: &str, actual: &str) -> io::Result<()> {
-    if expected == actual {
-        Ok(())
-    } else {
-        Err(io::ErrorKind::PermissionDenied.into())
     }
 }
 
@@ -333,9 +326,10 @@ impl Pipe {
 }
 
 #[derive(Clone)]
-pub(super) struct Stream {
+pub struct Stream {
     pipe: Arc<Pipe>,
     stop: watch::Sender<bool>,
+    cancel_write: watch::Sender<bool>,
     read: Option<Duration>,
     write: Duration,
 }
@@ -345,6 +339,7 @@ impl Stream {
         Self {
             pipe: Arc::new(pipe),
             stop: watch::channel(false).0,
+            cancel_write: watch::channel(false).0,
             read: None,
             write: super::WRITE_TIMEOUT,
         }
@@ -354,6 +349,9 @@ impl Stream {
     }
     pub fn stop_reading(&self) {
         self.stop.send_replace(true);
+    }
+    pub fn stop_writing(&self) {
+        self.cancel_write.send_replace(true);
     }
     pub fn set_timeouts(&mut self, read: Option<Duration>, write: Duration) -> io::Result<()> {
         self.set_read_timeout(read)?;
@@ -405,7 +403,20 @@ impl io::Read for Stream {
 impl io::Write for Stream {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let result = runtime()?.block_on(async {
-            tokio::time::timeout(self.write, self.pipe.write(bytes))
+            let mut stopped = self.cancel_write.subscribe();
+            if *stopped.borrow() {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            let mut cancelled = std::pin::pin!(stopped.changed());
+            let mut writing = std::pin::pin!(self.pipe.write(bytes));
+            let write = poll_fn(|context| {
+                if cancelled.as_mut().poll(context).is_ready() {
+                    Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()))
+                } else {
+                    writing.as_mut().poll(context)
+                }
+            });
+            tokio::time::timeout(self.write, write)
                 .await
                 .map_err(|_| io::ErrorKind::TimedOut)?
         });
@@ -428,15 +439,33 @@ fn disconnected(error: &io::Error) -> bool {
 pub(super) struct Process(OwnedHandle);
 
 impl Process {
-    pub(super) fn spawn(program: &Path) -> io::Result<Self> {
+    pub(super) fn spawn(endpoint: &super::Endpoint, mode: &str) -> io::Result<Self> {
         // The current executable path is absolute and cannot contain a quote.
-        let path = program.as_os_str().encode_wide();
+        let path = endpoint.program.as_os_str().encode_wide();
         let application: Vec<u16> = path.clone().chain([0]).collect();
         let mut command: Vec<u16> = "\""
             .encode_utf16()
             .chain(path)
-            .chain("\" daemon\0".encode_utf16())
+            .chain(format!("\" {mode}\0").encode_utf16())
             .collect();
+        let environment = endpoint.explicit.then(|| {
+            let mut entries: Vec<_> = std::env::vars_os()
+                .filter(|(key, _)| !key.eq_ignore_ascii_case(std::ffi::OsStr::new("IBIS_CONFIG_DIR")))
+                .collect();
+            entries.push(("IBIS_CONFIG_DIR".into(), endpoint.config.as_os_str().to_owned()));
+            entries.sort_by_cached_key(|(name, _)| name.to_string_lossy().to_uppercase());
+            let mut block = Vec::new();
+            for (name, value) in entries {
+                block.extend(
+                    name.encode_wide()
+                        .chain([b'=' as u16])
+                        .chain(value.encode_wide())
+                        .chain([0]),
+                );
+            }
+            block.push(0);
+            block
+        });
         let startup = STARTUPINFOW {
             cb: size_of::<STARTUPINFOW>() as u32,
             ..Default::default()
@@ -453,8 +482,8 @@ impl Process {
                 ptr::null(),
                 ptr::null(),
                 0,
-                DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
-                ptr::null(),
+                DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT,
+                environment.as_ref().map_or(ptr::null(), |block| block.as_ptr().cast()),
                 ptr::null(),
                 &startup,
                 &mut process,

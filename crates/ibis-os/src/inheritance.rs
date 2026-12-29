@@ -7,7 +7,7 @@ use std::io;
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 
-pub(crate) fn restrict(command: &mut Command) -> io::Result<()> {
+pub fn restrict(command: &mut Command) -> io::Result<()> {
     use nix::sys::resource::{Resource, getrlimit};
     let (soft, _) = getrlimit(Resource::RLIMIT_NOFILE)?;
     let mut end = i32::try_from(soft).map_err(|_| io::Error::from(io::ErrorKind::Unsupported))?;
@@ -50,6 +50,17 @@ pub(crate) fn restrict(command: &mut Command) -> io::Result<()> {
             }
             Ok(())
         });
+    }
+    Ok(())
+}
+
+/// Make the service independent of the terminal that invoked its first client.
+pub fn detach(command: &mut Command) -> io::Result<()> {
+    // A daemon outlives the client, including any pipes the client inherited.
+    restrict(command)?;
+    // SAFETY: the post-fork callback only makes a session and returns its errno.
+    unsafe {
+        command.pre_exec(|| nix::unistd::setsid().map(|_| ()).map_err(io::Error::from));
     }
     Ok(())
 }

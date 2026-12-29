@@ -106,7 +106,7 @@ pub use service::*;
 /// The most references one citation or bibliography can hold.
 pub use ibis_core::syntax::MAX_CITATION_ITEMS;
 
-pub mod wire;
+pub use ibis_link::wire;
 
 /// Citations in a document that is open in Word, Writer or Google Docs.
 pub mod word;

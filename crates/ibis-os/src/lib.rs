@@ -11,6 +11,9 @@ pub mod atomic_file;
 pub mod checked_file;
 pub mod file_io;
 pub mod folder;
+#[cfg(unix)]
+#[allow(unsafe_code)]
+pub mod inheritance;
 pub mod own;
 pub mod panic_guard;
 pub mod paths;

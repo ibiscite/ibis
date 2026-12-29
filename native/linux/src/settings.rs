@@ -182,7 +182,7 @@ fn maintain(window: &adw::Window, action: MaintenanceAction) {
     glib::spawn_future_local(async move {
         let call = move |apply| {
             gio::spawn_blocking(move || {
-                let (_relay, mut stream) = crate::engine::Process::start()?;
+                let (_session, mut stream) = crate::engine::Process::start()?;
                 stream.request_system_maintenance(&MaintenanceRequest { action, apply })
             })
         };

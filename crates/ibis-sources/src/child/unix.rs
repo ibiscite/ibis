@@ -56,7 +56,7 @@ fn a_second_writer_waits_for_the_first() {
     let mut writer = with_writer_lock(open(), || {
         assert!(open().try_lock().is_err());
         let mut command = Command::new("/bin/cat");
-        crate::pdf::inheritance::restrict(&mut command).unwrap();
+        ibis_os::inheritance::restrict(&mut command).unwrap();
         inherit_writer(&mut command);
         command.stdin(Stdio::piped()).spawn().unwrap()
     })
@@ -75,17 +75,6 @@ type Stop = Box<dyn FnOnce() + Send>;
 static INTERRUPTED: Mutex<Option<Stop>> = Mutex::new(None);
 
 pub const GUARD_ARGUMENT: &str = "__guard-parser";
-
-/// Make the service independent of the terminal that invoked its first client.
-pub fn detach(command: &mut Command) -> io::Result<()> {
-    // A daemon outlives the client, including any pipes the client inherited.
-    crate::pdf::inheritance::restrict(command)?;
-    // SAFETY: the post-fork callback only makes a session and returns its errno.
-    unsafe {
-        command.pre_exec(|| nix::unistd::setsid().map(|_| ()).map_err(io::Error::from));
-    }
-    Ok(())
-}
 
 /// The daemon enables a parent-death guard for each supervised parser group.
 pub fn guard_daemon_children(program: PathBuf) {
@@ -126,7 +115,7 @@ impl Guard {
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        crate::pdf::inheritance::restrict(&mut guard)?;
+        ibis_os::inheritance::restrict(&mut guard)?;
         let mut child = guard.spawn()?;
         let group = i32::try_from(child.id()).map_err(io::Error::other)?;
         let alive = child
