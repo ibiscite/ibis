@@ -245,8 +245,9 @@ public sealed partial class IbisWindow : Window
         var cancel = new Button { Content = words.Cancel };
         cancel.Click += (_, _) =>
         {
-            if (ReferenceEquals(inlinePreview, rows))
-                ClearPreview();
+            if (!ReferenceEquals(inlinePreview, rows)) return;
+            ClearPreview();
+            ReadSavedDocument();
         };
         actions.Children.Add(cancel);
         rows.Children.Add(actions);
@@ -655,6 +656,42 @@ public sealed partial class IbisWindow : Window
             ShowProblem(SettingsDeclaration.Text("requestFailed"));
     }
 
+    private PickerEngine OpenEngine()
+    {
+        var client = SettingsDeclaration.OpenEngine();
+        client.DocumentSaved += path => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (client != engine) return;
+            savedDocument = path;
+            ReadSavedDocument();
+        });
+        return client;
+    }
+
+    // The checked document was saved again. Its list is read again once nothing else runs.
+    private string? savedDocument;
+    // The list on screen is being read again. It stays there until the new one takes its place.
+    private bool refreshing;
+
+    /// <summary>Asks nothing online, and leaves any other report or an open review alone.</summary>
+    private void ReadSavedDocument()
+    {
+        if (savedDocument is not { } path || busy || inlinePreview is not null || closing.IsCancellationRequested) return;
+        savedDocument = null;
+        if (tools?.Path != path || document?.Path != path) return;
+        refreshing = true;
+        _ = RunAsync(async client =>
+        {
+            var scroll = FindScroll(Findings);
+            double? place = scroll?.VerticalOffset;
+            if (await JobAsync(client, new HomeWorkCheckDocumentLocal(path)) is not HomeResultReport { Report: var report })
+                return;
+            RefreshReport(report);
+            Findings.UpdateLayout();
+            scroll?.ChangeView(null, place, null, disableAnimation: true);
+        }, reading: true);
+    }
+
     private int jobs;
     private bool slow;
 
@@ -662,7 +699,7 @@ public sealed partial class IbisWindow : Window
     private async void ShowSlowJob(int job)
     {
         await Task.Delay(400);
-        if (!busy || sharing || job != jobs || closing.IsCancellationRequested) return;
+        if (!busy || sharing || refreshing || job != jobs || closing.IsCancellationRequested) return;
         slow = true;
         RefreshControls();
     }
@@ -691,7 +728,7 @@ public sealed partial class IbisWindow : Window
         RefreshControls();
         try
         {
-            engine ??= SettingsDeclaration.OpenEngine();
+            engine ??= OpenEngine();
             await operation(engine);
         }
         catch (PickerRequestException refusal)
@@ -706,7 +743,7 @@ public sealed partial class IbisWindow : Window
         }
         finally
         {
-            busy = canCancel = false;
+            busy = canCancel = refreshing = false;
             cancelJob = null;
             if (!closing.IsCancellationRequested)
             {
@@ -722,6 +759,7 @@ public sealed partial class IbisWindow : Window
                     _ = FilterLibraryAsync(query);
                 else if (pendingSearch is { } text)
                     _ = SearchLibraryAsync(text);
+                else ReadSavedDocument();
             }
         }
     }
@@ -737,7 +775,7 @@ public sealed partial class IbisWindow : Window
         if (Switched()) return null;
         using var cancel = new CancellationTokenSource();
         cancelJob = cancel;
-        if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkRecheckDocument or HomeWorkCompareReply or HomeWorkUndoRename)
+        if (work is HomeWorkCheckDocument or HomeWorkRecheckDocument or HomeWorkCompareReply or HomeWorkUndoRename)
             ClearFindings();
         bool showedDocument = false;
         void Draw(HomeJobState state)
@@ -783,6 +821,7 @@ public sealed partial class IbisWindow : Window
             return;
         ClearPreview();
         var report = checkedDocument.Report;
+        shownReport = report;
         if (report.Tools is { } controls)
         {
             if (controls.Exports.Length > 0)
@@ -941,11 +980,11 @@ public sealed partial class IbisWindow : Window
         RefreshLibraryShare();
         DocumentHeader.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
         Findings.Visibility = reading && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
-        Findings.IsEnabled = !busy;
+        Findings.IsEnabled = !busy || refreshing;
         foreach (var button in ReviewControls.Children.OfType<Button>())
             button.IsEnabled = tools?.Review.Primary.Kind != ReviewKind.Bibliography || documentList is not null;
         DocumentShare.IsEnabled = tools?.Pack is not null;
-        DocumentActions.IsEnabled = !busy;
+        DocumentActions.IsEnabled = !busy || refreshing;
         Activity.Visibility = busy && slow ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsActive = busy;
         CancelButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;

@@ -162,7 +162,7 @@ private struct HomeStatusRows: View {
     let words: HomeWords
     var body: some View {
         // The Share sheet says itself what it is doing.
-        let busy = store.busy && store.sharing == nil
+        let busy = store.busy && store.sharing == nil && !store.refreshing
         let message = store.messages[store.section]
         if busy || message != nil || store.receipt != nil || store.savedFiles[store.section] != nil {
             if let result = store.savedFiles[store.section] {
@@ -318,7 +318,7 @@ private struct HomeDocumentView: View {
                 }
             }
             .formStyle(.grouped)
-            .disabled(store.busy && store.job == nil)
+            .disabled(store.busy && store.job == nil && !store.refreshing)
         }
     }
 }
