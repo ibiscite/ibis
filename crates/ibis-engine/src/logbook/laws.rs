@@ -18,7 +18,8 @@ struct Site {
     path: PathBuf,
     step: Step,
     old: String,
-    first: String,
+    written: String,
+    back: String,
     second: String,
     read: fn(&Path) -> String,
     save: fn(&Path, &str),
@@ -31,7 +32,7 @@ impl Site {
         (self.save)(&self.path, text);
     }
     fn added(&self) -> String {
-        self.old.clone() + &self.first + &self.second
+        self.written.clone()
     }
     fn edit(&self) {
         self.put(&self.all().replace("Lake", "Sea"));
@@ -54,11 +55,52 @@ impl Rig for Bib {
             path,
             step,
             old: old.into(),
-            first: format!("\n{}", entries[0].1),
+            written: format!("{old}\n{}\n\n{}\n", entries[0].1, entries[1].1),
+            back: String::new(),
             second: format!("\n\n{}\n", entries[1].1),
             read: |p| fs::read_to_string(p).unwrap(),
             save: |p, s| fs::write(p, s).unwrap(),
         }
+    }
+}
+
+struct Latex;
+struct Markdown;
+struct Typst;
+
+fn paper(path: PathBuf, first: &str, second: &str) -> Site {
+    let old = format!("Hill {first} and {second}.\n");
+    let written = old.replace("lake", "a0").replace("bay", "b0");
+    let keys = [(0, "a0"), (1, "b0")];
+    let step = text::step(&path, &old, &written, text::Change::Keys(&keys)).unwrap();
+    fs::write(&path, &old).unwrap();
+    Site {
+        path,
+        step,
+        old,
+        written,
+        second: second.replace("bay", "b0"),
+        back: second.into(),
+        read: |p| fs::read_to_string(p).unwrap(),
+        save: |p, s| fs::write(p, s).unwrap(),
+    }
+}
+
+impl Rig for Latex {
+    fn arrange(dir: &Path, _: usize) -> Site {
+        paper(dir.join("paper.tex"), r"\cite[Lake]{lake}", r"\cite[Bay]{bay}")
+    }
+}
+
+impl Rig for Markdown {
+    fn arrange(dir: &Path, _: usize) -> Site {
+        paper(dir.join("paper.md"), "[@lake, Lake]", "[@bay, Bay]")
+    }
+}
+
+impl Rig for Typst {
+    fn arrange(dir: &Path, _: usize) -> Site {
+        paper(dir.join("paper.typ"), "#cite(<lake>, supplement: [Lake])", "@bay")
     }
 }
 
@@ -107,7 +149,8 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
             path,
             step,
             old: old.into(),
-            first,
+            written: old.to_owned() + &first + &second,
+            back: String::new(),
             second,
             read: |path| page(path, |p| p.words.clone()),
             save: |path, s| page(path, |p| (p.words, p.mark) = (s.into(), None)),
@@ -407,7 +450,7 @@ fn check<R: Rig>() {
     let s = &t.sites[0];
     s.edit();
     s.elsewhere();
-    let left = s.all().replace(&s.second, "");
+    let left = s.all().replace(&s.second, &s.back);
     assert_eq!(t.undo(&id).unwrap(), ["a0"], "name changed spot {:?}", s.path);
     assert_eq!(s.all(), left, "keep both edits {:?}", s.path);
     assert!(t.undo(&id).is_err(), "second Undo {:?}", s.path);
@@ -432,6 +475,9 @@ fn check<R: Rig>() {
 #[test]
 fn documents() {
     check::<Bib>();
+    check::<Latex>();
+    check::<Markdown>();
+    check::<Typst>();
     check::<Invented>();
     check::<Invented<3>>();
     check::<Invented<1, false>>();
@@ -535,7 +581,11 @@ fn a_foreign_permit_has_no_say() {
 }
 #[test]
 fn equal_words_at_the_last_check_are_not_ours() {
-    let t = trial::<Bib>();
+    equal_words::<Bib>();
+    equal_words::<Markdown>();
+}
+fn equal_words<R: Rig>() {
+    let t = trial::<R>();
     let s = &t.sites[0];
     let theirs = "% Note\n".to_owned() + &s.added();
     let check = || {

@@ -41,10 +41,6 @@ pub(crate) enum Step {
         pdf: String,
     },
     Merge,
-    /// A citation in a document that has `key` now.
-    Repair {
-        key: String,
-    },
     /// References added to Zotero, which has their changes, by journal ID.
     Zotero {
         library: LibraryId,
@@ -987,6 +983,7 @@ impl Change {
 pub(crate) struct Offer {
     pub change: Fingerprint,
     pub file: PathBuf,
+    pub cited: Option<String>,
     pub step: Step,
     /// It can't end, and all it takes back is its hold on the files.
     pub stuck: bool,
@@ -1000,6 +997,7 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
         let offer = Offer {
             change: token(&id),
             file: change.list,
+            cited: None,
             step: change.step,
             stuck: false,
         };
@@ -1012,17 +1010,24 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
         let offer = Offer {
             change: token(&id),
             file: head.list,
+            cited: None,
             step: Step::Change,
             stuck: true,
         };
         (head.texts.len() > 1 || head.version != VERSION).then_some((u64::MAX, offer))
     });
     let written = store.logbook().undoable().into_iter().filter_map(|(change, record)| {
-        let path = record.change.steps.first()?.document.file()?;
+        let step = record.change.steps.first()?;
+        let file = step.document.file()?.to_owned();
+        let cited = match step.document {
+            Document::Text { .. } => Some(step.edits.first()?.spot.clone()),
+            _ => None,
+        };
         let offer = Offer {
             change,
-            file: path.to_owned(),
-            step: Step::Add,
+            file,
+            step: if cited.is_some() { Step::Change } else { Step::Add },
+            cited,
             stuck: false,
         };
         (record.refused < 2).then_some((record.at, offer))
@@ -1132,10 +1137,11 @@ pub(super) fn undo_locked(
             .change
             .steps
             .iter()
-            .any(|step| step.document == Document::Bib { path: real.clone() })
+            .any(|step| step.document.file() == Some(real.as_path()))
         {
             return Err(WriteProblem::Changed.into());
         }
+        may_write(store, &real)?;
         if relied_on(store, "", &[&real]) {
             return Err(WriteProblem::Changed.into());
         }
@@ -1209,12 +1215,7 @@ fn relied_on(store: &Proposals, id: &str, written: &[&Path]) -> bool {
     })
 }
 
-/// Whether [`undo`] would still take that change back.
-pub(crate) fn can_undo(store: &Proposals, path: &Path, named: &Fingerprint) -> bool {
-    store.lock().is_ok_and(|store| still_undoes(&store, path, named))
-}
-
-/// [`can_undo`], for a caller that holds the writer lock.
+/// Whether the earlier file change can still be taken back.
 pub(super) fn still_undoes(store: &Proposals, path: &Path, named: &Fingerprint) -> bool {
     done(store, path, named)
         .and_then(|(_, change)| change.reversed())

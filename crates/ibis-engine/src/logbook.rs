@@ -23,6 +23,7 @@ pub(crate) mod bib;
 mod laws;
 #[cfg(test)]
 mod tests;
+pub(crate) mod text;
 
 /// Another number means that a newer Ibis wrote the record. This one then
 /// changes nothing.
@@ -63,9 +64,16 @@ pub(crate) struct Step {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub(crate) enum Document {
     /// A `.bib` on this computer, by its real place.
-    Bib { path: PathBuf },
+    Bib {
+        path: PathBuf,
+    },
+    Text {
+        path: PathBuf,
+    },
     #[cfg(test)]
-    Invented { path: PathBuf },
+    Invented {
+        path: PathBuf,
+    },
 }
 
 /// One spot of a document, before and after. Undo is the same edit backwards.
@@ -265,7 +273,7 @@ impl Document {
     /// The file it is, if it is one that Ibis writes.
     pub fn file(&self) -> Option<&Path> {
         match self {
-            Self::Bib { path } => Some(path),
+            Self::Bib { path } | Self::Text { path } => Some(path),
             #[cfg(test)]
             Self::Invented { .. } => None,
         }
@@ -274,7 +282,7 @@ impl Document {
     /// Its name for a person. Not every document has a path.
     pub fn place(&self) -> String {
         match self {
-            Self::Bib { path } => crate::write::place(path),
+            Self::Bib { path } | Self::Text { path } => crate::write::place(path),
             #[cfg(test)]
             Self::Invented { path } => crate::write::place(path),
         }
@@ -286,6 +294,10 @@ impl Document {
             Self::Bib { path } => Box::new(bib::Bib(path)),
             #[cfg(test)]
             Self::Bib { path } => laws::watched(path, Box::new(bib::Bib(path))),
+            #[cfg(not(test))]
+            Self::Text { path } => Box::new(text::Paper(path)),
+            #[cfg(test)]
+            Self::Text { path } => laws::watched(path, Box::new(text::Paper(path))),
             #[cfg(test)]
             Self::Invented { path } => laws::carrier(path),
         }
