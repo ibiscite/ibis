@@ -110,14 +110,14 @@ try
         throw new Exception("Home did not return the selected library.");
     string draft = Path.Combine(home.FullName, "draft.md");
     File.WriteAllText(draft, "Read [@lantern] and [@invented].\n");
-    var saved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-    engine.DocumentSaved += path => saved.TrySetResult(path);
+    var draftSaved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    engine.DocumentSaved += path => draftSaved.TrySetResult(path);
     async Task<HomeReport> Check(HomeWork work) => (await engine.RunHomeAsync(work, token)).Result is HomeResultReport found
         ? found.Report : throw new Exception("The document was not checked.");
     if (!(await Check(new HomeWorkOpenDocument(draft))).Findings.Any(finding => finding.Text.Contains("invented")))
         throw new Exception("A key without a reference was not named.");
     File.WriteAllText(draft, "Read [@lantern].\n");
-    string again = await saved.Task.WaitAsync(token);
+    string again = await draftSaved.Task.WaitAsync(token);
     if ((await Check(new HomeWorkCheckDocumentLocal(again))).Findings.Any(finding => finding.Text.Contains("invented")))
         throw new Exception("The saved document kept its old finding.");
     var choices = (SystemActionResultSpotlightLibraries)await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), token);
