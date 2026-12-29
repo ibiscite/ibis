@@ -3020,6 +3020,11 @@
           "description": "The record of changes is a newer Ibis's, and this one can't follow it.",
           "type": "string",
           "const": "newer-ibis"
+        },
+        {
+          "description": "Two others saved the file while Ibis wrote. Both versions are there.",
+          "type": "string",
+          "const": "other-save"
         }
       ]
     },

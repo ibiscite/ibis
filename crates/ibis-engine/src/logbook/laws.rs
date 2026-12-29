@@ -322,7 +322,7 @@ impl Trial {
 
 /// One word for a step, the most doubtful of its edits.
 fn whole(states: &[State]) -> State {
-    let is = |of: fn(&State) -> bool| states.iter().copied().find(|state| of(state));
+    let is = |of: fn(&State) -> bool| states.iter().copied().find(of);
     let doubt = is(|s| *s == Unknown).or(is(|s| matches!(s, Left(_))));
     doubt.unwrap_or_else(|| {
         assert!(states.iter().all(|s| *s == states[0]), "{states:?}");
