@@ -1520,10 +1520,9 @@ impl Connection<'_> {
             && !self.memory_only_draft
             && opening.restore
             && history.enabled(&self.settings)
-            && let Some((draft, age, unknown, previous)) = self.drafts.unsent(
-                self.citing.as_ref(),
-                &crate::logbook::Logbook::beside(&self.settings),
-            )
+            && let Some((draft, age, unknown, previous)) = self
+                .drafts
+                .unsent(self.citing.as_ref(), &crate::logbook::Logbook::beside(&self.settings))
         {
             session.step(Input::Restore(draft));
             resumed = Some((age, previous));
