@@ -136,18 +136,20 @@ fn picker(s: &mut Session<'_>, file: &str) -> Value {
     let why = s.request::<WhyFormat>(json!({"revision":revision})).unwrap();
     assert_eq!(why["title"], "Why This Format?");
     let row = json!({"revision":revision,"item":item});
-    let subscription = s.run(ShellMethod::ChangesSubscribe, json!({}));
+    s.run(ShellMethod::ChangesSubscribe, json!({}));
     let pending = s.request::<Peek>(row.clone()).unwrap();
     assert_eq!(pending["pending"], true);
     let deadline = Instant::now() + Duration::from_secs(5);
     let peek = loop {
         if let Some(peek) = s.connection.drain_changes().into_iter().find_map(|change| {
             if let ibis_core::contract::events::Event::Peek {
-                item: completed, peek, ..
-            } = change.event
+                revision: asked,
+                item: completed,
+                peek,
+                ..
+            } = change
             {
-                assert_eq!(json!(change.session), subscription["session"]);
-                assert_eq!(&json!(change.revision), revision);
+                assert_eq!(&json!(asked), revision);
                 assert_eq!(&json!(completed), item);
                 return Some(json!(peek));
             }
@@ -305,7 +307,7 @@ fn preview_cases(s: &mut Session<'_>) {
 }
 
 fn job<'a>(s: &mut Session<'_>, file: impl Into<Option<&'a str>>, work: Value) -> Value {
-    s.run(ShellMethod::ChangesSubscribe, json!({}));
+    let _ = s.turn(ShellMethod::ChangesSubscribe, json!({}));
     let mut reply = s.run(
         ShellMethod::HomeStart,
         json!({"language":Language::English,"library_file":file.into(),"work":work}),
@@ -315,7 +317,7 @@ fn job<'a>(s: &mut Session<'_>, file: impl Into<Option<&'a str>>, work: Value) -
         assert!(Instant::now() < deadline, "{reply}");
         std::thread::sleep(Duration::from_millis(2));
         for change in s.connection.drain_changes() {
-            if let ibis_core::contract::events::Event::Job { job } = change.event
+            if let ibis_core::contract::events::Event::Job { job } = change
                 && json!(job.id) == reply["id"]
             {
                 reply = json!(job);

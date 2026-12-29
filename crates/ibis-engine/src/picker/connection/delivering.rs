@@ -52,14 +52,9 @@ impl<'a> Connection<'a> {
     }
 
     pub(super) fn record_write(&self, outcome: crate::write::WriteOutcome) -> Result<(), EngineError> {
-        let changes = self.changes.as_deref();
-        if crate::delivered::Deliveries::beside(&self.settings)
-            .record(outcome.clone(), changes.map(|changes| changes.session()), true)
-            .map_err(|_| ErrorCode::SourceUnavailable)?
-            && let Some(changes) = changes
-        {
-            changes.delivery(None, outcome);
-        }
+        crate::delivered::Deliveries::beside(&self.settings)
+            .record(outcome, true)
+            .map_err(|_| ErrorCode::SourceUnavailable)?;
         Ok(())
     }
 
@@ -157,7 +152,6 @@ impl<'a> Connection<'a> {
             delivery::Context {
                 additions: &owner.additions,
                 placeholder: placeholder.as_deref(),
-                session: self.changes.as_ref().map(|changes| changes.session()),
                 draft: (editor.is_none() && !corrects && !self.memory_only_draft)
                     .then(|| session.saved_draft().fingerprint())
                     .flatten(),
@@ -264,16 +258,6 @@ impl<'a> Connection<'a> {
                 Ok(accepted)
             },
         );
-        if let Some(changes) = &self.changes
-            && let Ok(delivery::Delivered { ack: Ok(ack), .. }) = &delivered
-            && let Ok(Some(outcome)) =
-                crate::delivered::Deliveries::beside(&self.settings).lookup(&ibis_core::contract::write::WriteLookup {
-                    operation: delivery.clone().into(),
-                    session: Some(changes.session().into()),
-                })
-        {
-            changes.delivery(Some(*ack), outcome);
-        }
         let for_editor = editor.is_some();
         if editor_finished {
             self.end_editor_delivery();

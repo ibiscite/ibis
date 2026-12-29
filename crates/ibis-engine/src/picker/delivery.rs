@@ -28,7 +28,6 @@ pub(super) struct Context<'a> {
     /// Plain text approved on the matching picker screen. Never a field or a project entry.
     pub placeholder: Option<&'a str>,
     pub additions: &'a crate::additions::Additions,
-    pub session: Option<&'a str>,
     /// The collected citation, if this delivers one that is kept for a restart.
     pub draft: Option<Fingerprint>,
     pub until: Instant,
@@ -68,7 +67,6 @@ impl Default for Context<'_> {
         Self {
             placeholder: None,
             additions: &NO_ADDITIONS,
-            session: None,
             draft: None,
             until: Instant::now() + crate::Deadline::Delivery.duration(),
             now: &Instant::now,
@@ -999,7 +997,7 @@ pub(super) fn deliver(
             .map(|(writing, citation)| context.additions.owe(&request.delivery, writing, citation))
             .transpose()?;
         if !claims
-            .claim(&request.delivery, target, context.session)
+            .claim(&request.delivery, target)
             .map_err(|_| ErrorCode::SourceUnavailable)?
         {
             return Err(ErrorCode::AlreadyDelivered.into());
@@ -1600,14 +1598,13 @@ mod tests {
         let receipt = || {
             let request = WriteLookup {
                 operation: id.clone().into(),
-                session: None,
             };
             resolve_write(&settings, request, Language::English, &settings::Portable::default())
                 .map(|found| found.receipt)
         };
         // Never claimed: nothing can have happened.
         assert!(receipt().is_err());
-        assert!(claims.claim(&id, WriteTarget::Document, None).unwrap());
+        assert!(claims.claim(&id, WriteTarget::Document).unwrap());
         assert!(receipt().unwrap().is_none());
         claims.send(&id, None).unwrap();
         let said = receipt().unwrap().unwrap();
@@ -1755,7 +1752,6 @@ mod tests {
             assert!(drafts.unsent(None, &deliveries).is_some());
             let lookup = WriteLookup {
                 operation: id.clone().into(),
-                session: None,
             };
             let outcome = deliveries.lookup(&lookup).unwrap().unwrap();
             assert_eq!(outcome.status, ibis_core::contract::write::WriteStatus::Refused);

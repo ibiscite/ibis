@@ -156,7 +156,7 @@ def clipboard_handoff(executable, environment):
                     gate.unlink()
                     result = gate.with_suffix(".result")
                     wait(process, lambda: result.exists() and result.stat().st_size, "paste decision")
-                    assert result.read_text() == "ClipboardChanged", "wrong refusal"
+                    assert json.loads(result.read_text()).get("reason") == "clipboard-changed", "wrong refusal"
                     assert driver.owner(driver.user32.GetClipboardOwner()) == editor.process.pid, "copy did not take"
                     assert editor.matches() and not driver.message(editor.edit, 0xB8), "unexpected paste"
                     editor.press(CTRL, 0x23)  # Ctrl+End

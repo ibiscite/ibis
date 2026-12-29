@@ -4258,18 +4258,6 @@ impl PickerSession {
                     .collect();
             }
             screen.sort = self.sort;
-            screen.sort_options = screen
-                .actions
-                .iter()
-                .filter_map(|action| match super::commands::command(action.id).run {
-                    super::commands::Run::Sort(value, id) => Some((value, id)),
-                    _ => None,
-                })
-                .map(|(value, id)| PickerSortOption {
-                    value,
-                    label: crate::catalogue::say(language, id, &[]),
-                })
-                .collect();
         }
         if palette.is_none() {
             let cite_label = saves_and_cites.then(|| {
