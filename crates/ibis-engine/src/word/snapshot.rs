@@ -62,6 +62,10 @@ fn endnote(id: &str) -> bool {
 }
 
 impl Snapshot {
+    pub fn style(&self, app: FieldsApp) -> Option<String> {
+        Field::document_style(app, self.prefs.as_deref(), self.fields.iter().map(|f| f.code.as_str()))
+    }
+
     /// The citation of the text that starts here, for the picker to open on.
     pub fn citation_at(&self, start: i64) -> Option<crate::Asked> {
         let here = |field: &&DocField| field.note == 0 && field.at == start && !field.code.contains("ZOTERO_BIBL ");
@@ -73,14 +77,13 @@ impl Snapshot {
         if !self.fields.contains(field) {
             return None;
         }
-        let codes = self.fields.iter().map(|field| field.code.as_str());
         let alone = self.like(&field.code).count() == 1;
         Some(crate::Asked {
             document: self.name.clone(),
             id: field.id.clone(),
             code: field.code.clone(),
             text: field.text.clone(),
-            style: Field::document_style(app, self.prefs.as_deref(), codes),
+            style: self.style(app),
             among: (!alone).then(|| self.citations()),
         })
     }

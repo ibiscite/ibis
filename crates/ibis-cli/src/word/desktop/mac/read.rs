@@ -1,6 +1,6 @@
 //! Word's four-byte names come from its scripting dictionary.
 use super::apple_events::*;
-use super::{DocField, Problem, Snapshot, Word, revision_state};
+use super::{DocField, Document, Problem, Snapshot, Word, revision_state};
 type Key = &'static [u8; 4];
 const FIELD: Key = b"w170";
 const NOTES: [Key; 2] = [b"w156", b"w157"];
@@ -106,7 +106,7 @@ impl Bound {
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
-struct Survey {
+pub(super) struct Survey {
     fields: i32,
     notes: [Vec<(i32, i32)>; 2],
     tracked: bool,
@@ -384,40 +384,74 @@ impl Word {
         Ok(Reading { bound, facts, fields })
     }
 
-    pub(crate) fn read_ahead(&mut self) {
-        self.ahead = self.reading(16).ok();
+    pub(crate) fn read_ahead(&mut self) -> Result<()> {
+        self.bound = Some(self.read_bound(1, |_, _| Ok(()))?.0);
+        self.capture(false)?;
+        self.ahead = Some(self.reading(16)?);
+        Ok(())
     }
 
-    /// Reads ahead, and says which citation the cursor is in. Return looks at both again.
-    pub(crate) fn citation_at_cursor(&mut self) -> Option<ibis_engine::Asked> {
-        self.read_ahead();
-        let ahead = self.ahead.as_ref()?;
+    pub(crate) fn offer(&self) -> (Option<ibis_engine::Asked>, Option<String>) {
+        let Some(ahead) = &self.ahead else {
+            return (None, None);
+        };
         let snapshot = ahead
             .facts
             .clone()
             .snapshot(ahead.bound.name.clone(), ahead.fields.clone());
-        self.bound = Some(ahead.bound.clone());
-        self.capture(false).ok()?;
-        let start = self.selection.take()?.0.citation()? + 1;
-        snapshot.citation_at(start)
+        let here = self.selected_citation(&snapshot).ok().flatten().and_then(|id| {
+            let field = snapshot.fields.iter().find(|field| field.id == id)?;
+            snapshot.asked(ibis_engine::FieldsApp::Word, field)
+        });
+        (here, snapshot.style(ibis_engine::FieldsApp::Word))
     }
 
     pub(super) fn snapshot(&mut self) -> Result<Snapshot> {
         let reading = if let Some(ahead) = self.ahead.take() {
-            self.bound = Some(ahead.bound.clone());
-            self.capture(false)?;
-            if ahead.facts.can_reuse() && self.read_bound(16, survey)?.1 == ahead.facts {
+            if self.read_bound(16, survey)?.1 != ahead.facts {
+                return Err(Problem::Changed);
+            }
+            if ahead.facts.can_reuse() {
                 ahead
             } else {
-                // The cursor context was captured against a stale reading.
-                self.selection = None;
-                self.reading(16)?
+                let current = self.reading(16)?;
+                if current.facts != ahead.facts || current.fields != ahead.fields {
+                    return Err(Problem::Changed);
+                }
+                current
             }
         } else {
             self.reading(16)?
         };
         self.bound = Some(reading.bound.clone());
+        self.last = self.opening.as_ref().map(|_| reading.facts.clone());
         Ok(reading.facts.snapshot(reading.bound.name, reading.fields))
+    }
+
+    // The survey includes story text, note positions, counts and preferences.
+    // A code-only edit need not change any of them. Check those codes too.
+    pub(super) fn confirm_insertion(&self, snapshot: &Snapshot) -> Result<bool> {
+        let Some(last) = &self.last else {
+            return Ok(false);
+        };
+        if !last.can_reuse() || !last.notes.iter().all(Vec::is_empty) || snapshot.fields.len() != last.fields as usize {
+            return Ok(false);
+        }
+        let codes: Vec<_> = snapshot.fields.iter().map(|row| row.code.clone()).collect();
+        let (_, facts) = self.read_bound(16, move |s, b| {
+            s.many(codes.len(), |s, i| {
+                let code = prop(b"2469", &item(FIELD, i as i32 + 1, &b.doc()?)?)?;
+                if s.content(&code)? != codes[i] {
+                    return Err(Problem::Changed);
+                }
+                Ok(())
+            })?;
+            survey(s, b)
+        })?;
+        if &facts != last {
+            return Err(Problem::Changed);
+        }
+        Ok(true)
     }
 }
 

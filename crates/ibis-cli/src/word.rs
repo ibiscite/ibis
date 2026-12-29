@@ -317,14 +317,39 @@ fn steps(libraries: &Libraries<'_>, input: &mut impl BufRead, output: &mut impl 
     Ok(ExitCode::Ok)
 }
 
-/// The citation at the cursor, which the app passes on unread. An empty line says none.
+/// One line before preview. The citation is opaque to the app, the style is a CSL id.
 #[cfg(any(target_os = "macos", windows))]
-fn offer(here: Option<&ibis_engine::Asked>, output: &mut impl Write) -> Result<(), Failure> {
+fn offer(
+    here: Option<&ibis_engine::Asked>,
+    style: Option<String>,
+    read_failed: bool,
+    output: &mut impl Write,
+) -> Result<(), Failure> {
     let citation = here.and_then(|asked| serde_json::to_string(asked).ok());
-    let line = citation.map_or_else(|| json!({}), |citation| json!({ "citation": citation }));
+    let mut line = json!({});
+    if read_failed {
+        line["unavailable"] = json!(true);
+    }
+    if let Some(citation) = citation {
+        line["citation"] = json!(citation);
+    }
+    if let Some(style) = style {
+        line["style"] = json!(style);
+    }
     writeln!(output, "{line}")
         .and_then(|()| output.flush())
         .map_err(|_| unavailable("Ibis could not write to the terminal."))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn preview_distinguishes_a_style_at_an_empty_caret_from_a_failed_read() {
+    let mut line = Vec::new();
+    assert!(offer(None, Some("ieee".into()), false, &mut line).is_ok());
+    assert_eq!(line.as_slice(), b"{\"style\":\"ieee\"}\n");
+    line.clear();
+    assert!(offer(None, None, true, &mut line).is_ok());
+    assert_eq!(line.as_slice(), b"{\"unavailable\":true}\n");
 }
 
 fn names_library(matches: &ArgMatches) -> bool {
@@ -387,12 +412,21 @@ fn edit(
             .then(|| action.get_one::<String>("window-title").map(String::as_str))
             .flatten(),
     );
+    // Capture once, before reading the picker's reply. A failed opening must
+    // never be retried against wherever the cursor happens to be on Return.
+    #[cfg(target_os = "macos")]
+    if name == "insert" {
+        word = word.and_then(|mut word| {
+            word.read_ahead()?;
+            Ok(word)
+        });
+    }
     let command = match name {
         "insert" if with_app => {
             let mut text = String::new();
             if action.get_flag("offer-citation") {
                 #[cfg(target_os = "macos")]
-                let here = word.as_mut().ok().and_then(desktop::Word::citation_at_cursor);
+                let (here, document_style) = word.as_ref().map(desktop::Word::offer).unwrap_or_default();
                 #[cfg(windows)]
                 let here = action
                     .get_one::<i32>("window-handle")
@@ -402,23 +436,17 @@ fn edit(
                         let digest = action.get_one::<String>("document-digest").cloned();
                         desktop::Word::front(Some(window), digest).ok()?.citation_at_cursor()
                     });
-                offer(here.as_ref(), output)?;
+                #[cfg(windows)]
+                let document_style = here.as_ref().and_then(|asked| asked.style.clone());
+                #[cfg(target_os = "macos")]
+                let unavailable = word.is_err();
+                #[cfg(windows)]
+                let unavailable = false;
+                offer(here.as_ref(), document_style, unavailable, output)?;
             }
-            // The app starts this when the picker opens, and says what to cite
-            // on Return: Word is read in between.
-            #[cfg(target_os = "macos")]
-            let read = std::thread::scope(|scope| {
-                if let Ok(word) = &mut word
-                    && !action.get_flag("offer-citation")
-                {
-                    let ahead = std::thread::Builder::new().spawn_scoped(scope, || word.read_ahead());
-                    drop(ahead);
-                }
-                input.read_to_string(&mut text)
-            });
-            #[cfg(windows)]
-            let read = input.read_to_string(&mut text);
-            read.map_err(|_| EngineError::new(ErrorCode::Usage))?;
+            input
+                .read_to_string(&mut text)
+                .map_err(|_| EngineError::new(ErrorCode::Usage))?;
             let citation: ibis_core::contract::picker::PickerWordCitation =
                 serde_json::from_str(&text).map_err(|_| EngineError::new(ErrorCode::Usage))?;
             style = Some(citation.style);
