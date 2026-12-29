@@ -20,6 +20,28 @@ fn folder_identity_follows_the_directory_and_detects_its_replacement() {
 }
 
 #[test]
+fn keeping_a_pdf_skips_the_key_of_a_missing_parent() {
+    let root = crate::test_support::scratch().unwrap();
+    let folder = root.path();
+    let path = folder.join(LIBRARY_FILE);
+    std::fs::write(&path, "@inbook{leaf,title={Leaves},crossref={rocks}}\n").unwrap();
+    // An unreadable PDF gets its key from the file name.
+    std::fs::write(folder.join("Rocks.pdf"), b"damaged").unwrap();
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(PdfReader::new(folder.join("unused-reader")));
+    let store = Proposals::new(folder.join("proposals"));
+    let report = engine
+        .keep_folder(&store, folder, &BTreeSet::new(), &Cancellation::default())
+        .unwrap();
+    assert_eq!(report.kept, 1);
+    let text = std::fs::read_to_string(path).unwrap();
+    let file = BibFile::read(&text).unwrap();
+    assert!(!file.key_taken("rocks") && file.key_taken("rocksa"), "{text}");
+}
+
+#[test]
 fn first_keep_preserves_a_bibliography_created_after_its_final_check() {
     let root = crate::test_support::scratch().unwrap();
     let path = root.path().join(LIBRARY_FILE);

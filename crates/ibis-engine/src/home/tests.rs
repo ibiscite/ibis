@@ -2185,7 +2185,7 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
 
     let mut fixture = Fixture::new();
     let refs = fixture.path("refs.bib");
-    fs::write(&refs, "").unwrap();
+    fs::write(&refs, "@inbook{leaf,title={Leaves},crossref={fen2024bridges}}\n").unwrap();
     fs::write(
         &fixture.library,
         format!("{LIBRARY}@book{{bridges2024, author={{Fen, Tavi}}, title={{Invented Bridges}}, year={{2024}}}}\n"),
@@ -2197,6 +2197,10 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
         "\\cite{vale2026lantern,fen2024bridges}, \\cite{vale2026lantern}.\n\\bibliography{refs}\n",
     )
     .unwrap();
+    // A missing parent leaves only one safe addition.
+    let linked = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    assert!(linked.batch.is_none());
+    fs::write(&refs, "").unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path });
     let batch = report.batch.unwrap();
     let Target::Add { entries, .. } = fixture.target(&batch) else {

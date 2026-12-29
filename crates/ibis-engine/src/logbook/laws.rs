@@ -471,13 +471,16 @@ fn whole(states: &[State]) -> State {
     })
 }
 fn allow(s: &Site, back: bool) -> Permit {
-    Permit {
+    let mut permit = Permit {
         change: s.step.mark.clone(),
         step: 0,
         document: s.step.document.clone(),
         back,
         until: u64::MAX,
-    }
+        proof: s.step.mark.clone(),
+    };
+    permit.proof = all_of(s, &permit).proof().unwrap();
+    permit
 }
 fn all_of<'a>(s: &'a Site, permit: &'a Permit) -> Order<'a> {
     let runs = if permit.back { TakingBack } else { Started };
