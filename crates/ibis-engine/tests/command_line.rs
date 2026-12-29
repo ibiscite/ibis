@@ -45,7 +45,6 @@ const COMMANDS: &[(&str, &str)] = &[
     ("verify", "verify-citations check-copied-citation"),
     ("new-works", "document:answered"),
     // Answers its question in the window too, as `new-works` does.
-    ("grant-report", ""),
     ("carry", ""),
     ("format", "document:finish-document"),
     ("correct-pages", "document:save-corrections"),

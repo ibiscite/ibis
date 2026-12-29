@@ -4,7 +4,7 @@
 
 use super::Words;
 use crate::Engine;
-use crate::request::{BibRequest, CitedAs};
+use crate::request::{AbilityRequest, BibRequest, CitedAs};
 use crate::write::bibtools::BibResult;
 use ibis_core::contract::change::EntryFields;
 use ibis_core::contract::home::*;
@@ -82,10 +82,9 @@ pub(crate) enum Target {
         unresolved: usize,
         shown: bool,
     },
-    /// Ask for a grant's number, and once that form was `shown`, compare the
-    /// document with that grant's papers.
-    GrantReport {
-        path: String,
+    /// Run an ability on the document a report is about. Its form can be answered once it was `shown`.
+    Ability {
+        request: AbilityRequest,
         shown: bool,
     },
     /// Ask which document a paragraph was copied from, show what its citations
@@ -188,7 +187,7 @@ impl Target {
             | Self::BackToCheck { .. }
             | Self::Archive { .. }
             | Self::NewWorks { .. }
-            | Self::GrantReport { .. }
+            | Self::Ability { .. }
             | Self::Carry { .. }
             | Self::ChooseMark(_)
             | Self::FillMark(..)

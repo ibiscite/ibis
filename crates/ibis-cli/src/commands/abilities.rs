@@ -2,10 +2,13 @@
 //! knows which ability it is.
 use super::*;
 use ibis_core::contract::ability::AbilityAnswer;
-use ibis_engine::abilities::{Ability, Takes};
+use ibis_engine::abilities::{Ability, Online, Takes};
 
 pub(crate) fn declare(ability: &'static Ability) -> Command {
     let mut command = Command::new(ability.id).about(ability.docs);
+    if let Some(help) = ability.after_help {
+        command = command.after_help(help);
+    }
     if ability.takes.contains(&Takes::Project) {
         command = command.arg(
             Arg::new("project")
@@ -33,7 +36,23 @@ pub(crate) fn declare(ability: &'static Ability) -> Command {
     if let Some(sends) = ability.sends() {
         command = command.args(share::send_options(sends));
     }
-    command
+    if ability.takes.contains(&Takes::Document) {
+        command = command.arg(
+            Arg::new("document")
+                .value_name("DOCUMENT")
+                .required(true)
+                .value_parser(clap::value_parser!(PathBuf))
+                .help("A document in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed"),
+        );
+    }
+    let asks = ability.asks.iter().map(|asked| {
+        Arg::new(asked.name)
+            .long(asked.name)
+            .value_name(asked.value)
+            .required(true)
+            .help(asked.help)
+    });
+    command.args(asks)
 }
 
 pub(super) fn run<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
@@ -54,6 +73,16 @@ pub(super) fn run<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         } else {
             json!(name)
         };
+    }
+    if ability.takes.contains(&Takes::Document) {
+        params["document"] = json!(chosen(run.args, "document")?);
+    }
+    for asked in ability.asks {
+        params["answers"][asked.name] = json!(run.args.get_one::<String>(asked.name));
+    }
+    // Said before it goes, and never among a program's lines.
+    if !json && ability.sends().is_none() && matches!(ability.online, Online::Asks(_)) {
+        eprintln!("{}", cli(&format!("{}-sends", ability.id), &[]));
     }
     if !ability.takes.contains(&Takes::Works) {
         return Ok(Step::Ask(params));

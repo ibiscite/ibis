@@ -618,12 +618,14 @@ impl<'a> Backend<'a> {
                 let requested = method.requested(&params);
                 let setup = method == Method::Libraries
                     && (params["action"] == "open-zotero" || params["action"] == "open-zotero-web");
+                // A document ability can send a request before the connection is lost.
+                let repeatable = method.repeatable() && !(method == Method::Ability && params["document"].is_string());
                 let intent = Intent::Method { method, params };
                 let reply: MethodReply = if setup {
                     locked(remote).setup(intent, true)?
                 } else {
                     // Only reads, and an export that writes the same bytes again, may be asked twice.
-                    locked(remote).call(&intent, method.repeatable())?
+                    locked(remote).call(&intent, repeatable)?
                 };
                 reply.into_result(requested)
             }
@@ -825,7 +827,7 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
         Method::ImportPreflight => &["file"],
         Method::Format | Method::CorrectPages => &["document", "output"],
         Method::Authorities => &["document", "output"],
-        Method::Trials | Method::NewWorks | Method::GrantReport => &["document"],
+        Method::Trials | Method::NewWorks => &["document"],
         Method::Carry => &["document", "from"],
         Method::ReferenceSet => {
             if let Some(edit) = params.get_mut("edit") {
@@ -837,6 +839,7 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
         Method::Ability if params["send"].is_object() => {
             return absolute_fields(&mut params["send"]["pack"], &["document"]);
         }
+        Method::Ability => &["document"],
         Method::RetractionCheck | Method::DeadLinkCheck | Method::OpenAccess
             if params["target"]["scope"] == "manuscript" =>
         {

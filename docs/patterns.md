@@ -539,8 +539,13 @@ a declaration before copying it.
 Something new a person can ask for goes in one folder, `crates/ibis-engine/src/abilities/<name>`.
 The build finds it; no list names it, and deleting the folder takes it out again.
 
-- `mod.rs` declares its name, what it takes (a project, references) and whether AI apps may ask
-  for it, and holds one function: from what it is given to rows to show, or to a change.
+- `mod.rs` declares its name, what it takes (a project, references, a document), what else it asks
+  a person, which services it sends to, and whether AI apps may ask for it. It holds one function:
+  from what it is given to a report, rows to show, or a change.
+- What it asks is an option of the command and a line of the window's form, filled into the same
+  answers. While one can't be used the function returns `Answer::Ask` and nothing is sent.
+- One that takes a document is offered in the window beside a checked document, while its services
+  are on. An app never gets it.
 - `words/en-US.ftl` holds its words, `help.md` its page in the guide, `tests.rs` its tests.
 - It never writes. A change is a plan; the engine shows it, waits for a yes, writes it, keeps it
   in the logbook and undoes it.

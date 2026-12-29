@@ -1609,7 +1609,10 @@ fn open_libraries_using(
     if !named
         && !matches.get_flag("app-libraries")
         && let Some((verb, args)) = matches.subcommand()
-        && (sends_a_pack(verb) || matches!(verb, "check" | "pack" | "new-works" | "grant-report" | "carry" | "correct-pages"))
+        && (sends_a_pack(verb)
+            || matches!(verb, "check" | "pack" | "new-works" | "carry" | "correct-pages")
+            || ibis_engine::abilities::find(verb)
+                .is_some_and(|ability| ability.takes.contains(&ibis_engine::abilities::Takes::Document)))
         // Beside the real manuscript, wherever the person's link to it is.
         && let Some(document) = commands::chosen(args, "document")?
     {
@@ -1923,6 +1926,16 @@ fn run_method<R: BufRead>(
             code => human::code_sentence(code),
         },
     )?;
+    // A report command's JSON is the report itself, without the ability protocol's tag and metadata.
+    if matches.get_flag("json")
+        && let Response::Engine(Reply::Ability(answer)) = result.data
+    {
+        let data = match answer.value {
+            ability::AbilityAnswer::Report(report) => Response::Local(Value::Object(report)),
+            _ => Response::Engine(Reply::Ability(answer)),
+        };
+        return Ok(Execution::Result(DispatchResult { data, ..result }, None));
+    }
     if method == Method::Styles && args.get_flag("locales") && !matches.get_flag("json") {
         return Ok(Execution::Result(human::locale_list(result), None));
     }

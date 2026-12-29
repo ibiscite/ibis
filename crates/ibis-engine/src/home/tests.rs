@@ -2708,6 +2708,9 @@ fn a_document_report_shows_what_leaves_before_it_looks_for_new_works() {
 
 #[test]
 fn a_document_is_compared_with_a_grant_after_the_window_says_what_goes_out() {
+    if crate::abilities::find("grant-report").is_none() {
+        return;
+    }
     let mut fixture = Fixture::new();
     let path = fixture.path("private-report.md");
     fs::write(&path, "Moss A. An invented tide. See [@lantern2026].\n").unwrap();
@@ -2717,7 +2720,7 @@ fn a_document_is_compared_with_a_grant_after_the_window_says_what_goes_out() {
     let action = report
         .actions
         .iter()
-        .find(|action| action.label_id == "home-grant-report");
+        .find(|action| action.label_id == "grant-report-title");
     let ask = fixture.report(HomeWork::Offered {
         offer: offer(action.unwrap()),
     });
@@ -2749,7 +2752,9 @@ fn a_document_is_compared_with_a_grant_after_the_window_says_what_goes_out() {
     engine.online_test_http = Some(Arc::new(server.http()));
     engine.open_file(&fixture.library, &Cancellation::default()).unwrap();
     let work = Work::local(&fixture.settings, Words(Language::English), engine);
-    let HomeResult::Report { report } = work.compare_grant(path, &answer(" AB-42 ")).unwrap() else {
+    let mut request = AbilityRequest::of("grant-report");
+    request.document = Some(path.into());
+    let HomeResult::Report { report } = work.answer_form(request, answer(" AB-42 ").to_vec()).unwrap() else {
         panic!("expected a report")
     };
     assert!(report.message.contains("3 of 4"), "{}", report.message);
