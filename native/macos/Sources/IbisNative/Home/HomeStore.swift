@@ -46,11 +46,15 @@ final class HomeStore: ObservableObject {
     @Published private(set) var busy = false
     @Published var addingReference = false
     @Published var referenceInput = ""
-    @Published private(set) var intake: IntakeReview?
-    @Published private(set) var merge: HomeMergeView?
-    var showingMerge: Bool {
-        get { merge != nil }
-        set { if !newValue, !busy { merge = nil } }
+    @Published private(set) var card: HomeCard?
+    /// One sheet asks what to add and shows the engine's cards.
+    var showingSheet: Bool {
+        get { addingReference || card != nil }
+        set {
+            guard !newValue, !busy else { return }
+            addingReference = false
+            card = nil
+        }
     }
     @Published private(set) var bibliographies: [HomeSection: Bibliography] = [:]
     @Published private var styles: [HomeSection: SettingsCatalogueOption] = [:]
@@ -383,7 +387,7 @@ final class HomeStore: ObservableObject {
         // its sheet identity before a late request can hand off a file.
         sharing = nil
         pendingShare = nil
-        merge = nil
+        card = nil
         receipt = nil
         window = nil
         openPreview = nil
@@ -483,32 +487,24 @@ final class HomeStore: ObservableObject {
     }
 
     func resumeFiles() {
-        guard !busy, merge == nil, !addingReference, !pendingLibraryFiles.isEmpty else { return }
+        guard !busy, !showingSheet, !pendingLibraryFiles.isEmpty else { return }
         changeLibrary(pendingLibraryFiles.removeFirst())
     }
 
-    func chooseMergeFile(extensions: [String], revision: UInt64? = nil) {
-        guard let window, !busy, merge?.revision == revision else { return }
+    /// Ask for one file, in front of the open sheet.
+    func chooseFile(extensions: [String], picked: @escaping (String) -> Void) {
+        guard let window, !busy else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
-        panel.beginSheetModal(for: window.attachedSheet ?? window) { [weak self] result in
-            guard let self, result == .OK, let file = panel.url, self.merge?.revision == revision else { return }
-            if let revision {
-                self.changeLibrary(.previewMergeText(path: file.path, revision: revision))
-            } else {
-                self.changeLibrary(.readMerge(path: file.path))
-            }
+        panel.beginSheetModal(for: window.attachedSheet ?? window) { result in
+            if result == .OK, let file = panel.url { picked(file.path) }
         }
     }
 
-    func toggleMerge(_ line: HomeMergeLine, revision: UInt64) {
-        guard merge?.revision == revision, line.enabled else { return }
-        changeLibrary(.toggleMerge(id: line.id, revision: revision))
-    }
-
-    func applyMerge(_ review: HomeMergeView) {
-        guard merge?.revision == review.revision, review.canApply else { return }
-        changeLibrary(.applyMerge(revision: review.revision))
+    /// Act on the card on screen. An older one does nothing.
+    func answer(_ act: CardAct, typed: [String: String] = [:], revision: UInt64) {
+        guard card?.revision == revision else { return }
+        run(.card(act: act, revision: revision, typed: typed.map { CardTyped(row: $0.key, text: $0.value) }), in: .library)
     }
 
     private var recordReply: ((RecordForm?) -> Void)?
@@ -877,7 +873,8 @@ final class HomeStore: ObservableObject {
             messages[section] = write(text, html: nil, rtf: nil, token: ibis_native_begin(false))
                 ? message : PickerWords.text(.requestFailed)
         case let .merge(extensions):
-            chooseMergeFile(extensions: extensions)
+            chooseFile(extensions: extensions) { [weak self] in self?.changeLibrary(.readMerge(path: $0)) }
+        case let .openReference(item): openReference(item)
         case .checkLibrary:
             run(.checkLibrary)
         }
@@ -977,10 +974,9 @@ final class HomeStore: ObservableObject {
     func openReference(_ item: ItemRef) { run(.openReference(item: item)) }
 
     func openAddReference(_ input: String = "") {
-        guard !addingReference, merge == nil else { return }
+        guard !showingSheet else { return }
         select(.library)
         referenceInput = input
-        intake = nil
         addingReference = true
     }
 
@@ -1121,24 +1117,21 @@ final class HomeStore: ObservableObject {
         case let .open(uri):
             if let url = URL(string: uri), NSWorkspace.shared.open(url) {}
             else { messages[destination] = PickerWords.text(.requestFailed) }
-        case let .merge(review):
+        case let .card(next):
             messages[.library] = nil
-            merge = review
-        case let .intake(review):
-            intake = review
-            addingReference = true
+            addingReference = false
+            card = next
         case let .readingWeek(week):
             if showingReadingWeek { readingWeek = week }
         case let .read(item): openPreview?(item)
         case let .recordProblems(form):
             recordReply?(form)
         case let .libraryChanged(items, message, problem, undo):
-            if case .libraryChange(change: .applyMerge) = work { merge = nil }
+            card = nil
             messages[.library] = nil
             reports[.library] = nil
             if libraryPane == .check { libraryPane = nil }
             addingReference = false
-            intake = nil
             recordReply?(nil)
             if !items.isEmpty {
                 chosen = Set(items)

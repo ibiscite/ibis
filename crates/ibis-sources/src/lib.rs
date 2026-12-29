@@ -402,7 +402,7 @@ mod zotero_app;
 pub mod zotero_source;
 pub mod zotero_web;
 
-#[cfg(any(target_os = "macos", feature = "documents", test))]
+#[cfg(any(target_os = "macos", feature = "documents"))]
 fn xml_character(reference: &quick_xml::events::BytesRef<'_>) -> Option<char> {
     if reference.is_char_ref() {
         return reference.resolve_char_ref().ok().flatten();

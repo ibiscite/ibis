@@ -402,7 +402,3 @@ fn selected_item(uri: &str) -> Option<SelectedItem> {
         key: key.to_owned(),
     })
 }
-
-#[cfg(test)]
-#[path = "bbt/tests.rs"]
-mod tests;

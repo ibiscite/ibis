@@ -266,7 +266,7 @@ pub struct Finding {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     /// For a renamed key, the key the library uses now; for a changed title,
-    /// the library's; for a case-only
+    /// the library's; for a mark, its words; for a case-only
     /// duplicate key in a bibliography, the second spelling.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current: Option<String>,
@@ -413,6 +413,8 @@ pub enum Problem {
     Renamed,
     /// A live citation still holds an old title: the library's is `current`.
     TitleChanged,
+    /// `[cite: …]` still waits for its citation; `current` is its words.
+    LeftMark,
     /// A stored project key no longer identifies the item as it was pinned.
     ProjectKeyChanged,
     /// `\nocite{*}`: the export holds what is cited by key, not the whole bibliography.
@@ -672,6 +674,10 @@ fn resolve(
         .problems
         .iter()
         .map(|problem| Finding::new(Some(problem.place), None, problem.kind.into()))
+        .chain(manuscript.marks.iter().map(|mark| Finding {
+            current: Some(mark.words.clone()),
+            ..Finding::new(Some(mark.place), None, Problem::LeftMark)
+        }))
         .collect();
     let mut keys = Vec::new();
     let mut known: BTreeMap<(&str, bool, bool), usize> = BTreeMap::new();
@@ -988,6 +994,8 @@ pub(crate) struct DocumentCheck {
     pub additions_file: Option<PathBuf>,
     /// Reference sets saved beside the document, to offer a comparison with.
     pub saved_sets: Vec<PathBuf>,
+    /// The `[cite: …]` marks, with what each may stand for.
+    pub marks: Vec<OpenMark>,
 }
 
 impl Scanned {
@@ -1050,11 +1058,13 @@ impl Engine {
         set: Option<&Path>,
         cancel: &Cancellation,
     ) -> Result<DocumentCheck, EngineError> {
+        let found = self.bibliography_for_check(path, cancel)?;
+        let help_from = self.library_beside(&found)?;
         let own_bibliography::Bibliography {
             engine: own,
             first: additions_file,
             failed,
-        } = self.bibliography_for_check(path, cancel)?;
+        } = found;
         let checker = own.as_ref().unwrap_or(self);
         let mut scanned = checker.scan_for_check(path, true, cancel)?;
         // A source comment check stays within the chosen file and library.
@@ -1063,6 +1073,9 @@ impl Engine {
             .ok()
             .filter(|scan| scan.kind != ManuscriptKind::Comments);
         let online = manuscript.map(Scanned::online);
+        let manuscript_marks = manuscript
+            .filter(|scan| !scan.manuscript.marks.is_empty())
+            .map(|scan| (scan.state.clone(), scan.manuscript.marks.clone()));
         let saved_sets = if manuscript.is_some_and(|scan| !scan.manuscript.citations.is_empty()) {
             checker.sets_beside(path, set, cancel)?
         } else {
@@ -1074,7 +1087,14 @@ impl Engine {
             None => None,
         };
         let citations = scanned.as_ref().map(Scanned::citations).unwrap_or_default();
-        let help_from = (own.is_some() && failed.is_empty()).then(|| self.state()).transpose()?;
+        let marks = match manuscript_marks {
+            Some((own, marks)) => marks::Looked {
+                own,
+                library: help_from.clone(),
+            }
+            .marks(&marks, cancel)?,
+            None => Vec::new(),
+        };
         let request = CheckRequest {
             quotes: true,
             cited: set.is_some(),
@@ -1090,6 +1110,7 @@ impl Engine {
             citations,
             additions_file,
             saved_sets,
+            marks,
         })
     }
 
@@ -1369,6 +1390,7 @@ impl Engine {
                 })
                 .collect(),
             cites_everything: false,
+            marks: Vec::new(),
             unread_files: Vec::new(),
             unresolved_includes: false,
         };
@@ -1477,6 +1499,7 @@ impl Engine {
                 finding.problem,
                 Problem::QuoteWithoutLocator
                     | Problem::TitleChanged
+                    | Problem::LeftMark
                     | Problem::BibliographyCaseDuplicate
                     | Problem::BibliographyNotClosed
             )
@@ -2218,6 +2241,7 @@ pub use placement::{
     WordPlacement, WordSelection, WordStep, citation_spaces, plan_placement, plan_word_placement,
 };
 mod format;
+mod marks;
 mod missing;
 mod pages;
 pub(crate) use fields::{Cited as CitedInField, bibliography_heading};
@@ -2226,6 +2250,7 @@ pub use fields::{
     FieldsRequest, FieldsResult, KeptField, KeptReason, ReviewRequest,
 };
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
+pub(crate) use marks::OpenMark;
 pub use missing::{MissingHelp, missing_work};
 pub use pages::{
     PageCorrection, PagesRefusal, PagesRequest, PagesResult, PagesReview, PagesWritten, UnresolvedPage,

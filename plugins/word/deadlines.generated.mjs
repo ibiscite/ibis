@@ -18,6 +18,7 @@ export const deadlineMs = {
   "fields": 900000,
   "find": 10000,
   "format": 10000,
+  "grant-report": 900000,
   "highlights": 10000,
   "import-preview": 10000,
   "index": 20000,

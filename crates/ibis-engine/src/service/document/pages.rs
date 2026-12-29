@@ -10,12 +10,14 @@
 use super::super::reading::QuoteDoubt;
 use super::super::{Cancellation, Engine, error, health};
 use super::copy::{CopyError, CopyPaths};
-use super::{CheckedQuote, Finding, ManuscriptKind, Problem, ResolvedKey, on_page, page_number, stop};
+use super::{CheckedQuote, Finding, ManuscriptKind, Problem, ResolvedKey, on_page, page_number, place, stop};
 use ibis_core::contract::{
     Cite, Cited, EngineError, ErrorCode, Fingerprint, Locator, LocatorTerm, MAX_TEXT_BYTES, Manuscript, Place, TextKind,
 };
 use ibis_core::syntax::manuscript::{NewPages, Places, page_replacement};
-use ibis_sources::document::Refusal;
+use ibis_sources::document::{
+    ChangedPage, DocumentReader, Kind, MAX_OFFICE_BYTES, OfficeCitation, PageChange, Refusal,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -115,8 +117,6 @@ pub enum UnresolvedReason {
     Shortened,
     /// The page is written in a way that cannot be changed safely.
     Unwritable,
-    /// Pages can be reviewed in this kind of document, but not written.
-    DocumentKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -126,8 +126,6 @@ pub enum PagesRefusal {
     Document(Refusal),
     /// A chosen correction no longer follows from the manuscript, library and attachments.
     Changed,
-    /// Pages can be reviewed in this kind of document, but not written.
-    DocumentKind,
     /// Something is already at the output path.
     OutputExists,
     /// The output path is the document itself.
@@ -138,11 +136,30 @@ pub enum PagesRefusal {
     OutputUnwritable,
 }
 
-/// One correction's bytes in the manuscript, and what its citation then says.
+/// One correction in the manuscript, and what its citation then says.
 struct Edit {
-    range: Range<usize>,
-    written: String,
+    change: Change,
     locator: Locator,
+}
+
+enum Change {
+    /// These bytes of a text file.
+    Text { range: Range<usize>, written: String },
+    /// This citation of a Word or OpenDocument file.
+    Office(PageChange),
+}
+
+/// What the corrections are written in.
+enum Body<'a> {
+    Text {
+        kind: TextKind,
+        text: &'a str,
+        /// The bytes of the mark before the text.
+        mark: usize,
+        places: Places<'a>,
+    },
+    /// Each citation's place in the office file, and what the child offered it.
+    Office(Vec<Option<(PageChange, ChangedPage)>>),
 }
 
 struct Reviewed {
@@ -165,12 +182,9 @@ impl Engine {
             return Err(error(ErrorCode::BadInput));
         }
         let (document, _) = self.asked(&request.document)?;
-        if let Some(output) = &request.output {
-            match TextKind::of(&document) {
-                None => return self.pages_refused(PagesRefusal::DocumentKind),
-                kind if kind != TextKind::of(output) => return self.pages_refused(PagesRefusal::OutputKind),
-                Some(_) => {}
-            }
+        let kind = |path: &Path| (TextKind::of(path), Kind::of(path));
+        if (request.output.as_ref()).is_some_and(|output| kind(output) != kind(&document)) {
+            return self.pages_refused(PagesRefusal::OutputKind);
         }
         let reviewed = match self.review_pages(&document, cancel)? {
             Ok(reviewed) => reviewed,
@@ -208,23 +222,31 @@ impl Engine {
         }
         let fingerprint = scanned.fingerprint.clone().ok_or_else(|| error(ErrorCode::Internal))?;
         let quotes = self.quotes_by_citation(&scanned, true, cancel)?;
-        let kind = TextKind::of(document);
-        // The words were looked up for the text as it was scanned.
-        let bytes = match kind {
-            None => Vec::new(),
-            Some(_) => match ibis_sources::document::read(document, MAX_TEXT_BYTES as u64, stop(cancel)) {
-                Ok(bytes) if Fingerprint::of_bytes(&bytes) == fingerprint => bytes,
-                Ok(_) => return Ok(Err(PagesRefusal::Changed)),
-                Err(refusal) => {
-                    cancel.check()?;
-                    return Ok(Err(PagesRefusal::Document(refusal)));
+        // The words were looked up for the document as it was scanned.
+        let bytes = match ibis_sources::document::read(document, limit(document), stop(cancel)) {
+            Ok(bytes) if Fingerprint::of_bytes(&bytes) == fingerprint => bytes,
+            Ok(_) => return Ok(Err(PagesRefusal::Changed)),
+            Err(refusal) => {
+                cancel.check()?;
+                return Ok(Err(PagesRefusal::Document(refusal)));
+            }
+        };
+        let mut body = match TextKind::of(document) {
+            Some(kind) => {
+                let whole = std::str::from_utf8(&bytes).map_err(|_| error(ErrorCode::Internal))?;
+                let text = without_mark(whole);
+                Body::Text {
+                    kind,
+                    text,
+                    mark: whole.len() - text.len(),
+                    places: Places::new(text),
                 }
+            }
+            None => match self.office_pages(&bytes, &scanned.manuscript, &quotes, cancel)? {
+                Ok(offered) => Body::Office(offered),
+                Err(refusal) => return Ok(Err(PagesRefusal::Document(refusal))),
             },
         };
-        let text = std::str::from_utf8(&bytes).map_err(|_| error(ErrorCode::Internal))?;
-        let body = without_mark(text);
-        let mark = text.len() - body.len();
-        let mut places = Places::new(body);
         let keys: HashMap<&str, &Result<ResolvedKey, Problem>> =
             scanned.keys.iter().map(|(key, found)| (key.as_str(), found)).collect();
         let mut review = PagesReview {
@@ -234,7 +256,7 @@ impl Engine {
             unread_files: scanned.manuscript.unread_files.clone(),
         };
         let mut edits = Vec::new();
-        for (cited, quote) in scanned.manuscript.citations.iter().zip(quotes) {
+        for (index, (cited, quote)) in scanned.manuscript.citations.iter().zip(quotes).enumerate() {
             cancel.check()?;
             let (reason, pages) = match &quote {
                 _ if cited.cites.len() > 1 => (UnresolvedReason::SeveralReferences, Vec::new()),
@@ -251,8 +273,7 @@ impl Engine {
                     let found = keys.get(finding.key.as_deref().unwrap_or_default());
                     let edit = corrected(cited, finding, *doubt)
                         .and_then(|pages| {
-                            let kind = kind.ok_or(UnresolvedReason::DocumentKind)?;
-                            edit(kind, body, &mut places, cited, &pages, &*stop(cancel))
+                            body.edit(index, cited, &pages, &*stop(cancel))
                                 .ok_or(UnresolvedReason::Unwritable)
                         })
                         .and_then(|edit| match found {
@@ -260,20 +281,11 @@ impl Engine {
                             _ => Err(UnresolvedReason::Reference),
                         });
                     match edit {
-                        Ok(((whole, edit), found)) => {
-                            review.corrections.push(correction(
-                                cited,
-                                finding,
-                                found,
-                                &fingerprint,
-                                &body[whole.clone()],
-                                &whole,
-                                &edit,
-                            ));
-                            edits.push(Edit {
-                                range: edit.range.start + mark..edit.range.end + mark,
-                                ..edit
-                            });
+                        Ok(((before, after, edit), found)) => {
+                            review
+                                .corrections
+                                .push(correction(cited, finding, found, &fingerprint, &before, &after));
+                            edits.push(edit);
                             continue;
                         }
                         Err(reason) => (reason, finding.pages.clone()),
@@ -326,7 +338,7 @@ impl Engine {
         if applied.len() != chosen.len() {
             return Ok(Err(PagesRefusal::Changed));
         }
-        let (Some(reader), Some(kind)) = (&self.documents, TextKind::of(document)) else {
+        let Some(reader) = &self.documents else {
             return Err(error(ErrorCode::Internal));
         };
         let paths = CopyPaths::new(document, output)?;
@@ -337,43 +349,25 @@ impl Engine {
         if Fingerprint::of_bytes(&bytes) != reviewed.fingerprint {
             return Ok(Err(PagesRefusal::Changed));
         }
-        let text = std::str::from_utf8(&bytes).map_err(|_| error(ErrorCode::Internal))?;
-        let mut copy = String::with_capacity(text.len());
-        let mut at = 0;
-        for edit in &edits {
-            let kept = text
-                .get(at..edit.range.start)
-                .ok_or_else(|| error(ErrorCode::Internal))?;
-            copy.push_str(kept);
-            copy.push_str(&edit.written);
-            at = edit.range.end;
-        }
-        copy.push_str(text.get(at..).ok_or_else(|| error(ErrorCode::Internal))?);
-        // Read both whole again: the chosen pages, and nothing else, may differ.
-        let read = |text: &str| reader.scan_text(kind, without_mark(text), &*stop(cancel));
-        let (before, after) = match (read(text), read(&copy)) {
-            (Ok(before), Ok(after)) => (before, after),
-            (Err(refusal), _) | (_, Err(refusal)) => {
+        let copy = match TextKind::of(document) {
+            Some(kind) => text_copy(reader, kind, &bytes, &applied, &edits, cancel)?,
+            None => office_copy(reader, &bytes, edits, cancel),
+        };
+        let copy = match copy {
+            Ok(copy) => copy,
+            Err(refusal) => {
                 cancel.check()?;
                 return Ok(Err(PagesRefusal::Document(refusal)));
             }
         };
-        let changed = applied
-            .iter()
-            .zip(&edits)
-            .map(|(correction, edit)| (correction.place, &edit.locator))
-            .collect();
-        if !only_changed(&before, &after, &changed) {
-            return Ok(Err(PagesRefusal::Document(Refusal::Mismatch)));
-        }
-        match ibis_sources::document::read(document, MAX_TEXT_BYTES as u64, stop(cancel)) {
+        match ibis_sources::document::read(document, limit(document), stop(cancel)) {
             Ok(now) if now == bytes => {}
             _ => {
                 cancel.check()?;
                 return Ok(Err(PagesRefusal::Changed));
             }
         }
-        if let Err(reason) = output.create(copy.as_bytes(), cancel) {
+        if let Err(reason) = output.create(&copy, cancel) {
             return refused(reason, cancel);
         }
         Ok(Ok(PagesWritten {
@@ -381,6 +375,148 @@ impl Engine {
             applied,
             unresolved: reviewed.review.unresolved,
         }))
+    }
+
+    /// What each moved page of an office file would change, by the
+    /// manuscript's citations. The child decides what it can write.
+    #[allow(clippy::type_complexity)]
+    fn office_pages(
+        &self,
+        bytes: &[u8],
+        manuscript: &Manuscript,
+        quotes: &[CheckedQuote],
+        cancel: &Cancellation,
+    ) -> Result<Result<Vec<Option<(PageChange, ChangedPage)>>, Refusal>, EngineError> {
+        let reader = self.documents.as_ref().ok_or_else(|| error(ErrorCode::Internal))?;
+        let stopped = stop(cancel);
+        let scan = match reader.scan_office(bytes, &*stopped) {
+            Ok(scan) => scan,
+            Err(refusal) => {
+                cancel.check()?;
+                return Ok(Err(refusal));
+            }
+        };
+        // In the order the manuscript has them: typed ones first at a place.
+        let mut named: Vec<_> = (scan.citations.iter().enumerate())
+            .map(|(at, cited)| (place(&cited.place), OfficeCitation::Body(at)))
+            .chain(
+                (scan.aside.citations.iter().enumerate())
+                    .map(|(at, cited)| (place(&cited.place), OfficeCitation::Aside(at))),
+            )
+            .chain((scan.live.iter().enumerate()).map(|(at, cited)| (place(&cited.place), OfficeCitation::Live(at))))
+            .collect();
+        named.sort_by_key(|(place, _)| *place);
+        let cited = &manuscript.citations;
+        if named.len() != cited.len() || named.iter().zip(cited).any(|((place, _), cited)| *place != cited.place) {
+            return Err(error(ErrorCode::Internal));
+        }
+        let mut offered = vec![None; cited.len()];
+        let (asked, changes): (Vec<_>, Vec<_>) = (cited.iter().zip(quotes).zip(named).enumerate())
+            .filter_map(|(index, ((cited, quote), (_, citation)))| {
+                let CheckedQuote::Problem(finding, doubt) = quote else {
+                    return None;
+                };
+                let pages = corrected(cited, finding, *doubt).ok()?;
+                Some((
+                    index,
+                    PageChange {
+                        citation,
+                        first: pages.first.to_owned(),
+                        last: pages.last.map(str::to_owned),
+                    },
+                ))
+            })
+            .unzip();
+        if changes.is_empty() {
+            return Ok(Ok(offered));
+        }
+        match reader.review_pages(bytes, changes.clone(), &*stopped) {
+            Ok(pages) => {
+                for ((index, change), page) in asked.into_iter().zip(changes).zip(pages) {
+                    offered[index] = page.map(|page| (change, page));
+                }
+                Ok(Ok(offered))
+            }
+            Err(refusal) => {
+                cancel.check()?;
+                Ok(Err(refusal))
+            }
+        }
+    }
+}
+
+/// The most a document of this kind may hold.
+fn limit(document: &Path) -> u64 {
+    match TextKind::of(document) {
+        Some(_) => MAX_TEXT_BYTES as u64,
+        None => MAX_OFFICE_BYTES,
+    }
+}
+
+/// The text with these edits, read whole again: the chosen pages, and nothing
+/// else, may differ.
+fn text_copy(
+    reader: &DocumentReader,
+    kind: TextKind,
+    bytes: &[u8],
+    applied: &[PageCorrection],
+    edits: &[Edit],
+    cancel: &Cancellation,
+) -> Result<Result<Vec<u8>, Refusal>, EngineError> {
+    let internal = || error(ErrorCode::Internal);
+    let text = std::str::from_utf8(bytes).map_err(|_| internal())?;
+    let mut copy = String::with_capacity(text.len());
+    let mut at = 0;
+    for edit in edits {
+        let Change::Text { range, written } = &edit.change else {
+            return Err(internal());
+        };
+        copy.push_str(text.get(at..range.start).ok_or_else(internal)?);
+        copy.push_str(written);
+        at = range.end;
+    }
+    copy.push_str(text.get(at..).ok_or_else(internal)?);
+    let read = |text: &str| reader.scan_text(kind, without_mark(text), &*stop(cancel));
+    let (before, after) = match (read(text), read(&copy)) {
+        (Ok(before), Ok(after)) => (before, after),
+        (Err(refusal), _) | (_, Err(refusal)) => return Ok(Err(refusal)),
+    };
+    let changed = applied
+        .iter()
+        .zip(edits)
+        .map(|(correction, edit)| (correction.place, &edit.locator))
+        .collect();
+    Ok(if only_changed(&before, &after, &changed) {
+        Ok(copy.into_bytes())
+    } else {
+        Err(Refusal::Mismatch)
+    })
+}
+
+/// The office file with these edits, read whole again in the same way.
+fn office_copy(
+    reader: &DocumentReader,
+    bytes: &[u8],
+    edits: Vec<Edit>,
+    cancel: &Cancellation,
+) -> Result<Vec<u8>, Refusal> {
+    let mut pages = Vec::new();
+    let mut changes = Vec::new();
+    for edit in edits {
+        let Change::Office(change) = edit.change else {
+            return Err(Refusal::Mismatch);
+        };
+        pages.push((change.citation, edit.locator));
+        changes.push(change);
+    }
+    let stopped = stop(cancel);
+    let copy = reader.write_pages(bytes, changes, &*stopped)?;
+    let before = reader.scan_office(bytes, &*stopped)?.with_pages(&pages);
+    let after = reader.scan_office(&copy, &*stopped)?.with_pages(&[]);
+    if before.is_some() && before == after {
+        Ok(copy)
+    } else {
+        Err(Refusal::Mismatch)
     }
 }
 
@@ -438,9 +574,6 @@ fn corrected<'a>(
     if !cited.quote.as_deref().is_some_and(identifies) {
         return Err(Shortened);
     }
-    if cited.live.is_some() || cited.scan {
-        return Err(DocumentKind);
-    }
     let label = |page: &str| {
         page.contains(|c: char| c.is_ascii_alphanumeric())
             && page.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
@@ -479,27 +612,44 @@ fn identifies(quote: &str) -> bool {
     !quote.contains(['[', '…']) && !quote.contains("...") && (quote.split_whitespace().count() >= 4 || unspaced >= 8)
 }
 
-/// The citation's bytes in `text`, and the edit that gives it these pages.
-fn edit(
-    kind: TextKind,
-    text: &str,
-    places: &mut Places<'_>,
-    cited: &Cited,
-    pages: &NewPages<'_>,
-    stop: &dyn Fn() -> bool,
-) -> Option<(Range<usize>, Edit)> {
-    let start = places.offset(cited.place)?;
-    let end = places.offset(cited.end?)?;
-    let (range, written, locator) = page_replacement(kind, text.get(start..end)?, cited, pages, stop)?;
-    let settled = on_page(&locator.value, pages.first) && pages.last.is_none_or(|last| on_page(&locator.value, last));
-    settled.then_some((
-        start..end,
-        Edit {
-            range: start + range.start..start + range.end,
-            written,
-            locator,
-        },
-    ))
+impl Body<'_> {
+    /// The whole citation before and after, and the edit that gives it these pages.
+    fn edit(
+        &mut self,
+        index: usize,
+        cited: &Cited,
+        pages: &NewPages<'_>,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<(String, String, Edit)> {
+        let (before, after, edit) = match self {
+            Self::Text {
+                kind,
+                text,
+                mark,
+                places,
+            } => {
+                let start = places.offset(cited.place)?;
+                let end = places.offset(cited.end?)?;
+                let before = text.get(start..end)?;
+                let (range, written, locator) = page_replacement(*kind, before, cited, pages, stop)?;
+                let after = format!("{}{written}{}", &before[..range.start], &before[range.end..]);
+                let start = start + *mark;
+                let range = start + range.start..start + range.end;
+                let change = Change::Text { range, written };
+                (before.to_owned(), after, Edit { change, locator })
+            }
+            Self::Office(offered) => {
+                let (change, page) = offered.get_mut(index)?.take()?;
+                let edit = Edit {
+                    change: Change::Office(change),
+                    locator: page.locator,
+                };
+                (page.before, page.after, edit)
+            }
+        };
+        let settled = |page: &str| on_page(&edit.locator.value, page);
+        (settled(pages.first) && pages.last.is_none_or(settled)).then_some((before, after, edit))
+    }
 }
 
 fn correction(
@@ -508,16 +658,9 @@ fn correction(
     found: &ResolvedKey,
     document: &Fingerprint,
     citation: &str,
-    whole: &Range<usize>,
-    edit: &Edit,
+    after: &str,
 ) -> PageCorrection {
     let from = cited.cites.first().and_then(page).unwrap_or_default();
-    let after = format!(
-        "{}{}{}",
-        &citation[..edit.range.start - whole.start],
-        edit.written,
-        &citation[edit.range.end - whole.start..]
-    );
     let id = Fingerprint::of_bytes(
         [
             document.as_str(),
@@ -527,7 +670,7 @@ fn correction(
             &found.item.key,
             found.cite.as_str(),
             citation,
-            &after,
+            after,
         ]
         .join("\0")
         .as_bytes(),
@@ -540,7 +683,7 @@ fn correction(
         from: one_line(from),
         to: finding.pages.concat(),
         before: one_line(citation),
-        after: one_line(&after),
+        after: one_line(after),
     }
 }
 
@@ -595,7 +738,6 @@ impl UnresolvedPage {
                 SeveralPlaces => "home-pages-several-places",
                 Shortened => "home-pages-shortened",
                 Unwritable => "home-pages-unwritable",
-                DocumentKind => "home-pages-document-kind",
             },
             &[],
         );
@@ -620,7 +762,6 @@ impl PagesRefusal {
         match self {
             Self::Document(reason) => words.document_refusal(*reason),
             Self::Changed => words.get("home-pages-changed"),
-            Self::DocumentKind => words.get("home-pages-limits"),
             Self::OutputExists | Self::SameFile | Self::OutputKind | Self::OutputUnwritable => {
                 words.get("home-finish-destination")
             }

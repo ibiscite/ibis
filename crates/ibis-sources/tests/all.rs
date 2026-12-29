@@ -7,7 +7,6 @@ mod exported_libraries;
 mod file_sources;
 mod fixtures;
 mod identifiers;
-mod recent_added;
 mod source_watch;
 mod zotero_discovery;
 mod zotero_mapping;

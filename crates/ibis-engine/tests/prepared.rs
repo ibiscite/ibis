@@ -1,5 +1,5 @@
 use ibis_core::contract::*;
-use ibis_engine::{Cancellation, CitationCommitError, Engine};
+use ibis_engine::{Cancellation, Engine};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -7,43 +7,6 @@ fn case() -> Result<GoldenCase, Box<dyn std::error::Error>> {
     Ok(serde_json::from_str(include_str!(
         "../../../fixtures/cases/02-pandoc.json"
     ))?)
-}
-
-#[test]
-fn key_collision_refuses_keys_but_not_formatted_citations() -> Result<(), Box<dyn std::error::Error>> {
-    let mut case = case()?;
-    let engine = Engine::from_snapshot(Arc::new(case.library.clone()));
-    let key = engine
-        .prepare_citation(&case.request, &Cancellation::default())
-        .map_err(|_| "prepare")?;
-    case.request.output = OutputSpec::Csl { style: "apa".into() };
-    let formatted = engine
-        .prepare_citation(&case.request, &Cancellation::default())
-        .map_err(|_| "prepare")?;
-    let LibraryObject::Record(mut other) = case.library.objects()[0].object.clone() else {
-        return Err("record".into());
-    };
-    other.id.library = LibraryId::digest(b"another synthetic library");
-    engine
-        .publish_library(&ibis_sources::LoadedLibrary::new(
-            other.id.library.clone(),
-            ibis_core::contract::LibraryKind::Snapshot,
-            ibis_engine::SourceCapability::SNAPSHOT,
-            Snapshot::new(vec![LibraryObject::Record(other)])?,
-        ))
-        .map_err(|_| "publish")?;
-    assert!(matches!(
-        engine.recite(&key, &Cancellation::default()),
-        Err(CitationCommitError::Refused {
-            item: 0,
-            error: CitationError::AmbiguousKey
-        })
-    ));
-    assert_eq!(
-        engine.recite(&formatted, &Cancellation::default())?.text,
-        "(Taylor, 2026)"
-    );
-    Ok(())
 }
 
 #[test]

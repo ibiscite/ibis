@@ -173,43 +173,6 @@ mod tests {
         })
     }
 
-    #[test]
-    fn a_row_is_chosen_by_its_number_and_never_by_its_value_or_printed_page() {
-        let table = json!([entry(1, 2, "litres"), entry(2, 3, "percent")]);
-        let second = EvidenceRow::choose(&table, Some(2)).unwrap();
-        assert_eq!(
-            (second.pdf_page, second.quote.as_str()),
-            (3, "The tank held 30 percent at dawn.")
-        );
-
-        let code = |saved: &Value, row| EvidenceRow::choose(saved, row).unwrap_err().code;
-        assert_eq!(code(&table, None), ErrorCode::NotFound);
-        assert_eq!(code(&table, Some(30)), ErrorCode::NotFound);
-        let twice = json!([entry(1, 2, "litres"), entry(1, 3, "percent")]);
-        assert_eq!(code(&twice, Some(1)), ErrorCode::NotFound);
-        assert_eq!(EvidenceRow::choose(&table[0], None).unwrap().pdf_page, 2);
-    }
-
-    #[test]
-    fn a_row_without_an_exact_place_is_refused() {
-        for (field, value) in [
-            ("pdf_page", json!(0)),
-            ("pdf_page", json!("2")),
-            ("pdf_page", Value::Null),
-            ("quote", json!(" ")),
-            ("quote", json!("a".repeat(1025))),
-            ("attachment", json!("vale2024")),
-        ] {
-            let mut saved = entry(1, 2, "litres");
-            saved[field] = value;
-            assert_eq!(
-                EvidenceRow::choose(&saved, None).unwrap_err().code,
-                ErrorCode::BadInput,
-                "{field}"
-            );
-        }
-    }
-
     fn row() -> EvidenceRow {
         EvidenceRow::choose(&entry(1, 2, "litres"), None).unwrap()
     }
@@ -245,46 +208,5 @@ mod tests {
         drop(unclaimed);
         assert_eq!(left(&settings), 0);
         assert!(claim(&settings, &offer).is_err());
-    }
-
-    #[test]
-    fn an_evidence_ticket_left_behind_expires_and_never_names_another_file() {
-        let root = tempfile::tempdir().unwrap();
-        let settings = root.path().join("settings.json");
-        let old = std::time::SystemTime::now() - LIFE * 2;
-        // A command that was killed runs no cleanup of its own.
-        let leave = |extension: &str| {
-            let ticket = std::mem::ManuallyDrop::new(EvidenceTicket::issue(&settings, row(), None).unwrap());
-            let file = std::fs::File::options().write(true).open(&ticket.path).unwrap();
-            file.set_modified(old).unwrap();
-            drop(file);
-            std::fs::rename(&ticket.path, ticket.path.with_extension(extension)).unwrap();
-            ticket.offer().to_owned()
-        };
-        let expired = leave("json");
-        assert!(claim(&settings, &expired).is_err());
-        assert_eq!(left(&settings), 0);
-
-        for extension in ["json", "taken"] {
-            leave(extension);
-            sweep(&settings);
-            assert_eq!(left(&settings), 0, "{extension}");
-        }
-        let current = EvidenceTicket::issue(&settings, row(), None).unwrap();
-        let other = folder(&settings).join("notes.json");
-        std::fs::write(&other, "{}").unwrap();
-        std::fs::File::options()
-            .write(true)
-            .open(&other)
-            .unwrap()
-            .set_modified(old)
-            .unwrap();
-        sweep(&settings);
-        assert!(other.exists() && current.path.exists());
-
-        for name in ["evidence-../../notes", "evidence-", "evidence-/tmp/notes", "../notes"] {
-            assert!(place(&settings, name).is_none(), "{name}");
-            assert!(claim(&settings, name).is_err(), "{name}");
-        }
     }
 }

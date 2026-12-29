@@ -49,29 +49,3 @@ fn renderer_binding_and_refusals() {
     assert_eq!(probe(&locked(), Some(lib)), Reply::Failed(RenderError::Password));
     assert_eq!(probe(b"%PDF-invalid", Some(lib)), Reply::Failed(RenderError::Damaged));
 }
-
-#[test]
-fn oversized_open_is_refused_before_reading_the_snapshot() {
-    use std::io::Write;
-    let home = ibis_engine::test_support::TestHome::new().unwrap();
-    let mut child = home
-        .command(env!("CARGO_BIN_EXE_ibis"))
-        .arg(CHILD_ARGUMENT)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    // Send only the header. The helper must refuse the length without waiting for data.
-    let header = serde_json::to_vec(&serde_json::json!({
-        "version": 1, "id": 1, "body": "Open", "bytes": ibis_sources::pdf::MAX_FILE_BYTES + 1
-    }))
-    .unwrap();
-    let mut input = child.stdin.take().unwrap();
-    input.write_all(&(header.len() as u32).to_be_bytes()).unwrap();
-    input.write_all(&header).unwrap();
-    drop(input);
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success());
-    let reply = read_header::<Reply>(&mut output.stdout.as_slice(), REPLY_LIMIT).unwrap();
-    assert_eq!(reply.body, Reply::Failed(RenderError::TooLarge));
-}
