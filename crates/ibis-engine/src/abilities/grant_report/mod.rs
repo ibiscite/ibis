@@ -1,65 +1,82 @@
 //! The papers that name a grant, set against a report on it. Crossref gets the
 //! award number, and the funder's DOI where the person adds it. The report is
 //! read and compared on this computer.
-use super::grant::Grant;
-use super::{Answer, GrantMatch, Kind, LookupChoice, answer, doi_path, lookup_crossref, manuscript_inputs};
+use super::{Ability, Answer, Finding, Known, Online, Question, Reads, Report as Found, Run, Takes};
+use crate::health::Checked;
+use crate::online::grant::Grant;
+use crate::online::{GrantMatch, Kind, LookupChoice, doi_path, manuscript_inputs};
 use crate::service::document::CheckResult;
 use crate::{Cancellation, Engine};
+use ibis_core::contract::home::HomeFindingKind;
 use ibis_core::contract::settings::OnlineService;
-use ibis_core::contract::{Csl, EngineError, ErrorCode, LibraryObject, MAX_TEXT_BYTES};
+use ibis_core::contract::{Csl, EngineError, LibraryObject, MAX_TEXT_BYTES};
 use ibis_core::same_paper::{Description, words};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+pub(super) static ABILITY: Ability = Ability {
+    id: "grant-report",
+    docs: "Papers that name a grant and are missing from a report on it.",
+    help: include_str!("help.md"),
+    reads: Reads::AnyLibrary,
+    takes: &[Takes::Document],
+    asks: &[Question {
+        name: "grant",
+        value: "NUMBER",
+        help: "The award number, with ` funder:10.13039/ID` after it to require that funder",
+    }],
+    online: Online::Asks(&[OnlineService::Crossref]),
+    for_apps: None,
+    run: Run::Plan(|known| {
+        let grant = match Grant::parse(known.answer("grant")) {
+            Ok(grant) => grant,
+            Err(error) => {
+                return known.checked(Answer::Ask { name: "grant", error });
+            }
+        };
+        Ok(compare(known, grant)?.map(|found| Answer::Report(found.shown(known))))
+    }),
+};
 
 /// A shorter title can stand in any sentence, so its first author has to stand near it.
 const TELLING_TITLE: usize = 5;
 /// How many words before and after a short title an author's name may be.
 const NEAR: usize = 40;
 
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct GrantReportRequest {
-    /// The report, as an absolute path. It is read on this computer and never sent.
-    pub document: PathBuf,
-    /// The award number, with ` funder:10.13039/ID` after it to require that funder.
-    pub grant: String,
-}
-
 /// A paper that names the grant and is not in the report.
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct GrantPaper {
-    pub doi: String,
-    pub title: String,
+#[derive(Serialize)]
+struct GrantPaper {
+    doi: String,
+    title: String,
     /// The journal or other place it appeared in.
-    pub container: Option<String>,
-    pub year: Option<i64>,
+    container: Option<String>,
+    year: Option<i64>,
     /// The award as Crossref lists it, with its funder.
-    pub grants: Vec<GrantMatch>,
+    grants: Vec<GrantMatch>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct GrantReportResult {
-    pub grant: String,
+#[derive(Serialize)]
+struct Compared {
+    grant: String,
     /// The papers Crossref lists for this grant.
-    pub listed: usize,
+    listed: usize,
     /// Those of them the report lacks.
-    pub missing: Vec<GrantPaper>,
+    missing: Vec<GrantPaper>,
     /// Citations in the report that no open library explains.
-    pub unresolved_citations: usize,
+    unresolved_citations: usize,
     /// Papers Crossref sent whose number or funder is written differently, or
     /// whose record can't be used. They may belong to the grant.
-    pub unmatched: usize,
+    unmatched: usize,
     /// False when some of the report's references couldn't be read, so a paper
     /// it cites can be among the missing.
-    pub references_read: bool,
+    references_read: bool,
     /// False when Crossref had more papers than Ibis read.
-    pub complete: bool,
+    complete: bool,
 }
 
 /// What a report says, in a form a paper can be looked for in.
-pub(super) struct Report {
+struct Report {
     text: String,
     words: Vec<String>,
     dois: BTreeSet<String>,
@@ -70,9 +87,6 @@ pub(super) struct Report {
 
 impl Report {
     fn read(engine: &Engine, path: &Path, cancel: &Cancellation) -> Result<Self, EngineError> {
-        if !path.is_absolute() {
-            return Err(EngineError::new(ErrorCode::BadInput));
-        }
         let text = engine.plain_lines(path, MAX_TEXT_BYTES as u64, cancel)?;
         // Law and history name most papers in a footnote alone.
         let mut report = Self::of(&[text.lines, text.aside].concat());
@@ -100,7 +114,7 @@ impl Report {
         Ok(report)
     }
 
-    pub(super) fn of(lines: &[String]) -> Self {
+    fn of(lines: &[String]) -> Self {
         // LaTeX and BibTeX put braces inside words and a backslash before signs.
         let text = lines.join("\n").replace(['{', '}', '\\'], "");
         Self {
@@ -115,7 +129,7 @@ impl Report {
 
     /// Whether the report has this paper: by its DOI, by a reference it cites,
     /// or by its title in the text.
-    pub(super) fn has(&self, doi: &str, csl: &Csl) -> bool {
+    fn has(&self, doi: &str, csl: &Csl) -> bool {
         let doi = doi.to_lowercase();
         let paper = Description::of(csl);
         self.dois.contains(&doi)
@@ -157,40 +171,11 @@ fn first_family(csl: &Csl) -> Option<Vec<String>> {
     (!name.is_empty()).then_some(name)
 }
 
-/// Whether a person's words can be asked about, before anything is read or sent.
-pub(crate) fn accepts(grant: &str) -> bool {
-    Grant::parse(grant).is_ok()
-}
-
-pub(crate) fn grant_report(
-    engine: &Engine,
-    request: GrantReportRequest,
-    cancel: &Cancellation,
-) -> Answer<GrantReportResult> {
-    let result = compare(engine, &request.document, &request.grant, cancel)?;
-    let lines: Vec<_> = std::iter::once(result.summary())
-        .chain(
-            (result.missing.iter().enumerate())
-                .map(|(at, paper)| format!("{}. {}", at + 1, paper.line().replace('\n', "\n   "))),
-        )
-        .chain(result.notes())
-        .collect();
-    let findings = !result.missing.is_empty() || !result.complete || result.unmatched > 0 || result.listed == 0;
-    answer(result, lines.join("\n"), findings)
-}
-
-pub(crate) fn compare(
-    engine: &Engine,
-    document: &Path,
-    grant: &str,
-    cancel: &Cancellation,
-) -> Result<GrantReportResult, EngineError> {
-    let http = engine.online_http(cancel)?;
-    http.require(OnlineService::Crossref)?;
-    let grant = Grant::parse(grant)?;
-    let report = Report::read(engine, document, cancel)?;
-    let found = lookup_crossref::by_grant(&http, &grant)?;
-    let (mut listed, mut unmatched, mut lacks) = (0, found.unmatched, Vec::new());
+fn compare(known: &Known, grant: Grant) -> Result<Checked<Compared>, EngineError> {
+    let http = known.online()?;
+    let report = Report::read(known.engine, known.document()?, known.cancel)?;
+    let found = grant.works(&http)?;
+    let (mut listed, mut unmatched, mut missing) = (0, found.unmatched, Vec::new());
     for paper in found.choices {
         let Some((csl, paper)) = read(paper) else {
             unmatched += 1;
@@ -198,17 +183,21 @@ pub(crate) fn compare(
         };
         listed += 1;
         if !report.has(&paper.doi, &csl) {
-            lacks.push(paper);
+            missing.push(paper);
         }
     }
-    Ok(GrantReportResult {
-        grant: grant.number,
-        listed,
-        missing: lacks,
-        unresolved_citations: report.unresolved,
-        unmatched,
-        references_read: report.whole,
-        complete: found.complete,
+    let (_, source_health) = known.engine.snapshot_with_health()?;
+    Ok(Checked {
+        value: Compared {
+            grant: grant.number,
+            listed,
+            missing,
+            unresolved_citations: report.unresolved,
+            unmatched,
+            references_read: report.whole,
+            complete: found.complete,
+        },
+        source_health,
     })
 }
 
@@ -226,19 +215,15 @@ fn read(paper: LookupChoice) -> Option<(Csl, GrantPaper)> {
     Some((csl, paper))
 }
 
-fn say(id: &str, args: &[(&str, &str)], count: usize) -> String {
-    crate::catalogue::counted(id, args, &[("count", count)]).unwrap_or_else(|| id.to_owned())
-}
-
 impl GrantPaper {
-    pub(crate) fn link(&self) -> Option<String> {
+    fn link(&self) -> Option<String> {
         let mut page = url::Url::parse("https://doi.org/").ok()?;
         doi_path(&mut page, &self.doi).ok()?;
         Some(page.into())
     }
 
     /// The paper on one line, and on the next the award as it is listed there.
-    pub(crate) fn line(&self) -> String {
+    fn line(&self, known: &Known) -> String {
         let year = self.year.map(|year| year.to_string());
         let about: Vec<_> = [Some(self.title.as_str()), self.container.as_deref(), year.as_deref()]
             .into_iter()
@@ -246,14 +231,29 @@ impl GrantPaper {
             .chain([self.doi.as_str()])
             .collect();
         std::iter::once(about.join(" · "))
-            .chain(self.grants.iter().map(|grant| grant.line(crate::catalogue::language())))
+            .chain(self.grants.iter().map(|grant| grant.line(known.words.0)))
             .collect::<Vec<_>>()
             .join("\n")
     }
 }
 
-impl GrantReportResult {
-    pub(crate) fn summary(&self) -> String {
+impl Compared {
+    fn shown(&self, known: &Known) -> Found {
+        let finding = |paper: &GrantPaper| Finding {
+            kind: HomeFindingKind::NewWork,
+            text: paper.line(known),
+            opens: paper.link(),
+        };
+        Found {
+            summary: self.summary(known),
+            findings: self.missing.iter().map(finding).collect(),
+            notes: self.notes(known),
+            data: super::named(self),
+            found: !self.missing.is_empty() || !self.complete || self.unmatched > 0 || self.listed == 0,
+        }
+    }
+
+    fn summary(&self, known: &Known) -> String {
         let id = match (self.listed, self.missing.len()) {
             (0, _) if self.unmatched == 0 && self.complete => "grant-report-none",
             (0, _) => "grant-report-unsure",
@@ -266,7 +266,7 @@ impl GrantReportResult {
         } else {
             self.missing.len()
         };
-        say(
+        known.counted(
             id,
             &[("grant", &self.grant), ("listed", &self.listed.to_string())],
             count,
@@ -274,20 +274,23 @@ impl GrantReportResult {
     }
 
     /// Why the list may lack a paper, one sentence each.
-    pub(crate) fn notes(&self) -> Vec<String> {
-        let mut notes = vec![say("grant-report-limits", &[], 0)];
+    fn notes(&self, known: &Known) -> Vec<String> {
+        let mut notes = vec![known.counted("grant-report-limits", &[], 0)];
         if !self.complete {
-            notes.push(say("grant-report-incomplete", &[], 0));
+            notes.push(known.counted("grant-report-incomplete", &[], 0));
         }
         if self.unmatched > 0 {
-            notes.push(say("grant-report-unmatched", &[], self.unmatched));
+            notes.push(known.counted("grant-report-unmatched", &[], self.unmatched));
         }
         if !self.references_read && !self.missing.is_empty() {
-            notes.push(say("grant-report-unread", &[], 0));
+            notes.push(known.counted("grant-report-unread", &[], 0));
         }
         if self.unresolved_citations > 0 {
-            notes.push(say("grant-report-unresolved", &[], self.unresolved_citations));
+            notes.push(known.counted("grant-report-unresolved", &[], self.unresolved_citations));
         }
         notes
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -825,7 +825,7 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
         Method::ImportPreflight => &["file"],
         Method::Format | Method::CorrectPages => &["document", "output"],
         Method::Authorities => &["document", "output"],
-        Method::Trials | Method::NewWorks | Method::GrantReport => &["document"],
+        Method::Trials | Method::NewWorks => &["document"],
         Method::Carry => &["document", "from"],
         Method::ReferenceSet => {
             if let Some(edit) = params.get_mut("edit") {
@@ -837,6 +837,7 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
         Method::Ability if params["send"].is_object() => {
             return absolute_fields(&mut params["send"]["pack"], &["document"]);
         }
+        Method::Ability => &["document"],
         Method::RetractionCheck | Method::DeadLinkCheck | Method::OpenAccess
             if params["target"]["scope"] == "manuscript" =>
         {

@@ -3,7 +3,7 @@ mod gist;
 mod zenodo;
 
 use super::sending::{Sends, Service};
-use super::{Ability, Reads, Run, Takes};
+use super::{Ability, Online, Reads, Run, Takes};
 use crate::service::accounts::ServiceAccount;
 use ibis_os::secrets::Account;
 
@@ -13,6 +13,8 @@ pub(super) static ABILITY: Ability = Ability {
     help: include_str!("help.md"),
     reads: Reads::AnyLibrary,
     takes: &[Takes::Pack],
+    asks: &[],
+    online: Online::Asks(&[]),
     for_apps: None,
     run: Run::Send(&SENDS),
 };

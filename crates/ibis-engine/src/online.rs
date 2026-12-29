@@ -5,8 +5,7 @@ pub mod catalogue_search;
 mod download;
 pub(crate) mod find;
 mod free_copy;
-mod grant;
-pub(crate) mod grant_report;
+pub(crate) mod grant;
 pub(crate) mod http;
 mod integrate;
 mod later_citations;
@@ -47,7 +46,6 @@ use url::Url;
 pub(crate) use download::pdf as download_pdf;
 pub use free_copy::{FreeCopyCheck, FreeCopyOutcome, MAX_FREE_QUOTE_CHARS};
 pub use grant::GrantMatch;
-pub use grant_report::{GrantPaper, GrantReportRequest, GrantReportResult};
 use http::{Http, location};
 pub use ibis_core::contract::picker::CopyLink;
 pub use integrate::{AddRequest, Added, AdditionPreview, Destination, UndoRequest, Undone};
@@ -591,7 +589,7 @@ pub(crate) fn lookup_record(
     Ok(record)
 }
 
-fn doi_path(url: &mut Url, doi: &str) -> Result<(), EngineError> {
+pub(crate) fn doi_path(url: &mut Url, doi: &str) -> Result<(), EngineError> {
     // Keep the registry/suffix separator, while encoding URL syntax inside the DOI.
     let mut path = url.path_segments_mut().map_err(|_| input())?;
     path.pop_if_empty().extend(doi.split('/'));
@@ -985,7 +983,7 @@ fn remember_links(settings: &std::path::Path, checks: &[LinkCheck]) {
 }
 
 #[derive(Clone, Copy)]
-enum Kind {
+pub(crate) enum Kind {
     Doi,
     Url,
 }
@@ -1180,7 +1178,7 @@ fn case_checks(
     Ok((checks, false))
 }
 
-fn manuscript_inputs(
+pub(crate) fn manuscript_inputs(
     document: &crate::OnlineDocument,
     kind: Kind,
     cancel: &Cancellation,

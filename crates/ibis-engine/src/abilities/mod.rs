@@ -9,14 +9,18 @@
 use crate::health::Checked;
 use crate::home::Words;
 use crate::logbook::Step;
+use crate::online::http::Http;
 use crate::request::{AbilityRequest, ItemSelector};
 use crate::service::reading::Marked;
 use crate::write::{WriteProblem, project};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::ability::{AbilityAnswer, AbilityOffer, ShownRows};
+use ibis_core::contract::home::HomeFindingKind;
+use ibis_core::contract::settings::OnlineService;
 use ibis_core::contract::{EngineError, ErrorCode, Language, LibraryId, Record};
 use ibis_sources::project::other_doi;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 pub mod changes;
 pub mod sending;
@@ -32,6 +36,9 @@ pub struct Ability {
     pub help: &'static str,
     pub reads: Reads,
     pub takes: &'static [Takes],
+    /// What else it has to be told: an option of the command, a line of the window's form.
+    pub asks: &'static [Question],
+    pub online: Online,
     /// What an AI app is told it is for. Without it no AI app gets it. An app can
     /// only ask for a change: a person says yes in Ibis.
     pub for_apps: Option<&'static str>,
@@ -61,12 +68,77 @@ pub enum Takes {
     Works,
     /// A pack of references, and the service it goes to.
     Pack,
+    /// One document, read and never changed. The window offers it once the document is checked.
+    Document,
+}
+
+pub struct Question {
+    /// The option, and the last part of its words: `ID-NAME` and `ID-bad-NAME`.
+    pub name: &'static str,
+    /// What an answer looks like in the command line's help.
+    pub value: &'static str,
+    pub help: &'static str,
+}
+
+/// What leaves the computer, and when.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Online {
+    Never,
+    /// Only once a person has read what is sent and said to send it. Each service must be on in Settings.
+    Asks(&'static [OnlineService]),
+    /// Whenever it runs, while each service is on in Settings.
+    Settings(&'static [OnlineService]),
+}
+
+impl Online {
+    pub(crate) fn services(self) -> &'static [OnlineService] {
+        match self {
+            Self::Never => &[],
+            Self::Asks(services) | Self::Settings(services) => services,
+        }
+    }
 }
 
 #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
 pub(crate) enum Answer {
     Rows(ShownRows),
+    Report(Report),
     Change(Plan),
+    /// An answer is missing or can't be used. A window shows its form, a program gets the error.
+    Ask {
+        name: &'static str,
+        error: EngineError,
+    },
+}
+
+/// What an ability found. The window draws it like a checked document's report, the
+/// command line prints it, and `--json` gives `data`.
+pub(crate) struct Report {
+    pub summary: String,
+    pub findings: Vec<Finding>,
+    /// What it could not tell, one sentence each.
+    pub notes: Vec<String>,
+    pub data: serde_json::Map<String, serde_json::Value>,
+    /// Whether a script should stop here: something was found or left out.
+    pub found: bool,
+}
+
+pub(crate) struct Finding {
+    pub kind: HomeFindingKind,
+    pub text: String,
+    /// The web page it opens.
+    pub opens: Option<String>,
+}
+
+impl Report {
+    fn text(&self) -> String {
+        let findings = self.findings.iter().enumerate();
+        std::iter::once(self.summary.clone())
+            .chain(findings.map(|(at, finding)| format!("{}. {}", at + 1, finding.text.replace('\n', "\n   "))))
+            .chain(self.notes.iter().cloned())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
 }
 
 /// A change an ability would make.
@@ -83,15 +155,17 @@ pub enum Reads {
     AnyLibrary,
     /// Zotero on this computer, never zotero.org.
     LocalZotero,
+    /// No library, so none is opened for it.
+    Nothing,
 }
 
 impl Reads {
     pub(crate) fn allows(self, local_zotero: bool) -> bool {
-        self == Self::AnyLibrary || local_zotero
+        self != Self::LocalZotero || local_zotero
     }
 }
 
-/// All an ability can reach. Nothing here writes or goes online.
+/// All an ability can reach. Nothing here writes, and it goes online only as declared.
 #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
 pub struct Known<'a> {
     engine: &'a Engine,
@@ -99,6 +173,9 @@ pub struct Known<'a> {
     cancel: &'a Cancellation,
     /// The AI app that asks, if one does.
     app: Option<&'a str>,
+    online: Online,
+    answers: &'a BTreeMap<String, String>,
+    document: Option<&'a Path>,
     project: Option<Project>,
     works: Vec<Record>,
 }
@@ -114,6 +191,23 @@ pub struct Project {
 impl Known<'_> {
     pub fn project(&self) -> Result<&Project, EngineError> {
         self.project.as_ref().ok_or_else(|| ErrorCode::BadInput.into())
+    }
+
+    pub fn document(&self) -> Result<&Path, EngineError> {
+        self.document.ok_or_else(|| ErrorCode::BadInput.into())
+    }
+
+    /// What a person said to one of its questions.
+    pub fn answer(&self, name: &str) -> &str {
+        self.answers.get(name).map_or("", |answer| answer.trim())
+    }
+
+    /// The services it declared, and no other. One that asks first can't go online unanswered.
+    pub(crate) fn online(&self) -> Result<Http, EngineError> {
+        if matches!(self.online, Online::Asks(_)) && self.answers.is_empty() {
+            return Err(ErrorCode::BadInput.into());
+        }
+        self.engine.online_for(self.online, self.cancel)
     }
 
     /// An answer drawn from every open library.
@@ -154,6 +248,10 @@ impl Known<'_> {
         self.words.with(id, args)
     }
 
+    pub fn counted(&self, id: &str, args: &[(&str, &str)], count: usize) -> String {
+        crate::catalogue::counted_in(self.words.0, id, args, &[("count", count)]).unwrap_or_else(|| id.to_owned())
+    }
+
     pub fn library_name(&self, library: &LibraryId) -> Option<String> {
         self.engine.picker_library_name(library)
     }
@@ -176,6 +274,24 @@ impl Ability {
         }
     }
 
+    /// The words its declaration calls for. Its folder may hold more, which its own code names.
+    pub fn words(&self) -> Vec<String> {
+        let mut names = vec!["title".to_owned()];
+        if self.takes.contains(&Takes::Document) {
+            names.push("help".into());
+        }
+        if !self.asks.is_empty() {
+            names.extend(["ask", "send", "send-help", "running"].map(str::to_owned));
+        }
+        for asked in self.asks {
+            names.extend([asked.name.to_owned(), format!("bad-{}", asked.name)]);
+        }
+        if matches!(self.online, Online::Asks(_)) && self.sends().is_none() {
+            names.push("sends".into());
+        }
+        names.iter().map(|name| format!("{}-{name}", self.id)).collect()
+    }
+
     pub(crate) fn offer(&self, words: Words) -> AbilityOffer {
         AbilityOffer {
             id: self.id.to_owned(),
@@ -183,6 +299,9 @@ impl Ability {
         }
     }
 }
+
+/// A report as the command line prints it, and whether it found anything.
+type Told = Option<(String, bool)>;
 
 impl Engine {
     /// Run an ability for a person. A change is only shown, until the request
@@ -193,18 +312,45 @@ impl Engine {
         language: Language,
         cancel: &Cancellation,
     ) -> Result<Checked<AbilityAnswer>, EngineError> {
+        Ok(self.ability_told(request, language, cancel)?.0)
+    }
+
+    /// The same for the command line, which also gets the words to print and its exit code.
+    pub(crate) fn ability_told(
+        &self,
+        request: &AbilityRequest,
+        language: Language,
+        cancel: &Cancellation,
+    ) -> Result<(Checked<AbilityAnswer>, Told), EngineError> {
         if find(&request.id).is_some_and(|ability| ability.sends().is_some()) {
             // A request can only ask what would go out. The yes needs the review itself.
             let review = self.review_send(request, cancel)?;
-            return Ok(Checked {
+            let sent = Checked {
                 value: AbilityAnswer::Send(review.preview),
                 source_health: review.source_health,
-            });
+            };
+            return Ok((sent, None));
         }
-        let Checked { value, source_health } = self.run_ability(request, language, None, cancel)?;
+        let answer = self.run_ability(request, language, None, cancel)?;
+        let told = match &answer.value {
+            Answer::Report(report) => Some((report.text(), report.found)),
+            _ => None,
+        };
+        Ok((self.answered(request, answer, cancel)?, told))
+    }
+
+    pub(crate) fn answered(
+        &self,
+        request: &AbilityRequest,
+        answer: Checked<Answer>,
+        cancel: &Cancellation,
+    ) -> Result<Checked<AbilityAnswer>, EngineError> {
+        let Checked { value, source_health } = answer;
         let value = match value {
-            Answer::Rows(_) if request.yes.is_some() => return Err(ErrorCode::BadInput.into()),
+            Answer::Ask { error, .. } => return Err(error),
+            Answer::Rows(_) | Answer::Report(_) if request.yes.is_some() => return Err(ErrorCode::BadInput.into()),
             Answer::Rows(rows) => AbilityAnswer::Rows(rows),
+            Answer::Report(report) => AbilityAnswer::Report(report.data),
             Answer::Change(plan) => {
                 AbilityAnswer::Change(self.shown_or_made(&request.id, plan, request.yes.as_ref(), cancel)?)
             }
@@ -214,7 +360,20 @@ impl Engine {
         Ok(Checked { value, source_health })
     }
 
-    fn run_ability(
+    /// The services an ability may ask now: refused unless every one it declared is on.
+    pub(crate) fn online_for(&self, online: Online, cancel: &Cancellation) -> Result<Http, EngineError> {
+        if online == Online::Never {
+            return Err(ErrorCode::Usage.into());
+        }
+        let http = self.online_http(cancel)?;
+        online
+            .services()
+            .iter()
+            .try_for_each(|service| http.require(*service))?;
+        Ok(http)
+    }
+
+    pub(crate) fn run_ability(
         &self,
         request: &AbilityRequest,
         language: Language,
@@ -228,6 +387,11 @@ impl Engine {
         let takes = |what| ability.takes.contains(&what);
         if takes(Takes::Project) != request.project.is_some()
             || takes(Takes::Works) == request.items.is_empty()
+            || takes(Takes::Document) != request.document.as_ref().is_some_and(|path| path.is_absolute())
+            || !request
+                .answers
+                .keys()
+                .all(|name| ability.asks.iter().any(|asked| asked.name == name))
             || request.items.len() > MAX_WORKS
             || request.send.is_some()
         {
@@ -250,6 +414,9 @@ impl Engine {
             words: Words(language),
             cancel,
             app,
+            online: ability.online,
+            answers: &request.answers,
+            document: request.document.as_deref(),
             project,
             works: works.collect::<Result<_, _>>()?,
         })
@@ -269,7 +436,7 @@ impl Engine {
         let writing = saved.and_then(|saved| crate::settings::writings::find(saved, name).ok());
         let path = match writing {
             Some(writing) if !by_app || writing.appends() => writing.bibliography.clone(),
-            None if !by_app && std::path::Path::new(name).is_absolute() => Some(name.into()),
+            None if !by_app && Path::new(name).is_absolute() => Some(name.into()),
             _ => None,
         };
         let mut path = path.ok_or(WriteProblem::NoTarget)?;
@@ -283,16 +450,31 @@ impl Engine {
     }
 }
 
+/// An answer's fields by their names, for `--json`.
+#[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
+fn named(answer: &impl serde::Serialize) -> serde_json::Map<String, serde_json::Value> {
+    match serde_json::to_value(answer) {
+        Ok(serde_json::Value::Object(fields)) => fields,
+        _ => Default::default(),
+    }
+}
+
 /// References one request may name.
 const MAX_WORKS: usize = 100;
 
 #[test]
 fn an_ability_keeps_everything_about_it_in_its_folder() {
-    let folders = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/abilities");
+    let folders = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/abilities");
     for ability in ALL {
         let folder = folders.join(ability.id.replace('-', "_"));
         assert!(folder.is_dir(), "{} stands in a folder of another name", ability.id);
         let words = std::fs::read_to_string(folder.join("words/en-US.ftl")).unwrap_or_default();
+        for id in ability.words() {
+            assert!(
+                words.contains(&format!("\n{id} = ")) || words.starts_with(&format!("{id} = ")),
+                "{id} is missing"
+            );
+        }
         for id in crate::catalogue::record::ids(&words) {
             assert!(
                 id.starts_with(&format!("{}-", ability.id)),
@@ -307,6 +489,11 @@ fn an_ability_keeps_everything_about_it_in_its_folder() {
         let sends = ability.sends().is_some();
         assert_eq!(sends, ability.takes == [Takes::Pack], "{} sends a pack", ability.id);
         assert!(!sends || ability.for_apps.is_none(), "an app could send {}", ability.id);
+        assert!(
+            ability.for_apps.is_none() || !ability.takes.contains(&Takes::Document),
+            "{} would give an app a file",
+            ability.id
+        );
     }
     assert!(find("").is_none());
 }

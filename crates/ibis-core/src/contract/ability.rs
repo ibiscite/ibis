@@ -1,4 +1,4 @@
-//! What an ability answers: rows, a change to say yes to, or files to send. Every window draws these rows the same way, the command
+//! What an ability answers: rows, a report, a change to say yes to, or files to send. Every window draws these the same way, the command
 //! line prints them, and `--json` gives them whole. No ability has a type of its own here.
 use super::write::Claim;
 use super::{Fingerprint, ItemRef};
@@ -49,6 +49,8 @@ pub struct ShownFact {
 #[serde(tag = "shows", rename_all = "kebab-case")]
 pub enum AbilityAnswer {
     Rows(ShownRows),
+    /// What it found, under the ability's own names.
+    Report(serde_json::Map<String, serde_json::Value>),
     Change(ShownChange),
     Send(ShownSend),
 }

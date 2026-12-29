@@ -109,10 +109,6 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             let found = public(json!({"document": texts[1], "from": texts[0]})).unwrap();
             assert!(serde_json::to_string(&found.data).unwrap().contains("\"copied\":1"));
         }
-        ActionId::GrantReport => {
-            let document = dir.join("invented-report.md");
-            online_off(public(json!({"document": document, "grant": "AB-42"})));
-        }
         ActionId::OpenAccess => online_off(public(doi)),
         ActionId::CheckIdentifiers => {
             let data = answer(public(json!({"target": {"scope": "library"}}))).data;
@@ -268,7 +264,7 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             assert!(id.spec().agent.is_none());
             for ability in crate::abilities::ALL {
                 let alone = public(json!({"id": ability.id}));
-                if ability.takes.is_empty() {
+                if ability.takes.is_empty() && ability.asks.is_empty() {
                     assert_eq!(answer(alone).data["rows"], json!([]), "{}", ability.id);
                 } else {
                     assert_eq!(alone.unwrap_err().code, ErrorCode::BadInput, "{}", ability.id);

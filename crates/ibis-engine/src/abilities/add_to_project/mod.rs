@@ -1,5 +1,5 @@
 //! Adds references from the open libraries to a project's own `.bib`.
-use super::{Ability, Answer, Known, Plan, Reads, Run, Takes};
+use super::{Ability, Answer, Known, Online, Plan, Reads, Run, Takes};
 use crate::health::Checked;
 use ibis_core::contract::EngineError;
 
@@ -9,6 +9,8 @@ pub(super) static ABILITY: Ability = Ability {
     help: include_str!("help.md"),
     reads: Reads::AnyLibrary,
     takes: &[Takes::Project, Takes::Works],
+    asks: &[],
+    online: Online::Never,
     for_apps: Some(
         "Propose references from search for the .bib file of a saved project. Use the exact project name from libraries. The user sees every entry and confirms in Ibis; nothing is added before.",
     ),
