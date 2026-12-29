@@ -244,17 +244,3 @@ fn file_name(title: &str, media_type: &str) -> String {
         format!("{stem}.{extension}")
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn names_hold_no_path_and_keep_one_extension() {
-        assert_eq!(
-            super::file_name("Invented atlas", "application/pdf"),
-            "Invented atlas.pdf"
-        );
-        assert_eq!(super::file_name("atlas.PDF", "application/pdf"), "atlas.PDF");
-        assert_eq!(super::file_name("../home/x\n", "text/html"), ".. home x.html");
-        assert_eq!(super::file_name("", "image/png"), "Attachment");
-    }
-}

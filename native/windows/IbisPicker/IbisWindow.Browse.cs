@@ -678,7 +678,7 @@ public sealed partial class IbisWindow
     {
         var source = libraryGeneration;
         if (!busy && PickIntakeFiles(words, folder) is { Length: > 0 } paths && source == libraryGeneration)
-            await RunAsync(client => IntakeReviewAsync(client, paths, ""));
+            await RunAsync(client => AddAsync(client, paths, ""));
     }
 
     private Task ChangeLibraryAsync(HomeLibraryChange change) => RunAsync(client => ApplyLibraryChangeAsync(client, change));

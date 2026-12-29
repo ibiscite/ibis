@@ -224,7 +224,14 @@ impl Route {
         let http = || engine.online_http(cancel);
         let record = match self {
             Self::Here(record) => record,
-            Self::Grant(grant) => return lookup_crossref::by_grant(&http()?, &grant).map(Found::Grants),
+            Self::Grant(grant) => {
+                let found = lookup_crossref::by_grant(&http()?, &grant)?;
+                return match (found.choices.is_empty(), found.complete) {
+                    (false, _) => Ok(Found::Grants(found.choices)),
+                    (true, true) => Err(super::not_found()),
+                    (true, false) => Err(EngineError::new(ErrorCode::ResourceLimit)),
+                };
+            }
             Self::OpenAlex(digits) => {
                 let (record, pdf) = lookup_openalex::by_id(&http()?, &digits)?;
                 return Ok(Found::Named(record, pdf));

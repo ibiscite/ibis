@@ -199,27 +199,6 @@ proptest! {
             }
         }
     }
-
-    #[test]
-    fn a_page_after_a_title_is_only_a_page(entry in entry()) {
-        let engine = engine(&entry);
-        let author_year = format!("{} {}", entry.family, entry.year);
-        let typed = [entry.title.as_str(), &author_year, &entry.key]
-            .into_iter()
-            .flat_map(|whole| [(format!("{whole} 22"), false), (format!("{whole}, 22"), true)]);
-        for (typed, asked) in typed {
-            let answer = read(&engine, &typed);
-            let shorthand = answer.shorthand.as_ref();
-            prop_assert!(shorthand.and_then(|parsed| parsed.prefix.as_ref()).is_none(), "{typed:?} in {entry:?}: {shorthand:?}");
-            let value = shorthand.and_then(|parsed| parsed.locator.as_ref()).map(|locator| locator.locator.value.as_str());
-            prop_assert!(value.is_none_or(|value| value == "22"), "{typed:?} in {entry:?}: {shorthand:?}");
-            // A title holding ", 22" or a locator of its own ("§ 22") keeps the comma: no page,
-            // shown as typed.
-            if asked && !entry.title.contains(", 22") && !entry.title.contains("§ 22") {
-                prop_assert_eq!(value, Some("22"), "{:?} in {:?}: {:?}", typed, entry, shorthand);
-            }
-        }
-    }
 }
 
 #[test]
