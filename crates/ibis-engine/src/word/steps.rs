@@ -354,7 +354,9 @@ impl Steps<'_, '_> {
         let snapshot = self.document.read()?;
         // The picker has already shown a style. Never silently substitute the
         // document's style for it, even after Undo changed the effective style.
-        if matches!(command, Command::InsertResolved(_) | Command::Correct(_))
+        // Elsewhere the document's own style stays in force.
+        if self.app == FieldsApp::Word
+            && matches!(command, Command::InsertResolved(_) | Command::Correct(_))
             && let Some(preview) = &self.look.style
             && snapshot.style(self.app).is_some_and(|style| style != *preview)
         {

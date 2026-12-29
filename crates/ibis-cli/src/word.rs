@@ -352,6 +352,28 @@ fn plugin_write(input: &mut impl BufRead) -> Result<ExitCode, Problem> {
     Ok(ExitCode::Ok)
 }
 
+/// The app reads either a report or an offer it then answers, never both. A
+/// warning goes first: an offer behind it would leave both sides waiting.
+#[cfg(any(target_os = "macos", test))]
+fn unless_warned<T>(
+    warning: Option<String>,
+    offer: Option<T>,
+    output: &mut impl Write,
+) -> Result<Option<T>, ibis_engine::word::Problem> {
+    let Some(warning) = warning else { return Ok(offer) };
+    writeln!(output, "{warning}").map_err(|_| ibis_engine::word::Problem::Changed)?;
+    Ok(None)
+}
+
+#[test]
+fn a_warning_about_a_stopped_write_replaces_the_offer_to_go_back() {
+    let mut output = Vec::new();
+    assert_eq!(unless_warned(None, Some(1), &mut output).unwrap(), Some(1));
+    assert!(output.is_empty());
+    let warned = unless_warned(Some("Check it.".into()), Some(1), &mut output).unwrap();
+    assert_eq!((warned, output.as_slice()), (None, b"Check it.\n".as_slice()));
+}
+
 /// One JSON message on each line, as the pane sends them, and one answer.
 fn steps(libraries: &Libraries<'_>, input: &mut impl BufRead, output: &mut impl Write) -> Result<ExitCode, Failure> {
     let bad = || EngineError::new(ErrorCode::BadInput);
@@ -595,10 +617,7 @@ fn edit(
             && let Some(style) = &style
         {
             let (outcome, offer) = word.writing(|word| document::restore::restyle(word, path, style, &mut fields))?;
-            if let Some(message) = word.notice() {
-                writeln!(output, "{message}").map_err(|_| Problem::Changed)?;
-            }
-            if let Some(offer) = offer {
+            if let Some(offer) = unless_warned(word.notice(), offer, output)? {
                 // The picker's private pipe: one record separator offers a
                 // return. Only an explicit click sends R. EOF dismisses it.
                 if output.write_all(b"\x1e").and_then(|()| output.flush()).is_err() {
