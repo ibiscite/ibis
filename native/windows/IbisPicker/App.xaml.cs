@@ -162,19 +162,24 @@ public partial class App : Application
     /// once the old one has quit.</summary>
     internal const string AfterArgument = "--after";
 
+    private static void RunApp(Action create)
+    {
+        WinRT.ComWrappersSupport.InitializeComWrappers();
+        Start(_ =>
+        {
+            var dispatcher = DispatcherQueue.GetForCurrentThread();
+            SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
+            create();
+        });
+    }
+
     [STAThread]
     private static void Main(string[] args)
     {
 #if DEBUG
         if (args is ["--check-picker-commands"])
         {
-            WinRT.ComWrappersSupport.InitializeComWrappers();
-            Start(_ =>
-            {
-                var dispatcher = DispatcherQueue.GetForCurrentThread();
-                SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
-                new App(false) { CheckingPickerCommands = true };
-            });
+            RunApp(() => new App(false) { CheckingPickerCommands = true });
             return;
         }
         if (args is ["--check-tray-menu"] or ["--check-updates"])
@@ -204,13 +209,7 @@ public partial class App : Application
         // The Demo is a second Ibis on its own settings folder, so it never answers for the running one.
         if (args is [DemoHost.Argument, var shortcut])
         {
-            WinRT.ComWrappersSupport.InitializeComWrappers();
-            Start(_ =>
-            {
-                var dispatcher = DispatcherQueue.GetForCurrentThread();
-                SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
-                new App(false) { DemoShortcut = shortcut };
-            });
+            RunApp(() => new App(false) { DemoShortcut = shortcut });
             return;
         }
         bool startup = args.Contains(WindowsLoginItem.StartupArgument, StringComparer.OrdinalIgnoreCase);
@@ -268,13 +267,7 @@ public partial class App : Application
 
         try
         {
-            WinRT.ComWrappersSupport.InitializeComWrappers();
-            Start(_ =>
-            {
-                var dispatcher = DispatcherQueue.GetForCurrentThread();
-                SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
-                new App(startup, activationPipe, launch);
-            });
+            RunApp(() => new App(startup, activationPipe, launch));
         }
         finally
         {

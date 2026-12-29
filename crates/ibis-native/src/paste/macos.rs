@@ -292,14 +292,10 @@ impl<H: Host> Mac<H> {
     pub(super) fn complete(&self, outcome: &super::Delivered) {
         use super::Delivered;
         match outcome {
-            Delivered::Pasted { .. } => self.trace.stage("posted"),
+            Delivered::Pasted => self.trace.stage("posted"),
             // A delivery failure keeps its own lifecycle stage.
-            Delivered::Copied {
-                reason: super::CopiedReason::Delivery(_),
-            } => {}
-            Delivered::Copied {
-                reason: super::CopiedReason::Decided(reason),
-            } => {
+            Delivered::KeyReleaseFailed => {}
+            Delivered::Copied(reason) => {
                 let stage = match reason {
                     CopyReason::AccessibilityRequired => Some("permission.accessibility"),
                     CopyReason::NoPermission => Some("permission.post_event"),

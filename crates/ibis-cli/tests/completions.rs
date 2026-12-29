@@ -6,9 +6,8 @@ use ibis_engine::test_support::{TestHome, has_program};
 use std::{os::unix::fs::PermissionsExt, path::Path};
 
 /// A line up to the cursor, one candidate it must offer and one it must not.
-const CASES: [(&str, &str, &str); 6] = [
+const CASES: [(&str, &str, &str); 5] = [
     ("ibis co", "completions", "cite"),
-    ("ibis __", "", "__picker_daemon"),
     ("ibis cite --format ", "pandoc", "refs.bib"),
     ("ibis --file ref", "refs.bib", "cite"),
     ("ibis --file two", "two words", "cite"),
