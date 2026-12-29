@@ -489,8 +489,9 @@ impl Shell {
                 return Ok(Reply::Empty {});
             }
             ShellMethod::PreviewKeys => {
+                let custom = crate::settings::load(cx.settings).settings.portable.keys_here();
                 return Ok(Reply::Keys {
-                    shortcuts: crate::keys::preview_shortcuts(),
+                    shortcuts: crate::keys::preview_shortcuts(&custom, crate::SYSTEM),
                     commands: commands(),
                 });
             }
@@ -3744,6 +3745,8 @@ mod tests {
         assert_eq!(press(&mut picker, "add", 1), Next::Search);
         let state = act(&mut picker, &engine, json!({"intent":"preview"}));
         assert_eq!((state.query.as_str(), state.citation.len()), ("", 1));
+        assert!(state.query_set, "the picker empties its search field too");
+        assert!(!act(&mut picker, &engine, json!({"intent":"preview"})).query_set);
         // Through starts at the page that was added, and Return in the picker delivers it.
         assert_eq!(press(&mut picker, "cite-through", 2), Next::Deliver);
         let cited = |picker: &mut crate::picker::PickerSession| {

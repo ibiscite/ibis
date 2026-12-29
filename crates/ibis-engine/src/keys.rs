@@ -1,5 +1,5 @@
 //! Keyboard bindings. One grammar serves the opening shortcut and every
-//! picker command: modifiers in the order `Control`, `Alt`, `Shift`,
+//! command of the picker, the Reader and the Ibis window: modifiers in the order `Control`, `Alt`, `Shift`,
 //! `Command`, then one key, joined by `+`, such as `Control+Shift+y`.
 //! Letters are lower case; `Alt` is the Option key on a Mac and `Command` is
 //! the Mac's ⌘ (Windows and Linux bind no Super or Windows key).
@@ -12,8 +12,13 @@
 
 pub use crate::picker::commands::COMMANDS;
 use crate::picker::commands::{Section, command};
+use ibis_core::contract::home::{HomeCommand, HomeShortcut};
 use ibis_core::contract::picker::{KeyModifier as Modifier, PickerActionId, PickerKeyChord};
+use ibis_core::contract::preview::ReaderCommand;
+use ibis_core::contract::settings::SettingsRowId;
 use ibis_core::destination::System;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -183,68 +188,216 @@ fn key_name(key: &str) -> Option<String> {
         .then(|| character.to_ascii_lowercase().to_string())
 }
 
-/// What a shortcut row changes: the opening shortcut or one picker command.
+/// A command with keys: in the picker, the Reader or the Ibis window. Settings write its
+/// name, such as `peek` or `sidebar`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum KeyCommand {
+    Picker(PickerActionId),
+    Reader(ReaderCommand),
+    Home(HomeCommand),
+}
+
+impl From<PickerActionId> for KeyCommand {
+    fn from(id: PickerActionId) -> Self {
+        Self::Picker(id)
+    }
+}
+
+impl From<ReaderCommand> for KeyCommand {
+    fn from(id: ReaderCommand) -> Self {
+        Self::Reader(id)
+    }
+}
+
+impl From<HomeCommand> for KeyCommand {
+    fn from(id: HomeCommand) -> Self {
+        Self::Home(id)
+    }
+}
+
+impl KeyCommand {
+    pub fn all() -> impl Iterator<Item = Self> {
+        COMMANDS
+            .into_iter()
+            .map(Self::Picker)
+            .chain(READER.iter().map(|row| Self::Reader(row.command)))
+            .chain(HOME.iter().map(|row| Self::Home(row.command)))
+    }
+
+    /// The Settings row that changes this key. A command without one keeps
+    /// its default keys.
+    pub fn row(self) -> Option<SettingsRowId> {
+        match self {
+            Self::Picker(id) => command(id).shortcut.map(|(.., row)| row),
+            Self::Reader(id) => reader(id).row,
+            Self::Home(id) => home(id).row,
+        }
+    }
+
+    pub fn of_row(row: SettingsRowId) -> Option<Self> {
+        Self::all().find(|command| command.row() == Some(row))
+    }
+
+    pub fn label_id(self) -> &'static str {
+        match self {
+            Self::Picker(id) => label_id(id),
+            Self::Reader(id) => reader(id).label,
+            Self::Home(id) => home(id).label,
+        }
+    }
+
+    pub fn defaults(self, system: System) -> &'static [&'static str] {
+        match self {
+            Self::Picker(id) => defaults(id, system),
+            Self::Reader(id) => reader(id).defaults(system),
+            Self::Home(id) => home(id).defaults(system),
+        }
+    }
+
+    pub fn rebindable(self, system: System) -> bool {
+        match self {
+            Self::Picker(id) => rebindable(id, system),
+            Self::Reader(_) | Self::Home(_) => self.row().is_some(),
+        }
+    }
+
+    /// Both work in the same window, so one key cannot do both.
+    fn shares_a_place(self, other: Self) -> bool {
+        std::mem::discriminant(&self) == std::mem::discriminant(&other)
+    }
+}
+
+/// What a shortcut row changes: the opening shortcut or one command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Target {
     Open,
-    Command(PickerActionId),
+    Command(KeyCommand),
 }
 
-/// Preview keys are scoped to the PDF window or its Peek. The same chord
-/// can keep its existing meaning in the picker's search field. Return cites
-/// while the page has the keyboard, and only once however long it is held. The
-/// key that opened the window does nothing in it: pressing it twice never cites.
-pub(crate) fn preview_shortcuts() -> Vec<crate::preview::contract::PreviewShortcut> {
-    preview_shortcuts_for(crate::SYSTEM)
+/// Settings write this for a command whose key the person took away.
+const NO_KEY: &str = "";
+
+/// One command of the Reader or the Ibis window: its wire name, label and
+/// default keys on the Mac, Windows and Linux. A command with a Settings row
+/// can take another key. The rest cite, or edit text as every app does.
+pub struct WindowKey<C: 'static> {
+    pub command: C,
+    id: &'static str,
+    label: &'static str,
+    keys: [&'static [&'static str]; 3],
+    pub row: Option<SettingsRowId>,
 }
 
-pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contract::PreviewShortcut> {
-    let main = if system == System::Macos { "Command" } else { "Control" };
-    // A Mac keeps F3 for Mission Control.
-    let next = if system == System::Macos { "Command+g" } else { "F3" };
-    let rows = [
-        ("open-preview", "preview-open", format!("{main}+Return")),
-        ("find", "preview-find", format!("{main}+f")),
-        ("next-match", "preview-next-match", next.to_owned()),
-        ("previous-match", "preview-previous-match", format!("Shift+{next}")),
-        (
-            "go-to-page",
-            "preview-go-to-page",
-            if system == System::Macos {
-                "Alt+Command+g".to_owned()
-            } else {
-                "Control+g".to_owned()
-            },
-        ),
-        ("zoom-in", "preview-zoom-in", format!("{main}++")),
-        ("zoom-out", "preview-zoom-out", format!("{main}+-")),
-        ("zoom-reset", "preview-zoom-reset", format!("{main}+0")),
-        ("cite-page", "preview-cite", "Return".to_owned()),
-        ("add-page", "key-add-to-citation", "Shift+Return".to_owned()),
-        (
-            "cite-through-page",
-            "preview-cite-through-page",
-            "Alt+Return".to_owned(),
-        ),
-        (
-            "sidebar",
-            "preview-sidebar",
-            if system == System::Macos {
-                "Alt+Command+2".to_owned()
-            } else {
-                "Control+2".to_owned()
-            },
-        ),
-        ("print", "preview-print", format!("{main}+p")),
-        ("back", "preview-back", "Alt+Left".to_owned()),
-        ("forward", "preview-forward", "Alt+Right".to_owned()),
-    ];
-    rows.into_iter()
-        .filter_map(|(id, title, binding)| {
-            let binding = Binding::parse(&binding)?;
+impl<C> WindowKey<C> {
+    fn defaults(&self, system: System) -> &'static [&'static str] {
+        match system {
+            System::Macos => self.keys[0],
+            System::Linux => self.keys[2],
+            _ => self.keys[1],
+        }
+    }
+}
+
+const fn window_key<C>(
+    command: C,
+    id: &'static str,
+    label: &'static str,
+    keys: [&'static [&'static str]; 3],
+    row: Option<SettingsRowId>,
+) -> WindowKey<C> {
+    WindowKey {
+        command,
+        id,
+        label,
+        keys,
+        row,
+    }
+}
+
+/// Return cites while the page has the keyboard, and only once however long
+/// it is held. The key that opened the window does nothing in it: pressing it
+/// twice never cites.
+#[rustfmt::skip]
+pub static READER: [WindowKey<ReaderCommand>; 15] = {
+    use ReaderCommand as R;
+    use SettingsRowId as Row;
+    [
+        window_key(R::OpenPreview, "open-preview", "preview-open", [&["Command+Return"], &["Control+Return"], &["Control+Return"]], None),
+        window_key(R::CitePage, "cite-page", "preview-cite", [&["Return"], &["Return"], &["Return"]], None),
+        window_key(R::AddPage, "add-page", "key-add-to-citation", [&["Shift+Return"], &["Shift+Return"], &["Shift+Return"]], None),
+        window_key(R::CiteThroughPage, "cite-through-page", "preview-cite-through-page", [&["Alt+Return"], &["Alt+Return"], &["Alt+Return"]], None),
+        window_key(R::Find, "find", "preview-find", [&["Command+f"], &["Control+f"], &["Control+f"]], Some(Row::KeyReaderFind)),
+        // A Mac keeps F3 for Mission Control.
+        window_key(R::NextMatch, "next-match", "preview-next-match", [&["Command+g"], &["F3"], &["F3"]], Some(Row::KeyReaderNextMatch)),
+        window_key(R::PreviousMatch, "previous-match", "preview-previous-match", [&["Shift+Command+g"], &["Shift+F3"], &["Shift+F3"]], Some(Row::KeyReaderPreviousMatch)),
+        window_key(R::GoToPage, "go-to-page", "preview-go-to-page", [&["Alt+Command+g"], &["Control+g"], &["Control+g"]], Some(Row::KeyReaderGoToPage)),
+        window_key(R::Back, "back", "preview-back", [&["Alt+Left"], &["Alt+Left"], &["Alt+Left"]], Some(Row::KeyReaderBack)),
+        window_key(R::Forward, "forward", "preview-forward", [&["Alt+Right"], &["Alt+Right"], &["Alt+Right"]], Some(Row::KeyReaderForward)),
+        window_key(R::Sidebar, "sidebar", "preview-sidebar", [&["Alt+Command+2"], &["Control+2"], &["Control+2"]], Some(Row::KeyReaderSidebar)),
+        window_key(R::ZoomIn, "zoom-in", "preview-zoom-in", [&["Command++"], &["Control++"], &["Control++"]], Some(Row::KeyReaderZoomIn)),
+        window_key(R::ZoomOut, "zoom-out", "preview-zoom-out", [&["Command+-"], &["Control+-"], &["Control+-"]], Some(Row::KeyReaderZoomOut)),
+        window_key(R::ZoomReset, "zoom-reset", "preview-zoom-reset", [&["Command+0"], &["Control+0"], &["Control+0"]], Some(Row::KeyReaderZoomReset)),
+        window_key(R::Print, "print", "preview-print", [&["Command+p"], &["Control+p"], &["Control+p"]], Some(Row::KeyReaderPrint)),
+    ]
+};
+
+/// The Ibis window. Its pages answer to the number of their row in the sidebar.
+#[rustfmt::skip]
+pub static HOME: [WindowKey<HomeCommand>; 8] = {
+    use HomeCommand as H;
+    use SettingsRowId as Row;
+    [
+        window_key(H::FindReferences, "find-references", "preview-find", [&["Command+f"], &["Control+f"], &["Control+f"]], Some(Row::KeyHomeFind)),
+        window_key(H::NewReference, "new-reference", "picker-add-reference", [&["Command+n"], &["Control+n"], &["Control+n"]], Some(Row::KeyHomeAdd)),
+        window_key(H::ShowDetails, "show-details", "home-local-details", [&["Command+i"], &["Control+i"], &["Control+i"]], Some(Row::KeyHomeDetails)),
+        window_key(H::RefreshLibrary, "refresh-library", "home-refresh", [&["Command+r"], &["Control+r", "F5"], &["Control+r", "F5"]], Some(Row::KeyHomeRefresh)),
+        window_key(H::SelectAll, "select-all", "home-local-select-all", [&["Command+a"], &["Control+a"], &["Control+a"]], None),
+        window_key(H::UndoChange, "undo-change", "picker-undo", [&["Command+z"], &["Control+z"], &["Control+z"]], None),
+        window_key(H::PasteReferences, "paste-references", "home-paste-to-add", [&["Command+v"], &["Control+v"], &["Control+v"]], None),
+        window_key(H::ShowPage, "show-page", "home-key-pages", [&["Command+1", "Command+2"], &["Control+1", "Control+2"], &["Control+1", "Control+2"]], None),
+    ]
+};
+
+fn reader(id: ReaderCommand) -> &'static WindowKey<ReaderCommand> {
+    // The table lists every command, which a test proves.
+    READER.iter().find(|row| row.command == id).unwrap_or(&READER[0])
+}
+
+fn home(id: HomeCommand) -> &'static WindowKey<HomeCommand> {
+    HOME.iter().find(|row| row.command == id).unwrap_or(&HOME[0])
+}
+
+/// The keys of the Ibis window, for the window itself.
+pub fn home_shortcuts(custom: &BTreeMap<KeyCommand, String>, system: System) -> Vec<HomeShortcut> {
+    let keys = effective(system, None, custom);
+    HOME.iter()
+        .map(|row| HomeShortcut {
+            command: row.command,
+            keys: keys
+                .get(&Target::Command(row.command.into()))
+                .into_iter()
+                .flatten()
+                .map(Binding::chord)
+                .collect(),
+        })
+        .collect()
+}
+
+/// The Reader's keys, for its window and Peek. A command the person took the
+/// key from is not among them.
+pub(crate) fn preview_shortcuts(
+    custom: &BTreeMap<KeyCommand, String>,
+    system: System,
+) -> Vec<crate::preview::contract::PreviewShortcut> {
+    let keys = effective(system, None, custom);
+    READER
+        .iter()
+        .filter_map(|row| {
+            let binding = keys.get(&Target::Command(row.command.into()))?.first()?;
             Some(crate::preview::contract::PreviewShortcut {
-                id: id.to_owned(),
-                title: crate::catalogue::text(title, None, &[]).unwrap_or_default(),
+                id: row.id.to_owned(),
+                title: crate::catalogue::text(row.label, None, &[]).unwrap_or_default(),
                 key: binding.chord(),
                 label: binding.label(system),
             })
@@ -372,18 +525,21 @@ fn reserved(binding: &Binding, system: System) -> bool {
 pub fn effective(
     system: System,
     open: Option<&str>,
-    custom: &BTreeMap<PickerActionId, String>,
+    custom: &BTreeMap<KeyCommand, String>,
 ) -> BTreeMap<Target, Vec<Binding>> {
     let mut keys = BTreeMap::new();
     let open = open
         .and_then(Binding::parse)
         .or_else(|| Binding::parse(open_default(system)));
     keys.insert(Target::Open, open.into_iter().collect());
-    for command in COMMANDS {
-        let defaults = defaults(command, system);
+    for command in KeyCommand::all() {
+        let defaults = command.defaults(system);
+        let custom = custom.get(&command).filter(|_| command.rebindable(system));
+        if custom.is_some_and(|key| key == NO_KEY) {
+            keys.insert(Target::Command(command), Vec::new());
+            continue;
+        }
         let primary = custom
-            .get(&command)
-            .filter(|_| rebindable(command, system))
             .and_then(|key| Binding::parse(key))
             .or_else(|| defaults.first().and_then(|key| Binding::parse(key)));
         let aliases = defaults.iter().skip(1).filter_map(|key| Binding::parse(key));
@@ -392,16 +548,20 @@ pub fn effective(
     keys
 }
 
-/// Check a custom key for `target` against the system and every other
-/// effective key; the accepted key comes back in its written form.
+/// Check a custom key for a command against the system and every other key
+/// that works in the same place; the accepted key comes back in its written
+/// form. Backspace or Delete alone means no key, as in macOS and GNOME.
 pub fn check(
-    target: Target,
+    target: KeyCommand,
     key: &str,
     system: System,
     open: Option<&str>,
-    custom: &BTreeMap<PickerActionId, String>,
+    custom: &BTreeMap<KeyCommand, String>,
 ) -> Result<String, Refusal> {
     let binding = Binding::parse(key).ok_or(Refusal::Unreadable)?;
+    if binding.modifiers.is_empty() && matches!(binding.key.as_str(), "Backspace" | "Delete") {
+        return Ok(NO_KEY.to_owned());
+    }
     let typed = !binding.has(Modifier::Control) && !binding.has(Modifier::Alt) && !binding.has(Modifier::Command);
     if typed && !binding.is_function_key() {
         return Err(Refusal::NeedsModifier);
@@ -411,7 +571,10 @@ pub fn check(
     }
     if let Some((other, _)) = effective(system, open, custom)
         .into_iter()
-        .filter(|(other, _)| *other != target)
+        .filter(|(other, _)| match *other {
+            Target::Open => true,
+            Target::Command(other) => other != target && other.shares_a_place(target),
+        })
         .find(|(_, keys)| keys.contains(&binding))
     {
         return Err(Refusal::Taken(other));
@@ -481,13 +644,13 @@ pub(crate) fn written(chords: &[PickerKeyChord]) -> Vec<String> {
 pub fn picker_keys(
     system: System,
     open: Option<&str>,
-    custom: &BTreeMap<PickerActionId, String>,
+    custom: &BTreeMap<KeyCommand, String>,
 ) -> BTreeMap<PickerActionId, Vec<Binding>> {
     effective(system, open, custom)
         .into_iter()
         .filter_map(|(target, keys)| match target {
-            Target::Command(command) => Some((command, keys)),
-            Target::Open => None,
+            Target::Command(KeyCommand::Picker(command)) => Some((command, keys)),
+            _ => None,
         })
         .collect()
 }
@@ -541,7 +704,7 @@ mod tests {
         }
     }
 
-    /// Command names    /// Command names read as titles in menus, Commands and Settings >
+    /// Command names read as titles in menus, Commands and Settings >
     /// Shortcuts on every system: each word capitalised except short joining
     /// words, as Apple and Microsoft style them.
     fn assert_title(command: PickerActionId) {
@@ -609,12 +772,18 @@ mod tests {
                 Binding::parse(open_default(system)).unwrap().to_string(),
                 open_default(system)
             );
-            let mut seen = BTreeMap::new();
-            for (target, keys) in effective(system, None, &BTreeMap::new()) {
-                for key in keys {
-                    if let Some(other) = seen.insert(key.clone(), target) {
-                        panic!("{system:?}: {key} is both {other:?} and {target:?}");
-                    }
+            let keys: Vec<_> = effective(system, None, &BTreeMap::new()).into_iter().collect();
+            for (at, (target, mine)) in keys.iter().enumerate() {
+                for (other, theirs) in &keys[at + 1..] {
+                    let together = match (*target, *other) {
+                        (Target::Command(one), Target::Command(two)) => one.shares_a_place(two),
+                        _ => true,
+                    };
+                    let both = mine.iter().find(|key| theirs.contains(key));
+                    assert!(
+                        !together || both.is_none(),
+                        "{system:?}: {both:?} is both {target:?} and {other:?}"
+                    );
                 }
             }
         }
@@ -625,13 +794,7 @@ mod tests {
         for system in [System::Windows, System::Linux] {
             for key in ["Control+Alt+p", "Command+p", "Alt+Space", "Control+c"] {
                 assert_eq!(
-                    check(
-                        Target::Command(PickerActionId::Peek),
-                        key,
-                        system,
-                        None,
-                        &BTreeMap::new()
-                    ),
+                    check(PickerActionId::Peek.into(), key, system, None, &BTreeMap::new()),
                     Err(Refusal::System),
                     "{system:?} {key}"
                 );
@@ -639,7 +802,7 @@ mod tests {
         }
         assert_eq!(
             check(
-                Target::Command(PickerActionId::Peek),
+                PickerActionId::Peek.into(),
                 "Command+q",
                 System::Macos,
                 None,
@@ -652,7 +815,7 @@ mod tests {
     #[test]
     fn a_custom_key_must_be_free_and_need_a_modifier() {
         let none = BTreeMap::new();
-        let peek = Target::Command(PickerActionId::Peek);
+        let peek = KeyCommand::from(PickerActionId::Peek);
         assert_eq!(
             check(peek, "p", System::Windows, None, &none),
             Err(Refusal::NeedsModifier)
@@ -663,17 +826,17 @@ mod tests {
         );
         assert_eq!(
             check(peek, "Control+r", System::Windows, None, &none),
-            Err(Refusal::Taken(Target::Command(PickerActionId::Reload)))
+            Err(Refusal::Taken(Target::Command(PickerActionId::Reload.into())))
         );
         // A fixed alias stays taken when its command's primary key changes.
-        let moved = BTreeMap::from([(PickerActionId::Reload, "Control+Shift+r".to_owned())]);
+        let moved = BTreeMap::from([(PickerActionId::Reload.into(), "Control+Shift+r".to_owned())]);
         assert_eq!(
             check(peek, "Control+r", System::Windows, None, &moved),
             Ok("Control+r".into())
         );
         assert_eq!(
             check(peek, "F5", System::Windows, None, &moved),
-            Err(Refusal::Taken(Target::Command(PickerActionId::Reload)))
+            Err(Refusal::Taken(Target::Command(PickerActionId::Reload.into())))
         );
         assert_eq!(
             check(peek, "Control+Shift+y", System::Windows, None, &none),
@@ -691,7 +854,7 @@ mod tests {
     #[test]
     fn return_cites_in_the_reader_and_every_reader_key_has_one_meaning() {
         for system in SYSTEMS {
-            let rows = preview_shortcuts_for(system);
+            let rows = preview_shortcuts(&BTreeMap::new(), system);
             let key = |id: &str| Binding::from(&rows.iter().find(|row| row.id == id).unwrap().key).to_string();
             assert_eq!(key("cite-page"), "Return");
             assert_eq!(key("add-page"), "Shift+Return");
@@ -708,13 +871,13 @@ mod tests {
 
     #[test]
     fn keys_that_move_or_deliver_keep_their_defaults() {
-        let custom = BTreeMap::from([(PickerActionId::Deliver, "Control+d".to_owned())]);
+        let custom = BTreeMap::from([(PickerActionId::Deliver.into(), "Control+d".to_owned())]);
         let keys = effective(System::Windows, None, &custom);
         assert_eq!(
-            keys[&Target::Command(PickerActionId::Deliver)],
+            keys[&Target::Command(PickerActionId::Deliver.into())],
             [Binding::parse("Return").unwrap()]
         );
-        assert!(keys[&Target::Command(PickerActionId::StartOver)].is_empty());
+        assert!(keys[&Target::Command(PickerActionId::StartOver.into())].is_empty());
     }
 
     #[test]
@@ -722,15 +885,9 @@ mod tests {
         use PickerActionId::*;
         for system in SYSTEMS {
             assert!(defaults(WhyFormat, system).is_empty());
-            let custom = BTreeMap::from([(WhyFormat, "Control+Shift+w".to_owned())]);
+            let custom = BTreeMap::from([(WhyFormat.into(), "Control+Shift+w".to_owned())]);
             assert_eq!(
-                check(
-                    Target::Command(WhyFormat),
-                    "Control+Shift+w",
-                    system,
-                    None,
-                    &BTreeMap::new()
-                ),
+                check(WhyFormat.into(), "Control+Shift+w", system, None, &BTreeMap::new()),
                 Ok("Control+Shift+w".into()),
                 "{system:?}"
             );
@@ -741,8 +898,8 @@ mod tests {
             );
             // A key given to one command is taken for every other.
             assert_eq!(
-                check(Target::Command(Practice), "Control+Shift+w", system, None, &custom),
-                Err(Refusal::Taken(Target::Command(WhyFormat)))
+                check(Practice.into(), "Control+Shift+w", system, None, &custom),
+                Err(Refusal::Taken(Target::Command(WhyFormat.into())))
             );
         }
     }
@@ -750,7 +907,7 @@ mod tests {
     #[test]
     fn each_system_keeps_the_keys_its_desktop_owns() {
         let none = BTreeMap::new();
-        let peek = Target::Command(PickerActionId::Peek);
+        let peek = KeyCommand::from(PickerActionId::Peek);
         for (system, keys) in [
             (
                 System::Macos,
@@ -772,5 +929,78 @@ mod tests {
         }
         // GNOME's run dialog key is free on Windows.
         assert_eq!(check(peek, "Alt+F2", System::Windows, None, &none), Ok("Alt+F2".into()));
+    }
+
+    #[test]
+    fn the_reader_has_a_row_for_every_command_and_its_own_place_for_keys() {
+        for row in &READER {
+            assert_eq!(reader(row.command).id, row.id);
+            // Settings, the wire and the shells use one name.
+            assert_eq!(serde_json::to_value(row.command).unwrap(), row.id);
+            assert_eq!(serde_json::to_value(KeyCommand::from(row.command)).unwrap(), row.id);
+            for system in SYSTEMS {
+                let written: Vec<_> = KeyCommand::from(row.command)
+                    .defaults(system)
+                    .iter()
+                    .map(|key| Binding::parse(key).unwrap().to_string())
+                    .collect();
+                assert_eq!(written, KeyCommand::from(row.command).defaults(system));
+            }
+        }
+        for row in &HOME {
+            assert_eq!(home(row.command).id, row.id);
+            assert_eq!(serde_json::to_value(KeyCommand::from(row.command)).unwrap(), row.id);
+        }
+        for command in KeyCommand::all() {
+            assert_eq!(
+                command.row().and_then(KeyCommand::of_row),
+                command.row().map(|_| command)
+            );
+            let name = serde_json::to_string(&command).unwrap();
+            assert_eq!(
+                serde_json::from_str::<KeyCommand>(&name).unwrap(),
+                command,
+                "two commands are {name}"
+            );
+        }
+
+        let none = BTreeMap::new();
+        let sidebar = KeyCommand::from(ReaderCommand::Sidebar);
+        for system in SYSTEMS {
+            // The picker's own key for its page field is free in the Reader.
+            let page = defaults(PickerActionId::Page, system)[0];
+            assert_eq!(check(sidebar, page, system, None, &none), Ok(page.into()));
+            let find = KeyCommand::from(ReaderCommand::Find);
+            assert_eq!(
+                check(sidebar, find.defaults(system)[0], system, None, &none),
+                Err(Refusal::Taken(Target::Command(find)))
+            );
+            assert_eq!(
+                check(sidebar, open_default(system), system, None, &none),
+                Err(Refusal::Taken(Target::Open))
+            );
+            let custom = BTreeMap::from([(sidebar, "F8".to_owned())]);
+            let shown = preview_shortcuts(&custom, system);
+            assert_eq!(shown.iter().find(|key| key.id == "sidebar").unwrap().label, "F8");
+        }
+    }
+
+    #[test]
+    fn a_key_can_be_taken_away_and_is_then_free() {
+        let peek = KeyCommand::from(PickerActionId::Peek);
+        let page = KeyCommand::from(PickerActionId::Page);
+        for system in SYSTEMS {
+            for press in ["Backspace", "Delete"] {
+                assert_eq!(check(peek, press, system, None, &BTreeMap::new()), Ok(NO_KEY.into()));
+            }
+            let custom = BTreeMap::from([(peek, NO_KEY.to_owned())]);
+            // The fixed second keys go with it.
+            assert!(effective(system, None, &custom)[&Target::Command(peek)].is_empty());
+            for key in peek.defaults(system) {
+                assert_eq!(check(page, key, system, None, &custom), Ok((*key).into()), "{system:?}");
+            }
+            let custom = BTreeMap::from([(ReaderCommand::Back.into(), NO_KEY.to_owned())]);
+            assert!(preview_shortcuts(&custom, system).iter().all(|key| key.id != "back"));
+        }
     }
 }

@@ -183,7 +183,7 @@ impl PickerApplication {
                     }
                     tray::Action::UndoProjectAppend(append) => {
                         glib::spawn_future_local(async move {
-                            let message = match engine::system_call(move |stream| stream.undo_project(&append)).await {
+                            let message = match engine::system_call(move |stream| stream.undo_project(append.change)).await {
                                 Ok(result) => result.message,
                                 Err(message) => message,
                             };
@@ -707,7 +707,7 @@ impl PickerApplication {
                     ibis_engine::preview::contract::PreviewTargetRequest::Quote { offer },
                     None,
                     preview_window::Location::default(),
-                    || {},
+                    |_| {},
                 );
             }
         });
@@ -896,9 +896,9 @@ impl PickerApplication {
             query: find,
             ..Default::default()
         };
-        preview_window::open(app, client, target, library, location, move || {
+        preview_window::open(app, client, target, library, location, move |next| {
             if let Some(picker) = picker.as_ref().and_then(std::rc::Weak::upgrade) {
-                picker.preview_added();
+                picker.preview_added(next);
             }
         });
     }

@@ -258,6 +258,8 @@ pub struct PickerSession {
     query: String,
     /// Nobody typed this search in this opening.
     query_offered: bool,
+    /// The PDF window emptied this search, which the next reply says.
+    query_emptied: bool,
     read_query: bool,
     /// The app's selection that last became the search.
     selected: Option<String>,
@@ -481,7 +483,10 @@ impl PickerSession {
         self.entries.clear();
         match next {
             PreviewNext::Deliver => Ok(()),
-            PreviewNext::Search => self.search_for_next(engine),
+            PreviewNext::Search => {
+                self.query_emptied = true;
+                self.search_for_next(engine)
+            }
         }
     }
 
@@ -1347,6 +1352,13 @@ impl PickerSession {
         self.opening.editor_form.is_some()
     }
 
+    /// The editor that asked is a Google document, which takes only live citations.
+    fn is_docs(&self) -> bool {
+        self.scope
+            .as_ref()
+            .is_some_and(|scope| scope.from == ibis_core::destination::FormatFrom::GoogleDocs)
+    }
+
     /// An editor asked for this citation, or it is one of a document.
     pub(super) fn asked_from_outside(&self) -> bool {
         self.is_editor() || self.corrects()
@@ -1539,8 +1551,14 @@ impl PickerSession {
     pub fn act(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
         let before = self.observe_input(&intent);
         let mut state = self.apply_intent(engine, intent)?;
-        state.query_set = before.is_some_and(|text| text != state.query);
+        self.say_query(before, &mut state);
         Ok(state)
+    }
+
+    /// Marks a search the shell has to put in its field, as nobody typed it there.
+    pub(super) fn say_query(&mut self, before: Option<String>, state: &mut PickerState) {
+        let emptied = std::mem::take(&mut self.query_emptied) && state.query.is_empty();
+        state.query_set = emptied || before.is_some_and(|text| text != state.query);
     }
 
     pub(super) fn apply_intent(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
@@ -2117,6 +2135,14 @@ impl PickerSession {
     /// The search again, if it came before the words inside PDFs and they are there now.
     /// Rows somebody already uses stay, and so does a screen they do not change.
     pub(super) fn search_late(&mut self, engine: &Engine) -> Option<PickerState> {
+        // Nobody asked for this redraw, so a page typed on the screen before it still counts.
+        let since = self.passive_since.unwrap_or(self.revision);
+        let state = self.find_late(engine)?;
+        self.passive_since = Some(since);
+        Some(state)
+    }
+
+    fn find_late(&mut self, engine: &Engine) -> Option<PickerState> {
         let due = self.early.is_some()
             && !self.practice
             && self.palette_input().is_none()
@@ -3729,7 +3755,7 @@ impl PickerSession {
         let input = self.palette_input().map(str::to_owned);
         let shares = self.shares_references();
         let mut delivery_plan = if self.is_editor() {
-            super::delivery::editor_plan(language)
+            super::delivery::editor_plan(language, self.is_docs())
         } else {
             super::delivery::plan(
                 language,
@@ -4095,6 +4121,7 @@ impl PickerSession {
             notice: notice.as_ref(),
             citation_problem: problem.as_ref(),
             keys: &self.choices.keys,
+            reader_keys: &self.choices.reader_keys,
             online: &online,
             key_offer: self.key_offer().as_ref(),
             sort: self.sort,
@@ -4542,6 +4569,24 @@ mod passage_tests {
         picker.found.as_mut().unwrap().hint = Some("Still reading".into());
         assert!(picker.search_late(&engine).is_some());
         assert!(picker.passage_deadline().is_some());
+    }
+
+    #[test]
+    fn a_page_typed_before_a_late_redraw_is_kept() {
+        let (_dir, engine) = library(vec![json!({"id":"atlas","title":"Invented Atlas","type":"book"})]);
+        let mut picker = session(&engine, "apa");
+        let shown = act(&mut picker, &engine, json!({"intent":"type","query":"invented atlas"}));
+        picker.early = Some(1);
+        picker.found.as_mut().unwrap().hint = Some("Still reading".into());
+        assert!(picker.search_late(&engine).is_some());
+        let typed = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"details", "target":shown.citation[0].edit_target, "keep_search":true,
+                "details":{"locator":{"term":"page","value":"2"}}}),
+        );
+        assert!(typed.citation[0].added);
+        assert_eq!(typed.citation[0].details.locator.as_ref().unwrap().value, "2");
     }
 
     #[test]

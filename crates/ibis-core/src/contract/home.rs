@@ -35,6 +35,28 @@ pub struct HomeModel {
     pub cloud_folders: Vec<HomeCloudFolder>,
 }
 
+/// What a key does in the Ibis window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeCommand {
+    FindReferences,
+    NewReference,
+    ShowDetails,
+    RefreshLibrary,
+    SelectAll,
+    UndoChange,
+    PasteReferences,
+    /// The first key shows the first page of the sidebar, the second the next.
+    ShowPage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeShortcut {
+    pub command: HomeCommand,
+    /// Empty when the person took the key away.
+    pub keys: Vec<super::picker::PickerKeyChord>,
+}
+
 /// A folder a cloud service keeps in sync, found where its app puts it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeCloudFolder {
@@ -187,6 +209,11 @@ pub enum HomeWork {
     CheckDocumentLocal {
         path: String,
     },
+    /// Check the document again as it was last checked: online only when that
+    /// was `CheckDocument`. For every check a change or Check Again asks for.
+    RecheckDocument {
+        path: String,
+    },
     CompareReply {
         path: String,
         reply: String,
@@ -287,8 +314,7 @@ pub enum HomeWork {
     },
     /// Undo a report's manuscript change, then check the document again offline.
     UndoRename {
-        path: String,
-        token: super::Fingerprint,
+        change: super::Fingerprint,
     },
 }
 
@@ -544,7 +570,7 @@ pub enum HomeResult {
         items: Vec<ItemRef>,
         /// Takes back this change. The Library's own Undo is for the newest
         /// one, which another window may have made since.
-        undo: Option<HomeLibraryUndo>,
+        undo: Option<UndoOffer>,
     },
 }
 
@@ -605,6 +631,14 @@ pub enum HomeLibraryListId {
     },
     /// What an AI app added and nobody has looked at yet.
     AddedByAi {},
+    /// One collection of the library.
+    Collection {
+        item: ItemRef,
+    },
+    /// One CSL type, such as `book`.
+    Kind {
+        kind: String,
+    },
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -630,10 +664,10 @@ pub struct HomeLibrarySource {
     pub problem: Option<String>,
 }
 
-/// The change Undo takes back. Sending its name means a newer change is never
-/// taken back in its place.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeLibraryUndo {
+/// The change Undo takes back, and what to call that. Sending its name means a
+/// newer change is never taken back in its place.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UndoOffer {
     pub change: Fingerprint,
     pub label: String,
 }
@@ -657,7 +691,7 @@ pub struct HomeLibraryView {
     pub keep_all: Option<super::system_actions::AiAdditionDecision>,
     pub total: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub undo: Option<HomeLibraryUndo>,
+    pub undo: Option<UndoOffer>,
     pub selection: Vec<ItemRef>,
     pub positions: Vec<usize>,
     pub can_select_all: bool,
@@ -1176,7 +1210,7 @@ pub struct HomeReport {
     pub link: Option<String>,
     /// The manuscript change this work made, with its undo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub undo: Option<Box<HomeUndo>>,
+    pub undo: Option<Box<UndoOffer>>,
 }
 
 /// A few fields and the button that sends them as `HomeWork::Answered`. When a
@@ -1360,16 +1394,6 @@ pub enum HomeChangeResult {
     },
     /// Nothing was written, and why.
     Refused { message: String },
-}
-
-/// A manuscript change the report's work made, and its one undo: send
-/// `HomeWork::UndoRename` with `path` and `token` while the file is unchanged.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeUndo {
-    pub path: String,
-    pub token: super::Fingerprint,
-    /// What changed, such as “draft.tex now cites lantern2026.”
-    pub text: String,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]

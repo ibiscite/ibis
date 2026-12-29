@@ -3,7 +3,7 @@ import AppKit
 @MainActor
 enum GoogleDocs {
     private struct Notice: Decodable {
-        let id, title, origin, allow, cancel: String
+        let id, title, detail, allow, cancel: String
     }
 
     private struct Answer: Encodable {
@@ -11,8 +11,12 @@ enum GoogleDocs {
         let allow: Bool
     }
 
+    private static var running = false
+
+    /// The listener ends by itself where Google Docs is turned off.
     static func start(binary: URL) {
-        guard ProcessInfo.processInfo.environment["IBIS_GOOGLE_DOCS_ORIGIN"] != nil else { return }
+        guard !running else { return }
+        running = true
         let server = Process()
         let input = Pipe()
         let output = Pipe()
@@ -22,13 +26,14 @@ enum GoogleDocs {
         server.standardOutput = output
         server.standardError = FileHandle.nullDevice
         Task {
+            defer { running = false }
             do {
                 try server.run()
                 for try await line in output.fileHandleForReading.bytes.lines {
                     let notice = try JSONDecoder().decode(Notice.self, from: Data(line.utf8))
                     let alert = NSAlert()
                     alert.messageText = notice.title
-                    alert.informativeText = notice.origin
+                    alert.informativeText = notice.detail
                     alert.addButton(withTitle: notice.cancel)
                     alert.addButton(withTitle: notice.allow)
                     NSApp.activate()

@@ -1299,10 +1299,22 @@ fn a_live_citation_never_names_another_work_that_got_its_key() {
         let mut manuscript = Manuscript::default();
         add_live(&engine.state().unwrap(), &mut manuscript, vec![cited.clone()])
     };
-    assert!(named(&tides)["tern2021"].is_ok());
+    let (works, retitled) = named(&tides);
+    assert!(works["tern2021"].is_ok());
+    assert!(retitled.is_empty());
+    // A corrected title is the same work, and the finding names the new one.
+    let corrected = library("title={Tides of the {North} Sea},author={Tern, Kai},year={2021}");
+    let (works, retitled) = named(&corrected);
+    assert!(works["tern2021"].is_ok());
+    let [finding] = retitled.as_slice() else {
+        panic!("{retitled:?}")
+    };
+    assert_eq!(finding.problem, Problem::TitleChanged);
+    assert_eq!(finding.key.as_deref(), Some("tern2021"));
+    assert_eq!(finding.current.as_deref(), Some("Tides of the North Sea"));
     let reeds = library("title={A Field Guide to Reeds},author={Sedge, Ana},year={1998}");
     assert_eq!(
-        named(&reeds)["“Tides of the North”"].as_ref().err(),
+        named(&reeds).0["“Tides of the North”"].as_ref().err(),
         Some(&Problem::Missing)
     );
 }

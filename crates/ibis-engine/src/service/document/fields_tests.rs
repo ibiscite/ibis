@@ -1169,6 +1169,88 @@ fn google_docs_named_ranges_refresh_without_word_or_reference_mark_wrappers() {
     assert!(answer(&engine, &request).edits.is_empty());
 }
 
+/// Whoever can edit a Google document can change the script that asks. So an
+/// address alone, or with another work's details, gets nothing back.
+#[test]
+fn a_google_document_gets_details_only_of_works_it_already_holds() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request: FieldsRequest = serde_json::from_value(json!({
+        "app":"google-docs","style":"apa","fields":[{"id":"a","set":{"citation":[cite("vale2024",None)]}}]
+    }))
+    .unwrap();
+    let first = answer(&engine, &request);
+    apply(&mut request, &first);
+    request.current_library = true;
+    let honest = request.fields[0].code.clone();
+    let mut ask = |app: FieldsApp, data: Option<Value>| {
+        let mut json = code_json(&honest);
+        let item = json["citationItems"][0].as_object_mut().unwrap();
+        match data {
+            Some(data) => item["itemData"] = data,
+            None => drop(item.remove("itemData")),
+        }
+        request.app = app;
+        request.fields[0].code = codec::citation_code(app, json.as_object().unwrap(), "").unwrap();
+        let result = engine.document_fields(&request, &Cancellation::default()).unwrap();
+        let works = match &result {
+            FieldsResult::Refreshed(answer) => answer.from_library.clone(),
+            FieldsResult::Refused(_) => Vec::new(),
+        };
+        (serde_json::to_string(&result).unwrap(), works)
+    };
+    let title = "Lanterns of the North";
+    for data in [
+        None,
+        Some(json!({"type":"book","title":"The"})),
+        Some(json!({"type":"book","title":"","issued":{"date-parts":[[2024]]}})),
+        // A common title is easily guessed.
+        Some(json!({"type":"book","title":title})),
+        Some(json!({"type":"book","title":title,"issued":{"date-parts":[[2024]]}})),
+        Some(json!({"type":"book","title":title,"author":[{"family":"Fen"}],"issued":{"date-parts":[[2024]]}})),
+        Some(json!({"type":"book","title":title,"author":[{"family":"Vale"}],"issued":{"date-parts":[[2023]]}})),
+    ] {
+        let (said, works) = ask(FieldsApp::GoogleDocs, data);
+        assert!(!said.contains("Imaginary Press"), "{said}");
+        assert!(works.is_empty());
+    }
+    let known = json!({"type":"book","title":title,"author":[{"family":"Vale"}],"issued":{"date-parts":[[2024]]}});
+    let (said, works) = ask(FieldsApp::GoogleDocs, Some(known));
+    assert!(said.contains("Imaginary Press"), "{said}");
+    assert_eq!(works, [title]);
+    // Word's own fields come from the person.
+    assert!(ask(FieldsApp::Word, None).0.contains(title));
+}
+
+/// What a person allows by name is the list of records in the answer, whatever
+/// addresses the document gives them.
+#[test]
+fn an_update_names_every_record_it_took_from_the_library() {
+    let library = "@book{vale2024,title={Lanterns of the North},author={Vale, Avery},year={2024}}\n\
+        @book{fen2023,title={Clouds over Hills},author={Fen, Rowan},year={2023}}\n";
+    let (engine, _folder) = open(Some(library));
+    let mut request: FieldsRequest = serde_json::from_value(json!({
+        "app":"google-docs","style":"apa","fields":[
+            {"id":"a","set":{"citation":[cite("vale2024",None)]}},
+            {"id":"b","set":{"citation":[cite("fen2023",None)]}},
+            {"id":"c","set":{"citation":[cite("fen2023",None)]}}
+        ]
+    }))
+    .unwrap();
+    let first = answer(&engine, &request);
+    assert!(first.from_library.is_empty(), "not an update");
+    apply(&mut request, &first);
+    for field in &mut request.fields {
+        let mut json = code_json(&field.code);
+        let item = &mut json["citationItems"][0];
+        item["uris"] = json!(["urn:ibis:shared", item["uris"][0]]);
+        field.code = codec::citation_code(FieldsApp::GoogleDocs, json.as_object().unwrap(), "").unwrap();
+    }
+    request.current_library = true;
+    let mut named = answer(&engine, &request).from_library;
+    named.sort();
+    assert_eq!(named, ["Clouds over Hills", "Lanterns of the North"]);
+}
+
 #[test]
 fn a_source_citation_follows_the_active_library_link_without_changing_its_identity() {
     let (source, folder) = open(Some(LIBRARY));

@@ -1770,7 +1770,7 @@ pub(crate) mod tests {
                 .unwrap();
             let cache = picker::Cache::default();
             let check = || {
-                let check = cache.check(&engine, &cancel, true, true).unwrap();
+                let check = cache.check(&engine, &cancel, true).unwrap();
                 if let Some(read) = check.read {
                     engine.accept_zotero_reload(read).unwrap();
                 }
@@ -1785,10 +1785,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// The citation left unfinished in the last run must not keep this one on
-    /// the copy, which cannot search attachments.
+    /// The copy cannot search attachments.
     #[test]
-    fn a_library_kept_from_the_last_run_is_read_whole_beside_a_citation() {
+    fn a_library_kept_from_the_last_run_is_read_whole() {
         let home = crate::test_support::scratch().unwrap();
         let engine = invented_home(home.path(), 0, &["library"])().unwrap();
         let cancel = Cancellation::default();
@@ -1804,7 +1803,7 @@ pub(crate) mod tests {
         // Its references are known, and nothing was read in this run.
         *engine.resources.zotero.recover_lock() = kept;
         let cache = picker::Cache::default();
-        let check = cache.check(&engine, &cancel, false, true).unwrap();
+        let check = cache.check(&engine, &cancel, true).unwrap();
         assert!(check.healthy && !check.full);
         engine.accept_zotero_reload(check.read.unwrap()).unwrap();
         assert_eq!(

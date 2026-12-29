@@ -1,7 +1,7 @@
 //! Export the desktop's standard tray item and its menu, laid out as the Mac's menu bar menu.
+use ibis_core::contract::home::UndoOffer;
 use ibis_core::contract::picker::{
-    ProjectAppendUndo, ProjectDecideRequest, ProjectOpenReference, RecentCopy, TrayLibrary, TrayLibraryCommand,
-    TrayPaste,
+    ProjectDecideRequest, ProjectOpenReference, RecentCopy, TrayLibrary, TrayLibraryCommand, TrayPaste,
 };
 use ibis_core::contract::settings::SettingsResult;
 use ibis_core::contract::system_actions::{AiAdditionState, RecentAction, SystemActionResult};
@@ -39,7 +39,7 @@ pub enum Action {
     PauseAi(bool),
     AllowPaste,
     PausePaste(bool),
-    UndoProjectAppend(ProjectAppendUndo),
+    UndoProjectAppend(UndoOffer),
     DecideProject(ProjectDecideRequest),
     /// Copy one of the recent citations again.
     CopyRecent(RecentAction),
@@ -70,7 +70,7 @@ struct State {
     /// Saved preference and the desktop grant, once Settings have arrived.
     paste: Option<TrayPaste>,
     granted: bool,
-    append: Option<ProjectAppendUndo>,
+    append: Option<UndoOffer>,
     /// Cited references that are not in their project's bibliography.
     open: Vec<ProjectOpenReference>,
     /// The engine's latest delivered citations, newest first: what the menu shows and what it copies.
@@ -218,7 +218,7 @@ impl State {
             StatusCommand::UndoProjectAppend => self
                 .append
                 .iter()
-                .map(|append| Entry::Run(Action::UndoProjectAppend(append.clone()), append.title.clone()))
+                .map(|append| Entry::Run(Action::UndoProjectAppend(append.clone()), append.label.clone()))
                 .collect(),
             StatusCommand::OpenProjectReferences => self
                 .open
@@ -337,7 +337,7 @@ pub fn set_granted(granted: bool) {
 }
 
 /// The latest addition to a project's bibliography, and what is still missing.
-pub fn set_project_additions(append: Option<ProjectAppendUndo>, open: Vec<ProjectOpenReference>) {
+pub fn set_project_additions(append: Option<UndoOffer>, open: Vec<ProjectOpenReference>) {
     change(|state| {
         state.append = append;
         state.open = open;
@@ -743,11 +743,9 @@ mod tests {
         state.paste = Some(declaration::tray_paste(English, true));
         assert_eq!(actions(&state), [Action::AllowPaste, Action::PausePaste(true)]);
         state.granted = true;
-        let append = ProjectAppendUndo {
-            file: "atlas.bib".into(),
-            project: "Atlas".into(),
-            title: "Undo Atlas".into(),
-            token: ibis_core::contract::Fingerprint::of_bytes(b"Atlas"),
+        let append = UndoOffer {
+            label: "Undo Atlas".into(),
+            change: ibis_core::contract::Fingerprint::of_bytes(b"Atlas"),
         };
         state.append = Some(append.clone());
         assert_eq!(
@@ -865,11 +863,9 @@ mod tests {
 
     #[test]
     fn stale_dbus_click_cannot_undo_a_new_append_in_the_same_row() {
-        let append = |bytes: &[u8]| ProjectAppendUndo {
-            file: "atlas.bib".into(),
-            project: "Atlas".into(),
-            title: "Undo Atlas".into(),
-            token: ibis_core::contract::Fingerprint::of_bytes(bytes),
+        let append = |bytes: &[u8]| UndoOffer {
+            label: "Undo Atlas".into(),
+            change: ibis_core::contract::Fingerprint::of_bytes(bytes),
         };
         let menu = Menu {
             actions: mpsc::unbounded_channel().0,

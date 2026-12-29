@@ -149,7 +149,7 @@ fn revisions(s: &Sender, r: &Desc) -> Result<Vec<Revision>> {
 }
 
 fn preference(name: String, value: impl FnOnce() -> Result<String>) -> Result<Option<(String, String)>> {
-    if !name.starts_with(crate::word::document::PREF) {
+    if !name.starts_with(ibis_engine::word::PREF) {
         return Ok(None);
     }
     Ok(Some((name, value()?)))

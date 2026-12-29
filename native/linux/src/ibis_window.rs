@@ -8,7 +8,7 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
-    HomeAction, HomeChange, HomeChangeResult, HomeDocument, HomeExport, HomeJobState, HomeLibraryListId,
+    HomeAction, HomeChange, HomeChangeResult, HomeCommand, HomeDocument, HomeExport, HomeJobState, HomeLibraryListId,
     HomeLibraryOverview, HomeModel, HomeOffer, HomePackSource, HomeReport, HomeResult, HomeSection, HomeTarget,
     HomeWords, HomeWork,
 };
@@ -64,7 +64,7 @@ struct Bibliography {
 
 #[derive(Clone)]
 enum Undo {
-    Manuscript { path: String, token: Fingerprint },
+    Manuscript { path: String, change: Fingerprint },
     Bib { undo: HomeChange, recheck: String },
 }
 
@@ -285,6 +285,7 @@ fn document_check(work: &HomeWork) -> bool {
         HomeWork::OpenDocument { .. }
             | HomeWork::CheckDocument { .. }
             | HomeWork::CheckDocumentLocal { .. }
+            | HomeWork::RecheckDocument { .. }
             | HomeWork::CompareReply { .. }
             | HomeWork::CheckDocumentForShortcut { .. }
             | HomeWork::UndoRename { .. }
@@ -476,10 +477,7 @@ impl IbisWindow {
 
     /// The Library page with Paste to Add open and its box focused, as Add Reference asks.
     pub fn open_add_reference(&self) {
-        let home = &self.0;
-        home.pending_add.set(true);
-        home.select(HomeSection::Library);
-        home.render();
+        self.0.add_reference();
     }
 
     /// `read` says that this library was chosen just now, or was still being read when the window
@@ -646,32 +644,32 @@ impl Home {
             glib::Propagation::Proceed
         });
 
-        // Number keys pick the window destinations in sidebar order.
-        let keys = gtk::ShortcutController::new();
-        keys.set_scope(gtk::ShortcutScope::Managed);
-        for (index, section) in SECTIONS.into_iter().enumerate() {
-            let home = Rc::downgrade(self);
-            keys.add_shortcut(gtk::Shortcut::new(
-                gtk::ShortcutTrigger::parse_string(&format!("<Control>{}", index + 1)),
-                Some(gtk::CallbackAction::new(move |_, _| {
-                    if let Some(home) = home.upgrade() {
-                        home.select(section);
-                    }
-                    glib::Propagation::Stop
-                })),
-            ));
-        }
+        // Text keeps its own keys, so Select All, Undo and Paste stay with the list and the window.
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let home = Rc::downgrade(self);
-        keys.add_shortcut(gtk::Shortcut::new(
-            gtk::ShortcutTrigger::parse_string("<Control>f"),
-            Some(gtk::CallbackAction::new(move |_, _| {
-                if let Some(home) = home.upgrade() {
+        keys.connect_key_pressed(move |_, key, code, modifiers| {
+            let Some(home) = home.upgrade().filter(|home| home.window.visible_dialog().is_none()) else {
+                return glib::Propagation::Proceed;
+            };
+            let Some((command, at)) = crate::keys::home_command(key, code, modifiers) else {
+                return glib::Propagation::Proceed;
+            };
+            let library = home.section.get() == HomeSection::Library && !home.busy.get();
+            match command {
+                HomeCommand::FindReferences => {
                     home.select(HomeSection::Library);
                     home.find_in_library();
                 }
-                glib::Propagation::Stop
-            })),
-        ));
+                HomeCommand::NewReference => home.add_reference(),
+                HomeCommand::ShowDetails if library => home.toggle_pane(),
+                HomeCommand::RefreshLibrary if library => home.refresh(),
+                // The key's number is the page's place in the sidebar.
+                HomeCommand::ShowPage if let Some(&section) = SECTIONS.get(at) => home.select(section),
+                _ => return glib::Propagation::Proceed,
+            }
+            glib::Propagation::Stop
+        });
         self.window.add_controller(keys);
         self.accept_files();
         self.intake_inputs();
@@ -800,6 +798,12 @@ impl Home {
         if !self.busy.get() {
             self.refresh();
         }
+        self.render();
+    }
+
+    fn add_reference(self: &Rc<Self>) {
+        self.pending_add.set(true);
+        self.select(HomeSection::Library);
         self.render();
     }
 
@@ -1345,12 +1349,12 @@ impl Home {
                         self.remember_document(&tools.path);
                     }
                 }
-                if let Some(undo) = &report.undo {
+                if let (Some(undo), Some(document)) = (&report.undo, &*self.document.borrow()) {
                     self.receipt.replace(Some(Receipt {
-                        text: undo.text.clone(),
+                        text: undo.label.clone(),
                         undo: Undo::Manuscript {
-                            path: undo.path.clone(),
-                            token: undo.token.clone(),
+                            path: document.path.clone(),
+                            change: undo.change.clone(),
                         },
                     }));
                 }
@@ -1602,7 +1606,7 @@ impl Home {
         self.reports.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
         if self.pending_document.borrow().is_none() {
             self.busy.set(false);
-            self.run_in(HomeWork::CheckDocument { path }, HomeSection::ThisDocument);
+            self.run_in(HomeWork::RecheckDocument { path }, HomeSection::ThisDocument);
         } else {
             self.end(HomeSection::ThisDocument);
         }
@@ -1617,8 +1621,8 @@ impl Home {
             return;
         };
         match undo {
-            Undo::Manuscript { path, token } => {
-                self.run_in(HomeWork::UndoRename { path, token }, HomeSection::ThisDocument);
+            Undo::Manuscript { change, .. } => {
+                self.run_in(HomeWork::UndoRename { change }, HomeSection::ThisDocument);
             }
             Undo::Bib { undo, recheck } => {
                 let destination = self.section.get();

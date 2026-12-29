@@ -565,7 +565,7 @@ fn bib_notes(change: &BibChange) -> Vec<String> {
             let mark = if text.taken { "[x]" } else { "[ ]" };
             notes.push(format!("{mark} {}  --change-text", field(&text.label)));
         }
-        if change.undo.is_none() && change.undos.is_empty() {
+        if change.undo.is_none() {
             if !review.lines.is_empty() {
                 notes.push(cli("cli-merge-choose", &[]));
             }
@@ -674,16 +674,12 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
                     &[("name", &field(&change.changes.file)), ("undo", undo.as_str())],
                 ));
             }
-            for undo in &change.undos {
-                lines.push(cli(
-                    "cli-bib-applied",
-                    &[
-                        ("name", &quoted(&super::terminal_display(&undo.file.to_string_lossy()))),
-                        ("undo", undo.token.as_str()),
-                    ],
-                ));
-            }
             lines.join("\n")
+        }
+        BibResult::Kept { files } if files.is_empty() => cli("cli-bib-nothing-halfway", &[]),
+        BibResult::Kept { files } => {
+            let files: Vec<_> = files.iter().map(|file| field(file)).collect();
+            cli("cli-bib-halfway-kept", &[("files", &files.join(", "))])
         }
         BibResult::Undone { pdfs } => {
             let said = [Some(cli("cli-bib-undone", &[])), catalogue::pdfs_stay(None, pdfs)];
@@ -824,6 +820,7 @@ fn check_report(result: &CheckResult) -> String {
         CheckResult::Checked(checked) => checked,
     };
     let offers = &checked.set_offers;
+    let without_pdf = &checked.without_pdf;
     let mut report = Vec::new();
     for (key, revision) in &checked.revisions {
         let places = revision
@@ -904,6 +901,13 @@ fn check_report(result: &CheckResult) -> String {
         );
     }
     report.push(coverage.join(" "));
+    if !without_pdf.is_empty() {
+        let keys = (without_pdf.iter())
+            .map(|work| field(&work.key))
+            .collect::<Vec<_>>()
+            .join(", ");
+        report.push(cli("cli-check-without-pdf", &[("keys", &keys)]));
+    }
     report.extend(offers.iter().map(|offer| match offer {
         ibis_engine::SetOffer::Mint { key } => cli("cli-set-offer-mint", &[("key", &field(key))]),
         ibis_engine::SetOffer::MintItem { item } => {
@@ -1054,6 +1058,7 @@ fn check_finding(finding: &Finding, show_revision: bool) -> String {
         DocumentProblem::TwiceInSet => cli("cli-check-twice-in-set", &[]),
         DocumentProblem::Uncompared => cli("cli-check-uncompared", &[]),
         DocumentProblem::Renamed => cli("cli-check-renamed", &[("current", &current)]),
+        DocumentProblem::TitleChanged => cli("cli-check-title-changed", &[("current", &current)]),
         DocumentProblem::ProjectKeyChanged => cli("cli-set-key-changed", &[("key", &key)]),
         DocumentProblem::CitesEverything => cli("cli-check-cites-everything", &[]),
         DocumentProblem::QuoteNotFound

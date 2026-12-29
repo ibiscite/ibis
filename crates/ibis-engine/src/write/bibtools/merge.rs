@@ -1033,7 +1033,7 @@ fn preview_text(
             return Err(WriteProblem::Invalid.into());
         }
         if taken {
-            plan.texts.push(merge_text::Edit {
+            plan.texts.push(Text {
                 path: path.clone(),
                 before,
                 after,
@@ -1042,4 +1042,61 @@ fn preview_text(
     }
     cancel.check().map_err(|_| WriteProblem::Cancelled)?;
     Ok((change.count != 0).then_some(change))
+}
+
+/// A text whose citations follow the merge.
+pub(super) struct Text {
+    pub path: PathBuf,
+    pub before: String,
+    pub after: String,
+}
+
+/// What a merge writes, and the files it was made from.
+pub(super) struct Merged {
+    pub after: String,
+    pub texts: Vec<Text>,
+    pub inputs: Vec<(PathBuf, Fingerprint)>,
+}
+
+/// Write the merged list and the texts as one change, once the inputs are read
+/// to be as the preview showed them.
+pub(super) fn write(
+    store: &Proposals,
+    list: &Path,
+    before: &str,
+    merged: Merged,
+    cancel: &Cancellation,
+) -> Result<Fingerprint, WriteError> {
+    let store = store.lock()?;
+    let mut merge = change::Plan::edit(&bib::target(Chosen::saved(list))?, before, &merged.after);
+    merge.step = change::Step::Merge;
+    for text in merged.texts {
+        merge.edits.push(change::Edit {
+            target: manuscript::target(&text.path)?,
+            before: Some(text.before),
+            after: text.after,
+        });
+    }
+    let check = || {
+        for (i, (input, expected)) in merged.inputs.iter().enumerate() {
+            cancel.check().map_err(|_| WriteProblem::Cancelled)?;
+            let current = if i == 0 {
+                bib::read(input).ok().map(|text| Fingerprint::of_bytes(text.as_bytes()))
+            } else {
+                let stop = cancel.clone();
+                ibis_sources::document::read(
+                    input,
+                    ibis_sources::document::MAX_OFFICE_BYTES,
+                    std::sync::Arc::new(move || stop.is_cancelled()),
+                )
+                .ok()
+                .map(|bytes| Fingerprint::of_bytes(&bytes))
+            };
+            if current.as_ref() != Some(expected) {
+                return Err(WriteProblem::Changed.into());
+            }
+        }
+        Ok(())
+    };
+    change::write(&store, merge, |_| Ok(()), check, cancel)
 }

@@ -708,19 +708,10 @@ pub struct PickerDeliverResult {
     pub word: Option<PickerWordCitation>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ProjectAppendUndo {
-    /// The file it was added to, whatever the project is called or uses since.
-    pub file: std::path::PathBuf,
-    pub project: String,
-    pub token: Fingerprint,
-    pub title: String,
-}
-
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectUndoRequest {
-    pub append: ProjectAppendUndo,
+    pub undo: Fingerprint,
     pub language: Language,
 }
 
@@ -801,6 +792,34 @@ pub struct PickerWordReference {
     /// Zotero never gives this identity to another work. A file's citation key can move.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub in_zotero: bool,
+}
+
+/// What the Google Docs connection asks of the desktop picker. The document's
+/// own script never searches: the person picks in Ibis's window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "ask", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum PickerPickRequest {
+    /// Open the picker in the document's style.
+    Begin { style: String },
+    /// Wait a moment for the citation. Without the next one the request lapses.
+    Wait {},
+    /// The document no longer wants one.
+    Cancel {},
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum PickerPickResult {
+    Waiting {},
+    Picked {
+        citation: PickerWordCitation,
+    },
+    /// The person closed the picker, or the request lapsed.
+    Ended {},
+    /// The picker already collects a citation for another request.
+    Busy {},
+    /// No Ibis window can open.
+    Closed {},
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

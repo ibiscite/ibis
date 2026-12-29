@@ -70,14 +70,14 @@ pub struct Client {
 }
 
 // An addition is already committed to the picker, even if the reader has moved on.
-fn added(reply: &Reply) -> bool {
-    matches!(
-        reply,
+fn added(reply: &Reply) -> Option<PreviewNext> {
+    match reply {
         Reply::Effect {
-            value: PreviewEffect::Added { .. },
+            value: PreviewEffect::Added { next, .. },
             ..
-        }
-    )
+        } => Some(*next),
+        _ => None,
+    }
 }
 
 impl Client {
@@ -176,7 +176,7 @@ impl Client {
             first?
         };
         let Reply::Started { job, wait_seconds } = reply else {
-            return (added(&reply) || current())
+            return (added(&reply).is_some() || current())
                 .then_some(reply)
                 .ok_or_else(|| io::ErrorKind::Interrupted.into());
         };
@@ -200,7 +200,7 @@ impl Client {
         if !self.current() {
             return Err(failed());
         }
-        if terminal.as_ref().is_ok_and(added) {
+        if terminal.as_ref().is_ok_and(|reply| added(reply).is_some()) {
             return terminal;
         }
         if terminal.is_err() || !current() {
@@ -221,11 +221,11 @@ impl Client {
         &self,
         params: &PreviewActRequest,
         current: impl Fn() -> bool,
-        picker_updated: &dyn Fn(),
+        picker_updated: &dyn Fn(PreviewNext),
     ) -> io::Result<Reply> {
         let reply = self.request_preview_act(params, &current).await?;
-        if added(&reply) {
-            picker_updated();
+        if let Some(next) = added(&reply) {
+            picker_updated(next);
             if !current() {
                 return Err(io::ErrorKind::Interrupted.into());
             }
@@ -347,7 +347,7 @@ mod tests {
             .with_thread_default(|| {
                 context.block_on(async {
                     let added = || PreviewEffect::Added {
-                        next: ibis_core::contract::preview::PreviewNext::Deliver,
+                        next: PreviewNext::Deliver,
                         notice: None,
                     };
                     for buffered in [false, true] {
@@ -410,7 +410,7 @@ mod tests {
                             let updates = Cell::new(0);
                             let request = PreviewActRequest::new(1, action);
                             let result = client
-                                .reader_action(&request, || current.get(), &|| updates.set(updates.get() + 1))
+                                .reader_action(&request, || current.get(), &|_| updates.set(updates.get() + 1))
                                 .await;
                             assert_eq!(updates.get(), expected);
                             assert_eq!(

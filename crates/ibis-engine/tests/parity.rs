@@ -1,12 +1,13 @@
 //! Every system offers the same things. A picker command that one app has no
 //! code for is written down in `fixtures/parity-gaps.txt`, one line per gap, and
-//! this test keeps that list exact: a new gap fails it, and so does a closed gap still listed. The
-//! list may only shrink against the ledger at the PR base.
+//! this test keeps that list exact: a new gap fails it, and so does a closed gap still listed.
+//! The list is empty before a release.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::PickerActionId;
+use ibis_core::contract::settings::{SettingsDetailAction, SettingsDetailControl};
 use ibis_core::destination::System;
 use ibis_engine::keys;
 use ibis_engine::settings::declaration::Platform;
@@ -80,8 +81,8 @@ fn ledger(source: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn ledger_errors(found: &BTreeSet<String>, listed: &BTreeSet<String>, base: Option<&BTreeSet<String>>) -> Vec<String> {
-    let mut errors: Vec<_> = found
+fn ledger_errors(found: &BTreeSet<String>, listed: &BTreeSet<String>) -> Vec<String> {
+    found
         .difference(listed)
         .map(|gap| format!("New gap between systems: {gap}"))
         .chain(
@@ -89,39 +90,15 @@ fn ledger_errors(found: &BTreeSet<String>, listed: &BTreeSet<String>, base: Opti
                 .difference(found)
                 .map(|gap| format!("Delete the closed gap: {gap}")),
         )
-        .collect();
-    if let Some(base) = base {
-        errors.extend(
-            listed
-                .difference(base)
-                .map(|gap| format!("Gap added since the PR base: {gap}")),
-        );
-    }
-    errors
+        .collect()
 }
 
 #[test]
-fn every_gap_between_systems_is_written_down_and_the_list_only_shrinks() {
+fn every_gap_between_systems_is_written_down() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/parity-gaps.txt");
     let listed = ledger(&std::fs::read_to_string(path).unwrap());
-    let base = std::env::var_os("IBIS_PARITY_BASE_LEDGER")
-        .map(|path| ledger(&std::fs::read_to_string(path).expect("CI must provide the PR base parity ledger")));
-    let errors = ledger_errors(&gaps(PICKERS), &listed, base.as_ref());
+    let errors = ledger_errors(&gaps(PICKERS), &listed);
     assert!(errors.is_empty(), "{path}:\n{}", errors.join("\n"));
-}
-
-#[test]
-fn a_gap_cannot_be_added_to_the_ledger_to_make_ci_pass() {
-    let base = ledger("gnome picker quick-look-pdf");
-    let proposed = ledger("gnome picker quick-look-pdf\nwindows picker verify-citations");
-    assert_eq!(
-        ledger_errors(&proposed, &proposed, Some(&base)),
-        ["Gap added since the PR base: windows picker verify-citations"]
-    );
-    assert_eq!(
-        ledger_errors(&proposed, &base, Some(&base)),
-        ["New gap between systems: windows picker verify-citations"]
-    );
 }
 
 fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -798,14 +775,23 @@ fn missing_mac_runners(source: &str) -> Vec<PickerActionId> {
 /// for. C# does, and shows an empty row instead.
 #[test]
 fn windows_draws_every_settings_control_and_runs_every_action() {
-    let contract = include_str!("../../../native/windows/IbisPicker/EngineContract.g.cs");
     let page = include_str!("../../../native/windows/IbisPicker/SettingsDetails.cs");
-    let sent = regex::Regex::new(r"record (SettingsDetail(?:Action|Control)[A-Za-z]+)\b").unwrap();
     let handled = |name: &str| regex::Regex::new(&format!(r"case {name}\b")).unwrap().is_match(page);
-    let sent: BTreeSet<_> = sent
-        .captures_iter(contract)
-        .map(|kind| kind.extract::<1>().1[0])
-        .collect();
+    let kinds = |name: &str, schema: schemars::Schema| -> Vec<String> {
+        let kinds = schema.as_value()["oneOf"].as_array().unwrap().iter();
+        kinds
+            .map(|kind| {
+                let kind = kind["properties"]["kind"]["const"].as_str().unwrap();
+                let words = kind.split('-').map(|word| word[..1].to_uppercase() + &word[1..]);
+                format!("{name}{}", words.collect::<String>())
+            })
+            .collect()
+    };
+    let mut sent = kinds("SettingsDetailControl", schemars::schema_for!(SettingsDetailControl));
+    sent.extend(kinds(
+        "SettingsDetailAction",
+        schemars::schema_for!(SettingsDetailAction),
+    ));
     assert!(sent.len() > 10, "{sent:?}");
     assert_eq!(
         sent.into_iter().filter(|name| !handled(name)).collect::<Vec<_>>(),

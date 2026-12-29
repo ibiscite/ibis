@@ -4,7 +4,7 @@
 //! never in their source, and a failure names Word's error number only: its
 //! message can quote the document.
 #[cfg(any(target_os = "macos", windows))]
-use super::document::{DocField, Document, Edit, Problem, Snapshot};
+use ibis_engine::word::{DocField, Document, Edit, Problem, Snapshot};
 #[cfg(any(target_os = "macos", windows))]
 use ibis_engine::{CitationPlace, MoveStep, WordInsertion, WordPlacement, WordStep, plan_word_placement};
 
@@ -1151,7 +1151,7 @@ end writeCode"#;
         )
     }
 
-    impl crate::word::document::restore::StyleDocument for Word {
+    impl ibis_engine::word::restore::StyleDocument for Word {
         fn bind_style_window(&mut self, path: &Path) -> Result<(), Problem> {
             if !path.is_absolute() || self.bound.as_ref().is_none_or(|bound| bound.window.is_empty()) {
                 return Err(Problem::Switched);
@@ -1618,6 +1618,7 @@ on run argv
                 next: None,
                 outline: Vec::new(),
                 preceding: String::new(),
+                following: String::new(),
             };
             let mut enclosing = None;
             let mut coordinates = None;
@@ -2166,7 +2167,7 @@ end run"#
     #[cfg(test)]
     #[test]
     fn a_reformatted_bibliography_does_not_keep_the_cursor_from_a_new_citation() {
-        let new = ("b2", super::super::document::PLACEHOLDER, true);
+        let new = ("b2", ibis_engine::word::PLACEHOLDER, true);
         let bibliography = |formatted| ("b9", " ADDIN ZOTERO_BIBL CSL_BIBLIOGRAPHY ", formatted);
         let caret = |edits: &[_]| caret_behind_new(edits.iter().copied()).ok().unwrap();
         let behind = caret(&[bibliography(true), new]);
@@ -2257,8 +2258,8 @@ mod revision_tests;
 
 #[cfg(windows)]
 mod windows {
-    use super::super::document::PREF;
     use super::*;
+    use ibis_engine::word::PREF;
     use serde_json::{Value, json};
     use std::io::{BufRead, BufReader, Write as _};
     use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};

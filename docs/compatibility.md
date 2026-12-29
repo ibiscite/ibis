@@ -239,7 +239,8 @@ text means; it is not certification of every writing app.
 | Markdown, Quarto, R Markdown (RStudio, Positron), Obsidian | Pandoc keys | Matching bibliography when building the document, or the [Ibis filter](#pandoc-quarto-and-obsidian). |
 | LaTeX (TeXShop, TeXstudio, Texifier), Overleaf | BibLaTeX, Natbib or LaTeX keys | Matching project `.bib`. |
 | Typst | Typst keys | Matching bibliography. |
-| Google Docs, Pages, Notion, email | Formatted text | Paste into the document or message. |
+| Google Docs | Citations that update, or formatted text | The [Ibis sidebar](../plugins/google-docs/README.md) in the document, or paste. |
+| Pages, Notion, email | Formatted text | Paste into the document or message. |
 | Zotero RTF/ODF Scan add-on | `scannable-cite` markers | References read from Zotero; the separate RTF/ODF Scan add-on, not Zotero's built-in RTF Scan, reads these five-field markers. Not yet qualified end to end. |
 
 Use **Choose Document for Citations** in the picker to select a saved LaTeX,
@@ -247,8 +248,9 @@ Markdown, Quarto or Typst manuscript that names one `.bib` in the same folder.
 Press **Use Library** to cite from it for this opening. With Citation history on, Ibis
 remembers a fingerprint of each path on this computer. Clear citation history
 to forget these choices. When you use the shortcut over
-that file again, the empty picker can offer the same bibliography if the
-manuscript still names it. You decide each time.
+a manuscript, the empty picker can offer the bibliography it names, also the
+first time. You decide each time, and a new manuscript you leave alone is
+offered three times while Ibis runs.
 
 The Mac uses the focused window’s document URL with existing Accessibility
 access. On Windows, Word can report a saved file in the captured window.
