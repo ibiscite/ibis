@@ -6,13 +6,13 @@ use std::fs;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const LIBRARY: &str = "@book{lantern2026, author={Vale, Ada}, title={An Invented Lantern}, year={2026}, publisher={Fictional Press}, doi={not-a-doi}}\n";
+pub(crate) const LIBRARY: &str = "@book{lantern2026, author={Vale, Ada}, title={An Invented Lantern}, year={2026}, publisher={Fictional Press}, doi={not-a-doi}}\n";
 
 pub(crate) struct Fixture {
     http: Option<Arc<crate::online::http::Http>>,
     _folder: tempfile::TempDir,
     pub(crate) settings: PathBuf,
-    library: PathBuf,
+    pub(crate) library: PathBuf,
     jobs: Session,
     changes: Arc<Subscription>,
     ready: mpsc::Receiver<()>,
@@ -161,7 +161,7 @@ pub(crate) fn offer(action: &HomeAction) -> HomeOffer {
 }
 
 /// The first finding's action that names something to do.
-fn fix(report: &HomeReport) -> &HomeAction {
+pub(crate) fn fix(report: &HomeReport) -> &HomeAction {
     report
         .findings
         .iter()
@@ -2574,66 +2574,6 @@ fn a_check_names_a_trial_number_of_the_wrong_length_where_it_is() {
         trials[0].text
     );
     assert_eq!(trials[0].place.as_ref().map(|place| place.line), Some(3));
-}
-
-#[test]
-fn free_copy_quote_is_an_explicit_action_on_a_local_document_finding() {
-    let mut fixture = Fixture::new();
-    let path = fixture.path("invented.md");
-    let manuscript = "Vale writes “a private silver lighthouse” [@lantern2026, p. 35].";
-    fs::write(&path, manuscript).unwrap();
-    let bib = LIBRARY.replace("not-a-doi", "10.5555/lanterns");
-    fs::write(&fixture.library, &bib).unwrap();
-    for off in [
-        r#"{"online_actions":false}"#,
-        r#"{"online_actions":true,"online_services":["unpaywall"]}"#,
-    ] {
-        fs::write(&fixture.settings, off).unwrap();
-        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
-        assert!(!report.findings.iter().any(|finding| {
-            finding
-                .action
-                .as_ref()
-                .is_some_and(|action| action.label_id == "home-check-free-copy")
-        }));
-    }
-    let settings = r#"{"online_actions":true,"online_services":["unpaywall"],"unpaywall_email":"reader@example.org"}"#;
-    fs::write(&fixture.settings, settings).unwrap();
-    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
-    let action = fix(&report);
-    assert_eq!(action.label_id, "home-check-free-copy");
-    let ask = offer(action);
-    assert!(
-        fixture
-            .run(HomeWork::Answered {
-                offer: ask,
-                values: vec![]
-            })
-            .result
-            .is_none()
-    );
-    let preview = fixture.report(HomeWork::Offered { offer: ask });
-    assert!(preview.message.contains("10.5555/lanterns") && preview.message.contains("reader@example.org"));
-    assert!(!preview.message.contains("private"));
-    let form = preview.form.unwrap();
-    assert!(form.fields.is_empty());
-    // A change to the address requires a fresh disclosure. Back is always local.
-    fs::write(&fixture.settings, settings.replace("reader@", "another@")).unwrap();
-    let revised = fixture.report(HomeWork::Answered {
-        offer: form.offer,
-        values: vec![],
-    });
-    assert!(revised.message.contains("another@example.org"));
-    let back = offer(&revised.actions[0]);
-    let returned = fixture.report(HomeWork::Offered { offer: back });
-    assert_eq!(fix(&returned).label_id, "home-check-free-copy");
-    let stale = fixture.run(HomeWork::Answered {
-        offer: revised.form.unwrap().offer,
-        values: vec![],
-    });
-    assert!(stale.result.is_none());
-    assert_eq!(fs::read_to_string(path).unwrap(), manuscript);
-    assert_eq!(fs::read_to_string(fixture.library).unwrap(), bib);
 }
 
 #[test]

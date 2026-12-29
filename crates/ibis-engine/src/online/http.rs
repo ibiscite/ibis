@@ -182,7 +182,8 @@ impl Http {
         self.services.contains(&service)
     }
 
-    pub(super) fn pin_unpaywall_email(&mut self) -> Result<String, EngineError> {
+    #[allow(dead_code, reason = "an ability may be removed")]
+    pub(crate) fn pin_unpaywall_email(&mut self) -> Result<String, EngineError> {
         let email = self
             .permission(Some(OnlineService::Unpaywall))?
             .ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::UnpaywallEmailMissing))?;
@@ -285,7 +286,8 @@ impl Http {
 
     /// A link to name to another service. Ibis doesn't open it itself, so a
     /// name that is private on this network must be caught here.
-    pub(super) fn link_to_name(&self, value: &str) -> Result<Url, EngineError> {
+    #[allow(dead_code, reason = "an ability may be removed")]
+    pub(crate) fn link_to_name(&self, value: &str) -> Result<Url, EngineError> {
         let url = self.link(value)?;
         #[cfg(test)]
         if self.local.is_some() {

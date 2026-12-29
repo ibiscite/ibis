@@ -311,13 +311,14 @@ impl Work {
         // Bind each offer to the very record and quotation read for this report.
         // Never guess which DOI to send for a group of references.
         let mut quotes = std::collections::BTreeMap::new();
-        if cited.iter().any(|citation| citation.quote.is_some())
-            && online::unpaywall_ready(&self.engine, &self.cancel).is_ok()
+        if let Some(ability) = crate::abilities::for_quotation()
+            && cited.iter().any(|citation| citation.quote.is_some())
+            && self.engine.online_for(ability.online, &self.cancel).is_ok()
         {
             for citation in &cited {
                 // A place shared with even an ineligible citation is ambiguous.
                 let candidate = match (citation.items.as_slice(), citation.quote.as_deref()) {
-                    ([item], Some(quote)) if quote.chars().count() <= crate::online::MAX_FREE_QUOTE_CHARS => snapshot
+                    ([item], Some(quote)) if quote.chars().count() <= crate::abilities::MAX_QUOTATION_CHARS => snapshot
                         .and_then(|snapshot| snapshot.get(item)?.object.as_record())
                         .and_then(ibis_core::identifier::record_doi)
                         .map(|doi| (doi, quote)),
@@ -421,8 +422,14 @@ impl Work {
                             let text = self.words.link(&check)?;
                             let place = place_of(&|item| links_to(item, &check.url));
                             let mut finding = self.finding(&document, text, place, HomeFindingKind::Link);
-                            if check.status == online::LinkStatus::Dead && crate::actions::home::web_link(&check.url) {
-                                finding.action = Some(self.action(Target::Archive { url: check.url }));
+                            if check.status == online::LinkStatus::Dead
+                                && crate::actions::home::web_link(&check.url)
+                                && let Some(ability) = crate::abilities::for_link()
+                            {
+                                finding.action = Some(self.action(Target::Ability {
+                                    request: crate::request::AbilityRequest::link(ability, check.url),
+                                    shown: None,
+                                }));
                             }
                             Some(finding)
                         }));
@@ -1062,66 +1069,6 @@ impl Work {
         }
     }
 
-    pub(super) fn archive(&self, url: String) -> Result<HomeResult, String> {
-        self.phase("home-finding-snapshot")?;
-        let result = self
-            .engine
-            .call::<crate::method::methods::ArchiveLink>(online::ArchiveRequest { url, save: false }, &self.cancel)
-            .map_err(|error| self.words.error(error))?;
-        result
-            .data
-            .snapshot_url
-            .filter(|url| crate::actions::home::web_link(url))
-            .map(|uri| HomeResult::Open { uri })
-            .ok_or_else(|| self.words.get("home-no-snapshot"))
-    }
-
-    pub(super) fn free_quote(
-        &self,
-        path: String,
-        doi: String,
-        quote: String,
-        confirm: Option<Fingerprint>,
-    ) -> Result<HomeResult, String> {
-        if confirm.is_some() {
-            self.phase("home-checking-free-copies")?;
-        }
-        let check = self
-            .engine
-            .check_free_copy(
-                &doi,
-                &quote,
-                confirm.as_ref().map(Fingerprint::as_str),
-                Some(self.words.0),
-                &self.cancel,
-            )
-            .map_err(|error| self.words.error(error))?;
-        let HomeResult::Report { mut report } = report(check.message, Vec::new(), None) else {
-            unreachable!()
-        };
-        report
-            .actions
-            .push(self.action(Target::BackToCheck { path: path.clone() }));
-        if let Some(options) = check.other_copies {
-            report.note = options.note;
-            report.findings = self.copy_links(options.links);
-        }
-        if let online::FreeCopyOutcome::Preview { confirm } = check.outcome {
-            report.form = Some(Box::new(HomeForm {
-                offer: self.offer(Target::FreeQuote {
-                    path,
-                    doi,
-                    quote,
-                    confirm: Some(confirm),
-                }),
-                fields: Vec::new(),
-                submit: self.words.get("home-free-copy-submit"),
-                help: self.words.get("home-check-free-copy-help"),
-            }));
-        }
-        Ok(HomeResult::Report { report })
-    }
-
     fn finding(
         &self,
         document: &HomeDocument,
@@ -1282,12 +1229,14 @@ impl Work {
                         return None;
                     }
                     let (doi, quote) = quotes.get(&finding.place?)?.as_ref()?;
-                    Some(Target::FreeQuote {
-                        path: document.path.clone(),
+                    let mut request = crate::request::AbilityRequest::of(crate::abilities::for_quotation()?.id);
+                    request.document = Some(document.path.clone().into());
+                    request.quotation = Some(Box::new(crate::abilities::Quotation {
                         doi: doi.clone(),
-                        quote: (*quote).to_owned(),
+                        words: (*quote).to_owned(),
                         confirm: None,
-                    })
+                    }));
+                    Some(Target::Ability { request, shown: None })
                 });
                 let fix = fix.or_else(|| {
                     (finding.problem == DocumentProblem::LeftMark).then_some(())?;

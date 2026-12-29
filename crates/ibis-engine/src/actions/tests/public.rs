@@ -93,7 +93,6 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
         }
         ActionId::RetractionCheck => online_off(public(doi)),
         ActionId::DeadLinkCheck => online_off(public(json!({"target": {"scope": "one", "value": url}}))),
-        ActionId::ArchiveLink => online_off(public(json!({"url": url, "save": true}))),
         ActionId::Carry => {
             let list = "---\nbibliography: carried.bib\n---\n";
             let line = "Lanterns stood along the invented harbour [@carried2026].\n";

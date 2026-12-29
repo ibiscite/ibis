@@ -465,12 +465,7 @@ impl Session {
             // Only a form on screen can be answered, so nothing leaves that the person hasn't seen.
             Answered { .. } => matches!(
                 target,
-                Some(
-                    Target::Ability { shown: Some(_), .. }
-                        | Target::Carry { .. }
-                        | Target::FreeQuote { confirm: Some(_), .. }
-                        | Target::ChooseMark(_)
-                )
+                Some(Target::Ability { shown: Some(_), .. } | Target::Carry { .. } | Target::ChooseMark(_))
             ),
             SaveRevision { .. } => matches!(target, Some(Target::SaveRevision { .. })),
             // Only a review on screen has rows to tick.
@@ -879,7 +874,6 @@ impl Work {
             }
         }
         if !matches!(work, ChooseDocument { .. } | CompareReply { .. })
-            && !matches!(target, Some(Target::Archive { .. } | Target::FreeQuote { .. }))
             && !matches!(&target, Some(Target::Ability { request, .. })
                 if crate::abilities::find(&request.id).is_some_and(|ability| ability.reads == Reads::Nothing))
         {
@@ -959,25 +953,12 @@ impl Work {
                 Some(Target::Rename(rename)) => self.rename_key(rename),
                 Some(Target::ChooseMark(mark)) => self.choose_mark(mark),
                 Some(Target::FillMark(mark, shown)) => self.fill_mark(&mark, &shown),
-                Some(Target::FreeQuote {
-                    path,
-                    doi,
-                    quote,
-                    confirm: None,
-                }) => self.free_quote(path, doi, quote, None),
                 Some(Target::BackToCheck { path }) => self.check(self.standing(&path)?, false),
-                Some(Target::Archive { url }) => self.archive(url),
                 Some(Target::Ability { request, .. }) => self.run_on_document(request, None),
                 Some(Target::Carry { path, from, confirm }) => self.carry(path, from, confirm),
                 _ => Err(self.words.get("home-report-changed")),
             },
             Answered { values, .. } => match target {
-                Some(Target::FreeQuote {
-                    path,
-                    doi,
-                    quote,
-                    confirm: Some(confirm),
-                }) if values.is_empty() => self.free_quote(path, doi, quote, Some(confirm)),
                 Some(Target::Ability {
                     request,
                     shown: Some(shown),
