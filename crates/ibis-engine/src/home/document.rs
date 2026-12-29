@@ -1523,7 +1523,7 @@ fn additions(bibliography: Option<&Path>, findings: &[Finding]) -> Option<(std::
     let bib = ibis_sources::bibtex_edit::BibFile::read(&text).ok()?;
     let mut additions: Vec<CitedAs> = Vec::new();
     for (key, help) in wanted {
-        if bib.key_taken(key) || additions.iter().any(|added| added.key.eq_ignore_ascii_case(key)) {
+        if !bib.key_unused(key) || additions.iter().any(|added| added.key.eq_ignore_ascii_case(key)) {
             continue;
         }
         if let Some(candidate) = help.candidates.first() {

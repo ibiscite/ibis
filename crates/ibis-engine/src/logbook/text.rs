@@ -370,6 +370,7 @@ pub(crate) fn following(
     }
     Ok(Step {
         created: None,
+        staged: None,
         document: Document::Text { path: path.into() },
         edits,
         relies: Vec::new(),
@@ -510,7 +511,7 @@ impl Carrier for Paper<'_> {
     fn carry_out(
         &self,
         order: &Order<'_>,
-        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+        check: &dyn Fn(Option<super::Staged>) -> Result<(), WriteError>,
     ) -> Result<(), WriteError> {
         let moves = order.moves(&Document::Text { path: self.0.into() })?;
         let text = write::bib::read(self.0)?;
@@ -524,7 +525,7 @@ impl Carrier for Paper<'_> {
             return Err(Changed.into());
         }
         let staged = order.stage(self.0, after.as_bytes(), &file, &next)?;
-        check(None)?;
+        check(Some(super::file::publication(self.0, &staged, true)?))?;
         write::bib::check_same(&Target::real(self.0), &file, &Default::default())?;
         super::file::replace(self.0, staged, &file, &next)
     }

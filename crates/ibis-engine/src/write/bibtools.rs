@@ -1156,8 +1156,7 @@ impl Engine {
                     if key.is_empty() || !seen.insert(key.to_lowercase()) {
                         return Err(bad_input());
                     }
-                    // Never a second entry under a key the file already has.
-                    if file.key_taken(key) {
+                    if !file.key_unused(key) {
                         return refuse(WriteProblem::KeyTaken.into());
                     }
                     let record = self.library_record(&cited.item)?;
@@ -1209,7 +1208,7 @@ impl Engine {
             let empty = CitableFields::new(Default::default());
             let fields = fields.get(&stand_in(index)).unwrap_or(&empty);
             let key = style.key(fields, |key| {
-                taken.contains(&key.to_lowercase()) || file.as_ref().is_ok_and(|file| file.key_taken(key))
+                taken.contains(&key.to_lowercase()) || file.as_ref().is_ok_and(|file| !file.key_unused(key))
             });
             taken.insert(key.to_lowercase());
             key
@@ -1954,7 +1953,7 @@ mod tests {
         let dir = crate::test_support::scratch().unwrap();
         let path = dir.path().canonicalize().unwrap().join("refs.bib");
         let text = "@book{vale2024,title={Harbour lanterns},author={Vale, Ada},year={2024}}\n\
-                    @book{fen2023,title={Cloud ladders},author={Fen, Mira},year={2023}}\n\n\
+                    @book{fen2023,title={Cloud ladders},author={Fen, Mira},year={2023},crossref={vale2024a}}\n\n\
                     @article{, title={Quiet orchards}, author={Vale, Bo}, year={2024}}\n\
                     @article{\n  title = {Tide songs},\n  author = {Moss, Lee},\n  year = 2020\n}\n\
                     @comment{kept, title={As it was}}\n";
@@ -2001,7 +2000,7 @@ mod tests {
         let file = BibFile::read(&after).unwrap();
         let keys: Vec<_> = file.entries().iter().map(|entry| entry.key.to_lowercase()).collect();
         assert_eq!(keys.len(), 4, "{after}");
-        assert!(keys[2].starts_with("vale2024") && keys[2] != "vale2024", "{after}");
+        assert_eq!(keys[2], "vale2024b", "{after}");
         assert!(keys[3].starts_with("moss2020") && keys[3] != "moss2020", "{after}");
         assert!(after.contains("\n  title = {Tide songs},\n"), "{after}");
         let undo = BibRequest::Undo {
@@ -2529,6 +2528,16 @@ mod tests {
             })
         ));
         assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), edited);
+        let linked = format!("{FILE}@inbook{{leaf,title={{Leaves}},crossref={{lin2021lantern}}}}\n");
+        std::fs::write(&path, &linked).unwrap();
+        assert!(matches!(
+            engine.bib(&apply, &cancel),
+            Ok(BibResult::Refused {
+                refusal: WriteProblem::KeyTaken,
+                ..
+            })
+        ));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), linked);
         std::fs::write(&path, FILE).unwrap_or_else(|error| panic!("{error}"));
         let applied = change(engine.bib(&apply, &cancel).unwrap_or_else(|error| panic!("{error:?}")));
         let written = std::fs::read_to_string(&path).unwrap_or_default();
