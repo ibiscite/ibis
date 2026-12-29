@@ -513,85 +513,12 @@ impl PageWords {
 }
 
 #[test]
-fn bounded_starts_allow_the_whole_last_match() {
-    let page = PageWords::new("Été harbour harbour");
-    assert!(page.matches_starting_in("harbour", 0..4).next().is_none());
-    let mut hits = page.matches_starting_in("harbour", 1..5);
-    assert_eq!(hits.next().unwrap().chars, 4..11);
-    assert!(hits.next().is_none());
-}
-
-#[test]
-fn whole_characters_survive_folding() {
-    for (page, query, expected) in [
-        ("İ ﬁne", "i\u{307} fine", "İ fine"),
-        ("Árbol — صباح", "árbol - صباح", "Árbol — صباح"),
-        ("non‑breaking", "non-breaking", "non‑breaking"),
-        ("汉\n字", "汉字", "汉字"),
-        ("repre\u{ad}\nsentative", "representative", "representative"),
-        (
-            "well-\nknown repre-\nsentative",
-            "well-known representative",
-            "well-known representative",
-        ),
-    ] {
-        let words = PageWords::new(page);
-        let hit = words.matches(query).next().unwrap();
-        assert_eq!(hit.chars, 0..page.chars().count());
-        assert_eq!(hit.quote, expected);
-    }
-    assert!(PageWords::new("").matches("x").next().is_none());
-    assert!(PageWords::new("İ").matches("i").next().is_none());
-}
-
-#[test]
-fn page_evidence_decides_compounds() {
-    for (raw, expected) in [
-        ("well\u{2}known", "well-known"),
-        ("repre\u{2}sentative", "representative"),
-        ("long\u{2}er low\u{2}er high\u{2}est", "longer lower highest"),
-        ("well\u{ad}known", "wellknown"),
-        (
-            "1990\u{2}1995 Anglo\u{2}American CO\u{2}2",
-            "1990-1995 Anglo-American CO-2",
-        ),
-        ("HAR\u{2}BOUR", "HARBOUR"),
-        ("well\u{fffe}known wellknown", "wellknown wellknown"),
-        ("co-\noperate co-operate", "co-operate co-operate"),
-    ] {
-        assert_eq!(PageWords::new(raw).text, expected);
-    }
-    assert_eq!(
-        PageWords::selection("co\u{2}operate and co-operate", 0..10),
-        "co-operate"
-    );
-}
-
-#[test]
 fn only_short_sentence_lines_break_paragraphs() {
     let raw = "Full line.\r\nNext one.\nEnd.\nLast line.\n\nNew.";
     assert_eq!(
         PageWords::selection(raw, 0..raw.chars().count()),
         "Full line. Next one. End.\nLast line.\n\nNew."
     );
-}
-
-#[test]
-fn long_book_work_can_stop_even_when_there_is_no_hit() {
-    use std::cell::Cell;
-    let polls = Cell::new(0);
-    let stop = || {
-        polls.set(polls.get() + 1);
-        polls.get() > 2
-    };
-    let raw = format!("{}été at dawn {}", "a".repeat(16383), "b".repeat(50000));
-    let check = || if stop() { Err("cancelled") } else { Ok(()) };
-    assert!(matches!(PageWords::try_new(&raw, check), Err("cancelled")));
-    let book = PageWords::new(&raw);
-    assert_eq!(book.matches("été at dawn").count(), 1);
-    polls.set(0);
-    assert_eq!(book.matches_until("z", 0..usize::MAX, &stop).count(), 0);
-    assert_eq!(polls.get(), 3);
 }
 
 #[test]

@@ -42,10 +42,15 @@ public sealed partial class IbisWindow
             await InvokeAsync(action, row);
     }
 
-    private Task InvokeAsync(HomeAction action, FindingRow? row = null) => RunAsync(async client =>
+    private Task InvokeAsync(HomeAction action, FindingRow? row = null) => RunAsync(client => ActAsync(client, action, row));
+
+    private async Task ActAsync(PickerEngine client, HomeAction action, FindingRow? row = null)
     {
         switch (action.Target)
         {
+            case HomeTargetOpenReference open:
+                await OpenReferenceAsync(client, open.Item);
+                break;
             case HomeTargetCheckDocument check:
                 DrawReport(await JobAsync(client, new HomeWorkCheckDocument(check.Path)));
                 break;
@@ -79,16 +84,14 @@ public sealed partial class IbisWindow
                 break;
             case HomeTargetMerge merge:
                 var generation = libraryGeneration;
-                if (PickLocalFile(merge.Extensions, action.Label) is { } file && generation == libraryGeneration
-                    && await JobAsync(client, new HomeWorkLibraryChange(new HomeLibraryChangeReadMerge(file)))
-                        is HomeResultMerge opened)
-                    await MergeReviewAsync(client, opened.Review);
+                if (PickLocalFile(merge.Extensions, action.Label) is { } file && generation == libraryGeneration)
+                    await AnsweredAsync(client, await JobAsync(client, new HomeWorkLibraryChange(new HomeLibraryChangeReadMerge(file))));
                 break;
             case HomeTargetCheckLibrary:
                 await CheckLibraryAsync(client, action.Label);
                 break;
         }
-    });
+    }
 
     /// <summary>A report's form. It stays as typed until a newer report takes its place.</summary>
     private void DrawForm(HomeForm form)

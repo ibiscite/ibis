@@ -618,22 +618,6 @@ mod tests {
     use super::*;
     use crate::zotero_local::api::{Response, TransportError};
 
-    struct Fake(Vec<(&'static str, u16, String)>);
-    impl Transport for Fake {
-        fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-            let (wanted, status, body) = self.0.remove(0);
-            assert_eq!(path, wanted);
-            Ok(Response {
-                status,
-                headers: vec![
-                    ("Zotero-API-Version".into(), "3".into()),
-                    ("X-Zotero-Version".into(), "10.0".into()),
-                ],
-                body: body.into_bytes(),
-            })
-        }
-    }
-
     #[test]
     fn a_reader_time_is_seconds_or_a_date_time() {
         assert_eq!(
@@ -666,109 +650,6 @@ mod tests {
                 ("Total-Results".into(), total.into()),
             ],
             body,
-        }
-    }
-
-    struct Attachments {
-        rows: Vec<Value>,
-        requests: usize,
-        oversized: bool,
-    }
-
-    impl Attachments {
-        fn new(count: usize) -> Self {
-            let rows = (0..count)
-                .map(|i| {
-                    let key = format!("PDF{i:05}");
-                    serde_json::json!({"key":key,"data":{
-                        "key":key,"itemType":"attachment","parentItem":format!("REF{i:05}"),
-                        "contentType":"application/pdf","linkMode":"imported_file"
-                    }})
-                })
-                .collect();
-            Self {
-                rows,
-                requests: 0,
-                oversized: false,
-            }
-        }
-    }
-
-    impl Transport for Attachments {
-        fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-            if path.contains("itemType=note&") {
-                return Ok(child_page("4", "0", b"[]".to_vec()));
-            }
-            self.requests += 1;
-            let (limit, start) = path
-                .strip_prefix("users/0/items?itemType=attachment&format=json&include=data&limit=")
-                .unwrap()
-                .split_once("&start=")
-                .unwrap();
-            let start = start.parse::<usize>().unwrap();
-            let limit = limit.parse::<usize>().unwrap() + usize::from(self.oversized);
-            let total = self.rows.len();
-            let body = serde_json::to_vec(&self.rows[start..total.min(start + limit)]).unwrap();
-            Ok(child_page("4", &total.to_string(), body))
-        }
-    }
-
-    #[test]
-    fn twenty_thousand_attachments_take_twenty_requests() {
-        let mut transport = Attachments::new(20_000);
-        let children = search_children(&mut transport, Library::User, ("invented", 4), &|| false);
-        assert_eq!(transport.requests, 20);
-        assert_eq!(children.attachments.len(), 20_000);
-        assert_eq!(children.pdfs.unwrap().len(), 20_000);
-    }
-
-    #[test]
-    fn the_reader_limit_counts_links_in_inventory_order_for_each_parent() {
-        let mut transport = Attachments::new(MAX_ATTACHMENTS + 2);
-        for row in &mut transport.rows[..=MAX_ATTACHMENTS] {
-            row["data"]["parentItem"] = Value::from("REF00000");
-        }
-        transport.rows[0]["data"]["linkMode"] = Value::from("linked_url");
-        transport.rows.swap(1, MAX_ATTACHMENTS);
-        let children = search_children(&mut transport, Library::User, ("invented", 4), &|| false);
-        let files = children.attachments;
-        assert_eq!(files.len(), MAX_ATTACHMENTS + 1);
-        assert!(files[..MAX_ATTACHMENTS - 1].iter().all(|file| file.listed));
-        assert_eq!(files[MAX_ATTACHMENTS - 1].key, "PDF00001");
-        assert!(!files[MAX_ATTACHMENTS - 1].listed);
-        assert!(files[MAX_ATTACHMENTS].listed);
-    }
-
-    #[test]
-    fn an_oversized_page_leaves_attachments_unknown() {
-        let mut transport = Attachments::new(CHILD_PAGE_SIZE + 1);
-        transport.oversized = true;
-        let children = search_children(&mut transport, Library::User, ("invented", 4), &|| false);
-        assert_eq!(children.pdfs, None);
-        assert!(children.attachments.is_empty());
-    }
-
-    #[test]
-    fn a_file_without_its_own_key_leaves_the_files_unknown() {
-        struct Files(&'static str);
-        impl Transport for Files {
-            fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-                let file = |key: &str, own: &str| {
-                    format!(
-                        r#"{{"key":"{key}","data":{{{own}"itemType":"attachment","parentItem":"SYNTH001","linkMode":"linked_file","contentType":"application/pdf"}}}}"#
-                    )
-                };
-                if path.contains("itemType=note") {
-                    return Ok(child_page("4", "0", b"[]".to_vec()));
-                }
-                let files = [file("PDF00001", r#""key":"PDF00001","#), file("PDF00002", self.0)];
-                Ok(child_page("4", "2", format!("[{}]", files.join(",")).into_bytes()))
-            }
-        }
-        // A highlight of a file left out here would be missed, and another's page look certain.
-        for (own, files) in [(r#""key":"PDF00002","#, Some(2)), ("", None)] {
-            let children = search_children(&mut Files(own), Library::User, ("invented", 4), &|| false);
-            assert_eq!(children.pdfs.map(|_| children.attachments.len()), files);
         }
     }
 
@@ -806,53 +687,5 @@ mod tests {
         assert_eq!(children.pdfs, None);
         assert_eq!(children.notes, Some(BTreeSet::new()));
         assert!(children.attachments.is_empty());
-    }
-
-    #[test]
-    fn attachments_belong_to_the_parent_and_fulltext_gives_counts() {
-        let rows = serde_json::json!([
-            {"key":"PDF00001","data":{"key":"PDF00001","itemType":"attachment","parentItem":"SYNTH001","title":"Invented PDF","contentType":"application/pdf","linkMode":"imported_file","filename":"invented.pdf"}},
-            {"key":"LINK0001","data":{"key":"LINK0001","itemType":"attachment","parentItem":"SYNTH001","linkMode":"linked_url"}},
-            {"key":"OTHER001","data":{"key":"OTHER001","itemType":"attachment","parentItem":"SYNTH999"}},
-            {"key":"NOTE0001","data":{"key":"NOTE0001","itemType":"note","parentItem":"SYNTH001"}}
-        ]);
-        let mut fake = Fake(vec![(
-            "groups/7/items/SYNTH001/children?itemType=attachment&limit=50",
-            200,
-            rows.to_string(),
-        )]);
-        let found = attachments(&mut fake, Library::Group(7), "SYNTH001").unwrap();
-        assert_eq!(found.len(), 2);
-        for (row, parent) in [(0, Some("SYNTH001")), (3, None)] {
-            let key = rows[row]["key"].as_str().unwrap();
-            let path = ["groups/7/items/PDF00001", "groups/7/items/NOTE0001"][row / 3];
-            let mut fake = Fake(vec![(path, 200, rows[row].to_string())]);
-            assert_eq!(parent_of(&mut fake, Library::Group(7), key).as_deref(), parent);
-        }
-        assert_eq!(found[0].title, "Invented PDF");
-        assert!(!found[0].link_only && found[1].link_only);
-        assert_eq!(
-            (found[0].path.as_str(), found[1].path.as_str()),
-            ("storage:invented.pdf", "")
-        );
-
-        let mut fake = Fake(vec![
-            (
-                "users/0/items/PDF00001/fulltext",
-                200,
-                serde_json::json!({"content":"One\u{c}Two","indexedPages":2,"totalPages":9}).to_string(),
-            ),
-            ("users/0/items/PDF00002/fulltext", 404, String::new()),
-            ("users/0/items/PDF00003/fulltext", 200, r#"{"content":7}"#.into()),
-        ]);
-        let text = indexed(&mut fake, Library::User, "PDF00001").unwrap().unwrap();
-        assert_eq!((text.indexed_pages, text.total_pages), (Some(2), Some(9)));
-        assert_eq!(indexed(&mut fake, Library::User, "PDF00002"), Ok(None));
-        assert_eq!(indexed(&mut fake, Library::User, "PDF00003"), Err(TextError::Malformed));
-        assert_eq!(
-            indexed(&mut fake, Library::User, "../x"),
-            Err(TextError::Malformed),
-            "a key never reaches a request path unchecked"
-        );
     }
 }

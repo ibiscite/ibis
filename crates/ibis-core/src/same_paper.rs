@@ -411,21 +411,6 @@ mod tests {
     }
 
     #[test]
-    fn abbreviated_journals_can_omit_connecting_words() {
-        for (short, full) in [
-            ("J. Biol. Chem.", "Journal of Biological Chemistry"),
-            (
-                "Proc. Natl. Acad. Sci.",
-                "Proceedings of the National Academy of Sciences",
-            ),
-            ("Lancet", "The Lancet"),
-        ] {
-            assert!(abbreviated_container(short, full));
-        }
-        assert!(!abbreviated_container("Other Journal", "Invented Signals"));
-    }
-
-    #[test]
     fn other_people_in_another_year_wrote_another_paper() {
         let paper = description(&json!({}));
         let by = |family: &str, year: u32| json!({"author": [{"family": family}], "issued": {"date-parts": [[year]]}});

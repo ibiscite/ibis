@@ -1,10 +1,6 @@
 //! Invented examples shared by the reader, renderer and preview session tests.
 use ibis_sources::pdf::invented::invented_pdf;
 use lopdf::{Document, EncryptionState, EncryptionVersion, Object, Permissions, Stream, dictionary};
-use std::path::Path;
-
-pub const LABELS: [Option<&str>; 5] = [Some("i"), Some("17"), Some("18"), None, Some("A-3")];
-pub const TIDE_HITS: [(u32, &str); 3] = [(1, "A tide survey"), (2, "Left tide Right tide"), (3, "Last tide")];
 // Top left and bottom right in displayed page points.
 pub const FIGURE: [i32; 4] = [72, 142, 232, 222];
 pub const OUTLINE: [(&str, u32, i32); 2] = [("Survey", 2, 72), ("Readings", 3, 92)];
@@ -114,17 +110,6 @@ BT /U 14 Tf 72 360 Td <02030405> Tj ET"#
     save(doc)
 }
 
-pub fn duplicate() -> Vec<u8> {
-    invented_pdf(
-        &["First leaf", "Second leaf"],
-        Some(&[(0, Some("D"), "", 17), (1, Some("D"), "", 17)]),
-    )
-}
-
-pub fn book() -> Vec<u8> {
-    invented_pdf(&["A long voyage"; 500], None)
-}
-
 pub fn locked() -> Vec<u8> {
     let mut doc = Document::load_mem(&invented_pdf(&["Secret island"], None)).unwrap();
     let id = Object::string_literal("invented-id-1234");
@@ -139,11 +124,4 @@ pub fn locked() -> Vec<u8> {
     .unwrap();
     doc.encrypt(&state).unwrap();
     save(doc)
-}
-
-pub fn library(root: &Path) {
-    std::fs::write(root.join("survey.pdf"), paper()).unwrap();
-    std::fs::write(root.join("appendix.pdf"), duplicate()).unwrap();
-    std::fs::write(root.join("tides.bib"),
-        "@article{tides, title={A tide survey}, author={Fin, Mira}, year={2026}, pages={17--18}, file={Survey:survey.pdf:PDF;Appendix:appendix.pdf:PDF}}").unwrap();
 }

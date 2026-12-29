@@ -923,6 +923,11 @@ pub(crate) fn collection_library(library: Library, web: bool, language: ibis_cor
 }
 
 impl CollectionReport {
+    /// What takes the collection back, once it was made.
+    pub(crate) fn undo(&self) -> Option<&Fingerprint> {
+        self.receipt.as_ref().map(|receipt| &receipt.operation)
+    }
+
     pub(crate) fn has_findings(&self) -> bool {
         self.existing.is_some()
             || !self.unresolved.is_empty()
@@ -1024,6 +1029,8 @@ const COLLECTIONS: PrivateList = PrivateList {
 
 #[derive(Serialize, Deserialize)]
 struct Collected {
+    /// The library as Ibis knows it, for Undo.
+    library: LibraryId,
     target: String,
     name: Fingerprint,
     /// What the person approved.
@@ -1054,6 +1061,11 @@ impl DirectWriter {
     fn kept(&self, target: &str, name: &Fingerprint) -> Result<Option<Collected>, WriteError> {
         let all: Vec<Collected> = COLLECTIONS.read(&self.collections).map_err(storage)?;
         Ok(all.into_iter().find(|one| one.target == target && &one.name == name))
+    }
+
+    fn made_by(&self, operation: &Fingerprint) -> Result<Option<Collected>, WriteError> {
+        let all: Vec<Collected> = COLLECTIONS.read(&self.collections).map_err(storage)?;
+        Ok(all.into_iter().find(|one| &one.receipt.operation == operation))
     }
 }
 
@@ -1087,6 +1099,25 @@ impl crate::Engine {
             cancel,
         };
         client.collect(&writer, request, authorize)
+    }
+
+    /// Move the collection `operation` made to Zotero's trash. Its items stay.
+    /// `None` when no collection here was made by it.
+    pub(crate) fn undo_collection(&self, operation: &Fingerprint) -> Result<Option<()>, WriteError> {
+        let settings = self.write_settings()?;
+        let list = settings.with_file_name("zotero-collections.json");
+        let all: Vec<Collected> = COLLECTIONS.read(&list).map_err(storage)?;
+        let Some(made) = all.into_iter().find(|one| &one.receipt.operation == operation) else {
+            return Ok(None);
+        };
+        let destination = self.zotero_destination(&settings, Some(&made.library))?;
+        let Destination::Zotero { zotero, route, .. } = destination else {
+            return Err(WriteProblem::LibraryKind.into());
+        };
+        let client = connect(&settings, &self.zotero_root(), &route, zotero)?;
+        let _journal = self.project_store()?.lock()?;
+        let writer = DirectWriter::open(&settings, &client, zotero)?;
+        client.uncollect(&writer, zotero, operation).map(Some)
     }
 }
 
@@ -1150,26 +1181,37 @@ impl Client {
         Ok(items)
     }
 
-    /// A receipt may outlive its reply. Reconcile by proposed key only,
-    /// without resending a create or replacing anyone's later edits.
-    fn read_collection(
-        &self,
-        library: Library,
-        name: &str,
-        receipt: &mut CollectionReceipt,
-        cancel: &Cancellation,
-    ) -> Result<bool, WriteError> {
-        if !valid_key(&receipt.key) || !receipt.expected.iter().all(|key| valid_key(key)) {
+    /// The collection as it stands, or `None` once it is gone, trashed or no
+    /// longer called `name`: then it is the person's own.
+    fn standing(&self, library: Library, name: &Fingerprint, key: &str) -> Result<Option<Value>, WriteError> {
+        if !valid_key(key) {
             return Err(WriteProblem::ProposalUnreadable.into());
         }
-        let path = format!("{}/collections/{}", self.prefix(library), receipt.key);
-        let response = self.get(&path)?;
+        let response = self.get(&format!("{}/collections/{key}", self.prefix(library)))?;
         if response.status().as_u16() == 404 {
-            return Ok(false);
+            return Ok(None);
         }
         let found: Value = read_json(response)?;
-        if found["key"] != receipt.key || found["data"]["name"] != name || !found["version"].is_u64() {
-            return Err(WriteProblem::Changed.into());
+        let data = &found["data"];
+        let called = data["name"].as_str().ok_or(WriteProblem::ZoteroWrite)?;
+        if found["key"] != key || !found["version"].is_u64() {
+            return Err(WriteProblem::ZoteroWrite.into());
+        }
+        let trashed = data["deleted"] == true || data["deleted"] == 1;
+        Ok((!trashed && &Fingerprint::of_bytes(called.as_bytes()) == name).then_some(found))
+    }
+
+    /// A receipt may outlive its reply. Reconcile by proposed key only,
+    /// without resending a create or replacing anyone's later edits.
+    fn reconcile(
+        &self,
+        library: Library,
+        found: &Value,
+        receipt: &mut CollectionReceipt,
+        cancel: &Cancellation,
+    ) -> Result<(), WriteError> {
+        if !receipt.expected.iter().all(|key| valid_key(key)) {
+            return Err(WriteProblem::ProposalUnreadable.into());
         }
         let items = self.members(library, &receipt.expected, cancel)?;
         receipt.added = receipt
@@ -1183,7 +1225,27 @@ impl Client {
             .cloned()
             .collect();
         receipt.version = receipt.version.or_else(|| found["version"].as_u64());
-        Ok(true)
+        Ok(())
+    }
+
+    /// Only a collection that still is what Ibis made goes. One that holds
+    /// something more, or was changed, is the person's own by now.
+    fn uncollect(&self, writer: &DirectWriter, library: Library, operation: &Fingerprint) -> Result<(), WriteError> {
+        let made = writer.made_by(operation)?.ok_or(WriteProblem::Changed)?;
+        let receipt = &made.receipt;
+        if let Some(found) = self.standing(library, &made.name, &receipt.key)? {
+            let path = format!("{}/collections/{}", self.prefix(library), receipt.key);
+            let held: HashMap<String, u64> = read_json(self.get(&format!("{path}/items/top?format=versions"))?)?;
+            let version = found["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?;
+            if receipt.version.is_some_and(|made| made != version)
+                || found["meta"]["numCollections"] != 0
+                || !held.keys().all(|key| receipt.expected.contains(key))
+            {
+                return Err(WriteProblem::Changed.into());
+            }
+            self.trash(&path, version)?;
+        }
+        writer.keep(&made.target, &made.name, None)
     }
 
     fn collection_members(
@@ -1269,6 +1331,7 @@ impl Client {
         };
         let save = |receipt: &CollectionReceipt, pending: bool| {
             let kept = Collected {
+                library: library.clone(),
                 target: scope.clone(),
                 name: hash.clone(),
                 source: source.clone(),
@@ -1285,14 +1348,28 @@ impl Client {
             ..
         }) = writer.kept(&scope, &hash)?
         {
-            if approved != source || confirm.is_some_and(|token| token != &receipt.operation) {
-                return Err(WriteProblem::Changed.into());
+            let standing = self.standing(*zotero, &hash, &receipt.key)?;
+            if let Some(found) = standing {
+                if confirm.is_some_and(|token| token != &receipt.operation) {
+                    return Err(WriteProblem::Changed.into());
+                }
+                // The document cites something else by now. What it cited stays as it is.
+                if approved != source {
+                    if confirm.is_some() {
+                        return Err(WriteProblem::Changed.into());
+                    }
+                    self.collection_members(&request, &mut report)?;
+                    report.existing = Some(receipt.key);
+                    return Ok(report);
+                }
+                if pending {
+                    self.reconcile(*zotero, &found, &mut receipt, cancel)?;
+                    save(&receipt, false)?;
+                }
+                report.receipt = Some(receipt);
+                return Ok(report);
             }
-            if pending && self.read_collection(*zotero, name, &mut receipt, cancel)? {
-                save(&receipt, false)?;
-            }
-            report.receipt = Some(receipt);
-            return Ok(report);
+            writer.keep(&scope, &hash, None)?;
         }
         let version = self.library_version(*zotero)?;
         let mut updates = self.collection_members(&request, &mut report)?;
@@ -1725,7 +1802,7 @@ pub(super) mod tests {
 
     #[test]
     fn manuscript_collection_requires_the_reviewed_scope_and_reconciles_lost_replies() {
-        for (lost, partial, steps, count) in [(false, false, 15, 2), (false, true, 17, 1), (true, false, 16, 0)] {
+        for (lost, partial, steps, count) in [(false, false, 18, 2), (false, true, 19, 1), (true, false, 18, 0)] {
             let dir = tempfile::tempdir().unwrap();
             let settings = dir.path().join("settings.json");
             let library = LibraryId::new("invented").unwrap();
@@ -1815,7 +1892,7 @@ pub(super) mod tests {
                         }
                         (format!("POST {path}/items"), "200 OK", 6, body)
                     }
-                    14 | 15 if step == 14 || !lost => (
+                    _ if step == steps - 2 || step == if lost { 14 } else { 15 } => (
                         format!("GET {path}/collections/{collection}"),
                         "200 OK",
                         5,
@@ -1873,11 +1950,13 @@ pub(super) mod tests {
             assert_eq!(recovered.key, receipt.key);
             assert_eq!(recovered.version, Some(5));
             assert_eq!(recovered.added, receipt.added);
-            done();
+            let other = run(None, &changed[1..]).unwrap();
             assert!(
-                run(None, &changed[1..]).is_err(),
+                other.receipt.is_none(),
                 "a second manuscript must not inherit the first receipt"
             );
+            assert_eq!(other.existing.as_ref(), Some(&receipt.key));
+            done();
         }
     }
 

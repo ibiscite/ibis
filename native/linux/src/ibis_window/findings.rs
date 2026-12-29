@@ -37,6 +37,7 @@ impl Home {
             HomeTarget::OpenLink { url } => {
                 gtk::UriLauncher::new(&url).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
             }
+            HomeTarget::OpenReference { item } => self.run(HomeWork::OpenReference { item }),
             HomeTarget::CheckDocument { path } => self.run(HomeWork::CheckDocument { path }),
             HomeTarget::CompareReply { path, extensions } => {
                 self.pick_local_file(&action.label, &extensions, move |home, reply| {
