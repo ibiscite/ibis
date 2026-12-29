@@ -464,7 +464,8 @@ fn every_record_prefix() {
     let turning = fs::read(&open).unwrap().len();
     t.book.add(&id, &said(0, vec![TakenBack; 2]), false).unwrap();
     let bytes = fs::read(&open).unwrap();
-    let head = bytes.iter().position(|b| *b == b'\n').unwrap();
+    let ends: Vec<_> = (0..bytes.len()).filter(|n| bytes[*n] == b'\n').collect();
+    let (head, started) = (ends[0], ends[2]); // A line ends the one before it first.
     for n in (0..=bytes.len()).filter(|n| *n + 1 >= head || n % 32 == 0) {
         let back = n > turning;
         let words = if back { s.old.clone() } else { s.added() };
@@ -481,7 +482,13 @@ fn every_record_prefix() {
         drop(t.files.lock().unwrap());
         assert_eq!(s.all(), words, "no replay {why}");
         if n >= head {
-            assert_eq!(t.states(&id), [if back { TakenBack } else { Done }], "claims {why}");
+            // The start is on the disk before a word is written, so without it the words are someone else's.
+            let state = match n {
+                _ if back => TakenBack,
+                _ if n >= started => Done,
+                _ => NotDone,
+            };
+            assert_eq!(t.states(&id), [state], "claims {why}");
             fs::remove_file(t.book.place(&id)).unwrap();
         }
     }
