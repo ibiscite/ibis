@@ -54,6 +54,23 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
    needs a real machine. Put that list in the pull request: those checks wait for
    [one round of tries](docs/decisions.md#the-first-release).
 
+## Switch machines or agents
+
+Keep one writer on the branch. In the same checkout, check `git status --short --branch`
+and review the diff before continuing. Leave unrelated changes alone.
+
+To move elsewhere, commit the intended files and push the branch once. A branch
+is enough until the change is ready for a pull request. Leave one line in the
+task or existing pull request with the branch, commit (`git rev-parse HEAD`),
+what passed on which system, and the next step or failure. Keep private data,
+`.local/` and build output on the machine that made them.
+
+Resume in an isolated checkout of that branch. Match the commit before editing.
+Run `scripts/dev.sh verify --dry-run` to see the plan against `origin/main`.
+While editing, use `scripts/dev.sh verify --quick` for nearby tests without
+building the apps. Finish with [the full check](#test) once. A change of editor
+alone needs no new build.
+
 ## Test
 
 `scripts/dev.sh verify` puts formatting, lock files and generated files right,
