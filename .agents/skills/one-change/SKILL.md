@@ -5,9 +5,9 @@ description: Take one feature, fix or issue in Ibis from the idea to merged. Use
 
 # One change, from idea to merged
 
-One change, one owner, one fresh conversation, one pull request, merged the same day. Keep it
-small; the rebuild of a whole part may be one large step.
-Keep out what is not needed for it: a second fault found on the way becomes its own change.
+One change, one owner, one pull request, merged the same day. Work that another branch will
+land stays a branch without a pull request, or GitHub tests it twice. A second fault found on
+the way becomes its own change.
 
 1. **Say in one line what a person will notice**, or for a move of code, what the next change
    no longer has to read. If you can't, don't start. Check that nobody else is on it:
@@ -24,19 +24,14 @@ Keep out what is not needed for it: a second fault found on the way becomes its 
 6. **Get the review** AGENTS.md asks for, if it asks for one. Fix what loses work, cites wrongly or
    stops a person; the rest becomes an issue or nothing.
 7. **Push once**, mark the pull request ready and turn on squash auto-merge.
-   If the agent can wake on pull request events, subscribe through merge and end the
-   turn while checks run. In T3 Code use `watch_pull_request` with `until: "merged"`.
-   Avoid sleep loops and repeated status calls. On wake, check the current head
-   and status before acting.
-   If a check fails, read its one line, never the log:
+   Let pull request events wake you instead of asking for the status in a loop.
+   If a check fails, read its one line first, and the log when that doesn't name the cause:
    `gh api repos/ibiscite/ibis/commits/SHA/check-runs --jq '.check_runs[] | select(.conclusion == "failure") | .id'`,
    then `gh api repos/ibiscite/ibis/check-runs/ID/annotations --jq '.[].message'`.
-   If it broke in a test your change can't touch, repeat the failed job once. If it breaks
-   again, look for a branch named after the test. Only if there is none, push `fix/TEST-NAME`
-   and repair it there: an unsteady test is often a real fault in Ibis.
-8. **Close it**: close the issue, delete the branch, the worktree and old notes that are
-   no longer true. The next change starts in a fresh conversation.
+   Repeat a job only when the cause lies outside Ibis, such as a server that didn't answer.
+   An unsteady test is often a real fault in Ibis: repair it on `fix/TEST-NAME`, unless that
+   branch exists.
+8. **Close it**: close the issue, delete the branch, the worktree and notes that are no
+   longer true.
 
-To save work: run long builds and tests in the main conversation, one at a time, with the
-longest wait the tool allows, not in a helper that only waits. Print failures only. When a
-step has failed twice the same way, stop and look for the cause.
+When a step has failed twice the same way, stop and look for the cause.

@@ -56,6 +56,12 @@ impl Picker {
         }
         self.assign_field();
         self.set_status("");
+        if old.is_none() {
+            self.above.set_visible(true);
+            self.shelf_home.set_visible(true);
+            self.notice.set_visible(true);
+            self.footer.set_visible(true);
+        }
         let old = old.as_deref().filter(|s| s.opening == scene.opening);
         if !old.is_some_and(|s| {
             s.filters == scene.filters

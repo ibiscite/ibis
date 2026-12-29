@@ -68,7 +68,7 @@ AREAS = {
         "crates/ibis-engine/src/outputs.rs", "crates/ibis-engine/src/catalogue.rs", "locales/")),
     "plugins::google_docs": ("test(=plugins::google_docs)", (
         "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/served.mjs", "plugins/word/session.mjs",
-        "plugins/word/deadlines.generated.mjs", "plugins/word/picker-inputs.generated.mjs",
+        "plugins/word/deadlines.generated.mjs",
         "crates/ibis-cli/src/word/gdocs.rs", "crates/ibis-engine/src/word/", "crates/ibis-cli/src/word/picker.rs", "crates/ibis-engine/src/google_docs.rs")),
     "plugins::obsidian": ("test(=plugins::obsidian)", (
         "plugins/obsidian/", "crates/ibis-cli/src/obsidian.rs", "crates/ibis-engine/src/obsidian.rs")),

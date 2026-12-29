@@ -59,7 +59,10 @@ impl Picker {
             parts.extend(results.count);
             parts.extend(results.selection);
         }
+        // GTK 4.22 falls back to its test backend when there is no
+        // accessibility bus. Its realized context has no announce callback.
         if self.search.is_mapped()
+            && glib::Type::from_name("GtkTestATContext").is_none()
             && !self.row_menu_open.get()
             && self
                 .search

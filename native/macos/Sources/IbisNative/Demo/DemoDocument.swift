@@ -126,7 +126,7 @@ final class DemoDocument: ObservableObject {
 
     /// Inserts a granted delivery: the plain text in a code tab, the styled
     /// text in the essay. An entry starts a paragraph of its own.
-    func insert(_ grant: PickerDeliverResult, asEntry entry: Bool) -> Bool {
+    func insert(_ grant: PickerHandOver, asEntry entry: Bool) -> Bool {
         guard let id = target ?? selectedTab?.id, let tab = tabs.first(where: { $0.id == id }),
               let text = editor(for: tab).documentView as? NSTextView, let storage = text.textStorage else { return false }
         let attributes = Self.attributes(for: id)
@@ -163,7 +163,7 @@ final class DemoDocument: ObservableObject {
     }
 
     /// The essay keeps the citation's emphasis and takes the document's own type.
-    private func styled(_ grant: PickerDeliverResult, _ attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
+    private func styled(_ grant: PickerHandOver, _ attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
         let parsed: NSAttributedString? = grant.rtf.flatMap { rtf in
             NSAttributedString(rtf: Data(rtf.utf8), documentAttributes: nil)
         } ?? grant.html.flatMap { html in

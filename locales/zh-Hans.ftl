@@ -82,7 +82,6 @@ reason-duplicate-record = 随请求发送的两条记录 ID 相同（1 和 "1" �
 reason-rejected-record = 随请求发送的一条记录不是有效的 CSL-JSON，因此 Ibis 不会引用任何记录，以免将其遗漏。
 reason-no-attachment-text = Ibis 无法读取此附件的文本：Zotero 尚未为其建立索引，它是一个链接，或其文件缺失、损坏或无法读取。
 reason-no-pdf-text = 此 PDF 没有可搜索的文本；它可能是需要 OCR 的扫描件。
-reason-pdf-indexing = Ibis 正在准备此 PDF 的文本。请查看 PDF 索引状态，然后重新打开附件。
 reason-import-format = 请选择 BibTeX、RIS 或 EndNote XML 文件。
 reason-no-such-pages = 此附件没有这些页面的文本，或者不知道其页码从何处开始。
 reason-quote-not-found = 在同一 PDF 页面上找不到这些文字。请检查措辞，或在 PDF 中搜索更短的短语。
@@ -340,7 +339,6 @@ picker-choose-library-menu = 选择文献库…
 picker-format-label = 引用格式
 picker-group-library = 群组 { $id }
 picker-project-undo = 撤销对 { $project } 的参考文献追加
-picker-project-undone = 已恢复 { $project } 的参考文献。
 picker-project-missing =
     { $count ->
         [0] “{ $title }”尚未加入 { $project } 的参考文献。
@@ -2555,12 +2553,7 @@ settings-zotero-web-key-line = Ibis 将密钥保存在这台电脑的密码存�
 settings-zotero-web-key-saved = 已保存在这台电脑上
 settings-zotero-web-key-none = 未添加
 account-identity = { $name } · 密钥 ID { $id }
-account-zenodo = Zenodo（正式环境）
-account-zenodo-sandbox = Zenodo 沙盒
-account-gist = GitHub Gist
 account-manage = 管理令牌
-account-sandbox-help = 请使用仅有 deposit:write 权限的沙盒令牌。正式环境令牌单独保存。
-account-gist-help = 请使用仅有 gist 权限的 GitHub 令牌。任何持有链接的人都能阅读秘密 Gist。
 settings-zotero-web-key-placeholder = 粘贴你的密钥
 settings-zotero-web-key-add = 添加密钥
 settings-zotero-web-key-replace = 替换密钥
@@ -2655,18 +2648,10 @@ home-checking-free-copies = 正在查找免费副本…
 home-free-copy = “{ $title }”的免费副本
 home-twice = “{ $title }”在此文献库中不止一条
 home-twice-keys = “{ $title }”在此文献库中不止一条：{ $keys }
-home-uploading = 正在上传包…
-home-uploaded-gist = 已创建包含 { $files } 个文件的秘密 Gist。它不会公开列出，但任何获得链接的人都能阅读。
-home-upload-draft = 在 { $account } 上创建草稿
-home-upload-gist = 创建秘密 Gist
-home-review-gist = 以下文本文件将发送到 { $account }。Gist 不能包含 PDF。此 Gist 不会公开列出，任何持有链接的人都能阅读。
-home-upload-open = 在服务中打开
-home-upload-unknown = Ibis 无法确认上传结果。再次上传前请检查草稿或 Gist。Ibis 不会自动重试。
-home-upload-partial = Zenodo 已创建草稿，但 Ibis 无法确认所有文件。请打开草稿检查内容后再继续。
-home-upload-changed = 账号或分享包已更改。请在上传前重新检查分享包。
-home-upload-limit = 此分享包超出了服务限制。请缩小分享包后重新检查。
-home-zenodo-token-help = 创建仅具有 deposit:write 权限的 Zenodo 令牌
-home-uploaded-zenodo = 已在 Zenodo 创建包含 { $files } 个文件的草稿，仅你可见。请打开草稿并添加作者，准备就绪后在 Zenodo 上点按“发布”。
+send-status = 正在上传包…
+send-open = 在服务中打开
+send-changed = 账号或分享包已更改。请在上传前重新检查分享包。
+send-limit = 此分享包超出了服务限制。请缩小分享包后重新检查。
 home-check-hint = { $finding }。{ $hint }
 home-check-near = 你指的是 { $keys } 吗？
 home-check-candidate = 可能是 { $work }。
@@ -2680,15 +2665,23 @@ home-library-kind-zotero = Zotero 文献库
 home-library = 文献库
 home-library-kind-file = 文献库文件
 home-library-checked-never = 尚未检查
-home-library-checked-today = 今天已检查
+home-library-checked-today = { $part ->
+    [0] 今天已检查
+   *[other] 今天已检查一部分
+}
 home-library-references = { $count ->
    *[other] { $count } 条参考文献
 }
 home-library-unread = { $count ->
    *[other] { $count } 个条目无法读取
 }
-home-library-checked-days = { $count ->
-   *[other] { $count } 天前已检查
+home-library-checked-days = { $part ->
+    [0] { $count ->
+       *[other] { $count } 天前已检查
+    }
+   *[other] { $count ->
+       *[other] { $count } 天前已检查一部分
+    }
 }
 maintenance-repair-title = 修复 Ibis？
 maintenance-repair-line = Ibis 将执行以下操作：
@@ -2744,7 +2737,7 @@ picker-suggestion-zotero-selection = { $count ->
 picker-native-reference-bibtex-detail = { $count ->
    *[other] 自打开 Ibis 以来在 { $app } 中引用的 { $count } 条文献的 BibTeX，供 .bib 文件使用
 }
-reason-upload-sign-in = 服务拒绝了登录令牌。请按 Ibis 指定的权限范围创建新令牌并重新添加。
+reason-token-refused = 服务拒绝了登录令牌。请按 Ibis 指定的权限范围创建新令牌并重新添加。
 reason-attachment-outside-library = 此附件位于文献库和 Zotero 文件夹之外。如要读取或打包，请在 Ibis 的“设置”›“文献库”中打开“读取文献库文件夹外的附件”。你仍可自行打开该文件。
 reason-settings-invalid = Ibis 无法读取设置文件。请打开“设置”查看问题或还原设置。文献库未更改。
 reason-settings-unavailable = Ibis 暂时无法读取或保存设置。未做任何更改。请重试。
@@ -2782,7 +2775,10 @@ home-library-checked = { $changes ->
     [0] 没有建议的更改
    *[other] 有 { $changes } 项更改待检查
 }，{ $findings ->
-    [0] 未发现其他问题。
+    [0] { $part ->
+        [0] 未发现其他问题。
+       *[other] 在已检查的部分中未发现其他问题。
+    }
    *[other] 另有 { $findings } 个问题。
 }
 
@@ -3022,7 +3018,6 @@ mcp-strict-help = 如有损失、拒绝或来源问题则拒绝处理。
 mcp-citation-hidden = 此引用包含隐藏字符，无法原样返回。请让用户修正来源或选择其他输出。
 mcp-add-instructions = 使用 add_reference 提议添加新文献。每次添加都需要用户在 Ibis 中确认。
 mcp-add-description = 通过 DOI、arXiv ID、ISBN、PubMed ID 或 CSL-JSON 字段提议添加新文献。即使在目录中找到匹配项，也要等待用户在 Ibis 中确认。已有文献不会更改。
-mcp-append-description = 提议将文献添加到已保存项目的 .bib 文件中，除非其所有者已关闭添加。请使用准确的项目名称和搜索结果中的 ref。用户在 Ibis 中确认。
 mcp-duplicate-id = 请求 ID 重复
 mcp-cite-description = 按顺序引用搜索返回的 ref，可指定页码等位置。请原样使用返回的文本，并告知用户所有通知、损失和警告。
 mcp-error-arguments = arguments 必须是对象。
@@ -3197,8 +3192,6 @@ cli-outline-too-large = 无文本：超过 Ibis 读取上限
 cli-outline-not-yet = 无文本：Ibis 暂时无法读取此文件
 cli-outline-missing = 无文本：文献库指定位置没有文件
 cli-outline-not-local = 无文本：并非本机常规文件，可能是链接或仅联机文件
-cli-outline-cloud-only = 无文本：文件仅在线可用，请下载到本机后重试
-cli-outline-not-downloaded = 无文本：Zotero 尚未下载此文件，请先在 Zotero 中打开一次后重试
 cli-outline-not-pdf = 无文本：文件不是 PDF
 cli-outline-damaged = 无文本：PDF 已损坏
 cli-outline-locked = 无文本：打开 PDF 需要密码
@@ -3245,7 +3238,6 @@ cli-key-empty = 引用键不能为空。
 cli-styles-showing = 显示 { $shown } 种样式，共 { $total } 种。缩小范围：ibis styles WORDS
 cli-project-unreadable = 无法读取 { $name }：{ $reason }。
 cli-project-appended = 已向 { $name } 添加 { $count } 个条目。撤销令牌：{ $undo }
-cli-project-undone = 已将 { $name } 恢复到追加前的状态。
 cli-project-damaged = 无法完整读取 { $name }，请检查第 { $lines } 行。
 cli-warning-text-kept = { $subject } 未能完整转换，Ibis 将使用原文
 cli-warning-date = { $subject } 未能完整转换，文献已保留，请在引用前检查日期

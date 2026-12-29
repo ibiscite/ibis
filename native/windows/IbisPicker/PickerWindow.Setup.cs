@@ -541,8 +541,7 @@ public sealed partial class PickerWindow
             origin.Complete(request, SettingsDeclaration.Text("disconnected"));
             return;
         }
-        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
-            SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory)
+        if (request is not SettingsChangeRequestFinishWelcome && !ChoosesLibrary(request)
             && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;
         Enqueue(async client =>
@@ -840,6 +839,10 @@ public sealed partial class PickerWindow
         });
     }
 
+    /// <summary>The changes after which the picker opens another library; every other one only saves.</summary>
+    private static bool ChoosesLibrary(SettingsChangeRequest request) => request is SettingsChangeRequestChooseFile or
+        SettingsChangeRequestStartFile or SettingsChangeRequestChooseZotero or SettingsChangeRequestRestoreNightly;
+
     private async Task<string?> ApplySettingsChange(PickerEngine client, SettingsChangeRequest request, bool showPicker = false)
     {
         bool shown = AppWindow.IsVisible;
@@ -851,9 +854,7 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (request is SettingsChangeRequestPauseAi or SettingsChangeRequestSet or SettingsChangeRequestFinishWelcome or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or
-            SettingsChangeRequestSetShortcut or SettingsChangeRequestSetAppDelivery or
-            SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory || closing.IsCancellationRequested)
+        if (!ChoosesLibrary(request) || closing.IsCancellationRequested)
             return null;
 
         // Escape while the choice was being saved: the library opens, the picker stays away.

@@ -170,7 +170,7 @@ test("a citation that takes too long says that nothing went in, and the next try
   await page.locator("#query input").press("Enter");
   await asked;
   // Expire the write while there is still time to report the failed delivery.
-  await page.clock.fastForward(deadlineMs["picker/delivery-receipt"] - 1_000);
+  await page.clock.fastForward(deadlineMs["picker/done"] - 1_000);
   await idle(page);
   assert.equal(await status(page), "error: Nothing was added. Ibis ran out of time, which can happen in a long document. Try again.");
   answer();

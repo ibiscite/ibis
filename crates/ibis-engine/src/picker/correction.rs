@@ -5,14 +5,10 @@
 //! as the citation holds it. Return sends every reference back with what the
 //! person changed about it, never with what the library says of it now.
 
-use crate::service::{CorrectedCite, Field};
-use crate::{Engine, outputs};
-use ibis_core::contract::picker::{PickerDetails, PickerEntry, PickerOver, PickerRow, PickerWordReference};
+use crate::service::Field;
 use ibis_core::contract::{ItemRef, LibraryId, LibraryObject, Snapshot};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 /// A citation of the open document that the person asked to change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,11 +50,24 @@ fn shown_as_held(cited: &[crate::service::CitedInField]) -> Option<(Snapshot, Ve
         .iter()
         .enumerate()
         .map(|(place, cited)| {
+            // Writer's text boundary cannot carry embedded NULs without truncation.
+            let details = &cited.details;
+            if [
+                details.prefix.as_deref(),
+                details.suffix.as_deref(),
+                details.locator.as_ref().map(|l| l.value.as_str()),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|text| text.contains('\0'))
+            {
+                return None;
+            }
             let mut data = cited.data.clone();
             data.insert("id".into(), Value::String(format!("reference-{place}")));
-            Value::Object(data)
+            Some(Value::Object(data))
         })
-        .collect();
+        .collect::<Option<_>>()?;
     let read = ibis_sources::request_records(&library, &records).ok()?;
     if read.records.len() != cited.len() {
         return None;

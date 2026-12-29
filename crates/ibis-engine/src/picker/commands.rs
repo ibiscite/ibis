@@ -52,6 +52,7 @@ const fn symbol(mac: &'static str, windows: &'static str, linux: &'static str) -
 macro_rules! commands {
     ($($key:ident $([$row:ident, $section:ident, $order:literal])? => { $($spec:tt)* })* @buttons $($button:ident => { $($extra:tt)* })*) => {
         pub const COMMANDS: [PickerActionId; [$(stringify!($key)),*].len()] = [$($key),*];
+        #[cfg(test)]
         pub(crate) const ALL: &[PickerActionId] = &[$($key,)* $($button),*];
         pub(crate) const fn command(id: PickerActionId) -> &'static Command {
             match id {

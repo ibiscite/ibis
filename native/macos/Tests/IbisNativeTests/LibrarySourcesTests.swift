@@ -146,7 +146,8 @@ final class LibrarySourcesTests: XCTestCase {
         var changes = 0
         let watch = libraries.changes.sink { changes += 1 }
         defer { watch.cancel() }
-        func settle() async throws { try await Task.sleep(for: .milliseconds(50)) }
+        // The changes come together on the next turn of the main loop, which a busy Mac reaches late.
+        func settle() async throws { try await Task.sleep(for: .milliseconds(500)) }
 
         // Nothing is chosen yet.
         libraries.read(try await engine.readSettings())

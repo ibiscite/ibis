@@ -20,7 +20,7 @@ use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
 use ibis_core::contract::{ClipboardContent, EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
 use ibis_core::destination::{
     AppId, AppPaste, CitationHost, CopyReason, Decision, PASTE_DEADLINE_MS, PastePermission, System, Target,
-    citation_host, decide, finds_in_app, lookup, paste_hazard, takes_word_fields,
+    citation_host, decide, finds_in_app, paste_hazard, takes_word_fields,
 };
 use std::io;
 use std::path::Path;
@@ -97,23 +97,6 @@ impl Default for Context<'_> {
             keep_open: false,
         }
     }
-}
-
-pub(super) fn target_label(
-    language: Language,
-    system: System,
-    app: Option<&AppId>,
-    name: Option<&str>,
-) -> Option<String> {
-    name.filter(|name| !name.trim().is_empty() && !name.chars().any(char::is_control))
-        .map(str::to_owned)
-        .or_else(|| app.map(|app| lookup(app).map_or_else(|| app.normalized(), |known| known.name.to_owned())))
-        // Word, as people call it.
-        .map(|name| name.strip_prefix("Microsoft ").map_or(name.clone(), str::to_owned))
-        .or_else(|| {
-            (system == System::Linux)
-                .then(|| crate::catalogue::say(language, "picker-native-linux-paste-destination", &[]))
-        })
 }
 
 fn policy(
@@ -252,12 +235,6 @@ pub(super) fn copy_title(language: Language, shares_references: bool) -> String 
         },
         &[],
     )
-}
-
-pub(super) fn label_correction(plan: &mut DeliveryPlan, language: Language) {
-    let title = crate::catalogue::say(language, "word-pane-update-citation", &[]);
-    plan.title = title.clone();
-    plan.short_title = title;
 }
 
 /// The button says how many references go together, so one kept from before
@@ -1141,15 +1118,7 @@ mod tests {
         )
         .unwrap();
         let app = AppId { system, id: id.into() };
-        let mut session = tests::session(&engine, format);
-        let preview = tests::act(
-            &mut session,
-            &engine,
-            serde_json::json!({"intent":"type","query":"lanterns"}),
-        )
-        .screen
-        .preview
-        .unwrap();
+        let (preview, _draft) = tests::reviewed(&engine, format);
         let request = PickerDeliverRequest {
             ticket: preview.ticket,
             content_hash: preview.content_hash,
@@ -1178,39 +1147,6 @@ mod tests {
         .ack
         .unwrap();
         received.unwrap()
-    }
-
-    #[test]
-    fn ending_a_refused_editor_request_keeps_the_draft_but_retires_its_ticket() {
-        let (_dir, engine) = tests::two_books();
-        let mut session = super::super::PickerSession::default();
-        let mut opening = tests::ready_library();
-        opening.editor_form = Some(ibis_core::contract::CitationForm::Normal);
-        session.open(
-            &engine,
-            opening,
-            tests::scope("pandoc"),
-            Vec::new(),
-            Language::English,
-            None,
-        );
-        tests::act(
-            &mut session,
-            &engine,
-            serde_json::json!({"intent":"type","query":"vale p12"}),
-        );
-        let before = tests::act(&mut session, &engine, serde_json::json!({"intent":"add"}));
-        assert_eq!(before.citation.len(), 1);
-        assert!(before.citation[0].added && before.citation[0].details.locator.is_some());
-        session.end_editor(tests::scope("apa"));
-        let after = session.refresh(&engine);
-        assert!(!session.is_editor() && !session.keeps_draft());
-        assert_eq!(after.citation.len(), 1);
-        assert_eq!(after.citation[0].note, before.citation[0].note);
-        assert_ne!(
-            after.screen.preview.unwrap().ticket,
-            before.screen.preview.unwrap().ticket
-        );
     }
 
     #[test]
@@ -1501,14 +1437,11 @@ mod tests {
 
     #[test]
     fn a_changed_citation_goes_into_its_document_or_nowhere() {
-        use serde_json::json;
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
         std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
         for (serial, shown) in [DeliveryAction::Paste, DeliveryAction::Copy].into_iter().enumerate() {
-            let mut session = tests::session(&engine, "apa");
-            let typed = json!({"intent":"type","query":"lanterns"});
-            let preview = tests::act(&mut session, &engine, typed).screen.preview.unwrap();
+            let (preview, _draft) = tests::reviewed(&engine, "apa");
             let request = PickerDeliverRequest {
                 ticket: preview.ticket,
                 content_hash: preview.content_hash,
@@ -1535,7 +1468,6 @@ mod tests {
         use crate::delivered::Deliveries;
         use crate::picker::draft::Drafts;
         use ibis_core::contract::picker::DeliveryId;
-        use serde_json::json;
 
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
@@ -1543,13 +1475,8 @@ mod tests {
         let (drafts, deliveries) = (Drafts::beside(&settings_path), Deliveries::beside(&settings_path));
         let ids = ["a", "b", "c", "d"].map(|id| DeliveryId::try_from(id.repeat(32)).unwrap());
         let paste = |id: &DeliveryId, expire_on_claim: bool, answer: io::Result<Dispatch>| {
-            let mut session = tests::session(&engine, "apa");
-            tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}));
-            let preview = tests::act(&mut session, &engine, json!({"intent":"add"}))
-                .screen
-                .preview
-                .unwrap();
-            drafts.save(None, &session.draft()).unwrap();
+            let (preview, _draft) = tests::reviewed(&engine, "apa");
+            drafts.save(None, &_draft).unwrap();
             let request = PickerDeliverRequest {
                 ticket: preview.ticket,
                 content_hash: preview.content_hash,
@@ -1569,7 +1496,7 @@ mod tests {
             };
             let context = Context {
                 system: System::Linux,
-                draft: session.draft().fingerprint(),
+                draft: _draft.fingerprint(),
                 until,
                 now: &now,
                 ..Context::default()
@@ -1616,16 +1543,10 @@ mod tests {
 
     #[test]
     fn linux_desktop_delivery_requires_opt_in_and_claims_the_delivery_once() {
-        use serde_json::json;
-
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
         let deliver_linux = |id: &str, until| {
-            let mut session = tests::session(&engine, "apa");
-            let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
-                .screen
-                .preview
-                .unwrap();
+            let (preview, _draft) = tests::reviewed(&engine, "apa");
             let mut received = None;
             deliver(
                 &engine,

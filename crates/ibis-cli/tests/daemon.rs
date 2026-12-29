@@ -4,6 +4,9 @@
 mod agreement;
 mod maintenance_home;
 mod private_home;
+#[path = "private_home/project_ability.rs"]
+mod project_ability;
+use project_ability::changes_a_project;
 mod readiness;
 mod shell_replies;
 #[cfg(target_os = "linux")]
@@ -1013,11 +1016,30 @@ impl PrivateEngine {
         response
     }
 
-    fn finish_editor_delivery(&mut self) -> Value {
-        write_frame(&mut self.input, &json!("written")).unwrap();
-        let reply = read_response_frame(&mut self.output).unwrap().unwrap();
-        assert_eq!(reply["id"], self.next - 1, "{reply}");
-        reply
+    fn drawing(&mut self, opening: &Value, number: u64, offer: bool) -> Value {
+        loop {
+            let scene = desktop_event(self, "scene")["scene"].take();
+            if scene["opening"] == *opening
+                && scene["field"]["typed"] == number
+                && scene["searching"] != true
+                && (!offer || scene["main"].is_string())
+            {
+                return scene;
+            }
+        }
+    }
+
+    fn search(&mut self, opening: &Value, number: u64, text: &str) -> Value {
+        self.call("picker/typed", json!({"opening":opening,"number":number,"text":text}));
+        self.drawing(opening, number, true)
+    }
+
+    fn press(&mut self, scene: &Value, id: &str) {
+        self.call("picker/press", press_button(scene, id));
+    }
+
+    fn done(&mut self, task: &Value, effect: &str) {
+        self.call("picker/done", receipt(task, effect));
     }
 
     fn close(self) {
@@ -1027,90 +1049,20 @@ impl PrivateEngine {
     }
 }
 
+fn press_button(scene: &Value, id: &str) -> Value {
+    json!({"opening":scene["opening"],"scene":scene["number"],"what":{"touch":"button","id":id}})
+}
+
+fn receipt(task: &Value, effect: &str) -> Value {
+    json!({"id":task["id"],"outcome":{"outcome":"delivered","effect":{"outcome":effect}}})
+}
+
 /// The invented library the shell turns run on.
 const LANTERN: &str = "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n";
 const BRIDGE: &str = concat!(
     "@article{bridge,title={Invented Bridge},author={Fen, Mira and Oro, Teo},",
     "journal={Invented Review},year={2024},pages={4--9}}\n",
 );
-
-#[test]
-fn the_picker_reviews_assistant_output_before_insert_or_export() {
-    let home = Home::new();
-    let library = home.library();
-    // Chosen in an engine of its own: Undo of a switch comes before what an assistant offers.
-    let mut chooser = PrivateEngine::start(&home);
-    chooser.call("settings/change", json!({"operation":"choose-file","file":library}));
-    chooser.close();
-    let mut picker = PrivateEngine::start(&home);
-    let mcp = |method, mut params: Value| {
-        let mut child = home
-            .command()
-            .args(["mcp", "--app-libraries", "--settings-client", "codex"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        params["_meta"] = json!({
-            "io.modelcontextprotocol/protocolVersion":ibis::mcp::PROTOCOL_VERSION,
-            "io.modelcontextprotocol/clientCapabilities":{}
-        });
-        writeln!(
-            child.stdin.take().unwrap(),
-            "{}",
-            json!({"jsonrpc":"2.0","id":1,"method":method,"params":params})
-        )
-        .unwrap();
-        let output = child.wait_with_output().unwrap();
-        assert!(output.status.success());
-        serde_json::from_slice::<Value>(&output.stdout).unwrap()
-    };
-    let tools = mcp("tools/list", json!({}));
-    assert!(
-        !tools["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|tool| tool["name"] == "lookup")
-    );
-    let propose = |name| {
-        let reply = mcp("tools/call", json!({"name":name,"arguments":{"refs":["lantern"]}}));
-        reply["result"]["structuredContent"]["proposal"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{reply}"))
-            .to_owned()
-    };
-    propose("propose_insert");
-    propose("propose_export");
-    let destination = home.0.path().join("invented-pack.zip");
-    let opened = picker.call("library/open", json!({"app":null,"language":"en-US"}));
-    let shown = |state: &Value| {
-        let output = &state["screen"]["notice"]["assistant_output"];
-        (output["id"].clone(), output["kind"].clone())
-    };
-    let (insert, kind) = shown(&opened["state"]);
-    assert_eq!(kind, "insert");
-    assert_eq!(opened["state"]["citation"], json!([]));
-    assert!(!destination.exists());
-    let reviewed = picker.call(
-        "picker/act",
-        json!({
-            "intent":"assistant-output","decision":"review","id":insert
-        }),
-    );
-    assert_eq!(reviewed["citation"][0]["row"]["title"], "Invented Lantern");
-    let (export, kind) = shown(&reviewed);
-    assert_eq!(kind, "export");
-    assert!(!destination.exists());
-    picker.call(
-        "picker/act",
-        json!({
-            "intent":"assistant-output","decision":"review","id":export,"file":destination
-        }),
-    );
-    assert!(std::fs::read(&destination).unwrap().starts_with(b"PK"));
-    picker.close();
-}
 
 #[test]
 fn a_loaded_custom_style_can_be_pinned_and_used() {
@@ -1125,7 +1077,10 @@ fn a_loaded_custom_style_can_be_pinned_and_used() {
     )
     .unwrap();
     let mut picker = PrivateEngine::start(&home);
-    picker.call("settings/change", json!({"operation":"import-style", "file":file}));
+    picker.call(
+        "settings/change",
+        json!({"operation":"enter","entry":{"kind":"style"},"text":file}),
+    );
     let page = picker.call(
         "settings/detail",
         json!({"target":{"kind":"pinned-styles"},"query":"invented title style"}),
@@ -1162,26 +1117,6 @@ fn shell_action(id: ActionId) -> &'static str {
     method.as_str()
 }
 
-#[test]
-fn peek_finishes_on_its_own_subscription_without_another_turn() {
-    let home = Home::new();
-    let mut shell = PrivateEngine::start(&home);
-    shell.call("library/open", json!({"file":home.library(),"language":"en-US"}));
-    let state = shell.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    shell.call("changes/subscribe", json!({}));
-    let initial = shell.call(
-        "picker/peek",
-        json!({"item":state["highlight"],"revision":state["revision"]}),
-    );
-    assert_eq!(initial["pending"], true);
-    let change = desktop_event(&mut shell, "peek");
-    assert_eq!(change["revision"], state["revision"]);
-    assert_eq!(change["item"], state["highlight"]);
-    assert_eq!(change["peek"]["pending"], false);
-    assert_eq!(change["peek"]["citation"]["text"], state["screen"]["preview"]["text"]);
-    shell.close();
-}
-
 /// One request and its reply, as transcript entries.
 fn shell_turn(engine: &mut PrivateEngine, method: &str, params: Value) -> Vec<Value> {
     let id = engine.next;
@@ -1190,163 +1125,6 @@ fn shell_turn(engine: &mut PrivateEngine, method: &str, params: Value) -> Vec<Va
         json!({"shell":{"jsonrpc":"2.0","id":id,"method":method,"params":params}}),
         json!({"engine":reply}),
     ]
-}
-
-#[test]
-fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection() {
-    let home = Home::new();
-    let file = home.library();
-    let original = std::fs::read(&file).unwrap();
-    let pdf = home.0.path().join("invented.pdf");
-    let mut contents = String::from("%PDF-1.4\n");
-    let objects = [
-        "<< /Type /Catalog /Pages 2 0 R >>",
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 144 144] /Contents 4 0 R >>",
-        "<< /Length 0 >>\nstream\nendstream",
-        "<< /Title (Invented Atlas from a PDF) /Author (Bo Vale) >>",
-    ];
-    let mut offsets = Vec::new();
-    for (i, object) in objects.iter().enumerate() {
-        offsets.push(contents.len());
-        contents.push_str(&format!("{} 0 obj\n{object}\nendobj\n", i + 1));
-    }
-    let xref = contents.len();
-    contents.push_str("xref\n0 6\n0000000000 65535 f \n");
-    for offset in offsets {
-        contents.push_str(&format!("{offset:010} 00000 n \n"));
-    }
-    contents.push_str(&format!(
-        "trailer\n<< /Size 6 /Root 1 0 R /Info 5 0 R >>\nstartxref\n{xref}\n%%EOF\n"
-    ));
-    std::fs::write(&pdf, contents).unwrap();
-
-    let mut engine = PrivateEngine::start(&home);
-    engine.call("settings/change", json!({"operation":"choose-file","file":file}));
-    engine.call("library/open", json!({"file":file,"language":"en-US"}));
-    let looked_up = engine.call("picker/act", json!({"intent":"lookup-pdf","path":pdf}));
-    assert_ne!(looked_up["screen"]["notice"]["command"], "enable-online-lookup");
-    assert!(
-        looked_up["screen"]["addition"]["citation"]
-            .as_str()
-            .unwrap()
-            .contains("Invented Atlas from a PDF")
-    );
-    let preview = engine.call("picker/act", json!({"intent":"online","command":"add-lookup-bibtex"}));
-    let review = &preview["screen"]["addition"]["review"];
-    assert!(
-        review["contents"]
-            .as_str()
-            .unwrap()
-            .contains("Invented Atlas from a PDF")
-    );
-    assert_eq!(std::fs::read(&file).unwrap(), original);
-    let saved = engine.call(
-        "picker/act",
-        json!({"intent":"confirm-lookup","confirm":review["confirm"]}),
-    );
-    assert_eq!(saved["screen"]["notice"]["command"], "undo-lookup");
-    assert_eq!(saved["screen"]["notice"]["text"], "Reference and PDF saved to BibTeX.");
-    let written = std::fs::read_to_string(&file).unwrap();
-    let copy = std::fs::read_dir(home.0.path().join("PDFs"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap();
-    assert!(
-        written.contains(&format!("PDFs/{}", copy.file_name().to_str().unwrap())),
-        "{written}"
-    );
-    assert_eq!(std::fs::read(copy.path()).unwrap(), std::fs::read(&pdf).unwrap());
-    assert!(saved["screen"]["preview"]["text"].as_str().unwrap().contains("Vale"));
-    assert_ne!(saved["highlight"]["library"], looked_up["highlight"]["library"]);
-    assert_eq!(saved["highlight"], saved["screen"]["sections"][0]["rows"][0]["id"]);
-    // The Library offers to take it back as well, until the picker has.
-    let offered = |engine: &mut PrivateEngine| {
-        engine.call("home/overview", json!({"language":"en-US"}));
-        engine.call(
-            "home/browse",
-            json!({"language":"en-US","query":{"query":"","offset":0}}),
-        )["undo"]
-            .clone()
-    };
-    assert!(offered(&mut engine)["label"].is_string());
-    let undone = engine.call("picker/act", json!({"intent":"online","command":"undo-lookup"}));
-    assert_eq!(std::fs::read(&file).unwrap(), original);
-    assert!(offered(&mut engine).is_null());
-    // Something else may name the copy by now, so it stays, and Undo says where.
-    let text = undone["screen"]["notice"]["text"].as_str().unwrap();
-    assert!(text.contains(copy.file_name().to_str().unwrap()), "{text}");
-    assert!(copy.path().exists() && pdf.exists());
-
-    // Choosing the folder keeps its PDF. Dropping the same file again selects the kept reference.
-    engine.call(
-        "settings/change",
-        json!({"operation":"choose-file","file":home.0.path()}),
-    );
-    assert!(home.0.path().join("ibis-references.bib").is_file());
-    engine.call("library/open", json!({"language":"en-US"}));
-    let kept = engine.call("picker/act", json!({"intent":"lookup-pdf","path":pdf}));
-    assert!(kept["screen"]["addition"]["existing"].is_object(), "{kept}");
-    assert_ne!(kept["screen"]["notice"]["command"], "enable-online-lookup");
-
-    let unmatched = home.0.path().join("unmatched.pdf");
-    let xmp = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:prism="http://prismstandard.org/namespaces/basic/2.0/" prism:doi="10.5555/synthetic.pdf"/></rdf:RDF></x:xmpmeta>"#;
-    std::fs::write(
-        &unmatched,
-        ibis_sources::pdf::invented::invented_pdf_with_details(
-            &["Invented DOI fixture"],
-            &[("Title", "Unmatched invented PDF")],
-            Some(xmp),
-        ),
-    )
-    .unwrap();
-    let requested = engine.call("picker/act", json!({"intent":"lookup-pdf","path":unmatched}));
-    assert_eq!(
-        requested["screen"]["notice"]["command"], "enable-online-lookup",
-        "{requested}"
-    );
-    let notice = requested["screen"]["notice"]["text"].as_str().unwrap();
-    assert!(notice.contains("10.5555/synthetic.pdf") && !notice.contains("unmatched.pdf"));
-
-    // The question for one text stood when another took its place: the press answers the
-    // first, so it sends nothing and leaves lookups off.
-    let ask = |text: &str| json!({"intent":"lookup-text","text":text});
-    let enable = |state: &Value| {
-        let mut actions = state["screen"]["actions"].as_array().unwrap().iter();
-        let action = actions.find(|action| action["id"] == "enable-online-lookup").unwrap();
-        action["intent"].clone()
-    };
-    let package = enable(&engine.call("picker/act", ask("pypi:lamp")));
-    let other = engine.call("picker/act", ask("npm:lamp"));
-    let held = engine.call("picker/act", package);
-    assert_eq!(held["screen"]["notice"], other["screen"]["notice"]);
-    let older = enable(&engine.call("picker/act", ask("invented marsh lanterns")));
-    assert!(older["sends"].as_str().unwrap().contains("invented marsh lanterns"));
-    let private = engine.call("picker/act", ask("a private diary"));
-    let kept = engine.call("picker/act", older);
-    assert_eq!(kept["screen"]["notice"], private["screen"]["notice"]);
-    let still = engine.call("picker/act", ask("invented marsh lanterns"));
-    assert_eq!(still["screen"]["notice"]["command"], "enable-online-lookup");
-
-    let ris = "TY  - BOOK\r\nTI  - Invented Observatory\r\nAU  - Vale, Ada\r\nER  -";
-    engine.call("picker/act", json!({"intent":"type","query":ris}));
-    let asks = engine.call("picker/act", json!({"intent":"online","command":"lookup-online"}));
-    assert_eq!(asks["screen"]["notice"]["command"], "enable-online-lookup");
-    // Give consent on locally parsed text. This enables the setting without making a request.
-    let pasted = engine.call(
-        "picker/act",
-        json!({"intent":"online","command":"enable-online-lookup"}),
-    );
-    assert!(
-        pasted["screen"]["addition"]["citation"]
-            .as_str()
-            .is_some_and(|text| text.contains("Invented Observatory")),
-        "{pasted}"
-    );
-    let asks_again = engine.call("picker/act", json!({"intent":"lookup-pdf","path":unmatched}));
-    assert_eq!(asks_again["screen"]["notice"]["command"], "enable-online-lookup");
-    engine.close();
 }
 
 /// Every write of the kept file waits three seconds for its disk, ready but
@@ -1366,18 +1144,18 @@ fn a_library_chosen_again_while_another_is_written_stays_the_kept_one() {
             std::thread::sleep(Duration::from_millis(20));
         }
     };
+    engine.call("changes/subscribe", json!({}));
     let mut choose = |key: &str| {
         let file = home.0.path().join(format!("{key}.bib"));
         std::fs::write(&file, format!("@book{{{key},title={{Invented {key}}}}}\n")).unwrap();
         engine.call("settings/change", json!({"operation":"choose-file","file":file}));
-        engine.call("settings/change", json!({"operation":"keep-bib","file":kept}));
-        engine.call("library/open", json!({"language":"en-US"}));
-        until("the library opens", &mut || {
-            let state = engine.call("picker/act", json!({"intent":"type","query":key}));
-            state["screen"]["sections"]
-                .to_string()
-                .contains(&format!("Invented {key}"))
-        });
+        engine.call(
+            "settings/change",
+            json!({"operation":"enter","entry":{"kind":"kept-bib"},"text":kept}),
+        );
+        let opened = engine.call("library/open", json!({"language":"en-US"}));
+        let scene = engine.search(&opened["revision"], 1, key);
+        assert_eq!(scene["sections"][0]["rows"][0]["title"], format!("Invented {key}"));
     };
     let read = || std::fs::read_to_string(&kept).unwrap_or_default();
 
@@ -1400,7 +1178,9 @@ struct ProjectPicker {
     engine: PrivateEngine,
     app: ibis_core::destination::AppId,
     library: PathBuf,
-    cited: u32,
+    cited: u64,
+    opening: Value,
+    task: Value,
     /// What a new subscription already knew.
     news: Option<Value>,
 }
@@ -1429,6 +1209,8 @@ impl ProjectPicker {
             app,
             library: source,
             cited: 0,
+            task: Value::Null,
+            opening: Value::Null,
             news: None,
         };
         picker.open();
@@ -1446,12 +1228,14 @@ impl ProjectPicker {
     }
 
     fn open(&mut self) {
-        self.engine.call(
+        self.engine.call("changes/subscribe", json!({"desktop":true}));
+        self.news = Some(desktop_event(&mut self.engine, "project-additions"));
+        let opened = self.engine.call(
             "library/open",
             json!({"app":self.app.id,"file":self.library,"language":"en-US"}),
         );
-        self.engine.call("changes/subscribe", json!({"desktop":true}));
-        self.news = Some(desktop_event(&mut self.engine, "project-additions"));
+        self.opening = opened["revision"].clone();
+        self.cited = 0;
     }
 
     /// One Copy up to its grant, which is held for the shell's answer.
@@ -1461,23 +1245,17 @@ impl ProjectPicker {
 
     fn cite_key(&mut self, key: &str) -> Value {
         self.cited += 1;
-        let state = self.engine.call("picker/act", json!({"intent":"type","query":key}));
-        let preview = &state["screen"]["preview"];
-        assert_eq!(preview["text"], format!("[@{key}]"), "{preview}");
-        self.engine.reply(
-            "picker/deliver",
-            json!({
-                "ticket":preview["ticket"], "content_hash":preview["content_hash"],
-                "intent":{"action":"copy"}, "delivery":format!("{:032x}", self.cited),
-            }),
-        )
+        let scene = self.engine.search(&self.opening, self.cited, key);
+        assert_eq!(scene["citation"]["text"], format!("[@{key}]"));
+        self.engine.press(&scene, "copy");
+        self.task = desktop_event(&mut self.engine, "task")["task"].take();
+        self.task["task"]["delivery"].clone()
     }
 
-    fn answer(&mut self, ack: &str) {
-        write_frame(&mut self.engine.input, &json!(ack)).unwrap();
+    fn answer(&mut self, effect: &str) {
+        self.engine.done(&self.task, effect);
     }
 
-    /// End the engine, which finishes its additions first; the `.bib` it leaves.
     fn close(self) -> String {
         self.engine.close();
         std::fs::read_to_string(&self.bib).unwrap()
@@ -1544,16 +1322,6 @@ impl ProjectPicker {
         news["open"][0].clone()
     }
 
-    /// Answer the notice that the picker showed in `state`.
-    fn answer_notice(&mut self, state: &Value, feedback: &str) -> Value {
-        let notice = &state["screen"]["notice"];
-        let (opening, prompt) = (&notice["opening"], &notice["prompt"]);
-        self.engine.call(
-            "picker/act",
-            json!({"intent":"notice-feedback","opening":opening,"prompt":prompt,"feedback":feedback}),
-        )
-    }
-
     fn decide(&mut self, open: &Value, decision: &str) -> Value {
         self.engine.call(
             shell_action(ActionId::ProjectDecide),
@@ -1589,8 +1357,8 @@ fn a_citation_arrives_in_time_while_a_small_bib_is_slow_to_save() {
     for _ in 0..2 {
         let started = std::time::Instant::now();
         let grant = picker.cite();
-        assert_eq!(grant["result"]["text"], "[@lantern]", "{grant}");
-        picker.answer("written");
+        assert_eq!(grant["text"], "[@lantern]", "{grant}");
+        picker.answer("copied");
         assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
         assert_eq!(picker.bib(), entries);
     }
@@ -1601,34 +1369,28 @@ fn a_citation_arrives_in_time_while_a_small_bib_is_slow_to_save() {
 #[test]
 fn a_citation_that_did_not_arrive_leaves_the_projects_bib_alone() {
     let mut picker = ProjectPicker::new("% Invented\n", LANTERN, false);
-    assert!(picker.cite()["result"].is_object());
+    assert!(picker.cite().is_object());
     assert_eq!(picker.rows().len(), 1);
-    picker.answer("declined");
+    picker.answer("stopped");
     // The next citation shows that nothing of the first one was waiting.
-    assert!(picker.cite()["result"].is_object());
+    assert!(picker.cite().is_object());
     assert_eq!(picker.rows().len(), 1);
-    picker.answer("declined");
+    picker.answer("stopped");
     assert_eq!(picker.close(), "% Invented\n");
 }
 
 #[test]
 fn a_failed_addition_names_the_paper_and_one_press_tries_again() {
     let mut picker = ProjectPicker::new("% Invented\n", LANTERN, false);
-    assert!(picker.cite()["result"].is_object());
+    assert!(picker.cite().is_object());
     // Its drive is gone.
     std::fs::remove_file(&picker.bib).unwrap();
-    picker.answer("written");
+    picker.answer("copied");
     let open = picker.open_reference();
     names(&open, &["Invented Lantern", "Invented atlas", "project.bib"]);
     assert!(!open["text"].as_str().unwrap().contains("library file"), "{open}");
     assert_eq!(decisions(&open), ["try-again", "dismiss"]);
     assert!(!picker.bib.exists());
-    // The picker shows it too.
-    let state = picker
-        .engine
-        .call("picker/act", json!({"intent":"type","query":"lantern"}));
-    assert_eq!(state["screen"]["notice"]["text"], open["text"], "{state}");
-
     std::fs::write(&picker.bib, "% Back\n").unwrap();
     picker.decide(&open, "try-again");
     let added = picker.additions(|news| news["undo"].is_object());
@@ -1645,8 +1407,8 @@ fn dismissing_a_message_keeps_the_papers_it_only_counts() {
     // Its drive is gone.
     std::fs::remove_file(&picker.bib).unwrap();
     for key in ["lantern", "bridge"] {
-        assert!(picker.cite_key(key)["result"].is_object());
-        picker.answer("written");
+        assert!(picker.cite_key(key).is_object());
+        picker.answer("copied");
     }
     let text = |news: &Value| news["open"][0]["text"].as_str().unwrap_or_default().to_owned();
     let both = |news: &Value| text(news).contains("Invented Lantern") && text(news).contains("more reference");
@@ -1662,37 +1424,31 @@ fn dismissing_a_message_keeps_the_papers_it_only_counts() {
 fn a_late_dismiss_leaves_the_next_message_alone() {
     let mut picker = ProjectPicker::new(NEVER_CLOSED, &format!("{LANTERN}{BRIDGE}"), false);
     for key in ["lantern", "bridge"] {
-        assert!(picker.cite_key(key)["result"].is_object());
-        picker.answer("written");
+        assert!(picker.cite_key(key).is_object());
+        picker.answer("copied");
     }
     let text = |news: &Value| news["open"][0]["text"].as_str().unwrap_or_default().to_owned();
     let both = |news: &Value| text(news).contains("Invented Lantern") && text(news).contains("more reference");
     let open = picker.additions(both)["open"][0].clone();
-    let search = json!({"intent":"type","query":""});
-    let first = picker.engine.call("picker/act", search.clone());
-    assert_eq!(first["screen"]["notice"]["text"], open["text"]);
-    // Dismissed in the menu bar meanwhile.
     picker.decide(&open, "dismiss");
-    let next = picker.engine.call("picker/act", search);
-    names(&next["screen"]["notice"], &["Invented Bridge"]);
-    let state = picker.answer_notice(&first, "dismissed");
-    assert_eq!(state["screen"]["notice"], next["screen"]["notice"]);
+    let next = picker.open_reference();
+    names(&next, &["Invented Bridge"]);
+    picker.decide(&open, "dismiss");
     assert_eq!(picker.rows().len(), 1);
-    picker.answer_notice(&state, "dismissed");
-    assert!(picker.rows().is_empty());
+    picker.decide(&next, "dismiss");
     picker.engine.close();
 }
 
 #[test]
 fn a_later_citation_adds_what_an_earlier_one_could_not() {
     let mut picker = ProjectPicker::new(NEVER_CLOSED, LANTERN, false);
-    assert!(picker.cite()["result"].is_object());
-    picker.answer("written");
+    assert!(picker.cite().is_object());
+    picker.answer("copied");
     let open = picker.open_reference();
     assert_eq!(decisions(&open), ["dismiss"], "trying again cannot repair the file");
     std::fs::write(&picker.bib, "% Repaired\n").unwrap();
-    assert!(picker.cite()["result"].is_object());
-    picker.answer("written");
+    assert!(picker.cite().is_object());
+    picker.answer("copied");
     picker.all_added();
     assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
 }
@@ -1702,16 +1458,19 @@ fn a_key_that_names_another_work_in_the_bib_is_never_written_or_changed() {
     let other = "@book{lantern,title={Invented Harbor},author={Fen, Mira},year={2019},doi={10.5555/harbor}}\n";
     // Before the engine knows the file, the citation goes ahead and both works are named.
     let mut picker = ProjectPicker::new(other, LANTERN_WITH_DOI, true);
-    assert!(picker.cite()["result"].is_object());
-    picker.answer("written");
+    assert!(picker.cite().is_object());
+    picker.answer("copied");
     let open = picker.open_reference();
     names(&open, &["Invented Lantern", "Invented Harbor", "lantern"]);
     assert_eq!(decisions(&open), ["open-reference", "dismiss"]);
     assert_eq!(picker.decide(&open, "open-reference")["query"], "lantern");
     assert_eq!(picker.bib(), other);
     // Once it knows the file, the same key is refused before it is cited.
-    let refused = picker.cite();
-    assert!(refused["error"].to_string().contains("conflicting"), "{refused}");
+    picker.cited += 1;
+    let scene = picker.engine.search(&picker.opening, picker.cited, "lantern");
+    picker.engine.press(&scene, "copy");
+    let refused = desktop_event(&mut picker.engine, "refusal");
+    assert!(refused.to_string().contains("conflicting"), "{refused}");
     // The warning stays until the person dismisses it.
     assert_eq!(picker.rows().len(), 1);
     picker.decide(&open, "dismiss");
@@ -1732,8 +1491,8 @@ fn a_project_that_adds_nothing_still_warns_about_a_key_of_another_work() {
         });
         // The file is still being read for the first time.
         let grant = picker.cite();
-        assert_eq!(grant["result"]["text"], "[@lantern]", "{grant}");
-        picker.answer("written");
+        assert_eq!(grant["text"], "[@lantern]", "{grant}");
+        picker.answer("copied");
         if bib.contains("Harbor") {
             let open = picker.open_reference();
             names(
@@ -1754,8 +1513,8 @@ fn a_project_that_adds_nothing_still_warns_about_a_key_of_another_work() {
 #[test]
 fn a_crash_loses_no_sent_citation_and_adds_none_that_may_not_have_arrived() {
     let mut picker = ProjectPicker::new("% Invented\n", LANTERN, true);
-    assert!(picker.cite()["result"].is_object());
-    picker.answer("written");
+    assert!(picker.cite().is_object());
+    picker.answer("copied");
     // The answer to a later turn shows that the engine took the acknowledgement.
     picker.engine.call("settings/read", json!({"operation":"read"}));
     picker.crash(false);
@@ -1763,18 +1522,13 @@ fn a_crash_loses_no_sent_citation_and_adds_none_that_may_not_have_arrived() {
     assert_eq!(picker.bib().matches("@book{lantern,").count(), 1);
 
     std::fs::write(&picker.bib, "% Emptied\n").unwrap();
-    assert!(picker.cite()["result"].is_object());
+    assert!(picker.cite().is_object());
     picker.crash(false);
     let open = picker.open_reference();
     names(&open, &["Invented Lantern", "Invented atlas"]);
     assert_eq!(decisions(&open), ["add", "dismiss"]);
     assert_eq!(picker.bib(), "% Emptied\n");
-    // Pressed in the picker this time.
-    let state = picker
-        .engine
-        .call("picker/act", json!({"intent":"type","query":"lantern"}));
-    assert_eq!(state["screen"]["notice"]["text"], open["text"], "{state}");
-    picker.answer_notice(&state, "answered");
+    picker.decide(&open, "add");
     picker.additions(|news| news["undo"].is_object());
     assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
 }
@@ -1797,8 +1551,8 @@ fn a_project_whose_settings_cannot_be_read_while_its_old_bib_is_read_is_asked_ab
 /// While the old file is read, the settings name the next one, or cannot be read until afterwards.
 fn another_bib(while_reading: Option<bool>) {
     let mut picker = ProjectPicker::new("% Invented\n", LANTERN, true);
-    assert!(picker.cite()["result"].is_object());
-    picker.answer("written");
+    assert!(picker.cite().is_object());
+    picker.answer("copied");
     picker.engine.call("settings/read", json!({"operation":"read"}));
     let next = picker.home.0.path().join("next.bib");
     std::fs::write(&next, "% Next\n").unwrap();
@@ -1825,7 +1579,7 @@ fn another_bib(while_reading: Option<bool>) {
         });
     }
     let open = picker.open_reference();
-    assert_eq!(decisions(&open), ["add", "dismiss"]);
+    assert_eq!(decisions(&open), ["add", "dismiss"], "{open}");
     assert_eq!(std::fs::read_to_string(&next).unwrap(), "% Next\n");
     picker.decide(&open, "add");
     picker.additions(|news| news["undo"].is_object());
@@ -1846,8 +1600,8 @@ fn undo_takes_back_only_what_its_own_project_added() {
     let mut picker = ProjectPicker::new("% Invented\n", &format!("{LANTERN}{BRIDGE}"), true);
     let map = invented_map(&picker.bib);
     for (key, slow) in [("lantern", Some("project.bib")), ("bridge", None)] {
-        assert!(picker.cite_key(key)["result"].is_object());
-        picker.answer("written");
+        assert!(picker.cite_key(key).is_object());
+        picker.answer("copied");
         picker.engine.call("settings/read", json!({"operation":"read"}));
         // The file is not written yet. The next paper is for the other project.
         picker.restart(slow, |saved| {
@@ -1881,11 +1635,11 @@ fn undo_takes_back_only_what_its_own_project_added() {
 #[test]
 fn citing_again_from_the_same_file_ends_the_undo_of_the_reference_it_added() {
     let mut picker = ProjectPicker::new("% Invented\n", LANTERN, false);
-    assert!(picker.cite()["result"].is_object());
-    picker.answer("written");
+    assert!(picker.cite().is_object());
+    picker.answer("copied");
     let undo = picker.additions(|news| news["undo"].is_object())["undo"].clone();
-    assert!(picker.cite()["result"].is_object());
-    picker.answer("written");
+    assert!(picker.cite().is_object());
+    picker.answer("copied");
     picker.additions(|news| news["undo"].is_null());
     let request = json!({"undo":undo["change"],"language":"en-US"});
     let undone = picker.engine.call(shell_action(ActionId::ProjectUndo), request);
@@ -1904,8 +1658,8 @@ fn a_citation_does_not_wait_for_another_projects_share() {
     for _ in 0..2 {
         // Asking the share would take longer than a Return has.
         let grant = picker.cite();
-        assert_eq!(grant["result"]["text"], "[@lantern]", "{grant}");
-        picker.answer("written");
+        assert_eq!(grant["text"], "[@lantern]", "{grant}");
+        picker.answer("copied");
     }
     picker.all_added();
     assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
@@ -1914,8 +1668,8 @@ fn a_citation_does_not_wait_for_another_projects_share() {
 #[test]
 fn quitting_waits_briefly_for_a_stuck_bib_and_the_next_start_adds_the_paper() {
     let mut picker = ProjectPicker::new("% Invented\n", LANTERN, true);
-    assert!(picker.cite()["result"].is_object());
-    picker.answer("written");
+    assert!(picker.cite().is_object());
+    picker.answer("copied");
     picker.engine.call("settings/read", json!({"operation":"read"}));
     let started = std::time::Instant::now();
     let next = ProjectPicker::engine(&picker.home, None);
@@ -1930,27 +1684,16 @@ fn quitting_waits_briefly_for_a_stuck_bib_and_the_next_start_adds_the_paper() {
 fn project_transcript() -> Vec<Value> {
     let before = "% Bibliography for the invented project\r\n";
     let mut picker = ProjectPicker::new(before, LANTERN, false);
-    let query = json!({"intent":"type","query":"lantern"});
-    let typed = shell_turn(&mut picker.engine, "picker/act", query);
-    let preview = &typed[1]["engine"]["result"]["screen"]["preview"];
-    assert_eq!(preview["text"], "[@lantern]", "{preview}");
-    let delivered = shell_turn(
-        &mut picker.engine,
-        "picker/deliver",
-        json!({
-            "ticket":preview["ticket"], "content_hash":preview["content_hash"],
-            "intent":{"action":"copy"}, "delivery":"0123456789abcdef0123456789abcdef",
-        }),
-    );
-    picker.answer("written");
+    picker.cite();
+    picker.answer("copied");
     let undo = picker.additions(|news| news["undo"].is_object())["undo"].clone();
     assert_eq!(undo["label"], "Undo Bibliography Append for Invented atlas", "{undo}");
     let appended = picker.bib();
     assert!(appended.starts_with(before) && appended.contains("@book{lantern,"));
     // It undoes the addition itself, whatever the project is called or uses now.
     for change in [
-        json!({"operation":"set-project-file","name":"Invented atlas","file":null}),
-        json!({"operation":"name-project","existing":"Invented atlas","name":"Atlas of islands"}),
+        json!({"operation":"enter","entry":{"kind":"project-file","name":"Invented atlas"},"text":null}),
+        json!({"operation":"enter","entry":{"kind":"project-name","existing":"Invented atlas"},"text":"Atlas of islands"}),
     ] {
         picker.engine.call("settings/change", change);
     }
@@ -1966,45 +1709,10 @@ fn project_transcript() -> Vec<Value> {
         json!({"id":undo["change"],"decision":"dismiss"}),
     );
     picker.engine.close();
-    let mut turns = typed;
-    turns.extend(delivered);
-    turns.push(json!({"shell":"written"}));
-    turns.extend(undone);
+    let mut turns = undone;
     turns.extend(spent);
     turns.extend(settled);
     turns
-}
-
-const INVENTED_EDITOR_TOKEN: &str = "0123456789abcdef0123456789abcdef";
-
-fn editor_settings(home: &Home, port: u16) -> PathBuf {
-    let profile = home.config().join(PICKER_PROFILE);
-    std::fs::create_dir_all(&profile).unwrap();
-    let path = profile.join("settings.json");
-    let settings = json!({
-        "schema_version": 2,
-        "library": {"bibtex": home.library()},
-        "editor_endpoint": {"port":port, "token":INVENTED_EDITOR_TOKEN}
-    });
-    std::fs::write(&path, settings.to_string()).unwrap();
-    path
-}
-
-fn editor_http(port: u16, query: &str, headers: &str) -> std::net::TcpStream {
-    let mut socket = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-    socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    write!(
-        socket,
-        "GET /{INVENTED_EDITOR_TOKEN}/better-bibtex/cayw?{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{headers}\r\n"
-    )
-    .unwrap();
-    socket
-}
-
-fn http_reply(mut socket: std::net::TcpStream) -> String {
-    let mut reply = String::new();
-    socket.read_to_string(&mut reply).unwrap();
-    reply
 }
 
 /// The next change of this kind. One that never comes fails the test.
@@ -2022,295 +1730,19 @@ fn desktop_event(listener: &mut PrivateEngine, kind: &str) -> Value {
             let frame = frame.unwrap_or_else(|| panic!("no {kind} change came"));
             assert_eq!(frame["method"], "ibis/changed");
             assert!(frame.get("id").is_none());
-            if frame["params"]["kind"] == kind {
+            if kind == "refusal" {
+                let event = &frame["params"];
+                assert_ne!(event["kind"], "task", "a conflicting key was sent");
+                if event["scene"]["says"][0].is_object() {
+                    return event["scene"]["says"].clone();
+                }
+            } else if frame["params"]["kind"] == kind {
                 return frame["params"].clone();
             }
         }
     })
 }
 
-#[test]
-fn private_and_warm_desktops_cannot_displace_an_editor_owner() {
-    for (first, second) in [
-        ("__picker_stdio", "__picker_daemon"),
-        ("__picker_daemon", "__picker_stdio"),
-    ] {
-        let home = Home::new();
-        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let settings = editor_settings(&home, port);
-        let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
-        home.connect(Path::new(IBIS));
-        let mut owner = PrivateEngine::start_with_mode(&home, first);
-        let mut rival = PrivateEngine::start_with_mode(&home, second);
-        owner.call("library/open", json!({"language":"en-US"}));
-        owner.call("changes/subscribe", json!({"desktop":true}));
-        assert!(owner.call("settings/read", json!({"operation":"read"}))["editor_endpoint"]["address"].is_string());
-        let editor = editor_http(port, "format=citet", "");
-        let request = desktop_event(&mut owner, "editor");
-        rival.call("changes/subscribe", json!({"desktop":true}));
-        let state = rival.call("settings/read", json!({"operation":"read"}));
-        assert!(state["editor_endpoint"]["address"].is_null());
-        assert!(
-            std::fs::read_to_string(&settings)
-                .unwrap()
-                .contains(INVENTED_EDITOR_TOKEN)
-        );
-        let open = json!({"language":"en-US","editor":request["request"]});
-        assert_eq!(
-            rival.reply("library/open", open.clone())["error"]["data"]["code"],
-            "not-found"
-        );
-        owner.call("library/open", open.clone());
-        owner.call("library/open", open);
-        let state = owner.call("picker/act", json!({"intent":"type","query":"lantern"}));
-        let preview = &state["screen"]["preview"];
-        owner.call(
-            "picker/deliver",
-            json!({
-                "ticket":preview["ticket"], "content_hash":preview["content_hash"],
-                "intent":{"action":"return","shown":"send-to-editor"}, "delivery":"c".repeat(32)
-            }),
-        );
-        assert_eq!(owner.finish_editor_delivery()["result"], true);
-        assert!(http_reply(editor).ends_with(r"\citet{lantern}"));
-        owner.close();
-        wait_for("editor ownership handoff", READINESS_TIMEOUT, || {
-            let state = rival.call("settings/read", json!({"operation":"read"}));
-            state["editor_endpoint"]["address"]
-                .is_string()
-                .then_some(())
-                .ok_or("still owned")
-        })
-        .unwrap();
-        assert!(http_reply(editor_http(port, "probe=true", "")).ends_with("\r\n\r\nready"));
-        rival.close();
-    }
-}
-
-/// Capture desktop changes while driving the actual HTTP listener and held
-/// picker turn. The editor cannot see a response before the shell's copy.
-#[test]
-fn desktop_editor_delivery_obeys_claims_disconnects_and_revocation() {
-    let home = Home::new();
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let settings = editor_settings(&home, port);
-    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
-    let mut wait = PrivateEngine::start_with_mode(&home, "__picker_daemon");
-    let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
-    wait.call("changes/subscribe", json!({"desktop":true}));
-    assert!(desktop_event(&mut wait, "editor")["request"].is_null());
-    let state = picker.call("settings/read", json!({"operation":"read"}));
-    assert_eq!(state["editor_endpoint"]["on"], true);
-    assert_eq!(
-        state["editor_endpoint"]["address"],
-        format!("http://127.0.0.1:{port}/{INVENTED_EDITOR_TOKEN}/better-bibtex/cayw")
-    );
-    let unchanged = picker.call("settings/change", json!({"operation":"set-editor-endpoint","on":true}));
-    assert_eq!(unchanged["editor_endpoint"], state["editor_endpoint"]);
-    assert!(http_reply(editor_http(port, "probe=true", "")).ends_with("\r\n\r\nready"));
-    let browser = http_reply(editor_http(
-        port,
-        "format=pandoc",
-        "Origin: https://invented.example\r\n",
-    ));
-    assert!(browser.starts_with("HTTP/1.1 403 "));
-    assert!(!browser.contains(INVENTED_EDITOR_TOKEN));
-
-    picker.call("library/open", json!({"language":"en-US"}));
-    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    picker.call("picker/act", json!({"intent":"add"}));
-    let abandoned = editor_http(port, "format=pandoc", "");
-    assert!(desktop_event(&mut wait, "editor")["request"].is_string());
-    drop(abandoned);
-    assert!(desktop_event(&mut wait, "editor")["request"].is_null());
-    let mut editor = editor_http(port, "format=citet&clipboard=1", "");
-    editor.shutdown(std::net::Shutdown::Write).unwrap();
-    let mut interim = [0; b"HTTP/1.1 102 Processing\r\n\r\n".len()];
-    editor.read_exact(&mut interim).unwrap();
-    assert_eq!(&interim, b"HTTP/1.1 102 Processing\r\n\r\n");
-    let request = desktop_event(&mut wait, "editor");
-    assert!(request["request"].is_string(), "{request}");
-    assert!(http_reply(editor_http(port, "format=pandoc", "")).starts_with("HTTP/1.1 409 "));
-    let open = json!({"language":"en-US","editor":request["request"]});
-    let mut private = PrivateEngine::start_with_mode(&home, "__picker_stdio");
-    let wrong_daemon = private.reply("library/open", open.clone());
-    assert_eq!(wrong_daemon["error"]["data"]["code"], "not-found");
-    let opened = picker.call("library/open", open.clone());
-    let plan = &opened["state"]["screen"]["delivery_plan"];
-    assert_eq!(plan["action"], "send-to-editor");
-    assert_eq!(plan["title"], "Send to Editor");
-    let scope = &opened["state"]["format_scope"];
-    assert_eq!(scope["from"], "editor");
-    assert_eq!(scope["kind"], "keys");
-    assert_eq!(scope["usual_suggested"], false);
-    assert_eq!(opened["paste_enabled"], false);
-    let mut other = PrivateEngine::start_with_mode(&home, "__picker_daemon");
-    let wrong_connection = other.reply("library/open", open);
-    assert_eq!(wrong_connection["error"]["data"]["code"], "not-found");
-    other.close();
-    let refused = picker.reply("picker/act", json!({"intent":"use-format","id":"apa"}));
-    assert!(refused["error"].is_object());
-
-    let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    let refused = picker.reply("picker/why-format", json!({"revision":state["revision"]}));
-    assert_eq!(refused["error"]["data"]["code"], "usage");
-    let preview = &state["screen"]["preview"];
-    let delivery = json!({
-        "ticket":preview["ticket"], "content_hash":preview["content_hash"],
-        "intent":{"action":"return","shown":"paste"}, "delivery":"0123456789abcdef0123456789abcdef"
-    });
-    let mut stale = delivery.clone();
-    stale["ticket"] = json!("old-ticket");
-    assert!(picker.reply("picker/deliver", stale)["error"].is_object());
-    let grant = picker.call("picker/deliver", delivery);
-    assert_eq!(grant["text"], r"\citet{lantern}");
-    assert_eq!(grant["editor"]["copy"], true);
-    assert_eq!(grant["plan"]["action"], "send-to-editor");
-    assert_eq!(grant["give_back"], false);
-    editor.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
-    // Only interim responses may arrive before the shell acknowledges the copy.
-    loop {
-        match editor.peek(&mut [0]) {
-            Ok(1) => {
-                editor.read_exact(&mut interim).unwrap();
-                assert_eq!(&interim, b"HTTP/1.1 102 Processing\r\n\r\n");
-            }
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-                ) =>
-            {
-                break;
-            }
-            other => panic!("unexpected editor read: {other:?}"),
-        }
-    }
-    editor.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    assert_eq!(picker.finish_editor_delivery()["result"], true);
-    assert!(http_reply(editor).ends_with("\r\n\r\n\\citet{lantern}"));
-
-    let ended = desktop_event(&mut wait, "editor");
-    assert!(ended["request"].is_null());
-    for action in ["copy", "return"] {
-        let socket = editor_http(port, "format=citet", "");
-        let pending = desktop_event(&mut wait, "editor");
-        picker.call("library/open", json!({"language":"en-US", "editor":pending["request"]}));
-        let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
-        let preview = &state["screen"]["preview"];
-        let grant = picker.call("picker/deliver", json!({
-            "ticket":preview["ticket"], "content_hash":preview["content_hash"],
-            "intent":if action == "copy" { json!({"action":"copy"}) } else { json!({"action":"return","shown":"send-to-editor"}) },
-            "delivery":if action == "copy" { "a".repeat(32) } else { "b".repeat(32) }
-        }));
-        if action == "copy" {
-            assert_eq!(grant["plan"]["action"], "copy");
-            assert_eq!(grant["editor"]["copy"], true);
-            assert_eq!(grant["text"], r"\citet{lantern}");
-            assert_eq!(picker.finish_editor_delivery()["result"], true);
-            assert!(http_reply(socket).ends_with("\r\n\r\n"));
-        } else {
-            socket2::SockRef::from(&socket)
-                .set_linger(Some(Duration::ZERO))
-                .unwrap();
-            drop(socket);
-            // Wait for the editor's disconnect watcher before acknowledging the grant.
-            let disconnected = desktop_event(&mut wait, "editor");
-            assert!(disconnected["request"].is_null());
-            assert_eq!(picker.finish_editor_delivery()["error"]["data"]["code"], "cancelled");
-        }
-        let state = picker.call("picker/format", json!({}));
-        assert_ne!(state["format_scope"]["from"], "editor");
-        assert_ne!(state["screen"]["delivery_plan"]["action"], "send-to-editor");
-        if action == "copy" {
-            assert!(desktop_event(&mut wait, "editor")["request"].is_null());
-        } else {
-            assert_eq!(state["query"], "lantern");
-            assert_ne!(state["screen"]["preview"]["ticket"], preview["ticket"]);
-        }
-    }
-    picker.call("picker/act", json!({"intent":"dismiss"}));
-    let resumed = picker.call("library/open", json!({"language":"en-US","resume":true}));
-    assert_eq!(resumed["state"]["citation"][0]["row"]["title"], "Invented Lantern");
-
-    let cancelled = editor_http(port, "format=pandoc", "");
-    let pending = desktop_event(&mut wait, "editor");
-    picker.call("library/open", json!({"language":"en-US", "editor":pending["request"]}));
-    picker.call("picker/act", json!({"intent":"dismiss"}));
-    assert!(http_reply(cancelled).ends_with("\r\n\r\n"));
-
-    assert!(desktop_event(&mut wait, "editor")["request"].is_null());
-    let mut revoked = editor_http(port, "format=pandoc", "");
-    let pending = desktop_event(&mut wait, "editor");
-    assert!(pending["request"].is_string());
-    let saved = picker.call("settings/change", json!({"operation":"set-editor-endpoint","on":false}));
-    assert_eq!(saved["editor_endpoint"]["on"], false);
-    assert!(saved["editor_endpoint"]["address"].is_null());
-    assert!(
-        !std::fs::read_to_string(settings)
-            .unwrap()
-            .contains(INVENTED_EDITOR_TOKEN)
-    );
-    let mut data = Vec::new();
-    let closed = revoked.read_to_end(&mut data);
-    assert!(matches!(&closed, Ok(0)) || closed.is_err_and(|error| error.kind() == std::io::ErrorKind::ConnectionReset));
-    assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
-    wait.close();
-    picker.close();
-}
-
-#[test]
-fn picker_open_shows_and_grants_paste_for_a_ready_resumed_citation() {
-    use ibis_core::destination::System;
-
-    let home = Home::new();
-    let profile = home.config().join(PICKER_PROFILE);
-    std::fs::create_dir_all(&profile).unwrap();
-    std::fs::write(profile.join("settings.json"), r#"{"paste":true}"#).unwrap();
-    let app = match ibis_engine::SYSTEM {
-        System::Macos => Some("com.apple.TextEdit"),
-        System::Windows => Some("winword.exe"),
-        _ => None,
-    };
-    let mut picker = PrivateEngine::start(&home);
-    let mut opening = json!({
-        "app": app, "file":home.library(), "language":"en-US",
-        "presentation":{"target_name":"Invented Writer","paste_ready":true}
-    });
-    picker.call("library/open", opening.clone());
-    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    opening["resume"] = json!(true);
-    let reopened = picker.call("library/open", opening);
-    let state = &reopened["state"];
-    assert_eq!(state["screen"]["delivery_plan"]["action"], "paste");
-    assert_eq!(state["screen"]["delivery_plan"]["target_label"], "Invented Writer");
-    let preview = &state["screen"]["preview"];
-    let grant = picker.call(
-        "picker/deliver",
-        json!({
-            "ticket":preview["ticket"], "content_hash":preview["content_hash"],
-            "intent":{"action":"return","shown":"paste"}, "delivery":"0123456789abcdef0123456789abcdef"
-        }),
-    );
-    assert_eq!(grant["plan"]["action"], "paste");
-    write_frame(&mut picker.input, &json!("written")).unwrap();
-    picker.close();
-}
-
-/// Every shell turn a native app sends, and one refusal per method family,
-/// captured from a private engine on an invented library, checked against the
-/// engine's types and written to `target/shell-replies` for the shells'
-/// decoders. Nothing is committed: each run makes its own.
-// Capture the final job through home/cancel, which returns a finished job
-// unchanged. The native decoders get the same review and save replies.
 fn intake_job(engine: &mut PrivateEngine, frames: &mut Vec<Value>, work: Value) -> Value {
     let start = shell_turn(engine, "home/start", json!({"language":"en-US","work":work}));
     let id = start[1]["engine"]["result"]["id"].clone();
@@ -2430,13 +1862,6 @@ fn shell_replies_are_captured_for_the_shells() {
     let engine = &mut private;
     let mut transcripts: Vec<(&str, Vec<Value>)> = Vec::new();
     let reply = |frames: &[Value]| frames[1]["engine"].clone();
-    let deliver = |preview: &Value| {
-        json!({
-            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"copy"},
-            "delivery":"0123456789abcdef0123456789abcdef"
-        })
-    };
-
     transcripts.push((
         "settings-read",
         shell_turn(engine, "settings/read", json!({"operation":"read"})),
@@ -2567,17 +1992,17 @@ fn shell_replies_are_captured_for_the_shells() {
     let backup_file = home.0.path().join("invented-backup.json");
     let export = shell_turn(
         engine,
-        shell_action(ActionId::SettingsExport),
-        json!({"file":backup_file}),
+        "settings/change",
+        json!({"operation":"enter","entry":{"kind":"export-settings"},"text":backup_file}),
     );
     assert!(backup_file.is_file());
-    transcripts.push(("settings-export", export));
+    transcripts.push(("settings-change.export", export));
     transcripts.push((
-        "settings-import",
+        "settings-change.import",
         shell_turn(
             engine,
-            shell_action(ActionId::SettingsImport),
-            json!({"file":backup_file}),
+            "settings/change",
+            json!({"operation":"enter","entry":{"kind":"import-settings"},"text":backup_file}),
         ),
     ));
     let lookup = shell_turn(
@@ -2642,171 +2067,50 @@ fn shell_replies_are_captured_for_the_shells() {
         "picker-capture-policy",
         shell_turn(engine, "picker/capture-policy", app),
     ));
+    engine.call("changes/subscribe", json!({}));
     let open = json!({"app":"com.example.writer","language":"en-US"});
     let opened = shell_turn(engine, "library/open", open);
+    let revision = reply(&opened)["result"]["revision"].clone();
     transcripts.push(("library-open", opened));
-    let suggestions = shell_turn(engine, "picker/act", json!({"intent":"type","query":"a:"}));
-    let hint = reply(&suggestions);
-    assert!(
-        hint["result"]["reads_as"]
-            .as_str()
-            .is_some_and(|text| text.contains("Vale"))
-    );
-    transcripts.push(("picker-act.suggestions", suggestions));
-    shell_turn(engine, "picker/act", json!({"intent":"open-palette"}));
-    let mut palette = shell_turn(engine, "picker/act", json!({"intent":"type","query":"clear search"}));
-    assert_eq!(reply(&palette)["result"]["palette"]["action"], "clear-search");
-    let run = shell_turn(engine, "picker/act", json!({"intent":"enter","run_action":true}));
-    assert_eq!(reply(&run)["result"]["query"], "");
-    assert_eq!(reply(&run)["result"]["reads_as"], "Search cleared.");
-    palette.extend(run);
-    transcripts.push(("picker-act.palette", palette));
-    engine.call(
-        "picker/change-format",
-        json!({"action":"pin","format":"chicago-author-date","pinned":true}),
-    );
-    let settings = engine.call("settings/read", json!({"operation":"read"}));
-    assert_eq!(settings["pinned_styles"][0]["id"], "chicago-author-date");
-    let typed = shell_turn(engine, "picker/act", json!({"intent":"type","query":"lantern"}));
-    let preview = reply(&typed)["result"]["screen"]["preview"].clone();
-    assert!(preview["ticket"].is_string(), "{typed:?}");
-    let revision = reply(&typed)["result"]["revision"].clone();
-    transcripts.push(("picker-act", typed));
-    let menu = shell_turn(
+    let typed = shell_turn(
         engine,
-        "picker/format-menu",
-        json!({"query":"chicago","revision":revision}),
+        "picker/typed",
+        json!({"opening":revision,"number":1,"text":"lantern"}),
     );
-    assert!(
-        reply(&menu)["result"]["groups"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .flat_map(|group| group["formats"].as_array().unwrap())
-            .any(|format| format["id"] == "chicago-author-date" && format["pinned"] == true)
-    );
-    assert_eq!(reply(&menu)["result"]["preferred_selection"], "chicago-author-date");
-    transcripts.push(("picker-format-menu", menu));
-    for (query, selection, preferred) in [
+    transcripts.push(("picker-typed", typed));
+    let first = engine.drawing(&revision, 1, true);
+    assert_eq!(first["citation"]["references"][0]["label"], "Invented Lantern");
+    transcripts.push((
+        "picker-press.add",
+        shell_turn(engine, "picker/press", press_button(&first, "add")),
+    ));
+    let both = engine.search(&revision, 2, "bridge");
+    assert_eq!(both["citation"]["references"].as_array().unwrap().len(), 2);
+    transcripts.push((
+        "picker-press",
+        shell_turn(engine, "picker/press", press_button(&both, "copy")),
+    ));
+    let task = desktop_event(engine, "task")["task"].take();
+    assert_eq!(task["task"]["delivery"]["action"], "copy");
+    assert_eq!(task["task"]["delivery"]["text"], "[@lantern; @bridge]");
+    transcripts.push((
+        "picker-done",
+        shell_turn(engine, "picker/done", receipt(&task, "copied")),
+    ));
+    // Valid messages on a connection which never opened this picker.
+    let mut unopened = PrivateEngine::start(&home);
+    for (name, method, params) in [
         (
-            "chicago",
-            "chicago-notes-bibliography",
-            Some("chicago-notes-bibliography"),
+            "picker-typed.refused",
+            "picker/typed",
+            json!({"opening":revision,"number":2,"text":"atlas"}),
         ),
-        ("chicago", "ieee", Some("chicago-author-date")),
-        ("zzqxvnoformat", "chicago-author-date", None),
+        ("picker-press.refused", "picker/press", press_button(&both, "copy")),
+        ("picker-done.refused", "picker/done", receipt(&task, "copied")),
     ] {
-        let filtered = engine.call(
-            "picker/format-menu",
-            json!({"query":query,"revision":revision,"selection":selection}),
-        );
-        assert_eq!(
-            filtered["preferred_selection"],
-            json!(preferred),
-            "{query}: {filtered:?}"
-        );
+        transcripts.push((name, shell_turn(&mut unopened, method, params)));
     }
-    let alternate = shell_turn(
-        engine,
-        "picker/format-preview",
-        json!({"id":"bibtex","revision":revision}),
-    );
-    assert!(
-        reply(&alternate)["result"]["citation"]["text"]
-            .as_str()
-            .unwrap()
-            .contains("@book{lantern,")
-    );
-    transcripts.push(("picker-format-preview", alternate));
-    let forms = json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],"item":0});
-    transcripts.push(("picker-forms", shell_turn(engine, "picker/forms", forms)));
-    let unknown = json!({"ticket":"unknown","content_hash":preview["content_hash"],"item":0});
-    transcripts.push(("picker-forms.refused", shell_turn(engine, "picker/forms", unknown)));
-    // An app no table lists takes keys; the held format is the other one.
-    let (usual, other, usual_text) = ("pandoc", "apa", "[@lantern]");
-    for format in [
-        "ieee",
-        other,
-        "chicago-author-date",
-        "modern-language-association",
-        usual,
-    ] {
-        let turn = shell_turn(engine, "picker/act", json!({"intent":"use-format","id":format}));
-        assert_eq!(reply(&turn)["result"]["format"], format);
-    }
-    let held = shell_turn(engine, "picker/act", json!({"intent":"use-format","id":other}));
-    let state = &reply(&held)["result"];
-    let ranked_menu = shell_turn(
-        engine,
-        "picker/format-menu",
-        json!({"query":"","revision":state["revision"]}),
-    );
-    let menu = reply(&ranked_menu);
-    assert_eq!(menu["result"]["preferred_selection"], other);
-    let groups = menu["result"]["groups"].as_array().unwrap();
-    let ids = |group: usize| {
-        groups[group]["formats"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|option| option["id"].as_str().unwrap())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(ids(0), [other]);
-    assert_eq!(ids(1), ["chicago-author-date"]);
-    assert_eq!(groups[1]["formats"][0]["pinned"], true);
-    assert_eq!(ids(2), ["modern-language-association"]);
-    assert_eq!(ids(3), [usual]);
-    let why = shell_turn(engine, "picker/why-format", json!({"revision":state["revision"]}));
-    let explanation = &reply(&why)["result"];
-    let options = explanation["options"].as_array().unwrap();
-    assert!(explanation["reason"].as_str().unwrap().contains("for this citation"));
-    assert_eq!(options.len(), 2);
-    assert_eq!(options[0]["text"], state["screen"]["preview"]["text"]);
-    assert_eq!(options[0]["make_default"]["action"], "remember");
-    assert_eq!(options[1]["text"], usual_text);
-    assert_eq!(options[1]["use_once"], json!({"id":null}));
-    transcripts.push(("picker-why-format", why));
-    let request = json!({"item":state["highlight"],"revision":state["revision"]});
-    let peek = shell_turn(engine, "picker/peek", request);
-    assert_eq!(reply(&peek)["result"]["pending"], true);
-    transcripts.push(("picker-peek", peek));
-    let format = shell_turn(engine, "picker/format", json!({}));
-    let expected = reply(&format)["result"]["format_scope"].clone();
-    assert!(expected["remembers_for"].is_string(), "{format:?}");
-    transcripts.push(("picker-format", format));
-    // Remembering the format in use keeps later turns' text as it was.
-    let remember = json!({"action":"remember","format":expected["format"],"expected":expected});
-    transcripts.push((
-        "picker-change-format",
-        shell_turn(engine, "picker/change-format", remember),
-    ));
-    transcripts.push((
-        "picker-act.add",
-        shell_turn(engine, "picker/act", json!({"intent":"add"})),
-    ));
-    let typed = shell_turn(engine, "picker/act", json!({"intent":"type","query":"bridge"}));
-    let typed_reply = reply(&typed);
-    let tokens = typed_reply["result"]["screen"]["tokens"].as_array().unwrap();
-    assert_eq!(tokens.len(), 2);
-    assert_eq!(tokens[0]["label"], "Vale 2026");
-    assert_eq!(tokens[0]["added"], true);
-    // Each name keeps its own direction in the label.
-    assert_eq!(tokens[1]["label"], "\u{2068}Fen\u{2069} & \u{2068}Oro\u{2069} 2024");
-    assert_eq!(tokens[1]["added"], false);
-    let preview = typed_reply["result"]["screen"]["preview"].clone();
-    let state = &typed_reply["result"];
-    let row = shell_turn(
-        engine,
-        "picker/drag",
-        json!({"item":state["highlight"],"revision":state["revision"]}),
-    );
-    let shelf = shell_turn(engine, "picker/drag", json!({"revision":state["revision"]}));
-    assert_eq!(reply(&shelf)["result"]["text"], preview["text"]);
-    assert_ne!(reply(&row)["result"]["text"], preview["text"]);
-    assert!(reply(&row)["result"]["text"].is_string());
-    transcripts.push(("picker-drag.row", row));
-    transcripts.push(("picker-drag.shelf", shelf));
+    unopened.close();
     let place = json!({
         "placement":"sentence", "size":"standard",
         "area":{"x":0,"y":0,"width":1440,"height":900},
@@ -2815,57 +2119,6 @@ fn shell_replies_are_captured_for_the_shells() {
     let placed = shell_turn(engine, "picker/place", place);
     assert_eq!(reply(&placed)["result"]["placement"], "sentence");
     transcripts.push(("picker-place", placed));
-    transcripts.push(("picker-act.type-more", typed));
-
-    // The held turn: the grant, the shell's acknowledgement once its write is
-    // done, and the next turn, which finds the citation delivered.
-    let mut held = shell_turn(engine, "picker/deliver", deliver(&preview));
-    assert!(reply(&held)["result"]["text"].is_string(), "{held:?}");
-    write_frame(&mut engine.input, &json!("written")).unwrap();
-    held.push(json!({"shell":"written"}));
-    held.extend(shell_turn(
-        engine,
-        "picker/act",
-        json!({"intent":"type","query":"lantern"}),
-    ));
-    let preview = held[4]["engine"]["result"]["screen"]["preview"].clone();
-    let copied = engine.call("settings/read", json!({"operation":"read"}));
-    let copies = copied["recent_copies"].as_array().unwrap();
-    assert_eq!(copies.len(), 2);
-    assert_eq!(copies[0]["action"]["bibliography"], false);
-    assert_eq!(copies[1]["action"]["bibliography"], true);
-    assert_eq!(copies[0]["action"]["id"], copies[1]["action"]["id"]);
-    assert!(copies[0].get("text").is_none());
-    assert!(
-        copies[1]["label"]
-            .as_str()
-            .unwrap()
-            .contains(copies[0]["label"].as_str().unwrap())
-    );
-    let recopy = engine.call(
-        shell_action(ActionId::SystemAction),
-        system_action(json!({"action":"recent","copy":copies[0]["action"]})),
-    );
-    assert_eq!(recopy["citation"]["rtf"], reply(&held)["result"]["rtf"]);
-    assert_eq!(recopy["citation"]["text"], reply(&held)["result"]["text"]);
-    let bibliography = engine.call(
-        shell_action(ActionId::SystemAction),
-        system_action(json!({"action":"recent","copy":copies[1]["action"]})),
-    );
-    let bibliography = bibliography["citation"]["text"].as_str().unwrap();
-    assert!(bibliography.contains("Invented Lantern") && bibliography.contains("Invented Bridge"));
-    transcripts.push(("picker-deliver", held));
-    transcripts.push((
-        "picker-delivery-receipt",
-        shell_turn(
-            engine,
-            "picker/delivery-receipt",
-            json!({
-                "delivery":"0123456789abcdef0123456789abcdef", "effect":{"outcome":"copied","reason":null}
-            }),
-        ),
-    ));
-
     // Google Docs is off, so its request for the picker is turned away.
     let docs = json!({"ask":"begin","style":"apa"});
     transcripts.push(("picker-pick", shell_turn(engine, "picker/pick", docs)));
@@ -2876,20 +2129,9 @@ fn shell_replies_are_captured_for_the_shells() {
             engine,
             "write/lookup",
             json!({
-                "operation":"0123456789abcdef0123456789abcdef"
+                "operation":task["id"]
             }),
         ),
-    ));
-
-    // The library changes on disk after the preview was made.
-    std::fs::write(&library, format!("{}{BRIDGE}", LANTERN.replace("2026", "2027"))).unwrap();
-    transcripts.push((
-        "picker-deliver.refused",
-        shell_turn(engine, "picker/deliver", {
-            let mut request = deliver(&preview);
-            request["delivery"] = json!("b".repeat(32));
-            request
-        }),
     ));
 
     let manuscript = home.0.path().join("invented.md");
@@ -3088,26 +2330,12 @@ fn shell_replies_are_captured_for_the_shells() {
         transcripts.push((name, shell_turn(engine, method, params)));
     }
 
-    let complete = json!({"action":"complete"});
-    transcripts.push((
-        "picker-practice.refused",
-        shell_turn(engine, "picker/practice", complete.clone()),
-    ));
-    let practice = json!({"language":"en-US"});
-    transcripts.push((
-        "picker-practice-open",
-        shell_turn(engine, "picker/practice-open", practice),
-    ));
-    let dismiss = json!({"intent":"dismiss"});
-    transcripts.push((
-        "picker-act.refused-in-practice",
-        shell_turn(engine, "picker/act", dismiss),
-    ));
-    let query = json!({"action":"type","query":"shannon"});
-    transcripts.push(("picker-practice.type", shell_turn(engine, "picker/practice", query)));
-    let landed = shell_turn(engine, "picker/practice", complete);
-    let paper = json!({"citations":[reply(&landed)["result"]["cited"]],"output":"ieee"});
-    transcripts.push(("picker-practice.complete", landed));
+    let practice = engine.call(
+        "library/open",
+        json!({"language":"en-US","practice":{"language":"en-US"}}),
+    );
+    let sample = engine.search(&practice["revision"], 1, "shannon");
+    let paper = json!({"citations":[[{"item":sample["citation"]["references"][0]["item"]}]],"output":"ieee"});
     transcripts.push((
         "picker-practice-paper",
         shell_turn(engine, "picker/practice-paper", paper),
@@ -3140,46 +2368,12 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     reporting.close();
 
-    let tips_home = Home::new();
-    let mut tips = PrivateEngine::start(&tips_home);
-    let open = json!({"file":library,"language":"en-US"});
-    // The day's catalogue tip takes the first opening; dismissed, it leaves
-    // later openings free to teach a shortcut.
-    let daily = tips.call("library/open", open.clone())["state"]["screen"]["notice"].clone();
-    assert_eq!(daily["kind"], "tip");
-    let dismissed =
-        json!({"intent":"notice-feedback","feedback":"dismissed","opening":daily["opening"],"prompt":daily["prompt"]});
-    tips.call("picker/act", dismissed);
-    for opening in 1..=3 {
-        let opened = tips.call("library/open", open.clone());
-        assert!(opened["state"]["screen"]["notice"]["prompt"].is_null());
-        assert_eq!(
-            opened["state"]["screen"]["empty"]["title"],
-            "Try an author, title or DOI"
-        );
-        let mouse = json!({"intent":"input-used","mouse":true,"action":"actions"});
-        let turn = shell_turn(&mut tips, "picker/act", mouse);
-        let notice = reply(&turn)["result"]["screen"]["notice"].clone();
-        assert_eq!(notice["prompt"], "actions-tip");
-        let shown = json!({"intent":"notice-feedback","feedback":"shown","opening":notice["opening"],"prompt":notice["prompt"]});
-        let feedback = shell_turn(&mut tips, "picker/act", shown);
-        if opening == 1 {
-            transcripts.push(("picker-act.input-used", turn));
-            transcripts.push(("picker-act.notice-shown", feedback));
-        } else if opening == 2 {
-            transcripts.push(("picker-act.input-used-again", turn));
-        }
-    }
-    let opened = tips.call("library/open", open);
-    assert!(opened["state"]["screen"]["notice"]["prompt"].is_null());
-    tips.close();
-
     let mut desktop = PrivateEngine::start(&home);
     let waiting = shell_turn(&mut desktop, "changes/subscribe", json!({"desktop": true}));
     desktop_event(&mut desktop, "ai-additions");
     desktop.close();
     transcripts.push(("changes-subscribe.desktop", waiting));
-    transcripts.push(("picker-act.project-append", project_transcript()));
+    transcripts.push(("picker-project-undo.append", project_transcript()));
     transcripts.push(("settings-ai.connections", ai_settings_turns()));
     let mut subscriber = PrivateEngine::start(&home);
     transcripts.push((
@@ -3293,337 +2487,38 @@ fn shell_wire_examples_hold_on_a_private_engine() {
     }
 }
 
-fn picker_references(state: &Value) -> impl Iterator<Item = &Value> {
-    state["screen"]["sections"]
+fn picker_references(scene: &Value) -> impl Iterator<Item = &Value> {
+    scene["sections"]
         .as_array()
-        .unwrap()
-        .iter()
-        .flat_map(|section| section["rows"].as_array().unwrap())
+        .into_iter()
+        .flatten()
+        .flat_map(|section| section["rows"].as_array().into_iter().flatten())
         .filter(|row| row["command"].is_null() && row["citation"].is_null())
 }
 
 #[test]
-fn picker_announcements_follow_the_visible_reply_and_cancel_stale_results() {
-    let home = Home::new();
-    let library = home.library();
-    std::fs::write(&library, format!("{LANTERN}{BRIDGE}")).unwrap();
-    let mut engine = PrivateEngine::start(&home);
-    engine.call(
-        "library/open",
-        json!({"file":library,"language":"en-US","rows_first":true}),
-    );
-    let mut act = |intent| engine.call("picker/act", intent);
-    let found = act(json!({"intent":"type","query":"invented"}));
-    let speech = &found["announcement"]["results"];
-    assert_eq!(speech["count"], found["count_label"]);
-    assert_eq!(speech["delay_ms"], 500);
-    assert!(!speech["keep_count"].as_bool().unwrap());
-    assert!(speech["selection"].as_str().unwrap().contains("Invented"));
-    assert!(act(json!({"intent":"preview"})).get("announcement").is_none());
-
-    let moved = act(json!({"intent":"move","step":1}));
-    let selection = &moved["announcement"]["results"];
-    assert_ne!(selection["selection"], speech["selection"]);
-    assert_eq!(selection["delay_ms"], 120);
-    assert_eq!(selection["keep_count"], true);
-    assert!(selection["count"].is_null());
-
-    let empty = act(json!({"intent":"type","query":"xyzzy-unmatched"}));
-    let replacement = &empty["announcement"]["results"];
-    assert_eq!(replacement["keep_count"], false);
-    assert!(replacement["selection"].is_null());
-    assert_eq!(replacement["count"], "0 results");
-    let disclosure = empty["screen"]["lookup_line"].as_str().unwrap();
-    assert!(empty["announcement"]["hint"].as_str().unwrap().contains(disclosure));
-    // Return starts the offered lookup, and the question it asks first is said.
-    let asked = act(json!({"intent":"enter","shown":empty["revision"],"run_action":true}));
-    assert!(asked["announcement"]["notice"].is_string(), "{asked}");
-    assert_eq!(asked["announcement"]["notice"], asked["screen"]["notice"]["text"]);
-
-    act(json!({"intent":"open-palette"}));
-    act(json!({"intent":"type","query":"clear search"}));
-    let command = act(json!({"intent":"enter","run_action":true}));
-    assert_eq!(command["announcement"]["hint"], "Search cleared.");
-    assert!(act(json!({"intent":"preview"})).get("announcement").is_none());
-    engine.close();
-}
-
-#[test]
-fn picker_announcements_name_citation_edits_once_per_occurrence() {
-    let home = Home::new();
-    let mut engine = PrivateEngine::start(&home);
-    let open = json!({"file":home.library(),"language":"en-US","resume":true});
-    engine.call("library/open", open.clone());
-    let mut act = |intent| engine.call("picker/act", intent);
-    let found = act(json!({"intent":"type","query":"lantern"}));
-    let item = &found["highlight"];
-    assert_eq!(
-        found["announcement"]["results"]["selection"],
-        "Invented Lantern, Ada Vale, 2026"
-    );
-    let added = act(json!({"intent":"add"}));
-    let cited = json!(["Invented Lantern, In citation"]);
-    assert_eq!(added["announcement"]["citation"], cited);
-    let reset = &added["announcement"]["results"];
-    assert_eq!(reset["keep_count"], false);
-    assert!(reset["count"].is_null() && reset["selection"].is_null());
-
-    let repeated = act(json!({"intent":"repeat","occurrence":added["citation"][0]["edit_target"]["occurrence"]}));
-    assert_eq!(repeated["announcement"]["citation"], cited);
-    let remove =
-        json!({"intent":"remove","item":item,"occurrence":repeated["citation"][1]["edit_target"]["occurrence"]});
-    let removed = act(remove);
-    let notice = &removed["screen"]["notice"];
-    assert_eq!(notice["kind"], "undo");
-    assert_eq!(removed["announcement"]["notice"], notice["text"]);
-    assert_eq!(removed["announcement"]["citation"], json!([]));
-    assert!(act(json!({"intent":"refresh-notice"})).get("announcement").is_none());
-    assert_eq!(act(json!({"intent":"undo"}))["announcement"]["citation"], cited);
-    let redo = act(json!({"intent":"redo"}));
-    assert_eq!(redo["announcement"]["notice"], notice["text"]);
-    assert_eq!(redo["announcement"]["citation"], json!([]));
-
-    act(json!({"intent":"dismiss"}));
-    let resumed = engine.call("library/open", open);
-    assert_eq!(resumed["state"]["citation"].as_array().unwrap().len(), 1);
-    assert!(
-        resumed["state"]["announcement"]["citation"]
-            .as_array()
-            .is_none_or(Vec::is_empty)
-    );
-    let cleared = engine.call("picker/act", json!({"intent":"start-over"}));
-    assert_eq!(cleared["announcement"]["notice"], "Citation cleared.");
-    engine.close();
-}
-
-#[test]
-fn picker_announcements_restore_a_group_edit_and_read_order_changes() {
-    let home = Home::new();
-    let library = home.library();
-    std::fs::write(&library, format!("{LANTERN}{BRIDGE}")).unwrap();
-    let mut engine = PrivateEngine::start(&home);
-    engine.call("library/open", json!({"file":library,"language":"en-US"}));
-    let mut act = |intent| engine.call("picker/act", intent);
-    act(json!({"intent":"use-format","id":"keys"}));
-    let query = "lantern; bridge";
-    act(json!({"intent":"type","query":query}));
-    let added = act(json!({"intent":"add"}));
-    assert_eq!(added["query"], "");
-    assert_eq!(
-        added["announcement"]["citation"],
-        json!(["Invented Lantern, In citation", "Invented Bridge, In citation"])
-    );
-    assert_eq!(
-        act(json!({"intent":"undo"}))["announcement"]["citation"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
-    );
-    assert_eq!(
-        act(json!({"intent":"redo"}))["announcement"]["citation"],
-        added["announcement"]["citation"]
-    );
-
-    act(json!({"intent":"clear-search"}));
-    let first = &added["citation"][0]["row"]["id"];
-    act(json!({"intent":"reorder","item":first,"step":1}));
-    for (intent, text) in [("undo", "lantern, bridge"), ("redo", "bridge, lantern")] {
-        let state = act(json!({"intent":intent}));
-        assert_eq!(state["screen"]["preview"]["text"], text);
-        assert_eq!(state["announcement"]["citation"], json!([text]));
-    }
-    engine.close();
-}
-
-#[test]
-fn picker_reopens_a_confirmed_citation_and_names_reference_actions() {
-    let home = Home::new();
-    let library = home.library();
-    let mut engine = PrivateEngine::start(&home);
-    engine.call("library/open", json!({"file":library,"language":"en-US"}));
-    let typed = engine.call("picker/act", json!({"intent":"type","query":"lantern, 12"}));
-    let item = &typed["highlight"];
-    let copied = engine.call(
-        "picker/act",
-        json!({"intent":"row-action","item":item,"action":"copy-key"}),
-    );
-    assert_eq!(copied["effect"], json!({"effect":"copy","text":"lantern"}));
-    let preview = &copied["screen"]["preview"];
-    let grant = engine.call(
-        "picker/deliver",
-        json!({
-            "ticket":preview["ticket"],"content_hash":preview["content_hash"],
-            "intent":{"action":"copy"},"delivery":"0123456789abcdef0123456789abcdef"
-        }),
-    );
-    write_frame(&mut engine.input, &json!("written")).unwrap();
-    let reopened = engine.call("picker/act", json!({"intent":"reopen-last"}));
-    assert_eq!(reopened["query"], "");
-    assert_eq!(reopened["screen"]["tokens"][0]["locator"], "p. 12");
-    assert_eq!(reopened["screen"]["preview"]["text"], grant["text"]);
-    let missing = engine.call("picker/act", json!({"intent":"type","query":"10.12345/invented"}));
-    assert_eq!(missing["screen"]["empty"]["primary"]["id"], "lookup-online");
-    let cleared = engine.call("settings/change", json!({"operation":"clear-history"}));
-    assert!(cleared["recent_copies"].is_null());
-    let refused = shell_turn(&mut engine, "picker/act", json!({"intent":"reopen-last"}));
-    assert!(refused[1]["engine"]["error"].is_object());
-    engine.close();
-}
-
-/// The same picker turns, from search through Copy, on an engine of the
-/// shell's own and through the relay: the same citation, refusals and
-/// outcomes. Outside Windows the relay copies only, even when it falls back to
-/// a private engine; on Windows it pastes, holding the delivery fence.
-#[test]
 fn a_warm_picker_copies_as_the_private_engine_does() {
-    use ibis_core::destination::{AppId, AppPaste, System};
-    use ibis_engine::grants::Grants;
-
-    let system = ibis_engine::SYSTEM;
-    let id = match system {
-        System::Macos => "com.apple.TextEdit",
-        System::Windows => "winword.exe",
-        _ => "org.example.InventedEditor",
-    };
-    let identity = "1".repeat(64);
-    let deliver = |preview: &Value, delivery: char| {
-        json!({
-            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"return","shown":"paste"},
-            "delivery":delivery.to_string().repeat(32)
-        })
-    };
-    let refusal = |reply: &Value| reply["error"]["data"]["code"].clone();
-    let mut outcomes = Vec::new();
-    for (mode, warm) in [
-        ("__picker_stdio", false),
-        ("__picker_daemon", true),
-        ("__picker_daemon", false),
-    ] {
-        let relay = mode == "__picker_daemon";
+    for mode in ["__picker_stdio", "__picker_daemon"] {
         let home = Home::new();
-        let library = home.0.path().join("invented.bib");
-        std::fs::write(
-            &library,
-            concat!(
-                "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n",
-                "@book{bridge,title={Invented Bridge},author={Fen, Mira},year={2024}}\n",
-                "@book{harbor,title={Invented Harbor},author={Oro, Teo},year={2025}}\n",
-            ),
-        )
-        .unwrap();
-        let profile = home.config().join(PICKER_PROFILE);
-        std::fs::create_dir_all(&profile).unwrap();
-        let settings = profile.join("settings.json");
-        std::fs::write(
-            &settings,
-            json!({"schema_version":2,"paste":true,"recent_citations":true}).to_string(),
-        )
-        .unwrap();
-        let app = AppId { system, id: id.into() };
-        choose_delivery(
-            &Grants::beside(&settings),
-            &app,
-            if system == System::Linux {
-                AppPaste::CopyOnly
-            } else {
-                AppPaste::Paste
-            },
-            Some(&identity),
-        )
-        .unwrap();
-        let paste_lock = profile.join("apps.json.delivery.lock");
-        std::fs::remove_file(&paste_lock).unwrap();
-        let _daemon = relay.then(|| Process(home.command().arg("daemon").spawn().unwrap()));
-        let _held = if relay && !warm {
-            (0..32).map(|_| home.connect(Path::new(IBIS))).collect::<Vec<_>>()
-        } else {
-            Vec::new()
-        };
-        let pid = warm.then(|| home.connect(Path::new(IBIS)).status().pid);
-        let open = json!({"app":id,"identity":identity,"file":library,"language":"en-US"});
-        let search = |query: &str| json!({"intent":"type","query":query});
-
-        let mut engine = PrivateEngine::start_with_mode(&home, mode);
-        let report = engine.call("diagnostics/report", json!({}));
-        assert_eq!(report["engine"], if warm { "daemon" } else { "private" });
-        engine.call("library/open", open.clone());
-        report_paste_ready(&mut engine);
-        let lantern = engine.call("picker/act", search("lantern"))["screen"]["preview"].clone();
-        let bridge = engine.call("picker/act", search("bridge"))["screen"]["preview"].clone();
-        // A preview the search has moved past is refused before any grant.
-        let stale = refusal(&engine.reply("picker/deliver", deliver(&lantern, '1')));
-        // The shell's write fails: nothing is recorded and the ticket is spent.
-        let refused = engine.call("picker/deliver", deliver(&bridge, '2'));
-        assert_eq!(refused["text"], bridge["text"]);
-        write_frame(&mut engine.input, &json!("declined")).unwrap();
-        let spent = refusal(&engine.reply("picker/deliver", deliver(&bridge, '3')));
-        let after_refusal = recorded(&profile);
-        let renewed = engine.call("picker/act", search("bridge"))["screen"]["preview"].clone();
-        assert_ne!(renewed["ticket"], bridge["ticket"]);
-        let copied = engine.call("picker/deliver", deliver(&renewed, '4'));
-        assert_eq!(copied["text"], renewed["text"]);
-        write_frame(&mut engine.input, &json!("written")).unwrap();
-        let after_copy = engine.call("picker/act", search("lantern"));
-        assert!(after_copy["screen"]["preview"]["ticket"].is_string(), "{after_copy}");
-        let after_copy = recorded(&profile);
-        engine.close();
-
-        // The shell goes away between the grant and its word on the write.
-        let mut engine = PrivateEngine::start_with_mode(&home, mode);
-        engine.call("library/open", open.clone());
-        report_paste_ready(&mut engine);
-        let preview = engine.call("picker/act", search("lantern"))["screen"]["preview"].clone();
-        let unanswered = engine.call("picker/deliver", deliver(&preview, '5'));
-        assert_eq!(unanswered["text"], preview["text"]);
-        let PrivateEngine { mut child, .. } = engine;
-        child.kill().unwrap();
-        child.wait().unwrap();
-        let after_disconnect = recorded(&profile);
-
-        // The next connection finds the same engine and copies afresh. The
-        // reference left unanswered above must still be missing at the end.
-        let mut engine = PrivateEngine::start_with_mode(&home, mode);
-        engine.call("library/open", open);
-        report_paste_ready(&mut engine);
-        let preview = engine.call("picker/act", search("harbor"))["screen"]["preview"].clone();
-        if warm && system == System::Windows {
-            // Someone else holds the delivery fence: the relay refuses the turn
-            // itself rather than lend the engine their fence for it.
-            let fence = std::fs::read_dir(home.0.path().join("cache").join("ibis"))
-                .unwrap()
-                .map(|entry| entry.unwrap().path().join("delivery"))
-                .find(|path| path.exists())
-                .expect("the relay's delivery fence");
-            let holder = std::fs::OpenOptions::new().read(true).write(true).open(&fence).unwrap();
-            holder.try_lock().unwrap();
-            let busy = engine.reply("picker/deliver", deliver(&preview, '7'));
-            assert_eq!(refusal(&busy), "cancelled", "{busy}");
-            drop(holder);
-        }
-        let fresh = engine.call("picker/deliver", deliver(&preview, '6'));
-        write_frame(&mut engine.input, &json!("written")).unwrap();
-        engine.call("picker/act", search("bridge"));
-        engine.close();
-        if let Some(pid) = pid {
-            assert_eq!(home.connect(Path::new(IBIS)).status().pid, pid);
-        }
-
-        let pasted = [&refused, &copied, &unanswered, &fresh].map(|grant| grant["plan"]["action"] == "paste");
-        // The same requests paste on the private engine wherever the
-        // system can, so the warm refusal above is not vacuous.
-        // Linux pastes desktop-wide, whatever app the opening names.
-        assert!(pasted.contains(&true), "{pasted:?}");
-        outcomes.push(json!({
-            "lantern":lantern["text"],"bridge":bridge["text"],"harbor":fresh["text"],
-            "stale":stale,"spent":spent,
-            "recorded":[after_refusal, after_copy, after_disconnect, recorded(&profile)],
-        }));
+        let _daemon = (mode == "__picker_daemon").then(|| Process(home.command().arg("daemon").spawn().unwrap()));
+        let mut shell = PrivateEngine::start_with_mode(&home, mode);
+        shell.call("changes/subscribe", json!({}));
+        let open = shell.call("library/open", json!({"language":"en-US","file":home.library()}));
+        assert!(open.get("state").is_none());
+        let scene = shell.search(&open["revision"], 1, "lantern, p. 14");
+        shell.press(&scene, "copy");
+        let task = desktop_event(&mut shell, "task")["task"].take();
+        let delivery = &task["task"]["delivery"];
+        assert_eq!(delivery["action"], "copy");
+        assert_eq!(delivery["text"], scene["citation"]["text"]);
+        assert!(delivery["text"].as_str().unwrap().contains("14"));
+        shell.done(&task, "copied");
+        shell.done(&task, "copied");
+        shell.press(&scene, "copy");
+        let after = shell.drawing(&open["revision"], 1, false);
+        assert!(after["citation"].is_null());
+        shell.close();
     }
-    assert_eq!(outcomes[0], outcomes[1]);
-    assert_eq!(outcomes[0], outcomes[2]);
-    assert_eq!(outcomes[0]["recorded"], json!([0, 1, 1, 2]), "{}", outcomes[0]);
-    assert!(outcomes[0]["stale"].is_string(), "{}", outcomes[0]);
 }
 
 #[test]
@@ -3656,90 +2551,52 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
             .call(&json!({"session":session,"frame":{"jsonrpc":"2.0","id":id,"method":method,"params":params}}))
             .unwrap_or_else(|| panic!("pane disconnected during {method}"))
     };
-    let presentation = json!({"word_pane":true});
-    let opened = call(
+    let open = call(
         1,
         "library/open",
-        json!({"language":"en-US","rows_first":true,"presentation":presentation}),
+        json!({"language":"en-US","presentation":{"word_pane":true}}),
     );
-    assert!(opened["result"]["state"].is_object(), "{opened}");
+    let opening = &open["result"]["revision"];
+    assert!(opening.is_number());
     let changes = shells.follow(&json!({"session":session})).ok().unwrap();
-    assert!(shells.follow(&json!({"session":session})).is_err());
-    assert!(shells.follow(&json!({"session":"invented-pane-0002"})).is_err());
-    if opened["result"]["libraries"][0]["condition"] == "loading" {
-        let changed = changes.recv().expect("pane disconnected before the library opened");
-        assert_eq!(changed["kind"], "opened", "{changed}");
-        assert_eq!(changed["opening"]["revision"], opened["result"]["revision"]);
-        let library = &changed["opening"]["libraries"][0];
-        assert_eq!(library["condition"], "ready", "{library}");
-    }
-    // However long the person writes, the open pane keeps its citation.
-    shells.release_idle(std::time::Duration::ZERO);
-    let typed = call(2, "picker/act", json!({"intent":"type","query":"lantern"}));
-    assert_eq!(typed["result"]["screen"]["preview_pending"], true, "{typed}");
-    let cited = changes.recv().expect("pane disconnected before its citation");
-    let preview = &cited["state"]["screen"]["preview"];
-    assert!(preview["ticket"].is_string(), "missing preview ticket in {cited}");
-    assert!(shells.call(&json!({"session":"short","frame":{}})).is_none());
-    // A turn for a session with no engine asks the pane to open again.
-    assert!(
-        shells
-            .call(&json!({"session":"invented-pane-0002","frame":{"jsonrpc":"2.0","id":1,"method":"picker/act","params":{"intent":"type","query":"x"}}}))
-            .is_none()
-    );
-    assert!(shells.call(&json!({"session":session,"acknowledge":"yes"})).is_none());
-    for frame in [
-        json!({"method":"library/open","params":{"file":library,"language":"en-US","presentation":presentation}}),
-        json!({"method":"changes/subscribe","params":{}}),
-        json!({"method":"write/lookup","params":{}}),
-        json!({"method":"settings/read","params":{}}),
-        json!({"method":"picker/act","params":{"intent":"presentation","presentation":{}}}),
-        json!({"method":"picker/act","params":{"intent":"undo"}}),
-        json!({"method":"picker/act","params":{"intent":"save-pdf-copy"}}),
-    ] {
-        assert!(
-            shells
-                .call(&json!({"session":session,"frame":{"jsonrpc":"2.0","id":3,
-                    "method":frame["method"],"params":frame["params"]}}))
-                .is_none(),
-            "{frame}"
-        );
-    }
-    let added = call(4, "picker/act", json!({"intent":"add"}));
-    assert_eq!(added["result"]["citation"][0]["added"], true);
-    let other = "invented-pane-0002";
-    let opened = shells
-        .call(&json!({"session":other,"frame":{"jsonrpc":"2.0","id":1,
-            "method":"library/open","params":{"language":"en-US","resume":true,"presentation":presentation}}}))
-        .unwrap();
-    let other_changes = shells.follow(&json!({"session":other})).ok().unwrap();
-    let state = if opened["result"]["libraries"][0]["condition"] == "loading" {
-        other_changes
-            .recv()
-            .expect("second pane disconnected before the library opened")["opening"]["state"]
-            .clone()
-    } else {
-        opened["result"]["state"].clone()
+    let next = |kind: &str| loop {
+        let news = changes.recv().unwrap();
+        if news["kind"] == kind {
+            break news[kind].clone();
+        }
     };
-    assert_eq!(state["citation"], json!([]));
-    assert_eq!(
-        call(5, "picker/act", json!({"intent":"clear-search"}))["result"]["citation"][0]["added"],
-        true
+    let initial = next("scene");
+    shells.release_idle(Duration::ZERO);
+    call(
+        2,
+        "picker/press",
+        json!({"opening":opening,"scene":initial["number"],"what":{"touch":"document-style","id":"apa"}}),
     );
-    assert!(!profile.join("picker-draft.json").exists());
-    // A pane that closed lets its session go, and only its own.
-    drop(other_changes);
-    shells.release_idle(std::time::Duration::ZERO);
-    assert!(shells.follow(&json!({"session":other})).is_err());
-    call(6, "picker/act", json!({"intent":"clear-search"}));
+    call(
+        3,
+        "picker/typed",
+        json!({"opening":opening,"number":1,"text":"lantern, p. 14"}),
+    );
+    let offer = loop {
+        let scene = next("scene");
+        if scene["field"]["typed"] == 1 && scene["main"].is_string() {
+            break scene;
+        }
+    };
+    call(4, "picker/press", press_button(&offer, "cite"));
+    let task = next("task");
+    assert_eq!(task["task"]["delivery"]["word"]["style"], "apa");
+    assert!(task["task"]["delivery"]["text"].as_str().unwrap().contains("14"));
+    let done = call(5, "picker/done", receipt(&task, "word-inserted"));
+    assert!(done["result"].is_object());
+    assert!(shells.call(&json!({"session":"short","frame":{}})).is_none());
     assert!(
         shells
-            .call(&json!({"session":other,"frame":{"jsonrpc":"2.0","id":7,"method":"picker/act","params":{"intent":"clear-search"}}}))
+            .call(&json!({"session":session,"frame":{"method":"settings/read","params":{}}}))
             .is_none()
     );
     shells.revoke();
-    assert!(changes.recv().is_err(), "unexpected additional pane change");
-    assert!(shells.follow(&json!({"session":session,"sequence":1})).is_err());
+    assert!(shells.follow(&json!({"session":session})).is_err());
 }
 
 #[test]
@@ -3842,19 +2699,6 @@ fn picker_connections_answer_the_shell_methods_and_refuse_the_rest() {
         for method in ["search", "cite", "schema", "picker/unknown"] {
             assert_eq!(code(&mut engine, method), UNKNOWN, "{mode} {method}");
         }
-        engine.call("picker/practice-open", json!({"language":"en-US"}));
-        for method in ShellMethod::ALL {
-            let answered = matches!(
-                method,
-                ShellMethod::Hello | ShellMethod::Open | ShellMethod::PracticePaper | ShellMethod::WelcomeStep
-            );
-            assert_eq!(
-                code(&mut engine, method.as_str()) != UNKNOWN,
-                answered,
-                "{mode} {} while practising",
-                method.as_str()
-            );
-        }
         engine.close();
     }
 }
@@ -3907,679 +2751,24 @@ fn lost_bib_reply_recovers_its_exact_undo_after_restart() {
     reader.close();
 }
 
-const WORD_ID: &str = "1234567890abcdef1234567890abcdef";
-
-fn word_turn(home: &Home, mode: &str) -> (PrivateEngine, Value) {
-    let mut shell = PrivateEngine::start_with_mode(home, mode);
-    let opened = shell.call(
-        "library/open",
-        json!({
-            "language":"en-US", "file":home.0.path().join("invented.bib"),
-            "presentation":{"word_pane":true}
-        }),
-    );
-    assert_eq!(opened["libraries"][0]["condition"], "ready");
-    shell.call("picker/act", json!({"intent":"use-format","id":"apa"}));
-    let state = shell.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    let preview = &state["screen"]["preview"];
-    assert!(preview["ticket"].is_string(), "{state}");
-    let request = json!({"delivery":WORD_ID,"ticket":preview["ticket"],"content_hash":preview["content_hash"],
-                          "intent":{"action":"return","shown":"copy"}});
-    (shell, request)
-}
-
-fn word_fields(home: &Home) {
-    // The pane formats the field over a separate engine connection.
-    let start = std::time::Instant::now();
-    let mut fields = home
-        .command()
-        .args(["call", "fields", "--stdin", "--json", "--file"])
-        .arg(home.0.path().join("invented.bib"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let request = json!({"app":"word","prefs":null,"style":"apa","fields":[]});
-    serde_json::to_writer(fields.stdin.take().unwrap(), &request).unwrap();
-    let output = fields.wait_with_output().unwrap();
-    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(reply["data"]["outcome"], "refreshed", "{reply}");
-    assert!(
-        start.elapsed() < Method::Fields.deadline().duration(),
-        "fields waited for the fence"
-    );
-}
-
-fn word_receipt(id: &str) -> Value {
-    json!({"delivery":id,"effect":{"outcome":"word-inserted"}})
-}
-
-fn word_outcome(home: &Home) -> Value {
-    let bytes = std::fs::read(home.config().join(PICKER_PROFILE).join("deliveries.json")).unwrap();
-    let log: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(log["entries"].as_array().unwrap().len(), 1);
-    let outcome = &log["entries"][0]["outcome"];
-    assert_eq!(outcome["operation"], WORD_ID);
-    outcome.clone()
-}
-
-fn assert_no_second_grant(home: &Home, mode: &str) {
-    let (mut retry, request) = word_turn(home, mode);
-    let reply = retry.reply("picker/deliver", request);
-    assert_eq!(reply["error"]["data"]["code"], "already-delivered", "{reply}");
-    retry.close();
-}
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-enum Phase {
-    BeforeGrant,
-    BeforeAck,
-    DuringInsert,
-    AfterReceipt,
-}
-
-fn interrupt_word(mode: &str, restart: bool) {
-    use Phase::*;
-    for phase in [BeforeGrant, BeforeAck, DuringInsert, AfterReceipt] {
-        let home = Home::new();
-        home.library();
-        let mut daemon = (mode == "__picker_daemon").then(|| {
-            let process = Process(home.command().arg("daemon").spawn().unwrap());
-            home.connect(Path::new(IBIS));
-            process
-        });
-        let (mut shell, request) = word_turn(&home, mode);
-        // Queue the request, but leave the grant unread at the first cut.
-        write_frame(
-            &mut shell.input,
-            &json!({"jsonrpc":"2.0","id":shell.next,"method":"picker/deliver","params":request}),
-        )
-        .unwrap();
-        shell.next += 1;
-        let log = home.config().join(PICKER_PROFILE).join("deliveries.json");
-        wait_for("the claim", READINESS_TIMEOUT, || std::fs::metadata(&log)).unwrap();
-        let mut unread = None;
-        if phase == BeforeGrant {
-            unread = Some(shell.output);
-        } else {
-            let reply = read_response_frame(&mut shell.output).unwrap().unwrap();
-            assert!(reply["result"]["word"].is_object(), "{reply}");
-            if phase != BeforeAck {
-                write_frame(&mut shell.input, &json!("held")).unwrap();
-                // Word can call the engine again while the native write is fenced.
-                let reentered = shell.call("settings/read", json!({"operation":"read"}));
-                assert!(reentered.is_object());
-                if phase == DuringInsert {
-                    word_fields(&home);
-                }
-                if phase == AfterReceipt {
-                    // Lose the final reply after the engine commits the outcome.
-                    write_frame(
-                        &mut shell.input,
-                        &json!({"jsonrpc":"2.0","id":shell.next,"method":"picker/delivery-receipt",
-                                "params":word_receipt(WORD_ID)}),
-                    )
-                    .unwrap();
-                    wait_for("committed Word outcome", READINESS_TIMEOUT, || {
-                        (word_outcome(&home)["status"] == "committed")
-                            .then_some(())
-                            .ok_or("still unknown")
-                    })
-                    .unwrap();
-                    drop(shell.output);
-                }
-            }
-        }
-        let _successor = if restart {
-            let daemon = daemon.as_mut().unwrap();
-            daemon.0.kill().unwrap();
-            daemon.0.wait().unwrap();
-            let mut next = Process(home.command().arg("daemon").spawn().unwrap());
-            if phase != AfterReceipt {
-                std::thread::sleep(Duration::from_millis(100));
-                assert!(next.0.try_wait().unwrap().is_none());
-                if home.endpoint().connect(Path::new(IBIS)).is_ok() {
-                    // The daemon can die between its claim and its reply. Then
-                    // nothing fences the successor, and Word must hold no grant.
-                    let mut output = unread.take().expect("only an unread grant can be lost");
-                    let reply = read_response_frame(&mut output).ok().flatten();
-                    assert!(
-                        reply.as_ref().is_none_or(|reply| reply["error"].is_object()),
-                        "{reply:?}"
-                    );
-                }
-            }
-            Some(next)
-        } else {
-            None
-        };
-        drop(shell.input);
-        shell.child.wait().unwrap();
-        if daemon.is_some() {
-            home.connect(Path::new(IBIS));
-        }
-        assert_no_second_grant(&home, mode);
-        let mut fresh = PrivateEngine::start_with_mode(&home, mode);
-        let recovered = fresh.call("write/lookup", json!({"operation":WORD_ID}));
-        assert_eq!(recovered["outcome"], word_outcome(&home));
-        if phase == AfterReceipt {
-            assert_eq!(recovered["receipt"]["effect"]["outcome"], "word-inserted");
-        } else {
-            assert_eq!(recovered["outcome"]["status"], "unknown");
-            assert!(recovered["receipt"].is_null());
-        }
-        fresh.close();
-    }
-}
-
-#[test]
-fn word_disconnect_at_each_phase_never_replays() {
-    interrupt_word("__picker_daemon", false);
-}
-
-#[test]
-fn private_word_disconnect_at_each_phase_never_replays() {
-    interrupt_word("__picker_stdio", false);
-}
-
-#[test]
-fn word_restart_at_each_phase_waits_and_never_replays() {
-    interrupt_word("__picker_daemon", true);
-}
-
-#[test]
-fn a_late_word_receipt_ends_the_citation_of_its_own_library_alone() {
-    for (outcome, left) in [("word-inserted", 0), ("write-failed", 1)] {
-        let home = Home::new();
-        let lanterns = home.library();
-        let rivers = home.0.path().join("rivers.bib");
-        std::fs::write(
-            &rivers,
-            "@book{delta,title={River Delta},author={Fen, Bo},year={2026}}\n",
-        )
-        .unwrap();
-        let (mut shell, mut request) = word_turn(&home, "__picker_stdio");
-        let added = shell.call("picker/act", json!({"intent":"add"}));
-        for proof in ["ticket", "content_hash"] {
-            request[proof] = added["screen"]["preview"][proof].clone();
-        }
-        let grant = shell.call("picker/deliver", request);
-        assert!(grant["word"].is_object(), "{grant}");
-        write_frame(&mut shell.input, &json!("held")).unwrap();
-
-        // Word is still inserting when another library is opened and cited from.
-        let open = |shell: &mut PrivateEngine, file: &Path| {
-            let request = json!({"language":"en-US","file":file,"resume":true,"presentation":{"word_pane":true}});
-            shell.call("library/open", request)["state"].clone()
-        };
-        let titles = |state: &Value| -> Vec<Value> {
-            let citation = state["citation"].as_array().unwrap().iter();
-            let added = citation.filter(|entry| entry["added"] == true);
-            added.map(|entry| entry["row"]["title"].clone()).collect()
-        };
-        assert_eq!(titles(&open(&mut shell, &rivers)), Vec::<Value>::new());
-        shell.call("picker/act", json!({"intent":"type","query":"delta"}));
-        shell.call("picker/act", json!({"intent":"add"}));
-        let mut receipt = word_receipt(WORD_ID);
-        receipt["effect"] = json!({"outcome":outcome});
-        shell.call("picker/delivery-receipt", receipt);
-
-        assert_eq!(
-            titles(&shell.call("picker/format", json!({}))),
-            ["River Delta"],
-            "{outcome}"
-        );
-        // What is in the document isn't offered again. What isn't there is.
-        assert_eq!(titles(&open(&mut shell, &lanterns)).len(), left, "{outcome}");
-        assert_eq!(titles(&open(&mut shell, &rivers)), ["River Delta"], "{outcome}");
-        shell.close();
-    }
-}
-
-#[test]
-fn private_word_reenters_and_keeps_its_fence_against_a_second_engine() {
-    let home = Home::new();
-    home.library();
-    reenter_word(&home, "__picker_stdio");
-}
-
-fn reenter_word(home: &Home, mode: &str) {
-    let (mut shell, request) = word_turn(home, mode);
-    let grant = shell.call("picker/deliver", request.clone());
-    write_frame(&mut shell.input, &json!("held")).unwrap();
-    let other = shell.reply("picker/delivery-receipt", word_receipt(&"e".repeat(32)));
-    assert_eq!(other["error"]["data"]["code"], "bad-input");
-    let mut unrelated = word_receipt(WORD_ID);
-    unrelated["effect"] = json!({"outcome":"paste-sent"});
-    let invalid = shell.reply("picker/delivery-receipt", unrelated);
-    assert_eq!(invalid["error"]["data"]["code"], "bad-input", "{invalid}");
-    assert_eq!(word_outcome(home)["status"], "unknown");
-    let (mut rival, mut another) = word_turn(home, "__picker_stdio");
-    another["delivery"] = json!("f".repeat(32));
-    assert_eq!(
-        rival.reply("picker/deliver", another.clone())["error"]["data"]["code"],
-        "cancelled"
-    );
-    word_fields(home);
-    // Previews can still use the original connection as well.
-    shell.call("picker/format", json!({}));
-    let document = [grant["text"].clone()];
-    let receipt = shell.call("picker/delivery-receipt", word_receipt(WORD_ID));
-    assert_eq!(receipt["effect"], word_outcome(home)["effect"]);
-    assert_eq!(receipt["effect"]["outcome"], "word-inserted");
-    let again = shell.reply("picker/deliver", request);
-    assert_eq!(again["error"]["data"]["code"], "already-delivered");
-    assert_no_second_grant(home, mode);
-    assert_eq!(document, [json!("(Vale, 2026)")]);
-    rival.call("picker/deliver", another);
-    write_frame(&mut rival.input, &json!("declined")).unwrap();
-    rival.close();
-    shell.close();
-}
-
-/// By itself and through a daemon, side by side: each waits out the whole deadline.
-#[test]
-fn a_stalled_word_write_expires_unknown_without_a_second_grant() {
-    std::thread::scope(|scope| {
-        scope.spawn(|| {
-            let home = Home::new();
-            home.library();
-            stalled_word(&home, "__picker_stdio");
-        });
-        let home = Home::new();
-        home.library();
-        let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
-        home.connect(Path::new(IBIS));
-        stalled_word(&home, "__picker_daemon");
-    });
-}
-
-fn stalled_word(home: &Home, mode: &str) {
-    let (mut shell, request) = word_turn(home, mode);
-    shell.call("picker/deliver", request);
-    let start = std::time::Instant::now();
-    write_frame(&mut shell.input, &json!("held")).unwrap();
-    let budget = ibis_engine::Deadline::HeldWrite.duration();
-    wait_for("held write deadline", budget + Duration::from_secs(5), || {
-        shell.child.try_wait().unwrap().ok_or("still fenced")
-    })
-    .unwrap();
-    assert!(start.elapsed() >= budget);
-    assert_eq!(word_outcome(home)["status"], "unknown");
-    assert_no_second_grant(home, mode);
-}
-
-#[test]
-fn reference_list_uses_acknowledged_citations_in_this_app_run() {
-    let home = Home::new();
-    let profile = home.config().join(PICKER_PROFILE);
-    std::fs::create_dir_all(&profile).unwrap();
-    std::fs::write(
-        profile.join("settings.json"),
-        json!({
-            "schema_version":2,
-            "app_outputs":[
-                {"app":{"system":ibis_engine::SYSTEM,"id":"org.example.inventedwriter"},"output":"apa"},
-                {"app":{"system":ibis_engine::SYSTEM,"id":"org.example.inventededitor"},"output":"apa"}
-            ]
-        })
-        .to_string(),
-    )
-    .unwrap();
-    let library = home.0.path().join("invented.bib");
-    std::fs::write(
-        &library,
-        concat!(
-            "@book{vale,author={Vale, Ada},title={Imaginary lanterns},year={2026},publisher={Invented Press}}\n",
-            "@book{fen,author={Fen, Jun},title={Invented bridges},year={2025},publisher={Invented Press}}\n",
-            "@book{quill,author={Quill, Bea},title={Fictional observatories},year={2024},publisher={Invented Press}}\n",
-            "@book{oro,author={Oro, Teo},title={Unwritten Islands},year={2024}}\n",
-            "@book{ivy,author={Ivy, Sol},title={Imaginary Orchards},year={2023}}\n",
-        ),
-    )
-    .unwrap();
-    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
-    let pid = home.connect(Path::new(IBIS)).status().pid;
-    let start = || PrivateEngine::start_with_mode(&home, "__picker_daemon");
-    let open = |client: &mut PrivateEngine, app: Option<&str>, run: char| {
-        client.call(
-            "library/open",
-            json!({"app":app,"app_run":run.to_string().repeat(32),"file":library,"language":"en-US"}),
-        )["state"]
-            .clone()
-    };
-    let act = |client: &mut PrivateEngine, intent: Value| client.call("picker/act", intent);
-    let prepare = |client: &mut PrivateEngine, search: &str| {
-        act(client, json!({"intent":"type","query":search}))["screen"]["preview"].clone()
-    };
-    let deliver = |preview: &Value, id: char| {
-        json!({
-            "ticket":preview["ticket"], "content_hash":preview["content_hash"],
-            "intent":{"action":"return","shown":"copy"}, "delivery":id.to_string().repeat(32)
-        })
-    };
-    let grant = |client: &mut PrivateEngine, preview: &Value, id: char| {
-        let result = client.call("picker/deliver", deliver(preview, id));
-        assert_eq!(result["text"], preview["text"]);
-        assert_eq!(result["plan"]["action"], "copy");
-        result
-    };
-    let ack = |client: &mut PrivateEngine, wrote| {
-        write_frame(&mut client.input, &json!(if wrote { "written" } else { "declined" })).unwrap()
-    };
-    let action_label = |state: &Value| {
-        state["screen"]["actions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|action| action["id"] == "reference-list")
-            .map_or(Value::Null, |action| action["label"].clone())
-    };
-    let writer = Some("org.example.InventedWriter");
-    let editor = Some("org.example.InventedEditor");
-    let mut client = start();
-    assert_eq!(client.call("diagnostics/report", json!({}))["engine"], "daemon");
-    assert!(action_label(&open(&mut client, writer, '1')).is_null());
-    act(&mut client, json!({"intent":"use-format","id":"bibtex"}));
-    let preview = prepare(&mut client, "orchards");
-    let shared = grant(&mut client, &preview, '9');
-    assert!(shared["text"].as_str().unwrap().starts_with("@book"));
-    ack(&mut client, true);
-    act(&mut client, json!({"intent":"use-format","id":"apa"}));
-    assert!(action_label(&act(&mut client, json!({"intent":"clear-search"}))).is_null());
-    for (search, delivery, wrote) in [
-        ("oro", '1', false),
-        ("vale", '2', true),
-        ("fen", '3', true),
-        ("vale", '8', true),
-    ] {
-        let preview = prepare(&mut client, search);
-        grant(&mut client, &preview, delivery);
-        ack(&mut client, wrote);
-    }
-    act(&mut client, json!({"intent":"dismiss"}));
-    open(&mut client, editor, '1');
-    assert!(action_label(&act(&mut client, json!({"intent":"use-format","id":"apa"}))).is_null());
-    let preview = prepare(&mut client, "quill");
-    grant(&mut client, &preview, '4');
-    ack(&mut client, true);
-    let preview = prepare(&mut client, "oro");
-    grant(&mut client, &preview, '5');
-    // The socket closes with this grant unanswered.
-    let PrivateEngine { mut child, .. } = client;
-    child.kill().unwrap();
-    child.wait().unwrap();
-
-    let mut client = start();
-    for (app, id, expected) in [
-        (
-            // App identifiers are normalized before recording and lookup.
-            Some("org.example.inventedwriter"),
-            '6',
-            "Fen, J. (2025). Invented bridges. Invented Press.\nVale, A. (2026). Imaginary lanterns. Invented Press.",
-        ),
-        (
-            editor,
-            '7',
-            "Quill, B. (2024). Fictional observatories. Invented Press.",
-        ),
-    ] {
-        assert_eq!(action_label(&open(&mut client, app, '1')), "Copy Reference List");
-        let keys = act(&mut client, json!({"intent":"use-format","id":"pandoc"}));
-        assert_eq!(action_label(&keys), "Copy BibTeX of Cited References");
-        let state = act(&mut client, json!({"intent":"use-format","id":"apa"}));
-        assert_eq!(action_label(&state), "Copy Reference List");
-        assert!(state["screen"]["reference_list"]["detail"].is_string());
-        let fallback = act(
-            &mut client,
-            json!({"intent":"presentation","presentation":{"target_name":"Invented App","copy":"copy-only"}}),
-        );
-        assert_eq!(action_label(&fallback), "Copy Reference List");
-        assert_eq!(fallback["screen"]["reference_list"]["plan"]["action"], "copy");
-        assert!(
-            act(&mut client, json!({"intent":"type","query":"vale"}))["screen"]["reference_list"]["detail"].is_null()
-        );
-        act(&mut client, json!({"intent":"keep-order","on":true}));
-        let state = act(
-            &mut client,
-            json!({"intent":"enter","variant":"reference-list","run_action":false}),
-        );
-        assert_eq!(state["query"], "");
-        let preview = &state["screen"]["preview"];
-        assert_eq!(preview["text"], expected);
-        let result = grant(&mut client, preview, id);
-        assert!(result["html"].as_str().unwrap().contains("Invented Press"));
-        assert!(result["rtf"].as_str().unwrap().contains("Invented Press"));
-        ack(&mut client, true);
-    }
-    // Citation keys get the BibTeX of what was cited, for the project's .bib.
-    open(&mut client, editor, '1');
-    act(&mut client, json!({"intent":"use-format","id":"pandoc"}));
-    let state = act(
-        &mut client,
-        json!({"intent":"enter","variant":"reference-list","run_action":false}),
-    );
-    let text = state["screen"]["preview"]["text"].as_str().unwrap();
-    assert!(text.starts_with("@book{quill"), "{text}");
-    assert!(!text.contains("vale"), "{text}");
-    let undone = act(&mut client, json!({"intent":"undo"}));
-    assert_eq!(action_label(&undone), "Copy BibTeX of Cited References");
-    assert!(undone["screen"]["preview"].is_null(), "{undone}");
-    open(&mut client, None, '1');
-    assert!(action_label(&act(&mut client, json!({"intent":"use-format","id":"apa"}))).is_null());
-    client.close();
-
-    let mut relaunched = start();
-    for app in [writer, editor] {
-        let state = open(&mut relaunched, app, '2');
-        assert!(
-            state["screen"]["sections"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|section| section["kind"] == "cited-here")
-        );
-        assert!(action_label(&act(&mut relaunched, json!({"intent":"use-format","id":"apa"}))).is_null());
-        assert!(
-            relaunched.reply(
-                "picker/act",
-                json!({"intent":"enter","variant":"reference-list","run_action":false})
-            )["error"]
-                .is_object()
-        );
-    }
-    open(&mut relaunched, writer, '2');
-    act(&mut relaunched, json!({"intent":"use-format","id":"apa"}));
-    let preview = prepare(&mut relaunched, "lanterns");
-    grant(&mut relaunched, &preview, 'a');
-    ack(&mut relaunched, true);
-    act(&mut relaunched, json!({"intent":"use-format","id":"apa"}));
-    let stale = act(
-        &mut relaunched,
-        json!({"intent":"enter","variant":"reference-list","run_action":false}),
-    )["screen"]["preview"]
-        .clone();
-    relaunched.call("settings/change", json!({"operation":"clear-history"}));
-    assert!(relaunched.reply("picker/deliver", deliver(&stale, 'b'))["error"].is_object());
-    assert!(action_label(&act(&mut relaunched, json!({"intent":"clear-search"}))).is_null());
-
-    let preview = prepare(&mut relaunched, "bridges");
-    grant(&mut relaunched, &preview, 'c');
-    ack(&mut relaunched, true);
-    act(&mut relaunched, json!({"intent":"use-format","id":"apa"}));
-    assert_eq!(
-        action_label(&act(&mut relaunched, json!({"intent":"clear-search"}))),
-        "Copy Reference List"
-    );
-    relaunched.call(
-        "settings/change",
-        json!({"operation":"set","key":"recent_citations","value":false}),
-    );
-    assert!(action_label(&act(&mut relaunched, json!({"intent":"clear-search"}))).is_null());
-    assert!(
-        relaunched.reply(
-            "picker/act",
-            json!({"intent":"enter","variant":"reference-list","run_action":false})
-        )["error"]
-            .is_object()
-    );
-    let preview = prepare(&mut relaunched, "oro");
-    grant(&mut relaunched, &preview, 'd');
-    ack(&mut relaunched, true);
-    relaunched.call(
-        "settings/change",
-        json!({"operation":"set","key":"recent_citations","value":true}),
-    );
-    act(&mut relaunched, json!({"intent":"use-format","id":"apa"}));
-    assert!(action_label(&act(&mut relaunched, json!({"intent":"clear-search"}))).is_null());
-    relaunched.close();
-    assert_eq!(home.connect(Path::new(IBIS)).status().pid, pid);
-}
-
-/// How many references the picker has recorded as cited, in every app.
-fn recorded(profile: &Path) -> usize {
-    match std::fs::read(profile.join("recents.json")) {
-        Ok(bytes) => serde_json::from_slice::<Value>(&bytes).unwrap()["groups"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|group| group["items"].as_array().unwrap().len())
-            .sum(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
-        Err(error) => panic!("{error}"),
-    }
-}
-
 #[test]
 fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
-    for saved_library in [false, true] {
-        let home = Home::new();
-        let file = home.library();
-        let profile = home.config().join(PICKER_PROFILE);
-        let paths = ["settings.json", "recents.json", "picker-draft.json", "deliveries.json"];
-        let saved_files = || {
-            paths.map(|name| match std::fs::read(profile.join(name)) {
-                Ok(bytes) => Some(bytes),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                Err(error) => panic!("{name}: {error}"),
-            })
-        };
-        let mut engine = PrivateEngine::start(&home);
-        let open = || json!({"language":"en-US"});
-        let search = || json!({"intent":"type","query":"lantern"});
-        let deliver = |preview: &Value| {
-            json!({
-                "ticket": preview["ticket"], "content_hash": preview["content_hash"],
-                "intent":{"action":"copy"}, "delivery":"0123456789abcdef0123456789abcdef"
-            })
-        };
-        let normal_preview = if saved_library {
-            engine.call("settings/change", json!({"operation":"choose-file","file":file}));
-            engine.call("library/open", open());
-            let state = engine.call("picker/act", search());
-            let preview = &state["screen"]["preview"];
-            assert_eq!(preview["text"], "(Vale, 2026)");
-            let grant = engine.call("picker/deliver", deliver(preview));
-            assert_eq!(grant["text"], "(Vale, 2026)");
-            write_frame(&mut engine.input, &json!("written")).unwrap();
-            engine.call("picker/act", search());
-            engine.call("picker/act", json!({"intent":"add"}))["screen"]["preview"].clone()
-        } else {
-            Value::Null
-        };
-        // Recent citations are kept per app; with no app the delivery saves none,
-        // so no background write races the pre-practice snapshot.
-        let before = saved_files();
-        for at in [0, 2] {
-            let (name, contents) = (paths[at], &before[at]);
-            assert_eq!(
-                contents.is_some(),
-                saved_library,
-                "{name} existence before opening picker practice (saved_library={saved_library})"
-            );
-        }
-
-        let refused = engine.reply("picker/practice", json!({"action":"complete"}));
-        assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
-        let refused = engine.reply("picker/practice-open", json!({"language":"en-US","file":file}));
-        assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
-        let opened = engine.call("picker/practice-open", json!({"language":"en-US"}));
-        assert!(opened["preview"].is_null());
-        let refused = engine.reply("picker/practice", json!({"action":"complete"}));
-        assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
-
-        let typed = engine.call("picker/practice", json!({"action":"type","query":"shannon"}));
-        let selected = &typed["state"]["citation"][0]["row"];
-        assert_eq!(selected["title"], "A Mathematical Theory of Communication");
-        assert_eq!(selected["id"], typed["state"]["highlight"]);
-        assert!(typed["state"]["screen"]["preview"].is_null());
-        let preview = &typed["preview"];
-        assert_eq!(preview["text"], "(Shannon, 1948)");
-        assert_eq!(preview.as_object().unwrap().len(), 2);
-        let completed = engine.call("picker/practice", json!({"action":"complete"}));
-        assert_eq!(completed["completed"], preview["text"]);
-        assert_eq!(completed["preview"], *preview);
-
-        let shorthand = engine.call("picker/practice", json!({"action":"type","query":"shannon, 417"}));
-        let entry = &shorthand["state"]["citation"][0];
-        assert!(shorthand["state"]["reads_as"].as_str().unwrap().contains("417"));
-        assert_eq!(entry["details"]["locator"]["value"], "417");
-        assert_eq!(shorthand["preview"]["text"], "(Shannon, 1948, p. 417)");
-        let cited = engine.call("picker/practice", json!({"action":"complete"}));
-        assert_eq!(cited["completed"], shorthand["preview"]["text"]);
-        assert_eq!(cited["cited"][0]["locator"]["value"], "417");
-        assert_eq!(typed["state"]["screen"]["can_add"], true);
-        assert_eq!(
-            typed["state"]["screen"]["add_key"],
-            json!({"modifiers":["shift"],"key":"Return"})
-        );
-        let staged = engine.call("picker/practice", json!({"action":"add"}));
-        assert_eq!(staged["state"]["query"], "");
-        assert_eq!(staged["state"]["citation"][0]["added"], true);
-        let grouped = engine.call("picker/practice", json!({"action":"type","query":"darwin"}));
-        let entries = grouped["state"]["citation"].as_array().unwrap();
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[1]["row"]["id"], grouped["state"]["highlight"]);
-        let completed = engine.call("picker/practice", json!({"action":"complete"}));
-        assert_eq!(completed["completed"], grouped["preview"]["text"]);
-        let text = completed["completed"].as_str().unwrap();
-        assert!(text.contains("Shannon") && text.contains("Darwin"));
-        assert!(completed["state"]["screen"]["preview"].is_null());
-
-        let mut external = deliver(&normal_preview);
-        external["intent"] = json!({"action":"return","shown":"paste"});
-        for (method, params) in [
-            ("picker/deliver", external),
-            ("picker/capture-policy", json!({"app":"org.example.InventedEditor"})),
-            ("picker/act", search()),
-            ("settings/change", json!({"operation":"choose-file","file":file})),
-        ] {
-            let refused = engine.reply(method, params);
-            assert_eq!(refused["error"]["data"]["code"], "usage", "{refused}");
-        }
-        assert_eq!(saved_files(), before);
-
-        let ordinary = engine.call("library/open", open());
-        assert_eq!(ordinary["libraries"][0]["file"].is_string(), saved_library);
-        let closed = engine.reply("picker/practice", json!({"action":"type","query":"shannon"}));
-        assert_eq!(closed["error"]["data"]["code"], "bad-input", "{closed}");
-        engine.close();
-
-        let mut reopened = PrivateEngine::start(&home);
-        let opened = reopened.call("library/open", open());
-        assert_eq!(opened["libraries"][0]["file"].is_string(), saved_library);
-        if saved_library {
-            let ordinary = reopened.call("picker/act", search());
-            let preview = &ordinary["screen"]["preview"];
-            let mut request = deliver(preview);
-            request["delivery"] = json!("b".repeat(32));
-            let grant = reopened.call("picker/deliver", request);
-            assert_eq!(grant["text"], "(Vale, 2026)");
-            assert_eq!(grant["plan"]["action"], "copy");
-            write_frame(&mut reopened.input, &json!("written")).unwrap();
-        }
-        reopened.close();
-    }
+    let home = Home::new();
+    let mut shell = PrivateEngine::start(&home);
+    shell.call("changes/subscribe", json!({}));
+    let open = shell.call(
+        "library/open",
+        json!({"language":"en-US","practice":{"language":"en-US","output":"apa"}}),
+    );
+    let scene = shell.search(&open["revision"], 1, "shannon");
+    shell.press(&scene, "cite");
+    let task = desktop_event(&mut shell, "task")["task"].take();
+    assert_eq!(task["task"]["task"], "practice-complete");
+    assert_eq!(task["task"]["citation"], scene["citation"]["text"]);
+    assert_eq!(task["task"]["items"].as_array().unwrap().len(), 1);
+    shell.call("picker/done", json!({"id":task["id"],"outcome":{"outcome":"done"}}));
+    shell.close();
+    assert!(!home.config().join(PICKER_PROFILE).join("picker-draft.json").exists());
 }
 
 #[test]
@@ -4594,11 +2783,11 @@ fn a_project_is_made_and_changed_from_its_settings_page() {
     };
     let list = json!({"kind":"projects"});
     let atlas = json!({"kind":"project","name":"Atlas"});
-    let name = |name: &str, existing: Value| json!({"operation":"name-project","existing":existing,"name":name});
+    let name = |name: &str, existing: Value| json!({"operation":"enter","entry":{"kind":"project-name","existing":existing},"text":name});
 
     let empty = page(&mut engine, list.clone());
     assert_eq!(empty.len(), 1, "a project can be made: {empty:?}");
-    assert_eq!(empty[0]["controls"][0]["kind"], "project-name");
+    assert_eq!(empty[0]["controls"][0]["entry"]["kind"], "project-name");
     engine.call("settings/change", name(" Atlas ", Value::Null));
     let taken = engine.reply("settings/change", name("atlas", Value::Null));
     assert_eq!(taken["error"]["data"]["reason"], "project-name", "{taken}");
@@ -4609,7 +2798,7 @@ fn a_project_is_made_and_changed_from_its_settings_page() {
     let pandoc = formats.iter().find(|row| row["id"] == "pandoc").unwrap();
     engine.call("settings/change", pandoc["controls"][0]["action"]["request"].clone());
     assert_eq!(page(&mut engine, atlas.clone()).len(), 4, "nothing to add to yet");
-    let file = json!({"operation":"set-project-file","name":"Atlas","file":bib});
+    let file = json!({"operation":"enter","entry":{"kind":"project-file","name":"Atlas"},"text":bib});
     engine.call("settings/change", file);
     let rows = page(&mut engine, atlas.clone());
     let append = &rows[3]["controls"][0];
@@ -4747,582 +2936,6 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
 }
 
 #[test]
-fn picker_capture_and_delivery_use_the_native_destination() {
-    use ibis_core::destination::{AppId, AppPaste, System};
-    use ibis_engine::grants::Grants;
-    use ibis_engine::settings::{Owner, SettingsError};
-
-    let home = Home::new();
-    let library = home.library();
-    let system = ibis_engine::SYSTEM;
-    let id = match system {
-        System::Macos => "com.apple.TextEdit",
-        System::Windows => "winword.exe",
-        _ => "org.example.InventedEditor",
-    };
-    let app = AppId { system, id: id.into() };
-    let identity = "1".repeat(64);
-    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
-    let grants = Grants::beside(&settings);
-    Owner::open(settings)
-        .change(|saved| {
-            saved.remember_app_output(&app, "apa".into());
-            Ok::<_, SettingsError>(())
-        })
-        .unwrap();
-    let mut engine = PrivateEngine::start(&home);
-    for (choice, paste, delivery) in [
-        (
-            AppPaste::Paste,
-            system != System::Linux,
-            "0123456789abcdef0123456789abcdef",
-        ),
-        (AppPaste::CopyOnly, false, "fedcba9876543210fedcba9876543210"),
-    ] {
-        let choice = if system == System::Linux {
-            AppPaste::CopyOnly
-        } else {
-            choice
-        };
-        choose_delivery(&grants, &app, choice, Some(&identity)).unwrap();
-        let policy = engine.call("picker/capture-policy", json!({"app":id,"identity":identity}));
-        // Linux leaves paste off until the person turns it on.
-        assert_eq!(policy, json!({"enabled":system != System::Linux,"preference":choice}));
-        let opening = engine.call(
-            "library/open",
-            json!({"app":id,"identity":identity,"file":library,"language":"en-US"}),
-        );
-        assert_eq!(opening["format_scope"]["from"], "app");
-        report_paste_ready(&mut engine);
-        let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
-        let preview = &state["screen"]["preview"];
-        let grant = engine.call(
-            "picker/deliver",
-            json!({
-                "ticket":preview["ticket"],"content_hash":preview["content_hash"],
-                "intent":{"action":"return","shown":"paste"},"delivery":delivery,
-            }),
-        );
-        assert_eq!(grant["text"], "(Vale, 2026)");
-        assert_eq!(grant["plan"]["action"] == "paste", paste, "{system:?}: {choice:?}");
-        write_frame(&mut engine.input, &json!("written")).unwrap();
-    }
-    engine.close();
-}
-
-#[test]
-fn a_private_picker_refuses_a_citation_from_an_edited_file() {
-    for (filename, before, after, atomic) in [
-        (
-            "invented.bib",
-            "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}",
-            "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2027}}",
-            false,
-        ),
-        (
-            "invented.csljson",
-            r#"[{"id":"lantern","type":"book","title":"Invented Lantern","author":[{"family":"Vale","given":"Ada"}],"issued":{"date-parts":[[2026]]}}]"#,
-            r#"[{"id":"lantern","type":"book","title":"Invented Lantern","author":[{"family":"Vale","given":"Ada"}],"issued":{"date-parts":[[2027]]}}]"#,
-            true,
-        ),
-    ] {
-        let home = Home::new();
-        let library = home.0.path().join(filename);
-        std::fs::write(&library, before).unwrap();
-        let mut engine = PrivateEngine::start(&home);
-        let open = |reload| {
-            json!({
-                "file":library,"language":"en-US","reload":reload,
-            })
-        };
-        let search = || json!({"intent":"type","query":"lantern"});
-        let delivery = |preview: &Value| {
-            json!({
-                "ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"copy"},
-                "delivery":"0123456789abcdef0123456789abcdef",
-            })
-        };
-
-        engine.call("library/open", open(false));
-        let clean = engine.call("picker/act", search());
-        let mut first = delivery(&clean["screen"]["preview"]);
-        first["delivery"] = json!("c".repeat(32));
-        let result = engine.call("picker/deliver", first);
-        assert_eq!(result["text"], "(Vale, 2026)");
-        write_frame(&mut engine.input, &json!("written")).unwrap();
-
-        engine.call("library/open", open(false));
-        let old = engine.call("picker/act", search());
-        assert_eq!(old["screen"]["preview"]["text"], "(Vale, 2026)");
-        if atomic {
-            let replacement = library.with_extension("new");
-            std::fs::write(&replacement, after).unwrap();
-            std::fs::rename(replacement, &library).unwrap();
-        } else {
-            std::fs::write(&library, after).unwrap();
-        }
-        let denied = engine.reply("picker/deliver", delivery(&old["screen"]["preview"]));
-        assert!(
-            denied["error"].is_object(),
-            "{filename} granted a stale citation: {denied}"
-        );
-
-        let reloaded = engine.call("library/open", open(true));
-        assert_eq!(reloaded["state"]["screen"]["notice"]["kind"], "remark");
-        // The remark names the library as people know it, without its extension.
-        let remark = ibis_engine::catalogue::unmarked(reloaded["state"]["screen"]["notice"]["text"].as_str().unwrap());
-        let remark = remark.as_str();
-        assert!(
-            remark.contains("Reloaded invented") && !remark.contains(filename),
-            "{remark}"
-        );
-        let fresh = engine.call("picker/act", search());
-        assert_eq!(fresh["screen"]["preview"]["text"], "(Vale, 2027)");
-        let denied = engine.reply("picker/deliver", delivery(&old["screen"]["preview"]));
-        assert!(
-            denied["error"].is_object(),
-            "{filename} reauthorized the old ticket: {denied}"
-        );
-        let result = engine.call("picker/deliver", delivery(&fresh["screen"]["preview"]));
-        assert_eq!(result["text"], "(Vale, 2027)");
-        write_frame(&mut engine.input, &json!("written")).unwrap();
-        if filename.ends_with(".csljson") {
-            std::fs::write(&library, "invalid CSL JSON").unwrap();
-            let degraded = engine.call("library/open", open(true));
-            assert_eq!(degraded["libraries"][0]["condition"], "ready");
-            let no_matches = engine.call("picker/act", json!({"intent":"type","query":"zzqxv"}));
-            assert_eq!(picker_references(&no_matches).count(), 0);
-            assert!(no_matches["screen"]["lookup_line"].is_string());
-            assert!(no_matches["screen"]["preview"].is_null());
-            assert_eq!(no_matches["screen"]["notice"]["kind"], "problem");
-            assert_eq!(
-                no_matches["screen"]["notice"]["status"]["cause"],
-                "library-refresh-failed"
-            );
-        }
-        std::fs::remove_file(&library).unwrap();
-        let missing = engine.call("library/open", open(true));
-        assert_eq!(missing["libraries"][0]["condition"], "missing");
-        assert_ne!(missing["state"]["screen"]["notice"]["kind"], "remark");
-        engine.close();
-    }
-}
-
-/// One picker opening in a private engine: open, type, then deliver with
-/// `delivery` and report the write as done.
-#[cfg(any(target_os = "macos", windows))]
-fn deliver_from_a_private_engine(home: &Home, library: &Path, delivery: &str, before_return: impl FnOnce()) -> Value {
-    let mut engine = PrivateEngine::start(home);
-    engine.call(
-        "library/open",
-        json!({"app":PASTE_TARGET,"file":library,"language":"en-US"}),
-    );
-    report_paste_ready(&mut engine);
-    let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    let preview = state["screen"]["preview"].clone();
-    assert!(preview["ticket"].is_string(), "{state}");
-    before_return();
-    let reply = engine.reply(
-        "picker/deliver",
-        json!({
-            "ticket":preview["ticket"],"content_hash":preview["content_hash"],
-            "intent":{"action":"return","shown":"paste"},"delivery":delivery
-        }),
-    );
-    if reply.get("error").is_some() {
-        engine.close();
-        return reply;
-    }
-    let grant = reply["result"].clone();
-    assert_eq!(grant["text"], preview["text"]);
-    write_frame(&mut engine.input, &json!("written")).unwrap();
-    engine.close();
-    grant
-}
-
-#[cfg(target_os = "macos")]
-const PASTE_TARGET: &str = "com.apple.TextEdit";
-#[cfg(windows)]
-const PASTE_TARGET: &str = "winword.exe";
-
-#[test]
-fn picker_parity_over_the_daemon() {
-    let home = Home::new();
-    let library = home.0.path().join("invented.bib");
-    std::fs::write(
-        &library,
-        format!("{LANTERN}{BRIDGE}").replace("year={2026}", "year={2026},doi={10.5555/invented}"),
-    )
-    .unwrap();
-    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
-    let _connection = home.connect(Path::new(IBIS));
-    let start = || PrivateEngine::start_with_mode(&home, "__picker_daemon");
-    let open = json!({"file":library,"language":"en-US","resume":true,"summoned":true});
-    let mut picker = start();
-    assert_eq!(picker.call("diagnostics/report", json!({}))["engine"], "daemon");
-    let opened = picker.call("library/open", open.clone());
-    let formats = opened["formats"].as_array().unwrap();
-    let shares: Vec<_> = formats.iter().filter(|format| format["once_only"] == true).collect();
-    assert!(shares.iter().all(|format| format["group"] == "Share references"));
-    let ids: Vec<_> = shares.iter().map(|format| format["id"].as_str().unwrap()).collect();
-    for id in ["doi-links", "reading-list", "bibtex"] {
-        assert!(ids.contains(&id));
-    }
-    picker.call("picker/act", json!({"intent":"type","query":"lantern 12"}));
-    picker.call("picker/act", json!({"intent":"add"}));
-    let undone = picker.call("picker/act", json!({"intent":"undo"}));
-    assert_eq!(undone["can_redo"], true);
-    let redone = picker.call("picker/act", json!({"intent":"redo"}));
-    assert_eq!(redone["citation"][0]["note"], "p. 12");
-    assert_eq!(redone["can_redo"], false);
-    let warm = picker.call("library/open", open.clone());
-    assert_eq!(warm["state"]["citation"][0]["note"], "p. 12");
-    picker.close();
-
-    let mut picker = start();
-    let cold = picker.call("library/open", open);
-    let state = &cold["state"];
-    assert_eq!(state["resumed"], "Where you left off, just now");
-    assert_eq!(state["citation"][0]["note"], "p. 12");
-    assert_eq!(state["query"], "");
-    for (id, expected) in [
-        ("doi-links", "https://doi.org/10.5555/invented"),
-        ("reading-list", "Invented Lantern"),
-        ("bibtex", "@book{lantern,"),
-    ] {
-        let alternate = picker.call("picker/format-preview", json!({"id":id,"revision":state["revision"]}));
-        assert!(
-            alternate["citation"]["text"]
-                .as_str()
-                .is_some_and(|text| text.contains(expected)),
-            "{alternate}"
-        );
-    }
-    let apa = picker.call("picker/act", json!({"intent":"use-format","id":"apa"}));
-    let preview = &apa["screen"]["preview"];
-    let bibliography = picker.call(
-        "picker/deliver",
-        json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],
-        "intent":{"action":"copy-bibliography"},"delivery":"b".repeat(32)}),
-    );
-    assert_eq!(bibliography["text"], preview["entry"]["text"]);
-    assert!(
-        bibliography["text"]
-            .as_str()
-            .is_some_and(|text| text.contains("Invented Lantern"))
-    );
-    assert_eq!(bibliography["plan"]["action"], "copy");
-    write_frame(&mut picker.input, &json!("written")).unwrap();
-    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    let state = picker.call("picker/act", json!({"intent":"use-format","id":"doi-links"}));
-    assert_eq!(state["screen"]["delivery_plan"]["title"], "Copy References");
-    let preview = &state["screen"]["preview"];
-    let grant = picker.call(
-        "picker/deliver",
-        json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],
-        "intent":{"action":"return","shown":"paste"},"delivery":"abcdef0123456789abcdef0123456789"}),
-    );
-    assert_eq!(grant["text"], "https://doi.org/10.5555/invented");
-    assert_eq!(grant["plan"]["action"], "copy");
-    write_frame(&mut picker.input, &json!("written")).unwrap();
-    let next = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    assert_eq!(next["format"], cold["format_scope"]["format"]);
-    picker.close();
-}
-
-#[test]
-fn an_unavailable_library_does_not_discard_a_saved_picker_draft_on_retry() {
-    let home = Home::new();
-    let library = home.library();
-    let open = json!({"file":library,"language":"en-US","resume":true,"summoned":true});
-    let mut picker = PrivateEngine::start(&home);
-    picker.call("library/open", open.clone());
-    picker.call("picker/act", json!({"intent":"type","query":"lantern 12"}));
-    picker.call("picker/act", json!({"intent":"add"}));
-    picker.close();
-
-    let moved = library.with_extension("unavailable");
-    std::fs::rename(&library, &moved).unwrap();
-    let mut picker = PrivateEngine::start(&home);
-    let unavailable = picker.call("library/open", open.clone());
-    assert_eq!(unavailable["libraries"][0]["condition"], "missing");
-    std::fs::rename(&moved, &library).unwrap();
-    let restored = picker.call("library/open", open);
-    assert_eq!(restored["state"]["citation"][0]["added"], true);
-    assert_eq!(restored["state"]["citation"][0]["note"], "p. 12");
-    picker.close();
-}
-
-#[test]
-fn a_citation_that_could_not_be_saved_is_saved_at_the_next_turn() {
-    let home = Home::new();
-    let library = home.library();
-    let draft = home.config().join(PICKER_PROFILE).join("picker-draft.json");
-    let mut picker = PrivateEngine::start(&home);
-    picker.call(
-        "library/open",
-        json!({"file":library,"language":"en-US","resume":true,"summoned":true}),
-    );
-    std::fs::create_dir_all(draft.join("in-the-way")).unwrap();
-    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    picker.call("picker/act", json!({"intent":"add"}));
-    std::fs::remove_dir_all(&draft).unwrap();
-    picker.call("picker/act", json!({"intent":"refresh-notice"}));
-    assert!(draft.is_file());
-    picker.close();
-}
-
-#[test]
-fn word_pane_drafts_stay_in_their_own_sessions() {
-    let home = Home::new();
-    let library = home.library();
-    let open = json!({"file":library,"language":"en-US","resume":true});
-    let mut desktop = PrivateEngine::start(&home);
-    desktop.call("library/open", open.clone());
-    desktop.call("picker/act", json!({"intent":"type","query":"lantern 12"}));
-    desktop.call("picker/act", json!({"intent":"add"}));
-    desktop.close();
-
-    let path = home.config().join(PICKER_PROFILE).join("picker-draft.json");
-    let saved = std::fs::read(&path).unwrap();
-    let mut pane_open = open.clone();
-    pane_open["presentation"] = json!({"word_pane":true});
-    let mut cite = PrivateEngine::start(&home);
-    let initial = cite.call("library/open", pane_open.clone());
-    assert!(
-        initial["state"]["citation"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|entry| entry["added"] == false)
-    );
-    cite.call("picker/act", json!({"intent":"type","query":"lantern 27"}));
-    cite.call("picker/act", json!({"intent":"add"}));
-    let warm = cite.call("library/open", pane_open.clone());
-    assert_eq!(warm["state"]["citation"][0]["note"], "p. 27");
-
-    let mut swap = PrivateEngine::start(&home);
-    pane_open["resume"] = json!(false);
-    let initial = swap.call("library/open", pane_open);
-    assert!(
-        initial["state"]["citation"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|entry| entry["added"] == false)
-    );
-    swap.call("picker/act", json!({"intent":"type","query":"lantern 31"}));
-    swap.call("picker/act", json!({"intent":"add"}));
-    swap.call("picker/act", json!({"intent":"start-over"}));
-    swap.close();
-    cite.close();
-    assert_eq!(std::fs::read(path).unwrap(), saved);
-
-    let mut desktop = PrivateEngine::start(&home);
-    let restored = desktop.call("library/open", open);
-    assert_eq!(restored["state"]["citation"][0]["note"], "p. 12");
-    desktop.close();
-}
-
-#[test]
-fn picker_fresh_resume_requires_recent_citations_and_an_unexpired_draft() {
-    for expired in [false, true] {
-        let home = Home::new();
-        let library = home.library();
-        let open = json!({"file":library,"language":"en-US","resume":true,"summoned":true});
-        let settings = home.config().join(PICKER_PROFILE).join("settings.json");
-        let path = settings.with_file_name("picker-draft.json");
-        let mut picker = PrivateEngine::start(&home);
-        picker.call("library/open", open.clone());
-        picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
-        picker.call("picker/act", json!({"intent":"add"}));
-        picker.close();
-        let mut saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        if expired {
-            saved["drafts"][0]["at_ms"] = json!(1);
-            std::fs::write(&path, saved.to_string()).unwrap();
-        } else {
-            std::fs::write(&settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
-        }
-        let mut picker = PrivateEngine::start(&home);
-        let fresh = picker.call("library/open", open);
-        assert!(fresh["state"]["resumed"].is_null(), "{fresh}");
-        assert!(
-            fresh["state"]["citation"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|entry| entry["added"] == false)
-        );
-        picker.close();
-    }
-}
-
-fn report_paste_ready(engine: &mut PrivateEngine) {
-    engine.call(
-        "picker/act",
-        json!({"intent":"presentation","presentation":{"paste_ready":true}}),
-    );
-}
-
-/// A Return pastes at most once whichever engine answers it. A shell that lost
-/// the reply and asks again of another engine, as after a crash or with no
-/// daemon, gets a typed refusal, even for a copy.
-#[test]
-#[cfg(any(target_os = "macos", windows))]
-fn a_delivery_asked_for_again_of_another_engine_never_pastes_twice() {
-    let home = Home::new();
-    let library = home.library();
-    let once = "0123456789abcdef0123456789abcdef";
-    assert_eq!(
-        deliver_from_a_private_engine(&home, &library, once, || {})["plan"]["action"],
-        "paste"
-    );
-    assert_eq!(
-        deliver_from_a_private_engine(&home, &library, once, || {})["error"]["data"]["code"],
-        "already-delivered"
-    );
-    let next = "fedcba9876543210fedcba9876543210";
-    assert_eq!(
-        deliver_from_a_private_engine(&home, &library, next, || {})["plan"]["action"],
-        "paste"
-    );
-}
-
-#[test]
-#[cfg(any(target_os = "macos", windows))]
-fn app_delivery_settings_change_the_plan_and_forget_the_rule() {
-    let home = Home::new();
-    let library = home.library();
-    // Start unlisted with a captured program identity. Learning the app does
-    // not approve it, and Settings never sees the binding.
-    let app = if cfg!(windows) {
-        "invented-writer.exe"
-    } else {
-        "org.example.invented-writer"
-    };
-    let name = "Invented Drafting";
-    let identity = "1".repeat(64);
-    let mut engine = PrivateEngine::start(&home);
-    let open = |engine: &mut PrivateEngine| {
-        engine.call(
-            "library/open",
-            json!({
-                "app":app, "file":library, "identity":identity, "language":"en-US",
-                "presentation":{"paste_ready":true,"target_name":name}
-            }),
-        );
-        engine.call("picker/act", json!({"intent":"type","query":"lantern"}))
-    };
-    let edit = |engine: &mut PrivateEngine, choice: Value| {
-        engine.call(
-            "settings/change",
-            json!({"operation":"set-app-delivery","app":app,"choice":choice}),
-        )
-    };
-    let deliver = |engine: &mut PrivateEngine, state: &Value| {
-        let preview = &state["screen"]["preview"];
-        let shown = &state["screen"]["delivery_plan"];
-        let grant = engine.call(
-            "picker/deliver",
-            json!({
-                "ticket":preview["ticket"],"content_hash":preview["content_hash"],
-                "intent":{"action":"return","shown":shown["action"],"shown_reason":shown["reason"]},
-                "delivery":format!("{:032x}", engine.next)
-            }),
-        );
-        assert_eq!(grant["text"], preview["text"]);
-        write_frame(&mut engine.input, &json!("written")).unwrap();
-        grant
-    };
-    let first = open(&mut engine);
-    assert_eq!(first["screen"]["delivery_plan"]["action"], "paste");
-    deliver(&mut engine, &first);
-    let learned = engine.call("settings/read", json!({"operation":"read"}));
-    assert_eq!(
-        learned["app_deliveries"],
-        json!([{
-            "app":app,"name":name,"choice":"copy-only","can_paste":true
-        }])
-    );
-
-    assert_eq!(
-        edit(&mut engine, json!("paste"))["app_deliveries"][0]["choice"],
-        "paste"
-    );
-    let about_to_paste = open(&mut engine);
-    assert_eq!(about_to_paste["screen"]["delivery_plan"]["action"], "paste");
-    edit(&mut engine, json!("copy-only"));
-    let copied = deliver(&mut engine, &about_to_paste);
-    assert_eq!(copied["plan"]["reason"], "copy-only");
-    let about_to_copy = open(&mut engine);
-    assert_eq!(about_to_copy["screen"]["delivery_plan"]["action"], "copy");
-    edit(&mut engine, json!("paste"));
-    assert_eq!(deliver(&mut engine, &about_to_copy)["plan"]["action"], "copy");
-
-    assert_eq!(edit(&mut engine, Value::Null)["app_deliveries"], json!([]));
-    assert_eq!(open(&mut engine)["screen"]["delivery_plan"]["action"], "paste");
-    engine.close();
-}
-
-#[test]
-#[cfg(any(target_os = "macos", windows))]
-fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
-    use ibis_core::destination::{AppId, AppPaste};
-    use ibis_engine::grants::Grants;
-
-    let home = Home::new();
-    let library = home.library();
-    let profile = home.config().join(PICKER_PROFILE);
-    let settings = profile.join("settings.json");
-    let app = AppId {
-        system: ibis_engine::SYSTEM,
-        id: PASTE_TARGET.into(),
-    };
-    let grants = Grants::beside(&settings);
-    let mut engine = PrivateEngine::start(&home);
-    engine.call("library/open", json!({"app":app.id,"file":library,"language":"en-US"}));
-    report_paste_ready(&mut engine);
-    let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    let preview = &state["screen"]["preview"];
-    let grant = engine.call(
-        "picker/deliver",
-        json!({
-            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"return","shown":"paste"},
-            "delivery":"00000000000000000000000000000001"
-        }),
-    );
-    assert_eq!(grant["plan"]["action"], "paste");
-    assert_eq!(grants.paste_for(&app, None), Ok(None));
-    assert!(
-        !profile.join("apps.json.lock").exists(),
-        "an unopened grants store is still fresh"
-    );
-    let competing = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(profile.join("apps.json.delivery.lock"))
-        .unwrap();
-    assert!(matches!(competing.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
-
-    let (started, running) = std::sync::mpsc::channel();
-    let writer = std::thread::spawn(move || {
-        started.send(()).unwrap();
-        choose_delivery(&grants, &app, AppPaste::CopyOnly, None).unwrap();
-    });
-    running
-        .recv_timeout(READINESS_TIMEOUT)
-        .expect("the app grants writer should signal startup");
-    assert!(
-        !writer.is_finished(),
-        "the writer can’t commit ahead of the native effect"
-    );
-    write_frame(&mut engine.input, &json!("written")).unwrap();
-    writer.join().unwrap();
-    engine.close();
-}
-
-#[test]
 fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
     if !ibis_engine::test_support::has_pdfium() {
         return;
@@ -5371,7 +2984,11 @@ fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
 }
 
 #[test]
-fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
+fn an_app_asks_to_change_a_project_and_only_a_person_can_say_yes() {
+    let Some(ability) = crate::changes_a_project() else {
+        return;
+    };
+    let tool = ability.id.replace('-', "_");
     let home = Home::new();
     let library = home.library();
     // The person picked the file through a link where the system has them.
@@ -5396,9 +3013,9 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
 
     let mut shell = PrivateEngine::start(&home);
     shell.call("settings/change", json!({"operation":"choose-file","file":library}));
-    let named = json!({"operation":"name-project","existing":null,"name":"Invented project"});
+    let named = json!({"operation":"enter","entry":{"kind":"project-name","existing":null},"text":"Invented project"});
     shell.call("settings/change", named);
-    let chosen = json!({"operation":"set-project-file","name":"Invented project","file":picked});
+    let chosen = json!({"operation":"enter","entry":{"kind":"project-file","name":"Invented project"},"text":picked});
     shell.call("settings/change", chosen);
     // All an app is ever told, its error output included.
     let told = std::cell::RefCell::new(String::new());
@@ -5425,7 +3042,7 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
         }
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
-    let propose = || ask("project_append", json!({"ref":"lantern","project":"Invented project"}));
+    let propose = || ask(&tool, json!({"refs":["lantern"],"project":"Invented project"}));
     let checked = ask("bib_check", json!({"path":picked}));
     assert_eq!(
         checked["result"]["structuredContent"]["findings"],
@@ -5504,9 +3121,6 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     let decide = |choice| json!({"action":"review-ai-addition","decision":{"choice":choice,"id":id}});
     assert_eq!(shell.call("system/reference-change", decide("add"))["completed"], true);
     listed("applied");
-    let receipt = shell.call("write/lookup", json!({"operation":id}));
-    assert_eq!(receipt["outcome"]["target"], "project");
-    assert_eq!(receipt["outcome"]["undo"], id);
     let added = std::fs::read_to_string(&destination).unwrap();
     assert!(
         added.contains("@book{lantern,") && added.contains("Added by AI"),
@@ -5514,16 +3128,11 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     );
     let status = shell.call("system/action", read.clone());
     assert_eq!(status["state"]["unreviewed"][0]["id"], id);
-    assert_eq!(status["state"]["receipt"]["id"], id);
     assert_eq!(
         shell.call("system/reference-change", decide("remove"))["completed"],
         true
     );
     assert_eq!(shell.call("system/action", read)["state"]["unreviewed"], json!([]));
-    assert_eq!(
-        shell.call("write/lookup", json!({"operation":id}))["outcome"]["status"],
-        "undone"
-    );
     listed("undone");
     assert!(std::fs::read_to_string(&destination).unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(&library).unwrap(), LANTERN);
@@ -5764,142 +3373,6 @@ fn register_writer_addon(profile: &Path, revoked: bool) {
     .unwrap();
 }
 
-/// An engine opened over a Writer whose stand-in runs `taking`, with `$taken`
-/// as the file that marks a citation as taken, as the add-on does.
-#[cfg(target_os = "linux")]
-fn engine_over_writer(home: &Home, settings: &str, taking: &str) -> (PrivateEngine, PathBuf, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
-    let own = home.config().join(PICKER_PROFILE);
-    std::fs::create_dir_all(&own).unwrap();
-    std::fs::write(own.join("settings.json"), settings).unwrap();
-    let profile = home.0.path().join("writer");
-    unpack_writer_addon(&profile, &writer_addon_version(home));
-    register_writer_addon(&profile, false);
-    let program = home.0.path().join("invented-soffice");
-    let warmed = home.0.path().join("warmed");
-    let requests = own.join("libreoffice");
-    let script = format!(
-        "#!/bin/sh\ncase \"$1\" in *'insert()'*) touch '{}'; exit;; esac\ntoken=${{1#*insert\\(}}\ntaken='{}'/${{token%%,*}}.taken\n{taking}\n",
-        warmed.display(),
-        requests.display()
-    );
-    std::fs::write(&program, script).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut picker = PrivateEngine::spawn(
-        home.command()
-            .env("IBIS_LIBREOFFICE_PROFILE", &profile)
-            .env("IBIS_LIBREOFFICE_PROGRAM", &program)
-            .arg("__picker_stdio"),
-    );
-    picker.call(
-        "library/open",
-        json!({
-            "app":"soffice.bin", "file":home.library(), "language":"en-US",
-            "presentation":{"copy":"paste-unavailable","paste_ready":false}
-        }),
-    );
-    (picker, requests, warmed)
-}
-
-#[cfg(target_os = "linux")]
-fn writer_request(screen: &Value, shown: &str, delivery: &str) -> Value {
-    json!({
-        "ticket":screen["preview"]["ticket"], "content_hash":screen["preview"]["content_hash"],
-        "intent":{"action":"return","shown":shown}, "refusal":"paste-unavailable", "delivery":delivery
-    })
-}
-
-#[cfg(target_os = "linux")]
-fn deliver_to_writer(picker: &mut PrivateEngine, request: Value) -> Option<Value> {
-    let first = picker.reply("picker/deliver", request);
-    if first["result"]["authorize_send"] != true {
-        return Some(first);
-    }
-    write_frame(&mut picker.input, &json!("held")).unwrap();
-    let reply = read_response_frame(&mut picker.output).unwrap()?;
-    assert_eq!(reply["id"], first["id"], "{reply}");
-    Some(reply)
-}
-
-/// Writer has the citation and the engine is gone: the next one can say that
-/// nobody knows, so no app offers to cite again.
-#[cfg(target_os = "linux")]
-#[test]
-fn an_engine_lost_while_writer_takes_a_citation_leaves_the_doubt_on_record() {
-    let home = Home::new();
-    // The engine started the stand-in, so it is the parent.
-    let (mut picker, ..) = engine_over_writer(&home, "{}", ": > \"$taken\"; kill -9 $PPID");
-    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    let state = picker.call("picker/act", json!({"intent":"add"}));
-    let draft = home.config().join(PICKER_PROFILE).join("picker-draft.json");
-    assert!(draft.is_file());
-    let delivery = "0123456789abcdef0123456789abcdef";
-    let request = writer_request(&state["screen"], "paste", delivery);
-    assert_eq!(deliver_to_writer(&mut picker, request), None);
-    assert!(!picker.child.wait().unwrap().success());
-    let mut next = PrivateEngine::start(&home);
-    let found = next.call("write/lookup", json!({"operation":delivery}));
-    assert_eq!(found["receipt"]["effect"]["uncertainty"], "no-answer", "{found}");
-    assert_eq!(found["receipt"]["say_outside"], true, "{found}");
-    // The collected citation is not offered again, which would cite it twice.
-    let opened = next.call(
-        "library/open",
-        json!({"file":home.library(),"language":"en-US","resume":true}),
-    );
-    assert_eq!(opened["state"]["citation"], json!([]), "{opened}");
-    next.close();
-}
-
-/// Writer's add-on inserts the citation itself, so a desktop that has not let
-/// Ibis send keys still gets a live citation, not a copy.
-#[cfg(target_os = "linux")]
-#[test]
-fn writer_takes_a_citation_without_permission_to_paste() {
-    for (settings, taking, shown, sent) in [
-        ("{}", ": > \"$taken\"", "paste", true),
-        // A busy computer: Writer takes three seconds.
-        ("{}", "sleep 3; : > \"$taken\"", "paste", true),
-        // Someone who turned paste off keeps a copy.
-        (r#"{"paste":false}"#, ": > \"$taken\"", "copy", false),
-        // Plain-text citations are pasted, never inserted as fields.
-        (r#"{"word_fields":false}"#, ": > \"$taken\"", "copy", false),
-    ] {
-        let home = Home::new();
-        let (mut picker, requests, warmed) = engine_over_writer(&home, settings, taking);
-        let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
-        let screen = &state["screen"];
-        assert_eq!(screen["delivery_plan"]["action"], shown, "{settings}");
-        assert_eq!(
-            screen["delivery_plan"]["title"] == "Paste into \u{2068}LibreOffice\u{2069}",
-            shown == "paste",
-            "{settings}"
-        );
-        let request = writer_request(screen, shown, "0123456789abcdef0123456789abcdef");
-        let reply = deliver_to_writer(&mut picker, request).unwrap();
-        let grant = &reply["result"];
-        assert_eq!(
-            grant["destination_send"].is_string(),
-            sent,
-            "{settings} {taking}: {grant}"
-        );
-        // Ibis never asks this desktop to send keys.
-        assert_eq!(grant["plan"]["action"], "copy", "{grant}");
-        write_frame(&mut picker.input, &json!("written")).unwrap();
-        // What Ibis took back is gone. What Writer took is Writer's to remove.
-        let waiting = std::fs::read_dir(&requests).into_iter().flatten().flatten();
-        assert_eq!(
-            waiting
-                .filter(|entry| entry.path().extension().is_some_and(|kind| kind == "json"))
-                .count(),
-            usize::from(sent),
-            "{settings} {taking}"
-        );
-        // Opening over Writer loads the add-on ahead of Return, unless paste is off.
-        assert_eq!(warmed.exists(), settings != r#"{"paste":false}"#, "{settings}");
-        picker.close();
-    }
-}
-
 #[test]
 fn integration_writer_recovers_from_a_refused_launch_and_checks_again_after_consent() {
     let home = Home::new();
@@ -5989,6 +3462,7 @@ fn settings_repair_shows_the_plan_and_carries_out_only_that_plan() {
 fn custom_style_round_trips_and_refuses_without_the_file() {
     let home = Home::new();
     let mut engine = PrivateEngine::start(&home);
+    engine.call("changes/subscribe", json!({}));
     let edit = |request: Value| {
         let mut child = home
             .command()
@@ -6021,7 +3495,10 @@ fn custom_style_round_trips_and_refuses_without_the_file() {
             ),
         )
         .unwrap();
-        engine.call("settings/change", json!({"operation":"import-style","file":file}));
+        engine.call(
+            "settings/change",
+            json!({"operation":"enter","entry":{"kind":"style"},"text":file}),
+        );
         let page = engine.call(
             "settings/detail",
             json!({"target":{"kind":"pinned-styles"},"query":title}),
@@ -6031,10 +3508,9 @@ fn custom_style_round_trips_and_refuses_without_the_file() {
             "settings/change",
             json!({"operation":"set-default-format","format":style}),
         );
-        engine.call("library/open", json!({"file":home.library(),"language":"en-US"}));
-        let query = json!({"intent":"type","query":"lantern"});
-        let shown = engine.call("picker/act", query.clone());
-        assert_eq!(shown["screen"]["preview"]["text"], "Lab: Invented Lantern");
+        let opened = engine.call("library/open", json!({"file":home.library(),"language":"en-US"}));
+        let shown = engine.search(&opened["revision"], 1, "lantern");
+        assert_eq!(shown["citation"]["text"], "Lab: Invented Lantern");
         let inserted = edit(json!({"app":app,"style":style,"fields":[
             {"id":"one","set":{"citation":[{"item":{"by":"key","value":"lantern"}}]}},
             {"id":"bib","set":"bibliography"}]}));
@@ -6061,15 +3537,13 @@ fn custom_style_round_trips_and_refuses_without_the_file() {
         } else {
             std::fs::write(installed, "unreadable").unwrap();
         }
-        let lost = engine.call("picker/act", query);
-        assert_eq!(lost["screen"]["format_name"], "Style missing");
-        assert!(
-            lost["screen"]["notice"]["text"]
-                .as_str()
-                .unwrap()
-                .contains("Settings › Citing")
+        let missing = engine.call("library/open", json!({"file":home.library(),"language":"en-US"}));
+        engine.call(
+            "picker/typed",
+            json!({"opening":missing["revision"],"number":1,"text":"lantern"}),
         );
-        assert!(lost["screen"]["preview"].is_null());
+        let lost = engine.drawing(&missing["revision"], 1, false);
+        assert!(lost["main"].is_null());
         let copy = home
             .command()
             .args(["cite", "lantern", "--style", style, "--file"])

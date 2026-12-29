@@ -8,9 +8,11 @@
 //! Ids come from the codes' wire names: `ErrorCode::SourceUnavailable` is
 //! `error-source-unavailable`.
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue, concurrent::FluentBundle};
+use ibis_core::contract::write::{Became, Claim};
 use ibis_core::contract::{EngineError, ErrorCode, Language};
 use ibis_core::pseudo::Pseudo;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 pub mod parity;
@@ -321,7 +323,7 @@ pub fn counted(id: &str, args: &[(&str, &str)], counts: &[(&str, usize)]) -> Opt
 
 /// Where the PDFs stay that a change saved, once it is undone. `pdfs` are from
 /// the folder of the `.bib`. Plain text without a language, as [`counted`] gives.
-pub fn pdfs_stay(language: Option<Language>, pdfs: &[String]) -> Option<String> {
+fn pdfs_stay(language: Option<Language>, pdfs: &[String]) -> Option<String> {
     let first = pdfs.first()?;
     let of = |file: &str| file.rfind(['/', '\\']).map(|at| file[..at].to_owned());
     let folder = of(first);
@@ -340,6 +342,45 @@ pub fn pdfs_stay(language: Option<Language>, pdfs: &[String]) -> Option<String> 
         Some(language) => counted_in(language, "undone-pdfs-stay", &args, &counts),
         None => counted("undone-pdfs-stay", &args, &counts),
     }
+}
+
+/// What became of a change, spot by spot, and the PDFs it leaves. The one place
+/// that puts this in words.
+pub fn left(language: Option<Language>, pdfs: &[String], claims: &[Claim]) -> Option<String> {
+    let mut groups: BTreeMap<(Became, Option<&str>, bool), Vec<String>> = BTreeMap::new();
+    for claim in claims {
+        let spot = match (claim.spot.as_str(), language) {
+            ("", Some(language)) => say(language, "claim-whole-file", &[]),
+            ("", None) => counted("claim-whole-file", &[], &[]).unwrap_or_default(),
+            (spot, _) => spot.to_owned(),
+        };
+        groups
+            .entry((claim.is, claim.by.as_deref(), claim.folder_asked))
+            .or_default()
+            .push(spot);
+    }
+    let claims = groups.into_iter().flat_map(|((is, by, folder_asked), spots)| {
+        let id = match is {
+            Became::Done => "claim-done",
+            Became::NotDone => "claim-not-done",
+            Became::TakenBack => "claim-taken-back",
+            Became::Changed => "claim-changed",
+            Became::Used => "claim-used",
+            Became::CantTell if by.is_some() => "claim-cant-tell-in",
+            Became::CantTell => "claim-cant-tell",
+            Became::Gone => "claim-gone",
+            Became::Unknown => "claim-unknown",
+        };
+        let args = [("spots", &*spots.join(", ")), ("by", by.unwrap_or_default())];
+        let counts = [("count", spots.len())];
+        let say = |id| match language {
+            Some(language) => counted_in(language, id, &args, &counts),
+            None => counted(id, &args, &counts),
+        };
+        [say(id), folder_asked.then(|| say("claim-folder-asked")).flatten()]
+    });
+    let said: Vec<_> = claims.flatten().chain(pdfs_stay(language, pdfs)).collect();
+    (!said.is_empty()).then(|| said.join(" "))
 }
 
 pub(crate) fn counted_in(
@@ -507,7 +548,8 @@ pub fn citation(error: ibis_core::contract::CitationError, audience: Audience, a
     render(error.message_id(), audience, None, &arguments)
 }
 
-fn render(
+/// A message by its id, then what this audience can do about it.
+pub fn render(
     id: &str,
     audience: Audience,
     context: Option<ibis_core::contract::CitationSurface>,

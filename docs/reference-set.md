@@ -188,6 +188,7 @@ a new edition, put it in double quotation marks in Reader’s Find.
 | `quote-page-differs` | Attached editions disagree about the cited page or the range to cite. The finding lists each file’s pages. |
 | `quote-page-range` | The single page cited holds one end of the quotation. Ibis suggests the full printed range. This alone leaves the check passing. |
 | `quote-beginning` | Ibis found the opening words near a page break but could not confirm the whole passage. |
+| `quote-unclear` | A citation in a note could be for the quotation before the note’s number or for another one in the note, so its page wasn’t checked. |
 | `quote-page-unknown` | The words are there, but one or both printed page labels are unknown. Ibis lists any label it could verify. |
 | `quote-unchecked` | Ibis could not confirm the quotation because a file or page was unread, or there was no text to check. Known gaps are given as PDF page numbers. |
 

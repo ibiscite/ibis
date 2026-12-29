@@ -82,7 +82,6 @@ reason-duplicate-record = لسجلّين مرسلين مع الطلب المعر
 reason-rejected-record = سجل مرسل مع الطلب ليس CSL-JSON صالحًا، لذا لا يستشهد Ibis بأي سجل بدلًا من إسقاطه.
 reason-no-attachment-text = لا يستطيع Ibis قراءة نص هذا المرفق: لم يفهرسه Zotero، أو أنه رابط، أو أن ملفه مفقود أو تالف أو لا يستطيع Ibis قراءته.
 reason-no-pdf-text = لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.
-reason-pdf-indexing = يجهّز Ibis نص ملف PDF هذا. تحقّق من حالة فهرسة PDF، ثم افتح المرفق مجددًا.
 reason-import-format = اختر ملف BibTeX أو RIS أو EndNote XML.
 reason-no-such-pages = لا نص في هذا المرفق لتلك الصفحات، أو أن بداية صفحاته غير معروفة.
 reason-quote-not-found = لم يُعثر على هذه الكلمات معًا في صفحة PDF. تحقّق من الصياغة أو ابحث في PDF عن عبارة أقصر.
@@ -388,7 +387,6 @@ picker-format-label = تنسيق الاستشهاد
 picker-group-library = المجموعة { $id }
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = تراجع عن إلحاق قائمة المراجع لـ { $project }
-picker-project-undone = استُعيدت قائمة المراجع لـ { $project }.
 picker-project-missing =
     { $count ->
         [zero] لم يُضف «{ $title }» بعد إلى قائمة المراجع لـ { $project }.
@@ -2877,12 +2875,7 @@ settings-zotero-web-key-line = يحفظ Ibis المفتاح في مخزن كلم
 settings-zotero-web-key-saved = محفوظ على هذا الحاسوب
 settings-zotero-web-key-none = غير مضاف
 account-identity = { $name } · معرّف المفتاح { $id }
-account-zenodo = Zenodo (الإنتاج)
-account-zenodo-sandbox = بيئة Zenodo التجريبية
-account-gist = GitHub Gist
 account-manage = إدارة رموز الوصول
-account-sandbox-help = استخدم رمز وصول تجريبيًا بصلاحية deposit:write فقط. تُحفظ رموز البيئة الفعلية بشكل منفصل.
-account-gist-help = استخدم رمز وصول GitHub بصلاحية gist فقط. يمكن لأي شخص لديه الرابط قراءة Gist سرّي.
 settings-zotero-web-key-placeholder = الصق مفتاحك
 settings-zotero-web-key-add = إضافة مفتاح
 settings-zotero-web-key-replace = استبدال المفتاح
@@ -2977,18 +2970,10 @@ home-checking-free-copies = جارٍ البحث عن نسخ مجانية…
 home-free-copy = نسخة مجانية من «{ $title }»
 home-twice = «{ $title }» موجود أكثر من مرة في هذه المكتبة
 home-twice-keys = «{ $title }» موجود أكثر من مرة في هذه المكتبة: { $keys }
-home-uploading = جارٍ رفع الحزمة…
-home-uploaded-gist = أُنشئ Gist سرّي يضم { $files } من الملفات. لا يظهر في القوائم العامة، لكن بإمكان كل من يملك الرابط قراءته.
-home-upload-draft = إنشاء مسودة على { $account }
-home-upload-gist = إنشاء Gist سرّي
-home-review-gist = سيتلقى { $account } الملفات النصية أدناه. لا يمكن تضمين ملفات PDF في Gist. يمكن لأي شخص لديه الرابط قراءة هذا الـ Gist غير المدرج.
-home-upload-open = فتح في الخدمة
-home-upload-unknown = تعذر على Ibis تأكيد الرفع. راجع مسوداتك أو ملفات Gist قبل بدء رفع آخر. لن يعيد Ibis المحاولة تلقائيًا.
-home-upload-partial = أنشأ Zenodo المسودة، لكن تعذر على Ibis تأكيد كل الملفات. افتح المسودة وراجع محتواها قبل المتابعة.
-home-upload-changed = تغيّر الحساب أو الحزمة. راجع الحزمة مجددًا قبل الرفع.
-home-upload-limit = تتجاوز هذه الحزمة حدود الخدمة. راجع حزمة أصغر.
-home-zenodo-token-help = أنشئ رمز Zenodo بنطاق deposit:write فقط
-home-uploaded-zenodo = أُنشئت مسودة في Zenodo تضم { $files } من الملفات. لا يراها سواك. افتحها وأضف المؤلفين، وعندما تصبح جاهزة اضغط «نشر» في Zenodo.
+send-status = جارٍ رفع الحزمة…
+send-open = فتح في الخدمة
+send-changed = تغيّر الحساب أو الحزمة. راجع الحزمة مجددًا قبل الرفع.
+send-limit = تتجاوز هذه الحزمة حدود الخدمة. راجع حزمة أصغر.
 home-check-hint = { $finding }. { $hint }
 home-check-near = هل تقصد { $keys }؟
 home-check-candidate = ربما تقصد { $work }.
@@ -3002,7 +2987,10 @@ home-library-kind-zotero = مكتبة Zotero
 home-library = المكتبة
 home-library-kind-file = ملف المكتبة
 home-library-checked-never = لم يُفحص بعد
-home-library-checked-today = فُحص اليوم
+home-library-checked-today = { $part ->
+    [0] فُحص اليوم
+   *[other] فُحص جزء منها اليوم
+}
 home-library-references = { $count ->
     [zero] لا مراجع
     [one] مرجع واحد
@@ -3019,13 +3007,23 @@ home-library-unread = { $count ->
     [many] تعذّرت قراءة { $count } مدخلًا
    *[other] تعذّرت قراءة { $count } مدخل
 }
-home-library-checked-days = { $count ->
-    [zero] فُحص اليوم
-    [one] فُحص أمس
-    [two] فُحص قبل يومين
-    [few] فُحص قبل { $count } أيام
-    [many] فُحص قبل { $count } يومًا
-   *[other] فُحص قبل { $count } يوم
+home-library-checked-days = { $part ->
+    [0] { $count ->
+        [zero] فُحص اليوم
+        [one] فُحص أمس
+        [two] فُحص قبل يومين
+        [few] فُحص قبل { $count } أيام
+        [many] فُحص قبل { $count } يومًا
+       *[other] فُحص قبل { $count } يوم
+    }
+   *[other] { $count ->
+        [zero] فُحص جزء منها اليوم
+        [one] فُحص جزء منها أمس
+        [two] فُحص جزء منها قبل يومين
+        [few] فُحص جزء منها قبل { $count } أيام
+        [many] فُحص جزء منها قبل { $count } يومًا
+       *[other] فُحص جزء منها قبل { $count } يوم
+    }
 }
 maintenance-repair-title = هل تريد إصلاح Ibis؟
 maintenance-repair-line = سينفّذ Ibis ما يلي:
@@ -3091,7 +3089,7 @@ picker-native-reference-bibtex-detail = { $count ->
     [many] BibTeX لملف ‎.bib الخاص بك. عدد المراجع التي استشهدت بها في { $app } منذ فتح Ibis هو { $count }
    *[other] BibTeX لملف ‎.bib الخاص بك. عدد المراجع التي استشهدت بها في { $app } منذ فتح Ibis هو { $count }
 }
-reason-upload-sign-in = رفضت الخدمة رمز تسجيل الدخول. أنشئ رمزًا جديدًا بالنطاق الذي يحدده Ibis ثم أضفه مجددًا.
+reason-token-refused = رفضت الخدمة رمز تسجيل الدخول. أنشئ رمزًا جديدًا بالنطاق الذي يحدده Ibis ثم أضفه مجددًا.
 reason-attachment-outside-library = هذا المرفق خارج مجلدات المكتبة وZotero. لقراءته أو ضمّه إلى حزمة، فعّل «قراءة المرفقات خارج مجلدات المكتبات» في إعدادات Ibis › المكتبات. لا يزال بإمكانك فتحه بنفسك.
 reason-settings-invalid = تعذّر على Ibis قراءة ملف الإعدادات. افتح الإعدادات لمعرفة المشكلة أو لإعادة ضبطها. لم تتغيّر مكتبتك.
 reason-settings-unavailable = تعذّر على Ibis قراءة الإعدادات أو حفظها الآن. لم يتغيّر شيء. حاول مجددًا.
@@ -3139,7 +3137,10 @@ home-library-checked = { $changes ->
     [many] { $changes } تغييرًا للمراجعة
    *[other] { $changes } تغيير للمراجعة
 }، { $findings ->
-    [0] لم يُعثر على شيء آخر.
+    [0] { $part ->
+        [0] لم يُعثر على شيء آخر.
+       *[other] لا نتائج أخرى فيما فُحص.
+    }
     [zero] لم يُعثر على شيء آخر.
     [one] نتيجة أخرى واحدة.
     [two] نتيجتان أخريان.
@@ -3394,7 +3395,6 @@ mcp-strict-help = ارفض عند فقدان بيانات أو وجود حالا
 mcp-citation-hidden = يحتوي الاستشهاد على أحرف مخفية ولا يمكن إرجاعه كما هو. اطلب من المستخدم إصلاح المصدر أو اختيار ناتج آخر.
 mcp-add-instructions = استخدم add_reference لاقتراح مرجع جديد. تتطلب كل إضافة تأكيد المستخدم في Ibis.
 mcp-add-description = اقترح مرجعًا جديدًا باستخدام DOI أو معرّف arXiv أو ISBN أو معرّف PubMed أو حقول CSL-JSON. حتى عند وجود تطابق في الفهرس، تنتظر الإضافة تأكيد المستخدم في Ibis. لا تتغير المراجع الموجودة.
-mcp-append-description = اقترح مرجعًا لملف .bib لمشروع محفوظ، ما لم يوقف صاحبه الإضافات. استخدم اسم المشروع الدقيق وقيمة ref من نتائج البحث. يؤكد المستخدم الإضافة في Ibis.
 mcp-duplicate-id = معرّف الطلب مكرّر
 mcp-cite-description = استشهد بقيم ref من البحث بالترتيب، مع محددات موضع اختيارية. استخدم النص كما أُعيد وأبلغ المستخدم بالتنبيهات والفقد والتحذيرات.
 mcp-error-arguments = يجب أن تكون arguments كائنًا.
@@ -3569,8 +3569,6 @@ cli-outline-too-large = لا نص: يتجاوز حد القراءة في Ibis
 cli-outline-not-yet = لا نص: لا يستطيع Ibis قراءة الملف بعد
 cli-outline-missing = لا نص: لا ملف في الموضع المحدّد في المكتبة
 cli-outline-not-local = لا نص: ليس ملفًا محليًا عاديًا، فقد يكون رابطًا أو ملفًا على الإنترنت فقط
-cli-outline-cloud-only = لا نص: الملف متاح عبر الإنترنت فقط. نزّله هنا ثم حاول مجددًا
-cli-outline-not-downloaded = لا نص: لم ينزّل Zotero الملف. افتحه مرة في Zotero ثم حاول مجددًا
 cli-outline-not-pdf = لا نص: الملف ليس PDF
 cli-outline-damaged = لا نص: ملف PDF تالف
 cli-outline-locked = لا نص: يتطلب فتح PDF كلمة سر
@@ -3617,7 +3615,6 @@ cli-key-empty = لا يمكن ترك مفتاح الاستشهاد فارغًا.
 cli-styles-showing = المعروض { $shown } من { $total } نمط. للتضييق: ibis styles WORDS
 cli-project-unreadable = تعذّرت قراءة { $name }: { $reason }.
 cli-project-appended = أُضيفت مدخلات إلى { $name } عددها { $count }. رمز التراجع: { $undo }
-cli-project-undone = استُعيد { $name } إلى حالته قبل الإضافة.
 cli-project-damaged = تعذّرت قراءة { $name } بالكامل. تحقق من السطر { $lines }.
 cli-warning-text-kept = تعذّر تحويل { $subject } بالكامل. يستخدم Ibis النص الأصلي
 cli-warning-date = تعذّر تحويل { $subject } بالكامل. حُفظ المرجع، فتحقق من التاريخ قبل الاستشهاد

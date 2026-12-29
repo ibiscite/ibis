@@ -31,7 +31,7 @@ enum Request {
     Practice,
     Library,
     Settings,
-    Email,
+    Enter,
     History,
     Preference,
     FinishWelcome,
@@ -50,7 +50,7 @@ impl Request {
             | Turn::RestoreNightly
             | Turn::UndoReset(_) => Self::Library,
             Turn::ReadSettings | Turn::Discover => Self::Settings,
-            Turn::ChangeSettings(Change::SetUnpaywallEmail { .. }) => Self::Email,
+            Turn::ChangeSettings(Change::Enter { .. }) => Self::Enter,
             Turn::ChangeSettings(Change::ClearHistory {}) => Self::History,
             Turn::ChangeSettings(Change::FinishWelcome { .. }) => Self::FinishWelcome,
             Turn::ChangeSettings(_) => Self::Preference,
@@ -93,6 +93,8 @@ async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: U
                 let result = stream.turn(turn);
                 if let Ok(Reply::Opened(opened, _)) = &result {
                     opening = Some(opened.revision);
+                } else if matches!(kind, Request::Open | Request::Practice | Request::Library) {
+                    opening = None;
                 }
                 if tx.send(Incoming::Native(result, kind)).is_err() {
                     return;
@@ -262,6 +264,7 @@ impl Picker {
     pub(super) fn native(&self, turn: Turn) {
         if matches!(Request::of(&turn), Request::Open | Request::Practice | Request::Library) {
             self.opening.set(None);
+            self.fields.set_sensitive(true);
             self.cancel_speech();
             self.typed.set(0);
             self.assigned.borrow_mut().clear();
@@ -276,10 +279,10 @@ impl Picker {
             let status = result.as_ref().map(|_| ()).map_err(|e| e.to_string());
             view.finish_reply(status.as_ref().map(|_| ()).map_err(String::as_str));
         }
-        if matches!(kind, Request::Email)
+        if matches!(kind, Request::Enter)
             && let Some(view) = self.settings.get()
         {
-            view.unpaywall_email_finished(result.is_ok());
+            view.text_finished(result.is_ok());
         }
         match result {
             Ok(Reply::Opened(opened, _)) if matches!(kind, Request::Practice) => {
@@ -373,6 +376,15 @@ impl Picker {
                         self.open(false, false);
                     }
                     Request::Open => {
+                        self.scene.take();
+                        self.fields.set_sensitive(false);
+                        self.above.set_visible(false);
+                        self.list.set_visible(false);
+                        self.panel.set_visible(false);
+                        self.paper.set_visible(false);
+                        self.shelf_home.set_visible(false);
+                        self.notice.set_visible(false);
+                        self.footer.set_visible(false);
                         if let Some(first) = self.first_open.take() {
                             first(false);
                         }

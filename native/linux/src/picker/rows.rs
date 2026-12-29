@@ -59,6 +59,7 @@ pub(super) fn command_row(row: &Row) -> gtk::ListBoxRow {
         String::new()
     };
     let view = gtk::ListBoxRow::builder().focusable(false).child(&line).build();
+    view.add_css_class("ibis-command");
     let label = joined([row.title.as_str(), detail.as_str()], " ");
     view.update_property(&[gtk::accessible::Property::Label(&label)]);
     view
@@ -220,17 +221,7 @@ pub(crate) fn reference_row(
     }
     content.append(&text);
     content.append(&trailing);
-    let number = gtk::Label::builder()
-        .halign(gtk::Align::End)
-        .valign(gtk::Align::Center)
-        .margin_end(design::GAP_GROUP)
-        .visible(false)
-        .accessible_role(gtk::AccessibleRole::Presentation)
-        .css_classes(["ibis-keycap", "numeric"])
-        .build();
-    let overlay = gtk::Overlay::builder().child(&content).build();
-    overlay.add_overlay(&number);
-    let view = gtk::ListBoxRow::builder().child(&overlay).build();
+    let view = gtk::ListBoxRow::builder().child(&content).build();
     let cited = word("picker-native-cited");
     let name = joined(
         [

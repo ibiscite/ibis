@@ -159,7 +159,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
 
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
     func loadForReview() -> Bool { !model.busy && model.saved != nil && setup.state != nil && !model.librarySources.isEmpty }
-    var reviewAnchors: [PickerStore.Anchor: CGRect] { setup.reviewAnchors }
+    var reviewAnchors: [ReviewAnchor: CGRect] { setup.reviewAnchors }
 }
 
 @MainActor
@@ -202,7 +202,7 @@ final class WelcomeSetup: ObservableObject {
     @Published private(set) var sceneStart = Date.now
     @Published var papers: [String: PickerPracticePaper] = [:]
     @Published private(set) var dips = 0
-    var reviewAnchors: [PickerStore.Anchor: CGRect] = [:]
+    var reviewAnchors: [ReviewAnchor: CGRect] = [:]
     var sampleReady = false
 
     init(engine: EngineClient) { self.engine = engine }

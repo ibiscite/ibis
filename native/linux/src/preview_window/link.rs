@@ -10,27 +10,21 @@ impl Reader {
             title,
             authors,
             year,
-            zotero,
+            menu,
             reference,
             ..
         } = reply
             && self.doc.get() == Some(doc)
         {
             self.reference.replace(Some(reference));
-            self.show_reference(&title, authors, year, true, zotero);
+            self.show_reference(&title, authors, year);
+            self.take_menu(menu);
             self.link.set_visible(false);
             self.refresh_citation();
         }
     }
 
-    pub(super) fn show_reference(
-        &self,
-        title: &str,
-        authors: Option<String>,
-        year: Option<String>,
-        cite: bool,
-        zotero: bool,
-    ) {
+    pub(super) fn show_reference(&self, title: &str, authors: Option<String>, year: Option<String>) {
         self.title.set_label(title);
         if let Some(window) = self.window.upgrade() {
             window.set_title(Some(title));
@@ -39,8 +33,6 @@ impl Reader {
         self.byline.set_label(&byline);
         self.byline.set_visible(!byline.is_empty());
         self.scroll.update_property(&[gtk::accessible::Property::Label(title)]);
-        self.can_cite.set(cite);
-        self.zotero.set_visible(zotero);
     }
 }
 
@@ -414,7 +406,10 @@ mod tests {
         let event = events.try_recv().unwrap();
         assert!(matches!(event.command, Command::Confirm {}));
         assert_eq!(event.confirm_turn, Some(3));
+        let parent = adw::Window::new();
+        sheet.dialog.present(Some(&parent));
         sheet.cancel.emit_clicked();
         assert!(matches!(events.try_recv().unwrap().command, Command::Cancel {}));
+        parent.destroy();
     }
 }

@@ -741,7 +741,7 @@ fn format(id: Option<&str>, bibliography: bool, saved: &settings::Settings) -> R
                 style: outputs::document_style(saved),
             });
         }
-        None => outputs::or_default(saved.portable.output.as_deref()),
+        None => return Ok(crate::format::documents(saved).output),
     };
     if bibliography && !matches!(selected.output, OutputSpec::Csl { .. }) {
         return Err(ErrorCode::BadInput.into());

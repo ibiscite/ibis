@@ -216,7 +216,7 @@ impl Work {
                 filename: pack.filename,
                 path: pack.path,
             });
-            handoff.uploads = pack.uploads;
+            handoff.sends = pack.sends;
             handoff.text = pack.text;
             handoff.html = pack.html;
         } else {

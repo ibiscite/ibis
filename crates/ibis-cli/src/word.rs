@@ -1420,10 +1420,6 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/deadlines.generated.mjs"),
         ),
-        "/picker-inputs.generated.mjs" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../../../plugins/word/picker-inputs.generated.mjs"),
-        ),
         "/session.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/session.mjs"),

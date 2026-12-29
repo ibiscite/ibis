@@ -1,5 +1,6 @@
 use super::*;
 use crate::home::Words;
+use crate::request::AbilityRequest;
 use crate::service::sources::zotero_fixture::Server;
 use crate::{Cancellation, Engine, Method};
 use ibis_core::contract::{ErrorCode, Language, LibraryId};
@@ -48,6 +49,9 @@ fn at(engine: &Engine, now: i64) -> Checked<ShownRows> {
         engine,
         words: Words(Language::English),
         cancel: &Cancellation::default(),
+        app: None,
+        project: None,
+        works: Vec::new(),
     };
     week(&known, now).unwrap()
 }
@@ -87,7 +91,7 @@ fn it_reads_the_open_libraries_and_ignores_edits_and_deleted_marks() {
     drop(asked);
     let cancel = Cancellation::default();
     cancel.cancel();
-    let stopped = engine.ability(ABILITY.id, Language::English, &cancel);
+    let stopped = engine.ability(&AbilityRequest::of(ABILITY.id), Language::English, &cancel);
     assert_eq!(stopped.unwrap_err().code, ErrorCode::Cancelled);
 }
 

@@ -68,6 +68,14 @@ impl Session {
         locator: Option<Locator>,
         _: PreviewNext,
     ) -> Result<(), EngineError> {
+        self.stage_page(engine, item, locator)
+    }
+    pub(in crate::picker) fn stage_page(
+        &mut self,
+        engine: &Engine,
+        item: &ItemRef,
+        locator: Option<Locator>,
+    ) -> Result<(), EngineError> {
         self.reader = Some(self.reader_item(engine, item, locator)?);
         Ok(())
     }

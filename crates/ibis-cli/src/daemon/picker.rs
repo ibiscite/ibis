@@ -240,7 +240,7 @@ fn serve(
         Access::Warm { paste, .. } => *paste,
         Access::Private { .. } => endpoint.as_ref(),
     };
-    let lock = || lock_at.unwrap().0.lock("delivery");
+    let lock = lock_at.map(|at| move || at.0.lock("delivery"));
     let access = match access {
         Access::Private { paste } => connection::Access::Private { paste },
         Access::Warm { turn, .. } => connection::Access::Warm {
@@ -253,8 +253,8 @@ fn serve(
     let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
     let settings = config.join(profile).join("settings.json");
     let mut picker = Connection::new(services, access, settings).map_err(|_| io::Error::other("engine unavailable"))?;
-    if lock_at.is_some() {
-        picker.delivery_fence = Some(&lock);
+    if let Some(lock) = &lock {
+        picker.delivery_fence = Some(lock);
     }
     let mut deferred = Vec::new();
     let mut start = None;

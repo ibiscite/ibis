@@ -23,6 +23,7 @@ pub(in crate::picker) struct Front {
     pub writer: bool,
     /// An editor asked for the citation. Whether it is Google Docs.
     pub editor: Option<bool>,
+    pub form: ibis_core::contract::CitationForm,
     /// The format remembered for this place.
     pub format: Option<String>,
     pub locale: Option<String>,
@@ -80,7 +81,7 @@ pub(in crate::picker) struct Sent {
     added: Vec<u64>,
     typing: u64,
     way: Way,
-    offer: Offer,
+    pub(super) offer: Offer,
 }
 
 pub(in crate::picker) enum Outcome {

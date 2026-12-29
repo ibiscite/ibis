@@ -1,6 +1,7 @@
-//! What an ability shows. Every window draws these rows the same way, the command
+//! What an ability answers: rows, a change to say yes to, or files to send. Every window draws these rows the same way, the command
 //! line prints them, and `--json` gives them whole. No ability has a type of its own here.
-use super::ItemRef;
+use super::write::Claim;
+use super::{Fingerprint, ItemRef};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -42,4 +43,59 @@ pub struct ShownRow {
 pub struct ShownFact {
     pub name: String,
     pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "shows", rename_all = "kebab-case")]
+pub enum AbilityAnswer {
+    Rows(ShownRows),
+    Change(ShownChange),
+    Send(ShownSend),
+}
+
+/// A change to a person's documents, made from nothing but its steps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShownChange {
+    pub title: String,
+    /// What it leaves alone, such as a reference that is there already.
+    pub notices: Vec<String>,
+    /// Send it back to say yes to exactly this. None when there is nothing to do, or it is done.
+    pub yes: Option<Fingerprint>,
+    /// Once it is made: what `undo` takes.
+    pub made: Option<Fingerprint>,
+    /// Once it is made: what became of each place. It can be a part of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claims: Vec<Claim>,
+    pub documents: Vec<ShownDocument>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShownDocument {
+    pub name: String,
+    pub edits: Vec<ShownEdit>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShownEdit {
+    /// The document's own name for the place, such as a citation key.
+    pub spot: String,
+    /// None where nothing stands.
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+/// What would be sent. Reading this sends nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShownSend {
+    /// Who would receive which files, or why nothing can be sent.
+    pub message: String,
+    /// An account is ready to receive them. Only a person can then say yes, in the app or at a terminal.
+    pub ready: bool,
+    pub files: Vec<PackFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PackFile {
+    pub path: String,
+    pub bytes: u64,
 }

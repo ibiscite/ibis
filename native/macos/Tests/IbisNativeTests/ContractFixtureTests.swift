@@ -49,11 +49,6 @@ final class ContractFixtureTests: XCTestCase {
                 let request = try XCTUnwrap(shell["shell"] as? [String: Any], file.lastPathComponent)
                 let reply = try XCTUnwrap(frames.popFirst()?["engine"] as? [String: Any], file.lastPathComponent)
                 let method = try XCTUnwrap(request["method"] as? String)
-                if method == PickerDeliverMethod.name, reply["result"] != nil {
-                    // The shell acknowledges a grant once its write is done, as `deliver` sends it.
-                    let acknowledgement = try XCTUnwrap(frames.popFirst()?["shell"])
-                    XCTAssertEqual(acknowledgement as? String, DeliveryAck.written.rawValue, file.lastPathComponent)
-                }
                 turns.append(Turn(file: file.lastPathComponent, index: turns.count, method: method,
                                   id: try XCTUnwrap(request["id"] as? NSNumber).uint64Value,
                                   frame: try JSONSerialization.data(withJSONObject: reply), reply: reply))

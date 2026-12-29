@@ -110,7 +110,7 @@ pub(super) fn archive_link<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure>
     ))
 }
 
-pub(super) fn declare_add_lookup(subcommand: Command) -> Command {
+pub(super) fn declare_add_lookup(_: Method, subcommand: Command) -> Command {
     subcommand
         .after_help(
             "Without a REFERENCE, send a CSL-JSON record on stdin. With --choice, send the full ibis lookup --json result instead.\n\n\
@@ -300,7 +300,7 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     Ok(Step::Done(Box::new(Execution::Result(result, None))))
 }
 
-pub(super) fn declare_undo_lookup(subcommand: Command) -> Command {
+pub(super) fn declare_undo_lookup(_: Method, subcommand: Command) -> Command {
     subcommand
         .arg(
             Arg::new("addition")
@@ -335,8 +335,13 @@ pub(super) fn undo_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> 
     let addition = args.get_one::<String>("addition").map_or("", String::as_str);
     if !args.get_flag("yes") {
         let (_, settings) = crate::settings_backup::settings_file()?;
-        let added = ibis_engine::write::Proposals::beside(&settings).get(addition)?;
-        let (title, name) = (human::field(added.title()), human::field(&added.target.place()));
+        let (title, name) = match ibis_engine::abilities::changes::undoes(&settings, addition) {
+            Some((spots, documents)) => (human::field(&spots), human::field(&documents)),
+            None => {
+                let added = ibis_engine::write::Proposals::beside(&settings).get(addition)?;
+                (human::field(added.title()), human::field(&added.target.place()))
+            }
+        };
         let what = [("title", title.as_str()), ("name", name.as_str())];
         if matches.get_flag("json") || !mode.stdin_terminal() || !mode.stderr_terminal() {
             return Err(Failure::new(ErrorCode::Usage, cli("cli-undo-say-yes", &what)));

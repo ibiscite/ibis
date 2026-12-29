@@ -104,10 +104,12 @@ jobs:
         if: matrix.part == 'linux'
         run: |
           sudo apt-get update -qq
-          # A package server that stops answering costs three minutes, not the job: fetching again goes on where it stopped.
+          # A package server that stops answering costs three minutes, not the job. The next try goes on
+          # where it stopped, without the runner's nearest server, which once took 28 minutes.
           packages="libgtk-4-dev libadwaita-1-dev libglib2.0-bin dbus-daemon xvfb xauth openbox xdotool \
             xclip x11-utils at-spi2-core python3-pyatspi poppler-utils"
-          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --download-only $packages && break; done
+          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --download-only $packages && break
+            sudo sed -i /azure/d /etc/apt/apt-mirrors.txt; done
           sudo apt-get install -y $packages
           # rust-cache cleans each workspace separately. Keep their dependencies apart
           # while .cargo/config.toml puts both executables in target/debug.
@@ -137,10 +139,12 @@ jobs:
         if: startsWith(matrix.part, 'rust')
         run: |
           sudo apt-get update -qq
-          # A package server that stops answering costs three minutes, not the job: fetching again goes on where it stopped.
+          # A package server that stops answering costs three minutes, not the job. The next try goes on
+          # where it stopped, without the runner's nearest server, which once took 28 minutes.
           packages="pandoc zsh fish strace libreoffice-writer-nogui libreoffice-uiconfig-writer \
             libreoffice-script-provider-python"
-          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --no-install-recommends --download-only $packages && break; done
+          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --no-install-recommends --download-only $packages && break
+            sudo sed -i /azure/d /etc/apt/apt-mirrors.txt; done
           sudo apt-get install -y --no-install-recommends $packages
           python3 scripts/pdfium.py linux-x64 --output "$RUNNER_TEMP/pdfium"
           echo "IBIS_PDFIUM=$RUNNER_TEMP/pdfium/libpdfium.so" >> "$GITHUB_ENV"
@@ -161,6 +165,14 @@ jobs:
         env:
           IBIS_TEST_PART: ${{ github.event.pull_request.draft && 'all' || matrix.part }}
         run: python3 scripts/why.py scripts/dev.sh check after-replies --profile quick
+      # The stand-in alone doesn't see what the pane itself sends. Built as in the step before, or Cargo
+      # compiles the core a second time.
+      - name: Try the Word pane in a browser
+        if: "!cancelled() && matrix.part == 'rust-cli'"
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pane" --ignore-scripts --no-audit --no-fund playwright-core@1.63.0
+          export PLAYWRIGHT="$RUNNER_TEMP/pane/node_modules/playwright-core" CHROMIUM="$(command -v google-chrome)"
+          python3 scripts/why.py cargo nextest run --locked --test all --run-ignored only -E 'test(=plugins::word_pane)'
       # The suite has no licence, so it is fetched and never kept in the repository.
       - name: Test citations against the CSL project's own suite
         if: matrix.part == 'rust'
@@ -218,7 +230,9 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: shell-replies-${{ github.run_attempt }}
+          # A name that isn't there yet is reported as a failure, a pattern isn't.
+          pattern: shell-replies-${{ github.run_attempt }}
+          merge-multiple: true
           path: target/shell-replies
       - name: Run GTK tests on a disposable desktop
         if: "!cancelled() && matrix.part == 'linux'"
@@ -284,13 +298,16 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: shell-replies-${{ github.run_attempt }}
+          pattern: shell-replies-${{ github.run_attempt }}
+          merge-multiple: true
           path: ${{ runner.temp }}/shell-replies
       - name: Decode engine replies in the Mac client
         timeout-minutes: 10
         env:
-          IBIS_SHELL_REPLIES_DIR: ${{ steps.shell-replies.outcome == 'success' && steps.shell-replies.outputs.download-path || '' }}
-        run: python3 scripts/why.py scripts/dev.sh check native --replay-shell-replies
+          FETCHED: ${{ steps.shell-replies.outcome == 'success' && steps.shell-replies.outputs.download-path || '' }}
+        run: |
+          if [[ $FETCHED && -s $FETCHED/settings-read.json ]]; then export IBIS_SHELL_REPLIES_DIR=$FETCHED; fi
+          python3 scripts/why.py scripts/dev.sh check native --replay-shell-replies
 
   # Beside the app and not after it: in one job they took 24 minutes, and compiled
   # the same code three times.
@@ -371,7 +388,7 @@ jobs:
           jq 'map_values(.result)' <<< "$NEEDS"
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
             jq -e '.scope.outputs.swift == "true" and .mac.result == "abandoned"' <<< "$NEEDS" > /dev/null; then
-            echo "::error::No Mac was free, and this changes the Mac app, so it must build there. Retry Mac asks again by itself, twice. Our own Mac can do it: scripts/dev.sh check pull NUMBER."
+            echo "::error::No Mac was free, and this changes the Mac app, so it must build there. Run scripts/dev.sh check pull NUMBER on our own Mac."
             exit 1
           fi
           jq -e '(.scope.outputs | {mac, "mac-core"} | map_values(. == "false")) as $unneeded | to_entries | all(.value.result == "success"

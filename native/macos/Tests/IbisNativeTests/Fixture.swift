@@ -50,8 +50,8 @@ final class Fixture {
     }
 
     var opening: PickerOpenRequest {
-        PickerOpenRequest(app: "com.apple.TextEdit", appRun: nil, editor: nil, file: library.path, historyDocument: nil, identity: nil, language: .enUS,
-                          presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil, writerToken: nil)
+        PickerOpenRequest(app: "com.apple.TextEdit", appRun: nil, choose: nil, editor: nil, file: library.path, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
+                          presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil, writerToken: nil)
     }
 
     var settings: URL {
@@ -114,8 +114,43 @@ final class Fixture {
 
 @MainActor
 extension EngineClient {
-    /// The session's state after typing `query`, with the preview of what Return would deliver.
-    func typed(_ query: String) async throws -> PickerState { try await act(.type(query: query)) }
+    func draw(in opening: UInt64, after: UInt64? = nil,
+              until ready: (PickerScene) -> Bool = { !$0.searching }) async throws -> PickerScene {
+        for await event in pickerChanges.stream {
+            if case let .scene(scene) = event, scene.opening == opening,
+               after.map({ scene.number > $0 }) ?? true, ready(scene) { return scene }
+            if case let .task(task) = event, task.opening == opening {
+                XCTFail("Unexpected task while waiting for the next drawing")
+                break
+            }
+        }
+        throw LinkError.changed
+    }
+
+    func find(_ query: String, in opening: UInt64, number: UInt64 = 1) async throws -> PickerScene {
+        try await pickerInput(PickerTypedMethod.self, .init(number: number, opening: opening, text: query))
+        return try await draw(in: opening) { $0.field.typed == number && !$0.searching && $0.citation?.writing != true }
+    }
+
+    func press(_ id: String, in scene: PickerScene, on spot: PickerSpot? = nil) async throws {
+        try await pickerInput(PickerPressMethod.self, .init(clipboardGuard: 7, opening: scene.opening,
+                                                            scene: scene.number, what: .button(id: id, on: spot)))
+    }
+
+    // The test supplies an invented receipt. No native clipboard operation.
+    func confirmCopy(in scene: PickerScene) async throws {
+        try await press("copy", in: scene)
+        for await event in pickerChanges.stream {
+            guard case let .task(news) = event, news.opening == scene.opening else { continue }
+            guard case let .deliver(grant) = news.task else { throw LinkError.changed }
+            XCTAssertEqual(news.clipboardGuard, 7)
+            XCTAssertEqual(grant.action, .copy)
+            XCTAssertEqual(grant.text, scene.citation?.text)
+            try await pickerInput(PickerDoneMethod.self, .init(id: news.id, outcome: .delivered(effect: .copied(reason: nil), word: nil)))
+            return
+        }
+        throw LinkError.changed
+    }
 }
 
 /// Evaluate the diagnostic on the caller's actor immediately after the last failed poll.
@@ -152,21 +187,20 @@ extension NSWindow {
 }
 
 @MainActor
-extension PickerPanel {
+extension CitationWindow {
     /// Where keys go and what search holds, in one line.
     var keyboardState: String {
-        let editor = searchField?.currentEditor()
+        let editor = field.currentEditor()
         let selection = editor.map { "\($0.selectedRange.location)+\($0.selectedRange.length)" } ?? "none"
         return "responder=\(firstResponder.map { "\(type(of: $0))" } ?? "nil"), "
-            + "keyboardFocus=\(keyboardFocus.map { String(describing: $0.wrappedValue) } ?? "unbound"), "
-            + "searchFocus=\(searchField?.hasFocus == true), query=\(store.query.debugDescription), "
+            + "searchFocus=\(editor != nil), query=\(field.stringValue.debugDescription), "
             + "editor=\((editor?.string).debugDescription), selection=\(selection)"
     }
 
     /// Everything that decides where the next key goes.
     var keyboardSnapshot: String {
         focusSnapshot + ", " + keyboardState + ", pickerOpen=\(pickerIsOpen), settled=\(store.settled), "
-            + "opening=\(store.isOpening), editing=\(store.editing != nil)"
+            + "opening=\(store.catalog == nil), editing=\(store.scene?.panel != nil)"
     }
 
     /// Waits for one named focus transition. An expired wait reports the window, responder,
@@ -178,13 +212,6 @@ extension PickerPanel {
                              file: file, line: line)
     }
 
-    /// Moves SwiftUI focus to a footer or notice control and waits until it holds it.
-    func focus(_ control: PickerControl, file: StaticString = #filePath, line: UInt = #line) async throws {
-        keyboardFocus?.wrappedValue = control
-        try await waitForFocus("\(control) takes focus from search", file: file, line: line) {
-            keyboardFocus?.wrappedValue == control && searchField?.hasFocus == false
-        }
-    }
 }
 
 /// Records each change in where keys go, and each key a test sends, so an expired focus
@@ -197,7 +224,7 @@ final class FocusTrail {
     private let start = ContinuousClock.now
 
     /// Starts recording for `panel` until `stop`.
-    static func record(_ panel: PickerPanel) -> FocusTrail {
+    static func record(_ panel: CitationWindow) -> FocusTrail {
         let trail = FocusTrail()
         trails[ObjectIdentifier(panel)] = trail
         trail.watcher = Task { @MainActor [weak panel, weak trail] in
@@ -209,9 +236,9 @@ final class FocusTrail {
         return trail
     }
 
-    static func note(_ entry: String, for panel: PickerPanel) { trails[ObjectIdentifier(panel)]?.note(entry) }
+    static func note(_ entry: String, for panel: CitationWindow) { trails[ObjectIdentifier(panel)]?.note(entry) }
 
-    static func report(for panel: PickerPanel) -> String {
+    static func report(for panel: CitationWindow) -> String {
         guard let trail = trails[ObjectIdentifier(panel)] else { return "" }
         let lines = trail.entries.suffix(16).map { at, entry in
             "  +\((at - trail.start).components.seconds)s\((at - trail.start).components.attoseconds / 1_000_000_000_000_000)ms \(entry)"
@@ -219,7 +246,7 @@ final class FocusTrail {
         return "\nFocus trail (oldest first):\n" + lines.joined(separator: "\n")
     }
 
-    func stop(_ panel: PickerPanel) {
+    func stop(_ panel: CitationWindow) {
         watcher?.cancel()
         Self.trails[ObjectIdentifier(panel)] = nil
     }
@@ -232,7 +259,7 @@ final class FocusTrail {
 }
 
 @MainActor
-extension PickerStore {
+extension SceneDriver {
     func waitForDismissal(file: StaticString = #filePath, line: UInt = #line) async throws {
         let dismissal = try XCTUnwrap(dismissal, "Expected a picker dismissal.", file: file, line: line)
         var finished = false
@@ -251,7 +278,7 @@ extension PreferenceValue {
 /// Sends one key press straight to a window, as AppKit delivers it.
 @MainActor
 func send(_ character: String, key: UInt16, flags: NSEvent.ModifierFlags = [], to window: NSWindow) throws {
-    if let panel = window as? PickerPanel { FocusTrail.note("sent \(character.debugDescription)", for: panel) }
+    if let panel = window as? CitationWindow { FocusTrail.note("sent \(character.debugDescription)", for: panel) }
     window.sendEvent(try keyEvent(character, key: key, flags: flags, to: window))
 }
 

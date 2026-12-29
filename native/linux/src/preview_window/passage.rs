@@ -94,13 +94,14 @@ impl Passage {
         self.pending() || matches!(self.state, State::Clearing | State::Refused(_))
     }
 
-    pub fn allows(&self, command: &Command, citable: bool) -> bool {
-        (citable || !command.cites)
-            && match command.needs {
-                Needs::Page | Needs::Zotero | Needs::Picker => true,
-                Needs::Selection => self.pending() || self.value().is_some(),
-                Needs::Text => self.pending() || self.value().is_some_and(|s| !s.text.trim().is_empty()),
-            }
+    pub fn kind(&self) -> PreviewPassage {
+        match &self.state {
+            State::Clear | State::Clearing => PreviewPassage::None,
+            State::Reading(_, _, PreviewSelectionMode::Region, _) => PreviewPassage::Area,
+            State::Read(_, _, value) if value.text.trim().is_empty() => PreviewPassage::Area,
+            State::Choosing(..) | State::Reading(..) | State::Read(..) => PreviewPassage::Text,
+            State::Refused(_) => PreviewPassage::Refused,
+        }
     }
 
     pub fn reset(&mut self) {
@@ -609,19 +610,11 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_accepts_a_pending_command_but_an_image_has_no_text_to_copy() {
+    fn a_selection_counts_while_it_is_made_and_an_area_has_no_words() {
         let mut state = Passage::default();
-        let menu = |needs, cites| Command {
-            action: Action::Copy,
-            title: String::new(),
-            needs,
-            cites,
-        };
-        assert!(state.allows(&menu(Needs::Page, false), false));
-        assert!(!state.allows(&menu(Needs::Selection, false), true));
+        assert_eq!(state.kind(), PreviewPassage::None);
         let turn = state.begin(1);
-        assert!(!state.allows(&menu(Needs::Text, true), false));
-        assert!(state.allows(&menu(Needs::Text, true), true));
+        assert_eq!(state.kind(), PreviewPassage::Text);
         let area = SelectionInput::Drag((1, 2), (3, 4));
         assert!(
             state
@@ -629,10 +622,10 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
-        assert!(state.allows(&menu(Needs::Selection, false), false));
+        assert_eq!(state.kind(), PreviewPassage::Area);
         press(&mut state, Action::Copy, Origin::Bar, 1);
         assert!(matches!(state.finish(turn, words(5, "")), Outcome::Say(_)));
-        assert!(!state.allows(&menu(Needs::Text, false), true));
+        assert_eq!(state.kind(), PreviewPassage::Area);
         assert_eq!(
             run(press(&mut state, Action::Share, Origin::Bar, 1)).params.selection,
             Some(5)

@@ -82,7 +82,7 @@ fn row_keeps_the_literal_date_in_its_byline_and_tooltip() {
     reference.title = "A very long title about the lantern gardens ".repeat(5);
     let (row, trailing) = reference_row(&reference, None, None, false);
     assert!(trailing.first_child().is_none());
-    let content = row.child().unwrap().first_child().unwrap();
+    let content = row.child().unwrap();
     let byline = content
         .first_child()
         .unwrap()
@@ -201,10 +201,10 @@ fn settle() {
     wait.run();
 }
 
-fn window() -> PickerWindow {
+fn window(name: &str) -> PickerWindow {
     adw::init().unwrap();
     let app = adw::Application::builder()
-        .application_id("org.ibiscite.Test.Lantern")
+        .application_id(format!("org.ibiscite.Test.{name}"))
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.register(gio::Cancellable::NONE).unwrap();
@@ -216,7 +216,7 @@ fn window() -> PickerWindow {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn a_click_finishing_after_a_redraw_names_its_own_scene() {
-    let PickerWindow { window, picker } = window();
+    let PickerWindow { window, picker } = window("PickerClick");
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     picker.sender.replace(Some(tx));
     picker.draw(Arc::new(scene(1, 1)));
@@ -300,7 +300,7 @@ fn a_click_finishing_after_a_redraw_names_its_own_scene() {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn typing_and_preedit_survive_a_late_field_assignment() {
-    let PickerWindow { window, picker } = window();
+    let PickerWindow { window, picker } = window("PickerPreedit");
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     picker.sender.replace(Some(tx));
     let show = |number, after, id| {
@@ -342,14 +342,7 @@ fn typing_and_preedit_survive_a_late_field_assignment() {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn large_results_fit_four_whole_rows() {
-    adw::init().unwrap();
-    let app = adw::Application::builder()
-        .application_id("org.ibiscite.Test.PickerRows")
-        .flags(gio::ApplicationFlags::NON_UNIQUE)
-        .build();
-    app.register(gio::Cancellable::NONE).unwrap();
-    let PickerWindow { window, picker } = Picker::new_window(&app, None);
-    picker.opening.set(Some(8));
+    let PickerWindow { window, picker } = window("PickerRows");
     let settings = window.settings();
     let dpi = settings.gtk_xft_dpi();
     settings.set_gtk_xft_dpi(2 * 96 * 1024);
@@ -387,13 +380,7 @@ fn large_results_fit_four_whole_rows() {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn the_list_scrolls_inside_the_same_frame_as_results_change() {
-    adw::init().unwrap();
-    let app = adw::Application::builder()
-        .application_id("org.ibiscite.Test.PickerSize")
-        .flags(gio::ApplicationFlags::NON_UNIQUE)
-        .build();
-    app.register(gio::Cancellable::NONE).unwrap();
-    let PickerWindow { window, picker } = Picker::new_window(&app, None);
+    let PickerWindow { window, picker } = window("PickerSize");
     picker.fit_frame();
     window.present();
     let layout = || {
@@ -402,7 +389,6 @@ fn the_list_scrolls_inside_the_same_frame_as_results_change() {
         let footer = picker.footer.compute_bounds(&window).unwrap();
         (window.width(), window.height(), footer.y(), footer.height())
     };
-    picker.opening.set(Some(8));
     picker.draw(Arc::new(scene(1, 0)));
     let empty = layout();
     picker.search.set_text("lanterns");
@@ -432,14 +418,7 @@ fn the_list_scrolls_inside_the_same_frame_as_results_change() {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn a_message_comes_and_goes_without_moving_the_search_or_the_citation() {
-    adw::init().unwrap();
-    let app = adw::Application::builder()
-        .application_id("org.ibiscite.Test.PickerFrame")
-        .flags(gio::ApplicationFlags::NON_UNIQUE)
-        .build();
-    app.register(gio::Cancellable::NONE).unwrap();
-    let PickerWindow { window, picker } = Picker::new_window(&app, None);
-    picker.opening.set(Some(8));
+    let PickerWindow { window, picker } = window("PickerFrame");
     picker.draw(Arc::new(scene(1, 1)));
     window.present();
     let places = || {
@@ -459,6 +438,12 @@ fn a_message_comes_and_goes_without_moving_the_search_or_the_citation() {
     let quiet = places();
     assert!(quiet[1].0 > quiet[0].0, "the citation is under the search");
     let mut changed = scene(2, 1);
+    changed.announcement = Some(PickerAnnouncement {
+        citation: Vec::new(),
+        notice: Some("One invented message".into()),
+        hint: None,
+        results: None,
+    });
     changed.says.push(PickerSay {
         outside: None,
         id: 1,
@@ -510,7 +495,7 @@ fn return_variants_use_the_drawn_buttons_once_even_if_marked_repeatable() {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn a_repeated_task_closes_only_once_and_answers_once() {
-    let PickerWindow { window, picker } = window();
+    let PickerWindow { window, picker } = window("PickerTask");
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     picker.sender.replace(Some(tx));
     picker.draw(Arc::new(scene(1, 1)));
@@ -538,7 +523,7 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
         citation::LocatorTerm,
         picker::{PickerDetailControl, PickerDetails, PickerLocator},
     };
-    let PickerWindow { window, picker } = window();
+    let PickerWindow { window, picker } = window("PickerReorder");
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     picker.sender.replace(Some(tx));
     let paper = invented_row("2026");
@@ -599,7 +584,7 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn a_menu_and_a_paper_keep_focus_and_scroll_when_news_arrives() {
-    let PickerWindow { window, picker } = window();
+    let PickerWindow { window, picker } = window("PickerPanels");
     window.present();
     let animations = window.settings().is_gtk_enable_animations();
     window.settings().set_gtk_enable_animations(false);

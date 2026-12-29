@@ -321,13 +321,6 @@ impl Additions {
         refused.map_or(Ok(owed), Err)
     }
 
-    /// What is open, the project in use first.
-    pub fn open(&self, project: Option<&str>) -> Option<ProjectOpenReference> {
-        let state = self.0.state.recover_lock();
-        let here = state.open.iter().find(|open| Some(open.project.as_str()) == project);
-        here.or(state.open.first()).map(|open| open.view.clone())
-    }
-
     /// Do what the person chose for what they saw; nothing when it has changed
     /// since. Returns a search for the picker.
     pub fn decide(&self, id: &Fingerprint, decision: ProjectReferenceDecision) -> Result<Option<String>, EngineError> {
@@ -390,19 +383,6 @@ impl Additions {
             state.undo = None;
             state.publish();
         }
-    }
-
-    pub fn has_desktop(&self) -> bool {
-        self.0
-            .state
-            .recover_lock()
-            .desktops
-            .iter()
-            .any(|desktop| desktop.strong_count() > 0)
-    }
-
-    pub fn awaiting_confirmation(&self) -> usize {
-        self.0.state.recover_lock().awaiting_confirmation
     }
 
     pub fn set_awaiting_confirmation(&self, count: usize) {
@@ -631,9 +611,13 @@ impl Shared {
                     let Some(place) = rows.iter().position(|tried| tried.id() == id && row.file == file) else {
                         return true;
                     };
+                    // A result for the old file cannot settle the reference or
+                    // offer a retry while the project's destination is unknown.
+                    if !stands {
+                        return true;
+                    }
                     let Some((_, why)) = settled.open.iter().find(|(open, _)| *open == place) else {
-                        // Its project's new file may still lack it.
-                        return !stands;
+                        return false;
                     };
                     row.trouble = match why {
                         Unsettled::Clash(other) => Some(row.clash(other)),
@@ -779,13 +763,6 @@ impl Drop for Owed {
             shared.refresh();
         }
     }
-}
-
-/// What the picker's answer to this message carries in place of the opening.
-/// Another window can have answered it, and then the picker shows the next one.
-pub(crate) fn message(open: &ProjectOpenReference) -> u64 {
-    // A shell's number holds 53 bits.
-    u64::from_str_radix(&open.id.as_str()[..13], 16).unwrap_or_default()
 }
 
 fn list(settings: &Path) -> PathBuf {

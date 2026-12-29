@@ -132,14 +132,6 @@ pub struct PickerFormat {
     pub once_only: bool,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerFormatPreviewRequest {
-    pub id: String,
-    /// The PickerState revision the shell is showing.
-    pub revision: u64,
-}
-
 #[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct PickerFormatPreviewResult {
     /// Absent if this revision or citation is unavailable. No delivery ticket is issued.
@@ -201,60 +193,11 @@ pub struct PickerFormatOption {
     pub can_remember: bool,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerWhyFormatRequest {
-    pub revision: u64,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerWhyFormat {
-    pub title: String,
-    pub reason: String,
-    pub use_once_label: String,
-    pub make_default_label: String,
-    pub options: Vec<PickerWhyOption>,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerWhyOption {
-    pub name: String,
-    pub label: String,
-    pub text: Option<String>,
-    pub use_once: Option<PickerUseOnce>,
-    /// Replay this request to save the choice if its destination is still current.
-    pub make_default: Option<PickerChangeFormatRequest>,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerUseOnce {
-    /// None returns to the chosen format for the destination.
-    pub id: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerDragRequest {
-    pub revision: u64,
-    /// A result row. Omit for the whole citation on the shelf.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub item: Option<ItemRef>,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerDragResult {
     pub text: String,
     pub html: Option<String>,
     pub rtf: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerPeekRequest {
-    pub revision: u64,
-    pub item: ItemRef,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub include_pdf: Option<bool>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -632,13 +575,6 @@ pub struct PickerPreviewResult {
     pub warnings: Vec<PickerWarning>,
 }
 
-/// Text to show in place of a citation still being formatted.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerShownPreview {
-    pub text: String,
-    pub display: DisplayTree,
-}
-
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerWarning {
     pub item: Option<usize>,
@@ -886,36 +822,6 @@ impl DeliveryIntent {
     }
 }
 
-/// What a key, button or row asks to deliver. The engine turns it into a [`DeliveryIntent`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum DeliveryVariant {
-    /// What the main button says.
-    #[default]
-    Primary,
-    Copy,
-    Bibliography,
-    /// Everything cited in this app since Ibis opened.
-    ReferenceList,
-}
-
-/// One delivery the shell runs now, only while `press` is still its latest input.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct PickerDelivery {
-    /// The press this answers, or 0 when it carried no number.
-    pub press: u64,
-    pub ticket: String,
-    pub content_hash: String,
-    pub intent: DeliveryIntent,
-    /// The ticket belongs to this press on a plain-text placeholder, independent of the citation preview.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub placeholder: bool,
-    /// The app takes this citation itself, which can last a few seconds. Say this
-    /// beside a sign that the picker is working if it isn't done at once.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub waiting: Option<String>,
-}
-
 /// The action before Return, and the action granted with the checked citation.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DeliveryPlan {
@@ -1071,21 +977,6 @@ pub struct PickerPresentation {
     pub word_pane: bool,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerReferenceList {
-    /// The row detail, present at the end of the empty search.
-    pub detail: Option<String>,
-    pub plan: DeliveryPlan,
-}
-
-/// A reminder beside the first heading or above the empty state. Report
-/// FirstKeysTip as shown for this opening only when the reminder is visible.
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerSearchHint {
-    pub opening: u64,
-    pub text: String,
-}
-
 /// A place on screen in the shell's own units, from its top left corner down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1142,88 +1033,6 @@ pub struct PickerAddPage {
     /// What a screen reader says for the word.
     pub description: String,
     pub button: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum PickerShelf {
-    References {},
-    Edit { target: PickerEditTarget },
-}
-
-/// The surfaces to try in order after native controls pass Escape to Ibis.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerEscapeStep {
-    Popover,
-    Details,
-    Peek,
-    Palette,
-    /// The keyboard goes back to the search, when it is elsewhere in the picker.
-    Search,
-    Query,
-    Dismiss,
-}
-
-/// Conditions that keep the picker visible when focus leaves it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerStayRule {
-    KeepOpen,
-    ReviewingAddition,
-    ReadingScreen,
-    ChooserOpen,
-    OwnWindowActive,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerAdditionReview {
-    /// The change, as every write's review shows it.
-    pub changes: super::change::ChangeSet,
-    pub target: String,
-    pub contents: String,
-    pub attachment: Option<String>,
-    pub attachment_label: String,
-    pub confirm: super::Fingerprint,
-    /// What Return does where the citation can follow at once: save, then cite.
-    /// Its button is the accented one and sends the press Return sends. Absent,
-    /// Return and the accented button only save.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cite_label: Option<String>,
-    /// Save and stay in the picker.
-    pub save_label: String,
-    pub cancel_label: String,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerCitationToken {
-    pub item: ItemRef,
-    pub label: String,
-    pub locator: Option<String>,
-    pub added: bool,
-}
-
-/// One menu and every listed reference it belongs to: references with the
-/// same commands share it, so a reply carries a few menus, not one per row.
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerRowMenu {
-    pub items: Vec<ItemRef>,
-    /// Ordered references to the screen's live actions and key bindings.
-    pub actions: Vec<PickerMenuAction>,
-    pub groups: Vec<PickerRowGroup>,
-}
-
-#[derive(PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct PickerMenuAction {
-    pub id: PickerActionId,
-    pub label: String,
-}
-
-#[derive(PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct PickerRowGroup {
-    /// A named group opens one native submenu. Unnamed commands stay on the root.
-    pub label: Option<String>,
-    pub commands: Vec<PickerRowCommand>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1301,132 +1110,6 @@ row_action_facts! {
         | CopyAtTimestamp | CopyAiQuestion | CopySelection | CopyPdfPath;
 }
 
-/// One resident file. Only the engine resolves its opaque identity to a path.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct PickerAttachment {
-    pub id: String,
-    pub label: String,
-    pub can_open: bool,
-    /// Ibis can show this kind of file's words. PDFs open in the Reader instead.
-    pub can_read: bool,
-    /// Suggested name for the save dialog.
-    pub name: String,
-}
-
-/// One part of a saved web page, e-book or document as plain text, never markup.
-/// Sent once and never kept in the picker state.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct PickerReading {
-    pub title: String,
-    pub reference: String,
-    pub item: ItemRef,
-    pub attachment: String,
-    /// The file's label from the chooser, when it is still there.
-    pub file: Option<String>,
-    /// Says that this is only the text, or why there is none.
-    pub note: String,
-    /// Paragraphs, with an empty line between them.
-    pub text: String,
-    /// "Part 2 of 9", for a text longer than one part.
-    pub position: Option<String>,
-    pub previous: Option<PickerReadingTurn>,
-    pub next: Option<PickerReadingTurn>,
-    /// The label of the button that sends [`PickerIntent::OpenAttachment`].
-    pub open: Option<String>,
-    /// Answers a turn inside an open view. Show nothing if the view has closed since.
-    pub turned: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct PickerReadingTurn {
-    pub label: String,
-    /// Counted from 1.
-    pub part: u32,
-}
-
-/// A read-only view of just the requested row, sent once and never kept in the picker state.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct PickerHighlights {
-    pub title: String,
-    pub reference: String,
-    pub marks: Vec<PickerHighlight>,
-    /// When there are no marks, distinguishes an empty list from an unavailable source.
-    pub message: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct PickerHighlight {
-    pub page: Option<String>,
-    pub quote: String,
-    pub comment: Option<String>,
-}
-
-/// One act the shell performs once, after applying the reply that carries
-/// it: the only effect vocabulary, whether a row's menu, the command palette
-/// or Return asked for it. Each shell has one executor for it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "effect", rename_all = "kebab-case")]
-pub enum PickerEffect {
-    /// Run this command as its key would, once the reply's query and
-    /// highlight are still the ones on screen.
-    Run {
-        action: PickerActionId,
-    },
-    Copy {
-        text: String,
-    },
-    CopyCitation {
-        content: PickerDragResult,
-    },
-    Open {
-        uri: String,
-        /// For a local PDF, the page to open it at. The shell opens the file at
-        /// this page the way the system's PDF app takes one; a link carries its
-        /// own page and leaves this empty.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        page: Option<std::num::NonZeroU32>,
-    },
-    Preview {
-        item: ItemRef,
-        printed: Option<String>,
-        /// The search that shows this row, for the preview to open at its words.
-        words: Option<String>,
-    },
-    Highlights {
-        value: PickerHighlights,
-    },
-    QuickLook {
-        uris: Vec<String>,
-    },
-    /// Show an attachment's words in Ibis, or the next part of them.
-    Reading {
-        value: PickerReading,
-    },
-    /// Present each file with its own Read, Open and Save As commands.
-    Attachments {
-        item: ItemRef,
-        files: Vec<PickerAttachment>,
-        read: String,
-        open: String,
-        save: String,
-    },
-    /// Show this `file:` URI selected in the file manager.
-    Reveal {
-        uri: String,
-    },
-    /// Ask where to save a copy of the row's PDF, suggesting `name`, then
-    /// send [`PickerIntent::SavePdfCopy`] with the chosen path. The save
-    /// dialog's own question about replacing a file is the confirmation: the
-    /// shell looks for that file as soon as the dialog closes.
-    SaveCopy {
-        item: ItemRef,
-        name: String,
-    },
-    /// Undo switched the library back: open it again with this citation and
-    /// search. It happens whatever the person typed since.
-    ReopenLibrary {},
-}
-
 /// One copy command. Only the engine retains and revalidates the rich content.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RecentCopy {
@@ -1463,33 +1146,6 @@ pub enum TrayLibraryCommand {
     Choose,
     Locate,
     AllowFileAccess,
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerEnterAction {
-    Deliver,
-    Recovery,
-    RunPalette,
-    ConfirmAddition,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerKey {
-    pub label: String,
-    pub keys: Vec<PickerKeyChord>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub group: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerFilter {
-    /// The byte offset in the query this screen accompanies.
-    pub start: usize,
-    /// The filter in words, such as "since 2020".
-    pub label: String,
-    /// What pressing it does, for a hint and a screen reader.
-    pub remove: String,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1533,18 +1189,6 @@ pub struct PickerKeyChord {
     /// `Delete`, `Space`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`,
     /// `PageUp` or `PageDown`. A help line may name a run such as `1–9`.
     pub key: String,
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerEmptyKind {
-    NewLibrary,
-    NoMatches,
-    PracticeOffer,
-    PracticeSearch,
-    Loading,
-    Missing,
-    Unreadable,
 }
 
 /// What the person may change about one reference in the citation.
@@ -1595,36 +1239,6 @@ pub struct PickerReaderPage {
     pub snapshot: Fingerprint,
 }
 
-/// Where the picker's one suggestion row came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerSuggestionKind {
-    /// A passage highlighted in Zotero's reader in the last ten minutes.
-    ZoteroHighlight,
-    /// The references selected in Zotero's window.
-    ZoteroSelection,
-    DocumentLibrary,
-    Clipboard,
-    Pdf,
-    Browser,
-}
-
-/// The one suggestion row the picker offers above the results when the app
-/// in front gives a clue. Typing hides it.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerSuggestion {
-    /// Identifies this particular offer, even when its replacement names the same paper.
-    pub offer: u64,
-    pub kind: PickerSuggestionKind,
-    /// Absent for a document library, which cites no reference.
-    pub item: Option<ItemRef>,
-    pub title: String,
-    pub page: Option<String>,
-    pub excerpt: String,
-    pub citation: Option<String>,
-    pub action_label: String,
-}
-
 /// Changes to speak in order. Immediate feedback flushes any waiting results
 /// for the live query. A reply without an announcement leaves speech alone.
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -1645,72 +1259,11 @@ pub struct PickerResultAnnouncement {
     pub delay_ms: u32,
 }
 
-/// The open command panel. Its commands are the screen's sections; the papers it
-/// lies over stay here, so the list behind it need not change.
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerPalette {
-    /// The selected enabled command, if any.
-    pub action: Option<PickerActionId>,
-    /// The title of the paper that the first commands act on.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub about: Option<String>,
-    pub behind: Vec<PickerSection>,
-    /// The paper that stays marked in the list behind.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub marked: Option<ItemRef>,
-}
-
 /// A browser handoff. Only a deliberate press opens the exact address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CopyLink {
     pub label: String,
     pub url: String,
-}
-
-/// Find Free Copy shows buttons and keeps the full addresses for Copy Result.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct PickerCopies {
-    pub links: Vec<CopyLink>,
-    pub copy_text: String,
-}
-
-/// One piece of feedback, as it should appear in the picker's notice line.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerNotice {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub copies: Option<PickerCopies>,
-    pub id: u64,
-    /// Time left on a running notice clock. Paused and standing notices omit it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub remaining_ms: Option<u32>,
-    pub text: String,
-    pub kind: PickerNoticeKind,
-    pub action: Option<PickerNoticeAction>,
-    /// The words on the notice's one button.
-    pub action_label: Option<String>,
-    /// What the button does. Every shell shows the button whenever this is set and runs it as the
-    /// command's own key would (a fix, Undo, an online step, Start Over, Settings), even when
-    /// the command is not offered elsewhere on this system. `RespondToNotice` answers the
-    /// notice's prompt or AI output.
-    pub command: Option<PickerActionId>,
-    pub status: Option<PickerStatus>,
-    pub dismissible: bool,
-    pub prompt: Option<NoticePrompt>,
-    pub opening: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub assistant_output: Option<PickerAssistantOutput>,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerAssistantOutput {
-    pub id: super::Fingerprint,
-    pub kind: PickerOutputKind,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerScopeSuggestion {
-    pub label: String,
-    pub query: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1725,28 +1278,6 @@ pub enum PickerOutputKind {
 pub enum PickerOutputDecision {
     Review,
     Reject,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerNoticeKind {
-    OnlineResult,
-    Problem,
-    /// The newest change, with Undo: a removed reference or a library switch.
-    Undo,
-    Copy,
-    ResumedDraft,
-    Offer,
-    Tip,
-    Remark,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerNoticeAction {
-    Fix,
-    Undo,
-    Respond,
 }
 
 /// Prompts that can be retired on this computer without retaining citation data.
@@ -1774,14 +1305,6 @@ pub enum NoticePrompt {
     BibliographyTip,
     VerifyTip,
     FieldTip,
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum NoticeFeedback {
-    Shown,
-    Answered,
-    Dismissed,
 }
 
 /// A shell's first turn on each new connection: the language its interface
@@ -1843,11 +1366,6 @@ pub struct PickerFormatScope {
     /// The selected project has a bibliography to check before delivery.
     pub requires_bibliography: bool,
 }
-
-/// Read the session again, with the format scope its destination has now.
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerFormatRequest {}
 
 /// Remember or forget the format for the captured destination, if the scope
 /// the shell saw is still current.

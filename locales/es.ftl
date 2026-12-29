@@ -104,7 +104,6 @@ reason-duplicate-record = Dos registros de la solicitud tienen el mismo identifi
 reason-rejected-record = Uno de los registros de la solicitud no es válido en CSL-JSON. Ibis no citará ninguno para evitar dejar ese registro fuera.
 reason-no-attachment-text = Ibis no puede leer el texto del adjunto. Puede ser un enlace, un archivo sin indexar en Zotero o un archivo dañado, ausente o incompatible.
 reason-no-pdf-text = Este PDF no contiene texto en el que buscar. Puede ser un documento escaneado que necesite reconocimiento óptico de caracteres (OCR).
-reason-pdf-indexing = Ibis está preparando el texto de este PDF. Comprueba el estado de la indexación y vuelve a abrir el adjunto.
 reason-import-format = Elige un archivo BibTeX, RIS o EndNote XML.
 reason-no-such-pages = El adjunto no contiene texto para esas páginas o Ibis no sabe dónde empiezan.
 reason-quote-not-found = No se han encontrado esas palabras juntas en una página del PDF. Comprueba el texto o busca un fragmento más corto.
@@ -1141,7 +1140,6 @@ key-remove-from-citation = Eliminar de la cita
 row-et-al = et al.
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = Deshacer la incorporación de referencias a la bibliografía de { $project }
-picker-project-undone = Se restauró la bibliografía de { $project }.
 picker-project-missing =
     { $count ->
         [0] «{ $title }» aún no está en la bibliografía de { $project }.
@@ -2835,12 +2833,7 @@ settings-zotero-web-key-line = Ibis guarda la clave en el almacén de contraseñ
 settings-zotero-web-key-saved = Guardada en este ordenador
 settings-zotero-web-key-none = No añadida
 account-identity = { $name } · ID de clave { $id }
-account-zenodo = Zenodo (producción)
-account-zenodo-sandbox = Zenodo Sandbox
-account-gist = GitHub Gist
 account-manage = Gestionar tokens
-account-sandbox-help = Usa un token de prueba con solo el permiso deposit:write. Los tokens de producción se guardan por separado.
-account-gist-help = Usa un token de GitHub solo con el permiso gist. Cualquiera con el enlace puede leer un Gist secreto.
 settings-zotero-web-key-placeholder = Pega tu clave
 settings-zotero-web-key-add = Añadir clave
 settings-zotero-web-key-replace = Sustituir clave
@@ -2932,18 +2925,10 @@ home-checking-free-copies = Buscando copias gratuitas…
 home-free-copy = Copia gratuita de «{ $title }»
 home-twice = «{ $title }» está más de una vez en esta biblioteca
 home-twice-keys = «{ $title }» está más de una vez en esta biblioteca: { $keys }
-home-uploading = Subiendo el paquete…
-home-uploaded-gist = Se creó un Gist secreto con { $files } archivos. No aparece en las listas públicas, pero cualquiera que tenga el enlace puede leerlo.
-home-upload-draft = Crear borrador en { $account }
-home-upload-gist = Crear Gist secreto
-home-review-gist = { $account } recibirá los archivos de texto que figuran a continuación. Los Gists no admiten PDF. Cualquiera con el enlace puede leer este Gist no listado.
-home-upload-open = Abrir en el servicio
-home-upload-unknown = Ibis no pudo confirmar la subida. Revisa tus borradores o Gists antes de iniciar otra. Ibis no volverá a intentarlo.
-home-upload-partial = Zenodo creó el borrador, pero Ibis no pudo confirmar todos los archivos. Ábrelo y revisa su contenido antes de continuar.
-home-upload-changed = La cuenta o el paquete ha cambiado. Revisa el paquete de nuevo antes de subirlo.
-home-upload-limit = Este paquete supera los límites del servicio. Revisa un paquete más pequeño.
-home-zenodo-token-help = Crea un token de Zenodo solo con el permiso deposit:write
-home-uploaded-zenodo = Se creó un borrador en Zenodo con { $files } archivos. Solo tú puedes verlo. Ábrelo, añade los autores y pulsa Publicar en Zenodo cuando esté listo.
+send-status = Subiendo el paquete…
+send-open = Abrir en el servicio
+send-changed = La cuenta o el paquete ha cambiado. Revisa el paquete de nuevo antes de subirlo.
+send-limit = Este paquete supera los límites del servicio. Revisa un paquete más pequeño.
 home-check-hint = { $finding }. { $hint }
 home-check-near = ¿Querías decir { $keys }?
 home-check-candidate = Puede que sea { $work }.
@@ -2957,7 +2942,10 @@ home-library-kind-zotero = Biblioteca de Zotero
 home-library = Biblioteca
 home-library-kind-file = Archivo de biblioteca
 home-library-checked-never = Sin comprobar
-home-library-checked-today = Comprobada hoy
+home-library-checked-today = { $part ->
+    [0] Comprobada hoy
+   *[other] Comprobada en parte hoy
+}
 home-library-references = { $count ->
     [one] Una referencia
     [many] { $count } referencias
@@ -2968,10 +2956,17 @@ home-library-unread = { $count ->
     [many] No se pueden leer { $count } entradas
    *[other] No se pueden leer { $count } entradas
 }
-home-library-checked-days = { $count ->
-    [one] Comprobada ayer
-    [many] Comprobada hace { $count } días
-   *[other] Comprobada hace { $count } días
+home-library-checked-days = { $part ->
+    [0] { $count ->
+        [one] Comprobada ayer
+        [many] Comprobada hace { $count } días
+       *[other] Comprobada hace { $count } días
+    }
+   *[other] { $count ->
+        [one] Comprobada en parte ayer
+        [many] Comprobada en parte hace { $count } días
+       *[other] Comprobada en parte hace { $count } días
+    }
 }
 maintenance-repair-title = ¿Reparar Ibis?
 maintenance-repair-line = Ibis hará lo siguiente:
@@ -3031,7 +3026,7 @@ picker-native-reference-bibtex-detail = { $count ->
     [many] BibTeX para tu archivo .bib de las { $count } referencias que citaste en { $app } desde que abriste Ibis
    *[other] BibTeX para tu archivo .bib de las { $count } referencias que citaste en { $app } desde que abriste Ibis
 }
-reason-upload-sign-in = El servicio rechazó el token de acceso. Crea otro con los permisos que indica Ibis y vuelve a añadirlo.
+reason-token-refused = El servicio rechazó el token de acceso. Crea otro con los permisos que indica Ibis y vuelve a añadirlo.
 reason-attachment-outside-library = Este adjunto está fuera de las carpetas de la biblioteca y de Zotero. Para leerlo o empaquetarlo, activa «Leer adjuntos fuera de las carpetas de las bibliotecas» en Ajustes de Ibis › Bibliotecas. Puedes abrirlo por tu cuenta.
 reason-settings-invalid = Ibis no pudo leer el archivo de ajustes. Abre Ajustes para ver el problema o restablecerlos. La biblioteca no cambió.
 reason-settings-unavailable = Ibis no pudo leer ni guardar los ajustes en este momento. No se cambió nada. Inténtalo de nuevo.
@@ -3073,7 +3068,10 @@ home-library-checked = { $changes ->
     [many] { $changes } cambios por revisar
    *[other] { $changes } cambios por revisar
 }, { $findings ->
-    [0] no se encontró nada más.
+    [0] { $part ->
+        [0] no se encontró nada más.
+       *[other] nada más en lo que se comprobó.
+    }
     [one] 1 hallazgo más.
     [many] { $findings } hallazgos más.
    *[other] { $findings } hallazgos más.
@@ -3319,7 +3317,6 @@ mcp-strict-help = Rechaza si hay pérdidas, rechazos o problemas con las fuentes
 mcp-citation-hidden = La cita contiene caracteres ocultos y no se puede devolver intacta. Pide al usuario que corrija la fuente o elija otra salida.
 mcp-add-instructions = Usa add_reference para proponer una referencia nueva. El usuario debe confirmar cada incorporación en Ibis.
 mcp-add-description = Propón una referencia nueva con un DOI, un ID de arXiv, un ISBN, un ID de PubMed o campos CSL-JSON. Incluso si hay una coincidencia en el catálogo, se requiere confirmación en Ibis. Las referencias existentes no cambian.
-mcp-append-description = Propón una referencia para el archivo .bib de un proyecto guardado, salvo que su dueño haya desactivado las adiciones. Usa el nombre exacto del proyecto y un ref de la búsqueda. El usuario confirma en Ibis.
 mcp-duplicate-id = ID de solicitud duplicado
 mcp-cite-description = Cita los ref de la búsqueda en orden, con localizadores opcionales. Usa el texto devuelto sin cambios e informa al usuario de avisos, pérdidas y advertencias.
 mcp-error-arguments = arguments debe ser un objeto.
@@ -3494,8 +3491,6 @@ cli-outline-too-large = sin texto: supera el tamaño que admite Ibis
 cli-outline-not-yet = sin texto: Ibis aún no puede leer este archivo
 cli-outline-missing = sin texto: falta el archivo en la ubicación indicada
 cli-outline-not-local = sin texto: no es un archivo local normal, puede ser un enlace o estar solo en línea
-cli-outline-cloud-only = sin texto: el archivo solo está en línea. Descárgalo en este equipo y reintenta
-cli-outline-not-downloaded = sin texto: Zotero no ha descargado el archivo. Ábrelo en Zotero y reintenta
 cli-outline-not-pdf = sin texto: el archivo no es PDF
 cli-outline-damaged = sin texto: PDF dañado
 cli-outline-locked = sin texto: el PDF requiere contraseña
@@ -3542,7 +3537,6 @@ cli-key-empty = La clave de cita no puede estar vacía.
 cli-styles-showing = Se muestran { $shown } de { $total } estilos. Filtra con ibis styles WORDS
 cli-project-unreadable = No se pudo leer { $name }: { $reason }.
 cli-project-appended = Se añadieron { $count } entradas a { $name }. Token para deshacer: { $undo }
-cli-project-undone = Se restauró { $name } al estado previo a la adición.
 cli-project-damaged = No se pudo leer todo { $name }. Revisa la línea { $lines }.
 cli-warning-text-kept = no se pudo convertir todo { $subject }. Ibis usa el texto original
 cli-warning-date = no se convirtió todo { $subject }. Ibis conservó la referencia. Comprueba la fecha antes de citar

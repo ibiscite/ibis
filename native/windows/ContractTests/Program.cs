@@ -253,7 +253,7 @@ try
 
     var account = await engine.SettingsDetailAsync(new SettingsDetailRequest(new SettingsDetailTargetZoteroWeb()), token);
     if (!account.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
-            .OfType<SettingsDetailControlSecretEntry>().Any())
+            .OfType<SettingsDetailControlText>().Any(text => text.Typed == SettingsTextKind.Secret))
         throw new Exception("Missing secure account control.");
 
     var model = await engine.HomeModelAsync(new(engine.InterfaceLanguage), token);
@@ -263,8 +263,8 @@ try
     var reviewPack = await engine.RunHomeAsync(packWork, token, file);
     if (reviewPack.Result is not HomeResultShare { Share.Handoff: { Files: [var file0] } pack } || !File.Exists(file0.Path))
         throw new Exception($"Missing staged pack: {reviewPack.Status}");
-    if (pack.Uploads is not [{ Confirmation: null, Review.Length: > 0 }])
-        throw new Exception("An upload was offered without an account.");
+    if (pack.Sends.Any(offer => offer.Confirmation != null || offer.Review.Length == 0))
+        throw new Exception("A pack could be sent without an account.");
     var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
     if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
         || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
@@ -601,11 +601,11 @@ static async Task CheckReaderSelection()
         var read = new TaskCompletionSource<WinPreviewSelection?>();
         passage.Start(point, to, mode, () => read.Task);
         var share = passage.ForAction();
-        if (!passage.Allows(text: true) || !passage.Allows(text: false))
+        if (passage.Kind != PreviewWirePassage.Text)
             throw new Exception($"Commands unavailable while reading {mode}.");
         if (share.IsCompleted) throw new Exception($"Share did not wait for {mode}.");
         read.SetResult(null);
-        if ((await share).Ready || (await passage.ForAction()).Ready || passage.Allows(text: false))
+        if ((await share).Ready || (await passage.ForAction()).Ready || passage.Kind != PreviewWirePassage.Refused)
             throw new Exception($"An empty {mode} became the PDF.");
         passage.Start(point, to, mode, () => Task.FromResult<WinPreviewSelection?>(words with { Text = " " }));
         if ((await passage.ForAction()).Ready) throw new Exception($"Shared blank {mode}.");
@@ -649,12 +649,12 @@ static async Task CheckReaderSelection()
     confirm.SetResult(true);
     try { await sharing; }
     catch (OperationCanceledException) when (review.IsCancellationRequested) { }
-    if (!review.IsCancellationRequested || passage.Allows(text: true) || !passage.Allows(text: false))
+    if (!review.IsCancellationRequested || passage.Kind != PreviewWirePassage.Area)
         throw new Exception("A replacement region kept the previous review or text commands.");
     if (await passage.ForAction() != (true, words.Id)) throw new Exception("Lost an image region.");
     review = passage.ReviewToken;
     passage.Clear();
-    if (!review.IsCancellationRequested || passage.Allows(text: false)) throw new Exception("Review survived clear.");
+    if (!review.IsCancellationRequested || passage.Kind != PreviewWirePassage.None) throw new Exception("Review survived clear.");
 }
 
 static async Task CheckReaderSave()
@@ -1007,10 +1007,10 @@ static void CheckPreviewReplies()
         throw new Exception("Expected a selected Reader proposal.");
     const string linked = """
         {"kind":"linked","doc":4,"reference":{"key":"tides","library":"atlas"},
-         "title":"Invented Tides","authors":"B. Reed","year":"2026","zotero":false,"resume":true}
+         "title":"Invented Tides","authors":"B. Reed","year":"2026","menu":[],"resume":true}
         """;
     if (JsonSerializer.Deserialize(linked, EngineMethods.PreviewLink.Reply) is not PreviewWireReplyLinked
-        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Zotero: false, Resume: true } binding)
+        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Menu: [], Resume: true } binding)
         throw new Exception("Expected the linked reference on the same Reader document.");
 
     var rows = shown.Value;
@@ -1022,7 +1022,7 @@ static void CheckPreviewReplies()
         throw new Exception("Only idle, displayed results may be confirmed.");
 
     var rendering = new WinPreviewDoc(new object(), 4, "pdf", "loose", "tides.pdf", null, null, 1, null,
-        null, null, new(new(1, 0), "revision"), null, false, "Link", true);
+        null, null, new(new(1, 0), "revision"), null, [], "Link");
     var updated = rendering.Linked(binding);
     if (updated.Identity != rendering.Identity || updated.HandleKey != rendering.HandleKey ||
         updated.LinkLabel is not null || updated.Title != "Invented Tides" || !rendering.SameHandle(updated) ||

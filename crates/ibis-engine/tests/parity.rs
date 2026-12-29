@@ -289,10 +289,11 @@ fn shell_literals() -> BTreeSet<String> {
 
 /// Messages whose id is put together while Ibis runs, by the start of the id.
 /// A plugin gets every message under its prefix; the others end in a code.
-const BUILT_IDS: [&str; 16] = [
+const BUILT_IDS: [&str; 17] = [
     "ai-add-",
     "app-project-error-",
     "app-settings-error-",
+    "cli-outline-",
     "google-docs-",
     "intent-",
     "language-name-",
@@ -405,6 +406,9 @@ fn unused_messages() -> Vec<String> {
     }
     let built = |id: &str| {
         BUILT_IDS.iter().any(|start| id.starts_with(start))
+            || ibis_engine::abilities::ALL
+                .iter()
+                .any(|ability| id == format!("{}-title", ability.id))
             || ibis_engine::catalogue::GROUPS
                 .iter()
                 .any(|group| id.starts_with(&format!("{group}-")))

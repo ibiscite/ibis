@@ -99,7 +99,7 @@ impl std::fmt::Debug for ProjectBibliography {
 }
 
 impl ProjectBibliography {
-    fn from_text(path: &Path, text: &str) -> Result<Self, ProjectProblem> {
+    pub fn from_text(path: &Path, text: &str) -> Result<Self, ProjectProblem> {
         let keys = scan::scan(text.trim_start_matches('\u{feff}'));
         let loaded = file::parse_for_project(path, text).map_err(ProjectProblem::from)?;
         let records = loaded
@@ -118,6 +118,15 @@ impl ProjectBibliography {
             keys,
             records,
             digest: digest(text),
+        })
+    }
+
+    /// The one work citing `key` means: its own entry's, or that of the only
+    /// entry which names it in `ids`.
+    pub fn work(&self, key: &str) -> Option<&Record> {
+        self.records.get(key).or_else(|| {
+            let mut others = self.records.values().filter(|record| record.answers_to(key));
+            others.next().filter(|_| others.next().is_none())
         })
     }
 
@@ -278,6 +287,23 @@ impl ProjectRead {
             .iter()
             .flat_map(|read| read.keys.alias_owners(key).filter_map(|owner| read.records.get(owner)));
         self.record(key).into_iter().chain(aliases)
+    }
+
+    /// The keys under which the file already has the work of `record`, by its
+    /// DOI. One can also name another work: [`Self::check`] says so.
+    pub fn keys_of(&self, record: &Record) -> Vec<&str> {
+        let records = self.read.iter().flat_map(|read| &read.records);
+        let same = records.filter(|(_, held)| other_doi(held, record) == Some(false));
+        let mut keys: Vec<_> = same.map(|(key, _)| key.as_str()).collect();
+        keys.sort_unstable();
+        keys
+    }
+
+    /// Whether the file has a work of the list `entries` under a key that isn't in it.
+    pub fn has_under_another_key(&self, path: &Path, entries: &str) -> Result<bool, ProjectProblem> {
+        let new = ProjectBibliography::from_text(path, entries)?.records;
+        let mut had = new.values().flat_map(|record| self.keys_of(record));
+        Ok(had.any(|key| !new.contains_key(key)))
     }
 
     /// `library` is the record the key came from, when it has one.

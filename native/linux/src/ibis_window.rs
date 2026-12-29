@@ -167,6 +167,8 @@ struct Home {
     /// A job changed the library, so the Library page reads it again.
     overview_stale: Cell<bool>,
     messages: RefCell<[Option<String>; SECTIONS.len()]>,
+    /// What to say when a service that was sent a pack gives no answer.
+    unknown: RefCell<String>,
     job: RefCell<Option<HomeJobState>>,
     busy: Cell<bool>,
     /// Work shows only once it has taken a moment, so a quick answer never flashes.
@@ -386,6 +388,7 @@ impl IbisWindow {
             overview: RefCell::default(),
             overview_stale: Cell::new(false),
             messages: RefCell::default(),
+            unknown: RefCell::default(),
             job: RefCell::default(),
             busy: Cell::new(false),
             slow: RefCell::default(),
@@ -1132,7 +1135,7 @@ impl Home {
         self.reviewing.take();
         let share_work = matches!(
             work,
-            HomeWork::PrepareShare { .. } | HomeWork::AcknowledgeShare { .. } | HomeWork::Upload { .. }
+            HomeWork::PrepareShare { .. } | HomeWork::AcknowledgeShare { .. } | HomeWork::Send { .. }
         );
         // Like a refresh, a check reads the library. Keep the list and Add menu usable.
         if matches!(work, HomeWork::CheckLibrary {}) {
@@ -1187,10 +1190,10 @@ impl Home {
                     let message = problem(&error);
                     if for_sheet(&work) {
                         home.share_ready(Err(message), destination);
-                    } else if matches!(work, HomeWork::Upload { .. }) {
+                    } else if matches!(work, HomeWork::Send { .. }) {
                         home.end(destination);
                         if let Some(model) = home.model.borrow().as_ref() {
-                            home.upload_result(&model.words, &model.words.upload_unknown, None);
+                            home.send_result(&model.words, &home.unknown.borrow(), None);
                         }
                     } else {
                         home.messages.borrow_mut()[slot(destination)] = Some(message);
@@ -1339,10 +1342,10 @@ impl Home {
                 self.share_ready(Err(answer.status), destination);
                 return;
             }
-            if matches!(work, HomeWork::Upload { .. }) {
+            if matches!(work, HomeWork::Send { .. }) {
                 self.end(destination);
                 if let Some(model) = self.model.borrow().as_ref() {
-                    self.upload_result(&model.words, &answer.status, None);
+                    self.send_result(&model.words, &answer.status, None);
                 }
                 return;
             }
@@ -1371,10 +1374,10 @@ impl Home {
                     return self.recheck(path);
                 }
             }
-            HomeResult::Report { report } if matches!(work, HomeWork::Upload { .. }) => {
+            HomeResult::Report { report } if matches!(work, HomeWork::Send { .. }) => {
                 self.end(destination);
                 if let Some(model) = self.model.borrow().as_ref() {
-                    self.upload_result(&model.words, &report.message, report.link.as_deref());
+                    self.send_result(&model.words, &report.message, report.link.as_deref());
                 }
                 return;
             }

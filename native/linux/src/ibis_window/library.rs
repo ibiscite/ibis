@@ -1454,6 +1454,16 @@ impl Home {
                 command(&main, "attach", &words.attach_pdf, Box::new(attach));
             }
         }
+        for ability in words.on_references.iter().filter(|_| !items.is_empty()) {
+            let (id, items) = (ability.id.clone(), items.to_vec());
+            let run = move |home: &Rc<Self>| {
+                home.run(HomeWork::Ability {
+                    id: id.clone(),
+                    items: items.clone(),
+                })
+            };
+            command(&main, &format!("ability-{}", ability.id), &ability.title, Box::new(run));
+        }
         let section = HomeSection::Library;
         let chosen = items.to_vec();
         let query = items.is_empty().then(|| view.query.clone());
@@ -1786,7 +1796,12 @@ impl Home {
         }
         for ability in &words.abilities {
             let id = ability.id.clone();
-            let run = move |home: &Rc<Self>| home.run(HomeWork::Ability { id: id.clone() });
+            let run = move |home: &Rc<Self>| {
+                home.run(HomeWork::Ability {
+                    id: id.clone(),
+                    items: Vec::new(),
+                })
+            };
             command(
                 menu,
                 &format!("ability-{}", ability.id),

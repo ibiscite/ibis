@@ -5,7 +5,7 @@ use crate::{Cancellation, Engine, health, outputs, recents, settings};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings as settings_contract;
 use ibis_core::contract::*;
-use ibis_core::destination::{AppId, CopyReason};
+use ibis_core::destination::AppId;
 use ibis_core::model::strip_markup;
 use ibis_core::same_paper::Description;
 use ibis_core::summary::{Author, full_date_text, website_host};
@@ -41,6 +41,7 @@ pub mod layout;
 mod near;
 pub(crate) mod pdf_places;
 mod practice;
+mod reference_list;
 
 pub(crate) mod watches;
 mod words;
@@ -400,12 +401,9 @@ fn native_message(language: Language, message: &Message) -> Option<String> {
 }
 
 pub(crate) struct PickerSearchResult {
-    sample: Option<near::Work>,
     /// No complete match. The person must choose before citing a suggestion.
     pub near: bool,
-    pub(crate) generation: Option<u64>,
     pub sections: Vec<PickerSection>,
-    passage_query: Option<crate::service::PassageRequest>,
     /// The count of all matches. Absent for an empty search.
     pub count_label: Option<String>,
     pub status: Vec<PickerStatus>,
@@ -415,22 +413,9 @@ pub(crate) struct PickerSearchResult {
     /// What found these rows: the search without the prefix and locator read around it.
     pub words: String,
     evidence: Evidence,
-    /// With no match for the search as typed: what its filters hide.
-    pub hidden: Option<filters::Hidden>,
 }
 
 impl PickerSearchResult {
-    fn same_screen(&self, next: &Self) -> bool {
-        self.same_rows(&next.sections, &next.evidence)
-            && self.count_label == next.count_label
-            && self.segments == next.segments
-            && self.status == next.status
-            && self.empty_search == next.empty_search
-            && self.hint == next.hint
-            && self.hidden == next.hidden
-            && self.near == next.near
-    }
-
     fn same_rows(&self, sections: &[PickerSection], evidence: &Evidence) -> bool {
         self.sections == sections && self.evidence.pages == evidence.pages && self.evidence.quoted == evidence.quoted
     }
@@ -1268,7 +1253,6 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
 
 #[derive(Default)]
 pub(crate) struct SearchPresentation<'a> {
-    wake: Option<Arc<dyn Fn() + Send + Sync>>,
     details: RowDetails,
     sort: PickerSort,
     context: recents::learning::Context<'a>,
@@ -1358,12 +1342,7 @@ pub(crate) fn search(
     presentation: SearchPresentation<'_>,
     cancel: &Cancellation,
 ) -> Result<PickerSearchResult, EngineError> {
-    let SearchPresentation {
-        wake,
-        details,
-        sort,
-        context,
-    } = presentation;
+    let SearchPresentation { details, sort, context } = presentation;
     if typed.len() > 64 * 1024 {
         return Err(ErrorCode::BadInput.into());
     }
@@ -1487,10 +1466,8 @@ pub(crate) fn search(
         }
         segments.push(finished);
     }
-    let mut generation = None;
     let mut empty_search = None;
     let mut hint = None;
-    let mut passage_query = None;
     let mut words = query.to_owned();
     let mut evidence = Evidence::default();
     let mut hidden = None;
@@ -1522,7 +1499,6 @@ pub(crate) fn search(
         (sections, None, health::SourceHealth::of(&libraries))
     } else {
         let (mut result, mut total) = search_one(query, sort)?;
-        generation = Some(result.text_generation);
         if result.list.is_none() && result.hits.first().is_none_or(|hit| hit.partial) {
             let start = query.as_ptr() as usize - typed.as_ptr() as usize;
             hidden = filters::hidden(engine, language, typed, start, query, |words| {
@@ -1535,10 +1511,6 @@ pub(crate) fn search(
                 result.hits.clear();
                 total = 0;
             }
-        }
-        // What a filter hides is likelier meant than a passage that sounds alike.
-        if segments.is_empty() && hidden.is_none() {
-            passage_query = result.passage_query(query);
         }
         if let Some(read) = &result.shorthand {
             words.clone_from(&read.search);
@@ -1633,11 +1605,8 @@ pub(crate) fn search(
     };
     status.extend(source_status(health, language));
     let mut found = PickerSearchResult {
-        sample: None,
         near,
-        generation,
         sections,
-        passage_query,
         empty_search,
         hint,
         count_label: total.and_then(|count| catalogue::count_in(language, "picker-result-count", count)),
@@ -1645,14 +1614,9 @@ pub(crate) fn search(
         segments,
         words,
         evidence,
-        hidden,
     };
     if let Some(request) = sample {
-        if let Some(wake) = wake {
-            found.sample = near::Work::start(engine.clone(), request, language, details, sort, wake);
-        } else {
-            request.read(engine, language, details, sort, cancel)?.apply(&mut found);
-        }
+        request.read(engine, language, details, sort, cancel)?.apply(&mut found);
     }
     Ok(found)
 }
@@ -1716,10 +1680,6 @@ type EntryKey = (
 
 impl Entries {
     const KEPT: usize = 64;
-
-    pub(crate) fn clear(&mut self) {
-        self.0.clear();
-    }
 }
 
 /// Render the citation the person would deliver, as one ticket.

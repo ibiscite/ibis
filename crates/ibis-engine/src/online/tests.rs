@@ -18,12 +18,17 @@ mod wikidata;
 pub(crate) struct Request {
     pub(crate) line: String,
     pub(crate) headers: String,
-    body: Vec<u8>,
+    pub(crate) body: Vec<u8>,
 }
+
+/// What a service of an ability's own answers, by path, headers and body: its status and body,
+/// or no answer at all.
+pub(crate) type Answers = fn(&str, &str, &[u8]) -> Option<Option<(&'static str, String)>>;
 
 pub(crate) struct Server {
     url: Url,
     pub(crate) requests: Arc<Mutex<Vec<Request>>>,
+    answers: Answers,
 }
 
 // Exercise ureq's HTTP framing, headers and response readers without TCP,
@@ -32,10 +37,12 @@ pub(crate) struct Server {
 struct Fixture {
     requests: Weak<Mutex<Vec<Request>>>,
     switch_off: Option<std::path::PathBuf>,
+    answers: Answers,
 }
 
 #[derive(Debug)]
 struct Exchange {
+    answers: Answers,
     switch_off: Option<std::path::PathBuf>,
     requests: Arc<Mutex<Vec<Request>>>,
     buffers: LazyBuffers,
@@ -48,6 +55,7 @@ impl<In: Transport> Connector<In> for Fixture {
         assert!(previous.is_none());
         assert_eq!(details.uri.host(), Some("127.0.0.1"));
         Ok(Some(Exchange {
+            answers: self.answers,
             switch_off: self.switch_off.clone(),
             requests: self.requests.upgrade().ok_or(ureq::Error::ConnectionFailed)?,
             buffers: LazyBuffers::new(4 << 20, 8192),
@@ -71,7 +79,7 @@ impl Transport for Exchange {
             return Ok(false);
         }
         let mut reply = Vec::new();
-        let request = serve(&self.sent, &mut reply);
+        let request = serve(&self.sent, &mut reply, self.answers);
         self.requests.lock().unwrap().push(request);
         if let Some(path) = self.switch_off.take() {
             std::fs::write(path, r#"{"online_actions":false}"#).unwrap();
@@ -92,7 +100,13 @@ impl Server {
         Self {
             url: Url::parse("http://127.0.0.1:41119/").unwrap(),
             requests: Arc::default(),
+            answers: |_, _, _| None,
         }
+    }
+
+    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
+    pub(crate) fn answering(answers: Answers) -> Self {
+        Self { answers, ..Self::new() }
     }
 
     pub(crate) fn http(&self) -> Http {
@@ -103,10 +117,11 @@ impl Server {
         Fixture {
             requests: Arc::downgrade(&self.requests),
             switch_off: None,
+            answers: self.answers,
         }
     }
 
-    fn engine(&self, folder: &std::path::Path, enabled: bool) -> Engine {
+    pub(crate) fn engine(&self, folder: &std::path::Path, enabled: bool) -> Engine {
         let settings = folder.join("settings.json");
         if enabled {
             std::fs::write(
@@ -158,7 +173,7 @@ fn through_zotero(record: &Value) -> (Value, Value) {
     (item, serde_json::to_value(read.record.csl).unwrap())
 }
 
-fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
+fn serve(mut read: &[u8], socket: &mut Vec<u8>, answers: Answers) -> Request {
     let mut line = String::new();
     assert_ne!(read.read_line(&mut line).unwrap(), 0);
     let mut headers = String::new();
@@ -184,6 +199,12 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         headers: headers.clone(),
         body,
     };
+    if let Some(answer) = answers(path, &headers, &request.body) {
+        if let Some((status, reply)) = answer {
+            send_reply(socket, status, "", &reply);
+        }
+        return request;
+    }
     if path == "/works" && target.contains("filter=award.number%3AAB-420&rows=100&") {
         send_reply(socket, "200 OK", "", &" ".repeat(http::MAX_BODY as usize + 1));
         return request;
@@ -245,36 +266,6 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             r#"{"type":"journal-article","title":["Reading Vale v. Dune"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"DOI":"10.5555/law"}"#,
         ),
 
-        "/gists" if headers.contains("authorization: bearer lost-gist") => return request,
-        "/api/deposit/depositions" if headers.contains("authorization: bearer partial-token") => (
-            "201 Created",
-            "",
-            r#"{"id":78,"links":{"bucket":"https://sandbox.zenodo.org/api/files/bucket-78"}}"#,
-        ),
-        upload if upload.starts_with("/api/files/bucket-78/") => ("403 Forbidden", "", "{}"),
-        "/api/deposit/depositions" if headers.contains("authorization: bearer invented-token") => (
-            "201 Created",
-            "",
-            r#"{"id":77,"links":{"html":"https://zenodo.org/deposit/77","bucket":"https://zenodo.org/api/files/bucket-77"}}"#,
-        ),
-        "/api/deposit/depositions" => ("403 Forbidden", "", r#"{"status":403}"#),
-        "/gists" if headers.contains("authorization: bearer wrong-audience") => (
-            "201 Created",
-            "",
-            r#"{"html_url":"https://gist.github.com/invented/abc","public":true}"#,
-        ),
-        "/gists" if headers.contains("authorization: bearer leaked") => (
-            "201 Created",
-            "",
-            r#"{"html_url":"https://leaked@gist.github.com/invented/abc?token=leaked","public":false}"#,
-        ),
-        "/gists" if headers.contains("authorization: bearer invented-gist-token") => (
-            "201 Created",
-            "",
-            r#"{"id":"abc","html_url":"https://gist.github.com/invented/abc","public":false}"#,
-        ),
-        "/gists" => ("401 Unauthorized", "", r#"{"message":"Bad credentials"}"#),
-        upload if upload.starts_with("/api/files/bucket-77/") => ("201 Created", "", r#"{"size":1}"#),
         "/10.5555/alias" => (
             "302 Found",
             "Location: https://api.datacite.org/10.5555/lanterns\r\n",
@@ -548,441 +539,11 @@ fn an_isbn_returns_the_book_with_the_exact_isbn() {
     );
 }
 
-#[test]
-fn return_saves_and_cites_the_reviewed_addition_and_offers_undo() {
-    use crate::picker::{PickerOpening, PickerSession, read_format};
-    use ibis_core::contract::{Language, picker::*};
-
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    std::fs::write(&path, "").unwrap();
-    let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
-    let scope = read_format(&owner, None, None).unwrap();
-    let mut session = PickerSession::default();
-    let opening = PickerOpening::default();
-    session.open(&engine, opening, scope, Vec::new(), Language::English, None);
-    let mut act = |intent| session.act(&engine, intent).unwrap();
-    let shown = act(PickerIntent::AddReference {
-        sends: None,
-        text: "10.5555/lanterns".into(),
-    });
-    assert!(shown.screen.empty.is_none());
-    assert!(matches!(shown.screen.enter_action, Some(PickerEnterAction::Deliver)));
-    let review = act(PickerIntent::LookupBibtex {
-        path: path.to_string_lossy().into_owned(),
-    });
-    assert!(matches!(
-        review.screen.enter_action,
-        Some(PickerEnterAction::ConfirmAddition)
-    ));
-    assert!(review.screen.empty.is_none());
-    let addition = review.screen.addition.as_ref().unwrap().review.as_ref().unwrap();
-    assert!(!addition.save_label.is_empty());
-    assert!(std::fs::read_to_string(&path).unwrap().is_empty());
-
-    // Clicking a reference is about that reference, not about the addition beside it.
-    let clicked = act(PickerIntent::Enter {
-        press: None,
-        shown: None,
-        variant: Default::default(),
-        copy: false,
-        clicked: review.highlight.clone(),
-        page: None,
-        run_action: true,
-    });
-    assert!(clicked.screen.addition.is_some());
-
-    let saved = act(PickerIntent::Enter {
-        press: None,
-        shown: Some(clicked.revision),
-        variant: Default::default(),
-        copy: false,
-        clicked: None,
-        page: None,
-        run_action: true,
-    });
-    assert_eq!(
-        saved.deliver.unwrap().ticket,
-        saved.screen.preview.as_ref().unwrap().ticket
-    );
-    assert!(saved.screen.addition.is_none());
-    assert!(matches!(saved.screen.enter_action, Some(PickerEnterAction::Deliver)));
-    assert_eq!(saved.screen.notice.unwrap().command, Some(PickerActionId::UndoLookup));
-    assert!(
-        std::fs::read_to_string(&path)
-            .unwrap()
-            .contains("invented lantern trial")
-    );
-    act(PickerIntent::Online {
-        command: PickerActionId::UndoLookup,
-        sends: None,
-    });
-    assert!(std::fs::read_to_string(&path).unwrap().is_empty());
-}
-
-/// A looked-up paper in front of an open `.bib`: one card, one Return, one Undo.
-#[test]
-fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
-    use crate::citations::SessionId;
-    use crate::picker::{PickerOpening, PickerSession, read_format};
-    use ibis_core::contract::{Language, LibraryKind, picker::*};
-
-    for (format, cited) in [("apa", "(Fen, 2025)"), ("pandoc", "[@fen2025invented]")] {
-        let server = Server::new();
-        let folder = tempfile::tempdir().unwrap();
-        let engine = server.engine(folder.path(), true);
-        let path = folder.path().join("invented.bib");
-        let before = "@book{elsewhere, title={Invented Place}}\n";
-        std::fs::write(&path, before).unwrap();
-        engine.open_file(&path, &Cancellation::default()).unwrap();
-        let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
-        let opening = || {
-            let mut opening = PickerOpening::default();
-            opening.library = Some(PickerLibrary {
-                name: "Invented references".into(),
-                kind: LibraryKind::File,
-                condition: PickerLibraryCondition::Ready,
-                file: Some(path.to_string_lossy().into_owned()),
-            });
-            opening
-        };
-        let mut scope = read_format(&owner, None, None).unwrap();
-        scope.format = Some(format.into());
-        let mut session = PickerSession::default();
-        session.open(&engine, opening(), scope.clone(), Vec::new(), Language::English, None);
-        let enter = |shown: &PickerState, clicked: Option<ItemRef>| PickerIntent::Enter {
-            press: None,
-            shown: Some(shown.revision),
-            variant: Default::default(),
-            copy: false,
-            run_action: clicked.is_none(),
-            clicked,
-            page: None,
-        };
-        let look_up = || PickerIntent::AddReference {
-            sends: None,
-            text: "10.5555/lanterns".into(),
-        };
-        let shown = session.act(&engine, look_up()).unwrap();
-        let screen = &shown.screen;
-        let addition = screen.addition.as_ref().unwrap();
-        let review = addition.review.as_ref().unwrap();
-        assert!(matches!(screen.enter_action, Some(PickerEnterAction::ConfirmAddition)));
-        assert_eq!(review.cite_label.as_deref(), Some("Save and Copy"), "{format}");
-        let on_shelf = screen.preview.as_ref().map(|preview| preview.text.as_str());
-        let to_come = screen.shown_preview.as_ref().map(|shown| shown.text.as_str());
-        assert_eq!(on_shelf.or(to_come), Some(cited));
-        // The other place stays on offer; the reviewed one is on screen.
-        let places: Vec<_> = addition.destinations.iter().map(|action| action.id).collect();
-        assert_eq!(places, [PickerActionId::AddLookupZotero]);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
-
-        // A key that no file has yet can't leave the picker any other way.
-        if format == "pandoc" {
-            assert!(screen.preview.is_none());
-            let clicked = session.act(&engine, enter(&shown, shown.highlight.clone())).unwrap();
-            assert!(clicked.deliver.is_none());
-            let drag = PickerDragRequest {
-                item: None,
-                revision: clicked.revision,
-            };
-            assert!(session.drag(&engine, drag).is_err());
-        }
-
-        // Cancel goes back to the result, which can be cited without saving it.
-        let cancelled = session.act(&engine, PickerIntent::CancelLookupPreview).unwrap();
-        assert!(cancelled.screen.addition.unwrap().review.is_none());
-        assert_eq!(cancelled.screen.preview.unwrap().text, "(Fen, 2025)");
-        // A Return on the card that arrives after Cancel neither saves nor cites.
-        assert!(session.act(&engine, enter(&shown, None)).unwrap().deliver.is_none());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
-
-        let shown = session.act(&engine, look_up()).unwrap();
-        let saved = session.act(&engine, enter(&shown, None)).unwrap();
-        let preview = saved.screen.preview.as_ref().unwrap();
-        assert_eq!(preview.text, cited);
-        let delivery = saved.deliver.as_ref().unwrap();
-        assert_eq!(delivery.ticket, preview.ticket);
-        let item = saved.highlight.as_ref().unwrap();
-        assert_eq!(item.library, ibis_sources::library_id(&path.canonicalize().unwrap()));
-        let prepared = engine
-            .citations()
-            .prepared(SessionId::PICKER, &delivery.ticket, &delivery.content_hash)
-            .unwrap();
-        assert_eq!(prepared.items(), std::slice::from_ref(item));
-        let after = std::fs::read_to_string(&path).unwrap();
-        assert!(after.starts_with(before) && after.contains("fen2025invented"));
-        // A second press on the card's screen does nothing more.
-        assert!(session.act(&engine, enter(&shown, None)).unwrap().deliver.is_none());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), after);
-
-        // The picker closed with the delivery, which is recorded first. The next opening offers Undo.
-        session.delivered();
-        session.delivered();
-        session.act(&engine, PickerIntent::Type { query: "".into() }).unwrap();
-        let next = session.open(&engine, opening(), scope, Vec::new(), Language::English, None);
-        assert_eq!(next.screen.notice.unwrap().command, Some(PickerActionId::UndoLookup));
-        let undo = PickerIntent::Online {
-            command: PickerActionId::UndoLookup,
-            sends: None,
-        };
-        // The paper leaves the library, and no earlier step puts it back in the citation.
-        let words = PickerIntent::Type {
-            query: "fen 2025".into(),
-        };
-        session.act(&engine, words).unwrap();
-        let add = PickerIntent::Add {
-            shown: None,
-            details: None,
-        };
-        let staged = session.act(&engine, add).unwrap();
-        assert!(staged.citation[0].added);
-        let remove = PickerIntent::Remove {
-            item: staged.citation[0].row.id.clone(),
-            occurrence: None,
-        };
-        assert!(session.act(&engine, remove).unwrap().can_undo);
-        session.act(&engine, undo).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
-        let state = session.act(&engine, PickerIntent::Undo).unwrap();
-        assert!(state.citation.iter().all(|entry| !entry.added));
-    }
-}
-
 /// Text from another app, or Add Reference: what leaves shows first, and one press sends it.
-fn press_lookup(state: &ibis_core::contract::picker::PickerState) -> ibis_core::contract::picker::PickerIntent {
-    let action = state
-        .screen
-        .actions
-        .iter()
-        .find(|action| action.id == ibis_core::contract::picker::PickerActionId::LookupOnline)
-        .unwrap();
-    *action.intent.clone().unwrap()
-}
-
-#[test]
-fn text_from_elsewhere_waits_for_a_picker_press_even_for_identifiers() {
-    use ibis_core::contract::picker::*;
-
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    std::fs::write(&path, "@book{mirrors, title={Invented mirrors of the quay}}\n").unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    let open = || over_a_file(&path, |_| {}, &engine);
-    let asked = || std::mem::take(&mut *server.requests.lock().unwrap());
-    let look_up = |text: &str| PickerIntent::LookupText { text: text.into() };
-    // A paper here matches too: it shows, and the message holds the line and the button.
-    let mut session = open();
-    let shown = session.act(&engine, look_up("Invented mirrors")).unwrap();
-    assert!(shown.highlight.is_some() && shown.screen.empty.is_none());
-    let notice = shown.screen.notice.as_ref().unwrap();
-    assert_eq!(
-        crate::catalogue::unmarked(&notice.text),
-        "Looking it up online sends “Invented mirrors” to OpenAlex."
-    );
-    assert_eq!(notice.command, Some(PickerActionId::LookupOnline));
-    assert!(asked().is_empty());
-    let found = session.act(&engine, press_lookup(&shown)).unwrap();
-    assert_eq!(found.screen.sections[0].rows[0].title, "Invented mirrors");
-    assert!(!asked().is_empty());
-
-    // Nothing here matches. Only the footer says what leaves.
-    let mut session = open();
-    let private = "zzqxv herons in:Secret";
-    let shown = session.act(&engine, look_up(private)).unwrap();
-    assert!(shown.screen.notice.is_none());
-    let detail = crate::catalogue::unmarked(&shown.screen.lookup_line.unwrap());
-    assert_eq!(detail, "Sends only “zzqxv herons” to OpenAlex.");
-    assert!(asked().is_empty());
-    // Another request from outside cannot press the button.
-    let repeated = session.act(&engine, look_up(private)).unwrap();
-    assert!(asked().is_empty());
-    session.act(&engine, press_lookup(&repeated)).unwrap();
-    let sent = asked();
-    assert!(!sent.is_empty() && !format!("{sent:?}").contains("Secret"), "{sent:?}");
-
-    // Addresses and identifiers wait too. An entry is read here.
-    let page = "https://example.org/a?token=quiet#my-note";
-    let shown = session.act(&engine, look_up(page)).unwrap();
-    let detail = crate::catalogue::unmarked(shown.screen.lookup_line.as_ref().unwrap());
-    assert!(
-        detail == "Sends only “https://example.org/a?token=quiet” to example.org.",
-        "{detail}"
-    );
-    assert!(asked().is_empty());
-    let identifier = "10.5555/lanterns";
-    session.act(&engine, look_up(identifier)).unwrap();
-    assert!(asked().is_empty());
-    session.act(&engine, look_up(identifier)).unwrap();
-    assert!(asked().is_empty());
-    session.act(&engine, press_lookup(&shown)).unwrap();
-    assert!(asked().is_empty(), "a press on the old address cannot send the DOI");
-    let waiting = session
-        .act(
-            &engine,
-            PickerIntent::Online {
-                command: PickerActionId::LookupOnline,
-                sends: None,
-            },
-        )
-        .unwrap();
-    assert!(asked().is_empty(), "an outside identifier waits for its own disclosure");
-    let doi = session.act(&engine, press_lookup(&waiting)).unwrap();
-    assert!(doi.screen.addition.is_some() && !asked().is_empty());
-    let entry = session
-        .act(&engine, look_up("@book{atlas, title={Invented Atlas}}"))
-        .unwrap();
-    assert!(entry.screen.addition.is_some() && asked().is_empty());
-}
 
 /// A picker over the .bib file at `path`, its opening changed by `change`.
-fn over_a_file(
-    path: &std::path::Path,
-    change: impl Fn(&mut crate::picker::PickerOpening),
-    engine: &Engine,
-) -> crate::picker::PickerSession {
-    use ibis_core::contract::{Language, LibraryKind, picker::*};
 
-    let mut opening = crate::picker::PickerOpening::default();
-    opening.library = Some(PickerLibrary {
-        name: "Invented references".into(),
-        kind: LibraryKind::File,
-        condition: PickerLibraryCondition::Ready,
-        file: Some(path.to_string_lossy().into_owned()),
-    });
-    change(&mut opening);
-    let owner = crate::settings::Owner::open(path.with_file_name("settings.json"));
-    let scope = crate::picker::read_format(&owner, None, None).unwrap();
-    let mut session = crate::picker::PickerSession::default();
-    session.open(engine, opening, scope, Vec::new(), Language::English, None);
-    session
-}
-
-#[test]
-fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields() {
-    use crate::citations::SessionId;
-    use crate::picker::{PickerOpening, read_format, session::PickerSession};
-    use ibis_core::contract::{Language, LibraryKind, picker::*};
-
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    let before = "@book{elsewhere, title={Invented Place}}\n";
-    std::fs::write(&path, before).unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
-    let mut opening = PickerOpening::default();
-    opening.library = Some(PickerLibrary {
-        name: "Invented references".into(),
-        kind: LibraryKind::File,
-        condition: PickerLibraryCondition::Ready,
-        file: Some(path.to_string_lossy().into_owned()),
-    });
-    let mut session = PickerSession::default();
-    let scope = read_format(&owner, None, None).unwrap();
-    session.open(&engine, opening, scope, Vec::new(), Language::English, None);
-    session
-        .act(
-            &engine,
-            PickerIntent::Type {
-                query: "10.5555/lanterns".into(),
-            },
-        )
-        .unwrap();
-    let shown = session
-        .act(
-            &engine,
-            PickerIntent::Online {
-                command: PickerActionId::LookupOnline,
-                sends: None,
-            },
-        )
-        .unwrap();
-    // A work the person doesn't have says so before they think of adding it.
-    assert_eq!(
-        shown.screen.sections[0].title.as_deref(),
-        Some("Not in your libraries yet")
-    );
-    let review = shown.screen.addition.unwrap().review.unwrap();
-    let preview = shown.screen.preview.unwrap();
-    assert_eq!(preview.text, "(Fen, 2025)");
-    let checked = engine
-        .citations()
-        .commit(SessionId::PICKER, &preview.ticket, &preview.content_hash)
-        .unwrap();
-    let guard = checked.check(&engine).unwrap();
-    assert_eq!(guard.content().text, "(Fen, 2025)");
-    assert!(guard.content().html.is_none(), "a plain citation goes as plain text");
-    drop(guard);
-    let word = checked.citation().word_citation().unwrap();
-    let fields = dispatch(
-        &engine,
-        Method::Fields,
-        json!({
-            "app": "word", "style": word.style,
-            "fields": [{"id":"one", "set":{"resolved-citation":word.references}}]
-        }),
-    );
-    assert_eq!(fields["outcome"], "refreshed", "{fields}");
-    assert_eq!(fields["edits"][0]["text"], preview.text);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
-    assert!(review.contents.contains("invented lantern trial"));
-    let saved = session
-        .act(
-            &engine,
-            PickerIntent::ConfirmLookup {
-                confirm: review.confirm,
-            },
-        )
-        .unwrap();
-    assert_eq!(saved.screen.notice.unwrap().command, Some(PickerActionId::UndoLookup));
-    let saved_item = saved.highlight.unwrap();
-    assert_eq!(
-        saved_item.library,
-        ibis_sources::library_id(&path.canonicalize().unwrap())
-    );
-    assert_eq!(saved.screen.preview.unwrap().text, "(Fen, 2025)");
-    assert!(
-        std::fs::read_to_string(&path)
-            .unwrap()
-            .contains("invented lantern trial")
-    );
-    // Looked up again, the work is already held: the result says where, and offers it to cite, not to add.
-    let again = session
-        .act(
-            &engine,
-            PickerIntent::AddReference {
-                sends: None,
-                text: "10.5555/lanterns".into(),
-            },
-        )
-        .unwrap();
-    assert_eq!(
-        again.screen.sections[0].title.as_deref(),
-        Some("Already in \u{2068}Invented references\u{2069}")
-    );
-    assert_eq!(again.screen.sections[0].rows[0].id, saved_item);
-    let duplicate = again.screen.addition.unwrap();
-    assert_eq!(duplicate.existing, Some(saved_item));
-    assert!(duplicate.destinations.is_empty() && duplicate.review.is_none());
-    session
-        .act(
-            &engine,
-            PickerIntent::Online {
-                command: PickerActionId::UndoLookup,
-                sends: None,
-            },
-        )
-        .unwrap();
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
-}
-
-fn dispatch(engine: &Engine, method: Method, params: Value) -> Value {
+pub(crate) fn dispatch(engine: &Engine, method: Method, params: Value) -> Value {
     engine.dispatch(method, &params, &Cancellation::default()).unwrap().data
 }
 
@@ -1914,483 +1475,6 @@ fn words_offer_the_works_that_fit_in_one_question_and_never_just_one() {
     assert!(named.data.get("choices").is_none());
 }
 
-#[test]
-fn a_work_found_by_words_is_cited_or_saved_only_once_chosen() {
-    use ibis_core::contract::picker::*;
-
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    let before = "@book{atlas, title={Quiet atlas}, author={Moss, Mira}, year={2020}}\n";
-    std::fs::write(&path, before).unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    let mut session = over_a_file(&path, |_| {}, &engine);
-    let mut act = |intent: Value| session.act(&engine, serde_json::from_value(intent).unwrap()).unwrap();
-    let enter = |state: &PickerState| json!({"intent":"enter","run_action":true,"shown":state.revision});
-
-    let typed = act(json!({"intent":"type","query":"Invented open lanterns"}));
-    let found = act(enter(&typed));
-    let section = &found.screen.sections[0];
-    assert_eq!(section.title.as_deref(), Some("Found online. Choose the one you mean."));
-    let years: Vec<_> = section.rows.iter().map(|row| row.year.as_deref().unwrap()).collect();
-    assert_eq!(years, ["2026", "2019"]);
-    // Nothing says that one of them is the work: no citation to insert, nothing to save.
-    assert!(found.screen.enter_action.is_none() && found.screen.preview.is_none() && found.screen.addition.is_none());
-    // A second press of the same Return was made before the list was there.
-    let queued = act(enter(&typed));
-    assert!(queued.deliver.is_none() && queued.screen.addition.is_none());
-
-    // Return chooses the marked one. It shows what saving writes, and writes nothing yet.
-    let second = act(json!({"intent":"move","step":1,"shown":queued.revision}));
-    let chosen = act(enter(&second));
-    assert!(chosen.deliver.is_none());
-    let review = chosen.screen.addition.unwrap().review.unwrap();
-    assert!(
-        review.contents.contains("2019") && review.contents.contains("Fen"),
-        "{}",
-        review.contents
-    );
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
-
-    // Not that one: the list is back, and a click chooses as well.
-    let back = act(json!({"intent":"cancel-lookup-preview"}));
-    assert_eq!(back.screen.sections[0].rows.len(), 2);
-    assert!(back.screen.addition.is_none());
-    let first = &back.screen.sections[0].rows[0].id;
-    let clicked = act(json!({"intent":"enter","run_action":false,"shown":back.revision,"clicked":first}));
-    assert!(clicked.deliver.is_none());
-    let review = clicked.screen.addition.unwrap().review.unwrap();
-    assert!(review.contents.contains("Vale"), "{}", review.contents);
-    let saved = act(json!({"intent":"confirm-lookup","confirm":review.confirm}));
-    assert!(saved.screen.preview.is_some());
-    assert!(
-        std::fs::read_to_string(&path)
-            .unwrap()
-            .contains("Invented open lanterns")
-    );
-}
-
-/// Shift+Return, the row's button, copying and dragging on a work nobody chose. One of
-/// the two found is in the library already, where it looks like any other reference.
-#[test]
-fn no_way_of_using_a_row_takes_a_work_nobody_chose() {
-    use ibis_core::contract::picker::*;
-
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    let held = "@article{vale2026, title={Invented open lanterns}, author={Vale, Bo}, year={2026}, doi={10.5555/open-lanterns}}\n";
-    std::fs::write(
-        &path,
-        format!("@book{{atlas, title={{Quiet atlas}}, year={{2020}}}}\n{held}"),
-    )
-    .unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    let before = std::fs::read_to_string(&path).unwrap();
-
-    for at in [0, 1] {
-        for way in [
-            "add",
-            "toggle",
-            "copy-citation",
-            "copy-entry",
-            "copy-bibtex",
-            "reference-list",
-        ] {
-            let mut session = over_a_file(&path, |_| {}, &engine);
-            let mut act = |intent: Value| session.act(&engine, serde_json::from_value(intent).unwrap());
-            act(json!({"intent":"lookup-text","text":"Invented open lanterns"})).unwrap();
-            let press = json!({"intent":"online","command":"lookup-online","sends":crate::online::sent("Invented open lanterns")});
-            let mut found = act(press).unwrap();
-            let rows = &found.screen.sections[0].rows;
-            assert_eq!(rows.len(), 2, "{way}");
-            let (item, year) = (rows[at].id.clone(), rows[at].year.clone());
-            if at > 0 {
-                found = act(json!({"intent":"move","step":1,"shown":found.revision})).unwrap();
-            }
-            assert_eq!(found.highlight.as_ref(), Some(&item));
-            let used = match way {
-                "add" => json!({"intent":"add","shown":found.revision}),
-                "toggle" => json!({"intent":"toggle","item":item}),
-                "reference-list" => {
-                    json!({"intent":"enter","run_action":true,"shown":found.revision,"variant":"reference-list"})
-                }
-                copy => json!({"intent":"row-action","item":item,"action":copy}),
-            };
-            let chosen = act(used).unwrap_or_else(|error| panic!("{way}: {error:?}"));
-            // It chose the work and did nothing else with it.
-            assert!(chosen.effect.is_none() && chosen.deliver.is_none(), "{way}");
-            assert!(chosen.citation.iter().all(|entry| !entry.added), "{way}");
-            assert_eq!(chosen.screen.sections[0].rows.len(), 1, "{way}");
-            assert_eq!(chosen.screen.sections[0].rows[0].year, year, "{way}");
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), before, "{way}");
-        }
-
-        let mut session = over_a_file(&path, |_| {}, &engine);
-        let mut act = |intent: Value| session.act(&engine, serde_json::from_value(intent).unwrap()).unwrap();
-        act(json!({"intent":"lookup-text","text":"Invented open lanterns"}));
-        let found = act(
-            json!({"intent":"online","command":"lookup-online","sends":crate::online::sent("Invented open lanterns")}),
-        );
-        let item = found.screen.sections[0].rows[at].id.clone();
-        for item in [Some(item), None] {
-            let request = PickerDragRequest {
-                revision: found.revision,
-                item,
-            };
-            assert!(session.drag(&engine, request).is_err());
-        }
-    }
-}
-
-#[test]
-fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retry() {
-    use crate::home::Words;
-    use crate::service::PackReview;
-    use ibis_core::contract::Language;
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let pdf = folder.path().join("fen.pdf");
-    std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
-    let library = folder.path().join("refs.bib");
-    std::fs::write(
-        &library,
-        "@article{fen2026lanterns, author={Fen, Rui}, title={Invented lanterns}, year={2026}, file={fen.pdf}}",
-    )
-    .unwrap();
-    let engine = server.engine(folder.path(), true);
-    dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
-    let request = serde_json::from_value(json!({
-        "items": [{"by": "key", "value": "fen2026lanterns"}], "pdfs": true,
-    }))
-    .unwrap();
-    let words = Words(Language::English);
-    let cancel = Cancellation::default();
-    let prepare = |slot: usize, token: &str| {
-        let mut pack = PackReview::default();
-        engine.share_with_review(&request, &cancel, Some(&mut pack)).unwrap();
-        let read = |account: ibis_os::secrets::Account<'_>| {
-            Ok((crate::service::accounts::UPLOADS[slot].store == account).then(|| token.to_owned()))
-        };
-        let rows = pack.upload.review(true, words, &cancel, read).unwrap();
-        assert!(!serde_json::to_string(&rows).unwrap().contains(token));
-        // Accounts nobody added are not offered.
-        assert_eq!(rows.len(), 1);
-        let row = &rows[0];
-        assert!(row.review.contains("Reading list.html") && row.review.contains("Key ID"));
-        let account = crate::service::accounts::UPLOADS[slot];
-        assert_eq!(row.destination, words.get(account.label));
-        assert!(row.review.contains(&crate::service::accounts::key_id(token)));
-        assert_eq!(row.review.contains(".pdf"), slot != 2);
-        assert!(row.review.lines().any(|line| line == "Reading list"), "{}", row.review);
-        if slot == 2 {
-            assert!(row.review.contains("PDF"));
-        }
-        (pack.upload, row.confirmation.clone().unwrap())
-    };
-    let send = |slot, token: &str| {
-        let (plan, id) = prepare(slot, token);
-        plan.send(&engine, &id, Words(Language::Spanish), &cancel, |_| {
-            Ok(Some(token.to_owned()))
-        })
-    };
-
-    let mut blocked = crate::service::UploadPlan::default();
-    let offline = blocked
-        .review(false, words, &cancel, |_| panic!("offline review read a key"))
-        .unwrap();
-    assert!(offline.iter().all(|offer| offer.confirmation.is_none()));
-    for (error, reason) in [
-        (ibis_os::secrets::SecretError::Locked, "reason-store-locked"),
-        (ibis_os::secrets::SecretError::Denied, "reason-store-denied"),
-    ] {
-        let rows = blocked
-            .review(true, words, &cancel, |_| {
-                Err(crate::service::accounts::store_error(error))
-            })
-            .unwrap();
-        // One password store is locked once, not once for each account.
-        assert_eq!(rows.len(), 1);
-        assert!(rows[0].confirmation.is_none() && rows[0].review == words.get(reason));
-    }
-    let nobody = blocked.review(true, words, &cancel, |_| Ok(None)).unwrap();
-    assert_eq!(nobody.len(), 1);
-    assert_eq!(nobody[0].review, words.get("home-upload-setup"));
-    let (plan, id) = prepare(0, "invented-token");
-    assert!(
-        plan.send(&engine, &id, words, &cancel, |_| Ok(Some("changed".into())))
-            .is_err()
-    );
-    let (plan, id) = prepare(1, "sandbox-token");
-    let off = server.engine(folder.path(), false);
-    assert_eq!(
-        plan.send(&off, &id, words, &cancel, |_| panic!("offline read"))
-            .err()
-            .unwrap()
-            .reason,
-        Some(ErrorReason::OnlineActionsOff)
-    );
-    server.engine(folder.path(), true);
-    assert!(server.requests.lock().unwrap().is_empty());
-    for slot in [0, 2] {
-        assert_eq!(
-            send(slot, "stale-token").err().unwrap().reason,
-            Some(ErrorReason::UploadSignIn)
-        );
-    }
-    let draft = send(0, "invented-token").unwrap();
-    assert_eq!(draft.link, "https://zenodo.org/uploads/77");
-    let partial = send(1, "partial-token").unwrap();
-    assert_eq!(partial.link, "https://sandbox.zenodo.org/uploads/78");
-    assert_eq!(partial.message, Words(Language::Spanish).get("home-upload-partial"));
-    let unknown = send(2, "lost-gist").unwrap();
-    assert_eq!(unknown.link, "https://gist.github.com/");
-    assert_eq!(unknown.message, Words(Language::Spanish).get("home-upload-unknown"));
-    let gist = send(2, "invented-gist-token").unwrap();
-    assert_eq!(gist.link, "https://gist.github.com/invented/abc");
-
-    let (plan, id) = prepare(0, "invented-token");
-    std::fs::write(&pdf, b"%PDF-1.7\nreplaced after review\n").unwrap();
-    assert!(
-        plan.send(&engine, &id, words, &cancel, |_| Ok(Some("invented-token".into())))
-            .is_err()
-    );
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.iter().filter(|r| r.line.starts_with("POST ")).count(), 6);
-    assert!(!requests.iter().any(|r| r.line.contains("publish")));
-    let created = requests
-        .iter()
-        .find(|r| r.line.starts_with("POST /api/deposit") && r.headers.contains("invented-token"))
-        .unwrap();
-    let metadata: Value = serde_json::from_slice(&created.body).unwrap();
-    assert_eq!(metadata["metadata"]["title"], "Reading list");
-    assert!(
-        metadata["metadata"]["description"]
-            .as_str()
-            .unwrap()
-            .starts_with("<ol>")
-    );
-    let uploads: Vec<_> = requests
-        .iter()
-        .filter(|r| r.line.starts_with("PUT /api/files/bucket-77/"))
-        .collect();
-    assert_eq!(uploads.len(), draft.files.len());
-    assert!(
-        uploads
-            .iter()
-            .all(|r| r.headers.contains("authorization: bearer invented-token"))
-    );
-    assert_eq!(
-        uploads
-            .iter()
-            .find(|r| r.line.contains("Fen%202026%20-%20Invented%20lanterns.pdf"))
-            .unwrap()
-            .body,
-        b"%PDF-1.7\ninvented\n"
-    );
-    assert_eq!(
-        requests
-            .iter()
-            .filter(|r| r.line.starts_with("PUT /api/files/bucket-78/"))
-            .count(),
-        1
-    );
-    let sent: Value = serde_json::from_slice(&requests.last().unwrap().body).unwrap();
-    assert_eq!(sent["public"], false);
-    assert_eq!(sent["description"], "Reading list");
-    let files = sent["files"].as_object().unwrap();
-    assert!(
-        files
-            .values()
-            .all(|file| !file["content"].as_str().unwrap().contains("Attachments")),
-        "A text-only Gist must not promise an Attachments folder"
-    );
-    assert!(
-        files["References.bib"]["content"]
-            .as_str()
-            .unwrap()
-            .contains("fen2026lanterns")
-    );
-    assert_eq!(files.len(), gist.files.len());
-    assert!(files.keys().all(|n| !n.ends_with(".pdf")));
-}
-
-/// A request only shows the pack. The yes belongs to what a person was shown,
-/// covers those files and that account, and is spent once.
-#[test]
-fn an_upload_from_a_command_needs_the_review_a_person_answered() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let pdf = folder.path().join("fen MY PRIVATE NOTES.pdf");
-    std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
-    let library = folder.path().join("refs.bib");
-    std::fs::write(
-        &library,
-        "@article{fen2026lanterns, author={Fen, Rui}, title={Invented lanterns}, year={2026}, \
-         url={https://files.example.org/draft.pdf?token=invented}, file={fen MY PRIVATE NOTES.pdf}}",
-    )
-    .unwrap();
-    let engine = server.engine(folder.path(), true);
-    dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
-    let cancel = Cancellation::default();
-    let params =
-        |to: &str| json!({"pack": {"items": [{"by": "key", "value": "fen2026lanterns"}], "pdfs": true}, "to": to});
-    let review = |to: &str, token: Option<&str>| {
-        let request = serde_json::from_value(params(to)).unwrap();
-        engine
-            .review_upload_with(&request, &cancel, |_| Ok(token.map(str::to_owned)))
-            .unwrap()
-    };
-    let with = |token: &'static str| move |_: ibis_os::secrets::Account<'_>| Ok(Some(token.to_owned()));
-    let sent = || server.requests.lock().unwrap().len();
-
-    let mut confirmed = params("zenodo");
-    confirmed["confirm"] = json!("invented");
-    assert!(engine.dispatch(Method::Upload, &confirmed, &cancel).is_err());
-
-    let none = review("gist", None);
-    assert!(!none.preview.ready && !none.preview.message.is_empty());
-    assert!(none.send_with(&engine, &cancel, with("invented-token")).is_err());
-
-    let shown = review("zenodo", Some("invented-token")).preview;
-    assert!(shown.ready);
-    // The person sees which of their files goes, and the link that opens one.
-    assert!(shown.message.contains("fen MY PRIVATE NOTES.pdf"), "{}", shown.message);
-    assert!(!shown.message.contains(&*folder.path().to_string_lossy()));
-    assert!(shown.message.contains("draft.pdf?token=invented"), "{}", shown.message);
-    assert!(shown.message.contains("the draft’s description"), "{}", shown.message);
-    let gist = review("gist", Some("invented-token")).preview;
-    assert!(!gist.message.contains("PRIVATE NOTES") && gist.files.iter().all(|file| !file.path.ends_with(".pdf")));
-
-    // Whatever way a link is written, the list that goes out opens it, so the look names it.
-    let entry = std::fs::read_to_string(&library).unwrap();
-    for link in ["HTTPS://files.example.org/a?key=vale", "files.example.org/a?key=vale"] {
-        std::fs::write(
-            &library,
-            entry.replace("https://files.example.org/draft.pdf?token=invented", link),
-        )
-        .unwrap();
-        dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
-        for to in ["zenodo", "gist"] {
-            let shown = review(to, Some("invented-token")).preview;
-            assert!(
-                shown.message.contains("https://files.example.org/a?key=vale"),
-                "{}",
-                shown.message
-            );
-        }
-    }
-    std::fs::write(&library, entry).unwrap();
-    dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
-
-    // Another account or another file is another question.
-    let other = review("zenodo", Some("invented-token"));
-    assert!(other.send_with(&engine, &cancel, with("other-token")).is_err());
-    let replaced = review("zenodo", Some("invented-token"));
-    std::fs::write(&pdf, b"%PDF-1.7\nreplaced after the look\n").unwrap();
-    assert!(replaced.send_with(&engine, &cancel, with("invented-token")).is_err());
-    assert_eq!(sent(), 0);
-
-    let asked = review("zenodo", Some("invented-token"));
-    let list = asked
-        .preview
-        .files
-        .iter()
-        .find(|file| file.path.ends_with("Reading list.html"));
-    let shown_size = list.unwrap().bytes;
-    let done = asked.send_with(&engine, &cancel, with("invented-token")).unwrap();
-    let requests = server.requests.lock().unwrap();
-    let list = requests
-        .iter()
-        .find(|request| request.line.contains("Reading%20list.html"));
-    assert_eq!(list.unwrap().body.len() as u64, shown_size);
-    drop(requests);
-    assert_eq!(done.state, crate::service::UploadState::Complete);
-    assert_eq!(done.link, "https://zenodo.org/uploads/77");
-    let partial = review("zenodo-sandbox", Some("partial-token"))
-        .send_with(&engine, &cancel, with("partial-token"))
-        .unwrap();
-    assert_eq!(partial.state, crate::service::UploadState::Partial);
-    assert_eq!(partial.link, "https://sandbox.zenodo.org/uploads/78");
-    let unknown = review("gist", Some("lost-gist"))
-        .send_with(&engine, &cancel, with("lost-gist"))
-        .unwrap();
-    assert_eq!(unknown.state, crate::service::UploadState::Unknown);
-    // The files and sizes shown for a Gist are those it receives, no attachment among them.
-    let gist = review("gist", Some("invented-gist-token"));
-    let shown: std::collections::BTreeMap<_, _> =
-        gist.preview.files.iter().map(|f| (f.path.clone(), f.bytes)).collect();
-    gist.send_with(&engine, &cancel, with("invented-gist-token")).unwrap();
-    let body: Value = serde_json::from_slice(&server.requests.lock().unwrap().last().unwrap().body).unwrap();
-    let received: std::collections::BTreeMap<_, _> = body["files"]
-        .as_object()
-        .unwrap()
-        .iter()
-        .map(|(name, file)| (name.clone(), file["content"].as_str().unwrap().len() as u64))
-        .collect();
-    assert_eq!(shown, received);
-}
-
-/// Whatever happens to an upload, nothing Ibis says holds the token, and a
-/// file changed after the yes stays here.
-#[test]
-fn no_answer_about_an_upload_holds_its_token() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let pdf = folder.path().join("fen.pdf");
-    let shown = b"%PDF-1.7\ninvented one\n";
-    std::fs::write(&pdf, shown).unwrap();
-    let library = folder.path().join("refs.bib");
-    let entry = "@article{fen2026lanterns, author={Fen, Rui}, title={Invented lanterns}, file={fen.pdf}}";
-    std::fs::write(&library, entry).unwrap();
-    let engine = server.engine(folder.path(), true);
-    dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
-    let cancel = Cancellation::default();
-    let attempt = |engine: &Engine, to: &str, token: &str, change: bool| {
-        let params = json!({"pack": {"items": [{"by": "key", "value": "fen2026lanterns"}], "pdfs": true}, "to": to});
-        let request = serde_json::from_value(params).unwrap();
-        let review = engine
-            .review_upload_with(&request, &cancel, |_| Ok(Some(token.to_owned())))
-            .unwrap();
-        let mut said = format!("{:?} {}", review.preview, json!(review.preview));
-        if change {
-            // The same file, length and time: only what it holds gives it away.
-            let modified = std::fs::metadata(&pdf).unwrap().modified().unwrap();
-            std::fs::write(&pdf, b"%PDF-1.7\ninvented two\n").unwrap();
-            let file = std::fs::File::options().write(true).open(&pdf).unwrap();
-            file.set_modified(modified).unwrap();
-        }
-        match review.send_with(engine, &cancel, |_| Ok(Some(token.to_owned()))) {
-            Ok(sent) => said.push_str(&format!("{sent:?}")),
-            Err(error) => said.push_str(&format!("{error:?} {}", json!(error))),
-        }
-        assert!(!said.contains(token), "{said}");
-    };
-    for (to, token) in [
-        ("zenodo", "invented-token"),
-        ("zenodo", "stale-token"),
-        ("zenodo-sandbox", "partial-token"),
-        ("gist", "lost-gist"),
-        ("gist", "stale-token"),
-        ("gist", "invented-gist-token"),
-    ] {
-        attempt(&engine, to, token, false);
-        attempt(&engine.for_ai_app(), to, token, false);
-    }
-    let sent = server.requests.lock().unwrap().len();
-    assert!(sent > 0);
-    attempt(&engine, "zenodo", "invented-token", true);
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), sent);
-    assert!(
-        !requests
-            .iter()
-            .any(|request| request.body.windows(12).any(|part| part == b"invented two"))
-    );
-}
-
 /// `\nocite{*}` means the bibliography the document names, never the rest of
 /// what happens to be open.
 #[test]
@@ -2441,24 +1525,6 @@ fn citing_everything_sends_only_the_documents_own_bibliography() {
 }
 
 #[test]
-fn gist_never_confirms_a_public_or_credential_bearing_reply() {
-    let server = Server::new();
-    let http = Http::local(server.url.clone());
-    for token in ["wrong-audience", "leaked"] {
-        assert!(
-            gist::create(
-                &http,
-                token,
-                "Lantern",
-                &[("list.txt".into(), "Fen".into())],
-                &Cancellation::default()
-            )
-            .is_err()
-        );
-    }
-}
-
-#[test]
 fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unchanged() {
     use crate::request::BibRequest;
     use crate::write::bibtools::BibResult;
@@ -2483,6 +1549,7 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
         sort: false,
         files: false,
         pdfs: true,
+        missing_keys: false,
         set: Vec::new(),
         apply,
     };
@@ -2536,7 +1603,8 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     assert_eq!(
         undo(token),
         Ok(BibResult::Undone {
-            pdfs: vec![saved_as.into()]
+            pdfs: vec![saved_as.into()],
+            claims: vec![]
         })
     );
     assert_eq!(std::fs::read(&saved).unwrap(), b"%PDF-1.4 annotated");
@@ -3203,44 +2271,6 @@ fn chosen_pdf_must_have_the_title_of_a_printed_identifier() {
 }
 
 #[test]
-fn chosen_arxiv_version_stays_in_the_picker() {
-    use ibis_core::contract::picker::*;
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let path = folder.path().join("invented.bib");
-    std::fs::write(
-        &path,
-        "@article{earlier,title={Earlier draft},doi={10.48550/arxiv.9999.12345},number={arXiv:9999.12345v1}}",
-    )
-    .unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    let mut session = over_a_file(&path, |_| {}, &engine);
-    let shown = session
-        .act(
-            &engine,
-            PickerIntent::LookupText {
-                text: "arxiv:9999.12345v2".into(),
-            },
-        )
-        .unwrap();
-    assert!(server.requests.lock().unwrap().is_empty());
-    let shown = session.act(&engine, press_lookup(&shown)).unwrap();
-    let section = &shown.screen.sections[0];
-    assert_eq!(section.rows[0].title, "Invented preprint");
-    assert!(section.title.as_ref().unwrap().contains("version"));
-    let addition = shown.screen.addition.unwrap();
-    assert!(addition.existing.is_none());
-    assert!(addition.review.is_some());
-    let enter = serde_json::from_value(json!({"intent":"enter","run_action":true,"shown":shown.revision})).unwrap();
-    let saved = session.act(&engine, enter).unwrap();
-    assert!(saved.deliver.is_some());
-    let bib = std::fs::read_to_string(&path).unwrap();
-    assert!(bib.contains("9999.12345v1") && bib.contains("9999.12345v2"), "{bib}");
-    assert!(saved.screen.preview.unwrap().text.contains("Vale"));
-}
-
-#[test]
 fn chosen_doi_discloses_the_redirect_fallback() {
     use ibis_core::contract::Language;
     let line = say_sent(Language::English, "picker-online-sends", "10.5555/other-registry", &[]).unwrap();
@@ -3257,33 +2287,6 @@ fn chosen_doi_discloses_the_redirect_fallback() {
         let line = say_sent(Language::English, "picker-online-sends", text, &[]).unwrap();
         assert!(hosts.iter().all(|host| line.contains(host)), "{line}");
     }
-}
-
-#[test]
-fn chosen_consent_is_for_the_host_as_well_as_the_text() {
-    use ibis_core::contract::picker::*;
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), false);
-    let path = folder.path().join("invented.bib");
-    std::fs::write(&path, "@book{atlas,title={Quiet atlas}}").unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    let mut session = over_a_file(&path, |_| {}, &engine);
-    let ask = |text: &str| PickerIntent::LookupText { text: text.into() };
-    let first = session.act(&engine, ask("pypi:lamp")).unwrap();
-    let action = first
-        .screen
-        .actions
-        .iter()
-        .find(|a| a.id == PickerActionId::EnableOnlineLookup)
-        .unwrap();
-    let old = action.intent.as_deref().unwrap().clone();
-    let next = session.act(&engine, ask("npm:lamp")).unwrap();
-    // The connection enables online actions before passing an accepted press to the session.
-    std::fs::write(folder.path().join("settings.json"), r#"{"online_actions":true}"#).unwrap();
-    let after = session.act(&engine, old).unwrap();
-    assert_eq!(after.screen.notice.unwrap().text, next.screen.notice.unwrap().text);
-    assert!(server.requests.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -3379,6 +2382,7 @@ fn university_library_free_copy_first_then_only_the_confirmed_destination_then_w
     set("university_domain", json!("notlantern.example")).unwrap();
     assert!(decision()["suggestion"].is_null());
     set("university_domain", json!("Lab.Lantern.Example")).unwrap();
+    assert!(set("university_domain", json!("   ")).is_err());
     let offer = decision();
     assert_eq!(offer["confirmed"], false);
     assert!(offer["suggestion"].as_str().unwrap().contains("Lantern University"));
@@ -3453,117 +2457,4 @@ fn university_library_free_copy_first_then_only_the_confirmed_destination_then_w
             .iter()
             .all(|request| request.line.starts_with("GET /v2/10.5555/"))
     );
-}
-
-/// A copy at the Wayback Machine is public, and an address can hold a key of its own.
-#[test]
-fn a_public_copy_is_requested_only_for_the_address_that_was_shown() {
-    use ibis_core::contract::{
-        Language,
-        picker::{PickerActionId, PickerIntent},
-    };
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
-    let mut picker = crate::picker::PickerSession::default();
-    let format = crate::picker::read_format(&owner, None, None).unwrap();
-    let opening = crate::picker::PickerOpening::default();
-    picker.open(&engine, opening, format, Vec::new(), Language::English, None);
-    let mut act = |intent| picker.act(&engine, intent).unwrap().screen.notice;
-    let command = PickerActionId::SaveArchiveLink;
-    let save = || PickerIntent::Online { command, sends: None };
-    let saves = || {
-        let requests = server.requests.lock().unwrap();
-        requests
-            .iter()
-            .filter(|request| request.line.contains("/save/"))
-            .count()
-    };
-    let (first, second) = ("https://example.invalid/new?key=vale", "https://example.invalid/new");
-    for url in [first, second] {
-        act(PickerIntent::Type { query: url.into() });
-        let asked = act(save()).unwrap();
-        assert!(asked.text.contains(url), "{}", asked.text);
-        assert_eq!(asked.command, Some(command));
-        assert_eq!(saves(), 0);
-    }
-    assert!(act(save()).is_some());
-    assert_eq!(saves(), 1);
-    // The next copy is asked about again.
-    act(save());
-    assert_eq!(saves(), 1);
-}
-
-#[test]
-fn university_library_picker_shows_manual_links_and_preserves_the_unpaywall_setting() {
-    use crate::settings::{
-        Owner,
-        native::{get_key, set_key},
-    };
-    use ibis_core::contract::{
-        Language,
-        picker::{PickerActionId, PickerIntent},
-    };
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let owner = Owner::open(folder.path().join("settings.json"));
-    let set = |key, value| set_key(&owner, key, value).unwrap();
-    set("university_domain", json!("lantern.example"));
-    set(
-        "university_library",
-        get_key(&owner, "university_library").unwrap()["confirm"].clone(),
-    );
-    let find = |query: &str| {
-        let mut picker = crate::picker::PickerSession::default();
-        let format = crate::picker::read_format(&owner, None, None).unwrap();
-        picker.open(
-            &engine,
-            crate::picker::PickerOpening::default(),
-            format,
-            Vec::new(),
-            Language::English,
-            None,
-        );
-        picker.act(&engine, PickerIntent::Type { query: query.into() }).unwrap();
-        let command = PickerActionId::FindFreeCopy;
-        let result = picker
-            .act(&engine, PickerIntent::Online { command, sends: None })
-            .unwrap();
-        assert!(result.effect.is_none());
-        result.screen.notice.unwrap()
-    };
-    let manual = |reason: &str| {
-        let notice = find("10.5555/closed");
-        assert_eq!(notice.command, Some(PickerActionId::Settings));
-        assert!(
-            notice.text.contains("Unpaywall") && notice.text.contains(reason),
-            "{}",
-            notice.text
-        );
-        assert!(!notice.text.contains("https://"));
-        let copies = notice.copies.unwrap();
-        assert_eq!(copies.links.len(), 2);
-        assert!(copies.links[0].url.starts_with("https://library.lantern.example/"));
-        assert!(copies.links[1].url.starts_with("https://search.worldcat.org/"));
-        assert!(copies.links.iter().all(|link| copies.copy_text.contains(&link.url)));
-    };
-    set("online_services", json!([]));
-    manual("is off");
-    set("unpaywall_email", Value::Null);
-    set("online_services", json!(["unpaywall"]));
-    manual("email");
-    set("online_actions", json!(false));
-    let offline = find("10.5555/closed");
-    assert!(offline.copies.is_none());
-    assert_eq!(offline.command, Some(PickerActionId::Settings));
-    assert!(server.requests.lock().unwrap().is_empty());
-    set("online_actions", json!(true));
-    set("unpaywall_email", json!("reader@example.org"));
-    let free = find("10.5555/lanterns");
-    let links = free.copies.unwrap().links;
-    assert_eq!(links.len(), 1);
-    assert_eq!(links[0].url, "https://example.invalid/lanterns.pdf");
-    assert_eq!(server.requests.lock().unwrap().len(), 1);
 }

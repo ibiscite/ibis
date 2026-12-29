@@ -12,7 +12,6 @@ pub(super) fn link(record: &Record) -> Option<String> {
 pub(crate) struct Links {
     pub open: Option<String>,
     pub page: Option<(String, Option<NonZeroU32>)>,
-    pub zotero: Option<String>,
 }
 
 impl Links {
@@ -58,7 +57,6 @@ impl Links {
         Self {
             open,
             page: page.and_then(|page| pdf(Some(page))),
-            zotero,
         }
     }
 

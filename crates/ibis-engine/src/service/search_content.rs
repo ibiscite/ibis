@@ -423,7 +423,6 @@ impl Indexing {
 #[derive(Clone)]
 pub(crate) struct PassageRequest {
     text: String,
-    pub(crate) generation: u64,
     listed: BTreeSet<ItemRef>,
 }
 
@@ -452,7 +451,6 @@ impl SearchResult {
         }
         Some(PassageRequest {
             text: text.into(),
-            generation: self.text_generation,
             listed: self.hits.iter().map(|hit| hit.item.object.id().clone()).collect(),
         })
     }
@@ -466,42 +464,6 @@ impl Engine {
             .search_content(&state, SearchScope::default(), TextAccess::Local)
             .0?;
         state.index.passage(search, item, &content, &|| false)
-    }
-
-    /// Ranking may itself have started a refresh. Subscribe under the
-    /// publication lock, or arrange a retry if the wake has already passed.
-    pub(crate) fn listen_for_words(&self, used: u64, wake: Option<Wake>) -> Option<u64> {
-        let mut slot = self.shared.search_content.recover_lock();
-        let current = slot.as_mut()?;
-        if current.ready.as_ref().map_or(0, |text| text.generation) != used {
-            drop(slot);
-            if let Some(wake) = wake {
-                wake();
-            }
-        } else if current.whole {
-            return None;
-        } else if let Some(wake) = wake {
-            current.listen(&wake);
-        }
-        Some(used)
-    }
-
-    /// Subscribe to changes and return the generation of an unfinished publication.
-    pub(crate) fn words_unread(&self, wake: Option<Wake>) -> Option<u64> {
-        let state = self.state().ok()?;
-        self.search_content(&state, SearchScope::default(), TextAccess::Local);
-        let mut cache = self.shared.search_content.recover_lock();
-        let indexing = cache.as_mut().filter(|indexing| {
-            !indexing.whole
-                && indexing
-                    .revision
-                    .publication
-                    .ptr_eq(&Arc::downgrade(&state.text_revision))
-        })?;
-        if let Some(wake) = wake {
-            indexing.listen(&wake);
-        }
-        Some(indexing.ready.as_ref().map_or(0, |c| c.generation))
     }
 
     /// The caller can stop waiting even when an OS read or a transport is
@@ -1090,30 +1052,6 @@ impl Engine {
             return Ok(Some(sources.into_keys().map(|id| (id, None)).collect()));
         }
         Ok(Some(failed))
-    }
-
-    pub(crate) fn passage_source(
-        &self,
-        snapshot: &Arc<Snapshot>,
-        generation: u64,
-    ) -> Option<(Arc<SnapshotIndex>, Arc<SearchContent>)> {
-        let state = self.state().ok()?;
-        let cache = self.shared.search_content.recover_lock();
-        let current = cache.as_ref()?;
-        if !Arc::ptr_eq(snapshot, state.index.snapshot())
-            || !current
-                .revision
-                .publication
-                .ptr_eq(&Arc::downgrade(&state.text_revision))
-            || current.revision.allowed.is_some()
-            || !current.revision.settings_current()
-        {
-            return None;
-        }
-        Some((
-            state.index.clone(),
-            current.ready.clone().filter(|c| c.generation == generation)?,
-        ))
     }
 
     pub(super) fn search_content(

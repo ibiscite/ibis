@@ -12,8 +12,6 @@ impl Picker {
         search.set_max_width_chars(64);
         search.update_property(&[gtk::accessible::Property::Label(&search_label)]);
         search.set_icon_activatable(gtk::EntryIconPosition::Primary, false);
-        // The flat bird at the start of Search, as on the Mac and Windows.
-        search.set_icon_from_icon_name(gtk::EntryIconPosition::Primary, Some(icons::SYMBOLIC_NAME));
         search.add_css_class("ibis-search");
         let results = gtk::ListBox::builder()
             .activate_on_single_click(false)
@@ -44,6 +42,9 @@ impl Picker {
         }
         let status = label("");
         status.set_visible(false);
+        status.set_xalign(0.5);
+        status.set_margin_start(layout_tokens::PICKER_INSET as i32);
+        status.set_margin_end(layout_tokens::PICKER_INSET as i32);
         let panel = scroller();
         let paper = scroller();
         paper.set_max_content_width(layout_tokens::PICKER_SIDE_WIDTH as i32);
@@ -62,7 +63,6 @@ impl Picker {
         content.append(&shelf_home);
         content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         content.append(&footer);
-        let shortcut_status = gtk::Label::builder().visible(false).build();
 
         let header = adw::HeaderBar::new();
         header.add_css_class("ibis-header");
@@ -130,7 +130,6 @@ impl Picker {
             paper,
             footer,
             status,
-            shortcut_status,
             composing: Cell::default(),
             assigning: Cell::default(),
             typed: Cell::default(),
@@ -325,6 +324,11 @@ impl Picker {
             SearchIcon::Magnifier => Some("system-search-symbolic"),
             SearchIcon::None => None,
         };
+        if self.search_icon.get() == SearchIcon::Bird {
+            self.search.add_css_class("ibis-search-bird");
+        } else {
+            self.search.remove_css_class("ibis-search-bird");
+        }
         self.search
             .set_icon_from_icon_name(gtk::EntryIconPosition::Primary, icon);
     }
@@ -455,6 +459,7 @@ impl Picker {
         if self.status.text() != text {
             self.status.set_text(text);
         }
+        self.status.set_vexpand(self.opening.get().is_none());
         self.status.set_visible(!text.is_empty());
     }
 }

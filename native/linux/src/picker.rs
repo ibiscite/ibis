@@ -73,7 +73,6 @@ impl PickerWindow {
     }
 
     fn set_shortcut_status(&self, status: Option<&str>) {
-        self.picker.shortcut_status.set_text(status.unwrap_or_default());
         if let Some(settings) = self.picker.settings.get() {
             settings.set_shortcut(status);
         }
@@ -152,7 +151,6 @@ struct Picker {
     notice: gtk::Box,
     footer: gtk::Box,
     status: gtk::Label,
-    shortcut_status: gtk::Label,
     pending_speech: RefCell<Option<PendingSpeech>>,
     row_menu_open: Cell<bool>,
     frame: Cell<Option<(i32, i32)>>,

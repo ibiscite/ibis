@@ -121,17 +121,17 @@ final class SystemActionsTests: XCTestCase {
         _ = NSApplication.shared
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        let store = SceneDriver(engine: fixture.client(), file: fixture.library)
+        let panel = CitationWindow(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         defer { panel.dismiss() }
 
         XCTAssertFalse(panel.pickerIsOpen)
         let entry = "@book{invented,title={Invented Atlas}}"
-        XCTAssertTrue(panel.beginLookup(.lookupText(text: entry)))
-        try await eventually { store.settled && store.screen?.addition?.citation.contains("Invented Atlas") == true }
-        XCTAssertEqual(store.query, entry)
-        XCTAssertNil(store.screen?.lookupLine)
-        XCTAssertNotEqual(store.screen?.notice?.command, .enableOnlineLookup)
+        XCTAssertTrue(panel.lookup(entry))
+        try await eventually { store.settled && store.scene?.empty?.title == "Invented Atlas" }
+        XCTAssertEqual(panel.field.stringValue, entry)
+        XCTAssertNil(store.scene?.main)
+        XCTAssertFalse(store.scene?.buttons.contains { $0.id == "lookup" } ?? true)
     }
 
     @MainActor

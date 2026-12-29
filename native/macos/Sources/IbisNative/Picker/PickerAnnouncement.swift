@@ -15,8 +15,8 @@ struct PickerSpeech {
     }
 
     @MainActor
-    func post(in store: PickerStore?) {
-        guard let store, let panel = store.panel, let text = text(query: store.query, isKey: store.isKey) else { return }
+    func post(in store: SceneDriver?) {
+        guard let store, let panel = store.window, let text = text(query: panel.field.stringValue, isKey: panel.isKeyWindow) else { return }
         NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
             .announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
         ])

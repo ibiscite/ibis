@@ -35,8 +35,8 @@ impl Picker {
                         settings::SettingsAct::ClearHistory => Turn::ChangeSettings(Change::ClearHistory {}),
                         settings::SettingsAct::SetEditorEndpoint(on) =>
                             Turn::ChangeSettings(Change::SetEditorEndpoint { on }),
-                        settings::SettingsAct::SetUnpaywallEmail(email) =>
-                            Turn::ChangeSettings(Change::SetUnpaywallEmail { email }),
+                        settings::SettingsAct::Enter(entry, text) =>
+                            Turn::ChangeSettings(Change::Enter { entry, text }),
                         settings::SettingsAct::Read => Turn::ReadSettings,
                         settings::SettingsAct::ReloadLibrary => return picker.open(false, true),
                         settings::SettingsAct::Diagnostics =>

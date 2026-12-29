@@ -43,6 +43,18 @@ impl Picker {
             };
         }
         let mods = mods & gtk::accelerator_get_default_mod_mask();
+        // A refused opening has no scene to supply a Close button.
+        if self.opening.get().is_none() {
+            if key == gdk::Key::Escape
+                && mods.is_empty()
+                && self.status.is_visible()
+                && let Some(window) = self.search.root().and_downcast::<gtk::Window>()
+            {
+                window.close();
+                return Stop;
+            }
+            return Proceed;
+        }
         let key = keys::latin(key, code, mods);
         let drawn = self.scene.borrow();
         let Some(scene) = drawn.as_deref() else { return Proceed };

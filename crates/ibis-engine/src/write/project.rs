@@ -1,6 +1,8 @@
 //! Append a citation's entries as one guarded write, with one exact undo.
-use super::{Proposals, Target, WriteError, WriteProblem, bib, change};
+use super::{Locked, Proposals, Target, WriteError, WriteProblem, bib, change};
+use crate::catalogue;
 use crate::chosen::Chosen;
+use crate::logbook::{self, Change, Receipt, Step};
 use crate::{Cancellation, Doubt, KeyCheck, ProjectProblem, ProjectRead};
 use ibis_core::contract::{Fingerprint, Record};
 use ibis_sources::{bibtex_edit::BibFile, project::another_work};
@@ -150,34 +152,47 @@ pub(crate) fn fresh(path: &Path, previous: Option<&ProjectRead>) -> Result<Fresh
     Ok(Fresh { target, read, text })
 }
 
-/// Add the entries `file` lacks, each under exactly the key it was cited by.
-/// A file saved since it was read is refused as changed, and the write is
-/// cancelled when it no longer `stands`.
-pub(crate) fn append(
-    store: &Proposals,
+/// The one step that brings the entries a file lacks, each under exactly the
+/// key it was cited by.
+pub(crate) struct Adding {
+    /// None when it lacks nothing.
+    pub step: Option<Step>,
+    pub keys: Vec<String>,
+    /// Keys whose work is there already.
+    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
+    pub there: Vec<String>,
+}
+
+/// `marked` entries say that an AI app brought them.
+pub(crate) fn adding(
     file: &Fresh,
     records: &[&Record],
-    stands: &dyn Fn() -> bool,
+    marked: bool,
     cancel: &Cancellation,
-) -> Result<Option<Appended>, WriteError> {
+) -> Result<Adding, WriteError> {
     let Fresh { target, read, text } = file;
-    let store = store.lock()?;
     let file = BibFile::read(text).map_err(bib::problem)?;
     if !read.current_complete() {
         return Err(WriteProblem::Damaged.into());
     }
     let mut entries = Vec::new();
-    let mut keys = Vec::new();
+    let mut there = Vec::new();
     let mut taken: BTreeMap<String, &Record> = BTreeMap::new();
     for record in records {
         cancel.check().map_err(|_| WriteProblem::Cancelled)?;
         let key = record.citation_key().ok().flatten().ok_or(WriteProblem::Invalid)?;
         match read.check(key, Some(record)) {
-            KeyCheck::In { .. } => continue,
+            KeyCheck::In { .. } => {
+                there.push(key.to_owned());
+                continue;
+            }
             KeyCheck::MayNameAnother {
                 doubt: Doubt::Fields, ..
-            } if !read.conflicts(key, record) => continue,
-            KeyCheck::Missing if !file.key_taken(key) => {}
+            } if !read.record(key).is_none_or(|held| another_work(held, record)) => {
+                there.push(key.to_owned());
+                continue;
+            }
+            KeyCheck::Missing if file.key_unused(key) => {}
             _ => return Err(WriteProblem::KeyTaken.into()),
         }
         if let Some(previous) = taken.insert(key.to_lowercase(), record) {
@@ -186,20 +201,90 @@ pub(crate) fn append(
             }
             continue;
         }
-        entries.push(bib::entry(&file, key, &record.csl.to_map())?);
-        keys.push(key.to_owned());
+        let mut fields = record.csl.to_map();
+        if marked {
+            super::mark(&mut fields);
+        }
+        entries.push((key.to_owned(), bib::entry(&file, key, &fields)?));
     }
-    if entries.is_empty() {
-        return Ok(None);
-    }
-    let after = file.append(&entries.join("\n\n"));
-    let check = || stands().then_some(()).ok_or_else(|| WriteProblem::Cancelled.into());
-    let plan = change::Plan {
-        step: change::Step::Add,
-        ..change::Plan::edit(target, text, &after)
+    let step = match entries.is_empty() {
+        true => None,
+        false => Some(logbook::bib::adding(&target.resolved, &file, &entries)?),
     };
-    let undo = change::write(&store, plan, |_| Ok(()), check, cancel)?;
+    let keys = entries.into_iter().map(|(key, _)| key).collect();
+    Ok(Adding { step, keys, there })
+}
+
+/// Add the entries `file` lacks. A file saved since it was read is refused as
+/// changed, and the write is cancelled when it no longer `stands`.
+pub(crate) fn append(
+    store: &Proposals,
+    file: &Fresh,
+    records: &[&Record],
+    stands: &dyn Fn() -> bool,
+    cancel: &Cancellation,
+) -> Result<Option<Appended>, WriteError> {
+    let store = store.lock()?;
+    let Adding {
+        step: Some(step), keys, ..
+    } = adding(file, records, false, cancel)?
+    else {
+        return Ok(None);
+    };
+    let change = {
+        let title = catalogue::say(catalogue::language(), "home-add-reference", &[]);
+        Change::by_person("add-reference", title, vec![step])?
+    };
+    let check = || {
+        if !stands() {
+            return Err(WriteProblem::Cancelled.into());
+        }
+        Ok(bib::check_write(&file.target, &file.text, cancel)?)
+    };
+    let undo = make(&store, change, &check)?.change;
     Ok(Some(Appended { keys, undo }))
+}
+
+/// The key under which `file` has the work of `record`. A co-author's own key
+/// for it wins, but one that can also name another work settles nothing.
+pub(crate) fn held<'a>(file: &'a Fresh, record: &Record) -> Result<Option<&'a str>, WriteError> {
+    let keys = file.read.keys_of(record);
+    let sure = |key: &&&str| matches!(file.read.check(key, Some(record)), KeyCheck::In { .. });
+    match keys.iter().find(sure) {
+        None if !keys.is_empty() => Err(WriteProblem::KeyTaken.into()),
+        key => Ok(key.copied()),
+    }
+}
+
+/// Refuse a change that waited when someone brought one of its works meanwhile
+/// under another key.
+pub(crate) fn still_new(change: &Change) -> Result<(), WriteError> {
+    for step in &change.steps {
+        let Some(path) = step.document.file() else { continue };
+        let new = step.edits.iter().filter(|edit| edit.before.is_none());
+        let new: Vec<_> = new.filter_map(|edit| edit.after.as_ref()?.text.as_deref()).collect();
+        let had = fresh(path, None)?.read.has_under_another_key(path, &new.join("\n"));
+        if had.map_err(|_| WriteProblem::Damaged)? {
+            return Err(WriteProblem::Changed.into());
+        }
+    }
+    Ok(())
+}
+
+/// Make a change in files. An older Undo must not take out what it brings.
+pub(crate) fn make(
+    store: &Locked,
+    change: Change,
+    check: &dyn Fn() -> Result<(), WriteError>,
+) -> Result<Receipt, WriteError> {
+    let steps = change.steps.clone();
+    let made = store.logbook().make(store, change, check)?;
+    for step in steps {
+        let new = step.edits.iter().filter(|edit| edit.before.is_none());
+        let Some(file) = step.document.file() else { continue };
+        change::retire(store, file, &new.map(|edit| edit.spot.clone()).collect::<Vec<_>>());
+    }
+    Ok(made)
 }
 
 #[cfg(test)]
@@ -228,6 +313,34 @@ mod tests {
         let clash = read.named("old").find(|other| another_work(other, &cited));
         assert_eq!(clash, read.record("second"));
         assert!(clash.is_some());
+    }
+
+    #[test]
+    fn another_work_under_the_key_is_never_counted_as_there() {
+        let dir = crate::test_support::scratch().unwrap();
+        let path = dir.path().join("project.bib");
+        let store = Proposals::beside(&dir.path().join("settings.json"));
+        let theirs = "@book{vale,title={Winter Maps},author={Fen, Otto},year={1980}}\n";
+        std::fs::write(&path, theirs).unwrap();
+        let add = |records: &[&Record]| {
+            let file = fresh(&path, None).unwrap();
+            append(&store, &file, records, &|| true, &Cancellation::default())
+        };
+        let (vale, bridge) = (cited("vale", "Invented Lantern"), cited("bridge", "Imagined Bridge"));
+        for records in [&[&vale][..], &[&vale, &bridge]] {
+            assert_eq!(
+                add(records).err().map(|error| error.kind()),
+                Some(WriteProblem::KeyTaken)
+            );
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs);
+        }
+        // The same work with a longer title and another year is there.
+        std::fs::write(
+            &path,
+            "@book{vale,title={Invented Lantern: A Study},author={Vale, Ada},year={2025}}\n",
+        )
+        .unwrap();
+        assert!(add(&[&vale]).unwrap().is_none());
     }
 
     #[test]

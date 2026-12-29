@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 /// A staged write. Dropping it leaves the destination alone and removes only
 /// its own temporary file. Callers may check a transaction before committing.
 pub struct AtomicFile {
-    file: File,
     ordinary: Option<Permissions>,
     temporary: Temporary,
+    writing: Option<Temporary>,
     path: PathBuf,
 }
 
@@ -17,7 +17,7 @@ impl AtomicFile {
     pub fn new(path: &Path, bytes: &[u8]) -> io::Result<Self> {
         permissions(path)?;
         let (temporary, file) = create_numbered(path, ".tmp")?;
-        Self::write(path, bytes, temporary, file)
+        Self::write(path, bytes, temporary, file, None)
     }
 
     /// Stage at a unique name a caller can check after an interrupted rename.
@@ -27,20 +27,47 @@ impl AtomicFile {
         }
         permissions(path)?;
         let file = create_private(&temporary)?;
-        Self::write(path, bytes, temporary, file)
+        Self::write(path, bytes, temporary, file, None)
     }
 
-    fn write(path: &Path, bytes: &[u8], temporary: PathBuf, file: File) -> io::Result<Self> {
+    /// Under the writer's lock, record which numbered file is being filled.
+    /// It cannot take the trade name yet: a short write isn't another save.
+    pub fn editing(path: &Path, bytes: &[u8], aside: &Path) -> io::Result<Self> {
+        permissions(path)?;
+        let (temporary, file) = create_numbered(path, ".tmp")?;
+        Self::write(path, bytes, temporary, file, Some(aside))
+    }
+
+    fn write(path: &Path, bytes: &[u8], temporary: PathBuf, file: File, aside: Option<&Path>) -> io::Result<Self> {
         let mut staged = Self {
-            file,
             ordinary: None,
-            temporary: Temporary {
-                path: temporary,
-                placed: false,
-            },
+            temporary: Temporary::new(temporary, file),
+            writing: None,
             path: path.to_path_buf(),
         };
-        staged.file.write_all(bytes)?;
+        if let Some(aside) = aside {
+            let id = stamp(&staged.temporary.file)?;
+            let number = staged
+                .temporary
+                .path
+                .extension()
+                .and_then(|s| s.to_str()?.strip_prefix("tmp-"))
+                .ok_or(io::ErrorKind::InvalidInput)?;
+            let mut note = aside.as_os_str().to_owned();
+            note.push(format!("{WRITING}{number}-{}-{id}", bytes.len()));
+            let note = PathBuf::from(note);
+            let file = create_private(&note)?;
+            let mut marker = Temporary::new(note, file);
+            marker.expected = Some(contents(b""));
+            staged.writing = Some(marker);
+        }
+        staged.temporary.file.write_all(bytes)?;
+        staged.temporary.expected = Some(contents(bytes));
+        if let Some(note) = &mut staged.writing {
+            // From here even a shorter text could be someone's edit in place.
+            note.file.write_all(b"+")?;
+            note.expected = Some(contents(b"+"));
+        }
         Ok(staged)
     }
 
@@ -56,7 +83,7 @@ impl AtomicFile {
     /// name may already fill the filesystem's limit, so stage at a short name.
     pub fn create_backup(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let mut staged = Self::sibling(path, None)?;
-        staged.file.write_all(bytes)?;
+        staged.temporary.file.write_all(bytes)?;
         staged
             .stored()?
             .publish_with(
@@ -69,14 +96,10 @@ impl AtomicFile {
 
     fn sibling(path: &Path, ordinary: Option<Permissions>) -> io::Result<Self> {
         let (temporary, file) = numbered(path, ".ibis-export", create_private)?;
-        let temporary = Temporary {
-            path: temporary,
-            placed: false,
-        };
         Ok(Self {
-            file,
             ordinary,
-            temporary,
+            temporary: Temporary::new(temporary, file),
+            writing: None,
             path: path.to_path_buf(),
         })
     }
@@ -84,19 +107,19 @@ impl AtomicFile {
     /// A complete file at a destination chosen by the person.
     pub fn export(path: &Path, bytes: &[u8]) -> io::Result<Self> {
         let mut staged = Self::shared(path)?;
-        staged.file.write_all(bytes)?;
+        staged.temporary.file.write_all(bytes)?;
         Ok(staged)
     }
 
     /// The staged file, to stream bytes into before [`Self::stored`].
     pub fn file_mut(&mut self) -> &mut File {
-        &mut self.file
+        &mut self.temporary.file
     }
 
     /// Wait for the disk now, before the caller's last look at the destination.
     pub fn stored(self) -> io::Result<StoredFile> {
         slow_disk(&self.path);
-        self.file.sync_all()?;
+        self.temporary.file.sync_all()?;
         Ok(StoredFile(self))
     }
 
@@ -114,28 +137,35 @@ impl AtomicFile {
     }
 
     fn place(self) -> io::Result<()> {
-        self.place_with(File::set_permissions, rename).map(drop)
+        self.place_with(File::set_permissions, rename)
     }
 
-    /// Returns the staged name, which `rename` may have left something under.
     fn place_with(
         mut self,
         set: impl FnOnce(&File, Permissions) -> io::Result<()>,
         rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
-    ) -> io::Result<Temporary> {
-        if let Some(old) = permissions(&self.path)? {
-            #[cfg(unix)]
-            let existing = keep_group(&self.file, &old)?;
-            #[cfg(not(unix))]
-            let existing = old.permissions();
-            set(&self.file, existing)?;
-        } else if let Some(mode) = self.ordinary {
-            ordinary_mode(set(&self.file, mode))?;
+    ) -> io::Result<()> {
+        self.prepare(set)?;
+        if !self.temporary.named(&self.temporary.path) {
+            return Err(io::ErrorKind::InvalidData.into());
         }
-        drop(self.file);
         rename(&self.temporary.path, &self.path)?;
         self.temporary.placed = true;
-        Ok(self.temporary)
+        Ok(())
+    }
+
+    fn prepare(&mut self, set: impl FnOnce(&File, Permissions) -> io::Result<()>) -> io::Result<()> {
+        let file = &self.temporary.file;
+        if let Some(old) = permissions(&self.path)? {
+            #[cfg(unix)]
+            let existing = keep_access(&self.path, file, &old)?;
+            #[cfg(not(unix))]
+            let existing = old.permissions();
+            set(file, existing)?;
+        } else if let Some(mode) = self.ordinary.take() {
+            ordinary_mode(set(file, mode))?;
+        }
+        Ok(())
     }
 
     /// [`StoredFile::create`], after waiting for the disk.
@@ -170,7 +200,7 @@ impl StoredFile {
     /// files trade places, and whatever comes out is looked at too. Only the
     /// text that was `seen`, or `ours`, is ever deleted. What someone else saved
     /// goes back, or stays beside the file when a second save came by then.
-    /// A disk or system that can't trade two names has only the look before.
+    /// A disk that can't trade two names gives them one after the other.
     ///
     /// The write waits under the name `aside`, for [`settle_aside`] after a stop.
     pub fn replace_only(
@@ -190,43 +220,61 @@ impl StoredFile {
         trade: impl Fn(&Path, &Path) -> io::Result<()>,
     ) -> io::Result<Replaced> {
         let path = self.0.path.clone();
-        if !seen(&path) {
+        if has_other_name(&path)? || !self.0.temporary.matches(&self.0.temporary.path) {
             return Ok(Replaced::No);
         }
-        folder_after(rename_new(&self.0.temporary.path, aside), &self.0.temporary.path, aside)?;
-        self.0.temporary.path = aside.to_path_buf();
-        let mut traded = false;
-        // From here on nothing is deleted without a look.
-        let out = self
-            .0
-            .place_with(File::set_permissions, |from, to| match trade(from, to) {
-                Err(error) if unsupported(&error) => fs::rename(from, to),
-                done => {
-                    traded = done.is_ok();
-                    done
-                }
-            })?
-            .path
-            .clone();
-        let replaced = if !traded {
-            Replaced::Yes
-        } else if seen(&out) {
-            fs::remove_file(&out)?;
-            Replaced::Yes
-        } else {
-            let newer = !ours(&path);
-            if !newer {
-                trade(&out, &path)?;
+        self.0.prepare(File::set_permissions)?;
+        let stage = &mut self.0.temporary;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        keep_attributes(&path, &stage.file);
+        if stage.path != aside {
+            folder_after(rename_new(&stage.path, aside), &stage.path, aside)?;
+            stage.path = aside.to_path_buf();
+        }
+        #[cfg(windows)]
+        {
+            // ReplaceFile needs the writer closed. Keep a handle with no access rights.
+            let handle = crate::checked_file::windows_file(aside, false)?;
+            if identity(&handle) != identity(&stage.file) {
+                return Ok(Replaced::No);
             }
-            if !newer && ours(&out) {
-                fs::remove_file(&out)?;
-                Replaced::No
-            } else {
-                Replaced::Kept(keep_beside(&out, &path)?)
-            }
+            stage.file = handle;
+        }
+        let ready = || -> io::Result<bool> {
+            Ok(seen(&path)
+                && !has_other_name(&path)?
+                && stage.matches(aside)
+                && (stage.expected.is_some() || ours(aside)))
         };
-        sync_directory(&path);
-        Ok(replaced)
+        if !ready()? {
+            return Ok(Replaced::No);
+        }
+        match trade(aside, &path) {
+            Err(error) if unsupported(&error) => {
+                if !ready()? {
+                    return Ok(Replaced::No);
+                }
+                trade_with(aside, &path, one_by_one)?;
+            }
+            result => result?,
+        }
+        stage.placed = true;
+        end_trade(aside, &path, seen, ours, Some(stage), or_one_by_one(trade))
+    }
+
+    /// Where the file can be identified before it takes its final name.
+    pub fn staged_path(&self) -> &Path {
+        &self.0.temporary.path
+    }
+
+    /// Publish this very file or fail. A copy would have another identity.
+    pub fn create_original(self) -> io::Result<()> {
+        self.publish_with(
+            rename_new,
+            |from, to| fs::hard_link(from, to),
+            |_, _| Err(io::ErrorKind::Unsupported.into()),
+        )
+        .map(|_| ())
     }
 
     /// Take a free name without replacing a file that appears during the write.
@@ -268,16 +316,18 @@ impl StoredFile {
         copy: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> io::Result<bool> {
         let AtomicFile {
-            file,
             ordinary,
             mut temporary,
+            writing: _writing,
             path,
         } = self.0;
         if let Some(mode) = ordinary {
-            ordinary_mode(file.set_permissions(mode))?;
+            ordinary_mode(temporary.file.set_permissions(mode))?;
         }
-        drop(file);
         let (from, to) = (temporary.path.as_path(), path.as_path());
+        if !temporary.named(from) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         let mut itself = true;
         match rename(from, to) {
             Ok(()) => temporary.placed = true,
@@ -307,21 +357,124 @@ pub enum Replaced {
     Kept(PathBuf),
 }
 
-/// After a stop: what a [`StoredFile::replace_only`] of `path` left under the
-/// name `aside`. Someone else's save gets a name that a person finds, which
-/// this returns.
+/// The trade name followed by this records a write still at a numbered name.
+pub const WRITING: &str = ".writing-";
+
+fn stamp(file: &File) -> io::Result<String> {
+    let (volume, index) = identity(file).ok_or(io::ErrorKind::Unsupported)?;
+    // A deleted file's number can be used again.
+    let born = file
+        .metadata()?
+        .created()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |age| age.as_nanos());
+    Ok(format!("{volume:x}-{index:x}-{born:x}"))
+}
+
+/// Only the next writer may put away an interrupted stage. A different file
+/// under that name belongs to someone else, even if its text is the same.
+pub fn settle_writing(note: &Path, path: &Path, ours: impl Fn(&Path) -> bool) -> io::Result<()> {
+    let Some((number, rest)) = note
+        .file_name()
+        .and_then(|s| s.to_str())
+        .and_then(|name| name.split_once(WRITING)?.1.split_once('-'))
+    else {
+        return Ok(());
+    };
+    let Some((size, id)) = rest.split_once('-') else {
+        return Ok(());
+    };
+    let (Ok(number @ 1..=1000), Ok(size)) = (number.parse::<u16>(), size.parse::<u64>()) else {
+        return Ok(());
+    };
+    let metadata = fs::symlink_metadata(note)?;
+    if !metadata.is_file() || metadata.len() > 1 {
+        return Ok(());
+    }
+    let mut marker = Temporary::new(note.to_owned(), File::open(note)?);
+    // Keep the record if the drive disappears during cleanup.
+    marker.placed = true;
+    marker.expected = Some(contents(if metadata.len() == 0 { b"" } else { b"+" }));
+    if !marker.matches(note) {
+        return Ok(());
+    }
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".tmp-{number}"));
+    let name = PathBuf::from(name);
+    match fs::symlink_metadata(&name) {
+        Ok(m) if m.is_file() => {
+            let file = File::open(&name)?;
+            if stamp(&file)? == id && (ours(&name) || (metadata.len() == 0 && file.metadata()?.len() < size)) {
+                Temporary::new(name, file).discard()?;
+            }
+        }
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    marker.discard()
+}
+
+/// What the end of a name beside `aside` can be, see [`settle_aside`].
+pub const OLD: &str = ".old";
+
+/// After a stop: end what a [`StoredFile::replace_only`] of `path` left under
+/// the name `aside`, or that name with [`OLD`]. `No` when it left nothing.
 pub fn settle_aside(
     aside: &Path,
     path: &Path,
     seen: impl Fn(&Path) -> bool,
     ours: impl Fn(&Path) -> bool,
-) -> io::Result<Option<PathBuf>> {
-    fs::metadata(path)?;
-    if seen(aside) || ours(aside) {
-        fs::remove_file(aside)?;
-        return Ok(None);
+) -> io::Result<Replaced> {
+    if let Some(kept) = end_half_trade(aside, path)? {
+        if ours(aside) {
+            fs::remove_file(aside)?;
+        }
+        return Ok(Replaced::Kept(kept));
     }
-    keep_beside(aside, path).map(Some)
+    if !aside.try_exists()? {
+        return Ok(Replaced::No);
+    }
+    fs::metadata(path)?;
+    if ours(aside) {
+        // It never got the name.
+        fs::remove_file(aside)?;
+        return Ok(Replaced::No);
+    }
+    end_trade(aside, path, seen, ours, None, or_one_by_one(trade))
+}
+
+/// Look at what came `out` of the trade with `path`.
+fn end_trade(
+    out: &Path,
+    path: &Path,
+    seen: impl Fn(&Path) -> bool,
+    ours: impl Fn(&Path) -> bool,
+    stage: Option<&Temporary>,
+    trade: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<Replaced> {
+    let installed = ours(path);
+    let old = seen(out);
+    let named = |name: &Path| stage.is_none_or(|stage| stage.named(name));
+    // After a stop, another text at `path` is a save made since, and stays.
+    let replaced = if old && (stage.is_none() || installed && named(path)) {
+        fs::remove_file(out)?;
+        Replaced::Yes
+    } else {
+        // Even the staged name can have changed just before the trade.
+        let back = stage.is_some() || installed;
+        if back {
+            trade(out, path)?;
+        }
+        if back && ours(out) && named(out) {
+            fs::remove_file(out)?;
+            Replaced::No
+        } else {
+            Replaced::Kept(keep_beside(out, path)?)
+        }
+    };
+    sync_directory(path);
+    Ok(replaced)
 }
 
 /// Give a save of `path` that lost its name another one beside it.
@@ -482,9 +635,87 @@ fn trade(one: &Path, other: &Path) -> io::Result<()> {
     Ok(renameat_with(CWD, one, CWD, other, RenameFlags::EXCHANGE)?)
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+/// Windows trades no names, but it gives what it replaces a name.
+#[cfg(windows)]
+fn trade(one: &Path, other: &Path) -> io::Result<()> {
+    trade_with(one, other, replace_keeping)
+}
+
+/// `to` gets the file `from`, and what was there the name `old`.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn replace_keeping(from: &Path, to: &Path, old: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED};
+    use windows_sys::Win32::Storage::FileSystem::{
+        REPLACEFILE_IGNORE_ACL_ERRORS, REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
+    };
+    let [from, to, old] = [from, to, old].map(|path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>());
+    let flags = REPLACEFILE_IGNORE_ACL_ERRORS | REPLACEFILE_IGNORE_MERGE_ERRORS;
+    let none = std::ptr::null();
+    // SAFETY: the paths are NUL-terminated and outlive the call, and the last two must be null.
+    if unsafe { ReplaceFileW(to.as_ptr(), from.as_ptr(), old.as_ptr(), flags, none, none) } != 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    let lacks = [ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED].map(|code| Some(code.cast_signed()));
+    Err(match lacks.contains(&error.raw_os_error()) {
+        true => io::ErrorKind::Unsupported.into(),
+        false => error,
+    })
+}
+
+/// The same where a disk can't: what was at `to` keeps a name all the time.
+fn one_by_one(from: &Path, to: &Path, old: &Path) -> io::Result<()> {
+    folder_after(rename_new(to, old), to, old)?;
+    folder_after(rename_new(from, to), from, to)
+}
+
+fn or_one_by_one(trade: impl Fn(&Path, &Path) -> io::Result<()>) -> impl Fn(&Path, &Path) -> io::Result<()> {
+    move |one, other| match trade(one, other) {
+        Err(error) if unsupported(&error) => trade_with(one, other, one_by_one),
+        done => done,
+    }
+}
+
+fn trade_with(one: &Path, other: &Path, replace: impl FnOnce(&Path, &Path, &Path) -> io::Result<()>) -> io::Result<()> {
+    let old = between(one);
+    // The replacement would delete a file of that name.
+    if old.try_exists()? {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let replaced = replace(one, other, &old);
+    // It can fail or stop halfway, with no file under the name.
+    end_half_trade(one, other)?;
+    replaced
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn trade(_one: &Path, _other: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
+}
+
+/// What the file that `aside` replaces is called until it is `aside` itself.
+fn between(aside: &Path) -> PathBuf {
+    let mut name = aside.as_os_str().to_owned();
+    name.push(OLD);
+    name.into()
+}
+
+/// Give the old file the name that is free: its own, or else `aside`. When
+/// neither is, someone saved meanwhile, and it gets one beside theirs.
+fn end_half_trade(aside: &Path, path: &Path) -> io::Result<Option<PathBuf>> {
+    let old = between(aside);
+    if !old.try_exists()? {
+        return Ok(None);
+    }
+    for free in [path, aside] {
+        match folder_after(rename_new(&old, free), &old, free) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            done => return done.map(|()| None),
+        }
+    }
+    keep_beside(&old, path).map(Some)
 }
 
 /// std has no no-replace rename here; a hard link stands in.
@@ -501,13 +732,138 @@ fn unsupported(error: &io::Error) -> bool {
 
 struct Temporary {
     path: PathBuf,
+    file: File,
+    expected: Option<(u64, u64)>,
     placed: bool,
+}
+
+fn contents(bytes: &[u8]) -> (u64, u64) {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut hash = DefaultHasher::new();
+    hash.write(bytes);
+    (bytes.len() as u64, hash.finish())
+}
+
+#[cfg(unix)]
+fn identity(file: &File) -> Option<(u64, u128)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata().ok()?;
+    Some((metadata.dev(), metadata.ino().into()))
+}
+
+#[cfg(windows)]
+use crate::checked_file::windows_identity as identity;
+
+impl Temporary {
+    fn new(path: PathBuf, file: File) -> Self {
+        Self {
+            path,
+            file,
+            expected: None,
+            placed: false,
+        }
+    }
+
+    fn named(&self, path: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            fs::symlink_metadata(path)
+                .is_ok_and(|m| m.is_file() && identity(&self.file) == Some((m.dev(), m.ino().into())))
+        }
+        #[cfg(windows)]
+        {
+            let other = crate::checked_file::windows_file(path, false);
+            identity(&self.file).is_some_and(|id| other.is_ok_and(|file| identity(&file) == Some(id)))
+        }
+    }
+
+    fn matches(&self, path: &Path) -> bool {
+        use std::io::Read;
+        self.named(path)
+            && self.expected.is_none_or(|expected| {
+                let mut bytes = Vec::new();
+                File::open(path)
+                    .and_then(|file| file.take(expected.0 + 1).read_to_end(&mut bytes))
+                    .is_ok()
+                    && contents(&bytes) == expected
+                    && self.named(path)
+            })
+    }
+
+    fn discard(&mut self) -> io::Result<()> {
+        self.placed = true;
+        if self.matches(&self.path) {
+            fs::remove_file(&self.path)?;
+        }
+        Ok(())
+    }
 }
 
 impl Drop for Temporary {
     fn drop(&mut self) {
         if !self.placed {
-            let _ = fs::remove_file(&self.path);
+            let _ = self.discard();
+        }
+    }
+}
+
+/// Replacing just one name would leave the others showing an older text.
+pub fn has_other_name(path: &Path) -> io::Result<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(fs::metadata(path)?.nlink() > 1)
+    }
+    #[cfg(windows)]
+    {
+        let _ = path;
+        Ok(false)
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn keep_attributes(path: &Path, file: &File) {
+    use rustix::fs::{XattrFlags, fgetxattr, fgetxattr_query, flistxattr, flistxattr_query, fsetxattr};
+    use std::os::unix::fs::OpenOptionsExt;
+    let Ok(old) = File::options()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(path)
+    else {
+        return;
+    };
+    let Ok(size) = flistxattr_query(&old) else { return };
+    let mut names = vec![0; size.max(1)];
+    let Ok(count) = flistxattr(&old, &mut names) else {
+        return;
+    };
+    for name in names[..count].split(|&b| b == 0).filter(|name| !name.is_empty()) {
+        #[cfg(target_os = "linux")]
+        if !name.starts_with(b"user.") || matches!(name, b"user.xdg.origin.url" | b"user.xdg.referrer.url") {
+            continue;
+        }
+        #[cfg(target_os = "macos")]
+        if matches!(
+            name,
+            b"com.apple.quarantine"
+                | b"com.apple.provenance"
+                | b"com.apple.ResourceFork"
+                | b"com.apple.decmpfs"
+                | b"com.apple.macl"
+                | b"com.apple.metadata:kMDItemWhereFroms"
+                | b"com.apple.metadata:kMDItemDownloadedDate"
+        ) || name.starts_with(b"com.apple.lastuseddate")
+            || name.starts_with(b"com.apple.cs.")
+        {
+            continue;
+        }
+        let Ok(size) = fgetxattr_query(&old, name) else {
+            continue;
+        };
+        let mut value = vec![0; size.max(1)];
+        if let Ok(count) = fgetxattr(&old, name, &mut value) {
+            let _ = fsetxattr(file, name, &value[..count], XattrFlags::empty());
         }
     }
 }
@@ -522,17 +878,96 @@ fn permissions(path: &Path) -> io::Result<Option<fs::Metadata>> {
     }
 }
 
-/// A folder can give a new file its own group. The replacement returns to the
-/// old file's group or, where that is refused, gives its group only what
-/// everyone already has.
+/// Give a replacement the old file's group and access list, and say its mode.
+/// A folder can give a new file a group and a list of its own.
 #[cfg(unix)]
-fn keep_group(file: &File, old: &fs::Metadata) -> io::Result<Permissions> {
+fn keep_access(path: &Path, file: &File, old: &fs::Metadata) -> io::Result<Permissions> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
-    if file.metadata()?.gid() == old.gid() || fchown(file, None, Some(old.gid())).is_ok() {
-        return Ok(old.permissions());
+    let grouped = file.metadata()?.gid() == old.gid() || fchown(file, None, Some(old.gid())).is_ok();
+    Ok(Permissions::from_mode(access(
+        path,
+        file,
+        old.permissions().mode(),
+        grouped,
+    )))
+}
+
+/// Nobody may do more than before. Where the group could not be kept, everyone
+/// outside the new one, the old one's members too, gets what both had.
+#[cfg(unix)]
+fn access(path: &Path, file: &File, mode: u32, grouped: bool) -> u32 {
+    #[cfg(target_os = "macos")]
+    keep_access_list(path, file);
+    #[cfg(target_os = "linux")]
+    if let Some(mode) = keep_access_list(path, file, mode, grouped) {
+        return mode;
     }
-    let mode = old.permissions().mode();
-    Ok(Permissions::from_mode(mode & (!0o070 | ((mode & 0o007) << 3))))
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let _ = (path, file);
+    if grouped {
+        return mode;
+    }
+    let both = mode & (mode >> 3) & 0o007;
+    mode & !0o077 | both << 3 | both
+}
+
+/// The mode that goes with the old file's list, or nothing when it had none.
+/// With a list, the mode's group bits are its mask: the most a name on it may do.
+/// Without the list they would let the whole group in, and everyone it refuses.
+#[cfg(target_os = "linux")]
+fn keep_access_list(path: &Path, file: &File, mode: u32, grouped: bool) -> Option<u32> {
+    use rustix::fs::{XattrFlags, fremovexattr, fsetxattr, getxattr};
+    use rustix::io::Errno;
+    const LIST: &str = "system.posix_acl_access";
+    let owner_only = Some(mode & !0o077);
+    let mut list = vec![0; 64 * 1024]; // The most Linux keeps under one name.
+    // Like the mode, it is the one of the file a link leads to.
+    let size = match getxattr(path, LIST, &mut list) {
+        Ok(size) => size,
+        Err(Errno::NODATA | Errno::OPNOTSUPP) => {
+            return match fremovexattr(file, LIST) {
+                Ok(()) | Err(Errno::NODATA | Errno::OPNOTSUPP) => None,
+                Err(_) => owner_only,
+            };
+        }
+        Err(_) => return owner_only,
+    };
+    list.truncate(size);
+    let mut mode = mode;
+    if !grouped {
+        // After a version of four bytes: a tag, what it may do and an id each.
+        let entries = || (4..size.saturating_sub(7)).step_by(8);
+        let may = |list: &[u8], tag: u8| entries().find(|&at| list[at..at + 2] == [tag, 0]).map(|at| at + 2);
+        let (group, others) = (may(&list, 0x04), may(&list, 0x20));
+        let (Some(group), Some(others)) = (group, others) else {
+            return owner_only;
+        };
+        // The mask, which chmod can empty, held the old group back too. The new
+        // group gets nothing, even where its members could read as others.
+        list[others] &= list[group] & (mode >> 3 & 0o007) as u8;
+        list[group] = 0;
+        mode = mode & !0o007 | u32::from(list[others]);
+    }
+    match fsetxattr(file, LIST, &list, XattrFlags::empty()) {
+        Ok(()) => Some(mode),
+        Err(_) => owner_only,
+    }
+}
+
+/// What the list allows or refuses stands beside the mode here.
+#[cfg(target_os = "macos")]
+fn keep_access_list(path: &Path, file: &File) {
+    use nix::libc::{COPYFILE_ACL, O_NONBLOCK, fcopyfile};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    let Ok(old) = File::options().read(true).custom_flags(O_NONBLOCK).open(path) else {
+        return;
+    };
+    // SAFETY: both descriptors stay open. A null state asks for a single copy.
+    #[allow(unsafe_code)]
+    unsafe {
+        fcopyfile(old.as_raw_fd(), file.as_raw_fd(), std::ptr::null_mut(), COPYFILE_ACL);
+    }
 }
 
 /// Create a new file with Unix mode 0600 and otherwise default security.
@@ -687,9 +1122,312 @@ pub fn sync_directory(path: &Path) {
 mod tests {
     use super::*;
 
+    /// A list is a version, then a tag, what it may do and an id for each entry.
+    #[cfg(target_os = "linux")]
+    fn access_list(entries: &[(u16, u16, u32)]) -> Vec<u8> {
+        let mut list = 2u32.to_le_bytes().to_vec();
+        for (tag, may, id) in entries {
+            list.extend([tag.to_le_bytes(), may.to_le_bytes()].concat());
+            list.extend(id.to_le_bytes());
+        }
+        list
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_group_that_cannot_be_kept_gives_nobody_more() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("invented.bib");
+        let file = create_private(&path)?;
+        for (old, new) in [
+            (0o640, 0o600),
+            (0o604, 0o600),
+            (0o664, 0o644),
+            (0o646, 0o644),
+            (0o600, 0o600),
+        ] {
+            assert_eq!(access(&path, &file, old, false), new, "{old:o}");
+            assert_eq!(access(&path, &file, old, true), old);
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_list_without_its_group_still_refuses_whom_it_refused() -> io::Result<()> {
+        use rustix::fs::{XattrFlags, fgetxattr, setxattr};
+        const NOBODY: u32 = u32::MAX;
+        const LIST: &str = "system.posix_acl_access";
+        // Everyone reads but account 12345 and the group.
+        let list = |group, mask, others| {
+            let entries = [
+                (1, 6, NOBODY),
+                (2, 0, 12345),
+                (4, group, NOBODY),
+                (16, mask, NOBODY),
+                (32, others, NOBODY),
+            ];
+            access_list(&entries)
+        };
+        let directory = tempfile::tempdir()?;
+        let [path, new] = ["invented.bib", "new"].map(|name| directory.path().join(name));
+        fs::write(&path, "seen")?;
+        let file = create_private(&new)?;
+        for (group, mask, others, old, new) in [
+            (4, 4, 4, 0o644, 0o644),
+            (0, 4, 0, 0o644, 0o640),
+            (4, 0, 0, 0o604, 0o600),
+        ] {
+            setxattr(&path, LIST, &list(group, mask, 4), XattrFlags::empty())?;
+            assert_eq!(access(&path, &file, old, false), new);
+            let mut kept = vec![0; 1024];
+            let size = fgetxattr(&file, LIST, &mut kept)?;
+            assert_eq!(kept[..size], list(0, mask, others));
+        }
+        // A new file that can't have the list is its owner's alone.
+        let fixed = File::open("/proc/self/status")?;
+        assert_eq!(access(&path, &fixed, 0o644, true), 0o600);
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_link_that_is_replaced_keeps_the_list_of_its_file() -> io::Result<()> {
+        use rustix::fs::{XattrFlags, getxattr, setxattr};
+        const NOBODY: u32 = u32::MAX;
+        const LIST: &str = "system.posix_acl_access";
+        let list = access_list(&[
+            (1, 6, NOBODY),
+            (2, 4, 12345),
+            (4, 0, NOBODY),
+            (16, 4, NOBODY),
+            (32, 0, NOBODY),
+        ]);
+        let directory = tempfile::tempdir()?;
+        let [path, link] = ["invented.bib", "link.bib"].map(|name| directory.path().join(name));
+        fs::write(&path, "seen")?;
+        setxattr(&path, LIST, &list, XattrFlags::empty())?;
+        std::os::unix::fs::symlink(&path, &link)?;
+        AtomicFile::export(&link, b"ours")?.replace()?;
+        let mut kept = vec![0; 1024];
+        let size = getxattr(&link, LIST, &mut kept)?;
+        assert_eq!(kept[..size], list);
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_plain_replacement_keeps_the_access_list() -> io::Result<()> {
+        use std::process::Command;
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("invented.bib");
+        fs::write(&path, "seen")?;
+        let refuse = Command::new("/bin/chmod")
+            .args(["+a", "everyone deny execute"])
+            .arg(&path)
+            .status()?;
+        assert!(refuse.success());
+        AtomicFile::new(&path, b"ours")?.replace()?;
+        let shown = Command::new("/bin/ls").arg("-le").arg(&path).output()?.stdout;
+        assert!(String::from_utf8_lossy(&shown).contains("deny execute"));
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_replacement_lets_nobody_new_read_the_file() -> io::Result<()> {
+        use rustix::fs::{XattrFlags, lgetxattr, setxattr};
+        use std::os::unix::fs::PermissionsExt;
+        const NOBODY: u32 = u32::MAX;
+        let read = |path: &Path| {
+            let mut list = vec![0; 1024];
+            lgetxattr(path, "system.posix_acl_access", &mut list).map(|size| list[..size].to_vec())
+        };
+        // The owner writes, account 12345 reads, the group gets nothing.
+        let list = access_list(&[
+            (1, 6, NOBODY),
+            (2, 4, 12345),
+            (4, 0, NOBODY),
+            (16, 4, NOBODY),
+            (32, 0, NOBODY),
+        ]);
+        for listed in [true, false] {
+            for trade in [true, false] {
+                let directory = tempfile::tempdir()?;
+                let path = directory.path().join("invented.bib");
+                fs::write(&path, "seen")?;
+                fs::set_permissions(&path, Permissions::from_mode(0o640))?;
+                let (file, name) = if listed {
+                    (path.as_path(), "system.posix_acl_access")
+                } else {
+                    // The folder hands its list to every new file in it.
+                    (directory.path(), "system.posix_acl_default")
+                };
+                setxattr(file, name, &list, XattrFlags::empty())?;
+                let staged = AtomicFile::new(&path, b"ours")?.stored()?;
+                if trade {
+                    let holds =
+                        |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
+                    let aside = directory.path().join("aside");
+                    assert!(matches!(
+                        staged.replace_only(&aside, holds("seen"), holds("ours"))?,
+                        Replaced::Yes
+                    ));
+                } else {
+                    staged.replace()?;
+                }
+                assert_eq!(fs::read(&path)?, b"ours");
+                assert_eq!(
+                    read(&path).ok(),
+                    listed.then(|| list.clone()),
+                    "listed {listed}, trade {trade}"
+                );
+                assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o640);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_different_stage_never_takes_the_name() -> io::Result<()> {
+        let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
+        for (in_place, text) in [(false, "ours"), (false, "theirs"), (true, "theirs")] {
+            for during_trade in [false, true] {
+                let directory = tempfile::tempdir()?;
+                let [path, aside, incoming] = ["invented.bib", "aside", "incoming"].map(|n| directory.path().join(n));
+                fs::write(&path, "seen")?;
+                let staged = AtomicFile::editing(&path, b"ours", &aside)?.stored()?;
+                let name = staged.0.temporary.path.clone();
+                let save = |file: &Path| {
+                    if in_place {
+                        return fs::write(file, text);
+                    }
+                    fs::write(&incoming, text)?;
+                    fs::rename(&incoming, file)
+                };
+                if !during_trade {
+                    save(&name)?;
+                }
+                let first = std::cell::Cell::new(true);
+                let result = staged.replace_only_with(&aside, holds("seen"), holds("ours"), |from, to| {
+                    if first.replace(false) && during_trade {
+                        save(from)?;
+                    }
+                    trade(from, to)
+                })?;
+                assert_eq!(fs::read_to_string(&path)?, "seen");
+                if during_trade {
+                    let other = directory.path().join("invented (other save 1).bib");
+                    assert_eq!(result, Replaced::Kept(other.clone()));
+                    assert_eq!(fs::read_to_string(other)?, text);
+                } else {
+                    assert_eq!(result, Replaced::No);
+                    assert_eq!(fs::read_to_string(name)?, text);
+                }
+                assert_eq!(fs::read_dir(directory.path())?.count(), 2);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_drive_without_trades_checks_both_names_again() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let [path, aside] = ["invented.bib", "aside"].map(|n| directory.path().join(n));
+        fs::write(&path, "seen")?;
+        let result = AtomicFile::new(&path, b"ours")?.stored()?.replace_only_with(
+            &aside,
+            |p| fs::read(p).is_ok_and(|bytes| bytes == b"seen"),
+            |_| true,
+            |from, to| {
+                fs::write(from, "theirs")?;
+                refused(from, to)
+            },
+        )?;
+        assert_eq!(result, Replaced::No);
+        assert_eq!(fs::read(&path)?, b"seen");
+        assert_eq!(fs::read(&aside)?, b"theirs");
+        Ok(())
+    }
+
+    #[test]
+    fn a_stopped_writer_leaves_only_its_own_stage_to_remove() -> io::Result<()> {
+        for (finished, replaced, edited) in [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (true, true, false),
+            (true, false, true),
+        ] {
+            let directory = tempfile::tempdir()?;
+            let [path, aside] = ["invented.bib", "aside"].map(|n| directory.path().join(n));
+            fs::write(&path, "seen")?;
+            let mut staged = AtomicFile::editing(&path, b"ours", &aside)?;
+            let note = staged.writing.as_mut().unwrap();
+            if !finished {
+                note.file.set_len(0)?;
+                staged.temporary.file.set_len(2)?;
+            }
+            let name = staged.temporary.path.clone();
+            let marker = note.path.clone();
+            note.placed = true;
+            staged.temporary.placed = true;
+            if replaced {
+                let other = directory.path().join("incoming");
+                fs::write(&other, "x")?;
+                fs::rename(other, &name)?;
+            } else if edited {
+                fs::write(&name, "x")?;
+            }
+            drop(staged);
+            settle_writing(&marker, &path, |p| fs::read(p).is_ok_and(|b| b == b"ours"))?;
+            assert!(!marker.exists());
+            if replaced || edited {
+                assert_eq!(fs::read(&name)?, b"x");
+            } else {
+                assert!(!name.exists());
+            }
+            assert_eq!(fs::read(&path)?, b"seen");
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_replacement_keeps_binary_and_empty_user_attributes() -> io::Result<()> {
+        use rustix::fs::{XattrFlags, fgetxattr, fsetxattr};
+        let directory = tempfile::tempdir()?;
+        let [path, aside] = ["invented.bib", "aside"].map(|n| directory.path().join(n));
+        fs::write(&path, "seen")?;
+        let attrs = [("user.invented", &[0, 255, 1][..]), ("user.empty", &[][..])];
+        let file = File::open(&path)?;
+        fsetxattr(
+            &file,
+            "user.xdg.origin.url",
+            b"https://example.org",
+            XattrFlags::empty(),
+        )?;
+        for (name, value) in attrs {
+            fsetxattr(&file, name, value, XattrFlags::empty())?;
+        }
+        let result = AtomicFile::new(&path, b"ours")?.stored()?.replace_only(
+            &aside,
+            |p| fs::read(p).is_ok_and(|b| b == b"seen"),
+            |p| fs::read(p).is_ok_and(|b| b == b"ours"),
+        )?;
+        assert_eq!(result, Replaced::Yes);
+        let file = File::open(path)?;
+        assert!(rustix::fs::fgetxattr_query(&file, "user.xdg.origin.url").is_err());
+        for (name, value) in attrs {
+            let mut bytes = [0; 8];
+            let count = fgetxattr(&file, name, &mut bytes)?;
+            assert_eq!(&bytes[..count], value);
+        }
+        Ok(())
+    }
+
     /// Other programs save right before the files trade places, and again right
     /// before what came out goes back. No save may ever be gone.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn saves_by_other_programs_in_those_moments_stay() -> io::Result<()> {
         let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
@@ -730,24 +1468,96 @@ mod tests {
         Ok(())
     }
 
+    /// The same on a disk that can't trade, where the look comes just before.
+    #[test]
+    fn a_drive_without_trades_keeps_a_save_that_comes_after_the_last_look() -> io::Result<()> {
+        let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
+        for (save, name, replaced) in [(None, "ours", Replaced::Yes), (Some("theirs"), "theirs", Replaced::No)] {
+            let directory = tempfile::tempdir()?;
+            let [path, aside, theirs] = ["invented.bib", "aside", "incoming"].map(|n| directory.path().join(n));
+            fs::write(&path, "seen")?;
+            let looks = std::cell::Cell::new(0);
+            let seen = |file: &Path| {
+                let is = holds("seen")(file);
+                looks.set(looks.get() + 1);
+                // The first look is before the trade, the second after it failed.
+                if let (2, Some(save)) = (looks.get(), save) {
+                    fs::write(&theirs, save).unwrap();
+                    fs::rename(&theirs, file).unwrap();
+                }
+                is
+            };
+            let staged = AtomicFile::new(&path, b"ours")?.stored()?;
+            assert_eq!(
+                staged.replace_only_with(&aside, seen, holds("ours"), refused)?,
+                replaced
+            );
+            assert_eq!(fs::read_to_string(&path)?, name);
+            assert_eq!(fs::read_dir(directory.path())?.count(), 1);
+        }
+        Ok(())
+    }
+
     /// The same when Ibis stops between the trade and the look.
     #[test]
     fn after_a_stop_only_a_known_text_is_deleted() -> io::Result<()> {
         let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
         let directory = tempfile::tempdir()?;
         let [path, aside] = ["invented.bib", "aside"].map(|name| directory.path().join(name));
-        fs::write(&path, "ours")?;
-        for left in ["seen", "ours", "one", "two"] {
+        let other = directory.path().join("invented (other save 1).bib");
+        for (left, now, stays, replaced) in [
+            ("seen", "ours", "ours", Replaced::Yes),
+            ("ours", "seen", "seen", Replaced::No),
+            ("one", "ours", "one", Replaced::No),
+            ("one", "two", "two", Replaced::Kept(other.clone())),
+        ] {
             fs::write(&aside, left)?;
-            let kept = settle_aside(&aside, &path, holds("seen"), holds("ours"))?;
-            let kept = kept.map(fs::read_to_string).transpose()?;
-            assert_eq!(
-                kept.as_deref(),
-                Some(left).filter(|left| !["seen", "ours"].contains(left))
-            );
+            fs::write(&path, now)?;
+            assert_eq!(settle_aside(&aside, &path, holds("seen"), holds("ours"))?, replaced);
+            assert_eq!(fs::read_to_string(&path)?, stays);
             assert!(!aside.exists());
         }
-        assert_eq!(fs::read_dir(directory.path())?.count(), 3);
+        assert_eq!(fs::read_to_string(other)?, "one");
+        assert_eq!(fs::read_dir(directory.path())?.count(), 2);
+        Ok(())
+    }
+
+    /// Windows can fail or stop with the file under neither name, and someone can
+    /// save in that moment.
+    #[test]
+    fn a_replacement_that_ends_halfway_loses_no_file() -> io::Result<()> {
+        let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
+        for (whole, save, stops, name, kept) in [
+            (true, None, false, "ours", None),
+            (true, None, true, "ours", None),
+            (false, None, false, "seen", None),
+            (false, None, true, "seen", None),
+            (false, Some("theirs"), false, "theirs", Some("seen")),
+            (false, Some("theirs"), true, "theirs", Some("seen")),
+        ] {
+            let directory = tempfile::tempdir()?;
+            let [path, aside] = ["invented.bib", "aside"].map(|name| directory.path().join(name));
+            fs::write(&path, "seen")?;
+            fs::write(&aside, "ours")?;
+            let replace = |from: &Path, to: &Path, old: &Path| {
+                fs::rename(to, old)?;
+                if whole {
+                    return fs::rename(from, to);
+                }
+                save.map_or(Ok(()), |save| fs::write(to, save))?;
+                Err(io::ErrorKind::PermissionDenied.into())
+            };
+            let done = match stops {
+                true => replace(&aside, &path, &between(&aside)),
+                false => trade_with(&aside, &path, replace),
+            };
+            assert_eq!(done.is_ok(), whole);
+            settle_aside(&aside, &path, holds("seen"), holds("ours"))?;
+            let other = directory.path().join("invented (other save 1).bib");
+            assert_eq!(fs::read_to_string(&path)?, name);
+            assert_eq!(fs::read_to_string(other).ok().as_deref(), kept);
+            assert_eq!(fs::read_dir(directory.path())?.count(), 1 + usize::from(kept.is_some()));
+        }
         Ok(())
     }
 

@@ -9,8 +9,10 @@ use std::sync::Arc;
 
 pub(in crate::picker) struct Screen {
     pub shown: Shown,
+    #[cfg(test)]
     pub text: String,
     pub sections: Vec<PickerSection>,
+    #[cfg(test)]
     pub marked: Option<ItemRef>,
     /// The citation as it would be made, the shelf first.
     pub citation: Vec<Cite>,
@@ -45,7 +47,7 @@ pub(in crate::picker) struct Shown {
     pub added: Vec<u64>,
     pub offer: Option<Offer>,
     pub spent: u64,
-    pub bindings: Vec<super::wire::Binding>,
+    pub(super) bindings: Vec<super::wire::Binding>,
     pub tokens: Vec<Token>,
     pub rows: Vec<Option<usize>>,
     pub panel: Option<u64>,
@@ -93,7 +95,7 @@ impl Work {
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::picker) enum Token {
     Added(u64),
-    Typed(Work),
+    Typed(Arc<Work>),
 }
 
 #[derive(Clone)]
@@ -246,6 +248,7 @@ impl Session {
         Some(CitationAsked {
             cites: cites.into_iter().map(Asked).collect(),
             format: draft.style.clone().or_else(|| front.format.clone())?,
+            form: front.form,
             locale: front.locale.clone(),
             keep_order: draft.keep_order,
             language: self.language,
@@ -287,7 +290,7 @@ impl Session {
         let picks = shown.map(|rows| rows.picks.clone()).unwrap_or_default();
         let citation = self.citation();
         let marked_typed = marked.is_some_and(|at| {
-            let typed = Token::Typed(Work::of(&picks[at].row));
+            let typed = Token::Typed(Arc::new(Work::of(&picks[at].row)));
             citation.last().is_some_and(|cite| cite.token == typed)
         });
         let written = (!citation.is_empty()).then(|| self.known.citation_now()).flatten();
@@ -296,8 +299,10 @@ impl Session {
             .and_then(|asked| self.known.citation_for(&asked)?.as_ref().err());
         let status = self.failure().into_iter().chain(refused);
         Screen {
+            #[cfg(test)]
             text: person.field.text().to_owned(),
             sections: shown.map(|rows| rows.sections.clone()).unwrap_or_default(),
+            #[cfg(test)]
             marked: marked.map(|at| picks[at].row.id.clone()),
             written: written.map(|written| written.shown.clone()),
             writing: self.writing(),
@@ -364,7 +369,7 @@ fn typed(cites: &mut Vec<Cite>, pick: &Pick, found: &Found, own: bool) {
     }
     let page_proposed = locator.is_none() && pick.page.is_some();
     cites.push(Cite {
-        token: Token::Typed(Work::of(&pick.row)),
+        token: Token::Typed(Arc::new(Work::of(&pick.row))),
         row: pick.row.clone(),
         details: PickerDetails {
             locator: locator.or_else(|| pick.page.clone()),

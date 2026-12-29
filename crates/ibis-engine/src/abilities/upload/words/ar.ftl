@@ -1,0 +1,12 @@
+upload-unknown = تعذر على Ibis تأكيد الرفع. راجع مسوداتك أو ملفات Gist قبل بدء رفع آخر. لن يعيد Ibis المحاولة تلقائيًا.
+upload-zenodo = Zenodo (الإنتاج)
+upload-zenodo-sandbox = بيئة Zenodo التجريبية
+upload-gist = GitHub Gist
+upload-zenodo-help = أنشئ رمز Zenodo بنطاق deposit:write فقط
+upload-sandbox-help = استخدم رمز وصول تجريبيًا بصلاحية deposit:write فقط. تُحفظ رموز البيئة الفعلية بشكل منفصل.
+upload-gist-help = استخدم رمز وصول GitHub بصلاحية gist فقط. يمكن لأي شخص لديه الرابط قراءة Gist سرّي.
+upload-draft = إنشاء مسودة على { $account }
+upload-gist-make = إنشاء Gist سرّي
+upload-review-gist = سيتلقى { $account } الملفات النصية أدناه. لا يمكن تضمين ملفات PDF في Gist. يمكن لأي شخص لديه الرابط قراءة هذا الـ Gist غير المدرج.
+upload-made-draft = أُنشئت مسودة في Zenodo تضم { $files } من الملفات. لا يراها سواك. افتحها وأضف المؤلفين، وعندما تصبح جاهزة اضغط «نشر» في Zenodo.
+upload-made-gist = أُنشئ Gist سرّي يضم { $files } من الملفات. لا يظهر في القوائم العامة، لكن بإمكان كل من يملك الرابط قراءته.
