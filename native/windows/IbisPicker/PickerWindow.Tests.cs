@@ -198,17 +198,19 @@ public sealed partial class PickerWindow
             more = new("more", [new("k", [KeyModifier.Control])], "Actions", false),
             off = new("format", [], "Format", false, Off: "Nothing to format");
         Draw(Scene(buttons: [cite, more, off], main: "cite", footer: ["more", "format"],
-            citation: new([], false, Text: "(Vale, 2026)"), count: "3 results") with { TextSize = TextSize.Larger });
+            citation: new([], false, Text: "(Vale, 2026)"), count: "3 results") with { TextSize = TextSize.Larger, Library = "Invented Papers" });
         if (ReferenceHeight <= height || !Equals(ToolTipService.GetToolTip(MainButton), cite.Description))
             throw new InvalidOperationException("Use the scene's text size and complete delivery hint.");
         if (MainButton.Visibility != Visibility.Visible || MainCap.Visibility != Visibility.Visible || FooterButtons.Children.Count != 2 ||
             FooterButtons.Children[1] is not Button { IsEnabled: true } format || AutomationProperties.GetHelpText(format) != "Nothing to format" ||
             CitationPreviewButton.Visibility != Visibility.Visible || Status.Visibility != Visibility.Collapsed)
-            throw new InvalidOperationException("Draw the scene's buttons, one of them accented, and the citation instead of the count.");
+            throw new InvalidOperationException("Draw the scene's buttons, one of them accented, and the citation without a status line.");
+        if (LibraryLine.Visibility != Visibility.Visible || LibraryName.Text != "Invented Papers" || ResultCount.Text != "3 results")
+            throw new InvalidOperationException("Name the library beside the number of results.");
         var kept = FooterButtons.Children[0];
         Draw(Scene(buttons: [cite with { }, more with { Keys = [new("k", [KeyModifier.Control])] }, off with { }], main: "cite", footer: ["more", "format"]));
-        if (ReferenceHeight != height)
-            throw new InvalidOperationException("Restore the text size on the next scene.");
+        if (ReferenceHeight != height || LibraryLine.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Restore the text size and drop the library's line on the next scene.");
         if (!ReferenceEquals(kept, FooterButtons.Children[0]))
             throw new InvalidOperationException("A scene between press and release must not take the button away.");
 
