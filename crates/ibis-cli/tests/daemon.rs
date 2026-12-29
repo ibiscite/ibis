@@ -902,8 +902,6 @@ fn a_verified_mcp_quote_opens_once_on_the_live_desktop() {
     assert!(!event.to_string().contains("brass lantern"));
     assert!(!event.to_string().contains("atlas.pdf"));
     assert!(!answer.to_string().contains(offer));
-    let snapshot = desktop.call("changes/subscribe", json!({"desktop":true}));
-    assert!(!snapshot.to_string().contains(offer));
     assert_eq!(ask(3, "quote", quote.clone())["isError"], true);
 
     let target = json!({"kind":"quote","offer":offer});
@@ -1352,64 +1350,47 @@ fn a_served_connection_follows_the_app_library() {
     ));
     let mut input = server.0.stdin.take().unwrap();
     let mut output = BufReader::new(server.0.stdout.take().unwrap());
-    write_frame(
-        &mut input,
-        &json!({"jsonrpc":"2.0","id":0,"method":"changes/subscribe"}),
-    )
-    .unwrap();
-    let initial = read_response_frame(&mut output).unwrap().unwrap();
-    assert_eq!(initial["id"], 0);
-    assert_eq!(initial["result"]["changes"][0]["event"]["kind"], "library");
-    // A reply, and whether the client first heard that libraries changed.
     let mut ask = |method, params: Value| {
         request(&mut input, method, &params);
-        let mut changed = false;
-        loop {
-            let frame = read_response_frame(&mut output).unwrap().unwrap();
-            if frame["method"] == "ibis/changed" {
-                changed = true;
-                continue;
-            }
-            assert_eq!(frame["id"], 1, "{frame}");
-            return (frame, changed);
-        }
+        let frame = read_response_frame(&mut output).unwrap().unwrap();
+        assert_eq!(frame["id"], 1, "{frame}");
+        frame
     };
     // A file the client opened itself stays open through a switch.
     let own = home.0.path().join("own.bib");
     std::fs::write(&own, "@book{atlas, title = {An Invented Cloud Atlas}, year = {2024}}\n").unwrap();
-    let (opened, _) = ask(Method::Libraries, json!({"action":"open-file","path":own}));
+    let opened = ask(Method::Libraries, json!({"action":"open-file","path":own}));
     assert!(opened["result"].is_object(), "{opened}");
     // The titles found or the error code.
     let mut search = || {
-        let (frame, changed) = ask(Method::Search, json!({"query":"cloud"}));
-        let found = match frame["result"]["hits"].as_array() {
+        let frame = ask(Method::Search, json!({"query":"cloud"}));
+        match frame["result"]["hits"].as_array() {
             Some(hits) => Ok(hits
                 .iter()
                 .filter_map(|hit| hit["item"]["object"]["data"]["csl"]["title"].as_str())
                 .map(str::to_owned)
                 .collect::<std::collections::BTreeSet<_>>()),
             None => Err(frame["error"]["data"]["code"].clone()),
-        };
-        (found, changed)
+        }
     };
     let lanterns = Ok(["An Invented Cloud Atlas", "An Invented Cloud Survey"]
         .map(String::from)
         .into());
-    assert_eq!(search().0, lanterns);
+    assert_eq!(search(), lanterns);
     let same_choice = std::fs::read_to_string(&settings).unwrap();
     std::fs::write(&settings, format!("{same_choice}\n")).unwrap();
-    assert_eq!(search().0, lanterns);
+    assert_eq!(search(), lanterns);
 
     let clockwork = Ok(["An Invented Cloud Atlas", "Clockwork clouds"].map(String::from).into());
     select(&fixtures.join("website/sample.bib"));
-    assert_eq!(search(), (clockwork.clone(), true));
+    assert_eq!(search(), clockwork);
 
     // A library that cannot open fails the request, and a later one retries.
     let missing = home.0.path().join("unavailable-library.bib");
     select(&missing);
-    assert_eq!(search(), (Err(json!("source-unavailable")), true));
+    assert_eq!(search(), Err(json!("source-unavailable")));
     std::fs::copy(fixtures.join("website/sample.bib"), missing).unwrap();
-    assert_eq!(search(), (clockwork, true));
+    assert_eq!(search(), clockwork);
     drop(input);
     assert!(server.0.wait().unwrap().success());
 }
@@ -1808,10 +1789,9 @@ impl PrivateEngine {
         };
         assert_eq!(response["id"], id, "{response}");
         if method == "library/open" && response["result"]["libraries"][0]["condition"] == "loading" {
-            let changed = read_response_frame(&mut self.output).unwrap().unwrap();
-            assert_eq!(changed["method"], "ibis/libraryChanged");
-            assert_eq!(changed["params"]["revision"], response["result"]["revision"]);
-            response["result"] = changed["params"].clone();
+            let opening = desktop_event(self, "opened")["opening"].take();
+            assert_eq!(opening["revision"], response["result"]["revision"]);
+            response["result"] = opening;
         }
         response
     }
@@ -1971,22 +1951,17 @@ fn peek_finishes_on_its_own_subscription_without_another_turn() {
     let mut shell = PrivateEngine::start(&home);
     shell.call("library/open", json!({"file":home.library(),"language":"en-US"}));
     let state = shell.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    let snapshot = shell.call("changes/subscribe", json!({}));
+    shell.call("changes/subscribe", json!({}));
     let initial = shell.call(
         "picker/peek",
         json!({"item":state["highlight"],"revision":state["revision"]}),
     );
     assert_eq!(initial["pending"], true);
-    let frame = read_response_frame(&mut shell.output).unwrap().unwrap();
-    let change = &frame["params"];
-    assert_eq!(change["session"], snapshot["session"]);
+    let change = desktop_event(&mut shell, "peek");
     assert_eq!(change["revision"], state["revision"]);
-    assert_eq!(change["event"]["item"], state["highlight"]);
-    assert_eq!(change["event"]["peek"]["pending"], false);
-    assert_eq!(
-        change["event"]["peek"]["citation"]["text"],
-        state["screen"]["preview"]["text"]
-    );
+    assert_eq!(change["item"], state["highlight"]);
+    assert_eq!(change["peek"]["pending"], false);
+    assert_eq!(change["peek"]["citation"]["text"], state["screen"]["preview"]["text"]);
     shell.close();
 }
 
@@ -2258,11 +2233,8 @@ impl ProjectPicker {
             "library/open",
             json!({"app":self.app.id,"file":self.library,"language":"en-US"}),
         );
-        let mut known = self.engine.call("changes/subscribe", json!({"desktop":true}));
-        let changes = known["changes"].as_array_mut().unwrap().iter_mut();
-        self.news = changes
-            .map(|change| change["event"].take())
-            .rfind(|event| event["kind"] == "project-additions");
+        self.engine.call("changes/subscribe", json!({"desktop":true}));
+        self.news = Some(desktop_event(&mut self.engine, "project-additions"));
     }
 
     /// One Copy up to its grant, which is held for the shell's answer.
@@ -2912,8 +2884,8 @@ fn desktop_event(listener: &mut PrivateEngine, kind: &str) -> Value {
             let frame = frame.unwrap_or_else(|| panic!("no {kind} change came"));
             assert_eq!(frame["method"], "ibis/changed");
             assert!(frame.get("id").is_none());
-            if frame["params"]["event"]["kind"] == kind {
-                return frame["params"]["event"].clone();
+            if frame["params"]["kind"] == kind {
+                return frame["params"].clone();
             }
         }
     })
@@ -2995,13 +2967,8 @@ fn desktop_editor_delivery_obeys_claims_disconnects_and_revocation() {
     let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
     let mut wait = PrivateEngine::start_with_mode(&home, "__picker_daemon");
     let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
-    let snapshot = wait.call("changes/subscribe", json!({"desktop":true}));
-    let initial = snapshot["changes"].as_array().unwrap();
-    assert!(
-        initial
-            .iter()
-            .any(|c| c["event"]["kind"] == "editor" && c["event"]["request"].is_null())
-    );
+    wait.call("changes/subscribe", json!({"desktop":true}));
+    assert!(desktop_event(&mut wait, "editor")["request"].is_null());
     let state = picker.call("settings/read", json!({"operation":"read"}));
     assert_eq!(state["editor_endpoint"]["on"], true);
     assert_eq!(
@@ -3443,7 +3410,7 @@ fn intake_job(engine: &mut PrivateEngine, frames: &mut Vec<Value>, work: Value) 
     frames.extend(start);
     loop {
         let event = read_response_frame(&mut engine.output).unwrap().unwrap();
-        let job = &event["params"]["event"]["job"];
+        let job = &event["params"]["job"];
         if job["id"] == id && job["running"] == false {
             let answer = shell_turn(engine, "home/cancel", json!({"id":id}));
             let finished = answer[1]["engine"]["result"].clone();
@@ -4115,7 +4082,6 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     let mut window_engine = PrivateEngine::start(&home);
     let subscription = shell_turn(&mut window_engine, "changes/subscribe", json!({}));
-    let session = reply(&subscription)["result"]["session"].clone();
     window.extend(subscription);
     let started = shell_turn(
         &mut window_engine,
@@ -4127,13 +4093,8 @@ fn shell_replies_are_captured_for_the_shells() {
     let job = json!({"id":reply(&started)["result"]["id"]});
     window.extend(started);
     let finished = loop {
-        let notice = read_response_frame(&mut window_engine.output).unwrap().unwrap();
-        assert_eq!(notice["method"], "ibis/changed");
-        let change = &notice["params"];
-        assert_eq!(change["session"], session);
-        assert_eq!(change["revision"], job["id"]);
-        assert_eq!(change["event"]["kind"], "job");
-        let state = &change["event"]["job"];
+        let change = desktop_event(&mut window_engine, "job");
+        let state = &change["job"];
         assert_eq!(state["id"], job["id"]);
         if state["running"] == false {
             break state.clone();
@@ -4227,16 +4188,8 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(reply(&repair)["result"]["applied"], false);
     transcripts.push(("system-maintenance", repair));
 
-    for (name, method) in [("settings-watch", "settings/watch"), ("library-watch", "library/watch")] {
-        let frames = shell_turn(engine, method, json!({"after":0}));
-        let result = &reply(&frames)["result"];
-        assert!(result["generation"].as_u64().is_some_and(|generation| generation > 0));
-        assert!(result["snapshot"].is_object());
-        transcripts.push((name, frames));
-    }
-
     let mut reader = PrivateEngine::start(&home);
-    let subscription = reader.call("changes/subscribe", json!({}));
+    reader.call("changes/subscribe", json!({}));
     let missing = home.0.path().join("invented-missing.pdf");
     let open = shell_turn(
         &mut reader,
@@ -4245,10 +4198,7 @@ fn shell_replies_are_captured_for_the_shells() {
     );
     let job = reply(&open)["result"]["job"].as_u64().unwrap();
     transcripts.push(("preview-open", open));
-    let notification = read_response_frame(&mut reader.output).unwrap().unwrap();
-    assert_eq!(notification["method"], "ibis/changed");
-    assert_eq!(notification["params"]["session"], subscription["session"]);
-    let event = &notification["params"]["event"];
+    let event = desktop_event(&mut reader, "preview");
     assert_eq!(event["job"], job);
     assert_eq!(event["reply"]["kind"], "failure");
     assert_eq!(event["reply"]["message"], "Can’t find this PDF");
@@ -4326,8 +4276,8 @@ fn shell_replies_are_captured_for_the_shells() {
             "from_build":"1.0-invented","to_build":"1.1-invented","before":true,"after":true,"at_ms":1_764_000_000_000_u64
         }},
         "deliveries":[
-            {"app":"com.example.writer","app_version":"14.2","outcome":"pasted"},
-            {"app":"com.example.notes","outcome":"secure-input"}
+            {"app":"com.example.writer","app_version":"14.2","effect":{"outcome":"paste-sent"}},
+            {"app":"com.example.notes","effect":{"outcome":"copied","reason":"secure-input"}}
         ]
     });
     transcripts.push((
@@ -4376,8 +4326,7 @@ fn shell_replies_are_captured_for_the_shells() {
 
     let mut desktop = PrivateEngine::start(&home);
     let waiting = shell_turn(&mut desktop, "changes/subscribe", json!({"desktop": true}));
-    let initial = waiting[1]["engine"]["result"]["changes"].as_array().unwrap();
-    assert!(initial.iter().any(|c| c["event"]["kind"] == "ai-additions"));
+    desktop_event(&mut desktop, "ai-additions");
     desktop.close();
     transcripts.push(("changes-subscribe.desktop", waiting));
     transcripts.push(("picker-act.project-append", project_transcript()));
@@ -4555,10 +4504,8 @@ fn pushed_picker(engine: &mut PrivateEngine) -> Value {
         let frame = read_response_frame(&mut engine.output).unwrap().unwrap();
         assert_eq!(frame["method"], "ibis/changed", "{frame}");
         let change = &frame["params"];
-        if change["event"]["kind"] == "picker" {
-            let state = &change["event"]["state"];
-            assert_eq!(change["revision"], state["revision"]);
-            return state.clone();
+        if change["kind"] == "picker" {
+            return change["state"].clone();
         }
     }
 }
@@ -4594,7 +4541,7 @@ fn a_pending_citation_follows_the_rows_and_never_an_older_search() {
     let mut replies = 0;
     while replies < 2 {
         let frame = read_response_frame(&mut engine.output).unwrap().unwrap();
-        assert_ne!(frame["params"]["event"]["kind"], "picker", "{frame}");
+        assert_ne!(frame["params"]["kind"], "picker", "{frame}");
         replies += usize::from(frame.get("id").is_some());
     }
     assert_eq!(pushed_picker(&mut engine)["query"], "bridge");
@@ -4616,7 +4563,7 @@ fn a_pending_citation_follows_the_rows_and_never_an_older_search() {
     .unwrap();
     loop {
         let frame = read_response_frame(&mut engine.output).unwrap().unwrap();
-        assert_ne!(frame["params"]["event"]["kind"], "picker", "{frame}");
+        assert_ne!(frame["params"]["kind"], "picker", "{frame}");
         if frame["id"] == engine.next {
             break;
         }
@@ -5178,10 +5125,9 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
     assert!(shells.follow(&json!({"session":"invented-pane-0002"})).is_err());
     if opened["result"]["libraries"][0]["condition"] == "loading" {
         let changed = changes.recv().expect("pane disconnected before the library opened");
-        assert_eq!(changed["event"]["kind"], "opened", "{changed}");
-        assert_eq!(changed["event"]["opening"]["revision"], opened["result"]["revision"]);
-        assert!(changed.get("session").is_none());
-        let library = &changed["event"]["opening"]["libraries"][0];
+        assert_eq!(changed["kind"], "opened", "{changed}");
+        assert_eq!(changed["opening"]["revision"], opened["result"]["revision"]);
+        let library = &changed["opening"]["libraries"][0];
         assert_eq!(library["condition"], "ready", "{library}");
     }
     // However long the person writes, the open pane keeps its citation.
@@ -5189,7 +5135,7 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
     let typed = call(2, "picker/act", json!({"intent":"type","query":"lantern"}));
     assert_eq!(typed["result"]["screen"]["preview_pending"], true, "{typed}");
     let cited = changes.recv().expect("pane disconnected before its citation");
-    let preview = &cited["event"]["state"]["screen"]["preview"];
+    let preview = &cited["state"]["screen"]["preview"];
     assert!(preview["ticket"].is_string(), "missing preview ticket in {cited}");
     assert!(shells.call(&json!({"session":"short","frame":{}})).is_none());
     // A turn for a session with no engine asks the pane to open again.
@@ -5227,7 +5173,7 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
     let state = if opened["result"]["libraries"][0]["condition"] == "loading" {
         other_changes
             .recv()
-            .expect("second pane disconnected before the library opened")["event"]["opening"]["state"]
+            .expect("second pane disconnected before the library opened")["opening"]["state"]
             .clone()
     } else {
         opened["result"]["state"].clone()
@@ -5267,77 +5213,64 @@ fn app_channels_isolate_equal_request_ids_changes_and_cancellation() {
         write_frame(&mut app.input, &request(channel, 1)).unwrap();
     }
     let read = |app: &mut PrivateEngine| read_response_frame(&mut app.output).unwrap().unwrap();
-    let mut replies = [read(&mut app), read(&mut app)];
-    replies.sort_by_key(|reply| reply["channel"].as_u64());
-    for (index, reply) in replies.iter().enumerate() {
-        assert_eq!(reply["channel"], index + 1);
-        assert_eq!(reply["frame"]["id"], 1);
-        assert!(reply["frame"]["result"]["session"].is_string());
+    let mut paste = None;
+    let mut replies = Vec::new();
+    while replies.len() < 2 || paste.is_none() {
+        let frame = read(&mut app);
+        if frame["frame"]["id"] == 1 {
+            replies.push(frame["channel"].as_u64().unwrap());
+        } else if frame["channel"] == 1 && frame["frame"]["params"]["kind"] == "settings" {
+            assert!(replies.contains(&1), "what stands now follows the reply");
+            paste = frame["frame"]["params"]["preferences"]["paste"].as_bool();
+        }
     }
-    let snapshot = &replies[0]["frame"]["result"];
-    assert_ne!(snapshot["session"], replies[1]["frame"]["result"]["session"]);
-    // Cancel a live long read, not just an idle connection.
-    let wait = |after: Value| {
-        json!({"channel":2,"frame":{
-            "jsonrpc":"2.0","id":3,"method":"library/watch","params":{"after":after}
-        }})
-    };
-    write_frame(&mut app.input, &wait(json!(0))).unwrap();
-    let libraries = read(&mut app);
-    assert_eq!(libraries["channel"], 2, "{libraries}");
-    let generation = libraries["frame"]["result"]["generation"].clone();
-    assert!(
-        generation.as_u64().is_some_and(|generation| generation > 0),
-        "{libraries}"
-    );
-    assert!(libraries["frame"]["result"]["snapshot"].is_object(), "{libraries}");
-    write_frame(&mut app.input, &wait(generation)).unwrap();
+    replies.sort_unstable();
+    assert_eq!(replies, [1, 2]);
+    let paste = paste.unwrap();
+    // One channel ends; the other goes on.
     write_frame(&mut app.input, &json!({"channel":2})).unwrap();
-    assert_eq!(read(&mut app), json!({"channel":2}));
-    let paste = snapshot["changes"][0]["event"]["preferences"]["paste"]
-        .as_bool()
-        .unwrap();
+    while read(&mut app) != json!({"channel":2}) {}
+    let set = (!paste).to_string();
     let edit = home
         .command()
-        .args(["settings", "set", "paste", &(!paste).to_string()])
+        .args(["settings", "set", "paste", &set])
         .output()
         .unwrap();
     assert!(edit.status.success(), "{edit:?}");
-    let change = read(&mut app);
-    assert_eq!(change["channel"], 1);
-    assert_eq!(change["frame"]["method"], "ibis/changed");
-    assert_eq!(change["frame"]["params"]["event"]["preferences"]["paste"], !paste);
-    write_frame(&mut app.input, &request(1, 2)).unwrap();
-    let reply = read(&mut app);
-    assert_eq!(reply["frame"]["id"], 2);
-    assert_eq!(reply["frame"]["result"]["session"], snapshot["session"]);
+    let change = desktop_event_on(&mut app, 1, "settings");
+    assert_eq!(change["preferences"]["paste"], !paste);
     app.close();
 }
 
 #[test]
-fn changes_follow_the_snapshot_on_private_and_relayed_pickers() {
+fn news_follows_what_stands_on_private_and_relayed_pickers() {
     for mode in ["__picker_stdio", "__picker_daemon"] {
         let home = Home::new();
         let _daemon = (mode == "__picker_daemon").then(|| Process(home.command().arg("daemon").spawn().unwrap()));
         let mut engine = PrivateEngine::start_with_mode(&home, mode);
-        let snapshot = engine.call("changes/subscribe", json!({}));
-        let paste = snapshot["changes"][0]["event"]["preferences"]["paste"]
+        engine.call("changes/subscribe", json!({}));
+        let paste = desktop_event(&mut engine, "settings")["preferences"]["paste"]
             .as_bool()
             .unwrap();
+        let set = (!paste).to_string();
         let edit = home
             .command()
-            .args(["settings", "set", "paste", &(!paste).to_string()])
+            .args(["settings", "set", "paste", &set])
             .output()
             .unwrap();
         assert!(edit.status.success(), "{edit:?}");
-        let notice = read_response_frame(&mut engine.output).unwrap().unwrap();
-        assert_eq!(notice["method"], "ibis/changed");
-        assert!(notice.get("id").is_none());
-        let change = &notice["params"];
-        assert_eq!(change["epoch"], snapshot["epoch"]);
-        assert!(change["sequence"].as_u64() > snapshot["sequence"].as_u64());
-        assert_eq!(change["event"]["preferences"]["paste"], !paste);
+        assert_eq!(desktop_event(&mut engine, "settings")["preferences"]["paste"], !paste);
         engine.close();
+    }
+}
+
+/// The next change of this kind on one of an app's channels.
+fn desktop_event_on(app: &mut PrivateEngine, channel: u64, kind: &str) -> Value {
+    loop {
+        let frame = read_response_frame(&mut app.output).unwrap().unwrap();
+        if frame["channel"] == channel && frame["frame"]["params"]["kind"] == kind {
+            return frame["frame"]["params"].clone();
+        }
     }
 }
 
@@ -5508,13 +5441,12 @@ fn tidy(engine: &mut PrivateEngine, library: &Path) -> (Value, Value) {
 }
 
 #[test]
-fn lost_bib_reply_recovers_only_the_owners_exact_undo_after_restart() {
+fn lost_bib_reply_recovers_its_exact_undo_after_restart() {
     let home = Home::new();
     let path = home.library();
     std::fs::write(&path, LANTERN.replace("Invented Lantern", "Invented DNA Lantern")).unwrap();
     let before = std::fs::read(&path).unwrap();
     let mut writer = PrivateEngine::start(&home);
-    let snapshot = writer.call("changes/subscribe", json!({}));
     let (preview, _) = tidy(&mut writer, &path);
     let operation = &preview["changes"]["confirm"];
     assert!(operation.is_string(), "{preview}");
@@ -5530,12 +5462,9 @@ fn lost_bib_reply_recovers_only_the_owners_exact_undo_after_restart() {
     assert_ne!(applied, before);
 
     let mut reader = PrivateEngine::start(&home);
-    let wrong = reader.reply("write/lookup", json!({"operation":operation, "session":"other"}));
+    let wrong = reader.reply("write/lookup", json!({"operation":"e".repeat(32)}));
     assert_eq!(wrong["error"]["data"]["code"], "not-found");
-    let recovered = reader.call(
-        "write/lookup",
-        json!({"operation":operation, "session":snapshot["session"]}),
-    );
+    let recovered = reader.call("write/lookup", json!({"operation":operation}));
     let outcome = &recovered["outcome"];
     assert_eq!(outcome["target"], "bibtex");
     assert_eq!(outcome["status"], "committed");
@@ -5720,12 +5649,10 @@ fn word_disconnect_at_each_phase_never_replays() {
 }
 
 #[test]
-fn subscribed_word_commit_survives_a_dropped_reply_with_one_write_and_one_receipt() {
+fn word_commit_survives_a_dropped_reply_with_one_write_and_one_receipt() {
     let home = Home::new();
     home.library();
     let (mut writer, request) = word_turn(&home, "__picker_stdio");
-    let session = writer.call("changes/subscribe", json!({}))["session"].clone();
-    assert!(session.is_string());
     let grant = writer.call("picker/deliver", request);
     write_frame(&mut writer.input, &json!("held")).unwrap();
     let mut document = vec![grant["text"].clone()];
@@ -5745,11 +5672,7 @@ fn subscribed_word_commit_survives_a_dropped_reply_with_one_write_and_one_receip
     writer.child.wait().unwrap();
 
     let (mut reader, retry) = word_turn(&home, "__picker_stdio");
-    let lookup = json!({"operation":WORD_ID, "session":session});
-    assert_eq!(
-        reader.reply("write/lookup", json!({"operation":WORD_ID}))["error"]["data"]["code"],
-        "not-found"
-    );
+    let lookup = json!({"operation":WORD_ID});
     let recovered = reader.call("write/lookup", lookup.clone());
     assert_eq!(recovered["receipt"]["effect"]["outcome"], "word-inserted");
     assert_eq!(recovered["receipt"]["counts_for_login"], false);
@@ -5858,7 +5781,6 @@ fn private_word_reenters_and_keeps_its_fence_against_a_second_engine() {
 
 fn reenter_word(home: &Home, mode: &str) {
     let (mut shell, request) = word_turn(home, mode);
-    let snapshot = shell.call("changes/subscribe", json!({}));
     let grant = shell.call("picker/deliver", request.clone());
     write_frame(&mut shell.input, &json!("held")).unwrap();
     let other = shell.reply("picker/delivery-receipt", word_receipt(&"e".repeat(32)));
@@ -5881,32 +5803,8 @@ fn reenter_word(home: &Home, mode: &str) {
     let receipt = shell.call("picker/delivery-receipt", word_receipt(WORD_ID));
     assert_eq!(receipt["effect"], word_outcome(home)["effect"]);
     assert_eq!(receipt["effect"]["outcome"], "word-inserted");
-    // Both acknowledgements wait behind the fenced write and its reply.
-    // Saving the delivered citation can also update the settings view.
-    write_frame(
-        &mut shell.input,
-        &json!({"jsonrpc":"2.0","id":shell.next,"method":"picker/deliver","params":request}),
-    )
-    .unwrap();
-    let mut effects = vec![];
-    loop {
-        let frame = read_response_frame(&mut shell.output).unwrap().unwrap();
-        if frame.get("id").is_some() {
-            assert_eq!(frame["id"], shell.next);
-            assert_eq!(frame["error"]["data"]["code"], "already-delivered");
-            break;
-        }
-        assert_eq!(frame["method"], "ibis/changed");
-        let change = &frame["params"];
-        if change["event"]["kind"] == "settings" {
-            continue;
-        }
-        assert_eq!(change["session"], snapshot["session"]);
-        assert_eq!(change["event"]["outcome"]["operation"], WORD_ID);
-        assert_eq!(change["event"]["ack"], "held");
-        effects.push(change["event"]["outcome"]["effect"].clone());
-    }
-    assert_eq!(effects, [Value::Null, receipt["effect"].clone()]);
+    let again = shell.reply("picker/deliver", request);
+    assert_eq!(again["error"]["data"]["code"], "already-delivered");
     assert_no_second_grant(home, mode);
     assert_eq!(document, [json!("(Vale, 2026)")]);
     rival.call("picker/deliver", another);
@@ -7453,7 +7351,7 @@ fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
         let job = reader.call(method, params)["job"].as_u64().unwrap();
         loop {
             let notice = read_response_frame(&mut reader.output).unwrap().unwrap();
-            let event = &notice["params"]["event"];
+            let event = &notice["params"];
             if event["job"] == job {
                 break event["reply"]["value"].clone();
             }
@@ -7506,8 +7404,7 @@ fn a_pdf_picked_through_a_link_is_the_real_file() {
             "preview/open",
             json!({"target":{"kind":"file","path":path}}),
         );
-        let answer = read_response_frame(&mut reader.output).unwrap().unwrap();
-        answer["params"]["event"]["reply"]["message"]
+        desktop_event(&mut reader, "preview")["reply"]["message"]
             .as_str()
             .unwrap()
             .to_owned()
@@ -7541,8 +7438,8 @@ fn the_reader_knows_a_reference_that_was_added_while_the_picker_was_open() {
         let job = picker.call("preview/open", open)["job"].clone();
         loop {
             let notice = read_response_frame(&mut picker.output).unwrap().unwrap();
-            if notice["params"]["event"]["job"] == job {
-                break notice["params"]["event"]["reply"].clone();
+            if notice["params"]["job"] == job {
+                break notice["params"]["reply"].clone();
             }
         }
     };
@@ -8065,7 +7962,7 @@ fn an_engine_lost_while_writer_takes_a_citation_leaves_the_doubt_on_record() {
     assert_eq!(deliver_to_writer(&mut picker, request), None);
     assert!(!picker.child.wait().unwrap().success());
     let mut next = PrivateEngine::start(&home);
-    let found = next.call("write/lookup", json!({"operation":delivery,"session":null}));
+    let found = next.call("write/lookup", json!({"operation":delivery}));
     assert_eq!(found["receipt"]["effect"]["uncertainty"], "no-answer", "{found}");
     assert_eq!(found["receipt"]["say_outside"], true, "{found}");
     // The collected citation is not offered again, which would cite it twice.

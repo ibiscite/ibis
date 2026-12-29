@@ -306,12 +306,6 @@ impl Host {
         self.files.parses()
     }
 
-    pub(super) fn wake_picker_watches(&self) {
-        for profile in locked(&self.settings).values() {
-            profile.owner.wake_picker_watches();
-        }
-    }
-
     /// Commands with the same selection reuse the index. Different selections
     /// have independent lookup and health state and share parsed files.
     fn scope(&self, selection: Selection) -> Result<Engine, EngineError> {

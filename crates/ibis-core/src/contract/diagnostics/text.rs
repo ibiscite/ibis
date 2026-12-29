@@ -151,8 +151,23 @@ fn shell_lines(text: &mut String, shell: &ShellFacts) {
         text.push_str("deliveries (newest first):\n");
         for delivery in shell.deliveries.iter().take(MAX_DELIVERIES) {
             let version = delivery.app_version.as_ref().map_or("unknown", Token::as_str);
-            let _ = writeln!(text, "  {} {version}: {}", delivery.app, code_name(delivery.outcome));
+            let _ = writeln!(text, "  {} {version}: {}", delivery.app, ending(delivery.effect));
         }
+    }
+}
+
+/// How a delivery ended and why, such as `copied (secure-input)`.
+fn ending(effect: DeliveryEffect) -> String {
+    use DeliveryEffect::*;
+    match effect {
+        Copied { reason: Some(reason) } => format!("copied ({})", code_name(reason)),
+        Copied { reason: None } => "copied".into(),
+        PasteSent {} => "pasted".into(),
+        WordInserted {} => "word-inserted".into(),
+        DestinationSent { send, .. } => format!("sent ({})", code_name(send)),
+        Unknown { uncertainty } => format!("unknown ({})", code_name(uncertainty)),
+        Stopped {} => "stopped".into(),
+        WriteFailed {} => "write-failed".into(),
     }
 }
 

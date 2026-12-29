@@ -90,7 +90,7 @@ impl<'a> Person<'a> {
         let id = frame["result"]["id"].clone();
         loop {
             assert!(!frame["error"].is_object(), "{frame}");
-            let job = [&frame["result"], &frame["params"]["event"]["job"]];
+            let job = [&frame["result"], &frame["params"]["job"]];
             if let Some(done) = job.into_iter().find(|job| job["id"] == id && job["running"] == false) {
                 self.own = done["result"]["undo"]["change"].clone();
                 return Some(done["result"]["outcome"] == "library-changed");

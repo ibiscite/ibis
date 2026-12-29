@@ -197,23 +197,3 @@ Run [`scripts/dev.sh package`](../../docs/releasing.md) on macOS. It builds
 for Apple silicon by default. For Intel, install the Rust target and set
 `IBIS_MACOS_TARGET=x86_64-apple-darwin`. The script downloads and verifies
 the pinned Sparkle distribution. Disposable builds carry no update feed or public update key.
-
-### Verify disposable Sparkle packages
-
-To compare the app in the disk image with the update archive and verify
-both signatures, run this block from the checkout root with generated notices.
-
-```sh
-(
-  set -e
-  notices=/path/to/generated/notices
-  export IBIS_RELEASE_VERSION="0.3.14-nightly.$(date -u +%Y%m%d%H%M%S)"
-  out="dist-local/$IBIS_RELEASE_VERSION"
-  scripts/dev.sh package "$notices" "$out"
-  python3 scripts/verify-packages.py "$out" "${IBIS_MACOS_TARGET:-aarch64-apple-darwin}" "$notices" \
-    --version "$IBIS_RELEASE_VERSION" --build "$IBIS_RELEASE_VERSION+$(git rev-parse HEAD | cut -c1-7)" \
-    --product Ibis --identifier com.ibiscite.ibis.native --native-updater)
-```
-
-To check that the build number increased, pass the preceding bundle's
-`CFBundleVersion` as `--previous-build`.

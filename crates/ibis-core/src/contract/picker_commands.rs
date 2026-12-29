@@ -103,13 +103,13 @@ macro_rules! picker_commands {
         keys: desktop(&["Command+r"], &["Control+r", "F5"]) }
     SortRelevance [KeySortRelevance, Library, 6] => { "picker-sort-by-relevance", symbol("arrow.up.arrow.down", "\u{E8CB}", "view-sort-descending-symbolic"), "palette-library", 41,
         |c| c.ready, LibraryRequired,
-        run: Run::Sort(PickerSort::Relevance, "picker-sort-relevance"), keywords: Keywords::Words("picker-sort") }
+        run: Run::Sort(PickerSort::Relevance), keywords: Keywords::Words("picker-sort") }
     SortYear [KeySortYear, Library, 7] => { "picker-sort-by-year", symbol("calendar", "\u{E787}", "x-office-calendar-symbolic"), "palette-library", 42,
         |c| c.ready, LibraryRequired,
-        run: Run::Sort(PickerSort::Year, "picker-sort-year"), keywords: Keywords::Words("picker-sort") }
+        run: Run::Sort(PickerSort::Year), keywords: Keywords::Words("picker-sort") }
     SortDateAdded [KeySortDateAdded, Library, 8] => { "picker-sort-by-date-added", symbol("clock", "\u{E823}", "document-open-recent-symbolic"), "palette-library", 43,
         |c| c.ready, LibraryRequired,
-        run: Run::Sort(PickerSort::DateAdded, "picker-sort-date-added"), keywords: Keywords::Words("picker-sort") }
+        run: Run::Sort(PickerSort::DateAdded), keywords: Keywords::Words("picker-sort") }
     CitedSinceOpening [KeyCitedSinceOpening, Library, 9] => { "picker-cited-since-opening", symbol("clock.arrow.circlepath", "\u{E81C}", "document-open-recent-symbolic"), "palette-library", 38,
         |c| !c.input.practice, LibraryRequired }
     LargerText [KeyLargerText, View, 1] => { "picker-native-text-larger", symbol("textformat.size.larger", "\u{E8E8}", "zoom-in-symbolic"), "palette-ibis", 32,

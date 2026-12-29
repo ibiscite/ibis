@@ -87,8 +87,8 @@ needed, the first reply says `loading`. A matching last good snapshot stays
 searchable. A different file, profile or Zotero selection starts empty.
 The engine reads on a worker and accepts the result between turns, preserving
 the current query and restoring the draft only once the library is ready.
-It pushes the completed opening as the parameters of `ibis/libraryChanged`
-with the same opening revision. A replacement opening cancels the read and
+It pushes the completed opening as an `opened` event with the same opening
+revision, also to a connection that never subscribed. A replacement opening cancels the read and
 the engine discards even an already queued completion for an older revision.
 A delivery and its acknowledgement stay together on the stream. Word takes
 the same change through one HTTP subscription outside the pane's turn queue.
@@ -578,9 +578,11 @@ The [Ibis window](design.md#the-ibis-window) uses the `home/*` shell
 contract in `ibis-core/src/contract/home.rs`. Its connection is independent
 of the picker so a document check or pack leaves search and citation delivery
 available. `home/model` supplies sections and labels from the engine.
-After `changes/subscribe`, `home/start` returns a job ID. Scoped `ibis/changed`
-events carry the current phase, selected document and final result. The job
-ID is the revision. A fresh snapshot includes the latest state. Cancelling
+`changes/subscribe` is asked once on a connection. From then on `ibis/changed`
+carries one event at a time: first what stands now, then each change. A
+connection that ends is replaced by a new one, which hears what stands again.
+`home/start` returns a job ID, and `job` events carry the current phase,
+selected document and final result. Cancelling
 a job or replacing a document check invalidates its worker before signalling
 cancellation. Closing the connection drops the job and its document data.
 The shell reads results on the original connection and handles clipboard,

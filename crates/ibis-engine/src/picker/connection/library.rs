@@ -638,10 +638,6 @@ impl<'a> Connection<'a> {
             self.session.cursor_at(&self.engine, here);
             result.state = self.session.state(&self.engine);
         }
-        if let Some(changes) = &self.changes {
-            changes.opened(result);
-            return None;
-        }
         Some(result)
     }
 
