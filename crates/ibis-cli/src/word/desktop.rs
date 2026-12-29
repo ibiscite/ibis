@@ -387,6 +387,9 @@ mod mac {
     /// Word for Mac. Apple Events read the fields. Scripts place and change them.
     pub(crate) struct Word {
         bound: Option<read::Bound>,
+        token: String,
+        resumed: bool,
+        stopped: bool,
         expected_path: String,
         expected_title: String,
         /// Armed only by the live range check for a return to a style.
@@ -416,6 +419,9 @@ mod mac {
             };
             Ok(Self {
                 bound: None,
+                token: String::new(),
+                resumed: false,
+                stopped: false,
                 expected_path,
                 restore_prefs: None,
                 expected_title: title.unwrap_or_default().into(),
@@ -448,104 +454,62 @@ mod mac {
             if word { Ok(()) } else { Err(Problem::Switched) }
         }
 
-        // A killed helper cannot run its cleanup. Recover before reading the
-        // snapshot, especially before treating a copied ID as a new citation.
-        fn recover(&mut self, pending: Vec<(String, String)>) -> Result<(), Problem> {
-            if pending
-                .iter()
-                .any(|(name, value)| name == "IBIS_TRACK" && value == "on")
-                && self.track(Some(true)) != Ok(true)
-            {
-                return Err(Problem::TrackingOff);
-            }
-            for (name, value) in pending {
-                let (script, args) = match name.as_str() {
-                    "IBIS_TRACK" => continue,
-                    "IBIS_EDIT" => {
-                        let parts = value.split(moves::UNIT).collect::<Vec<_>>();
-                        let [id, expect, text, code] = parts.as_slice() else {
-                            return Err(Problem::Changed);
-                        };
-                        let field = field_ref(id).ok_or(Problem::Changed)?;
-                        let citation =
-                            |s: &str| s.trim_start().trim_start_matches("ADDIN ").starts_with("ZOTERO_ITEM ");
-                        if !citation(expect) || !citation(code) {
-                            return Err(Problem::Changed);
+        // Never hold the writer lock while waiting for a picker or Restore reply.
+        pub(crate) fn writing<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T, Problem>) -> Result<T, Problem> {
+            let settings = ibis_os::paths::settings_file().ok_or(Problem::Changed)?;
+            let state = settings.parent().ok_or(Problem::Changed)?;
+            ibis_os::paths::private_folder(state)
+                .and_then(|()| ibis_os::atomic_file::open_private(&state.join("word-writer.lock")))
+                .and_then(|lock| {
+                    ibis_sources::adapter::with_writer_lock(lock, || {
+                        self.stopped = self.interrupted()?;
+                        self.resumed = false;
+                        self.token.clear();
+                        let result = work(self);
+                        if result.is_ok() && !self.token.is_empty() {
+                            let _ = self.mark("finish");
                         }
-                        (
-                            RECOVER_EDIT.replace("@field", &field),
-                            vec![expect.to_string(), text.to_string(), code.to_string()],
-                        )
-                    }
-                    "IBIS_MOVE" => {
-                        let args = value.splitn(6, ':').map(str::to_owned).collect::<Vec<_>>();
-                        if args.len() != 6
-                            || !matches!(args[0].as_str(), "b" | "n" | "e")
-                            || !args[5].contains("ZOTERO_ITEM ")
-                        {
-                            return Err(Problem::Changed);
-                        }
-                        (
-                            format!(
-                                "{BOOKMARKS}{REVISION_COUNT}{MOVE_HELPERS}{BOOKMARK_ACCESS}{PLAIN_RANGES}{RECOVER_MOVE}"
-                            ),
-                            args,
-                        )
-                    }
-                    _ => continue,
-                };
-                self.untracked(|word| {
-                    word.on_document(
-                        SCRIPT_TIMEOUT,
-                        &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{script}"),
-                        &args,
-                        ScriptKind::Change,
-                    )
-                })?;
-            }
-            Ok(())
+                        result
+                    })
+                })
+                .map_err(|_| Problem::Changed)?
         }
 
-        /// Turns Track Changes on or off, or leaves it, and says whether it is on.
-        fn track(&self, on: Option<bool>) -> Result<bool, Problem> {
-            let name = self.bound.as_ref().ok_or(Problem::NoDocument)?.name.as_str();
-            let on = match on {
-                Some(true) => "1",
-                Some(false) => "0",
-                None => "",
-            };
-            osascript(
-                &format!("{BOUND_DOCUMENT}{TRACK}"),
-                &[name, &self.expected_path, on],
-                if on.is_empty() {
-                    ScriptKind::Read
-                } else {
-                    ScriptKind::Change
-                },
-            )
-            .and_then(|on| match on.as_str() {
-                "1" => Ok(true),
-                "" => Ok(false),
-                _ => Err(Problem::ChangeUnconfirmed),
-            })
+        pub(crate) fn notice(&self) -> Option<String> {
+            let text = |key| ibis_engine::catalogue::text(key, None, &[]);
+            let mut parts = Vec::new();
+            if self.stopped {
+                parts.push(text("word-write-interrupted")?);
+            }
+            if self.resumed {
+                parts.push(text("word-tracking-resumed")?);
+            }
+            (!parts.is_empty()).then(|| parts.join(" "))
         }
 
-        /// While Track Changes is on, Word keeps a field's old code and text
-        /// beside the new ones, and a citation that moved beside itself. So
-        /// what Ibis rewrites is not tracked, as in Zotero. Tracking goes on
-        /// again by a script of its own, also after one that Word stopped.
+        // Only this invocation knows the token that accompanied the pause.
+        // A marker from another invocation is evidence, never an instruction.
+        fn mark(&mut self, action: &str) -> Result<bool, Problem> {
+            let bound = self.bound.as_ref().ok_or(Problem::NoDocument)?;
+            if self.token.is_empty() {
+                self.token = nonce().map_err(|_| Problem::Changed)?;
+            }
+            let reply = osascript(
+                &format!("{BOUND_DOCUMENT}{MARK}{TRACK}"),
+                &[&bound.name, &bound.file, &self.token, action],
+                ScriptKind::Change,
+            )?;
+            Ok(reply == "1")
+        }
+
         fn untracked<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T, Problem>) -> Result<T, Problem> {
-            let tracked = self.track(None)?;
-            // Word can still carry out a script that Ibis stopped waiting for.
-            let off = if tracked {
-                self.track(Some(false))
-                    .and_then(|on| if on { Err(Problem::Changed) } else { Ok(()) })
-            } else {
-                Ok(())
-            };
-            let done = off.and_then(|()| work(self));
-            if tracked && !(0..2).any(|_| self.track(Some(true)) == Ok(true)) {
-                return Err(Problem::TrackingOff);
+            let tracked = self.mark("pause")?;
+            let done = work(self);
+            if tracked {
+                if !(0..2).any(|_| self.mark("resume") == Ok(true)) {
+                    return Err(Problem::TrackingOff);
+                }
+                self.resumed = true;
             }
             done
         }
@@ -585,28 +549,48 @@ mod mac {
         run_script(command, source, time, kind)
     }
 
+    fn nonce() -> std::io::Result<String> {
+        use std::io::Read;
+        let mut bytes = [0; 16];
+        std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+        Ok(format!("IBIS-{:032x}", u128::from_ne_bytes(bytes)))
+    }
+
     /// The answer of a script, which always returns text. Its end is marked,
     /// because a slow network drive can keep `osascript` from ending for many
     /// seconds after it has answered, on a Mac that has one mounted.
     fn run_script(command: Command, source: &str, timeout: Duration, kind: ScriptKind) -> Result<String, Problem> {
-        use std::io::Read;
         let failed = match kind {
             ScriptKind::Read => Problem::Word(None),
             ScriptKind::Change => Problem::ChangeUnconfirmed,
         };
-        let mut nonce = [0; 16];
-        std::fs::File::open("/dev/urandom")
-            .and_then(|mut file| file.read_exact(&mut nonce))
-            .map_err(|_| failed.clone())?;
-        let marker = format!("IBIS-{:032x}", u128::from_ne_bytes(nonce));
+        let marker = nonce().map_err(|_| failed.clone())?;
+        let seconds = timeout.as_secs().clamp(1, 300);
+        // Also bound the orphan if the process running the watchdog dies.
+        let mut source_with_checks = String::new();
+        for line in source.lines() {
+            source_with_checks.push_str(line);
+            source_with_checks.push('\n');
+            if line.trim_start().starts_with("repeat ") || line.starts_with("on writeField") {
+                source_with_checks.push_str("    my checkDeadline()\n");
+            }
+        }
+        let source = source_with_checks;
         let handler = source
             .replacen("on run argv", "on ibisAction(argv)", 1)
             .replacen("end run", "end ibisAction", 1);
         let script = format!(
-            r#"{handler}
+            r#"property ibisLimit : missing value
+on checkDeadline()
+  if (current date) ≥ ibisLimit then error number -1712
+end checkDeadline
+{handler}
 on run argv
   try
-    set ibisText to my ibisAction(argv)
+    set ibisLimit to (current date) + {seconds}
+    with timeout of {seconds} seconds
+      set ibisText to my ibisAction(argv)
+    end timeout
     return "ok:" & ibisText & "{marker}"
   on error number errorNumber
     return "error:" & (errorNumber as text) & "{marker}"
@@ -705,20 +689,47 @@ on checkBoundDocument(d, expectedPath)
   end considering
 end checkBoundDocument"#;
 
+    const MARK: &str = r#"
+on startMark(d, tokenValue)
+  tell application "Microsoft Word"
+      try
+        set variable value of variable "IBIS_WRITING" of d to tokenValue
+      on error
+        make new variable at d with properties {name:"IBIS_WRITING", variable value:tokenValue}
+      end try
+  end tell
+end startMark
+
+on finishMark(d, tokenValue)
+  tell application "Microsoft Word"
+    if my isSame(variable value of variable "IBIS_WRITING" of d, tokenValue) then delete variable "IBIS_WRITING" of d
+  end tell
+end finishMark"#;
+
     const TRACK: &str = r#"
 on run argv
-  set {docName, expectedPath, wanted} to argv
+  set {docName, fileNameAtOpen, tokenValue, actionName} to argv
   tell application "Microsoft Word"
     set d to document docName
-    my checkBoundDocument(d, expectedPath)
-    if wanted is "0" and (track revisions of d) then
-      make new variable at d with properties {name:"IBIS_TRACK", variable value:"on"}
-      set track revisions of d to false
-    else if wanted is "1" then
-      set track revisions of d to true
-      if track revisions of d then delete variable "IBIS_TRACK" of d
+    if not my isSame(full name of d, fileNameAtOpen) then error number -128
+    if actionName is "resume" or actionName is "finish" then
+      if not my isSame(variable value of variable "IBIS_WRITING" of d, tokenValue) then error number -128
+      if actionName is "finish" then
+        my finishMark(d, tokenValue)
+      else
+        set track revisions of d to true
+        if track revisions of d then return "1"
+      end if
+    else
+      if read only of d or protection type of d is not no document protection then error number 9002
+      my startMark(d, tokenValue)
+      if actionName is "pause" and (track revisions of d) then
+        if not my isSame(variable value of variable "IBIS_WRITING" of d, tokenValue) then error number -128
+        set track revisions of d to false
+        if track revisions of d then error number -128
+        return "1"
+      end if
     end if
-    if track revisions of d then return "1"
   end tell
   return ""
 end run"#;
@@ -960,13 +971,14 @@ on beforePoint(d, bucket, storyID, hereStart, p)
   tell application "Microsoft Word"
     if storyID is "" then
       set r to create range d start hereStart end p
+      set shown to my shownText(content of r)
     else
       set n to my noteOffset(bucket, p)
       if n is 0 then return ""
-      set shown to content of bucket
-      return text 1 thru n of shown
+      set noteText to content of bucket
+      set shown to text 1 thru n of noteText
+      set r to bucket
     end if
-    set shown to my shownText(content of r)
     if my endsRaised(r, p) then set shown to shown & (string id 2)
     return shown
   end tell
@@ -977,9 +989,12 @@ end beforePoint
 on endsRaised(r, caret)
   try
     tell application "Microsoft Word"
-      set n to count of fields of r
-      if n is 0 then return false
-      set f to field n of r
+      set total to count of fields of r
+      if total is 0 then return false
+      repeat with k from total to 1 by -1
+        set f to field k of r
+        if (start of content of field code of f) ≤ caret then exit repeat
+      end repeat
       if content of field code of f does not contain "ZOTERO_ITEM" then return false
       set resultEnd to end of content of result range of f
       -- An arrow key can leave Word's cursor before the field's own end.
@@ -1013,13 +1028,14 @@ end paragraphData"#;
     // The script executes the placement plan after it checks the window and
     // selection again. All strings and built-in style ids arrive as data.
     const PLACEHOLDER: &str = r#"
-  set {docName, expectedPath, expectedWindow, includeOutline, opening, storyID, pointText, readyText, pieceCount} to items 1 thru 9 of argv
-  set lastPref to 9 + (pieceCount as integer)
+  set {docName, expectedPath, expectedWindow, includeOutline, opening, storyID, pointText, readyText, pieceCount, tokenValue} to items 1 thru 10 of argv
+  set lastPref to 10 + (pieceCount as integer)
   set d to my editableDocument(argv)
   set p to pointText as integer
   set gapText to ""
   if not my isSame(my locationData(items 1 thru 4 of argv), opening) then error number -128
   tell application "Microsoft Word"
+    my startMark(d, tokenValue)
     repeat with i from (lastPref + 1) to (count of argv) by 3
       set op to item i of argv
       set arg1 to item (i + 1) of argv
@@ -1065,7 +1081,8 @@ end paragraphData"#;
           set content of (create range d start q end q) to suffixGap
         end if
         if readyText is not "" then
-          if lastPref > 9 then my writePreferences(d, items 10 thru lastPref of argv)
+          if lastPref > 10 then my writePreferences(d, items 11 thru lastPref of argv)
+          my finishMark(d, tokenValue)
         end if
         return placed
       end if
@@ -1415,9 +1432,9 @@ on restoreFields(argv)
       set {oldCode, oldText, newCode, newText} to items dataAt thru (dataAt + 3) of argv
       set f to my checkedField(argv, k, oldCode, oldText)
       set beganWriting to true
-      my writeResult(f, newText)
-      set f to my checkedField(argv, k, oldCode, newText)
       my writeCode(f, newCode)
+      set f to my checkedField(argv, k, newCode, oldText)
+      my writeResult(f, newText)
     end repeat
     set d to my checkedStory(argv, fieldTotal, expectedPrefs)
     my writePreferences(d, items 5 thru prefEnd of argv)
@@ -1514,97 +1531,6 @@ on run argv
   return out
 end run"#;
 
-    const RECOVER_EDIT: &str = r#"
-on run argv
-  set d to my editableDocument(argv)
-  set {expect, txt, code} to items 4 thru 6 of argv
-  tell application "Microsoft Word"
-    -- Complete just the pair we interrupted. If the user has since
-    -- changed the result, leave it for the normal manual-edit check.
-    if my isSame(content of field code of @field, expect) and my isSame(my shownText(content of result range of @field), txt) then
-      set content of field code of @field to code
-      if not my isSame(content of field code of @field, code) then error number -2700
-    end if
-    delete variable "IBIS_EDIT" of d
-  end tell
-  return ""
-end run"#;
-
-    const RECOVER_MOVE: &str = r#"
--- Counts identify a possible interruption, never permission to delete.
-on unfinishedCopy(noteKind, added, delta)
-  if noteKind is "b" and added is 0 and delta is 1 then return "note"
-  if noteKind is not "b" and added > 0 and delta is 0 then return "text"
-  if added is 0 and delta is 0 then return ""
-  if noteKind is "b" and added is -1 and delta is 1 then return ""
-  if noteKind is not "b" and added > 0 and delta is -1 then return ""
-  error number -2700
-end unfinishedCopy
-
-on matchingCopy(f, original)
-  tell application "Microsoft Word"
-    set shown to my shownText(content of result range of f)
-    if shown is not "" and not my isSame(shown, my shownText(content of result range of original)) then error number -2700
-    if field type of f is field auto text list then
-      if (content of field code of f) does not start with " AUTOTEXTLIST " then error number -2700
-    else if not my isSame(content of field code of f, content of field code of original) then
-      error number -2700
-    end if
-    return shown
-  end tell
-end matchingCopy
-
-on run argv
-  set d to my editableDocument(argv)
-  set {noteKind, j, oldFields, oldNotes, pos, said} to items 4 thru 9 of argv
-  set j to j as integer
-  set pos to pos as integer
-  tell application "Microsoft Word"
-    set added to (count of fields of d) - (oldFields as integer)
-    set totalNotes to count of footnotes of d
-    if noteKind is "e" then set totalNotes to count of endnotes of d
-    set delta to totalNotes - (oldNotes as integer)
-    set unfinished to my unfinishedCopy(noteKind, added, delta)
-    if unfinished is "note" then
-      set original to field j of d
-      if not my isSame(my fieldState(original), said) or (end of content of result range of original) + 1 is not pos then error number -2700
-      set idx to entry_index of footnote 1 of (create range d start pos end (pos + 1))
-      set h to footnote idx of d
-      if (start of content of note reference of h) is not pos or not my freeNote(h) then error number -2700
-      set body to text object of h
-      set shown to my shownText(content of body)
-      if (count of fields of body) is 1 then
-        set copied to my matchingCopy(field 1 of body, original)
-        if not my isSame(shown, copied) and not my isSame(shown, (string id 2) & copied) then error number -2700
-      else if (count of fields of body) is not 0 or shown is not in {"", "No Reference", string id 2} then
-        error number -2700
-      end if
-      if not my isSame(my fieldState(original), said) or not my isSame(my shownText(content of body), shown) then error number -2700
-      delete h
-    else if unfinished is "text" then
-      set h to my noteOf(d, noteKind, j)
-      if not my isSame(my noteState(h), said) or not my freeNote(h) then error number -2700
-      set hi to start of content of note reference of h
-      set copiedRange to create range d start pos end hi
-      if not my plainRange(copiedRange) or (count of fields of copiedRange) is not added or (count of inline shapes of copiedRange) > 0 then error number -2700
-      set expectedText to ""
-      set p to pos
-      repeat with k from 1 to added
-        set f to field k of copiedRange
-        set gapSize to (start of content of field code of f) - 1 - p
-        if gapSize is 1 then set expectedText to expectedText & " "
-        if gapSize < 0 or gapSize > 1 then error number -2700
-        set expectedText to expectedText & (my matchingCopy(f, field k of text object of h))
-        set p to (end of content of result range of f) + 1
-      end repeat
-      if p is not hi or not my isSame(my noteState(h), said) or not my isSame(my shownText(content of copiedRange), expectedText) then error number -2700
-      set content of copiedRange to ""
-    end if
-    delete variable "IBIS_MOVE" of d
-  end tell
-  return ""
-end run"#;
-
     // `to-note`, a field of the text and the text to take away before it, or
     // `to-text`, a note, its state when measured, how many citations leave
     // it, and each one's text before and field number.
@@ -1642,10 +1568,6 @@ on moveToNote(d, n, gapText, said)
     set shown to my shownText(content of result range of f)
     set q to (end of content of result range of f) + 1
     my checkUnchanged(my fieldState(f), said)
-    set moveRecord to "b:" & n & ":" & (count of fields of d) & ":" & (count of footnotes of d) & ":" & q
-    set moveRecord to moveRecord & ":" & said
-    make new variable at d with properties {name:"IBIS_MOVE", variable value:moveRecord}
-    if not my isSame(variable value of variable "IBIS_MOVE" of d, moveRecord) then error number -2700
     my checkUnchanged(my fieldState(f), said)
     if (end of content of result range of f) + 1 is not q then error number -128
     set placed to my insertField(d, q, "", code, "1", "", shown)
@@ -1668,7 +1590,6 @@ on moveToNote(d, n, gapText, said)
       my checkCopy(my fieldState(field 1 of originalRange), said)
       my checkCopy(my shownText(content of originalRange), gapText & shown)
       set content of originalRange to ""
-      delete variable "IBIS_MOVE" of d
     on error why number failureNumber
       -- A refusal after copying can leave the same citation in two stories.
       -- Withdraw only an untouched copy, while the original still stands.
@@ -1711,12 +1632,6 @@ on moveToText(d, kind, j, said, citations)
     set holder to my noteOf(d, kind, j)
     my checkUnchanged(my noteState(holder), said)
     if not my freeNote(holder) then error number -128
-    set totalNotes to count of footnotes of d
-    if kind is "e" then set totalNotes to count of endnotes of d
-    set moveRecord to kind & ":" & j & ":" & (count of fields of d) & ":" & totalNotes & ":" & (start of content of note reference of holder)
-    set moveRecord to moveRecord & ":" & said
-    make new variable at d with properties {name:"IBIS_MOVE", variable value:moveRecord}
-    if not my isSame(variable value of variable "IBIS_MOVE" of d, moveRecord) then error number -2700
     try
       repeat with i from 1 to (count of citations) by 2
         set gapText to item i of citations
@@ -1736,7 +1651,6 @@ on moveToText(d, kind, j, said, citations)
       -- Words added to the note meanwhile stay, and the person hears of it.
       my checkCopy(my noteState(holder), said)
       delete holder
-      delete variable "IBIS_MOVE" of d
     on error why number failureNumber
       if failureNumber is not -1712 and placedFields is not {} then
         try
@@ -1920,7 +1834,6 @@ on writeField{index}(d, args)
       set content of field code of {field} to code
       return
     end if
-    set paired to false
     if expect ends with " {{}}" or expect ends with " {{}} " then
       -- A new citation is never seen without its reference.
       set content of field code of {field} to code
@@ -1930,15 +1843,6 @@ on writeField{index}(d, args)
     else
       -- Undo takes back one of these at a time, the last first: once the old
       -- text shows again, its code must be back too.
-      set paired to expect contains "ZOTERO_ITEM " and code contains "ZOTERO_ITEM " and not my isSame(expect, code) and not my isSame(oldText, txt)
-      if paired then
-        set sep to (string id 31) & "ibis" & (string id 31)
-        if expect contains sep or txt contains sep or code contains sep then error number -128
-        set pairRecord to "{id}" & sep & expect & sep & txt & sep & code
-        make new variable at d with properties {{name:"IBIS_EDIT", variable value:pairRecord}}
-        if not my isSame(variable value of variable "IBIS_EDIT" of d, pairRecord) then error number -2700
-        my checkField{index}(d, expect, oldText, codeOnly)
-      end if
       set content of result range of {field} to txt
       try
         if not my isSame(content of field code of {field}, expect) then error number 9003
@@ -1953,7 +1857,6 @@ on writeField{index}(d, args)
     if not my isSame(content of field code of {field}, code) then error number 9003
     set r to result range of {field}
     if not my isSame(my shownText(content of r), txt) then error number 9003
-    if paired then delete variable "IBIS_EDIT" of d
     if spans is not "" then set base to start of content of r
     my resetFont(r)
     if leftIndent is not "" then
@@ -2091,6 +1994,7 @@ on run argv
                 point,
                 ready.into(),
                 (prefs.len() * 2).to_string(),
+                nonce().map_err(|_| Problem::Changed)?,
             ];
             for (key, value) in prefs {
                 args.extend([key.clone(), value.clone()]);
@@ -2100,7 +2004,7 @@ on run argv
             osascript(
                 &format!(
                     "{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{MOVE_HELPERS}{PLACEMENT}{INSERT_FIELD}\
-                     {WRITE_PREFS}{WRITE_INPUT}{PLACEHOLDER}"
+                     {MARK}{WRITE_PREFS}{WRITE_INPUT}{PLACEHOLDER}"
                 ),
                 &[input.path().to_str().ok_or(Problem::Engine)?],
                 ScriptKind::Change,
@@ -2321,6 +2225,7 @@ on run argv
                 let input = write_args(&args)?;
                 let path = input.path().to_str().ok_or(Problem::Engine)?;
                 self.check_foreground()?;
+                self.mark("start")?;
                 return osascript_within(time_for(edits.len()), &restore_script(), &[path], ScriptKind::Change)
                     .map(drop);
             }
@@ -2524,16 +2429,8 @@ end run"#,
             };
             let mut word = Word::front(None, None).unwrap();
             word.bound = Some(read::Bound::invented());
-            word.track(None).unwrap();
+            word.mark("pause").unwrap();
             sent("Track Changes");
-            let _ = word.recover(vec![
-                ("IBIS_MOVE".into(), "b:1:1:0:10: ADDIN ZOTERO_ITEM ".into()),
-                (
-                    "IBIS_EDIT".into(),
-                    ["b1", "ZOTERO_ITEM a", "text", "ZOTERO_ITEM b"].join(moves::UNIT),
-                ),
-            ]);
-            sent("recovery");
             assert!(word.capture(false).is_err());
             sent("the place of the cursor");
             word.opening = Some("invented".into());
@@ -2640,7 +2537,18 @@ end run"#
         let attempt = |now| {
             osascript(
                 &source,
-                &["Invented.docx", now, "7", "0", "n1|14|14|Reef.", "n1", "14", "", "0"],
+                &[
+                    "Invented.docx",
+                    now,
+                    "7",
+                    "0",
+                    "n1|14|14|Reef.",
+                    "n1",
+                    "14",
+                    "",
+                    "0",
+                    "token",
+                ],
                 ScriptKind::Read,
             )
         };
@@ -2651,30 +2559,48 @@ end run"#
     }
 
     #[test]
-    fn recovering_an_interruption_checks_both_stories_and_the_whole_field() {
-        let (counts, _) = RECOVER_MOVE.split_once("on matchingCopy").unwrap();
-        let script = r#"
-on run argv
-  if my unfinishedCopy("b", 0, 0) is not "" then error number -1
-  if my unfinishedCopy("b", 0, 1) is not "note" then error number -2
-  if my unfinishedCopy("b", -1, 1) is not "" then error number -3
-  if my unfinishedCopy("n", 2, 0) is not "text" then error number -4
-  if my unfinishedCopy("e", 2, -1) is not "" then error number -5
-  my unfinishedCopy("b", 1, 1)
-end run"#;
-        assert_eq!(
-            osascript(&format!("{counts}{script}"), &[], ScriptKind::Change),
-            Err(Problem::Word(Some(-2700)))
-        );
-        let paired = edit_handler(0, "b1").unwrap();
-        let (_, started) = paired.split_once("make new variable").unwrap();
-        let (writes, _) = started.split_once("delete variable").unwrap();
-        assert!(writes.contains("my checkField0"));
-        assert!(writes.contains("set content of result range"));
-        assert!(writes.contains("set content of field code"));
-        assert!(!writes.contains("active document"));
-        assert!(TRACK.find("make new variable").unwrap() < TRACK.find("to false").unwrap());
-        assert!(TRACK.find("to true").unwrap() < TRACK.find("delete variable").unwrap());
+    fn interruption_is_only_a_warning() {
+        let mut word = Word::front(None, None).unwrap();
+        assert_eq!(word.notice(), None);
+        word.stopped = true;
+        let message = word.notice().unwrap();
+        assert!(message.contains("Undo") && message.contains("Track Changes"));
+        assert!(!message.contains("back on"));
+        word.resumed = true;
+        assert!(word.notice().unwrap().contains("back on"));
+    }
+
+    #[test]
+    fn only_the_current_writer_can_resume_tracking() {
+        let (_, bound) = TRACK
+            .split_once("if not my isSame(full name of d, fileNameAtOpen)")
+            .unwrap();
+        let (guard, _) = bound.split_once("set track revisions of d to true").unwrap();
+        assert!(guard.contains("if not my isSame(variable value of variable"));
+        assert!(!guard.contains("make new variable"));
+        assert!(!TRACK.contains("field code"));
+        assert!(!TRACK.contains("footnote"));
+    }
+
+    #[test]
+    fn the_raised_mark_before_a_note_caret_reaches_the_plan() {
+        let (u, r) = (moves::UNIT, moves::RECORD);
+        for story in ["n1", "e1"] {
+            let mut word = Word::front(None, None).unwrap();
+            word.remember(format!("T{u}{story}{r}E{u}0{r}S{u}44{u}44{u}Words1\u{2}{r}"))
+                .unwrap();
+            let (_, place) = word.selection.unwrap();
+            let steps = placement(
+                &place,
+                WordInsertion::Citation {
+                    code: "ADDIN".into(),
+                    footnote: false,
+                    raised: true,
+                },
+            )
+            .unwrap();
+            assert!(matches!(steps.first(), Some(WordStep::InsertText { text }) if text == " "));
+        }
     }
 
     #[test]
@@ -2924,10 +2850,10 @@ on checkedStory(argv, fieldTotal, expectedPrefs)
 end checkedStory
 
 on checkedField(argv, fieldNo, expectedCode, expectedText)
-  if expectedCode is not ("code" & fieldNo) then error number -1700
-  if expectedText is ("old" & fieldNo) then
+  if expectedText is not ("old" & fieldNo) then error number -1700
+  if expectedCode is ("code" & fieldNo) then
     my recordStep("F")
-  else if expectedText is ("new" & fieldNo) then
+  else if expectedCode is item fieldNo of {{"a", "b"}} then
     my recordStep("T")
   else
     error number -1700
@@ -2956,15 +2882,15 @@ on run argv
 end run"#
         );
         let run = |step, code| osascript(&script, &[step, code], ScriptKind::Change);
-        assert_eq!(run("", "0").unwrap(), "FFPFRTCFRTCPW");
+        assert_eq!(run("", "0").unwrap(), "FFPFCTRFCTRPW");
         assert_eq!(run("FFP", "-128"), Err(Problem::Changed));
         assert_eq!(run("FFPF", "9002"), Err(Problem::Protected));
         for (step, code) in [
-            ("FFPFRT", "-128"),
-            ("FFPFRTCF", "9002"),
-            ("FFPFRTCF", "-600"),
-            ("FFPFRTCFRTCP", "-128"),
-            ("FFPFRTCFRTCPW", "-600"),
+            ("FFPFCT", "-128"),
+            ("FFPFCTRF", "9002"),
+            ("FFPFCTRF", "-600"),
+            ("FFPFCTRFCTRP", "-128"),
+            ("FFPFCTRFCTRPW", "-600"),
         ] {
             assert_eq!(run(step, code), Err(Problem::Halfway));
         }
@@ -3075,6 +3001,15 @@ end run
     }
 
     #[cfg(test)]
+    #[test]
+    fn the_script_stops_even_without_its_parent() {
+        let script = "on run argv\n  set ibisLimit to current date\n  repeat with i from 1 to 2\n    return \"too late\"\n  end repeat\nend run";
+        assert_eq!(
+            osascript(script, &[], ScriptKind::Change),
+            Err(Problem::ChangeUnconfirmed)
+        );
+    }
+
     #[test]
     fn a_hung_word_script_returns_a_timeout() {
         for (kind, expected) in [

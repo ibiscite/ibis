@@ -44,7 +44,7 @@ impl Sender {
 pub(super) struct Bound {
     pid: i32,
     pub(super) name: String,
-    file: String,
+    pub(super) file: String,
     pub(super) window: String,
 }
 
@@ -392,24 +392,22 @@ impl Word {
         Ok(Reading { bound, facts, fields })
     }
 
-    pub(crate) fn begin(&mut self) -> Result<()> {
+    pub(super) fn interrupted(&mut self) -> Result<bool> {
         let (bound, pending) = self.read_bound(1, |s, b| {
             let d = b.doc()?;
-            let mut pending = Vec::new();
             for i in 1..=s.count(b"w112", &d)? {
-                let var = item(b"w112", i, &d)?;
-                let name = s.shown(b"pnam", &var)?;
-                if matches!(name.as_str(), "IBIS_TRACK" | "IBIS_MOVE" | "IBIS_EDIT") {
-                    pending.push((name, s.shown(b"1550", &var)?));
+                if s.shown(b"pnam", &item(b"w112", i, &d)?)? == "IBIS_WRITING" {
+                    return Ok(true);
                 }
             }
-            Ok(pending)
+            Ok(false)
         })?;
         self.bound = Some(bound);
-        self.recover(pending)
+        Ok(pending)
     }
 
     pub(crate) fn read_ahead(&mut self, with_app: bool) -> Result<()> {
+        self.bound = Some(self.read_bound(1, |_, _| Ok(()))?.0);
         self.capture(false)?;
         self.offered = with_app;
         if with_app {

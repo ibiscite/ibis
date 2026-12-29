@@ -430,6 +430,19 @@ fn journals_are_abbreviated_only_by_a_style_that_does() {
 }
 
 #[test]
+fn words_in_an_abandoned_placeholder_belong_to_the_author() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = word_fixture("apa");
+    let field = &mut request.fields[0];
+    field.code = crate::word::PLACEHOLDER.into();
+    field.text = "At the lagoon".into();
+    for set in [FieldSet::Citation(vec![cite("vale2024", None)]), on_page("41")] {
+        request.fields[0].set = Some(set);
+        assert_eq!(refused(&engine, &request), FieldsRefusal::KeptEdited("c1".into()));
+    }
+}
+
+#[test]
 fn a_locator_edit_keeps_the_citation_and_refreshes_its_text() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
