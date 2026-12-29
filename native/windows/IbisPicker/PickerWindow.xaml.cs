@@ -106,6 +106,7 @@ public sealed partial class PickerWindow : Window
     private void ActivationChanged(bool activated, bool ownWindow = false)
     {
         active = activated;
+        if (!active) ShowNumbers(false);
         // ReturnFocus can deactivate synchronously or after Hide. A pinned picker may never hide.
         if (active)
         {
@@ -254,6 +255,7 @@ public sealed partial class PickerWindow : Window
         var reader = summoned && demo is null && editor is null && writerToken is null
             ? previewWindows.FirstOrDefault(w => WinRT.Interop.WindowNative.GetWindowHandle(w) == targetWindow) : null;
         var page = reader?.ReaderPage;
+        PickerTouch? zotero = null;
         long source = libraryRevision;
         opening = true;
         try
@@ -267,11 +269,22 @@ public sealed partial class PickerWindow : Window
             var target = captured?.Target;
             var choice = await CapturePolicy(client, target);
             openedChoice = choice;
+            if (summoned && !searchScreenOnOpen && demo is null && editor is null && writerToken is null && choice?.Enabled == true &&
+                captured is { Window: not 0 } && !captureSuperseded && capture == captured &&
+                string.Equals(target?.App, "zotero.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                string[] titles = await ZoteroTitles(captured.Window);
+                zotero = titles.Length == 0 ? new PickerTouchManager(true, ZoteroPresence.Available)
+                    : new PickerTouchZoteroRows(titles);
+            }
             if (captured is not null && demo is null)
                 NativePaste.Choose(captured, choice);
             CopyReason? reason = target is null ? CopyReason.NoTarget :
                 target.Refusal ?? (choice is null ? CopyReason.PasteUnavailable : null);
+            bool offerLogin = demo is null && editor is null && practice is null &&
+                await WindowsLoginItem.UpdateAsync() is { IsOn: false, CanToggle: true };
             var presentation = new PickerPresentation(Copy: reason, TargetName: target?.Name,
+                OfferLogin: offerLogin, UpdateReady: SettingsUpdates.ReadyVersion, CrashReport: crashReport?.Written,
                 PasteReady: reason is null);
             bool HistoryEnabled() => !captureSuperseded && captured == capture && settingsReadProblem is null &&
                 savedSettings?.Preferences.RecentCitations is true;
@@ -324,6 +337,7 @@ public sealed partial class PickerWindow : Window
                     : captured is { Target: not null, Selection: { Length: > 0 } selection }
                     ? new PickerTouchSelected(selection) : openedChoice?.Enabled is true && captured is { Target: not null, Browser: { Length: > 0 } url }
                     ? new PickerTouchBrowser(url) : null;
+                if (zotero is not null) openingFact = zotero;
             }
             SetAppearance(opened.Appearance);
             SetAccent(opened.Accent);
@@ -653,6 +667,7 @@ public sealed partial class PickerWindow : Window
 
     private void ResetScene()
     {
+        pickerReview?.Hide();
         refreshing?.TrySetResult(false);
         refreshing = null;
         session = typed = 0;
@@ -660,6 +675,7 @@ public sealed partial class PickerWindow : Window
         scene = null;
         CancelDelivery();
         openingFact = null;
+        searchScreenOnOpen = false;
         suspended = false;
         initialTyping.Clear();
         if (engine is { } client)

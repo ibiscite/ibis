@@ -52,7 +52,8 @@ ul { padding: 0; list-style: none; }
 .row-actions { display: flex; flex-wrap: wrap; gap: var(--spacingHorizontalXS); }
 .row-copy { display: grid; min-inline-size: 0; }
 fluent-listbox.rows { border: 0; box-shadow: none; min-inline-size: 0; grid-template-columns: minmax(0, 1fr); }
-.choice { min-inline-size: 0; }
+.choice { min-inline-size: 0; position: relative; }
+.number-key { position: absolute; inset-inline-end: var(--spacingHorizontalXS); background: var(--colorNeutralBackground1); }
 .choice::part(content) {
   display: grid;
   min-inline-size: 0;
@@ -374,7 +375,7 @@ kbd {
 }
 
 .picker-speech { position: absolute; clip-path: inset(50%); }
-.picker-notes pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.picker-notes :is(pre, .review-text) { user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
 .scroller:has(.picker-notes:not(:empty)) #search-hint { display: none; }
 .picker-notes .row-meta { white-space: normal; overflow-wrap: anywhere; }
 #cite[data-text-size="smaller"] { zoom: 0.9; }

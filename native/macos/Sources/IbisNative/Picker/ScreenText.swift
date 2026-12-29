@@ -8,30 +8,11 @@ enum ScreenText {
         NSPasteboard.general.types?.first { UTType($0.rawValue)?.conforms(to: .image) == true }
     }
 
-    @MainActor static func capture() async throws -> [String]? {
-        if ScreenSnip.canCapture {
-            guard let image = try await ScreenSnip().capture() else { return nil }
-            return try await read(image)
-        }
-        ScreenSnip.requestAccessOnce()
+    @MainActor static func screenshot(guardCount: UInt64?) async throws -> [String] {
         let board = NSPasteboard.general
         let count = board.changeCount
+        guard guardCount == UInt64(count) else { throw CocoaError(.fileReadUnknown) }
         let type = copiedImageType
-        let alert = NSAlert()
-        alert.messageText = PickerWords.text(.settingsScreenAccess)
-        alert.informativeText = PickerWords.text(.settingsScreenAccessLine)
-        alert.addButton(withTitle: PickerWords.text(.allowScreenRecording))
-        alert.addButton(withTitle: PickerWords.text(.cancel))
-        if type != nil { alert.addButton(withTitle: PickerWords.text(.useCopiedScreenshot)) }
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            if !NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) {
-                throw CocoaError(.fileReadUnknown)
-            }
-            return nil
-        case .alertThirdButtonReturn: break
-        default: return nil
-        }
         // Read image bytes only. A copied file URL is not a copied screenshot.
         let image: CGImage? = autoreleasepool {
             guard let type, board.changeCount == count, let data = board.data(forType: type),

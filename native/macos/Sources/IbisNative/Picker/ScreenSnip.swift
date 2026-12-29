@@ -18,6 +18,16 @@ final class ScreenSnip {
         _ = CGRequestScreenCaptureAccess()
     }
 
+    static func relaunch() -> Bool {
+        let reopen = Process()
+        reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
+        reopen.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$2\"",
+                            "relaunch", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+        guard (try? reopen.run()) != nil else { return false }
+        NSApp.terminate(nil)
+        return true
+    }
+
     func capture() async throws -> CGImage? {
         try Task.checkCancellation()
         // Include panels, popovers and other non-document windows in the snapshot.

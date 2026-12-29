@@ -31,19 +31,20 @@ internal static class WindowsLoginItem
     // A test keeps the answer to itself and leaves the PC's own startup apps alone.
     private static bool testIsOn;
 
-    internal static async Task UpdateAsync(bool? requested = null)
+    internal static async Task<State> UpdateAsync(bool? requested = null)
     {
         if (TestProfile || !NativeLanguage.MayTouchOwn)
         {
             testIsOn = requested ?? testIsOn;
             Changed?.Invoke(new(testIsOn));
-            return;
+            return new(testIsOn);
         }
         await Gate.WaitAsync();
         try
         {
             var state = requested is { } enabled ? await SetAsync(enabled) : await ReadAsync();
             Changed?.Invoke(state);
+            return state;
         }
         finally
         {

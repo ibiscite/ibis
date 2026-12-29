@@ -51,7 +51,10 @@ final class WelcomeTests: XCTestCase {
         await setup.settle()
         var progress: [PracticeProgress] = []
         store.practiceProgress = { progress.append($0); setup.record($0) }
-        store.practiceCompleted = { setup.land($0, $1) }
+        store.practiceCompleted = {
+            setup.land($0, $1)
+            return true
+        }
         store.open(app: nil, name: nil, practice: .init(language: .enUS, output: setup.output, words: setup.practiceWords))
         try await eventually { store.settled && store.practiceDestination != nil }
         XCTAssertEqual(progress, [.opened])
@@ -152,9 +155,9 @@ final class WelcomeTests: XCTestCase {
         let task = try await picker.nextTask(in: opened.revision)
         guard case let .practiceComplete(text, items) = task.task else { throw LinkError.changed }
         let refs = try XCTUnwrap(scene.citation?.references)
-        XCTAssertEqual(items, refs.map(\.item))
+        XCTAssertEqual(items.map(\.item), refs.map(\.item))
         try await picker.pickerInput(PickerDoneMethod.self, .init(id: task.id, outcome: .done))
-        return (text, refs.map(\.practiceItem))
+        return (text, items)
     }
 
     /// Another place shows the same citations its own way, so what was formatted for the last one goes.

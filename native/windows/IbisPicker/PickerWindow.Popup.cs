@@ -183,48 +183,19 @@ public sealed partial class PickerWindow
             OpenForTarget(writerToken: writerToken, shortcut: shortcut);
     }
 
-    private async void SearchFromScreen(nint previous)
+    private bool searchScreenOnOpen;
+
+    private void SearchFromScreen(nint previous)
     {
         if (settingsWindow is not null || welcomeWindow is not null || choosingLibraryFile || summonPending ||
             closing.IsCancellationRequested || screenSearch is not null)
             return;
-        NativeCapture? captured = previous != 0 && previous != Handle && GetForegroundWindow() == previous
+        if (AppWindow.IsVisible) HidePopup();
+        capture = previous != 0 && previous != Handle && GetForegroundWindow() == previous
             ? NativePaste.Capture(Handle) : null;
-        if (AppWindow.IsVisible)
-            HidePopup();
-
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-        screenSearch = request;
-        string[]? lines = null;
-        string? failure = null;
-        try
-        {
-            lines = await ScreenSnip.ReadAsync(Handle, request.Token);
-        }
-        catch (Exception) when (request.IsCancellationRequested)
-        {
-            return;
-        }
-        catch (ScreenSnip.UnavailableException error)
-        {
-            failure = error.Word;
-        }
-        if (request.IsCancellationRequested)
-            return;
-        screenSearch = null;
-        if (lines is null && failure is null)
-        {
-            NativePaste.Hidden();
-            return;
-        }
-
-        capture = captured;
         captureSuperseded = false;
-        pendingDrop = lines is null ? null : new PickerDroppedText(string.Join('\n', lines));
         PresentPopup(previous);
-        if (failure is not null)
-            SetStatus(SettingsDeclaration.Text(failure));
-        ActivateScreenResult(previous);
+        searchScreenOnOpen = true;
         FocusPicker();
     }
 
@@ -469,6 +440,7 @@ public sealed partial class PickerWindow
 
     private void HidePopup(bool returnFocus = false, bool forDelivery = false)
     {
+        pickerReview?.Hide();
         checkingLibrary = false;
         handingOff = forDelivery;
         if (!forDelivery)

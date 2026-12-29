@@ -50,6 +50,40 @@ enum AccessibilityWindow {
         return (value as! AXUIElement)
     }
 
+    /// Read only the selection in the focused Zotero table. The engine checks
+    /// the titles against the library and prefers Zotero's own selection.
+    static func zoteroRows(_ app: NSRunningApplication) -> [String] {
+        guard AXIsProcessTrusted() else { return [] }
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, patience)
+        func get(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success ? value : nil
+        }
+        var current = get(root, kAXFocusedUIElementAttribute)
+        for _ in 0..<6 {
+            guard let node = current, CFGetTypeID(node) == AXUIElementGetTypeID() else { break }
+            let table = node as! AXUIElement
+            if let rows = get(table, kAXSelectedRowsAttribute) as? [AXUIElement], !rows.isEmpty {
+                guard rows.count <= 50 else { return [] }
+                let titles: [String] = rows.compactMap { row in
+                    let cells = get(row, kAXChildrenAttribute) as? [AXUIElement] ?? []
+                    for cell in cells.prefix(12) {
+                        let id = get(cell, kAXIdentifierAttribute) as? String ?? ""
+                        if id.contains("title") || cells.count == 1 {
+                            return get(cell, kAXValueAttribute) as? String ?? get(cell, kAXTitleAttribute) as? String
+                        }
+                    }
+                    return get(row, kAXTitleAttribute) as? String
+                }
+                guard titles.count == rows.count, titles.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 2048 }) else { return [] }
+                return titles
+            }
+            current = get(table, kAXParentAttribute)
+        }
+        return []
+    }
+
     @MainActor struct WordDestination {
         struct Binding: Sendable {
             let path: String?

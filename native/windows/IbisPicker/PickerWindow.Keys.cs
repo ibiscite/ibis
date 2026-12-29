@@ -24,14 +24,68 @@ public sealed partial class PickerWindow
     {
         // While an input method composes, its keys are its own: Enter picks a candidate, arrows move
         // through them, Escape cancels the composition. The picker acts on none of them.
-        if (composing || editor?.Composing is true || (int)args.Key == VkProcessKey)
+        if (pickerReview is not null || composing || editor?.Composing is true || (int)args.Key == VkProcessKey)
             return;
+        if (args.Key is VirtualKey.Menu or VirtualKey.LeftMenu or VirtualKey.RightMenu) ShowNumbers(true);
         if (args.Key == VirtualKey.Escape)
             CancelDelivery();
         if (RunKey(args))
             args.Handled = true;
         else if (!PickerKeys.IsModifier(args.Key))
             searchSelectionIsSeeded = false;
+    }
+
+    private bool showingNumbers;
+
+    private void PickerKeyUp(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key is VirtualKey.Menu or VirtualKey.LeftMenu or VirtualKey.RightMenu) ShowNumbers(false);
+    }
+
+    private void ShowNumbers(bool show)
+    {
+        if (showingNumbers == show) return;
+        showingNumbers = show;
+        if (show) Results.LayoutUpdated += DrawNumbers;
+        else Results.LayoutUpdated -= DrawNumbers;
+        DrawNumbers(null, null);
+    }
+
+    // Measure after scrolling and on the press itself. A recycled container
+    // or a partly hidden reference must never shift the key to another work.
+    private void DrawNumbers(object? sender, object? args) => NumberRows();
+
+    private List<ulong> NumberRows()
+    {
+        List<ulong> rows = [];
+        PickerKeyChord[] keys = scene is { Searching: false, Panel: null } shown && shown.Field.Typed == typed &&
+            Search.Text == fieldText && !composing && Named("cite-row") is { Off: null } command ? command.Keys : [];
+        foreach (var container in (Results.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
+            .OrderBy(Results.IndexFromContainer))
+        {
+            if (container.ContentTemplateRoot is not FrameworkElement root ||
+                root.FindName("RowNumber") is not TextBlock cap) continue;
+            string label = "";
+            if (rows.Count < keys.Length && container.Content is PickerResult result &&
+                PlaceOf(result) is { } row && scene!.RowMenus.Any(place => place.Rows.Contains(row)) &&
+                Inside(Results) && Inside(BodyViewport))
+            {
+                if (showingNumbers) label = PickerKeys.Shown(keys[rows.Count]);
+                rows.Add(row);
+            }
+            if (cap.Text != label)
+            {
+                cap.Text = label;
+                cap.Visibility = label.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            bool Inside(FrameworkElement viewport)
+            {
+                double top = container.TransformToVisual(viewport).TransformPoint(default).Y;
+                return container.ActualHeight > 0 && top >= 0 && top + container.ActualHeight <= viewport.ActualHeight;
+            }
+        }
+        return rows;
     }
 
     private bool RunKey(KeyRoutedEventArgs args)
@@ -98,8 +152,31 @@ public sealed partial class PickerWindow
         }
         if (shown.Buttons.FirstOrDefault(button => button.Off is null && PickerKeys.Has(button.Keys, pressed)) is { } match)
         {
-            if (!repeat || match.Repeats)
-                PressButton(match.Id);
+            if (repeat && !match.Repeats) return true;
+            if (match.Id == "focus-footer")
+            {
+                if (!inSearch) return false;
+                if (MainButton.Visibility != Visibility.Visible || !MainButton.Focus(FocusState.Keyboard))
+                    FooterButtons.Children.OfType<Button>().LastOrDefault()?.Focus(FocusState.Keyboard);
+                return true;
+            }
+            if (match.Id == "row-menu")
+            {
+                if (Results.SelectedItem is PickerResult marked) ShowRowMenu(marked);
+                return true;
+            }
+            PickerSpot? target = null;
+            if (match.Id == "cite-row")
+            {
+                int index = Array.FindIndex(match.Keys, key => PickerKeys.Written(key) == pressed);
+                var rows = NumberRows();
+                if (repeat || index < 0 || index >= rows.Count) return true;
+                target = new PickerSpotRow(rows[index]);
+            }
+            var at = Drawn();
+            Press(at, new PickerTouchButton(match.Id, target));
+            if (pressed is not ("Return" or "Escape"))
+                Press(at, new PickerTouchUsed(Mouse: false, Button: match.Id));
             return true;
         }
         if (pressed == "Escape")
@@ -122,8 +199,7 @@ public sealed partial class PickerWindow
                 if (!repeat)
                     Press(new PickerTouchBackspace());
                 return true;
-            // The menu key and its keyboard twin.
-            case "Application" or "Shift+F10":
+            case "Application":
                 if (!repeat && Results.SelectedItem is PickerResult marked)
                     ShowRowMenu(marked);
                 return true;

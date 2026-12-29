@@ -1,3 +1,4 @@
+import AppKit
 import CIbisNative
 import Foundation
 
@@ -70,8 +71,11 @@ enum CrashReports {
     }
 
     /// Put the report on the clipboard: false if it could not be read or copied.
-    static func copy(_ report: CrashReport) -> Bool {
-        guard let text = text(of: report) else { return false }
+    @MainActor static func copy(_ report: CrashReport, guardCount: UInt64?) -> Bool {
+        guard guardCount == UInt64(NSPasteboard.general.changeCount),
+              let values = try? report.url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true, values.contentModificationDate == report.date,
+              let text = text(of: report), guardCount == UInt64(NSPasteboard.general.changeCount) else { return false }
         return withUtf8(text) { ibis_native_copy_text($0) }
     }
 }

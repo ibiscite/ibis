@@ -1,4 +1,5 @@
 import SwiftUI
+import Quartz
 import CIbisNative
 import Combine
 
@@ -8,10 +9,68 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     let chooseLibrary: (URL?) -> Void
     var openReader: ((PreviewOpenRequest) -> Void)?
     weak var companion: PreviewReader?
-    var showShortcuts: (() -> Void)?
+    func showShortcuts() -> Bool {
+        guard let groups = store.scene?.shortcuts, !groups.isEmpty, isVisible, attachedSheet == nil else { return false }
+        let controller = NSHostingController(rootView: PickerHelp(groups: groups) { [weak self] in
+            if let self, let sheet = self.attachedSheet { self.endSheet(sheet) }
+        })
+        let sheet = NSWindow(contentViewController: controller)
+        sheet.title = PickerWords.text(.shortcuts)
+        beginSheet(sheet)
+        return true
+    }
+
+    private var menuDrawing: (PickerScene, UInt64)?
+
+    private func showRowMenu(_ scene: PickerScene) {
+        guard let row = scene.marked, let place = scene.rowMenus.first(where: { $0.rows.contains(row) }) else { return }
+        let menu = NSMenu()
+        for group in place.groups {
+            if let label = group.label { menu.addItem(.sectionHeader(title: label)) }
+            for id in group.buttons {
+                guard let spec = scene.buttons.first(where: { $0.id == id }) else { continue }
+                let item = menu.addItem(withTitle: spec.label, action: #selector(chooseRowCommand(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = id
+                item.isEnabled = spec.off == nil
+            }
+        }
+        menu.autoenablesItems = false
+        menuDrawing = (scene, row)
+        defer { menuDrawing = nil }
+        menu.popUp(positioning: nil, at: NSPoint(x: field.bounds.minX, y: field.bounds.maxY), in: field)
+    }
+
+    @objc private func chooseRowCommand(_ item: NSMenuItem) {
+        guard let (drawing, row) = menuDrawing, let id = item.representedObject as? String else { return }
+        store.press(.button(id: id, on: .row(row: row)), on: drawing)
+    }
     var reviewAdditions: (() -> Void)?
     var openSettings: (() -> Void)?
     var openHome: (([ItemRef]) -> Void)?
+    var shareDraft: (([ItemRef]) -> Bool)?
+    let sharing = FileSharingPicker()
+    private let quickLook = QuickLookPDF()
+    private weak var quickLookPanel: QLPreviewPanel?
+    var snipping = false
+
+    func showQuickLook(_ files: [PickerPdf]) -> Bool {
+        guard isVisible, quickLook.setFiles(files.map(\.uri)), let panel = QLPreviewPanel.shared() else { return false }
+        quickLookPanel = panel
+        panel.updateController()
+        panel.reloadData()
+        panel.currentPreviewItemIndex = 0
+        panel.makeKeyAndOrderFront(self)
+        return panel.isVisible && panel.dataSource === quickLook
+    }
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { quickLook.hasFiles }
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { panel.dataSource = quickLook }
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = nil
+        quickLookPanel = nil
+    }
+
     var choosingLibrary = false
     var checkingLibrary = false
     var pinned: (app: String, name: String, screen: NSScreen?)?
@@ -98,7 +157,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
 
     func summon(takeFocus: Bool = true, writerToken: String? = nil, shortcut: Bool = false,
                 choose: PickerChoose? = nil, practice: PickerPracticeOpenRequest? = nil, editor: String? = nil, essay: NSRunningApplication? = nil) {
-        guard !store.isDelivering else { return }
+        guard !store.isDelivering, !snipping else { return }
         placeTask?.cancel()
         announcer.cancel()
         companion = nil
@@ -209,6 +268,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     func dismiss(forDelivery: Bool = false) {
+        quickLookPanel?.orderOut(nil)
         opening = false
         companion = nil
         placeTask?.cancel()
@@ -233,6 +293,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     private func dismissAfterResigning() {
+        store.numbering = false
+        guard !snipping, quickLookPanel == nil else { return }
         if isVisible, !store.handingOver, !checkingLibrary, !choosingLibrary,
            attachedSheet == nil, store.scene?.stays == true, target != nil {
             changedTarget = true
@@ -295,6 +357,9 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .flagsChanged {
+            store.numbering = !composing && event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
+        }
         guard event.type == .keyDown, let scene = store.scene else { return super.sendEvent(event) }
         if composing {
             store.press(.composing, on: scene)
@@ -352,7 +417,16 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             }
         } else {
             let search = scene.panel == nil && field.currentEditor() != nil
-            if search, flags.isEmpty, [125, 126, 116, 121].contains(event.keyCode) {
+            if flags == .command, let number = event.numberKey,
+               let command = scene.buttons.first(where: { $0.id == "cite-row" && $0.off == nil }),
+               let index = command.keys.firstIndex(where: { $0.modifiers == [.command] && $0.key == String(number) }) {
+                guard !event.isARepeat, store.settled, scene.panel == nil, store.visibleRows.indices.contains(index) else { return true }
+                touch = .button(id: command.id, on: .row(row: store.visibleRows[index]))
+            } else if search, flags.isEmpty, event.keyCode == 123, scene.citation?.references.contains(where: { $0.added }) == true,
+                      let editor = field.currentEditor(), editor.selectedRange == NSRange(location: 0, length: 0) {
+                store.moveToken += 1
+                return true
+            } else if search, flags.isEmpty, [125, 126, 116, 121].contains(event.keyCode) {
                 let steps: Int64 = [116, 121].contains(event.keyCode) ? 10 : 1
                 touch = .move(steps: [125, 121].contains(event.keyCode) ? steps : -steps)
             } else if search, flags.isEmpty, event.keyCode == 51, field.stringValue.isEmpty {
@@ -361,11 +435,23 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
                 $0.off == nil && $0.keys.contains { PickerActionKey($0)?.matches(key, modifiers: flags) == true }
             }) {
                 guard !event.isARepeat || button.repeats else { return true }
+                if button.id == "cite-row" { return true }
+                if button.id == "row-menu" { showRowMenu(scene); return true }
+                if button.id == "focus-footer" {
+                    guard search else { return false }
+                    store.focusFooter += 1
+                    return true
+                }
                 touch = .button(id: button.id, on: nil)
             }
         }
         guard let touch else { return false }
-        if !event.isARepeat || ![36, 76].contains(event.keyCode) { store.press(touch, on: scene) }
+        if !event.isARepeat || ![36, 76].contains(event.keyCode) {
+            store.press(touch, on: scene)
+            if case let .button(id, _) = touch, !flags.isEmpty || ![36, 76, 53].contains(event.keyCode) {
+                store.press(.used(button: id, mouse: false), on: scene)
+            }
+        }
         return true
     }
 

@@ -13,6 +13,7 @@ typedef struct {
 // The diagnostics report when no engine answers, from ShellFacts as JSON,
 // copied into out as UTF-8. Returns its length, or 0 when unread or too long.
 size_t ibis_native_diagnostics_unreachable(IbisUtf8 facts, uint8_t *out, size_t capacity);
+size_t ibis_native_page_photo(IbisUtf8 text, IbisUtf8 page, IbisUtf8 prefix, uint8_t *out, size_t capacity);
 // The interface language for the system's preferred languages (a JSON array
 // of tags, best first), as the engine negotiates it: its tag copied into out
 // as UTF-8. Returns its length, or 0 when unread or too long.
