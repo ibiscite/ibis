@@ -1,6 +1,6 @@
 use super::{
     Ability, Online, Reads, Run, Takes,
-    bib::{Fix, Flag, Offer},
+    bib::{Fix, Offer, flag},
 };
 
 pub(super) static ABILITY: Ability = Ability {
@@ -17,20 +17,15 @@ pub(super) static ABILITY: Ability = Ability {
     lookup: None,
     for_apps: None,
     run: Run::Fix(&Fix {
-        flags: &[Flag {
-            name: "rename-files",
-            help: "Rename attached files in the .bib file's folder after their references, such as Author 2026 - Title.pdf",
-            conflicts: &["key-style"],
-            field: "files",
-        }],
+        flags: &[flag!(
+            files,
+            "rename-files",
+            "Rename attached files in the .bib file's folder after their references, such as Author 2026 - Title.pdf",
+            &["key-style"]
+        )],
         offer: Offer::Menu,
         label: "home-rename-files",
         title: "rename-files-title",
         order: 2,
-        prepare: |request| {
-            if let crate::request::BibRequest::Fix { files, .. } = request {
-                *files = true;
-            }
-        },
     }),
 };

@@ -932,10 +932,12 @@ impl Work {
         // A library switch must never turn a request for the local Zotero into an online read.
         if let Ability { id, .. } = &work
             && !crate::abilities::find(id).is_some_and(|ability| {
-                !ability.takes.contains(&crate::abilities::Takes::Library)
-                    && ability
-                        .reads
-                        .allows(matches!(source, Some(settings::LibrarySetting::Zotero(_))))
+                matches!(
+                    ability.run,
+                    crate::abilities::Run::Plan(_) | crate::abilities::Run::Project { .. }
+                ) && ability
+                    .reads
+                    .allows(matches!(source, Some(settings::LibrarySetting::Zotero(_))))
             })
         {
             return Err(self.words.get("home-report-changed"));

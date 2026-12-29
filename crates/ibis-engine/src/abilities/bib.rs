@@ -80,8 +80,29 @@ pub struct Flag {
     pub name: &'static str,
     pub help: &'static str,
     pub conflicts: &'static [&'static str],
-    pub field: &'static str,
+    /// A suggestion fills the reviewed set rather than switching on a field.
+    pub field: Option<&'static str>,
+    pub(crate) apply: fn(&mut BibRequest),
 }
+
+/// The button selects its switches together. The CLI can select each alone.
+/// A misspelled request field is a compile error on both paths.
+macro_rules! flag {
+    ($field:ident, $name:literal, $help:expr, $conflicts:expr) => {
+        super::bib::Flag {
+            name: $name,
+            help: $help,
+            conflicts: $conflicts,
+            field: Some(stringify!($field)),
+            apply: |request| {
+                if let crate::request::BibRequest::Fix { $field, .. } = request {
+                    *$field = true;
+                }
+            },
+        }
+    };
+}
+pub(super) use flag;
 
 pub struct Fix {
     pub flags: &'static [Flag],
@@ -89,7 +110,6 @@ pub struct Fix {
     pub(crate) label: &'static str,
     pub(crate) title: &'static str,
     pub(crate) order: u8,
-    pub(crate) prepare: fn(&mut BibRequest),
 }
 
 pub fn fixes() -> impl Iterator<Item = (&'static Ability, &'static Fix)> {
@@ -119,7 +139,9 @@ impl Fix {
             missing_keys: false,
             apply: None,
         };
-        (self.prepare)(&mut request);
+        for flag in self.flags {
+            (flag.apply)(&mut request);
+        }
         Target::Bib(Box::new(Review {
             request,
             label: self.label,

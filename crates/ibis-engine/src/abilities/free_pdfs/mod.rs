@@ -1,6 +1,6 @@
 use super::{
     Ability, Online, Reads, Run, Takes,
-    bib::{Fix, Flag, Offer},
+    bib::{Fix, Offer, flag},
 };
 
 pub(super) static ABILITY: Ability = Ability {
@@ -17,20 +17,15 @@ pub(super) static ABILITY: Ability = Ability {
     lookup: None,
     for_apps: None,
     run: Run::Fix(&Fix {
-        flags: &[Flag {
-            name: "free-pdfs",
-            help: "Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online)",
-            conflicts: &["key-style", "rename-files"],
-            field: "pdfs",
-        }],
+        flags: &[flag!(
+            pdfs,
+            "free-pdfs",
+            "Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online)",
+            &["key-style", "rename-files"]
+        )],
         offer: Offer::MissingPdf,
         label: "home-free-pdfs",
         title: "free-pdfs-title",
         order: 3,
-        prepare: |request| {
-            if let crate::request::BibRequest::Fix { pdfs, .. } = request {
-                *pdfs = true;
-            }
-        },
     }),
 };

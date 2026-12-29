@@ -1,6 +1,6 @@
 use super::{
     Ability, Online, Reads, Run, Takes,
-    bib::{Fix, Flag, Offer},
+    bib::{Fix, Offer, flag},
 };
 
 pub(super) static ABILITY: Ability = Ability {
@@ -17,20 +17,10 @@ pub(super) static ABILITY: Ability = Ability {
     lookup: None,
     for_apps: None,
     run: Run::Fix(&Fix {
-        flags: &[Flag {
-            name: "sort",
-            help: "Sort entries by key",
-            conflicts: &[],
-            field: "sort",
-        }],
+        flags: &[flag!(sort, "sort", "Sort entries by key", &[])],
         offer: Offer::Command,
         label: "sort-entries-title",
         title: "sort-entries-title",
         order: 1,
-        prepare: |request| {
-            if let crate::request::BibRequest::Fix { sort, .. } = request {
-                *sort = true;
-            }
-        },
     }),
 };

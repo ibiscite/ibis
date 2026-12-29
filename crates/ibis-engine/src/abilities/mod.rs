@@ -218,6 +218,10 @@ pub(crate) fn sends() -> impl Iterator<Item = &'static sending::Sends> {
 pub enum Takes {
     /// The library named by a window offer.
     Library,
+    /// An existing entry, verified against what the person selected.
+    Entry,
+    /// A local PDF chosen by the person.
+    Pdf,
     /// One project's `.bib`.
     Project,
     /// References from the open libraries.

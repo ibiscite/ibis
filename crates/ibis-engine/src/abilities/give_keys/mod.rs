@@ -1,6 +1,6 @@
 use super::{
     Ability, Online, Reads, Run, Takes,
-    bib::{Fix, Flag, Offer},
+    bib::{Fix, Offer, flag},
 };
 
 pub(super) static ABILITY: Ability = Ability {
@@ -17,20 +17,15 @@ pub(super) static ABILITY: Ability = Ability {
     lookup: None,
     for_apps: None,
     run: Run::Fix(&Fix {
-        flags: &[Flag {
-            name: "missing-keys",
-            help: "Give entries without a citation key one in the file's own pattern; until then no library has them",
-            conflicts: &["key-style"],
-            field: "missing_keys",
-        }],
+        flags: &[flag!(
+            missing_keys,
+            "missing-keys",
+            "Give entries without a citation key one in the file's own pattern; until then no library has them",
+            &["key-style"]
+        )],
         offer: Offer::MissingKey,
         label: "home-give-keys",
         title: "give-keys-title",
         order: 4,
-        prepare: |request| {
-            if let crate::request::BibRequest::Fix { missing_keys, .. } = request {
-                *missing_keys = true;
-            }
-        },
     }),
 };

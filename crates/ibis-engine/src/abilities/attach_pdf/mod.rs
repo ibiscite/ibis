@@ -8,7 +8,7 @@ pub(super) static ABILITY: Ability = Ability {
     docs: "Name an existing PDF in a bibliography entry. Undo removes the link and leaves the file in place.",
     help: include_str!("help.md"),
     reads: Reads::AnyLibrary,
-    takes: &[Takes::Library],
+    takes: &[Takes::Library, Takes::Entry, Takes::Pdf],
     asks: &[],
     after_help: None,
     offer_if: None,

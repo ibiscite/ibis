@@ -6,22 +6,21 @@ fn arguments(verb: &str) -> impl Iterator<Item = Arg> {
         .into_iter()
         .flat_map(|(_, cmd)| cmd.arguments)
         .map(|spec| {
-            let arg = Arg::new(spec.name).value_name(spec.value).help(spec.help);
-            if matches!(spec.kind, Kind::Entries(_)) {
-                return arg.num_args(1..).required(true);
-            }
-            let arg = arg.long(spec.name);
+            let arg = || Arg::new(spec.name).value_name(spec.value).help(spec.help);
+            let flag = || arg().long(spec.name);
             match spec.kind {
-                Kind::Text => arg.required(true),
-                Kind::Repeated => arg.required(true).action(ArgAction::Append),
+                Kind::Text => flag().required(true),
+                Kind::Repeated => flag().required(true).action(ArgAction::Append),
                 Kind::Choice(values) => {
-                    arg.value_parser(clap::builder::PossibleValuesParser::new(values.iter().copied()))
+                    flag().value_parser(clap::builder::PossibleValuesParser::new(values.iter().copied()))
                 }
-                Kind::Files => arg.action(ArgAction::Append).value_parser(clap::value_parser!(PathBuf)),
-                Kind::Source => arg
+                Kind::Files => flag()
+                    .action(ArgAction::Append)
+                    .value_parser(clap::value_parser!(PathBuf)),
+                Kind::Source => flag()
                     .value_parser(clap::value_parser!(PathBuf))
                     .requires_all(["document", "to"]),
-                Kind::Entries(_) => unreachable!(),
+                Kind::Entries(_) => arg().num_args(1..).required(true),
             }
         })
 }
@@ -258,8 +257,10 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     match action {
         "fix" => {
             for (_, fix) in jobs::fixes() {
-                for flag in fix.flags.iter().filter(|f| !f.field.is_empty()) {
-                    params[flag.field] = json!(args.get_flag(flag.name));
+                for flag in fix.flags {
+                    if let Some(field) = flag.field {
+                        params[field] = json!(args.get_flag(flag.name));
+                    }
                 }
             }
             params["set"] = json!(suggested_fixes(engine, &path, args, cancel)?);
