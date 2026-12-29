@@ -1,0 +1,14 @@
+free-copy-title = Comprobar con una copia gratuita…
+free-copy-help = Revisa qué se enviará a Unpaywall antes de comprobar la cita.
+free-copy-send = Enviar DOI y correo electrónico
+free-copy-send-help = { free-copy-help }
+free-copy-running = { home-checking-free-copies }
+free-copy-disclosure = Ibis enviará el DOI { $doi } y tu correo { $email } a Unpaywall. Si hay un PDF gratuito, Ibis lo solicitará al sitio que lo aloja, comprobará la cita en este equipo y descartará el PDF. La cita no saldrá de este equipo.
+free-copy-unchecked = Cita sin comprobar. Ibis no pudo obtener la copia gratuita o leer lo suficiente para comprobarla.
+free-copy-unavailable = Cita sin comprobar. Unpaywall no tiene un PDF gratuito para este DOI.
+free-copy-inconclusive = Ibis encontró una redacción similar en la copia gratuita, pero no pudo verificar la cita completa. Compárala con la versión que citas.
+free-copy-not-found = Ibis no encontró este texto en la copia gratuita. Comprueba la versión que citas.
+free-copy-multiple = La cita aparece en varias páginas de la copia gratuita. Comprueba el pasaje y la versión que citas.
+free-copy-unknown-page = Ibis encontró la cita en la copia gratuita, pero no pudo verificar la página impresa. Comprueba la versión que citas.
+free-copy-found = Ibis encontró la cita en la copia gratuita (p. { $pages }). Comprueba la numeración en la versión que citas.
+free-copy-confirm = Para aceptar, repite el comando con la misma cita y añade --confirm-free-copy { $token }

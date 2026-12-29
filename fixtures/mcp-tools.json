@@ -2323,66 +2323,6 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
-    "description": "Find an existing Wayback snapshot for a public URL.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "url"
-      ],
-      "type": "object"
-    },
-    "name": "archive_link",
-    "outputSchema": {
-      "oneOf": [
-        {
-          "properties": {
-            "guidance": {
-              "type": "string"
-            },
-            "snapshot_date": {},
-            "snapshot_url": {},
-            "status": {}
-          },
-          "required": [
-            "status"
-          ]
-        },
-        {
-          "properties": {
-            "error": {
-              "required": [
-                "code",
-                "message",
-                "recovery",
-                "focus"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "error"
-          ]
-        }
-      ],
-      "type": "object"
-    },
-    "title": "Find a Wayback snapshot"
-  },
-  {
-    "_meta": {
-      "anthropic/maxResultSizeChars": 262144
-    },
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": true
-    },
     "description": "Find a free, legal copy with Unpaywall for one DOI, or for the works of a manuscript, .bib file or library.",
     "inputSchema": {
       "additionalProperties": false,
@@ -3103,5 +3043,65 @@
       "type": "object"
     },
     "title": "Add references from the open libraries to a project's .bib file, each under its own citation key. Shows the entries first; one Undo takes them out."
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Find an existing Wayback snapshot for a public URL.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "name": "archive_link",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "properties": {
+            "guidance": {
+              "type": "string"
+            },
+            "snapshot_date": {},
+            "snapshot_url": {},
+            "status": {}
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Find a Wayback snapshot"
   }
 ]

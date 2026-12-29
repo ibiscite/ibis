@@ -47,6 +47,7 @@ final class HomeStore: ObservableObject {
     @Published private(set) var busy = false
     @Published var addingReference = false
     @Published var referenceInput = ""
+    @Published private(set) var reportCard: HomeCard?
     @Published private(set) var card: HomeCard?
     /// One sheet asks what to add and shows the engine's cards.
     var showingSheet: Bool {
@@ -722,12 +723,6 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    func saveCorrections(_ corrections: HomeCorrections, chosen: [String]) {
-        save(name: corrections.file.basename, ext: corrections.file.extension) {
-            .saveCorrections(chosen: chosen, destination: $0, offer: corrections.offer, replace: $1)
-        }
-    }
-
     func exportDocument(_ choice: HomeExport) {
         guard let document else { return }
         save(name: choice.file.basename, ext: choice.file.extension) { [style] in
@@ -1053,7 +1048,7 @@ final class HomeStore: ObservableObject {
         switch work {
         case .checkDocumentLocal: refreshing = true
         case .checkDocument, .recheckDocument, .compareReply, .undoRename: clearDocumentReport()
-        case .finishDocument, .exportDocument, .exportReferences, .saveRevision, .saveCorrections: savedFiles[destination] = nil
+        case .finishDocument, .exportDocument, .exportReferences, .saveRevision, .card(act: .press, revision: _, typed: _): savedFiles[destination] = nil
         default: break
         }
         let source = libraryFile
@@ -1106,7 +1101,7 @@ final class HomeStore: ObservableObject {
             setDocument(next)
         case let .report(report):
             switch work {
-            case .finishDocument, .exportDocument, .exportReferences, .saveRevision, .saveCorrections:
+            case .finishDocument, .exportDocument, .exportReferences, .saveRevision, .card(act: .press, revision: _, typed: _):
                 if destination == .library {
                     let text = ([report.message] + report.findings.map(\.text)).joined(separator: " ")
                     libraryNotice = LibraryNotice(text: text, file: report.saved, problem: report.saved == nil || !report.findings.isEmpty)
@@ -1123,6 +1118,7 @@ final class HomeStore: ObservableObject {
                 sendEnded(report)
             } else {
                 let earlier = reports[destination]
+                if destination == .thisDocument { reportCard = nil }
                 reports[destination] = report
                 if refreshing {
                     // The chosen line stays chosen while it is still there.
@@ -1156,9 +1152,13 @@ final class HomeStore: ObservableObject {
             if let url = URL(string: uri), NSWorkspace.shared.open(url) {}
             else { messages[destination] = PickerWords.text(.requestFailed) }
         case let .card(next):
-            messages[.library] = nil
-            addingReference = false
-            card = next
+            if destination == .thisDocument {
+                reportCard = next
+            } else {
+                messages[.library] = nil
+                addingReference = false
+                card = next
+            }
         case let .rows(rows):
             if ability == nil { ability = asked }
             if ability != nil { shownRows = rows }
@@ -1240,7 +1240,7 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    private func chooseSaveDestination(name: String, ext: String?, save: @escaping (URL) -> Void) {
+    func chooseSaveDestination(name: String, ext: String?, save: @escaping (URL) -> Void) {
         guard let window, !busy else { return }
         let panel = NSSavePanel()
         panel.offer(ext.map { name + "." + $0 } ?? name, ext: ext)

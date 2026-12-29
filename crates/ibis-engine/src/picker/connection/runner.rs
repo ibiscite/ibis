@@ -1066,13 +1066,7 @@ impl Runner {
                     direct = Some(sent);
                     return Ok(delivery::Dispatch::Declined);
                 }
-                if action != order.action
-                    || grant.word.is_some() != order.live
-                    || (!front.pane
-                        && matches!(order.intent,
-                        DeliveryIntent::Return { shown_reason, .. } | DeliveryIntent::ReturnBibliography { shown_reason, .. }
-                        if grant.plan.reason != shown_reason))
-                {
+                if action != order.action || grant.word.is_some() != order.live {
                     return Ok(delivery::Dispatch::Stopped);
                 }
                 if let Some(editor) = &cx.editor {
@@ -1113,6 +1107,10 @@ impl Runner {
             },
         );
         if let Some(sent) = editor_sent {
+            // It got its one answer. Held any longer, it would refuse the next.
+            if let Some(editor) = &cx.editor {
+                cx.editors.cancel(&editor.id);
+            }
             self.receipt(
                 cx,
                 order.id,

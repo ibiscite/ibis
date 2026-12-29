@@ -584,7 +584,6 @@ fn a_service_switched_off_is_never_contacted_while_online_actions_is_on() {
             Method::DeadLinkCheck,
             json!({"target":{"scope":"one","value":server.url("alive")}}),
         ),
-        (Method::ArchiveLink, json!({"url":"https://example.invalid/new"})),
         (
             Method::Lookup,
             json!({"identifier":"https://web.archive.org/web/20240229010203/https://atlas.example/10.5555/a+b"}),
@@ -854,7 +853,7 @@ fn undo_preserves_a_later_append_after_an_unterminated_comment() {
 }
 
 #[test]
-fn checks_local_batches_and_archives_only_on_request() {
+fn checks_local_batches_and_keeps_the_verified_snapshot() {
     crate::resting::wake();
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -897,98 +896,6 @@ fn checks_local_batches_and_archives_only_on_request() {
     assert_eq!(checks[3]["status"], "dead");
     assert_eq!(checks[3]["snapshot_date"], "2025-01-02");
     assert!(checks[1].get("snapshot_url").is_none());
-
-    let existing = dispatch(
-        &engine,
-        Method::ArchiveLink,
-        json!({"url":"https://example.invalid/existing", "save":true}),
-    );
-    assert_eq!(
-        existing["snapshot_url"],
-        "https://web.archive.org/web/20250102030405/https://example.invalid/existing"
-    );
-    assert_eq!(existing["snapshot_date"], "2025-01-02");
-    let missing = dispatch(
-        &engine,
-        Method::ArchiveLink,
-        json!({"url":"https://example.invalid/new"}),
-    );
-    assert_eq!(missing["status"], "no-snapshot");
-    assert!(
-        !server
-            .requests
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|request| request.line.contains("/save/"))
-    );
-
-    let saved = dispatch(
-        &engine,
-        Method::ArchiveLink,
-        json!({"url":"https://example.invalid/new", "save":true}),
-    );
-    assert_eq!(saved["status"], "saved");
-    assert_eq!(
-        saved["snapshot_url"],
-        "https://web.archive.org/web/20250102030405/https://example.invalid/new"
-    );
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(
-        requests
-            .iter()
-            .filter(|request| request.line.contains("/save/"))
-            .count(),
-        1
-    );
-}
-
-#[test]
-fn wayback_never_attributes_another_page_or_an_impossible_capture_to_a_link() {
-    crate::resting::wake();
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    for path in ["existing?edition=2", "invalid-day"] {
-        let url = format!("https://example.invalid/{path}");
-        let result = engine.dispatch(
-            Method::ArchiveLink,
-            &json!({"url":url,"save":true}),
-            &Cancellation::default(),
-        );
-        assert!(result.is_err(), "{url}");
-        assert!(engine.online_status().unwrap().links.is_empty());
-    }
-    // Asked for, and answered with nothing usable or not at all: a copy may be public.
-    for path in ["wrong-save", "unsafe", "lost"] {
-        let url = format!("https://example.invalid/{path}");
-        let unknown = dispatch(&engine, Method::ArchiveLink, json!({"url":url,"save":true}));
-        assert_eq!(unknown["status"], "unknown", "{url}");
-        assert!(unknown["snapshot_url"].is_null());
-        assert!(engine.online_status().unwrap().links.is_empty());
-    }
-    let pending = dispatch(
-        &engine,
-        Method::ArchiveLink,
-        json!({"url":"https://example.invalid/pending","save":true}),
-    );
-    assert_eq!(pending["status"], "requested");
-    assert!(engine.online_status().unwrap().links.is_empty());
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.iter().filter(|r| r.line.contains("/save/")).count(), 4);
-}
-
-#[test]
-fn a_wayback_check_never_sends_private_hostnames() {
-    crate::resting::wake();
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    for url in ["https://invented.home.arpa/draft", "https://invented.local/draft"] {
-        let reply = engine.dispatch(Method::ArchiveLink, &json!({"url":url}), &Cancellation::default());
-        assert_eq!(reply.unwrap_err().reason, Some(ErrorReason::OnlineInput));
-    }
-    assert!(server.requests.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -1848,120 +1755,6 @@ fn zotero_keeps_date_ranges_and_qualifiers() {
         } else {
             assert!(read["issued"]["season"].is_string(), "{read}");
         }
-    }
-}
-
-#[test]
-fn free_copy_quote_consent_is_specific_and_never_available_to_ai() {
-    use ibis_core::contract::Language;
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let cancel = Cancellation::default();
-    let check = |engine: &Engine, doi: &str, quote: &str, token: Option<&str>| {
-        engine.check_free_copy(doi, quote, token, Some(Language::English), &cancel)
-    };
-    let doi = "10.5555/lanterns";
-    let words = "private invented wording";
-    let preview = check(&engine, doi, words, None).unwrap();
-    assert!(preview.message.contains(doi) && preview.message.contains("reader@example.org"));
-    assert!(!preview.message.contains(words));
-    let FreeCopyOutcome::Preview { confirm } = preview.outcome else {
-        panic!()
-    };
-    let yes = Some(confirm.as_str());
-    assert!(check(&engine.for_ai_app(), doi, words, yes).is_err());
-    assert!(check(&engine, "not a DOI", words, yes).is_err());
-    assert!(check(&engine, doi, "  ", yes).is_err());
-    assert!(check(&engine, doi, &"a".repeat(1025), yes).is_err());
-    for (doi, quote) in [(doi, "changed"), ("10.5555/other", words)] {
-        assert!(matches!(
-            check(&engine, doi, quote, yes).unwrap().outcome,
-            FreeCopyOutcome::Preview { .. }
-        ));
-    }
-    let path = folder.path().join("settings.json");
-    let settings = std::fs::read_to_string(&path).unwrap();
-    let mut pinned = unpaywall_ready(&engine, &cancel).unwrap().http;
-    pinned.pin_unpaywall_email().unwrap();
-    std::fs::write(&path, settings.replace("reader@", "another@")).unwrap();
-    assert!(
-        pinned
-            .download(&Url::parse("https://example.invalid/lanterns.pdf").unwrap())
-            .is_err()
-    );
-    assert_eq!(
-        lookup_unpaywall::check(&pinned, doi.into()).status,
-        OpenAccessStatus::CouldNotCheck
-    );
-    assert!(matches!(
-        check(&engine, doi, words, yes).unwrap().outcome,
-        FreeCopyOutcome::Preview { .. }
-    ));
-    std::fs::write(
-        &path,
-        r#"{"online_actions":true,"online_services":["crossref"],"unpaywall_email":"reader@example.org"}"#,
-    )
-    .unwrap();
-    assert!(check(&engine, doi, words, yes).is_err());
-    cancel.cancel();
-    assert!(check(&engine, doi, words, yes).is_err());
-    assert!(server.requests.lock().unwrap().is_empty());
-}
-
-#[cfg(unix)]
-#[test]
-fn free_copy_quote_uses_only_the_doi_and_discards_the_pdf() {
-    use ibis_core::contract::Language;
-    use std::os::unix::fs::PermissionsExt;
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let program = folder.path().join("invented-ibis");
-    let words = "private silver lighthouse";
-    let read = json!({"read": {"pages": 2, "labels": ["35", "36"], "text": ["A private silver", "lighthouse stood."]}});
-    std::fs::write(
-        &program,
-        format!("#!/bin/sh\ngrep -q 'invented lanterns' || exit 1\nprintf '%s' '{read}'\n"),
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let engine = server
-        .engine(folder.path(), true)
-        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
-    let check = |doi: &str, token: Option<&str>| {
-        engine
-            .check_free_copy(doi, words, token, Some(Language::English), &Cancellation::default())
-            .unwrap()
-    };
-    for (doi, expected) in [
-        (
-            "10.5555/lanterns",
-            FreeCopyOutcome::Found {
-                pages: Some("35–36".into()),
-            },
-        ),
-        ("10.5555/gated", FreeCopyOutcome::Unchecked),
-        ("10.5555/missing", FreeCopyOutcome::NoCopy),
-    ] {
-        let FreeCopyOutcome::Preview { confirm } = check(doi, None).outcome else {
-            panic!()
-        };
-        let answer = check(doi, Some(confirm.as_str()));
-        assert_eq!(answer.outcome, expected);
-        assert!(!json!(answer).to_string().contains("private"));
-        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
-    }
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), 5);
-    assert!(
-        requests[0]
-            .line
-            .contains("/v2/10.5555/lanterns?email=reader%40example.org")
-    );
-    assert!(requests[1].line.starts_with("GET /lanterns.pdf "));
-    for request in requests.iter() {
-        assert!(request.body.is_empty());
-        assert!(!format!("{request:?}").to_lowercase().contains("private"));
     }
 }
 

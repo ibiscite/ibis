@@ -856,12 +856,8 @@ final class EngineClientTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.settings.path))
 
         let capture = PickerCapturePolicyRequest(app: "com.apple.TextEdit", identity: nil)
-        do {
-            _ = try await picker.requestPickerCapturePolicy(capture)
-            XCTFail("An active practice connection must refuse ordinary capture.")
-        } catch let error as EngineClient.Rejected {
-            XCTAssertEqual(error.code, -32601)
-        }
+        // The next opening asks this first, on the connection practice used.
+        _ = try await picker.requestPickerCapturePolicy(capture)
         let resuming = PickerOpenRequest(app: capture.app, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
                                          presentation: nil, reload: nil, resume: true, site: nil, summoned: false, writerToken: nil)
         let empty = try await picker.openWhenRead(resuming)

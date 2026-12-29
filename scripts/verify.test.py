@@ -21,6 +21,23 @@ def ran(filter, test):
 
 
 class Selection(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "Linux shell tool selection")
+    def test_new_gtk_alone_cannot_run_the_linux_app(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, body in {
+                "uname": "echo Linux",
+                "pkg-config": 'case "$*" in *libadwaita-1*) exit 1 ;; esac',
+                "docker": "exit 1",
+                "cargo": "exit 1",
+            }.items():
+                tool = Path(folder) / name
+                tool.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
+                tool.chmod(0o755)
+            env = dict(os.environ, CI="1", PATH=folder + os.pathsep + os.environ["PATH"])
+            result = subprocess.run(["bash", "scripts/dev.sh", "run"], cwd=verify.ROOT,
+                                    env=env, capture_output=True, text=True)
+            self.assertIn("No display in the container", result.stderr)
+
     @unittest.skipIf(os.name == "nt", "The release checks run in Bash on Linux")
     def test_release_jobs_together_run_the_local_checks_once(self):
         workflow = (verify.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")

@@ -49,7 +49,7 @@ final class DemoTests: XCTestCase {
                 try await eventually { store.catalog != nil && store.settled }
                 store.type("zzqxv")
                 store.type("turing")
-                try await eventually {
+                try await eventually(details: "The Demo never offered the work in \(tab.id).") {
                     store.settled && store.scene?.main != nil && store.references.contains { $0.title.localizedCaseInsensitiveContains("Computing Machinery") }
                 }
                 store.pressButton(try XCTUnwrap(store.scene?.main))

@@ -38,7 +38,7 @@ final class SceneDriver: ObservableObject {
     var settled: Bool { scene?.searching == false && scene?.field.typed == typed }
     var isDelivering: Bool { writing || scene?.citation?.writing == true }
     var canRestartForUpdate: Bool {
-        !isDelivering && !libraryComing && (request == nil || settled) && citation.isEmpty
+        !isDelivering && !libraryComing && !openingNow && (request == nil || settled) && citation.isEmpty
             && scene?.marked == nil && (window?.field.stringValue.isEmpty ?? true)
     }
     private var writing = false
@@ -63,6 +63,7 @@ final class SceneDriver: ObservableObject {
     private var received = Set<DeliveryId>()
     private var drags: [String: AsyncStream<PickerDragResult>.Continuation] = [:]
     private var opening: Task<Void, Never>?
+    private var openingNow = false
     private var listener: Task<Void, Never>?
     private(set) var openingGeneration: UInt64 = 0
     private(set) var dismissal: Task<Void, Never>?
@@ -137,7 +138,9 @@ final class SceneDriver: ObservableObject {
         received.removeAll()
         let generation = openingGeneration
         let previous = dismissal
+        openingNow = true
         opening = Task {
+            defer { if generation == openingGeneration { openingNow = false } }
             await previous?.value
             guard generation == openingGeneration else { return }
             var offer: PickerDocument? = reload ? request?.presentation?.document : nil
@@ -485,7 +488,8 @@ final class SceneDriver: ObservableObject {
         let generation = openingGeneration
         guard let window, window.isVisible, !window.composing, grant.before == nil else { return (.stopped, nil) }
         if let writeCitation, window.word == nil {
-            return (writeCitation(grant) == 0 ? .writeFailed : .pasteSent, nil)
+            guard writeCitation(grant) != 0 else { return (.writeFailed, nil) }
+            return (grant.action == .paste ? .pasteSent : .copied(reason: nil), nil)
         }
         if writeCitation != nil && grant.word == nil { return (.stopped, nil) }
         let target = window.target

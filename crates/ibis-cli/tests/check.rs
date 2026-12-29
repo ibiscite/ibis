@@ -357,6 +357,9 @@ fn a_partial_bibliography_checks_readable_files_and_names_the_rest() {
 
 #[test]
 fn free_copy_quote_cli_previews_stdin_and_never_echoes_it() {
+    if ibis_engine::abilities::find("free-copy").is_none() {
+        return;
+    }
     let project = Project::new();
     let settings = project.home.config_dir().join(ibis_engine::settings::PROFILE);
     std::fs::create_dir_all(&settings).unwrap();

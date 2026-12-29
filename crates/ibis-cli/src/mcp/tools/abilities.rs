@@ -11,6 +11,16 @@ pub(super) static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     let offered = ibis_engine::abilities::ALL.iter();
     offered
         .filter_map(|ability| {
+            if let Some(lookup) = &ability.lookup {
+                return Some(Tool {
+                    name: ability.id.replace('-', "_").leak(),
+                    title: lookup.title,
+                    description: lookup.description,
+                    input: || json!({}),
+                    output: lookup.output,
+                    answer: Answer::Link(ability),
+                });
+            }
             Some(Tool {
                 name: ability.id.replace('-', "_").leak(),
                 title: ability.docs,
@@ -29,8 +39,9 @@ pub(super) fn input(ability: &Ability) -> Value {
         let (name, takes) = match takes {
             // Only a person can send something.
             Takes::Pack => continue,
+            Takes::Link => ("url", json!({"type": "string"})),
             // An app never gets a file: no ability that takes one is `for_apps`.
-            Takes::Document => continue,
+            Takes::Document | Takes::Quotation => continue,
             Takes::Project => (
                 "project",
                 json!({"type":"string","minLength":1,"maxLength":80,"description":"A name from projects in libraries."}),
@@ -104,4 +115,19 @@ pub(super) fn asked(asked: &Asked) -> Value {
         "addition":asked.addition, "status":asked.status, "title":asked.title,
         "message":ibis_engine::catalogue::text(message, None, &[]), "provenance":PROVENANCE
     })
+}
+
+#[test]
+fn link_tools_accept_only_the_url_and_never_a_publication_flag() {
+    for tool in TOOLS.iter().filter(|tool| matches!(tool.answer, Answer::Link(_))) {
+        let schema = tool.input();
+        let request = json!({"url": "https://example.invalid/paper"});
+        let fields = request.as_object().unwrap();
+        assert!(known(fields, &schema, tool.name).is_ok());
+        for key in ["save", "publish", "yes", "document", "items"] {
+            let mut with_extra = fields.clone();
+            with_extra.insert(key.into(), json!(true));
+            assert!(known(&with_extra, &schema, tool.name).is_err());
+        }
+    }
 }

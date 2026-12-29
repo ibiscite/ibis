@@ -125,42 +125,6 @@ public sealed partial class IbisWindow
         Citations.Children.Add(submit);
     }
 
-    /// Page corrections to tick one by one, and the copy that gets the ticked ones.
-    private void DrawCorrections(HomeCorrections corrections)
-    {
-        var title = ReviewText(corrections.Title);
-        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
-        Citations.Children.Add(title);
-        var save = new Button
-        {
-            Content = corrections.Save,
-            IsEnabled = false,
-            Style = (Style)Application.Current.Resources["AccentButtonStyle"],
-        };
-        var boxes = new List<(string Id, CheckBox Box)>();
-        foreach (var row in corrections.Rows)
-        {
-            var text = $"{row.Text}\n\u2212 {row.Line.Before}\n+ {row.Line.After}\n{row.Location}";
-            var box = new CheckBox { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } };
-            AutomationProperties.SetAutomationId(box, "HomeCorrection-" + row.Id);
-            AutomationProperties.SetName(box, text);
-            box.Checked += (_, _) => save.IsEnabled = true;
-            box.Unchecked += (_, _) => save.IsEnabled = boxes.Any(other => other.Box.IsChecked == true);
-            boxes.Add((row.Id, box));
-            Citations.Children.Add(box);
-        }
-        AutomationProperties.SetAutomationId(save, "HomeCorrections-save");
-        AutomationProperties.SetHelpText(save, corrections.Help);
-        ToolTipService.SetToolTip(save, corrections.Help);
-        save.Click += async (_, _) =>
-        {
-            var chosen = boxes.Where(row => row.Box.IsChecked == true).Select(row => row.Id).ToArray();
-            await SaveAsync(corrections.File, corrections.Save, (path, replace) =>
-                new HomeWorkSaveCorrections(Chosen: chosen, Destination: path, Offer: corrections.Offer, Replace: replace));
-        };
-        Citations.Children.Add(save);
-    }
-
     private HomeReport? shownReport;
     private int? shownFinding;
 

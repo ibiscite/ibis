@@ -91,7 +91,7 @@ fn answers(home: &Home, images: bool) -> (BTreeMap<&'static str, Value>, Value) 
         use Method::*;
         let case = match method {
             // These require online services.
-            RetractionCheck | OpenAccess | SuggestNames | DeadLinkCheck | ArchiveLink => continue,
+            RetractionCheck | OpenAccess | SuggestNames | DeadLinkCheck => continue,
             // Zotero desktop, the private choices request and the shared ability transport.
             ZoteroLink | Choices | Ability => continue,
             Libraries => "libraries",

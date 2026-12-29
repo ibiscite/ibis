@@ -20,11 +20,6 @@ pub(super) const TOOLS: &[Tool] = &[
         ..tool::<methods::DeadLinkCheck>("dead_link_check", "Check web links")
     },
     Tool {
-        description: "Find an existing Wayback snapshot for a public URL.",
-        input: archive_input,
-        ..tool::<methods::ArchiveLink>("archive_link", "Find a Wayback snapshot")
-    },
-    Tool {
         description: "Find a free, legal copy with Unpaywall for one DOI, or for the works of a manuscript, .bib file or library.",
         input: doi_input,
         ..tool::<methods::OpenAccess>("open_access", "Find a free copy with Unpaywall")
@@ -46,10 +41,6 @@ const fn tool<M: Row>(name: &'static str, title: &'static str) -> Tool {
         name,
         ..action::<M>(title, None)
     }
-}
-
-fn archive_input() -> Value {
-    restricted(Method::ArchiveLink, &["url"])
 }
 
 fn lookup_input() -> Value {

@@ -61,12 +61,13 @@ enum Answer {
     ProposesEdit(SessionTool),
     Lists(SessionTool),
     Ability(&'static ibis_engine::abilities::Ability),
+    Link(&'static ibis_engine::abilities::Ability),
 }
 
 impl Tool {
     fn input(&self) -> Value {
         match self.answer {
-            Answer::Ability(ability) => abilities::input(ability),
+            Answer::Ability(ability) | Answer::Link(ability) => abilities::input(ability),
             _ => (self.input)(),
         }
     }
@@ -227,7 +228,7 @@ fn entry(tool: &Tool, online: bool, searches: bool) -> Value {
         "readOnlyHint": !writes && !matches!(tool.answer, Answer::Action(Method::IndexPdfs, _)),
         "destructiveHint": false,
         "idempotentHint": !writes,
-        "openWorldHint": matches!(tool.answer, Answer::Adds(_))
+        "openWorldHint": matches!(tool.answer, Answer::Adds(_)) || online && matches!(tool.answer, Answer::Link(_))
             || matches!(tool.answer, Answer::Action(method, _) if online && method.network() == Network::OptIn),
     });
     let mut input = plain_input(tool.input());
@@ -273,7 +274,10 @@ fn outline(schema: Value) -> Value {
 
 /// Clients can validate either a successful answer or the required recovery data.
 fn output_schema(tool: &Tool) -> Value {
-    let mut success = (tool.output)();
+    let mut success = match tool.answer {
+        Answer::Link(_) => outline((tool.output)()),
+        _ => (tool.output)(),
+    };
     if tool.name != "cite" {
         success["properties"]["guidance"] = json!({"type":"string"});
     }
@@ -441,6 +445,7 @@ fn grants<'a>(
                 let Some(access) = spec.agent else { return Ok(false) };
                 access
             }
+            Answer::Link(_) => AgentAccess::Online,
             Answer::AttachmentFile => AgentAccess::Attachments,
             Answer::Adds(_) | Answer::Ability(_) | Answer::Lists(_) if session.access_path().is_none() => {
                 return Err(Refusal::bad(ToolProblem::Writes, &[]));
@@ -642,7 +647,8 @@ pub(super) fn tool_error(
 /// gets an engine without libraries, and an online check takes one given value.
 /// Whatever the engine passes on, it treats its paths as the app's.
 fn reach(engine: &Engine, searches: bool, tool: &Tool, arguments: &Value) -> Result<Engine, Refusal> {
-    let online = matches!(tool.answer, Answer::Action(method, _)
+    let online = matches!(tool.answer, Answer::Link(_))
+        || matches!(tool.answer, Answer::Action(method, _)
         if method.action().and_then(|id| id.spec().agent) == Some(AgentAccess::Online));
     // `permissions` refuses the other tools without search.
     if !online || searches {
@@ -671,7 +677,7 @@ fn answer(
     known(fields, &tool.input(), tool.name)?;
     let reads_library = match tool.answer {
         Answer::Action(Method::Cite, _) => !fields.contains_key("records"),
-        Answer::Action(Method::Verify, _) | Answer::Lists(_) => false,
+        Answer::Action(Method::Verify, _) | Answer::Lists(_) | Answer::Link(_) => false,
         Answer::Action(method, _) => method.needs() != Needs::Nothing,
         Answer::Adds(_)
         | Answer::Ability(_)
@@ -688,6 +694,13 @@ fn answer(
         }
     }
     let mut data = match tool.answer {
+        Answer::Link(ability) => {
+            let url = fields
+                .get("url")
+                .and_then(Value::as_str)
+                .ok_or_else(|| Refusal::bad(ToolProblem::Arguments, &[]))?;
+            return Ok(engine.lookup_link(ability, url, cancel)?);
+        }
         Answer::Action(method, None) => {
             let id = method.action().ok_or(EngineError::new(ErrorCode::Usage))?;
             let params = if let Some(target) = online::target(method, fields)? {

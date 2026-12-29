@@ -184,6 +184,7 @@ impl Row {
             }),
             title: Some(self.title.clone()),
             details: said(&self.reason).into_iter().collect(),
+            line: None,
             input: self.needs_title.then(|| CardInput {
                 label: words.get("home-local-title"),
                 value: self.draft.clone(),
@@ -1489,23 +1490,22 @@ impl Proposal {
         &mut self,
         words: Words,
         index: usize,
-        open: bool,
+        on: Option<bool>,
         typed: &[CardTyped],
     ) -> Option<HomeCard> {
         let next = crate::home::offers::revision().ok()?;
         let row = self.review.rows.get_mut(index)?;
-        if open {
-            row.open = !row.open;
+        if let Some(on) = on {
+            if row.state == State::Blocked {
+                return None;
+            }
+            row.state = if on { State::Ticked } else { State::Unticked };
         } else {
-            row.state = match row.state {
-                State::Ticked => State::Unticked,
-                State::Unticked => State::Ticked,
-                State::Blocked => return None,
-            };
+            row.open = !row.open;
         }
         self.review.revision = next;
         self.typed(typed);
-        Some(self.card(words, (!open).then_some(index)))
+        Some(self.card(words, on.map(|_| index)))
     }
 
     /// Keep what was typed, whatever the answer to it is.
