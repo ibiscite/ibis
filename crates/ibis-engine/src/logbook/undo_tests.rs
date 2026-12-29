@@ -158,10 +158,30 @@ fn binary_signatures_and_nonletters_are_not_unmarked_drafts() {
         ("index", b"SQLite format 3\0a\0b".as_slice()),
         ("finder", b"\0\0\0\x01Bud1\0a\0b"),
         ("image", b"\x89PNG\r\n\x1a\n\0a\0b"),
+        ("elf", b"\x7fELF\0a\0b"),
+        ("program", b"\xcf\xfa\xed\xfe\0a\0b"),
+        ("universal", b"\xca\xfe\xba\xbe\0a\0b"),
+        ("data", b"<stata_dta><header>\0a\0b"),
+        ("sheet", b"PK\x03\x04\0a\0b"),
+        ("object", b"X\n\0\0\0\x03\0a\0b"),
+        ("font", b"OTTO\0a\0b"),
+        ("module", b"\xa7\r\r\n\0\0\0\0\0a\0b"),
         ("numbers", b"\0!\0?\x001\x002"),
     ] {
         fs::write(p.path.with_file_name(name), bytes).unwrap();
     }
+    let mut pe = [0; 72];
+    pe[..2].copy_from_slice(b"MZ");
+    pe[60] = 64;
+    pe[64..].copy_from_slice(b"PE\0\0\0a\0b");
+    let program = p.path.with_file_name("large");
+    fs::write(&program, pe).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(program)
+        .unwrap()
+        .set_len(20 << 20)
+        .unwrap();
     assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
 }
 

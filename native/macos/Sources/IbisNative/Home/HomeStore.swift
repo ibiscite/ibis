@@ -98,7 +98,7 @@ final class HomeStore: ObservableObject {
     @Published private var notice: LibraryNotice?
     var libraryNotice: LibraryNotice? {
         get { notice }
-        set { if notice?.problem != true || newValue?.problem == true { notice = newValue } }
+        set { if notice?.problem != true || newValue != nil { notice = newValue } }
     }
 
     var filterValue: String { library?.scope ?? "" }

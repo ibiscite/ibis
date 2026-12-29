@@ -365,6 +365,25 @@ fn binary_format(bytes: &[u8]) -> bool {
     const HEADERS: &[&[u8]] = &[
         b"\0\0\0\x01Bud1",
         b"bplist00",
+        b"\x7fELF",
+        b"\xfe\xed\xfa\xce",
+        b"\xce\xfa\xed\xfe",
+        b"\xfe\xed\xfa\xcf",
+        b"\xcf\xfa\xed\xfe",
+        b"\xca\xfe\xba\xbe", // Universal binaries and Java classes.
+        b"\xbe\xba\xfe\xca",
+        b"\xca\xfe\xba\xbf",
+        b"\xbf\xba\xfe\xca",
+        b"OTTO",
+        b"ttcf",
+        b"wOFF",
+        b"wOF2",
+        b"\0\x01\0\0",
+        b"<stata_dta><header>",
+        b"X\n\0\0\0\x02",
+        b"X\n\0\0\0\x03",
+        b"BZh",
+        b"\xfd7zXZ\0",
         b"SQLite format 3\0",
         b"\x89PNG\r\n\x1a\n",
         b"\xff\xd8\xff",
@@ -379,7 +398,13 @@ fn binary_format(bytes: &[u8]) -> bool {
         b"7z\xbc\xaf\x27\x1c",
         b"Rar!\x1a\x07",
     ];
+    let pe = || {
+        let offset = u32::from_le_bytes(bytes.get(60..64)?.try_into().ok()?) as usize;
+        Some(offset >= 64 && bytes.get(offset..)?.starts_with(b"PE\0\0"))
+    };
     HEADERS.iter().any(|header| bytes.starts_with(header))
+        || bytes.starts_with(b"MZ") && pe() == Some(true)
+        || matches!(bytes, [_, 0x0c..=0x0e, 13, 10, 0..=3, 0, 0, 0, ..]) // Python bytecode.
         || bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")
         || bytes.get(4..8) == Some(b"ftyp")
         || bytes.starts_with(b"BM") && bytes.get(6..10) == Some(&[0; 4])
@@ -387,11 +412,23 @@ fn binary_format(bytes: &[u8]) -> bool {
 
 /// A text of a kind Ibis can't scan: a key in it can be a citation or not.
 fn other(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Said> {
-    let bytes = document::read(path, MAX_TEXT_BYTES as u64, Arc::new(stop.clone())).ok()?;
+    use ibis_sources::zotero_local::closed::with_local_file;
+    use std::io::Read;
+
+    // Programs can be much larger than the biggest draft we can read.
+    let bytes = with_local_file(path, Arc::new(stop.clone()), document::READ_BUDGET, |file| {
+        let mut bytes = Vec::new();
+        let mut input = file.take(MAX_TEXT_BYTES as u64 + 1);
+        input.by_ref().take(65536).read_to_end(&mut bytes).ok()?;
+        if binary_format(&bytes) {
+            return Some(Vec::new());
+        }
+        input.read_to_end(&mut bytes).ok()?;
+        (bytes.len() <= MAX_TEXT_BYTES).then_some(bytes)
+    })
+    .ok()???;
     let marked = matches!(bytes.get(..2), Some([0xff, 0xfe] | [0xfe, 0xff]));
-    let said = if binary_format(&bytes) {
-        String::new()
-    } else if !marked && bytes.contains(&0) {
+    let said = if !marked && bytes.contains(&0) {
         // Alternating zeros alone are common in binary data. A letter
         // beside one more code unit can be part of an unmarked draft.
         if bytes.windows(4).any(|s| {

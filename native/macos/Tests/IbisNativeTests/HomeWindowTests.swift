@@ -246,8 +246,9 @@ final class HomeWindowTests: XCTestCase {
 
         store.libraryNotice = .init(text: "Missing PDF", problem: true)
         store.libraryNotice = nil
-        store.libraryNotice = .init(text: "Copied")
         XCTAssertEqual(store.libraryAnnouncement, "Missing PDF")
+        store.libraryNotice = .init(text: "Copied")
+        XCTAssertEqual(store.libraryAnnouncement, "Copied")
         store.dismissLibraryNotice()
         XCTAssertNil(store.libraryNotice)
     }
