@@ -120,10 +120,10 @@ const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo 
     read-page-photo respond-to-notice dismiss-notice open-ibis-window reload cited-since-opening larger-text smaller-text \
     reset-text-size larger-picker keep-open reset-position actions practice allow-paste allow-file-access library \
     document:choose-document document:acknowledge-pack document:acknowledge-share document:library-change library:merge-details \
-    picker/hello changes/subscribe picker/capture-policy picker/place library/open library/watch picker/practice-open \
+    picker/hello changes/subscribe picker/capture-policy picker/place library/open picker/practice-open \
     picker/practice picker/practice-paper welcome/step picker/act picker/format picker/why-format picker/drag picker/delivery-receipt picker/pick write/lookup \
     preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close \
-    preview/cancel preview/keys preview/words settings/watch settings/licences system/action \
+    preview/cancel preview/keys preview/words settings/licences system/action \
     system/spotlight-change system/shortcuts-change app/updates home/model home/start home/cancel";
 
 /// Every name a contract enum has on the wire.

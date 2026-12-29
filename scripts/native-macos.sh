@@ -144,10 +144,6 @@ if [[ "$mode" == package ]]; then
   app="$bundle/macos/Ibis.app"
   swift_package+=(--scratch-path "$scratch")
   swift_build=("${swift_package[@]}" --configuration release --triple "$arch-apple-macosx$deployment")
-  build_mark="$CARGO_TARGET_DIR/native-macos/$target/build"
-  mkdir -p "$(dirname "$build_mark")"
-  printf '\nIbis-Build: %s\n' "$IBIS_VERSION" > "$build_mark"
-  link_sdk+=(-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __ibis_build -Xlinker "$build_mark")
 fi
 export IBIS_NATIVE_RUST_ARCHIVE="$rust_bin/libibis_native_ffi.a"
 if [[ ${CI+x} ]]; then export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"; fi
@@ -159,10 +155,10 @@ if [[ "$replay_shell_replies" == false ]]; then
   if [[ $mode != package ]]; then cargo fetch --locked; fi
   bash scripts/serial.sh cargo build --locked -p ibis -p ibis-native-ffi -p ibis-gen ${rust_build[@]+"${rust_build[@]}"}
   node scripts/gen.mjs --native "$rust_bin/ibis-gen"
-  # SwiftPM treats both files as linker flags, so it cannot see their contents
-  # change. Remove only what links them, the app and the test bundle, so those
+  # SwiftPM treats the archive as a linker flag, so it cannot see its contents
+  # change. Remove only what links it, the app and the test bundle, so those
   # relink and the compiled Swift is kept.
-  fingerprint=$(shasum -a 256 "$IBIS_NATIVE_RUST_ARCHIVE" ${build_mark:+"$build_mark"})
+  fingerprint=$(shasum -a 256 "$IBIS_NATIVE_RUST_ARCHIVE")
   link_stamp="$scratch/ibis-link-inputs.sha256"
   if [[ ! -f "$link_stamp" || "$(cat "$link_stamp")" != "$fingerprint" ]]; then
     if [[ -d "$scratch" ]]; then

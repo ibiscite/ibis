@@ -71,7 +71,23 @@ const REVEAL_PDF: &str = match crate::SYSTEM {
     _ => "picker-row-reveal-pdf-linux",
 };
 
-fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<Item = (PickerRowAction, &'static str)> {
+/// Where a command stands: with the row's own, or in a named submenu.
+#[derive(Clone, Copy, PartialEq)]
+enum Menu {
+    Root,
+    Copy,
+    Files,
+}
+
+struct Offered {
+    id: PickerRowAction,
+    label: &'static str,
+    menu: Menu,
+}
+
+/// Every command a row can have, in its order. A new one is a line here and its effect in `run_row_action`.
+fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<Item = Offered> {
+    use Menu::{Copy, Files, Root};
     use PickerRowAction::*;
     let Offers {
         copy_citation,
@@ -88,59 +104,64 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
     } = offers;
     let has_link = link(record).is_some();
     [
-        (OpenPreview, "preview-open", pdf),
-        (Highlights, "picker-row-highlights", zotero),
+        (OpenPreview, "preview-open", Root, pdf),
+        (Highlights, "picker-row-highlights", Root, zotero),
         (
             OpenAtPage,
             command(PickerActionId::OpenAtPage).label,
+            Root,
             pdf && page.is_some(),
         ),
-        (OpenAtTimestamp, "picker-row-open-at-timestamp", timestamp),
-        (OpenLink, "picker-row-open-link", has_link),
-        (CopyCitation, crate::keys::label_id(PickerActionId::Copy), copy_citation),
-        (CopyEntry, "picker-copy-entry", true),
-        (CopyKey, "picker-native-copy-key", row.citation_key.is_some()),
+        (OpenAtTimestamp, "picker-row-open-at-timestamp", Root, timestamp),
+        (OpenLink, "picker-row-open-link", Root, has_link),
+        (
+            CopyCitation,
+            crate::keys::label_id(PickerActionId::Copy),
+            Copy,
+            copy_citation,
+        ),
+        (CopyEntry, "picker-copy-entry", Copy, true),
+        (CopyKey, "picker-native-copy-key", Copy, row.citation_key.is_some()),
         (
             CopyDoi,
             "picker-row-copy-doi",
+            Copy,
             ibis_core::identifier::record_doi(record).is_some(),
         ),
-        (CopyLink, "picker-row-copy-link", has_link),
-        (CopyAtTimestamp, "picker-row-copy-at-timestamp", copy_timestamp),
-        (CopySelection, "picker-row-copy-selection", copy_selection),
-        (CopyAiQuestion, "picker-row-copy-ai-question", copy_ai_question),
-        (CopyBibtex, "picker-row-copy-bibtex", true),
-        (CopyRis, "picker-row-copy-ris", true),
-        (CopyCslJson, "picker-row-copy-csl-json", true),
-        (Attachments, "picker-row-attachments", attachments),
-        (OpenPdf, "picker-row-open-pdf", pdf),
-        (OpenPdfInZotero, "picker-row-open-pdf-in-zotero", pdf && zotero),
-        (QuickLookPdf, command(PickerActionId::QuickLookPdf).label, quick_look),
-        (SavePdfCopy, "picker-row-save-pdf-copy", pdf),
-        (RevealPdf, REVEAL_PDF, pdf),
-        (CopyPdfPath, "picker-row-copy-pdf-path", pdf),
-        (RevealInZotero, command(PickerActionId::RevealInZotero).label, zotero),
+        (CopyLink, "picker-row-copy-link", Copy, has_link),
+        (CopyAtTimestamp, "picker-row-copy-at-timestamp", Copy, copy_timestamp),
+        (CopySelection, "picker-row-copy-selection", Copy, copy_selection),
+        (CopyAiQuestion, "picker-row-copy-ai-question", Copy, copy_ai_question),
+        (CopyBibtex, "picker-row-copy-bibtex", Copy, true),
+        (CopyRis, "picker-row-copy-ris", Copy, true),
+        (CopyCslJson, "picker-row-copy-csl-json", Copy, true),
+        (Attachments, "picker-row-attachments", Files, attachments),
+        (OpenPdf, "picker-row-open-pdf", Files, pdf),
+        (OpenPdfInZotero, "picker-row-open-pdf-in-zotero", Files, pdf && zotero),
+        (
+            QuickLookPdf,
+            command(PickerActionId::QuickLookPdf).label,
+            Files,
+            quick_look,
+        ),
+        (SavePdfCopy, "picker-row-save-pdf-copy", Files, pdf),
+        (RevealPdf, REVEAL_PDF, Files, pdf),
+        (CopyPdfPath, "picker-row-copy-pdf-path", Files, pdf),
+        (
+            RevealInZotero,
+            command(PickerActionId::RevealInZotero).label,
+            Root,
+            zotero,
+        ),
         (
             ShowInBibdesk,
             "picker-row-show-in-bibdesk",
+            Root,
             bibdesk && row.citation_key.is_some(),
         ),
     ]
     .into_iter()
-    .filter_map(|(id, label, available)| available.then_some((id, label)))
-}
-
-fn submenu(id: PickerRowAction) -> Option<&'static str> {
-    use PickerRowAction::*;
-    match id {
-        CopyCitation | CopyEntry | CopyKey | CopyDoi | CopyLink | CopyAtTimestamp | CopyAiQuestion | CopyBibtex
-        | CopyRis | CopyCslJson | CopySelection => Some("picker-native-copy"),
-        Attachments | OpenPdf | OpenPdfInZotero | QuickLookPdf | SavePdfCopy | RevealPdf | CopyPdfPath => {
-            Some("picker-row-files")
-        }
-        OpenPreview | Highlights | OpenAtPage | OpenAtTimestamp | OpenLink | RevealInZotero | ShowInBibdesk
-        | AddLookupBibtex | AddLookupZotero | OpenFlagged => None,
-    }
+    .filter_map(|(id, label, menu, available)| available.then_some(Offered { id, label, menu }))
 }
 
 const SELECTION: &str = "selection";
@@ -421,7 +442,11 @@ impl PickerSession {
                     .iter()
                     .filter_map(|&id| {
                         let spec = command(id);
-                        lookup.and(spec.destination).map(|action| (action, spec.label))
+                        lookup.and(spec.destination).map(|id| Offered {
+                            id,
+                            label: spec.label,
+                            menu: Menu::Root,
+                        })
                     })
                     .chain(commands(
                         row,
@@ -440,16 +465,20 @@ impl PickerSession {
                             bibdesk: bibdesk && lookup.is_none(),
                         },
                     ))
-                    .filter(|(id, _)| self.row_allowed(&row.id, *id))
+                    .filter(|offered| self.row_allowed(&row.id, offered.id))
                     .collect::<Vec<_>>();
                 let mut groups = Vec::new();
-                for commands in commands.chunk_by(|a, b| submenu(a.0) == submenu(b.0)) {
-                    let key = submenu(commands[0].0);
+                for commands in commands.chunk_by(|a, b| a.menu == b.menu) {
+                    let key = match commands[0].menu {
+                        Menu::Root => None,
+                        Menu::Copy => Some("picker-native-copy"),
+                        Menu::Files => Some("picker-row-files"),
+                    };
                     groups.push(PickerRowGroup {
                         label: key.map(|label| crate::catalogue::say(self.language, label, &[])),
                         commands: commands
                             .iter()
-                            .map(|&(id, label)| PickerRowCommand {
+                            .map(|&Offered { id, label, .. }| PickerRowCommand {
                                 id,
                                 label: match (id, &recording, selection) {
                                     (PickerRowAction::CopySelection, _, Some(name)) => {
@@ -575,10 +604,7 @@ impl PickerSession {
             None
         };
         // Reading about a work is how one is chosen; taking it along is not.
-        let takes = matches!(
-            action,
-            CopyCitation | CopyKey | CopyDoi | CopyBibtex | CopyRis | CopyCslJson | CopyEntry | CopyAiQuestion
-        );
+        let takes = action.copies() && !matches!(action, CopyLink | CopyAtTimestamp);
         if takes && self.chooses_first(engine, Some(item))? {
             return Ok(self.state(engine));
         }
@@ -643,7 +669,7 @@ impl PickerSession {
                 super::super::flag(status.as_deref(), record, retracted, self.language)?.1
             });
             Some(page.ok_or(ErrorCode::NotFound)?)
-        } else if !commands(row, record, offers).any(|(id, _)| id == action) {
+        } else if !commands(row, record, offers).any(|offered| offered.id == action) {
             return Err(ErrorCode::BadInput.into());
         } else {
             None
@@ -852,11 +878,8 @@ impl PickerSession {
                         });
                         return Ok(state);
                     }
-                    Attachments | CopyCitation | OpenPreview | Highlights | OpenPdf | OpenPdfInZotero | OpenAtPage
-                    | OpenAtTimestamp | OpenLink | QuickLookPdf | RevealPdf | CopyPdfPath | SavePdfCopy
-                    | RevealInZotero | ShowInBibdesk | AddLookupBibtex | AddLookupZotero | OpenFlagged => {
-                        unreachable!()
-                    }
+                    // Run above: only a command that copies text gets here.
+                    _ => return Err(ErrorCode::Usage.into()),
                 }
                 .ok_or(ErrorCode::NotFound)?;
                 PickerEffect::Copy { text }

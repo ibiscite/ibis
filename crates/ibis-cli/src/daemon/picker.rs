@@ -6,7 +6,7 @@ use super::{
     Endpoint, FrameSize, Framed, Stream, decode as decode_frame, read_frame_by, read_started, remaining, send_value_by,
 };
 use crate::rpc;
-use ibis_core::contract::{ErrorCode, picker::DeliveryAck};
+use ibis_core::contract::{ErrorCode, events as changes, picker::DeliveryAck};
 use ibis_engine::picker::connection::{self, Connection, LibraryCompletion, Services, Turned};
 use ibis_engine::{Deadline, ShellMethod, Turn, protocol};
 use serde_json::Value;
@@ -131,10 +131,7 @@ impl Pipes {
         loop {
             match next(events, limit)? {
                 Event::Engine(_) if lost => {}
-                Event::Engine(Ok(Some(frame)))
-                    if frame.get("id").is_none()
-                        && matches!(frame["method"].as_str(), Some("ibis/libraryChanged" | "ibis/changed")) =>
-                {
+                Event::Engine(Ok(Some(frame))) if frame.get("id").is_none() && frame["method"] == "ibis/changed" => {
                     self.send(&frame, frame_limit(Instant::now(), limit))?;
                 }
                 event => return Ok(event),
@@ -316,9 +313,13 @@ fn serve(
     let mut start = None;
     while !draining.load(Ordering::Acquire) {
         for completion in deferred.drain(..) {
-            if let Some(opened) = picker.complete_library(completion) {
+            // Even while Word still writes: another library can be opened then.
+            if let Some(opening) = picker.complete_library(completion) {
+                let opened = changes::Event::Opened {
+                    opening: Arc::new(opening),
+                };
                 send(
-                    &crate::server::library_changed(serde_json::to_value(opened)?),
+                    &crate::server::changed(&opened),
                     lease.deadline(Instant::now(), Deadline::Read),
                 )?;
             }

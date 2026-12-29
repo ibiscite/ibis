@@ -6,15 +6,14 @@ import XCTest
 
 final class PickerNoticeTests: XCTestCase {
     @MainActor
-    func testCommandListAndKeysFollowTheCurrentNotice() async throws {
+    func testCommandListFollowsTheCurrentNotice() async throws {
         func checkCommand(_ command: PickerCommand, title: PickerWord, in store: PickerStore) throws {
-            let key = try XCTUnwrap(store.key(for: command))
             let name = PickerWords.text(title)
             XCTAssertEqual(store.title(command), name)
             let row = try XCTUnwrap(store.rows.first { $0.command == command })
             XCTAssertEqual(row.title, name)
-            XCTAssertEqual(store.action(command)?.keys.first.flatMap(PickerActionKey.init)?.glyph, key.glyph)
-            XCTAssertEqual(store.matchingAction(key.key, modifiers: key.modifiers), command)
+            // Notices are answered from the list or their buttons until someone sets a key.
+            XCTAssertNil(store.key(for: command))
         }
 
         let cases: [(NoticePrompt, PickerWord, PickerWord, PickerCommand)] = [
@@ -25,7 +24,7 @@ final class PickerNoticeTests: XCTestCase {
             let fixture = try Fixture()
             try fixture.identifyDaemon()
             let store = PickerStore(engine: fixture.client(), file: fixture.library)
-            store.pinnedDestination = ("Invented Writer", IbisPasted)
+            store.pinnedDestination = ("Invented Writer", .pasteSent)
             var accepted: [NoticePrompt] = []
             store.performNoticeOffer = { accepted.append($0) }
             defer { store.dismiss() }
@@ -42,8 +41,7 @@ final class PickerNoticeTests: XCTestCase {
             try checkCommand(.dismissNotice, title: dismissal, in: store)
             XCTAssertTrue(store.escape())
             try await eventually { !store.inPalette && store.settled }
-            let key = try XCTUnwrap(store.key(for: command))
-            XCTAssertTrue(store.run(try XCTUnwrap(store.matchingAction(key.key, modifiers: key.modifiers)), repeating: true))
+            XCTAssertTrue(store.run(command, repeating: true))
             XCTAssertEqual(store.engineNotice?.prompt, prompt)
             XCTAssertTrue(store.run(command))
             try await eventually { store.settled && store.engineNotice?.prompt != prompt }
@@ -61,7 +59,7 @@ final class PickerNoticeTests: XCTestCase {
     func testEveryReturnDoesWhatTheFooterSaid() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        var decision = IbisNoPermission
+        var decision = DeliveryEffect.copied(reason: .noPermission)
         var grants: [Bool] = []
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { grant in
             grants.append(grant.plan.action == .paste)
@@ -77,7 +75,7 @@ final class PickerNoticeTests: XCTestCase {
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
 
         // Access arrives after the footer said Copy; every clipboard write then fails.
-        decision = IbisPasted
+        decision = .pasteSent
         store.deliver()
         try await eventually { grants.count == 1 }
         // Return again the moment the first finishes, while the footer is still catching up.
@@ -111,7 +109,7 @@ final class PickerNoticeTests: XCTestCase {
             var response = reply.makeAsyncIterator()
             _ = await response.next()
             throw LinkError.changed
-        }, nativePasteDecision: { _, _ in IbisPasted })
+        }, nativePasteDecision: { _, _ in .pasteSent })
         defer {
             releaseReply.finish()
             store.dismiss()
@@ -152,7 +150,7 @@ final class PickerNoticeTests: XCTestCase {
         _ = try await client.changeSettings(.finishWelcome(place: .word, practiced: false))
         var shown: [PickerIntent] = []
         let store = PickerStore(engine: client, file: fixture.library, acknowledgeNoticeShown: { shown.append($0) })
-        store.pinnedDestination = ("Invented Writer", IbisCopyOnly)
+        store.pinnedDestination = ("Invented Writer", .copied(reason: .copyOnly))
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -176,7 +174,7 @@ final class PickerNoticeTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("Invented Writer", IbisPasted)
+        store.pinnedDestination = ("Invented Writer", .pasteSent)
         defer { store.dismiss() }
         store.offerUpdate(true)
         store.present(app: fixture.opening.app)
@@ -206,7 +204,7 @@ final class PickerNoticeTests: XCTestCase {
         var clipboardWorks = false
         func launch() -> PickerStore {
             let store = PickerStore(engine: fixture.client(), file: fixture.library)
-            store.pinnedDestination = ("Invented Writer", IbisPasted)
+            store.pinnedDestination = ("Invented Writer", .pasteSent)
             store.copyCrashReport = { copies.append($0.url); return clipboardWorks }
             return store
         }
@@ -253,7 +251,7 @@ final class PickerNoticeTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("Invented Writer", IbisPasted)
+        store.pinnedDestination = ("Invented Writer", .pasteSent)
         store.offerNotices([.openAtLogin], completedDeliveries: 3)
         var accepted: [NoticePrompt] = []
         store.performNoticeOffer = { accepted.append($0) }

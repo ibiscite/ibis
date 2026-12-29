@@ -338,6 +338,14 @@ impl PickerSession {
         screen.scopes.get(index).cloned()
     }
 
+    /// The shelf changed without an edit. A press on a screen from before it cites nothing.
+    pub(in crate::picker) fn shelf_changed(&mut self) {
+        self.held_return = None;
+        for screen in &mut self.shown {
+            screen.shelf_changed = true;
+        }
+    }
+
     pub(super) fn note_shown(&mut self, state: &PickerState, pending: Pending, placeholder: Option<Placeholder>) {
         // Only a reload can withdraw a shelf entry without an edit. A press
         // made before or during that read must wait for the changed shelf.
@@ -345,10 +353,7 @@ impl PickerSession {
             && let Some(before) = self.reloading_shelf.take()
             && before.iter().ne(self.added.iter().map(|entry| &entry.row.cite))
         {
-            self.held_return = None;
-            for screen in &mut self.shown {
-                screen.shelf_changed = true;
-            }
+            self.shelf_changed();
         }
         if self.shown.len() == SHOWN {
             self.shown.pop_front();

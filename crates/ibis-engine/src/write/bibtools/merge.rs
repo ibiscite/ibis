@@ -114,7 +114,6 @@ pub struct MergeReview {
     pub(crate) definitions_only: bool,
     pub suggest_documents: bool,
     pub text: Option<TextChange>,
-    pub undo_label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -688,7 +687,6 @@ pub(super) fn plan(
         separate_notes: BTreeMap::new(),
         suggest_documents: false,
         text: None,
-        undo_label: words("picker-undo", &[]),
     };
     plan.separate = merged.separate;
     for keys in &plan.separate {
