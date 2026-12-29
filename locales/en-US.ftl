@@ -831,6 +831,7 @@ settings-preview-panel-words = preview panel citation bibliography peek quick lo
 settings-file = Settings file
 settings-file-line = Every setting lives in one text file you can edit.
 settings-file-open = Open Settings File
+settings-file-launch-failed = Ibis couldn’t open the settings file. Open it in a text editor at this location.
 settings-file-unreadable = Ibis can’t use this file until it’s mended: { $reason }
 settings-file-unknown = Ibis doesn’t use these settings, so it leaves them as they are: { $names }.
 settings-file-sync-copies = A sync service made a copy of this file: { $names }. Ibis uses only settings.json. Check the copy for changes you want, then delete it.
@@ -888,6 +889,7 @@ settings-library-reload-line = Read the latest references from your library.
 settings-zotero-profile = Zotero profile
 settings-zotero-profile-line = Choose the library Ibis reads when Zotero is closed.
 settings-zotero-profile-default = Ask when needed
+settings-zotero-profiles-unavailable = Ibis couldn’t find or read local Zotero profiles. Check that Zotero is installed and has been opened once.
 settings-zotero-groups = Zotero libraries and groups
 settings-zotero-groups-line = Choose which Zotero libraries to search.
 settings-zotero-personal = My Library
@@ -1749,6 +1751,7 @@ row-item-type =
         [dataset] Dataset
         [entry-dictionary] Entry
         [entry-encyclopedia] Entry
+        [legal_case] Legal case
         [manuscript] Manuscript
         [paper-conference] Paper
         [patent] Patent
@@ -2290,7 +2293,7 @@ settings-found-title = Found on This Computer
 settings-welcome-writing-title = Where do you write?
 settings-welcome-writing-word = Word
 settings-welcome-writing-word-line = For editable citations without the pane, turn on paste and Editable citations in Word. On Mac, allow Ibis to control Word.
-settings-welcome-writing-writer-line = Install the Ibis extension and restart LibreOffice to insert editable citations.
+settings-welcome-writing-writer-line = Use the Ibis menu in Writer to insert editable citations.
 settings-welcome-writing-google-docs = Google Docs
 settings-welcome-writing-anywhere-line = Finished text in your style, in any app. It stays as you put it in.
 settings-welcome-finish = Done
@@ -3999,6 +4002,8 @@ libreoffice-addon-kept-edited = You changed a citation or the bibliography by ha
 libreoffice-addon-restore-edited = You changed a citation or the bibliography by hand, so Ibis left it as it is. Replace your changes with what Ibis writes?
 libreoffice-addon-kept-held = Ibis left a citation or the bibliography as it is, because its text holds a change to accept or reject, a note or a picture. Deal with that first, then choose Update Citations.
 libreoffice-addon-copied = Some text looks like a citation but isn’t live, so Ibis left it as it is. LibreOffice pastes a copied citation as plain text. Where you want a live one, cite the reference again.
+libreoffice-addon-save-hidden = A citation is hidden or marked for deletion. Ibis left the citations and bibliography unchanged. Show the hidden text or accept or reject the deletion, then choose Update Citations.
+libreoffice-addon-save-stale = Ibis couldn’t update the citations and bibliography when you saved. The numbers may be out of date. Choose Update Citations to check them.
 libreoffice-addon-typed-none = No citations with author and year, and no placeholders like [cite: Rivera, marsh maps], found in the main text. Footnotes and endnotes aren’t searched.
 libreoffice-addon-mark-sure = The one clear match in your library
 libreoffice-addon-mark-doubt = Is this the work you meant?
