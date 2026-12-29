@@ -181,7 +181,10 @@ fn change(
             // Only an ordinary, complete refresh of the document's own records is safe at Save.
             let codes = request.fields.iter().map(|field| field.code.as_str());
             let prefs = ibis_engine::Field::document_preferences(request.app, request.prefs.as_deref(), codes);
-            if prefs.is_none_or(|(_, _, options)| options.delay_updates) || request.needs_library() {
+            if prefs.as_ref().is_some_and(|(_, _, options)| options.delay_updates) {
+                return Err(Problem::Refused("delayed".into()));
+            }
+            if prefs.is_none() || request.needs_library() {
                 return Err(Problem::Refused("cancelled".into()));
             }
         }
@@ -498,6 +501,7 @@ fn refusal(problem: &Problem) -> Value {
                     | "paragraph"
                     | "field-changed"
                     | "cancelled"
+                    | "delayed"
                     | "read-only"
                     | "no-citation"
                     | "citation-changed"

@@ -1811,6 +1811,7 @@ mod terminal_tests {
             }],
             yes: None,
             made: None,
+            claims: vec![],
         };
         let summary = change_summary(&shown);
         assert!(summary.starts_with("Add to Thesis\ntest\\u{2068}.bib\nreed is already there.\n"));

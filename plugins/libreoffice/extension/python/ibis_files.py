@@ -3,7 +3,6 @@
 a document is opened or saved (Jobs.xcu): a Word file's fields become Writer's
 marks in the open document, and are fields again in the Word file it saves."""
 
-from contextlib import suppress
 from html import unescape
 from itertools import count
 from pathlib import Path
@@ -20,6 +19,7 @@ from ibis_session import Lent, message_box, once, remember_list, run, update_lis
 from ibis_writer import Writer, from_word, has_marks, says_marks
 
 NAME = "org.ibiscite.ibis.Files"
+notices = {}  # Tell the person only after Writer has saved the file.
 lent = {}  # What each document has lent to the file being saved, by the document's id.
 
 
@@ -43,12 +43,27 @@ def shown(context, document):
     document.setModified(modified)
     if failed:
         message_box(context, document, WORDS["file-kept"])
+    else:
+        # Conversion restored the fields, but did not refresh the list.
+        remember_list(document)
 
 
 def before_save(context, document):
     # An unreadable document must not stop the save or its Word conversion.
-    with suppress(Exception):
-        update_list(document)
+    try:
+        reason = update_list(document)
+    except Exception:
+        reason = "save-stale"
+    if reason:
+        notices[document.RuntimeUID] = reason
+    else:
+        notices.pop(document.RuntimeUID, None)
+
+
+def report_save(context, document):
+    reason = notices.pop(document.RuntimeUID, None)
+    if reason and once(document, reason):
+        message_box(context, document, WORDS[reason])
 
 
 def saving(context, document):
@@ -96,7 +111,10 @@ def keep(document, losing):
 
 def saved(context, document, modified=False):
     held = lent.pop(document.RuntimeUID, None)
+    if modified:
+        notices.pop(document.RuntimeUID, None)
     if held is None:
+        report_save(context, document)
         # Said when the person chose the format too, but not for a file that came in it.
         if not modified and format_of(document) is None and has_marks(document) and once(document, "format-plain"):
             message_box(context, document, WORDS["format-plain"])
@@ -108,9 +126,11 @@ def saved(context, document, modified=False):
         message_box(context, document, WORDS["word-plain" if held.failed else "word-held"] + beside)
     elif unfinished:
         message_box(context, document, WORDS["unfinished"])
+    report_save(context, document)
 
 
 def saved_as(context, document):
+    report_save(context, document)
     # Only now is the new format known, so the file is written once more.
     kept = format_of(document)
     if kept == "word" and says_marks(document):

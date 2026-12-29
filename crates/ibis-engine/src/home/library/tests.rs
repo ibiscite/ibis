@@ -673,6 +673,25 @@ fn undo_leaves_what_was_edited_since() {
 }
 
 #[test]
+fn undo_never_treats_an_ordinary_add_in_another_library_as_a_project_addition() {
+    let mut page = Page::new("");
+    page.save(draft(&[("title", "Invented tide")]));
+    let change = page.all().undo.unwrap().change;
+    let before = page.text();
+    let other = page.path("other.bib");
+    std::fs::write(&other, "").unwrap();
+    page.settings(json!({
+        "schema_version": 2,
+        "library": {"bibtex": other},
+        "writings": [{"name":"Thesis", "format":"pandoc", "bibliography":page.path("library.bib")}]
+    }));
+    let mut reopened = Page::open(page.dir);
+    assert!(reopened.all().undo.is_none());
+    assert!(reopened.try_change(Undo { change }).is_err());
+    assert_eq!(reopened.text(), before);
+}
+
+#[test]
 fn undo_takes_back_the_change_it_names_and_no_newer_one() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented tide")]));

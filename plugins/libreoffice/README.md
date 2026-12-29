@@ -48,8 +48,11 @@ In Writer:
   details the document carries. With **Delay other updates** off, saving also
   updates an Ibis bibliography and citation numbers after you delete, move or
   put back citations Ibis has seen in this open document. One Undo reverses
-  that update. Use **Update Citations** for citations pasted from another
-  document or if Ibis was unavailable when you saved.
+  that update. The first save after opening checks the list again in case
+  an earlier update failed. If Ibis spots a plain-text copy, a hidden citation
+  or one marked for deletion, it leaves the numbers and list alone and tells
+  you after saving. Use **Update Citations** for live citations pasted from
+  another document.
 - **Ibis › Update from Current Library** first reads the library Ibis uses,
   such as Zotero, and brings its corrections into the document. A reference it
   no longer holds keeps the details in the document.

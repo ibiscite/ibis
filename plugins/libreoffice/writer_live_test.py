@@ -506,6 +506,123 @@ class WriterLiveTest(unittest.TestCase):
         self.type(" My last words.")
         self.command("add_bibliography")
 
+    def reopen(self, path):
+        self.document.close(True)
+        self.open(path.as_uri())
+        self.files.shown(self.context, self.document)
+
+    def test_save_never_redirects_a_plain_copy(self):
+        self.numbered_list()
+        path = self.save_as("copy.odt")
+        self.reopen(path)
+        self.view().gotoRange(self.mark(), False)
+        self.dispatch(".uno:Copy")
+        self.view().gotoRange(self.within(self.body, self.body.String.index("My last")), False)
+        self.dispatch(".uno:Paste")
+        self.assertEqual(len(self.names()), 2)
+        self.body.createTextCursorByRange(self.mark()).String = ""
+        before = self.body.String
+        self.assertIn("[1]My last", before)
+        self.said.clear()
+        self.save()
+        self.save()
+        self.assertEqual(self.body.String, before)
+        self.assertEqual(self.said, [self.words["copied"]])
+        self.reopen(path)
+        self.save()
+        self.assertEqual(self.body.String, before)
+
+    def test_save_retries_a_missed_refresh_after_reopening(self):
+        self.numbered_list()
+        path = self.save_as("retry.odt")
+        self.body.createTextCursorByRange(self.mark()).String = ""
+        self.said.clear()
+        with patch.object(self.session, "ibis_command", return_value=None):
+            self.save()
+            self.save()
+        self.assertEqual(self.mark().String, "[2]")
+        self.reopen(path)
+        self.within(self.body, 0).String = "Typed. "
+        self.save()
+        self.assertEqual(self.mark().String, "[1]")
+        self.assertNotIn("Lanterns", self.listed())
+        self.assertIn("Typed.", self.body.String)
+        self.assertEqual(self.said, [self.words["save-stale"]])
+        with patch.object(self.session, "save_plan") as plan:
+            self.save()
+            plan.assert_not_called()
+
+    def test_first_save_rechecks_a_list_converted_from_word(self):
+        self.numbered_list()
+        path = self.save_as("retry.docx")
+        self.body.createTextCursorByRange(self.mark()).String = ""
+        # Only the list refresh failed. The Word conversion still succeeded.
+        plan = self.session.save_plan
+        with patch.object(self.session, "save_plan",
+                          side_effect=lambda doc, cmd: None if cmd == "save" else plan(doc, cmd)):
+            self.assertIsNone(self.save())
+        self.reopen(path)
+        self.assertEqual(self.mark().String, "[2]")
+        self.within(self.body, 0).String = "New text. "
+        self.assertIsNone(self.save())
+        self.assertEqual(self.mark().String, "[1]")
+        self.assertNotIn("Lanterns", self.listed())
+
+    def test_save_rechecks_ibid_when_a_note_intervenes(self):
+        # Modern Chicago uses short titles. This note style makes the adjacency visible.
+        xml = ('<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="note">'
+               '<info><title>Note adjacency</title><id>urn:example:adjacent</id></info>'
+               '<citation><layout><choose><if position="ibid" match="any">'
+               '<text term="ibid" text-case="capitalize-first"/></if>'
+               '<else><text variable="title"/></else></choose></layout></citation>'
+               '<bibliography><layout><text variable="title"/></layout></bibliography></style>')
+        styles = self.folder / "ibis" / "styles"
+        styles.mkdir(exist_ok=True)
+        file = styles / ("custom-" + hashlib.sha256(xml.encode()).hexdigest()[:32] + ".csl")
+        file.write_text(xml)
+        self.addCleanup(file.unlink)
+        self.type("First.")
+        self.cite(VALE)
+        self.type(" Again.")
+        self.cite(VALE)
+        self.type(" End.")
+        self.command("add_bibliography")
+        self.assertEqual(self.restyle("Note adjacency"), [])
+        notes = self.document.Footnotes
+        self.assertIn("Ibid.", notes.getByIndex(1).String)
+        self.save_as("adjacent.odt")
+        note = self.document.createInstance("com.sun.star.text.Footnote")
+        self.body.insertTextContent(self.within(self.body, self.body.String.index("Again")), note, False)
+        note.String = "An intervening remark."
+        self.save()
+        self.assertEqual(notes.getByIndex(1).String, "An intervening remark.")
+        self.assertIn("Lanterns", notes.getByIndex(2).String)
+
+    def test_save_defers_a_pending_deletion_or_hidden_citation(self):
+        for kind in ("deleted", "hidden"):
+            with self.subTest(kind=kind):
+                self.tearDown()
+                self.setUp()
+                self.numbered_list()
+                self.save_as(kind + ".odt")
+                second = self.body.createTextCursorByRange(self.mark(1))
+                if kind == "hidden":
+                    second.CharHidden = True
+                else:
+                    self.document.RecordChanges = True
+                    second.String = ""
+                    self.document.RecordChanges = False
+                    self.document.ShowChanges = False
+                self.body.createTextCursorByRange(self.mark()).String = ""
+                before = self.body.String
+                undo = self.document.UndoManager.AllUndoActionTitles
+                self.said.clear()
+                self.save()
+                self.save()
+                self.assertEqual(self.body.String, before)
+                self.assertEqual(self.document.UndoManager.AllUndoActionTitles, undo)
+                self.assertEqual(self.said, [self.words["save-hidden"]])
+
     def test_save_after_a_deletion_updates_only_the_live_list_and_numbers_as_one_undo(self):
         self.numbered_list()
         self.save_as("numbers.odt")
@@ -617,16 +734,21 @@ class WriterLiveTest(unittest.TestCase):
     def test_save_skips_delayed_updates_and_an_edited_list(self):
         self.numbered_list()
         self.restyle(delay_updates=True)
+        self.save_as("delayed.odt")
         self.body.createTextCursorByRange(self.mark()).setString("")
         unchanged = self.body.getString()
-        self.files.before_save(self.context, self.document)
+        self.said.clear()
+        self.save()
+        self.assertEqual(self.said, [])
         self.assertEqual(self.body.getString(), unchanged)
         self.document.getUndoManager().undo()
         self.restyle(delay_updates=False)
         self.body.createTextCursorByRange(self.mark()).setString("")
         self.within(self.document.getTextSections().getByIndex(0).getAnchor(), 4).setString("!")
         unchanged = self.body.getString()
-        self.files.before_save(self.context, self.document)
+        self.said.clear()
+        self.save()
+        self.assertEqual(self.said, [self.words["save-stale"]])
         self.assertEqual(self.body.getString(), unchanged)
 
     def test_save_leaves_citations_without_a_list_alone(self):

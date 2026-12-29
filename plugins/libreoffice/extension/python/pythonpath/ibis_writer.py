@@ -128,6 +128,14 @@ def fields_from_word(document):
     return [found for portion in everything(document) if (found := word_field(portion))]
 
 
+def hidden_section(section):
+    while section:
+        if not section.IsVisible:
+            return True
+        section = section.ParentSection
+    return False
+
+
 class Survey:
     """One walk over the document: its Word fields, and what stands on its
     citations and bibliographies that new text would take away."""
@@ -139,6 +147,7 @@ class Survey:
         """`texts` are looked for where they are only text."""
         self.word = []
         self.copied = set()
+        self.concealed = False
         # The marks a tracked insertion or deletion holds whole.
         self.tracked = set()
         # The marks and bibliographies with a note, a picture or a field in them,
@@ -210,6 +219,9 @@ class Survey:
                     if listed:
                         self.commented.add(listed)
                 elif text := portion.String:
+                    # Save cannot number a citation that a reader may never see.
+                    if inside and ("Delete" in changes.values() or portion.CharHidden or hidden_section(section)):
+                        self.concealed = True
                     for name, parts in inside.items():
                         parts.add(frozenset(changes))
                         sizes[name] += length(text)
@@ -243,7 +255,7 @@ class Typed:
             # Each piece of text, with where it starts, what it is and the marks it is in.
             pieces, points, size, commented = [], [], 0, False
             # An index is written anew by itself, and nobody sees what is hidden.
-            passed = bool(paragraph.DocumentIndex) or self.hidden(paragraph)
+            passed = bool(paragraph.DocumentIndex) or hidden_section(section)
             revised = bool(changes)
             for portion in iterate(paragraph):
                 kind = portion.TextPortionType
@@ -284,15 +296,6 @@ class Typed:
         self.comments = [(anchor := field.getAnchor(), "\n" in anchor.String)
                          for field in iterate(document.getTextFields())
                          if field.supportsService(TEXT + "textfield.Annotation")]
-
-    @staticmethod
-    def hidden(paragraph):
-        section = paragraph.TextSection
-        while section:
-            if not section.IsVisible:
-                return True
-            section = section.ParentSection
-        return False
 
     @staticmethod
     def locked(paragraph):
@@ -739,23 +742,13 @@ class Writer:
             self.survey = Survey(self.document, remember(self.document) if self.live else ())
         return self.survey
 
-    def each_field(self):
+    def locations(self, held):
+        """Fields in reading order with their current note kind and number."""
         numbers = {}
         for prefix, collection in (("n", self.document.getFootnotes()), ("e", self.document.getEndnotes())):
             for index, note in enumerate(entries(collection), 1):
                 numbers[prefix, note.ReferenceId] = index
 
-        held = from_word(self.document, self.look_over().word)
-        for prefix, contents in (("ZOTERO_ITEM ", self.document.getReferenceMarks()),
-                                 (BIBLIOGRAPHY, self.document.getTextSections())):
-            # Undo can list one mark twice. A name shared by two marks is unsafe to delete.
-            names = [name for name in contents.getElementNames() if name.startswith(prefix)]
-            marks = {name: contents.getByName(name) for name in dict.fromkeys(names)}
-            if len(names) != len(marks):
-                for obj in entries(contents):
-                    if obj.Name in marks and obj != marks[obj.Name]:
-                        raise WriterError("field-changed")
-            held.extend(marks.items())
         located = []
         for code, obj in held:
             anchor = obj.getAnchor()
@@ -767,9 +760,22 @@ class Writer:
                     note, fixed = numbers[story, text.ReferenceId], False
             located.append((way, story, note, fixed, anchor, obj, code))
 
+        return sorted(located, key=cmp_to_key(lambda left, right: self.order(left[0], right[0])))
+
+    def each_field(self):
+        held = from_word(self.document, self.look_over().word)
+        for prefix, contents in (("ZOTERO_ITEM ", self.document.getReferenceMarks()),
+                                 (BIBLIOGRAPHY, self.document.getTextSections())):
+            # Undo can list one mark twice. A name shared by two marks is unsafe to delete.
+            names = [name for name in contents.getElementNames() if name.startswith(prefix)]
+            marks = {name: contents.getByName(name) for name in dict.fromkeys(names)}
+            if len(names) != len(marks):
+                for obj in entries(contents):
+                    if obj.Name in marks and obj != marks[obj.Name]:
+                        raise WriterError("field-changed")
+            held.extend(marks.items())
         counts = {}
-        for _, story, note, fixed, anchor, obj, code in sorted(
-                located, key=cmp_to_key(lambda left, right: self.order(left[0], right[0]))):
+        for _, story, note, fixed, anchor, obj, code in self.locations(held):
             key = (story, note)
             counts[key] = counts.get(key, 0) + 1
             prefix = f"{story}{note}." if note else story

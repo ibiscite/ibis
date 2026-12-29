@@ -6,7 +6,6 @@ to read the document, place an empty field, write fields or take one out.
 Everything one command changes is one step in Edit › Undo."""
 
 from contextlib import nullcontext, suppress
-from functools import cmp_to_key
 from hashlib import sha256
 from itertools import chain
 import json
@@ -21,7 +20,7 @@ import unohelper
 from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK, BUTTONS_YES_NO, DEFAULT_BUTTON_NO
 from com.sun.star.awt.MessageBoxType import INFOBOX, QUERYBOX
 from com.sun.star.document import XDocumentEventListener, XUndoAction, XUndoManagerListener
-from ibis_writer import BIBLIOGRAPHY, CITATION, Writer, WriterError, seen
+from ibis_writer import BIBLIOGRAPHY, CITATION, NUMBERED, Writer, WriterError, remember, seen
 # Ibis writes this module when it builds the add-on: the words shown in Writer,
 # in the person's Ibis language (the rest come from `ibis`), and the `ibis`
 # that built it, the one program this add-on runs.
@@ -86,11 +85,10 @@ def inventory(document):
     marks = [name for name in contents.getElementNames() if name.startswith("ZOTERO_ITEM ")]
     if any(not name.startswith(CITATION) or '"ibisStyle":' not in name for name in marks):
         return None
-    # A drag can change only their order. Use the same reading order as Writer.each_field.
-    writer = Writer(document)
-    order = cmp_to_key(writer.order)
-    names = sorted(dict.fromkeys(marks), key=lambda name: order(writer.way(contents.getByName(name).getAnchor())[0]))
-    return sha256(lists[0].encode()).digest(), tuple(sha256(name.encode()).digest() for name in names)
+    held = ((name, contents.getByName(name)) for name in dict.fromkeys(marks))
+    places = tuple((sha256(code.encode()).digest(), story, note)
+                   for _, story, note, _, _, _, code in Writer(document).locations(held))
+    return sha256(lists[0].encode()).digest(), places
 
 
 class UndoList(unohelper.Base, XUndoAction):
@@ -117,7 +115,19 @@ def remember_list(document, step=None):
         if step and current != before:
             step.manager.addUndoAction(UndoList(uid, before, current))
         if current:
-            known_marks.setdefault(uid, set()).update(current[1])
+            known_marks.setdefault(uid, set()).update(mark for mark, _, _ in current[1])
+            if not step:
+                # The last save may have missed an update. Trust the codes on open,
+                # but verify the list on the first save. A removed number may now
+                # appear only in the list and a plain-text copy.
+                texts = remember(document)
+                sections = document.getTextSections()
+                name = next(name for name in sections.getElementNames() if name.startswith(BIBLIOGRAPHY))
+                for line in sections.getByName(name).getAnchor().String.splitlines():
+                    label = line.partition("\t")[0]
+                    if NUMBERED.fullmatch(label):
+                        texts.add(label)
+                current = (current[0], None)
             listed[uid] = current
             return True
     return False
@@ -136,7 +146,9 @@ def save_plan(snapshot, command):
         nonlocal plan
         writes = []
         done, failed = run(None, command, read=read, write=lambda **edit: writes.append(edit))
-        if done and not failed and len(writes) <= 1:
+        if command == "save" and failed == "delayed":
+            plan = []
+        elif done and not failed and len(writes) <= 1:
             plan = writes
 
     worker = threading.Thread(target=prepare, daemon=True)
@@ -149,21 +161,40 @@ def save_plan(snapshot, command):
         return plan
 
 
+def list_action(writer, before, current):
+    """Refresh, do nothing, or explain why the list must wait."""
+    if not current or current[0] != before[0]:
+        return "save-stale"
+    known = known_marks[writer.document.RuntimeUID]
+    if any(mark not in known for mark, _, _ in current[1]):
+        return "save-stale"
+    survey = writer.look_over()
+    if survey.concealed:
+        return "save-hidden"
+    if survey.copied:
+        return "copied"
+    if survey.word or writer.document.RecordChanges:
+        return "save-stale" if current != before else None
+    return "refresh" if current != before else None
+
+
 def update_list(document):
     uid = document.RuntimeUID
     before = listed.get(uid)
-    if not before or document.isReadonly() or document.RecordChanges:
-        return
-    now = inventory(document)
-    # Cut, paste, drag and Undo can restore a mark that was absent at the last save.
-    # A different list or a code this document has never held needs an explicit update.
-    if not now or now == before or now[0] != before[0] or not known_marks[uid].issuperset(now[1]):
-        return
-    writer = Writer(document)
+    if not before or document.isReadonly():
+        return None
+    writer = Writer(document, live=True)
     with writer.still():
-        if writer.look_over().word:
-            return
-        save_fields(writer, "save", WORDS["step-refresh"])
+        current = inventory(document)
+        action = list_action(writer, before, current)
+        if action != "refresh":
+            return action
+        if save_fields(writer, "save", WORDS["step-refresh"]):
+            return "save-stale"
+        # An already correct list needs no write or Undo to confirm it.
+        if listed.get(uid) == before:
+            listed[uid] = current
+    return None
 
 
 def save_fields(writer, command, title):
@@ -474,7 +505,7 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
     finally:
         watchdog.cancel()
         if step:
-            if not failed and command != "to-word":
+            if not failed:
                 remember_list(writer.document, step)
             failed = step.end(failed)
         if done and command == "insert":
