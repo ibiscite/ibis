@@ -1593,7 +1593,12 @@ fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
         let print = |text: &str| Fingerprint::of_bytes(text.as_bytes());
         change::aside(&path, &print(&before), &print(&after)).unwrap()
     };
-    for (came_out, kept) in [(&before, false), (&theirs, true)] {
+    let newer = format!("{theirs}% Saved again\n");
+    for (came_out, now, ends, kept) in [
+        (&before, &after, &after, false),
+        (&theirs, &after, &theirs, false),
+        (&theirs, &newer, &newer, true),
+    ] {
         fs::write(&path, &before).unwrap();
         let file = bib::target(crate::chosen::Chosen::saved(&path)).unwrap();
         let plan = change::Plan::edit(&file, &before, &after);
@@ -1602,6 +1607,7 @@ fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
         drop(locked);
         // As it stood when Ibis stopped.
         fs::write(&aside, came_out).unwrap();
+        fs::write(&path, now).unwrap();
         let folder = fs::read_dir(store.dir()).unwrap();
         for note in folder.flatten().map(|note| note.path()) {
             let name = note
@@ -1616,7 +1622,7 @@ fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
         let other = path.with_file_name("lanterns (other save 1).bib");
         assert_eq!(told.contains("other save 1"), kept, "{told}");
         assert_eq!(fs::read_to_string(other).ok(), kept.then(|| theirs.clone()));
-        assert_eq!(fs::read_to_string(&path).unwrap(), after);
+        assert_eq!(fs::read_to_string(&path).unwrap(), *ends);
         assert!(!aside.exists());
     }
 }

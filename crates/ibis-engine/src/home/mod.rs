@@ -1096,8 +1096,9 @@ impl Words {
         }
     }
 
-    fn pdfs_stay(self, pdfs: &[String]) -> Option<String> {
-        catalogue::pdfs_stay(Some(self.0), pdfs)
+    /// What an Undo leaves.
+    fn left(self, pdfs: &[String], entries: &[String]) -> Option<String> {
+        catalogue::left(Some(self.0), pdfs, entries)
     }
 
     fn error(self, error: EngineError) -> String {

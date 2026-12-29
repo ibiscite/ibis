@@ -321,7 +321,7 @@ pub fn counted(id: &str, args: &[(&str, &str)], counts: &[(&str, usize)]) -> Opt
 
 /// Where the PDFs stay that a change saved, once it is undone. `pdfs` are from
 /// the folder of the `.bib`. Plain text without a language, as [`counted`] gives.
-pub fn pdfs_stay(language: Option<Language>, pdfs: &[String]) -> Option<String> {
+fn pdfs_stay(language: Option<Language>, pdfs: &[String]) -> Option<String> {
     let first = pdfs.first()?;
     let of = |file: &str| file.rfind(['/', '\\']).map(|at| file[..at].to_owned());
     let folder = of(first);
@@ -340,6 +340,23 @@ pub fn pdfs_stay(language: Option<Language>, pdfs: &[String]) -> Option<String> 
         Some(language) => counted_in(language, "undone-pdfs-stay", &args, &counts),
         None => counted("undone-pdfs-stay", &args, &counts),
     }
+}
+
+/// What an Undo leaves: PDFs the change saved, and entries changed since.
+pub fn left(language: Option<Language>, pdfs: &[String], entries: &[String]) -> Option<String> {
+    let entries = (!entries.is_empty()).then(|| {
+        let keys = entries.join(", ");
+        let counts = [("count", entries.len())];
+        match language {
+            Some(language) => counted_in(language, "undone-stay", &[("keys", &keys)], &counts),
+            None => counted("undone-stay", &[("keys", &keys)], &counts),
+        }
+    });
+    let said: Vec<_> = [entries.flatten(), pdfs_stay(language, pdfs)]
+        .into_iter()
+        .flatten()
+        .collect();
+    (!said.is_empty()).then(|| said.join(" "))
 }
 
 pub(crate) fn counted_in(

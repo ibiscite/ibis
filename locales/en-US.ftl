@@ -436,7 +436,6 @@ refusal-not-written = The file couldn’t be written; nothing was changed.
     .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-files-replaced = Ibis couldn’t check that these files still match the originals. The library is unchanged. Check { $files } before trying again.
     .app = Make sure you can open the original files in the same folder.
-refusal-other-save = This file was saved twice while Ibis was writing. Ibis changed nothing. The second version is in the same folder, with “other save” in its name.
 refusal-no-safe-rename = This drive can’t rename a file without the risk of replacing another one, so nothing was changed.
     .app = Rename the PDFs yourself, or keep them on another drive.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
@@ -444,6 +443,8 @@ refusal-not-put-back = The library file wasn’t changed, but these PDFs no long
 refusal-merge-halfway = A merge stopped halfway, and Ibis couldn’t put it right yet because of these files: { $files }
     .app = Reconnect the drive if needed and close any app that has them open. If someone changed them, check that their citations match your list. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
     .cli = Reconnect the drive if needed. If that can’t be done, use ibis bib undo FILE --keep-files
+refusal-other-save = This file was saved twice while Ibis was writing. Ibis changed nothing. The second version is in the same folder, with “other save” in its name.
+refusal-newer-ibis = A newer Ibis on this computer keeps the record of changes. Update this Ibis, then try again. Nothing was changed.
 attachments-written = The entries are in { $file }.
 attachments-unwritten = The entries weren’t added to { $file }. Try adding them again.
 attachments-interrupted = Ibis stopped while adding PDFs to { $file }. Open the library and check the entries before trying again.
@@ -458,6 +459,8 @@ recovered-undo-ready = Undo stopped before changing { $file }. You can try again
 recovered-undo-changed = The library changed after Undo started. Check the entry in { $file }. Ibis won’t retry Undo.
 recovered-rename = Ibis checked the attachment names in { $file } after a rename stopped.
 recovered-other-save = Someone saved { $file } while Ibis was writing. Their version is in { $kept }. Check whether { $file } needs something from it.
+recovered-unknown = Ibis stopped while it added { $keys } to { $file }, and the file changed after that. Look there. Ibis won’t add or remove anything.
+recovered-no-logbook = Ibis’s record of its changes is gone. It can’t say or undo what it changed before.
 recovered-damaged = Ibis couldn’t read a recovery note. Check your latest changes and attachments. Ibis kept the note at { $file }.
 failed-pdfs-stay = { $files ->
         [none] The new PDF stays in the folder with its PDFs.
@@ -2603,6 +2606,11 @@ picker-online-saved-zotero = Reference saved to Zotero.
 picker-online-saved-pdf = Reference and PDF saved to Zotero.
 picker-online-pdf-failed = Reference saved to Zotero. Zotero didn’t attach the PDF.
 picker-online-undone = Addition undone.
+undone-stay =
+    { $count ->
+        [one] { $keys } was changed since, so it stays.
+       *[other] These were changed since, so they stay: { $keys }
+    }
 undone-pdfs-stay =
     { $count ->
         [one] The PDF stays at { $file }.

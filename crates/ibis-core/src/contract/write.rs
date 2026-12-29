@@ -66,12 +66,14 @@ pub enum WriteProblem {
     FilesReplaced,
     /// The disk can't rename a file without a risk to another one.
     NoSafeRename,
-    /// Two others saved the file while Ibis wrote. Both versions are there.
-    OtherSave,
     /// The library was not changed, and files renamed for it could not be named back.
     NotPutBack,
     /// A merge changed some of its files, and they could not be put back yet.
     MergeHalfway,
+    /// The record of changes is a newer Ibis's, and this one can't follow it.
+    NewerIbis,
+    /// Two others saved the file while Ibis wrote. Both versions are there.
+    OtherSave,
 }
 
 impl WriteProblem {
@@ -148,7 +150,12 @@ impl WriteProblem {
             | Self::MergeHalfway
             | Self::ZoteroWrite
             | Self::LookupUnavailable => R::Retry,
-            Self::Decided | Self::Cancelled | Self::FilesReplaced | Self::NoSafeRename | Self::OtherSave => R::Close,
+            Self::Decided
+            | Self::Cancelled
+            | Self::FilesReplaced
+            | Self::NoSafeRename
+            | Self::NewerIbis
+            | Self::OtherSave => R::Close,
             Self::TooLarge | Self::Invalid | Self::LookupNotFound => R::EditInput,
             Self::LookupOff | Self::EditsDisabled => R::ReviewSettings,
             Self::NoTarget

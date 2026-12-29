@@ -1,6 +1,7 @@
 //! Append a citation's entries as one guarded write, with one exact undo.
 use super::{Proposals, Target, WriteError, WriteProblem, bib, change};
 use crate::chosen::Chosen;
+use crate::logbook::{self, Change};
 use crate::{Cancellation, Doubt, KeyCheck, ProjectProblem, ProjectRead};
 use ibis_core::contract::{Fingerprint, Record};
 use ibis_sources::{bibtex_edit::BibFile, project::another_work};
@@ -167,7 +168,6 @@ pub(crate) fn append(
         return Err(WriteProblem::Damaged.into());
     }
     let mut entries = Vec::new();
-    let mut keys = Vec::new();
     let mut taken: BTreeMap<String, &Record> = BTreeMap::new();
     for record in records {
         cancel.check().map_err(|_| WriteProblem::Cancelled)?;
@@ -186,19 +186,31 @@ pub(crate) fn append(
             }
             continue;
         }
-        entries.push(bib::entry(&file, key, &record.csl.to_map())?);
-        keys.push(key.to_owned());
+        entries.push((key.to_owned(), bib::entry(&file, key, &record.csl.to_map())?));
     }
     if entries.is_empty() {
         return Ok(None);
     }
-    let after = file.append(&entries.join("\n\n"));
-    let check = || stands().then_some(()).ok_or_else(|| WriteProblem::Cancelled.into());
-    let plan = change::Plan {
-        step: change::Step::Add,
-        ..change::Plan::edit(target, text, &after)
+    let step = logbook::bib::adding(&target.resolved, &file, &entries)?;
+    let shown: Vec<_> = entries
+        .iter()
+        .flat_map(|(_, entry)| entry.as_bytes())
+        .copied()
+        .collect();
+    let change = Change {
+        proposed_by: None,
+        yes: Fingerprint::of_bytes(&shown),
+        steps: vec![step],
     };
-    let undo = change::write(&store, plan, |_| Ok(()), check, cancel)?;
+    let check = || {
+        if !stands() {
+            return Err(WriteProblem::Cancelled.into());
+        }
+        Ok(bib::check_write(target, text, cancel)?)
+    };
+    let undo = store.logbook().make(&store, change, &check)?;
+    let keys: Vec<_> = entries.into_iter().map(|(key, _)| key).collect();
+    change::retire(&store, &target.resolved, &keys);
     Ok(Some(Appended { keys, undo }))
 }
 

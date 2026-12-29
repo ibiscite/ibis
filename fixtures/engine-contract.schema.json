@@ -3008,11 +3008,6 @@
           "const": "no-safe-rename"
         },
         {
-          "description": "Two others saved the file while Ibis wrote. Both versions are there.",
-          "type": "string",
-          "const": "other-save"
-        },
-        {
           "description": "The library was not changed, and files renamed for it could not be named back.",
           "type": "string",
           "const": "not-put-back"
@@ -3021,6 +3016,16 @@
           "description": "A merge changed some of its files, and they could not be put back yet.",
           "type": "string",
           "const": "merge-halfway"
+        },
+        {
+          "description": "The record of changes is a newer Ibis's, and this one can't follow it.",
+          "type": "string",
+          "const": "newer-ibis"
+        },
+        {
+          "description": "Two others saved the file while Ibis wrote. Both versions are there.",
+          "type": "string",
+          "const": "other-save"
         }
       ]
     },

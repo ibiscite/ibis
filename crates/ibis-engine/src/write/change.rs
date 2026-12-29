@@ -7,6 +7,7 @@ use super::folder::FileIdentity;
 use super::store::Locked;
 use super::{Proposals, Target, WriteError, WriteProblem, bib, saved};
 use crate::Cancellation;
+use crate::logbook::Document;
 use ibis_core::contract::{Fingerprint, ItemRef, Language, LibraryId};
 use ibis_os::atomic_file::{AtomicFile, Replaced, StoredFile, settle_aside, sync_directory};
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
@@ -490,7 +491,7 @@ fn gone(path: &Path) -> bool {
     ibis_sources::inspect_io(look).unwrap_or(false)
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     now.map_or(0, |now| u64::try_from(now.as_nanos()).unwrap_or(u64::MAX))
 }
@@ -645,7 +646,8 @@ pub(super) fn write(
         made: now(),
         refused: 0,
     };
-    let id = store.new_id();
+    let returned = returned(&edits[0]);
+    let id = Proposals::new_id();
     let token = token(&id);
     let ready = || -> Result<Vec<Ready>, WriteError> {
         let ready = stage(store, edits, &mut change, cancel)?;
@@ -678,6 +680,10 @@ pub(super) fn write(
     let Err(error) = written else {
         // Where this can't be noted now, the next look finds it whole.
         let _ = change.keep(store, &id);
+        let list = Document::Bib { path: change.list };
+        store
+            .logbook()
+            .gone(&list, &|key| returned.iter().any(|back| back == key));
         return Ok(token);
     };
     // Files not moved yet have the names they had.
@@ -712,6 +718,30 @@ pub(super) fn write(
             error.staying(&placed)
         }
     })
+}
+
+/// `keys` were free in the list at `path` until now, so the Undo of an earlier
+/// addition of one would take out what came instead.
+pub(super) fn retire(store: &Locked, path: &Path, keys: &[String]) {
+    for id in store.notes(DONE) {
+        let change = read(store, DONE, &id).filter(|change| change.list == path);
+        if change
+            .and_then(|change| change.entry)
+            .is_some_and(|entry| keys.contains(&entry.key))
+        {
+            store.drop_note(DONE, &id);
+        }
+    }
+}
+
+/// The keys that `edit` brings into the list.
+fn returned(edit: &Edit) -> Vec<String> {
+    let lists = [edit.before.as_deref().unwrap_or_default(), &edit.after].map(BibFile::for_adding);
+    let [Ok(before), Ok(after)] = lists else {
+        return Vec::new();
+    };
+    let keys = after.entries().iter().map(|entry| entry.key.clone());
+    keys.filter(|key| !before.key_taken(key)).collect()
 }
 
 /// The additions whose key `edit` brings back to the list.
@@ -790,15 +820,20 @@ fn publish((target, before, after, staged): Ready, cancel: &Cancellation) -> Res
 
 /// Replace the file at `path` that holds `before` with `after`, and never
 /// another program's save.
-fn replace(path: &Path, staged: StoredFile, before: &Fingerprint, after: &Fingerprint) -> Result<(), WriteError> {
+pub(crate) fn replace(
+    path: &Path,
+    staged: StoredFile,
+    before: &Fingerprint,
+    after: &Fingerprint,
+) -> Result<(), WriteError> {
     let aside = aside(path, before, after).ok_or(WriteProblem::NotWritten)?;
     let holds = |file: &Path, text: &Fingerprint| bib::read(file).is_ok_and(|now| print(&now) == *text);
     let (seen, ours) = (|file: &Path| holds(file, before), |file: &Path| holds(file, after));
     // A disk that failed can have kept an earlier try there.
     if aside.exists() {
         match settle_aside(&aside, path, seen, ours) {
-            Ok(None) => {}
-            Ok(Some(_)) => return Err(WriteProblem::OtherSave.into()),
+            Ok(Replaced::Yes | Replaced::No) => {}
+            Ok(Replaced::Kept(_)) => return Err(WriteProblem::OtherSave.into()),
             Err(_) => return Err(WriteProblem::NotWritten.into()),
         }
     }
@@ -820,7 +855,7 @@ fn short(print: &Fingerprint) -> &str {
 
 /// Where a write to `path` waits. The name says which texts Ibis knows, so
 /// after a stop it needs no other record.
-pub(super) fn aside(path: &Path, before: &Fingerprint, after: &Fingerprint) -> Option<PathBuf> {
+pub(crate) fn aside(path: &Path, before: &Fingerprint, after: &Fingerprint) -> Option<PathBuf> {
     let name = asides(path)?;
     Some(path.with_file_name(format!("{name}{}-{}", short(before), short(after))))
 }
@@ -832,7 +867,7 @@ fn asides(path: &Path) -> Option<String> {
 
 /// Put away what a stop left beside `path`, and tell the person of a save that
 /// someone else made in that moment. For a writer, before it looks at the file.
-fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteError> {
+pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteError> {
     let failed = |_| WriteError::from(WriteProblem::Unreadable);
     let (Some(folder), Some(start)) = (path.parent(), asides(path)) else {
         return Ok(());
@@ -853,7 +888,7 @@ fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteError> {
             |file| holds(file, before),
             |file| holds(file, after),
         );
-        if let Some(kept) = kept.map_err(failed)? {
+        if let Replaced::Kept(kept) = kept.map_err(failed)? {
             let args = [("file", path), ("kept", &kept)].map(|(name, path)| (name.into(), super::place(path)));
             store.report(&[("recovered-other-save".into(), args.into())])?;
         }
@@ -982,7 +1017,17 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
         };
         (head.texts.len() > 1 || head.version != VERSION).then_some((u64::MAX, offer))
     });
-    let mut offers: Vec<_> = done.chain(stuck).collect();
+    let written = store.logbook().undoable().into_iter().filter_map(|(change, record)| {
+        let path = record.change.steps.first()?.document.path();
+        let offer = Offer {
+            change,
+            file: path.to_owned(),
+            step: Step::Add,
+            stuck: false,
+        };
+        (record.refused < 2).then_some((record.at, offer))
+    });
+    let mut offers: Vec<_> = done.chain(written).chain(stuck).collect();
     offers.sort_by_key(|(made, _)| *made);
     offers.into_iter().map(|(_, offer)| offer).collect()
 }
@@ -994,6 +1039,7 @@ pub(crate) fn offer(store: &Proposals, named: &Fingerprint) -> Option<Offer> {
 
 /// Undo of `named` was refused for what someone changed since.
 pub(super) fn refused(store: &Locked, named: &Fingerprint) {
+    store.logbook().refused(named);
     if let Some(id) = store.notes(DONE).into_iter().find(|id| token(id) == *named)
         && let Some(mut change) = read(store, DONE, &id)
     {
@@ -1010,7 +1056,7 @@ pub(super) fn keep_zotero(
     ids: Vec<String>,
     instead: &[Fingerprint],
 ) -> Result<Fingerprint, WriteError> {
-    let id = store.new_id();
+    let id = Proposals::new_id();
     let change = Change {
         version: VERSION,
         list: PathBuf::new(),
@@ -1052,14 +1098,23 @@ pub(super) fn forget(store: &Locked, named: &Fingerprint) {
     }
 }
 
+/// What an Undo leaves.
+#[derive(Debug, Default)]
+pub(crate) struct Undone {
+    /// PDFs the change attached, from the list's folder.
+    pub pdfs: Vec<String>,
+    /// Entries that someone changed since.
+    pub stay: Vec<String>,
+}
+
 /// The one Undo: put back what the change `named` replaced, or remove the file
-/// it created. Returns the PDFs it attached, which stay, from the list's folder.
+/// it created.
 pub(crate) fn undo(
     store: &Proposals,
     path: &Path,
     named: &Fingerprint,
     cancel: &Cancellation,
-) -> Result<Vec<String>, WriteError> {
+) -> Result<Undone, WriteError> {
     undo_locked(&store.lock()?, path, named, cancel)
 }
 
@@ -1069,12 +1124,33 @@ pub(super) fn undo_locked(
     path: &Path,
     named: &Fingerprint,
     cancel: &Cancellation,
-) -> Result<Vec<String>, WriteError> {
+) -> Result<Undone, WriteError> {
+    let logbook = store.logbook();
+    if let Some(record) = logbook.record(named) {
+        let real = std::fs::canonicalize(path).map_err(|_| WriteProblem::Unreadable)?;
+        if !record
+            .change
+            .steps
+            .iter()
+            .any(|step| step.document == Document::Bib { path: real.clone() })
+        {
+            return Err(WriteProblem::Changed.into());
+        }
+        if relied_on(store, "", &[&real]) {
+            return Err(WriteProblem::Changed.into());
+        }
+        let stay = logbook.undo(store, named, cancel)?;
+        return Ok(Undone {
+            stay,
+            ..Undone::default()
+        });
+    }
     let (id, change) = done(store, path, named)?;
     for text in &change.texts {
         may_write(store, &text.path)?;
     }
-    if relied_on(store, &id, &change) {
+    let written: Vec<_> = change.texts.iter().map(|text| text.path.as_path()).collect();
+    if relied_on(store, &id, &written) {
         return Err(WriteProblem::Changed.into());
     }
     let (change, earlier) = change.reversed()?;
@@ -1096,14 +1172,20 @@ pub(super) fn undo_locked(
     });
     let Err(error) = undone else {
         change.forget(store, &id, true);
-        return Ok(left);
+        return Ok(Undone {
+            pdfs: left,
+            ..Undone::default()
+        });
     };
     let end = change.settle();
     if let Ok(end) = &end {
         let _ = change.close(store, &id, end);
     }
     match end {
-        Ok(End::PutBack(_)) => Ok(left),
+        Ok(End::PutBack(_)) => Ok(Undone {
+            pdfs: left,
+            ..Undone::default()
+        }),
         Ok(End::Stands) => Err(error),
         Ok(End::Misnamed { names, .. }) => Err(WriteError::naming(
             WriteProblem::NotPutBack,
@@ -1115,13 +1197,13 @@ pub(super) fn undo_locked(
     }
 }
 
-/// Whether a change made since counts on what this one wrote. That one is undone
-/// first, while it can be.
-fn relied_on(store: &Proposals, id: &str, change: &Change) -> bool {
+/// Whether a change made since counts on what the change `id` wrote. That one is
+/// undone first, while it can be.
+fn relied_on(store: &Proposals, id: &str, written: &[&Path]) -> bool {
     store.notes(DONE).iter().filter(|other| *other != id).any(|other| {
         let other = read(store, DONE, other);
         other.is_some_and(|other| {
-            let shared = (other.relies.iter()).any(|(path, _)| change.texts.iter().any(|text| text.path == *path));
+            let shared = (other.relies.iter()).any(|(path, _)| written.contains(&path.as_path()));
             shared && other.reversed().is_ok()
         })
     })
@@ -1199,7 +1281,7 @@ pub(super) mod tests {
             made: 0,
             refused: 0,
         };
-        store.put_note(OPEN, &store.new_id(), &change).unwrap();
+        store.put_note(OPEN, &Proposals::new_id(), &change).unwrap();
     }
 
     const LIST: &str = "@book{fen,title={Clouds}}\n";
@@ -1267,7 +1349,7 @@ pub(super) mod tests {
             write(&store, plan, |_| Ok(()), || Ok(()), &Cancellation::default())
         }
 
-        fn undo(&self, token: &Fingerprint) -> Result<Vec<String>, WriteError> {
+        fn undo(&self, token: &Fingerprint) -> Result<Undone, WriteError> {
             undo(&self.store, &self.path("ours.bib"), token, &Cancellation::default())
         }
 
