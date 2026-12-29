@@ -45,7 +45,14 @@ In Writer:
   are. Track Changes won’t show this step to a reviewer. One Undo brings back
   the live citations, bibliography and document preferences.
 - **Ibis › Update Citations** updates citations and the bibliography from the
-  details the document carries.
+  details the document carries. With **Delay other updates** off, saving also
+  updates an Ibis bibliography and citation numbers after you delete, move or
+  put back citations Ibis has seen in this open document. One Undo reverses
+  that update. The first save after opening checks the list again in case
+  an earlier update failed. If Ibis spots a plain-text copy, a hidden citation
+  or one marked for deletion, it leaves the numbers and list alone and tells
+  you after saving. Use **Update Citations** for live citations pasted from
+  another document.
 - **Ibis › Update from Current Library** first reads the library Ibis uses,
   such as Zotero, and brings its corrections into the document. A reference it
   no longer holds keeps the details in the document.

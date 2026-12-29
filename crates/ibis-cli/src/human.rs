@@ -222,7 +222,7 @@ fn summary_reply(
             let shown = match &data.value {
                 AbilityAnswer::Rows(shown) => shown,
                 AbilityAnswer::Send(shown) => return Some(send_preview(shown)),
-                AbilityAnswer::Change(shown) => return Some(format!("{}\n{}", change(shown, out), change_end(shown))),
+                AbilityAnswer::Change(shown) => return Some(change_summary(shown)),
             };
             let row = |row: &ibis_core::contract::ability::ShownRow| {
                 let optional = |text: &Option<String>| field(text.as_deref().unwrap_or_default());
@@ -537,7 +537,7 @@ fn find_in_summary(data: &ibis_engine::FindInResult) -> String {
 /// A `.bib` change as `git diff` shows it, coloured at a terminal, then its summary.
 /// A change, every part before and after. It says the same whichever ability planned it.
 pub(super) fn change(change: &ShownChange, out: Out) -> String {
-    let mut lines = vec![out.bold(&field(&change.title))];
+    let mut lines = vec![out.bold(&field(&catalogue::unmarked(&change.title)))];
     for document in &change.documents {
         lines.push(field(&document.name));
         for edit in &document.edits {
@@ -549,20 +549,28 @@ pub(super) fn change(change: &ShownChange, out: Out) -> String {
             lines.extend(side(&edit.after, "+").iter().map(|line| out.green(line)));
         }
     }
-    lines.extend(change.notices.iter().map(|notice| field(notice)));
+    lines.extend(change.notices.iter().map(|notice| field(&catalogue::unmarked(notice))));
     lines.join("\n")
 }
 
-fn change_end(change: &ShownChange) -> String {
-    match &change.made {
-        Some(made) if Claim::all_done(&change.claims) => cli("cli-change-made", &[("undo", made.as_str())]),
+// Only the interactive question draws a coloured diff. The final reply passes
+// through the terminal control-character filter, which would print ANSI escapes.
+fn change_summary(shown: &ShownChange) -> String {
+    let plain = Out {
+        color: false,
+        width: None,
+    };
+    let preview = change(shown, plain);
+    let end = match &shown.made {
+        Some(made) if Claim::all_done(&shown.claims) => cli("cli-change-made", &[("undo", made.as_str())]),
         Some(made) => {
-            let became = catalogue::left(None, &[], &change.claims).unwrap_or_default();
+            let became = catalogue::left(None, &[], &shown.claims).unwrap_or_default();
             cli("cli-change-partly", &[("became", &became), ("undo", made.as_str())])
         }
-        None if change.yes.is_none() => cli("cli-change-nothing", &[]),
+        None if shown.yes.is_none() => cli("cli-change-nothing", &[]),
         None => cli("cli-change-say-yes", &[]),
-    }
+    };
+    format!("{preview}\n{end}")
 }
 
 pub(super) fn bib_preview(change: &BibChange, out: Out) -> String {
@@ -1791,6 +1799,24 @@ fn test_search(hits: Vec<ibis_engine::SearchHit>) -> Response {
 mod terminal_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn change_preview_removes_interface_marks_but_escapes_file_data() {
+        let shown = ShownChange {
+            title: "Add to \u{2068}Thesis\u{2069}".into(),
+            notices: vec!["\u{2068}reed\u{2069} is already there.".into()],
+            documents: vec![ibis_core::contract::ability::ShownDocument {
+                name: "test\u{2068}.bib".into(),
+                edits: vec![],
+            }],
+            yes: None,
+            made: None,
+            claims: vec![],
+        };
+        let summary = change_summary(&shown);
+        assert!(summary.starts_with("Add to Thesis\ntest\\u{2068}.bib\nreed is already there.\n"));
+        assert_eq!(crate::terminal_display(&summary), summary);
+    }
 
     fn search_hit(key: &str, title: &str) -> ibis_engine::SearchHit {
         let record = Record {

@@ -498,6 +498,268 @@ class WriterLiveTest(unittest.TestCase):
         self.assertFalse(self.preferences["journal_abbreviations"])
         self.assertEqual(prefs(), xml)
 
+    def numbered_list(self):
+        self.type("First.")
+        self.cite(VALE, style="ieee")
+        self.type(" Second.")
+        self.cite(FEN)
+        self.type(" My last words.")
+        self.command("add_bibliography")
+
+    def reopen(self, path):
+        self.document.close(True)
+        self.open(path.as_uri())
+        self.files.shown(self.context, self.document)
+
+    def test_save_never_redirects_a_plain_copy(self):
+        self.numbered_list()
+        path = self.save_as("copy.odt")
+        self.reopen(path)
+        self.view().gotoRange(self.mark(), False)
+        self.dispatch(".uno:Copy")
+        self.view().gotoRange(self.within(self.body, self.body.String.index("My last")), False)
+        self.dispatch(".uno:Paste")
+        self.assertEqual(len(self.names()), 2)
+        self.body.createTextCursorByRange(self.mark()).String = ""
+        before = self.body.String
+        self.assertIn("[1]My last", before)
+        self.said.clear()
+        self.save()
+        self.save()
+        self.assertEqual(self.body.String, before)
+        self.assertEqual(self.said, [self.words["copied"]])
+        self.reopen(path)
+        self.save()
+        self.assertEqual(self.body.String, before)
+
+    def test_save_retries_a_missed_refresh_after_reopening(self):
+        self.numbered_list()
+        path = self.save_as("retry.odt")
+        self.body.createTextCursorByRange(self.mark()).String = ""
+        self.said.clear()
+        with patch.object(self.session, "ibis_command", return_value=None):
+            self.save()
+            self.save()
+        self.assertEqual(self.mark().String, "[2]")
+        self.reopen(path)
+        self.within(self.body, 0).String = "Typed. "
+        self.save()
+        self.assertEqual(self.mark().String, "[1]")
+        self.assertNotIn("Lanterns", self.listed())
+        self.assertIn("Typed.", self.body.String)
+        self.assertEqual(self.said, [self.words["save-stale"]])
+        with patch.object(self.session, "save_plan") as plan:
+            self.save()
+            plan.assert_not_called()
+
+    def test_first_save_rechecks_a_list_converted_from_word(self):
+        self.numbered_list()
+        path = self.save_as("retry.docx")
+        self.body.createTextCursorByRange(self.mark()).String = ""
+        # Only the list refresh failed. The Word conversion still succeeded.
+        plan = self.session.save_plan
+        with patch.object(self.session, "save_plan",
+                          side_effect=lambda doc, cmd: None if cmd == "save" else plan(doc, cmd)):
+            self.assertIsNone(self.save())
+        self.reopen(path)
+        self.assertEqual(self.mark().String, "[2]")
+        self.within(self.body, 0).String = "New text. "
+        self.assertIsNone(self.save())
+        self.assertEqual(self.mark().String, "[1]")
+        self.assertNotIn("Lanterns", self.listed())
+
+    def test_save_rechecks_ibid_when_a_note_intervenes(self):
+        # Modern Chicago uses short titles. This note style makes the adjacency visible.
+        xml = ('<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="note">'
+               '<info><title>Note adjacency</title><id>urn:example:adjacent</id></info>'
+               '<citation><layout><choose><if position="ibid" match="any">'
+               '<text term="ibid" text-case="capitalize-first"/></if>'
+               '<else><text variable="title"/></else></choose></layout></citation>'
+               '<bibliography><layout><text variable="title"/></layout></bibliography></style>')
+        styles = self.folder / "ibis" / "styles"
+        styles.mkdir(exist_ok=True)
+        file = styles / ("custom-" + hashlib.sha256(xml.encode()).hexdigest()[:32] + ".csl")
+        file.write_text(xml)
+        self.addCleanup(file.unlink)
+        self.type("First.")
+        self.cite(VALE)
+        self.type(" Again.")
+        self.cite(VALE)
+        self.type(" End.")
+        self.command("add_bibliography")
+        self.assertEqual(self.restyle("Note adjacency"), [])
+        notes = self.document.Footnotes
+        self.assertIn("Ibid.", notes.getByIndex(1).String)
+        self.save_as("adjacent.odt")
+        note = self.document.createInstance("com.sun.star.text.Footnote")
+        self.body.insertTextContent(self.within(self.body, self.body.String.index("Again")), note, False)
+        note.String = "An intervening remark."
+        self.save()
+        self.assertEqual(notes.getByIndex(1).String, "An intervening remark.")
+        self.assertIn("Lanterns", notes.getByIndex(2).String)
+
+    def test_save_defers_a_pending_deletion_or_hidden_citation(self):
+        for kind in ("deleted", "hidden"):
+            with self.subTest(kind=kind):
+                self.tearDown()
+                self.setUp()
+                self.numbered_list()
+                self.save_as(kind + ".odt")
+                second = self.body.createTextCursorByRange(self.mark(1))
+                if kind == "hidden":
+                    second.CharHidden = True
+                else:
+                    self.document.RecordChanges = True
+                    second.String = ""
+                    self.document.RecordChanges = False
+                    self.document.ShowChanges = False
+                self.body.createTextCursorByRange(self.mark()).String = ""
+                before = self.body.String
+                undo = self.document.UndoManager.AllUndoActionTitles
+                self.said.clear()
+                self.save()
+                self.save()
+                self.assertEqual(self.body.String, before)
+                self.assertEqual(self.document.UndoManager.AllUndoActionTitles, undo)
+                self.assertEqual(self.said, [self.words["save-hidden"]])
+
+    def test_save_after_a_deletion_updates_only_the_live_list_and_numbers_as_one_undo(self):
+        self.numbered_list()
+        self.save_as("numbers.odt")
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        before = self.body.getString()
+        self.assertIn("[2]", before)
+        self.files.saving(self.context, self.document)
+        self.assertEqual(self.mark().getString(), "[1]")
+        self.assertIn("My last words.", self.body.getString())
+        self.assertNotIn("Lanterns", self.listed())
+        self.assertIn("Clouds", self.listed())
+        undo = self.document.getUndoManager()
+        self.assertEqual(undo.getCurrentUndoActionTitle(), self.words["step-refresh"])
+        undo.undo()
+        self.assertEqual(self.body.getString(), before)
+        undo.redo()
+        self.assertNotIn("Lanterns", self.listed())
+        undo.undo()
+        undo.undo()
+        self.body.createTextCursorByRange(self.mark(1)).setString("")
+        self.files.saving(self.context, self.document)
+        self.assertIn("Lanterns", self.listed())
+        self.assertNotIn("Clouds", self.listed())
+
+    def check_moved_paper(self, path):
+        self.save()
+        self.assertEqual(self.document.getUndoManager().getCurrentUndoActionTitle(), self.words["step-refresh"])
+        self.document.close(True)
+        self.open(path.as_uri())
+        self.files.shown(self.context, self.document)
+        self.assertEqual([self.mark(i).getString() for i in range(2)], ["[1]", "[2]"])
+        codes = self.names_in_order()
+        self.assertIn("Clouds", codes[0])
+        self.assertIn("Lanterns", codes[1])
+        self.assertLess(self.listed().index("Clouds"), self.listed().index("Lanterns"))
+        self.assertIn("My last words.", self.body.getString())
+
+    def names_in_order(self):
+        return [field["code"] for field in self.writer.Writer(self.document).read()["fields"]
+                if field["code"].startswith(self.writer.CITATION)]
+
+    def test_save_after_cut_save_paste_and_undo(self):
+        self.numbered_list()
+        path = self.save_as("cut.odt")
+        self.view().gotoRange(self.mark(), False)
+        self.dispatch(".uno:Cut")
+        self.save()
+        self.assertNotIn("Lanterns", self.listed())
+        self.view().gotoRange(self.within(self.body, self.body.String.index("My last")), False)
+        self.dispatch(".uno:Paste")
+        undo = self.document.getUndoManager()
+        undo.undo()
+        self.assertEqual(self.document.getReferenceMarks().Count, 1)
+        undo.redo()
+        self.check_moved_paper(path)
+
+    def test_save_after_dragging_a_citation_before_another(self):
+        self.numbered_list()
+        path = self.save_as("moved.odt")
+        # Move Writer's selection by its transferable, without a trip through the clipboard.
+        controller = self.document.getCurrentController()
+        self.view().gotoRange(self.mark(1), False)
+        selection = controller.getTransferable()
+        self.body.createTextCursorByRange(self.mark(1)).setString("")
+        self.view().gotoRange(self.body.getStart(), False)
+        controller.insertTransferable(selection)
+        self.check_moved_paper(path)
+
+    def test_a_foreign_mark_waits_for_explicit_update(self):
+        self.numbered_list()
+        self.save_as("foreign.odt")
+        foreign = self.names_in_order()[0][:-10] + "0123456789"
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        self.save()
+        cursor = self.body.createTextCursor()
+        cursor.setString("[1]")
+        self.writer.Writer(self.document).attach(cursor, foreign, False)
+        before = self.body.String
+        with patch.object(self.session, "save_plan") as plan:
+            self.save()
+            plan.assert_not_called()
+        self.assertEqual(self.body.String, before)
+        self.assertNotIn("Lanterns", self.listed())
+
+    def silent_helper(self):
+        silent = self.folder / "slow-save"
+        silent.write_text("#!/usr/bin/python3\nimport time\ntime.sleep(5)\n")
+        silent.chmod(0o755)
+        return str(silent)
+
+    def test_save_does_not_wait_for_a_missing_or_silent_ibis(self):
+        self.numbered_list()
+        path = self.save_as("silent.odt")
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        for command in (None, self.silent_helper()):
+            with self.subTest(command=command), patch.object(self.session, "ibis_command", return_value=command):
+                self.type(" Kept.")
+                before = self.body.String
+                start = time.monotonic()
+                self.save()
+                self.assertLess(time.monotonic() - start, 2)
+                self.assertFalse(self.document.isModified())
+                self.assertEqual(self.body.String, before)
+                self.assertEqual(self.mark().String, "[2]")
+        self.document.close(True)
+        self.open(path.as_uri())
+        self.assertEqual(self.body.String, before)
+
+    def test_save_skips_delayed_updates_and_an_edited_list(self):
+        self.numbered_list()
+        self.restyle(delay_updates=True)
+        self.save_as("delayed.odt")
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        unchanged = self.body.getString()
+        self.said.clear()
+        self.save()
+        self.assertEqual(self.said, [])
+        self.assertEqual(self.body.getString(), unchanged)
+        self.document.getUndoManager().undo()
+        self.restyle(delay_updates=False)
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        self.within(self.document.getTextSections().getByIndex(0).getAnchor(), 4).setString("!")
+        unchanged = self.body.getString()
+        self.said.clear()
+        self.save()
+        self.assertEqual(self.said, [self.words["save-stale"]])
+        self.assertEqual(self.body.getString(), unchanged)
+
+    def test_save_leaves_citations_without_a_list_alone(self):
+        self.type("First.")
+        self.cite(VALE, style="ieee")
+        self.type(" Second.")
+        self.cite(FEN)
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        self.files.before_save(self.context, self.document)
+        self.assertEqual(self.mark().getString(), "[2]")
+
     def test_other_citations_wait_when_updates_are_delayed(self):
         self.type("Claim.")
         self.cite(VALE, style="ieee")
@@ -1064,10 +1326,13 @@ class WriterLiveTest(unittest.TestCase):
     def test_an_edited_citation_goes_back_with_every_change(self):
         self.type("Claim.")
         self.cite(VALE)
+        undo = self.document.getUndoManager()
+        self.assertEqual(undo.getCurrentUndoActionTitle(), self.menu.WORDS["step-insert"])
         held = self.items()[0]
         now = {"locator": {"term": "page", "value": "41"}, "prefix": "see ", "suffix": " and after", "form": "year-only"}
         asked = self.ask_to_edit()
         self.assertEqual(self.correct(asked, {"kept": {"index": 0, "was": {}, "now": now}}, {"new": FEN}), [])
+        self.assertEqual(undo.getCurrentUndoActionTitle(), self.menu.WORDS["step-change"])
         self.assertEqual(self.document.getReferenceMarks().Count, 1)
         text = self.mark().getString()
         for part in ("see 2024", "p. 41", "and after", "Fen, 2023"):
@@ -1597,6 +1862,27 @@ class WriterLiveTest(unittest.TestCase):
         if path.suffix == ".rtf":
             return path.read_bytes().count(b"ZOTERO_ITEM")
         return ZipFile(path).read("word/document.xml").count(b"ZOTERO_ITEM")
+
+    def test_a_word_file_waits_for_a_cold_ibis_and_a_silent_one_keeps_the_live_file(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        path = self.save_as("slow.docx")
+        cold = self.folder / "cold"
+        cold.write_text(f'#!/bin/sh\nsleep 2\nexec {shlex.quote(IBIS)} "$@"\n')
+        cold.chmod(0o755)
+        with patch.object(self.session, "ibis_command", return_value=str(cold)):
+            self.assertIsNone(self.save())
+        self.assertEqual(self.live(path), 1)
+        self.type(" More.")
+        with patch.object(self.session, "ibis_command", return_value=self.silent_helper()), \
+                patch.dict(self.session.SAVE_WAIT, {"to-word": (0.5, 1)}):
+            start = time.monotonic()
+            self.assertTrue(self.save())
+            self.assertLess(time.monotonic() - start, 2)
+        self.assertIn(b"More.", ZipFile(path).read("word/document.xml"))
+        kept = [file for file in self.folder.glob("slow*.docx") if file != path]
+        self.assertEqual([self.live(file) for file in kept], [1])
+        self.assertIn(kept[0].name, self.said[-1])
 
     def test_a_save_that_ibis_cannot_finish_leaves_the_last_live_file(self):
         self.type("Claim.")
