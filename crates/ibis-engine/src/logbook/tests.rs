@@ -51,6 +51,8 @@ fn a_bib() -> Tried {
 impl Tried {
     fn change(&self) -> Change {
         Change {
+            action: "invent".into(),
+            title: "Invent".into(),
             proposed_by: None,
             answers: None,
             yes: Fingerprint::of_bytes(b"shown"),
@@ -61,6 +63,7 @@ impl Tried {
     fn make(&self) -> Result<Fingerprint, WriteError> {
         self.logbook
             .make(&self.files.lock().unwrap(), self.change(), &|| Ok(()))
+            .map(|receipt| receipt.change)
     }
 
     fn undo(&self, id: &Fingerprint) -> Result<Vec<String>, WriteError> {
@@ -143,7 +146,7 @@ fn equal_words_alone_are_unknown_and_nobody_touches_them() {
     let id = tried.logbook.begin(tried.change()).unwrap();
     let permit = tried.logbook.start(&id, 0).unwrap();
     let order = tried.step.order(&permit, &[State::Started, State::Started]);
-    tried.step.document.carrier().carry_out(&order, &|| Ok(())).unwrap();
+    tried.step.document.carrier().carry_out(&order, &|_| Ok(())).unwrap();
     (tried.someone)(None);
     let left = (tried.all)();
     let said = tried.files.interrupted(ibis_core::contract::Language::default());
@@ -201,7 +204,8 @@ fn undo_keeps_what_the_rest_needs() {
     let id = tried
         .logbook
         .make(&tried.files.lock().unwrap(), change, &|| Ok(()))
-        .unwrap();
+        .unwrap()
+        .change;
     (other.someone)(Some("bridge"));
     assert_eq!(tried.undo(&id).unwrap(), ["lantern", "bridge"]);
     assert_eq!(tried.look(), [Now::After, Now::Before]);
@@ -243,9 +247,14 @@ fn a_list_changes_by_entry_string_or_as_a_whole() {
             format!("{press}\n{sea}\n{sky}\n"),
             vec![""],
         ),
+        (
+            format!("{old}\n{sky}\n% Keep this\n{press}\n@preamble{{{{Note}}}}\n"),
+            format!("{old}\n% Keep this\n@preamble{{{{Note}}}}\n"),
+            vec!["sky", "@string{press}"],
+        ),
         (format!("% A note\n{old}\n{sea}\n"), format!("{old}\n"), vec![""]),
     ] {
-        let step = bib::step(Path::new("invented.bib"), &before, &after).unwrap();
+        let step = bib::step(Path::new("invented.bib"), Some(&before), &after).unwrap();
         assert_eq!(
             step.edits.iter().map(|edit| edit.spot.as_str()).collect::<Vec<_>>(),
             spots,
@@ -266,7 +275,7 @@ fn a_list_changes_by_entry_string_or_as_a_whole() {
 fn an_entry_without_a_key_gets_one_only_while_it_is_the_only_one() {
     let keyless = "@article{, title={Reeds}}\n";
     let keyed = "@article{reeds, title={Reeds}}\n";
-    let step = bib::step(Path::new("invented.bib"), keyless, keyed).unwrap();
+    let step = bib::step(Path::new("invented.bib"), Some(keyless), keyed).unwrap();
     let go = |text: &str, back| {
         let moves: Vec<_> = step.edits.iter().map(|edit| Move { edit, back }).collect();
         bib::moved(text, &moves)
@@ -285,7 +294,7 @@ fn undo_leaves_a_string_that_something_else_uses() {
     };
     let before = (tried.all)();
     let added = "@string{press = {Shore}}\n\n@book{sky,title={Sky},publisher=press}";
-    tried.step = bib::step(&path, &before, &format!("{before}\n\n{added}\n")).unwrap();
+    tried.step = bib::step(&path, Some(&before), &format!("{before}\n\n{added}\n")).unwrap();
     let id = tried.make().unwrap();
     let theirs = "@book{sea,title={Sea},publisher = PRESS}\n";
     std::fs::write(&path, (tried.all)() + theirs).unwrap();
@@ -393,5 +402,50 @@ fn every_state_is_told_as_it_is() {
             let is = words.entry(said).or_insert(claims[0].is);
             assert_eq!(*is, claims[0].is);
         }
+    }
+}
+
+/// A step isn't made once something it was planned by reads otherwise. What the
+/// change itself wrote before doesn't count, nor what stands beside.
+#[test]
+fn a_step_is_made_only_by_what_it_was_planned_by() {
+    let relied = |tried: &Tried, spot: &str| Relied {
+        document: tried.step.document.clone(),
+        spot: spot.into(),
+        print: tried.step.document.carrier().print(spot).unwrap(),
+    };
+    for (first, second) in [(true, false), (false, true), (false, false)] {
+        let (tried, other) = (a_bib(), a_bib());
+        let mut change = tried.change();
+        change.steps[0].relies = vec![relied(&other, "old")];
+        let mut step = other.step.clone();
+        step.relies = vec![relied(&tried, ""), relied(&tried, "lantern"), relied(&other, "old")];
+        change.steps.push(step);
+        let before = (tried.all)();
+        // Someone writes beside it before all, or into it at some moment.
+        (other.someone)(None);
+        if first {
+            (other.someone)(Some("old"));
+        }
+        let looks = Cell::new(0);
+        let check = || {
+            looks.set(looks.get() + 1);
+            if second && looks.get() == 1 {
+                (other.someone)(Some("old"));
+            }
+            Ok(())
+        };
+        let files = tried.files.lock().unwrap();
+        let made = tried.logbook.make(&files, change, &check);
+        if first {
+            assert_eq!(made.unwrap_err().kind(), WriteProblem::Changed);
+            assert_eq!((tried.all)(), before);
+            assert!(tried.logbook.places().is_empty());
+            continue;
+        }
+        let receipt = made.unwrap();
+        let last = if second { Became::NotDone } else { Became::Done };
+        let is: Vec<_> = receipt.claims.iter().map(|claim| claim.is).collect();
+        assert_eq!(is, [Became::Done, Became::Done, last, last]);
     }
 }

@@ -26,7 +26,7 @@ fn read_sync(path: &Path) -> Result<String, WriteError> {
     read_file(&std::fs::File::open(path).map_err(|_| WriteProblem::Unreadable)?)
 }
 
-pub(super) fn read_file(file: &std::fs::File) -> Result<String, WriteError> {
+pub(crate) fn read_file(file: &std::fs::File) -> Result<String, WriteError> {
     let mut bytes = Vec::new();
     file.take(ibis_sources::MAX_LIBRARY_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -39,7 +39,7 @@ pub(super) fn read_file(file: &std::fs::File) -> Result<String, WriteError> {
 
 /// One writer for each file: Better BibTeX would replace a change to `file`,
 /// a canonical path it exports to.
-pub(super) fn ours(file: &Path) -> Result<(), WriteProblem> {
+pub(crate) fn ours(file: &Path) -> Result<(), WriteProblem> {
     if ibis_sources::zotero_source::kept_by_better_bibtex(file) {
         return Err(WriteProblem::KeptByBetterBibtex);
     }

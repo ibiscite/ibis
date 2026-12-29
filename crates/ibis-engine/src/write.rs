@@ -26,7 +26,7 @@ pub use zotero::{CollectionReceipt, CollectionReport, Route};
 pub(crate) use zotero::{allow_in_zotero, serve_zotero};
 
 pub use edit::Edit;
-pub(crate) use folder::csl as pdf_fields;
+pub(crate) use folder::{FileIdentity, csl as pdf_fields};
 pub use folder::{KEEP_BATCH, Kept};
 pub use ibis_core::contract::write::{
     MAX_PENDING, MAX_PROPOSAL_BYTES, WriteOutcome, WriteProblem, WriteStatus, WriteTarget,
