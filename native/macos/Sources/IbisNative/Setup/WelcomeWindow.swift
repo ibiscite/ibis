@@ -664,7 +664,7 @@ private struct WelcomeView: View {
                 }
             }
         }
-        .labeledContentStyle(CardRow())
+        .labeledContentStyle(WelcomeCardRow())
         .padding(.horizontal, DesignTokens.gapSection)
         .padding(.vertical, DesignTokens.gapTight)
         .background(Color(nsColor: scheme == .dark ? .quaternarySystemFill : .textBackgroundColor),
@@ -779,7 +779,7 @@ private struct WelcomeView: View {
 }
 
 /// A setting outside a form keeps its control at the far edge, as in one.
-private struct CardRow: LabeledContentStyle {
+private struct WelcomeCardRow: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: DesignTokens.gapGroup) {
             VStack(alignment: .leading, spacing: 0) { configuration.label }
