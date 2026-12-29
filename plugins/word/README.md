@@ -225,7 +225,7 @@ does, so choose the style first. Quote and Find in PDF work as in Word.
 Word object model stand-in and pane session against Cargo's build.
 `taskpane.browser.mjs` works the real pane in Chromium over the same stand-in:
 set `PLAYWRIGHT` to the folder of `playwright-core` and run the ignored test
-`plugins::word_pane`. `prepare.py --file refs.bib
+`plugins::word_pane`, as GitHub does for every pull request. `prepare.py --file refs.bib
 --key vale2024 --page 7 fixture.json` writes a citation, bibliography and
 preferences in the Zotero-field fixture format. Use invented references
 when making fixtures. The script also accepts `--zotero` for an invented
