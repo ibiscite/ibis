@@ -263,7 +263,7 @@ mod tests {
                 if !nix::unistd::Uid::effective().is_root() {
                     use std::os::unix::fs::PermissionsExt;
                     let config = paths::config_dir().unwrap();
-                    fs::set_permissions(&config, fs::Permissions::from_mode(0))?;
+                    fs::set_permissions(&config, fs::Permissions::from_mode(0o000))?;
                     let refused = in_test_profile();
                     fs::set_permissions(&config, fs::Permissions::from_mode(0o700))?;
                     assert!(refused, "the folder can't be read");
