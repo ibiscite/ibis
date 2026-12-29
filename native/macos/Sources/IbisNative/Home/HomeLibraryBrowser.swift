@@ -180,7 +180,7 @@ struct HomeLibraryBrowser: View {
             if store.libraryPane != nil { store.libraryPane = nil }
             else { store.selectLibraryItems([]) }
         }
-        .onChange(of: store.addingReference) { _, open in if !open { listFocused = true } }
+        .onChange(of: store.showingSheet) { _, open in if !open { listFocused = true } }
         .contextMenu(forSelectionType: ItemRef.self) { items in
             HomeReferenceActions(store: store, library: library, items: items.sorted { $0.key < $1.key })
         } primaryAction: { items in
@@ -452,7 +452,7 @@ private struct LibraryNoticeView: View {
 
     var body: some View {
         Group {
-            if store.busy && store.sharing == nil && !store.addingReference {
+            if store.busy && store.sharing == nil && !store.showingSheet {
                 HStack {
                     ProgressView().controlSize(.small)
                     if let job = store.job {

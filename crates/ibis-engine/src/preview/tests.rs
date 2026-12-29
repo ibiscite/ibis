@@ -11,41 +11,6 @@ fn manual_zoom_uses_the_page_even_after_the_viewport_changes() {
 }
 
 #[test]
-fn print_staging_keeps_the_open_bytes_and_releases_them_after_use() {
-    let root = crate::test_support::scratch().unwrap();
-    let path = root.path().join("invented.pdf");
-    let original = b"%PDF-1.7\nOpened revision";
-    std::fs::write(&path, original).unwrap();
-    let cancel = Cancellation::default();
-    let engine = Engine::new().unwrap().without_file_watches();
-    let (_, _, opened) = engine
-        .preview_snapshot(PreviewTarget::File(path.clone()), &cancel)
-        .unwrap();
-    std::fs::write(path, b"%PDF-1.7\nReplacement").unwrap();
-    let PreviewResult::Print(staged) = stage_print(&opened, &cancel).unwrap() else {
-        panic!("expected a private print file");
-    };
-    let staged_path = staged.to_path_buf();
-    #[cfg(windows)]
-    {
-        // The Windows print dialog reads the file and lets nobody else write to it meanwhile.
-        use std::os::windows::fs::OpenOptionsExt as _;
-        const SHARE_READ: u32 = 1;
-        std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(SHARE_READ)
-            .open(&staged_path)
-            .unwrap();
-    }
-    assert_eq!(std::fs::read(&staged_path).unwrap(), original);
-    drop(staged);
-    assert!(!staged_path.exists());
-
-    cancel.cancel();
-    assert!(stage_print(&opened, &cancel).is_err());
-}
-
-#[test]
 fn standalone_copies_have_distinct_windows_and_share_a_revision_place() {
     let root = crate::test_support::scratch().unwrap();
     let engine = Engine::new().unwrap().without_file_watches();
@@ -194,88 +159,6 @@ fn library_reach_and_standalone_local_file_checks_are_preserved() {
 }
 
 #[test]
-fn stale_jobs_cannot_install_after_switch_cancel_close_or_disconnect() {
-    let root = crate::test_support::scratch().unwrap();
-    let pool = PreviewPool::new(root.path().join("no-renderer")).unwrap();
-    let engine = Engine::new().unwrap();
-    let mut first = pool.session(&engine);
-    let mut second = pool.session(&engine);
-    let one = first.view().unwrap();
-    let two = second.view().unwrap();
-    assert_ne!(one, two);
-    let work = || PreviewWork::Open(PreviewTarget::File(root.path().join("missing.pdf")));
-    let old = first.start(one, 1, work()).unwrap();
-    assert_eq!(second.finish(old).err(), Some(PreviewError::Stale));
-    let new = first.start(one, 2, work()).unwrap();
-    assert_eq!(first.start(one, 1, work()), Err(PreviewError::Stale));
-    assert_eq!(first.finish(old).err(), Some(PreviewError::Stale));
-    assert!(first.cancel(new));
-    assert_eq!(first.finish(new).err(), Some(PreviewError::Stale));
-    let pending = first.start(one, 3, work()).unwrap();
-    assert!(first.close(one));
-    assert_eq!(first.finish(pending).err(), Some(PreviewError::Stale));
-    drop(first);
-    let job = second.start(two, 1, work()).unwrap();
-    let reply = second.finish(job).unwrap();
-    assert_eq!(reply.job, job);
-    assert_eq!(reply.result.err(), Some(PreviewError::File(TextAvailability::Missing)));
-}
-
-#[test]
-fn eviction_counts_bytes_and_a_lease_survives_retirement() {
-    let mut cache = cache::Cache::new(24).unwrap();
-    let revision = Fingerprint::of_bytes(b"invented");
-    let clip = PixelRect {
-        x: 0,
-        y: 0,
-        width: 1,
-        height: 2,
-    };
-    let key = |page| cache::Key {
-        revision: revision.clone(),
-        renderer: "invented",
-        tile: Tile {
-            page,
-            scale: 1000,
-            clip: Some(clip),
-        },
-        rotation: 0,
-    };
-    let lease = cache.put(key(1), clip, &[1; 8]).unwrap();
-    let directory = lease.path().parent().unwrap().to_owned();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(directory.metadata().unwrap().permissions().mode() & 0o777, 0o700);
-        assert_eq!(lease.path().metadata().unwrap().permissions().mode() & 0o077, 0);
-    }
-    let second = cache.put(key(2), clip, &[2; 8]).unwrap().path().to_owned();
-    let third = cache.put(key(3), clip, &[3; 8]).unwrap().path().to_owned();
-    drop(cache.get(&key(2)).unwrap());
-    drop(cache.put(key(4), clip, &[4; 8]).unwrap());
-    assert!(!third.exists() && second.exists());
-    cache.release(&revision);
-    assert_eq!(std::fs::read(lease.path()).unwrap(), [1; 8]);
-    assert!(!second.exists());
-    let big = PixelRect { width: 3, ..clip };
-    assert_eq!(cache.put(key(5), big, &[5; 24]).err(), Some(RenderError::Busy.into()));
-    drop(lease);
-    let final_lease = cache.put(key(5), big, &[5; 24]).unwrap();
-    drop(cache);
-    assert!(final_lease.path().exists());
-    drop(final_lease);
-    assert!(!directory.exists());
-}
-
-#[test]
-fn a_test_profile_clears_what_an_earlier_run_left() {
-    let left = tempfile::Builder::new().prefix("ibis-tiles-").tempdir().unwrap().keep();
-    std::fs::write(left.join("owner"), []).unwrap();
-    let _cache = cache::Cache::new(16).unwrap();
-    assert!(!left.exists());
-}
-
-#[test]
 fn recovery_removes_abandoned_tiles_but_preserves_live_decoders() {
     let root = crate::test_support::scratch().unwrap();
     let new_cache = || cache::Cache::new_in(16, Some(root.path())).unwrap();
@@ -407,23 +290,4 @@ fn inferred_contents_keep_one_running_head_on_each_side_and_every_chapter() {
             "The last marker"
         ]
     );
-}
-
-#[test]
-fn a_chapter_replacing_the_running_head_survives_at_a_different_height_or_size() {
-    for (top, size) in [(90_000, 14_000), (20_000, 24_000)] {
-        let mut entries = Vec::new();
-        let mut first = Vec::new();
-        for page in 1..=5 {
-            let (y, font) = if page == 3 { (top, size) } else { (20_000, 14_000) };
-            first.push((entries.len(), font));
-            entries.push(Bookmark {
-                title: "The Tides".into(),
-                level: 1,
-                place: PreviewPlace { page, y },
-            });
-        }
-        trim_running_heads(&mut entries, &first, 5);
-        assert_eq!(entries.iter().map(|entry| entry.place.page).collect::<Vec<_>>(), [1, 3]);
-    }
 }

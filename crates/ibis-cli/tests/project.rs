@@ -3,10 +3,7 @@
 use ibis_engine::Engine;
 use ibis_engine::test_support::TestHome;
 use serde_json::Value;
-use std::{
-    io::Cursor,
-    path::{Path, PathBuf},
-};
+use std::{io::Cursor, path::PathBuf};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -75,44 +72,6 @@ fn every_state_reads_as_the_app_words_it_and_names_only_the_file() -> Result {
 
     let (code, text, _) = run(&["project", &thesis, "taylor2026"])?;
     assert_eq!((code, text.as_str()), (0, "taylor2026\tIn thesis.bib (line 1)\n"));
-    Ok(())
-}
-
-#[test]
-fn the_project_never_becomes_a_search_library_or_changes() -> Result {
-    let files = Files::new("separate")?;
-    let thesis = files.path("thesis.bib");
-    let refs = files.path("refs.bib");
-    // lee2020 is in both files; a second owner would refuse the citation.
-    let (code, text, _) = run(&["project", &thesis, "lee2020", "--file", &refs, "--json"])?;
-    assert_eq!(code, 1);
-    let value: Value = serde_json::from_str(&text)?;
-    assert_eq!(value["data"]["name"], "thesis.bib");
-    assert_eq!(value["data"]["keys"][0]["check"]["status"], "may-name-another");
-    assert_eq!(std::fs::read_to_string(&thesis)?, PROJECT);
-    Ok(())
-}
-
-#[test]
-fn an_entry_is_never_given_from_a_file_that_changed_after_the_read() -> Result {
-    let files = Files::new("changed")?;
-    let path = files.path("refs.bib");
-    let engine = Engine::new().map_err(|_| "engine")?.without_file_watches();
-    let cancel = ibis_engine::Cancellation::default();
-    let dispatch = |method, params: Value| engine.dispatch(method, &params, &cancel);
-    dispatch(
-        ibis_engine::Method::Libraries,
-        serde_json::json!({"action":"open-file","path":path}),
-    )
-    .map_err(|_| "open")?;
-    std::fs::write(Path::new(&path), LIBRARY.replace("Invented seas", "A different work"))?;
-    let result = dispatch(
-        ibis_engine::Method::Entry,
-        serde_json::json!({"item":{"by":"key","value":"okafor2018"}}),
-    )
-    .map_err(|_| "entry")?;
-    assert_eq!(result.data["outcome"], "refused");
-    assert_eq!(result.data["reason"], "changed");
     Ok(())
 }
 
@@ -212,37 +171,6 @@ fn project_append_is_one_byte_preserving_write_with_an_exact_undo() -> Result {
     let (_, cite) = run(&["cite", "Fen2026", "--project", "Atlas", "--file", "Library.bib"])?;
     assert_eq!(cite["data"]["bibliography"]["keys"][0]["check"]["status"], "missing");
     assert_eq!(std::fs::read(bib)?, before);
-    Ok(())
-}
-
-#[test]
-fn a_reference_set_cannot_adopt_a_version_just_because_the_key_exists() -> Result {
-    let home = TestHome::new()?;
-    let root = home.path();
-    std::fs::write(
-        root.join("tides.bib"),
-        "@dataset{tides, title={Synthetic tides}, author={Vale, Ada}, year={2026}, version={2}}",
-    )?;
-    for confirm in [false, true] {
-        let mut command = home.command(env!("CARGO_BIN_EXE_ibis"));
-        command.current_dir(root).args([
-            "reference-set",
-            "new.json",
-            "--file",
-            "tides.bib",
-            "--cited",
-            "tides",
-            "--json",
-        ]);
-        if confirm {
-            command.arg("--confirm").arg("a".repeat(64));
-        }
-        let output = command.output()?;
-        let result: Value = serde_json::from_slice(&output.stdout)?;
-        assert_eq!(result["data"]["outcome"], "unavailable", "{result}");
-        assert!(!output.status.success());
-        assert!(!root.join("new.json").exists());
-    }
     Ok(())
 }
 

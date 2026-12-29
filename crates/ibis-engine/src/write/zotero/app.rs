@@ -415,6 +415,33 @@ fn journey(engine: &Engine, settings: &Path, root: &str, indexed: impl Fn(&str))
         std::slice::from_ref(&item.key)
     );
 
+    // Undo moves the collection to the trash, and it can be made again.
+    engine.undo_collection(&offered).unwrap().unwrap();
+    assert!(engine.undo_collection(&offered).unwrap().is_none());
+    let offered = collect(None).confirm.unwrap();
+    let held = collect(Some(&offered)).receipt.unwrap();
+    // One that holds something else by now is the person's own.
+    let mut other = work(&json!({"type":"book","title":"Invented shoals"}), false);
+    other.key = None;
+    let other = engine
+        .add_works(settings, &destination, |_| Ok(vec![other]), &cancel)
+        .unwrap();
+    let other = &other.items[0].key;
+    let version = client.library_version(*zotero).unwrap();
+    let found: Value = read_json(client.get(&format!("users/0/items/{other}")).unwrap()).unwrap();
+    client
+        .post_objects(
+            "users/0/items",
+            version,
+            &[json!({"key":other,"version":found["version"],"collections":[held.key]})],
+        )
+        .unwrap();
+    assert_eq!(
+        engine.undo_collection(&offered).unwrap_err().kind(),
+        WriteProblem::Changed
+    );
+    assert_eq!(collect(None).receipt.unwrap().key, held.key);
+
     // Undo takes back what nobody touched since, and leaves the rest.
     let book = json!({"type":"book","title":"Invented atlas","author":[{"family":"Fen","given":"Rui"}]});
     let mut second = work(&book, true);

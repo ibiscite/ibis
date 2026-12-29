@@ -129,7 +129,13 @@ pub(crate) enum ReviewNote {
     SeparateUndos,
 }
 
-pub use ibis_core::contract::home::HomeMergeKind as LineKind;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum LineKind {
+    New,
+    Added,
+    Different,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MergeLine {

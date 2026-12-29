@@ -96,6 +96,7 @@ const WORDS = {
     "editCitationAtCursor": "عدّل الاستشهاد عند المؤشر",
     "editPlaceholder": "أضف مرجعًا، أو اضغط Enter لتحديث الاستشهاد",
     "failed": "Ibis: \u2068{reason}\u2069",
+    "fillMark": "Fill in the next citation",
     "flatpakNoHost": "\u200fIbis: لا يمكن لنسخة Obsidian من Flathub الوصول إلى الأمر ibis. اسمح لـ Obsidian في Flatseal بالتواصل مع org.freedesktop.Flatpak، أو شغّل الأمر `\u2066flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian\u2069`. ثم أعد تشغيل Obsidian.",
     "folder": "المجلد",
     "folderAbout": "حيث يحفظ «افتح ملاحظة المرجع» ملاحظة واحدة لكل مرجع، مسمّاة بمفتاح استشهاده.",
@@ -270,6 +271,7 @@ const WORDS = {
     "noKeyToName": "\u200fIbis: لا مفتاح استشهاد لهذا المرجع لتسمية ملاحظته.",
     "noLibrary": "لم يُعثر على أي ملف مكتبة: \u2068{path}\u2069. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
     "noLibraryChosen": "\u200fIbis: لم تُختر مكتبة بعد. اختر مكتبة في تطبيق Ibis، أو حدّد ملف مكتبة أو فعّل Zotero في إعدادات هذا المكوّن الإضافي.",
+    "noMarks": "This note has no [cite: …] marks to fill in.",
     "noMatches": "لا مراجع مطابقة",
     "noNoteAt": "\u200fIbis: لا ملاحظة في \u2068{path}\u2069.",
     "noNoteNamed": "لا ملاحظة باسم \u2068{links}\u2069.",
@@ -432,6 +434,7 @@ const WORDS = {
     "editCitationAtCursor": "Edit citation at cursor",
     "editPlaceholder": "Add a reference, or press Enter to update the citation",
     "failed": "Ibis: \u2068{reason}\u2069",
+    "fillMark": "Fill in the next citation",
     "flatpakNoHost": "Ibis: Obsidian from Flathub can’t reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.",
     "folder": "Folder",
     "folderAbout": "Where Open reference note keeps one note for each reference, named by its citation key.",
@@ -602,6 +605,7 @@ const WORDS = {
     "noKeyToName": "Ibis: this reference has no citation key to name its note.",
     "noLibrary": "No library file was found: \u2068{path}\u2069. Check Library files in this plugin’s settings.",
     "noLibraryChosen": "Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.",
+    "noMarks": "This note has no [cite: …] marks to fill in.",
     "noMatches": "No matching references",
     "noNoteAt": "Ibis: no note at \u2068{path}\u2069.",
     "noNoteNamed": "No note named \u2068{links}\u2069.",
@@ -760,6 +764,7 @@ const WORDS = {
     "editCitationAtCursor": "Editar cita en el cursor",
     "editPlaceholder": "Añade una referencia o pulsa Intro para actualizar la cita",
     "failed": "Ibis: \u2068{reason}\u2069",
+    "fillMark": "Fill in the next citation",
     "flatpakNoHost": "Ibis: Obsidian de Flathub no puede acceder al comando ibis. En Flatseal, permite que Obsidian se comunique con org.freedesktop.Flatpak, o ejecuta `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Luego reinicia Obsidian.",
     "folder": "Carpeta",
     "folderAbout": "Carpeta en la que «Abrir nota de referencia» guarda una nota por referencia, con la clave de cita como nombre.",
@@ -930,6 +935,7 @@ const WORDS = {
     "noKeyToName": "Ibis: esta referencia no tiene clave de cita que se pueda usar como nombre de la nota.",
     "noLibrary": "No se ha encontrado el archivo de biblioteca \u2068{path}\u2069. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
     "noLibraryChosen": "Ibis: aún no has elegido una biblioteca. Elige una en la aplicación Ibis, o indica un archivo de biblioteca o activa Zotero en los ajustes de este complemento.",
+    "noMarks": "This note has no [cite: …] marks to fill in.",
     "noMatches": "No hay referencias coincidentes",
     "noNoteAt": "Ibis: no hay ninguna nota en \u2068{path}\u2069.",
     "noNoteNamed": "Ninguna nota denominada \u2068{links}\u2069.",
@@ -1086,6 +1092,7 @@ const WORDS = {
     "editCitationAtCursor": "カーソル位置の引用を編集",
     "editPlaceholder": "参考文献を追加するか、Enterキーで引用を更新",
     "failed": "Ibis：\u2068{reason}\u2069",
+    "fillMark": "Fill in the next citation",
     "flatpakNoHost": "Ibis：Flathub版のObsidianから ibis コマンドにアクセスできません。FlatsealでObsidianが org.freedesktop.Flatpak と通信できるようにするか、`flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian` を実行してください。その後、Obsidianを再起動してください。",
     "folder": "フォルダ",
     "folderAbout": "「参考文献ノートを開く」で作成したノートの保存先です。参考文献ごとに、引用キーを名前にしたノートを保存します。",
@@ -1255,6 +1262,7 @@ const WORDS = {
     "noKeyToName": "Ibis：この参考文献には、ノートの名前に使う引用キーがありません。",
     "noLibrary": "ライブラリファイルが見つかりませんでした：\u2068{path}\u2069。このプラグインの設定で「ライブラリファイル」を確認してください。",
     "noLibraryChosen": "Ibis：ライブラリがまだ選択されていません。Ibisアプリで選ぶか、このプラグインの設定でライブラリファイルを指定するか、Zoteroをオンにしてください。",
+    "noMarks": "This note has no [cite: …] marks to fill in.",
     "noMatches": "一致する参考文献がありません",
     "noNoteAt": "Ibis：\u2068{path}\u2069 にノートがありません。",
     "noNoteNamed": "\u2068{links}\u2069 というノートがありません。",
@@ -1410,6 +1418,7 @@ const WORDS = {
     "editCitationAtCursor": "编辑光标处的引用",
     "editPlaceholder": "添加参考文献，或按 Enter 更新引用",
     "failed": "Ibis：\u2068{reason}\u2069",
+    "fillMark": "Fill in the next citation",
     "flatpakNoHost": "Ibis：通过 Flathub 安装的 Obsidian 无法访问 ibis 命令。请在 Flatseal 中允许 Obsidian 与 org.freedesktop.Flatpak 通信，或运行 `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`。然后重启 Obsidian。",
     "folder": "文件夹",
     "folderAbout": "“打开参考文献笔记”为每条参考文献保存一条笔记的位置，笔记以其引用键命名。",
@@ -1579,6 +1588,7 @@ const WORDS = {
     "noKeyToName": "Ibis：此参考文献没有可用于命名其笔记的引用键。",
     "noLibrary": "未找到任何文献库文件：\u2068{path}\u2069。请检查此插件设置中的“文献库文件”。",
     "noLibraryChosen": "Ibis：尚未选择文献库。请在 Ibis 应用中选择，或在此插件的设置中指定文献库文件或启用 Zotero。",
+    "noMarks": "This note has no [cite: …] marks to fill in.",
     "noMatches": "没有匹配的参考文献",
     "noNoteAt": "Ibis：\u2068{path}\u2069 处没有笔记。",
     "noNoteNamed": "没有名为 \u2068{links}\u2069 的笔记。",
@@ -2262,6 +2272,41 @@ async function editCitation(plugin, editor, view, key = null) {
   }
 }
 
+/**
+ * The `[cite: Rivera, marsh maps]` marks of a note, left to fill in later. Code
+ * and `\[cite: x]` stay as they are, and one with a key is a citation already.
+ */
+function openMarks(editor) {
+  const marks = [];
+  editor.getValue().split("\n").forEach((text, line) => {
+    for (const found of text.matchAll(/(?<!\\)\[cite:([^[\]@]*)\]/gi)) {
+      const from = { line, ch: found.index };
+      if (inCode(editor, from, text.slice(0, found.index))) continue;
+      marks.push({ from, to: { line, ch: found.index + found[0].length }, words: found[1].trim() });
+    }
+  });
+  return marks;
+}
+
+/** Opens the picker on a mark, searching for its words, to put the citation in its place. */
+function fillMark(plugin, editor, view, mark) {
+  editor.setCursor(mark.from);
+  editor.scrollIntoView?.({ from: mark.from, to: mark.to }, true);
+  const target = { ...noteTarget(plugin, editor, view), from: mark.from, to: mark.to, mark: mark.words };
+  const modal = new CiteModal(plugin, editor, view, target);
+  modal.open();
+  modal.ask();
+}
+
+/** Fills the next mark from the cursor on, then those above it. */
+function fillNextMark(plugin, editor, view) {
+  const marks = openMarks(editor);
+  if (!marks.length) return new Notice(word("noMarks"));
+  const { line, ch } = editor.getCursor("from");
+  const next = marks.find(({ from }) => from.line > line || (from.line === line && from.ch >= ch));
+  fillMark(plugin, editor, view, next || marks[0]);
+}
+
 /** The reference notes' link for a citation key, as Obsidian resolves it by name. */
 function noteLink(plugin, key) {
   const made = existingNote(plugin, key);
@@ -2454,7 +2499,9 @@ class CiteModal extends SuggestModal {
     this.plugin = plugin;
     this.editor = editor;
     this.target = target || noteTarget(plugin, editor, view);
-    this.editing = !!target;
+    this.editing = !!target && target.mark === undefined;
+    // A mark's words, one search for each reference it names.
+    this.waiting = (target?.mark || "").split(";").map((words) => words.trim()).filter(Boolean);
     this.asked = 0;
     this.newest = { asked: 0, found: [] };
     this.ticket = {};
@@ -2507,6 +2554,14 @@ class CiteModal extends SuggestModal {
     if (!this.usable(item)) return;
     this.picks.push({ ...item, recent: false });
     this.changed();
+    this.ask();
+  }
+
+  /** Searches for the next reference a mark names. */
+  ask() {
+    if (!this.waiting.length || !this.inputEl) return;
+    this.inputEl.value = this.waiting.shift();
+    this.inputEl.dispatchEvent(new Event("input"));
   }
 
   /**
@@ -2810,6 +2865,8 @@ class CiteModal extends SuggestModal {
       else if (active.tagName === "INPUT") return this.choose();
       return;
     }
+    // The mark names more references: go on to the next one.
+    if (this.waiting.length && item && !item.lookup && !item.chosen) return this.add(item);
     return super.selectSuggestion(item, event);
   }
 
@@ -4230,7 +4287,19 @@ class ReferencesView extends ItemView {
     // A reference note that cites nothing shows only who cites it.
     const reference = note.file && this.app.metadataCache.getFileCache(note.file)?.frontmatter?.citekey;
     if (answer.rows.length || !reference) el.createDiv({ cls: "ibis-panel-summary", text: summary });
-    // Keys no library has come first: they are what needs doing.
+    // Marks and keys no library has come first: they are what needs doing.
+    for (const mark of openMarks(note.editor)) {
+      const row = el.createDiv({ cls: "ibis-reference is-missing" });
+      const button = row.createEl("button", { text: mark.words || word("fillMark"), attr: { type: "button", "aria-label": word("fillMark") } });
+      button.addEventListener("click", () => {
+        const now = this.plugin.note;
+        // The note may have changed since the panel was drawn.
+        const same = now?.editor && openMarks(now.editor).find((one) => JSON.stringify(one) === JSON.stringify(mark));
+        if (same) fillMark(this.plugin, now.editor, now, same);
+        else this.refresh();
+      });
+      row.createEl("small", { text: word("onLines", { count: 1, lines: String(mark.from.line + 1) }) });
+    }
     for (const row of answer.rows) {
       if (row.status !== "not-found") continue;
       const item = el.createDiv({ cls: "ibis-reference is-missing" });
@@ -5165,6 +5234,11 @@ class IbisPlugin extends Plugin {
       editorCallback: (editor, view) => new CiteModal(this, editor, view).open(),
     });
     this.addCommand({
+      id: "fill-next-mark",
+      name: word("fillMark"),
+      editorCallback: (editor, view) => fillNextMark(this, editor, view),
+    });
+    this.addCommand({
       id: "edit-citation",
       name: word("editCitationAtCursor"),
       // Offered only with the cursor in a citation.
@@ -5523,6 +5597,7 @@ module.exports.blockText = blockText;
 module.exports.api = api;
 module.exports.onCitation = onCitation;
 module.exports.editCitation = editCitation;
+module.exports.openMarks = openMarks;
 module.exports.withoutProperties = withoutProperties;
 module.exports.keysIn = keysIn;
 module.exports.citationSpan = citationSpan;
