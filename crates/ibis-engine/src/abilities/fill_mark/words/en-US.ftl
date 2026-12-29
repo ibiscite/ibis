@@ -1,0 +1,13 @@
+fill-mark-title = Fill a Citation Mark
+fill-mark-help = Choose references for a citation mark and review the line that will replace it.
+fill-mark-mark-choose = Choose Reference…
+fill-mark-mark-choose-help = See the references that match this mark, or search for another.
+fill-mark-mark-fill = Fill In
+fill-mark-mark-fill-help = Write the citation on the line shown, in place of the mark.
+fill-mark-mark-ask-empty = Which reference belongs here?
+fill-mark-mark-ask = Which reference is “{ $words }”?
+fill-mark-mark-nothing = No reference matches “{ $words }”.
+fill-mark-mark-use = Use This
+fill-mark-mark-words = Author, title or year
+fill-mark-mark-search = Search
+fill-mark-mark-search-help = Search your references again. Separate several with a semicolon.

@@ -1,9 +1,9 @@
 //! What a report or the overview offers, remembered until a newer one takes
 //! its place. An app holds only an offer's number, so it cannot lose a field
-//! or ask for a change that was not offered. A new fix is a new `Target`.
+//! or ask for a change that was not offered.
 
 use super::Words;
-use crate::request::{AbilityRequest, BibRequest, CitedAs};
+use crate::request::{AbilityRequest, BibRequest};
 use crate::write::bibtools::BibResult;
 use crate::{
     Engine,
@@ -11,10 +11,9 @@ use crate::{
     picker::connection::Selection,
     settings::{LibrarySetting, Settings},
 };
-use ibis_core::contract::change::EntryFields;
 use ibis_core::contract::home::*;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId};
-use std::path::{Path, PathBuf};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, LibraryId};
+use std::path::PathBuf;
 
 /// Remember both the choice (including local Zotero's profile) and what the
 /// window actually opened. A different file may now stand behind the same link.
@@ -87,13 +86,7 @@ pub(crate) enum Target {
         file: HomeSave,
     },
     Merge,
-    /// Without `confirm`, only show what the collection would hold.
-    ZoteroCollection {
-        path: String,
-        library: LibraryId,
-        name: String,
-        confirm: Option<Fingerprint>,
-    },
+    Prepared(crate::abilities::window::Prepared),
     BackToCheck {
         path: String,
     },
@@ -109,64 +102,8 @@ pub(crate) enum Target {
         from: Option<PathBuf>,
         confirm: Option<Fingerprint>,
     },
-    Rename(Rename),
-    /// Choose the reference a `[cite: …]` mark stands for.
-    ChooseMark(Mark),
-    /// Write the citation a mark stands for.
-    FillMark(Mark, HomeLineChange),
-    /// Add references to the manuscript's own `.bib` under the keys it cites.
-    Add {
-        document: String,
-        file: PathBuf,
-        entries: Vec<CitedAs>,
-    },
-    /// Give the entries of a `.bib` that have no citation key one each.
-    #[allow(dead_code, reason = "its ability may be removed")]
-    GiveKeys {
-        path: PathBuf,
-    },
-    TidyFile {
-        path: PathBuf,
-    },
-    RenameFiles {
-        path: PathBuf,
-    },
-    FreePdfs {
-        path: PathBuf,
-    },
-    /// What a library check corrects in its own file.
-    #[allow(dead_code, reason = "its ability may be removed")]
-    Correct {
-        path: PathBuf,
-        set: Vec<EntryFields>,
-    },
-}
-
-/// Write `to` for `from` on `line` of the manuscript `original` names.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Rename {
-    pub problem: crate::DocumentProblem,
-    pub path: String,
-    pub line: usize,
-    pub from: String,
-    pub to: String,
-    pub shown: HomeLineChange,
-    pub original: Fingerprint,
-    pub work: Fingerprint,
-}
-
-/// A `[cite: …]` mark in a text file, and the references chosen for it.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Mark {
-    pub path: String,
-    pub place: ibis_core::contract::Place,
-    /// As the document has them.
-    pub words: String,
-    /// The words looked up: the mark's own, or others typed for it.
-    pub search: String,
-    /// One for each reference settled so far.
-    pub picks: Vec<ItemRef>,
-    pub original: Fingerprint,
+    /// A typed preview, bound to this offer. Only its confirmation can change.
+    Bib(Box<crate::abilities::bib::Review>),
 }
 
 impl Target {
@@ -190,77 +127,23 @@ impl Target {
                 file: file.clone(),
             },
             Self::LibraryReport { .. } => HomeTarget::LibraryReport { offer },
-            Self::ZoteroCollection { .. }
-            | Self::BackToCheck { .. }
-            | Self::Ability { .. }
-            | Self::Carry { .. }
-            | Self::ChooseMark(_)
-            | Self::FillMark(..)
-            | Self::Rename(_) => HomeTarget::Run {
+            Self::Prepared(_) | Self::BackToCheck { .. } | Self::Ability { .. } | Self::Carry { .. } => {
+                HomeTarget::Run {
+                    offer,
+                    clears_report: self.ends_report(),
+                }
+            }
+            Self::Bib(review) => HomeTarget::Change {
                 offer,
-                clears_report: self.ends_report(),
+                recheck: review.recheck.clone(),
             },
-            Self::Add { document, .. } => HomeTarget::Change {
-                offer,
-                recheck: Some(document.clone()),
-            },
-            Self::GiveKeys { .. }
-            | Self::TidyFile { .. }
-            | Self::RenameFiles { .. }
-            | Self::FreePdfs { .. }
-            | Self::Correct { .. } => HomeTarget::Change { offer, recheck: None },
         }
     }
 
     /// A write that must not be started twice from one report.
     pub(super) fn ends_report(&self) -> bool {
-        matches!(
-            self,
-            Self::WithFile { .. }
-                | Self::Rename(_)
-                | Self::FillMark(..)
-                | Self::Carry { confirm: Some(_), .. }
-                | Self::ZoteroCollection { confirm: Some(_), .. }
-        )
-    }
-
-    /// The bibliography change this offers and the file it changes.
-    fn change(&self, apply: Option<Fingerprint>) -> Option<(BibRequest, &Path)> {
-        let fix = |path: &PathBuf, tidy, files, pdfs, set: &[EntryFields], apply| BibRequest::Fix {
-            path: path.clone(),
-            keys: None,
-            documents: Vec::new(),
-            journals: tidy,
-            capitals: tidy,
-            sort: false,
-            files,
-            pdfs,
-            set: set.to_vec(),
-            missing_keys: false,
-            apply,
-        };
-        Some(match self {
-            Self::Add { file, entries, .. } => (
-                BibRequest::Add {
-                    path: file.clone(),
-                    entries: entries.clone(),
-                    apply,
-                },
-                file,
-            ),
-            Self::GiveKeys { path } => {
-                let mut request = fix(path, false, false, false, &[], apply);
-                if let BibRequest::Fix { missing_keys, .. } = &mut request {
-                    *missing_keys = true;
-                }
-                (request, path)
-            }
-            Self::TidyFile { path } => (fix(path, true, false, false, &[], apply), path),
-            Self::RenameFiles { path } => (fix(path, false, true, false, &[], apply), path),
-            Self::FreePdfs { path } => (fix(path, false, false, true, &[], apply), path),
-            Self::Correct { path, set } => (fix(path, false, false, false, set, apply), path),
-            _ => return None,
-        })
+        matches!(self, Self::WithFile { .. } | Self::Carry { confirm: Some(_), .. })
+            || matches!(self, Self::Prepared(job) if job.writes)
     }
 }
 
@@ -353,7 +236,8 @@ impl Memory {
             HomeChange::Offered { offer, apply } => self
                 .find(offer)
                 .and_then(|(offers, target)| {
-                    let (request, file) = target.change(apply)?;
+                    let Target::Bib(review) = target else { return None };
+                    let (request, file) = review.confirm(apply)?;
                     Some(Change {
                         offered: Some((offer, file.to_string_lossy().into_owned())),
                         request,

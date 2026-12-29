@@ -32,7 +32,7 @@ type Result<T> = std::result::Result<T, EngineError>;
 
 /// What the person gave. A review can always be read again from it.
 #[derive(Clone)]
-pub(super) struct Inputs {
+pub(crate) struct Inputs {
     /// Each at its real place, found once. A link that leads nowhere Ibis may
     /// read stays as it was given.
     pub paths: Vec<std::result::Result<PathBuf, PathBuf>>,
@@ -244,7 +244,7 @@ struct Kept {
     unlisted: bool,
 }
 #[derive(Default)]
-pub(super) struct Decisions {
+pub(crate) struct Decisions {
     works: Vec<Decided>,
     /// The person left out the row for the works not listed. It can be ticked again.
     without_rest: bool,
@@ -503,7 +503,7 @@ fn disagree(a: &Record, b: &Record) -> bool {
 }
 
 impl Work {
-    pub(super) fn read_intake(&self, inputs: Inputs, again: Option<String>, decided: Decisions) -> Result<HomeResult> {
+    pub(crate) fn read_intake(&self, inputs: Inputs, again: Option<String>, decided: Decisions) -> Result<HomeResult> {
         let mut read = Read {
             work: self,
             bytes: 0,

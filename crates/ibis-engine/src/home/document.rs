@@ -1,17 +1,16 @@
 use super::references::record_title;
-use super::{Rename, Target, Words, Work};
+use super::{Target, Words, Work};
+use crate::abilities::bib;
 use crate::chosen::{self, Chosen};
-use crate::request::{CitedAs, ItemSelector};
 use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteError, WriteProblem};
 use crate::{
     CheckResult, DocumentProblem, ExportRequest, ExportResult, Finding, FormatIssueKind, FormatRefusal, FormatRequest,
     FormatResult, PagesRequest, PagesResult, UnresolvedPage, online, outputs, settings,
 };
-use ibis_core::contract::change::ChangePresentation;
 use ibis_core::contract::home::*;
 use ibis_core::contract::{
-    CitationResult, ErrorCode, Fingerprint, ItemOutcome, ItemRef, LibraryObject, OutputSpec, Place, Snapshot,
+    CitationResult, ErrorCode, ItemOutcome, ItemRef, LibraryObject, OutputSpec, Place,
 };
 use ibis_core::identifier::{public_doi, record_doi};
 use ibis_core::syntax::manuscript::comments::Source;
@@ -168,7 +167,7 @@ impl Work {
 
     /// The document a report was made of, while its place is still itself: a
     /// link put there since leads to a document the person never opened.
-    pub(super) fn standing(&self, path: &str) -> Result<HomeDocument, String> {
+    pub(crate) fn standing(&self, path: &str) -> Result<HomeDocument, String> {
         let document = Chosen::saved(Path::new(path));
         if !document.stands() {
             return Err(self.words.error(WriteError::from(WriteProblem::LinkMoved).into()));
@@ -177,7 +176,7 @@ impl Work {
     }
 
     /// The document of a report Ibis made: its real place, not looked up again.
-    fn known(&self, document: Chosen) -> Result<HomeDocument, String> {
+    pub(crate) fn known(&self, document: Chosen) -> Result<HomeDocument, String> {
         self.supported(&document)?;
         let path = PathBuf::from(document)
             .into_os_string()
@@ -316,7 +315,7 @@ impl Work {
         } else {
             self.words.counted("home-library-references", &[("count", references)])
         };
-        let additions = additions(additions_file.as_deref(), &read.findings);
+        let additions = bib::missing(additions_file.as_deref(), &document.path, &read.findings);
         let snapshot = links
             .as_ref()
             .filter(|_| read.unread_bibliography.is_empty())
@@ -343,8 +342,18 @@ impl Work {
                     .or_insert(candidate);
             }
         }
-        let marks = self.mark_fixes(&document, &marks);
-        let mut findings = self.findings(&document, read.findings, additions.as_ref(), snapshot, &quotes, &marks);
+        let mut buttons = crate::abilities::window::Checked {
+            work: self,
+            document: &document,
+            read: &read,
+            snapshot,
+            marks: &marks,
+            actions: Vec::new(),
+            fixes: Default::default(),
+        };
+        buttons.offer()?;
+        let crate::abilities::window::Checked { actions, fixes, .. } = buttons;
+        let mut findings = self.findings(&document, read.findings, &additions, &quotes, &fixes);
         if let Some(links) = &links {
             for object in links.snapshot.objects() {
                 self.cancel.check().map_err(|error| self.words.error(error))?;
@@ -604,37 +613,9 @@ impl Work {
         let HomeResult::Report { mut report } = report(summary, findings, None) else {
             unreachable!()
         };
-        if !comments
-            && read.complete
-            && !read.cites_everything
-            && read.citations > 0
-            && read.unread_bibliography.is_empty()
-        {
-            use ibis_core::contract::diagnostics::ZoteroRead;
-            let libraries = self.engine.libraries().map_err(|error| self.words.error(error))?;
-            for info in libraries.libraries {
-                let web = info.zotero_web.is_some();
-                let target = info
-                    .zotero
-                    .filter(|_| info.zotero_read == Some(ZoteroRead::Live))
-                    .or_else(|| {
-                        info.zotero_web
-                            .filter(|_| self.engine.online_actions_enabled())
-                            .map(crate::write::zotero::library)
-                    });
-                if info.refresh_error.is_none()
-                    && let Some(target) = target
-                {
-                    let name = crate::write::zotero::collection_library(target, web, self.words.0);
-                    report.actions.push(self.action(Target::ZoteroCollection {
-                        path: document.path.clone(),
-                        library: info.id,
-                        name,
-                        confirm: None,
-                    }));
-                }
-            }
-        }
+        report
+            .actions
+            .extend(actions.into_iter().map(|target| self.action(target)));
         report.actions.extend(
             reviews
                 .into_iter()
@@ -649,94 +630,14 @@ impl Work {
         report.tools = Some(Box::new(tools));
         report.citations = citations;
         report.note = (!notes.is_empty()).then(|| notes.join(" "));
-        if let Some((file, entries)) = additions
-            && ChangePresentation::for_file(entries.len(), false) == ChangePresentation::Batch
-        {
-            report.batch = Some(Box::new(self.action(Target::Add {
-                document: document.path.clone(),
-                file,
-                entries,
-            })));
-        }
+        report.batch = additions.batch.map(|target| Box::new(self.action(target)));
         report.undo = self.undo_offer(Path::new(&document.path));
         self.checked_path.set(Some(document.path));
         Ok(HomeResult::Report { report })
     }
 
-    pub(super) fn collection(
-        &self,
-        path: String,
-        library: ibis_core::contract::LibraryId,
-        confirm: Option<ibis_core::contract::Fingerprint>,
-    ) -> Result<HomeResult, String> {
-        let _language = crate::catalogue::speak(self.words.0);
-        let result = self
-            .engine
-            .manuscript_collection(Path::new(&path), &library, confirm.as_ref(), &self.cancel)
-            .map_err(|error| self.words.error(error))?;
-        let undo = result.undo().cloned();
-        let name = result.name.clone();
-        let HomeResult::Report { mut report } = report(result.summary(self.words.0), vec![], None) else {
-            unreachable!()
-        };
-        if result.confirm.is_some() {
-            report.actions.push(self.action(Target::ZoteroCollection {
-                path: path.clone(),
-                library,
-                name: result.library,
-                confirm: result.confirm,
-            }));
-        }
-        report.undo = undo.map(|token| {
-            Box::new(UndoOffer {
-                change: token,
-                label: self.words.with("collection-undo", &[("name", &name)]),
-            })
-        });
-        report.actions.push(self.action(Target::CheckDocument { path }));
-        Ok(HomeResult::Report { report })
-    }
-
-    /// A finding's rename fix, written with its undo, then the document checked again.
-    pub(super) fn rename_key(&self, rename: Rename) -> Result<HomeResult, String> {
-        let document = self.known(Chosen::saved(Path::new(&rename.path)))?;
-        let check = self
-            .engine
-            .check_with_links(Path::new(&document.path), &self.cancel)
-            .map_err(|error| self.words.error(error))?;
-        let changed = || self.words.get("home-report-changed");
-        let (CheckResult::Checked(checked), Some(online)) = (check.result, check.online) else {
-            return Err(changed());
-        };
-        if !checked.read.unread_bibliography.is_empty()
-            || !checked.read.findings.iter().any(|finding| {
-                finding.problem == rename.problem
-                    && finding.place.is_some_and(|place| place.line == rename.line)
-                    && finding.key.as_ref() == Some(&rename.from)
-                    && Self::correction(finding, &online.snapshot) == Some((&rename.to, &rename.work))
-            })
-        {
-            return Err(changed());
-        }
-        self.engine
-            .project_store()
-            .and_then(|store| {
-                crate::write::manuscript::rename_key(
-                    &store,
-                    Path::new(&document.path),
-                    rename.line,
-                    &rename.from,
-                    &rename.to,
-                    &rename.original,
-                    &self.cancel,
-                )
-            })
-            .map_err(|error| self.words.error(error.into()))?;
-        self.written(document)
-    }
-
     /// The report after a change to the document, with its one undo.
-    pub(super) fn written(&self, document: HomeDocument) -> Result<HomeResult, String> {
+    pub(crate) fn written(&self, document: HomeDocument) -> Result<HomeResult, String> {
         // A failed or cancelled recheck must not lose the receipt for a completed write.
         let mut result = self.check(document.clone(), false).unwrap_or_else(|message| {
             self.targets.take();
@@ -883,8 +784,7 @@ impl Work {
                     self.findings(
                         &document,
                         read.findings,
-                        None,
-                        None,
+                        &Default::default(),
                         &Default::default(),
                         &Default::default(),
                     ),
@@ -1089,7 +989,8 @@ impl Work {
         } else if let Ok(Some(path)) = self.engine.file_path(library) {
             (self.engine.online_actions_enabled()
                 && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")))
-            .then_some(Target::FreePdfs { path })
+            .then(|| bib::offer(bib::Offer::MissingPdf, &path, vec![]))
+            .flatten()
         } else {
             self.engine
                 .zotero_links(missing.iter().map(|work| &work.item), &self.cancel)
@@ -1125,15 +1026,14 @@ impl Work {
         &self,
         document: &HomeDocument,
         findings: Vec<Finding>,
-        additions: Option<&(std::path::PathBuf, Vec<CitedAs>)>,
-        snapshot: Option<&Snapshot>,
+        additions: &bib::Missing,
         quotes: &std::collections::BTreeMap<Place, Option<(String, &str)>>,
-        marks: &std::collections::BTreeMap<Place, Target>,
+        fixes: &std::collections::BTreeMap<usize, Target>,
     ) -> Vec<HomeFinding> {
-        let mut previews = std::collections::HashMap::new();
         findings
             .into_iter()
-            .map(|finding| {
+            .enumerate()
+            .map(|(index, finding)| {
                 let mut text = finding
                     .quote_message(str::to_owned, |id, args| self.words.with(id, args))
                     .unwrap_or_else(|| {
@@ -1153,30 +1053,13 @@ impl Work {
                         .words
                         .with("home-check-hint", &[("finding", &text), ("hint", &hint)]);
                 }
-                let fix = additions.and_then(|(file, entries)| {
-                    let key = finding
-                        .key
-                        .as_deref()
-                        .filter(|_| finding.problem == DocumentProblem::Missing)?;
-                    let added = entries.iter().find(|added| added.key == key)?;
-                    Some(Target::Add {
-                        document: document.path.clone(),
-                        file: file.clone(),
-                        entries: vec![added.clone()],
-                    })
-                });
-                let fix = fix.or_else(|| {
-                    if !matches!(finding.problem, DocumentProblem::Missing | DocumentProblem::Renamed) {
-                        return None;
-                    }
-                    let snapshot = snapshot?;
-                    let at = (finding.place?.line, finding.key.clone()?);
-                    previews
-                        .entry(at)
-                        .or_insert_with(|| self.rename_fix(document, &finding, snapshot))
-                        .clone()
-                        .map(Target::Rename)
-                });
+                let fix = finding
+                    .key
+                    .as_ref()
+                    .filter(|_| finding.problem == DocumentProblem::Missing)
+                    .and_then(|key| additions.each.get(key))
+                    .cloned();
+                let fix = fix.or_else(|| fixes.get(&index).cloned());
                 let fix = fix.or_else(|| {
                     if !matches!(finding_kind(finding.problem), HomeFindingKind::Quote)
                         || finding.problem == DocumentProblem::QuoteWithoutLocator
@@ -1193,10 +1076,6 @@ impl Work {
                     }));
                     Some(Target::Ability { request, shown: None })
                 });
-                let fix = fix.or_else(|| {
-                    (finding.problem == DocumentProblem::LeftMark).then_some(())?;
-                    marks.get(&finding.place?).cloned()
-                });
                 let mut shown = self.finding(document, text, finding.place, finding_kind(finding.problem));
                 if let Some(target) = fix {
                     shown.action = Some(self.action(target));
@@ -1207,67 +1086,9 @@ impl Work {
     }
 }
 
-impl Work {
-    fn correction<'a>(finding: &'a Finding, snapshot: &'a Snapshot) -> Option<(&'a str, &'a Fingerprint)> {
-        let to = match finding.problem {
-            DocumentProblem::Renamed => finding.current.as_deref()?,
-            DocumentProblem::Missing => {
-                let help = finding.help.as_ref()?;
-                let [near] = help.near_keys.as_slice() else {
-                    return None;
-                };
-                // `ioanidis2005` names Ioannidis 2005 by its words too.
-                if help.candidates.iter().any(|work| work.key.as_ref() != Some(near)) {
-                    return None;
-                }
-                near.as_str()
-            }
-            _ => return None,
-        };
-        let work = snapshot.get(snapshot.unique_key_owner(to)?)?;
-        Some((to, &work.fingerprints.full))
-    }
-
-    /// A plain-text manuscript's one clear key change: the key the library
-    /// renamed it to, or the one library key a missing key is a typo of,
-    /// when its words name no other reference.
-    fn rename_fix(&self, document: &HomeDocument, finding: &Finding, snapshot: &Snapshot) -> Option<Rename> {
-        let from = finding.key.as_deref()?;
-        let (to, work) = Self::correction(finding, snapshot)?;
-        let line = finding.place.as_ref()?.line;
-        if crate::write::manuscript::target(Path::new(&document.path)).is_err() {
-            return None;
-        }
-        let (text, original, keys) = self
-            .manuscript
-            .get_or_init(|| {
-                let text = std::fs::read_to_string(&document.path).ok()?;
-                let original = Fingerprint::of_bytes(text.as_bytes());
-                let keys = crate::write::manuscript::keys(Path::new(&document.path), &text, &self.cancel)?;
-                Some((text, original, keys))
-            })
-            .as_ref()?;
-        let change =
-            crate::write::manuscript::renamed(text, keys, keys.line_of(line, from), |key| (key == from).then_some(to))?;
-        Some(Rename {
-            problem: finding.problem,
-            work: work.clone(),
-            path: document.path.clone(),
-            line,
-            from: from.to_owned(),
-            shown: HomeLineChange {
-                before: excerpt(&text[change.line], change.at, change.replaced),
-                after: excerpt(&change.after, change.at, change.written),
-            },
-            to: to.to_owned(),
-            original: original.clone(),
-        })
-    }
-}
-
 /// The words around the `length` bytes at `at` in `line`, at most about 50
 /// characters either side, with an ellipsis where it was cut.
-pub(super) fn excerpt(line: &str, at: usize, length: usize) -> String {
+pub(crate) fn excerpt(line: &str, at: usize, length: usize) -> String {
     const SIDE: usize = 50;
     let start = line[..at].char_indices().rev().nth(SIDE).map_or(0, |(index, _)| index);
     let end_from = at + length;
@@ -1286,39 +1107,6 @@ pub(super) fn excerpt(line: &str, at: usize, length: usize) -> String {
     text
 }
 
-/// The manuscript's own `.bib` and, for each key it cites that neither an
-/// open library nor that file holds, the one reference the key's words
-/// clearly name. A likely typo is fixed in the manuscript instead.
-fn additions(bibliography: Option<&Path>, findings: &[Finding]) -> Option<(std::path::PathBuf, Vec<CitedAs>)> {
-    let wanted: Vec<(&str, &crate::MissingHelp)> = findings
-        .iter()
-        .filter(|finding| finding.problem == DocumentProblem::Missing)
-        .filter_map(|finding| Some((finding.key.as_deref()?, finding.help.as_ref()?)))
-        .filter(|(_, help)| help.decided && help.near_keys.is_empty())
-        .collect();
-    if wanted.is_empty() {
-        return None;
-    }
-    // The person opened this document, so the file it names is theirs too,
-    // wherever that is. The review shows its real place before any change.
-    let file = PathBuf::from(Chosen::file(bibliography?).ok()?);
-    let text = std::fs::read_to_string(&file).ok()?;
-    let bib = ibis_sources::bibtex_edit::BibFile::read(&text).ok()?;
-    let mut additions: Vec<CitedAs> = Vec::new();
-    for (key, help) in wanted {
-        if !bib.key_unused(key) || additions.iter().any(|added| added.key.eq_ignore_ascii_case(key)) {
-            continue;
-        }
-        if let Some(candidate) = help.candidates.first() {
-            additions.push(CitedAs {
-                key: key.to_owned(),
-                item: ItemSelector::Id(candidate.item.clone()),
-            });
-        }
-    }
-    (!additions.is_empty()).then_some((file, additions))
-}
-
 pub(super) fn export_summary(words: Words, mut summary: String, records: &CitationResult) -> String {
     let count = records
         .losses
@@ -1332,7 +1120,7 @@ pub(super) fn export_summary(words: Words, mut summary: String, records: &Citati
     summary
 }
 
-pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<String>) -> HomeResult {
+pub(crate) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<String>) -> HomeResult {
     let mut report = plain_report(message, findings);
     report.saved = saved;
     HomeResult::Report { report }

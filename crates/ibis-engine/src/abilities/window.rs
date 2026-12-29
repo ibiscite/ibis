@@ -1,0 +1,110 @@
+//! An offer retains its exact inputs in the engine. The client gets only
+//! the action and a revision-bound handle. A form can accept new text.
+use super::{ALL, Run};
+use crate::home::{Target, Work};
+use ibis_core::contract::{Snapshot, home::*};
+use std::{collections::BTreeMap, sync::Arc};
+
+type Press = dyn Fn(&Work, Option<&[RecordValue]>) -> Result<HomeResult, String> + Send + Sync;
+#[derive(Clone)]
+pub(crate) struct Prepared {
+    pub label_id: &'static str,
+    pub label: String,
+    pub help: String,
+    pub line: Option<HomeLineChange>,
+    pub optional: Option<String>,
+    pub form: bool,
+    pub writes: bool,
+    pub cancellable: bool,
+    pub run: Arc<Press>,
+}
+
+impl Prepared {
+    pub fn action(&self, target: HomeTarget) -> HomeAction {
+        HomeAction {
+            target,
+            line: self.line.clone(),
+            batch: None,
+            label: self.label.clone(),
+            label_id: self.label_id.into(),
+            help: self.help.clone(),
+        }
+    }
+}
+impl std::fmt::Debug for Prepared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.label_id)
+    }
+}
+impl PartialEq for Prepared {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.run, &other.run)
+    }
+}
+
+pub(crate) struct Checked<'a> {
+    pub work: &'a Work,
+    pub document: &'a HomeDocument,
+    pub read: &'a crate::service::DocumentRead,
+    pub snapshot: Option<&'a Snapshot>,
+    pub marks: &'a [crate::service::OpenMark],
+    pub actions: Vec<Target>,
+    /// Indexed within this one immutable report.
+    pub fixes: BTreeMap<usize, Target>,
+}
+
+impl Checked<'_> {
+    pub fn offer(&mut self) -> Result<(), String> {
+        for ability in ALL {
+            if let Run::Document(offer) = ability.run {
+                offer(self)?
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct Library {
+    pub accepts: fn(&HomeLibraryChange) -> bool,
+    pub writes: fn(&HomeLibraryChange) -> bool,
+    pub button: Option<fn(&Work) -> Option<Target>>,
+    pub attachment: bool,
+    pub run: fn(&Work, &HomeLibraryChange) -> Option<Result<HomeResult, String>>,
+}
+
+fn entries() -> impl Iterator<Item = (&'static super::Ability, &'static Library)> {
+    ALL.iter().filter_map(|&a| match &a.run {
+        Run::Library(entry) => Some((a, entry)),
+        _ => None,
+    })
+}
+
+pub(crate) fn attachment() -> Option<&'static super::Ability> {
+    entries().find(|(_, entry)| entry.attachment).map(|(a, _)| a)
+}
+
+pub(crate) fn library_buttons(work: &Work) -> impl Iterator<Item = Target> + '_ {
+    entries().filter_map(move |(_, entry)| entry.button?(work))
+}
+
+pub(crate) fn writes(change: &HomeLibraryChange) -> bool {
+    matches!(change, HomeLibraryChange::Undo { .. })
+        || entries().any(|(_, entry)| (entry.accepts)(change) && (entry.writes)(change))
+}
+
+pub(crate) fn library(work: &Work, change: &HomeLibraryChange) -> Result<HomeResult, String> {
+    let run = |change: &HomeLibraryChange| {
+        entries()
+            .filter(|(_, entry)| (entry.accepts)(change))
+            .find_map(|(_, entry)| (entry.run)(work, change))
+    };
+    run(change)
+        .or_else(|| match change {
+            HomeLibraryChange::DropFiles { paths } => run(&HomeLibraryChange::ReadIntake {
+                paths: paths.clone(),
+                text: String::new(),
+            }),
+            _ => None,
+        })
+        .unwrap_or_else(|| Err(work.words.get("home-report-changed")))
+}

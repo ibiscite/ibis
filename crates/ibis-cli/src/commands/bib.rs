@@ -56,24 +56,10 @@ pub(super) fn declare_bib(_: Method, subcommand: Command) -> Command {
             .arg(Arg::new("document").long("document").value_name("MANUSCRIPT").action(ArgAction::Append)
                 .value_parser(clap::value_parser!(PathBuf))
                 .help("With --key-style, report which renamed keys this manuscript cites"))
-            .arg(Arg::new("journals").long("journals").action(ArgAction::SetTrue)
-                .help("Give each journal the spelling the file uses most"))
-            .arg(Arg::new("protect-capitals").long("protect-capitals").action(ArgAction::SetTrue)
-                .help("Put capitals a style would lowercase in braces, such as {DNA}"))
-            .arg(Arg::new("sort").long("sort").action(ArgAction::SetTrue).help("Sort entries by key"))
-            .arg(Arg::new("rename-files").long("rename-files").action(ArgAction::SetTrue)
-                .conflicts_with("key-style")
-                .help("Rename attached files in the .bib file's folder after their references, such as Lee 2026 - Title.pdf"))
-            .arg(Arg::new("free-pdfs").long("free-pdfs").action(ArgAction::SetTrue)
-                .conflicts_with_all(["key-style", "rename-files"])
-                .help("Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online)"))
-            .arg(Arg::new("missing-keys").long("missing-keys").action(ArgAction::SetTrue)
-                .conflicts_with("key-style")
-                .help("Give entries without a citation key one in the file's own pattern; until then no library has them"))
-            .arg(Arg::new("dois").long("dois").action(ArgAction::SetTrue)
-                .help("Tidy DOIs, and add ones Crossref finds by exact title and year (online)"))
-            .arg(Arg::new("names").long("names").action(ArgAction::SetTrue)
-                .help("Write authors' full given names where ORCID has them (online)"))
+            .args(ibis_engine::abilities::bib::fixes().flat_map(|(_,fix)|fix.flags.iter()).map(|flag| {
+                Arg::new(flag.name).long(flag.name).action(ArgAction::SetTrue)
+                    .conflicts_with_all(flag.conflicts.iter().copied()).help(flag.help)
+            }))
             .arg(yes()),
     )
     .subcommand(
@@ -247,12 +233,11 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         "fix" => {
             params["keys"] = json!(args.get_one::<String>("key-style"));
             params["documents"] = json!(documents);
-            params["journals"] = json!(args.get_flag("journals"));
-            params["capitals"] = json!(args.get_flag("protect-capitals"));
-            params["sort"] = json!(args.get_flag("sort"));
-            params["files"] = json!(args.get_flag("rename-files"));
-            params["pdfs"] = json!(args.get_flag("free-pdfs"));
-            params["missing_keys"] = json!(args.get_flag("missing-keys"));
+            for (_, fix) in ibis_engine::abilities::bib::fixes() {
+                for flag in fix.flags.iter().filter(|f| !f.field.is_empty()) {
+                    params[flag.field] = json!(args.get_flag(flag.name));
+                }
+            }
             params["set"] = json!(suggested_fixes(engine, &path, args, cancel)?);
         }
         "replace" => {
@@ -268,12 +253,7 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             let entries = args
                 .get_many::<String>("entries")
                 .ok_or_else(|| needs("CITED=SOURCE"))?
-                .map(|pair| {
-                    let (key, source) = pair
-                        .split_once('=')
-                        .filter(|(key, source)| !key.trim().is_empty() && !source.trim().is_empty())?;
-                    Some(json!({"key": key.trim(), "item": {"by": "key", "value": source.trim()}}))
-                })
+                .map(|pair| ibis_engine::abilities::bib::cited(pair))
                 .collect::<Option<Vec<_>>>()
                 .ok_or_else(|| needs("CITED=SOURCE"))?;
             params["entries"] = json!(entries);

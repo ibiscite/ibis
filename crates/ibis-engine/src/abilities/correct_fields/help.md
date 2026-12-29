@@ -1,0 +1,1 @@
+Tidy DOIs, and add ones Crossref finds by exact title and year (online) Write authors' full given names where ORCID has them (online). Review the changes before applying them. Use the returned token with `ibis bib undo`.

@@ -8,9 +8,8 @@ mod carry;
 mod checked_documents;
 mod cloud;
 pub(crate) mod document;
-mod library;
+pub(crate) mod library;
 mod live;
-mod marks;
 mod offers;
 mod pack_scope;
 mod references;
@@ -24,7 +23,7 @@ pub(crate) use checked_documents::CheckedDocuments;
 pub(crate) use library::Beside;
 pub use library::record_form;
 use offers::{Change, Memory, Offers};
-pub(crate) use offers::{Displayed, Mark, Rename, Target};
+pub(crate) use offers::{Displayed, Target};
 
 pub(crate) use references::clear_old_packs;
 
@@ -255,12 +254,7 @@ struct Job {
 fn writes(work: &HomeWork) -> bool {
     use HomeWork::*;
     match work {
-        LibraryChange { change } => !matches!(
-            change,
-            HomeLibraryChange::ReadIntake { .. }
-                | HomeLibraryChange::DropFiles { .. }
-                | HomeLibraryChange::ReadMerge { .. }
-        ),
+        LibraryChange { change } => crate::abilities::window::writes(change),
         Card { act, .. } => card::writes(act),
         UndoRename { .. }
         | ExportDocument { .. }
@@ -484,15 +478,12 @@ impl Session {
         let offered = match &request.work {
             Offered { .. } => target.is_some(),
             // Only a form on screen can be answered, so nothing leaves that the person hasn't seen.
-            Answered { .. } => matches!(
-                target,
-                Some(
-                    Target::Ability { shown: Some(_), .. }
-                        | Target::WithFile { .. }
-                        | Target::Carry { .. }
-                        | Target::ChooseMark(_)
-                )
-            ),
+            Answered { .. } => {
+                matches!(
+                    target,
+                    Some(Target::Ability { shown: Some(_), .. } | Target::WithFile { .. } | Target::Carry { .. })
+                ) || matches!(&target,Some(Target::Prepared(job)) if job.form)
+            }
             SaveRevision { .. } => matches!(target, Some(Target::SaveRevision { .. })),
             ExportDocument { path, .. } => saves.is_some_and(|(checked, _)| checked == path),
             FinishDocument { path, .. } => saves.is_some_and(|(checked, finish)| checked == path && *finish),
@@ -555,7 +546,7 @@ impl Session {
         }
         let reviewed = job.reviewed.clone();
         let reviewed_library = job.library_file.clone();
-        if matches!(target, Some(Target::ZoteroCollection { confirm: Some(_), .. })) {
+        if matches!(&target, Some(Target::Prepared(job)) if !job.cancellable) {
             Arc::make_mut(&mut job.state).cancellable = false;
         }
         let engine = engine()?.with_online_settings(settings.clone());
@@ -583,7 +574,6 @@ impl Session {
             targets: Default::default(),
             checked_path: Default::default(),
             sources: Default::default(),
-            manuscript: Default::default(),
             // Verification and output must read one publication.
             engine: engine.without_file_watches(),
             settings,
@@ -758,9 +748,6 @@ impl Session {
     }
 }
 
-/// The text, its fingerprint, and the places of the keys it cites.
-type Manuscript = (String, Fingerprint, crate::write::manuscript::Keys);
-
 pub(crate) struct Work {
     /// The whole list a query showed, when that is what is shared.
     list: Option<library::List>,
@@ -781,8 +768,6 @@ pub(crate) struct Work {
     recent: Vec<String>,
     checked_path: std::cell::Cell<Option<String>>,
     sources: std::cell::Cell<Option<live::Sources>>,
-    // All rename previews use the same bytes. Only the fingerprint survives the job.
-    manuscript: std::cell::OnceCell<Option<Manuscript>>,
     revision: u64,
     /// The revision and, by number, the targets of what this work offers.
     offers: u64,
@@ -814,7 +799,6 @@ impl Work {
             targets: Default::default(),
             checked_path: Default::default(),
             sources: Default::default(),
-            manuscript: Default::default(),
             engine: engine.with_online_settings(settings.to_owned()),
             settings: settings.to_owned(),
             words,
@@ -1018,10 +1002,9 @@ impl Work {
                         Some(
                             Target::BackToCheck { path }
                                 | Target::Carry { path, .. }
-                                | Target::ChooseMark(Mark { path, .. })
-                                | Target::FillMark(Mark { path, .. }, _)
                         ) if names_own(path)
-                    ) || matches!(&target, Some(Target::Ability { request, .. })
+                    ) || matches!(&target,Some(Target::Prepared(job)) if job.optional.as_deref().is_some_and(names_own))
+                        || matches!(&target, Some(Target::Ability { request, .. })
                     if request.document.as_deref().and_then(Path::to_str).is_some_and(names_own))
                 }
                 Card { revision, .. } => self.page_path(*revision).as_deref().is_some_and(names_own),
@@ -1086,12 +1069,7 @@ impl Work {
                         &displayed,
                     )
                 }
-                Some(Target::ZoteroCollection {
-                    path, library, confirm, ..
-                }) => self.collection(path, library, confirm),
-                Some(Target::Rename(rename)) => self.rename_key(rename),
-                Some(Target::ChooseMark(mark)) => self.choose_mark(mark),
-                Some(Target::FillMark(mark, shown)) => self.fill_mark(&mark, &shown),
+                Some(Target::Prepared(job)) => (job.run)(self, None),
                 Some(Target::BackToCheck { path }) => self.check(self.standing(&path)?, false),
                 Some(Target::Ability { request, .. }) => self.run_on_document(request, None),
                 Some(Target::Carry { path, from, confirm }) => self.carry(path, from, confirm),
@@ -1103,7 +1081,7 @@ impl Work {
                     shown: Some(shown),
                 }) => self.answer_form(request, shown, values),
                 Some(Target::Carry { path, .. }) => self.carry_from(path, &values),
-                Some(Target::ChooseMark(mark)) => self.search_mark(mark, &values),
+                Some(Target::Prepared(job)) if job.form => (job.run)(self, Some(&values)),
                 _ => Err(self.words.get("home-report-changed")),
             },
             CheckDocument { path } => self.check(self.document(path)?, true),
@@ -1188,7 +1166,7 @@ impl Words {
         catalogue::counted_in(self.0, id, &[], counts).unwrap_or_else(|| id.to_owned())
     }
 
-    fn problem(self, problem: Problem) -> String {
+    pub(crate) fn problem(self, problem: Problem) -> String {
         catalogue::message_in(self.0, &problem.info.message, Audience::App)
     }
 

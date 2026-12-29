@@ -80,7 +80,7 @@ impl Selection {
     }
 }
 
-pub(super) fn bibliography(path: &Path) -> bool {
+pub(crate) fn bibliography(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
 }
 
@@ -102,7 +102,7 @@ fn writable(path: &Path) -> bool {
 }
 
 impl Work {
-    pub(super) fn merge_library(&self) -> Result<PathBuf, String> {
+    pub(crate) fn merge_library(&self) -> Result<PathBuf, String> {
         let library = self
             .engine
             .add_library()
@@ -117,7 +117,7 @@ impl Work {
         }
     }
 
-    pub(super) fn read_merge(&self, other: PathBuf) -> Result<HomeResult, String> {
+    pub(crate) fn read_merge(&self, other: PathBuf) -> Result<HomeResult, String> {
         if !other.is_absolute() || !bibliography(&other) {
             return Err(self.words.get("home-merge-bib"));
         }

@@ -138,18 +138,27 @@ impl Engine {
         source: Source,
         cancel: &Cancellation,
     ) -> Result<Asked, EngineError> {
-        if ability.for_apps.is_none() || request.id != ability.id || request.yes.is_some() {
+        if !matches!(ability.for_apps, Some(super::AppTool::Propose { .. }))
+            || request.id != ability.id
+            || request.yes.is_some()
+        {
             return Err(ErrorCode::BadInput.into());
         }
         let settings = self.write_settings()?;
-        let loaded = settings::load(&settings);
-        let allowed = loaded
-            .cites()
-            .is_ok_and(|saved| agent_access::adding_enabled(saved, &source.app));
-        if !allowed {
-            return Err(WriteProblem::AddingDisabled.into());
-        }
-        let answer = self.run_ability(request, crate::catalogue::language(), super::Origin::App, cancel)?;
+        let check = || {
+            if settings::load(&settings)
+                .cites()
+                .is_ok_and(|saved| agent_access::adding_enabled(saved, &source.app))
+            {
+                Ok(())
+            } else {
+                Err(EngineError::from(WriteProblem::AddingDisabled))
+            }
+        };
+        check()?;
+        let answer = self.run_ability(request, crate::catalogue::language(), super::Origin::App, cancel);
+        check()?;
+        let answer = answer?;
         // What an ability reads never goes to an app this way.
         let Answer::Change(plan) = answer.value else {
             return Err(ErrorCode::BadInput.into());
@@ -166,6 +175,7 @@ impl Engine {
         let mut change = Change::by_person(ability.id, title.clone(), plan.steps)?;
         change.proposed_by = Some(source.app);
         not_cancelled(cancel)?;
+        may(&settings, &change)?;
         let logbook = Proposals::beside(&settings).logbook();
         Ok(Asked {
             addition: Some(logbook.propose(source.name, change)?),

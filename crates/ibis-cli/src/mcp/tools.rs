@@ -66,10 +66,7 @@ enum Answer {
 
 impl Tool {
     fn input(&self) -> Value {
-        match self.answer {
-            Answer::Ability(ability) | Answer::Link(ability) => abilities::input(ability),
-            _ => (self.input)(),
-        }
+        (self.input)()
     }
 }
 

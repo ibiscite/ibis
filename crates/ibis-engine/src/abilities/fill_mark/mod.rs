@@ -1,6 +1,28 @@
-//! Filling the `[cite: …]` marks a person left in a text file.
-use super::document::{excerpt, report};
-use super::{Mark, Target, Work};
+use super::{
+    Ability, Online, Reads, Run, Takes,
+    window::{Checked, Prepared},
+};
+use crate::home::{Target, Work};
+use std::sync::Arc;
+
+pub(super) static ABILITY: Ability = Ability {
+    id: "fill-mark",
+    mode: Some("check"),
+    docs: "Choose references for a citation mark and review the line that will replace it.",
+    help: include_str!("help.md"),
+    reads: Reads::AnyLibrary,
+    takes: &[Takes::Document],
+    asks: &[],
+    after_help: None,
+    offer_if: None,
+    lookup: None,
+    online: Online::Never,
+    for_apps: None,
+    run: Run::Document(offer),
+};
+
+use crate::home::document::{excerpt, report};
+
 use crate::service::OpenMark;
 use ibis_core::contract::home::*;
 use ibis_core::contract::{Fingerprint, ItemRef, Place, TextKind};
@@ -32,6 +54,36 @@ fn next(open: &OpenMark, mut picks: Vec<ItemRef>) -> Next {
 }
 
 impl Work {
+    fn choose_button(&self, mark: Mark) -> Target {
+        Target::Prepared(Prepared {
+            label_id: "fill-mark-mark-choose",
+            label: self.words.get("fill-mark-mark-choose"),
+            help: self.words.get("fill-mark-mark-choose-help"),
+            line: None,
+            optional: Some(mark.path.clone()),
+            form: true,
+            writes: false,
+            cancellable: true,
+            run: Arc::new(move |work, values| match values {
+                None => work.choose_mark(mark.clone()),
+                Some(values) => work.search_mark(mark.clone(), values),
+            }),
+        })
+    }
+    fn settled(&self, open: &OpenMark, mark: &Mark, text: &str) -> Option<Target> {
+        let (now, line) = self.resolve_mark(open, mark, text)?;
+        Some(Target::Prepared(Prepared {
+            label_id: "fill-mark-mark-fill",
+            label: self.words.get("fill-mark-mark-fill"),
+            help: self.words.get("fill-mark-mark-fill-help"),
+            line: Some(line.clone()),
+            optional: Some(now.path.clone()),
+            form: false,
+            writes: true,
+            cancellable: true,
+            run: Arc::new(move |work, _| work.fill_mark(&now, &line)),
+        }))
+    }
     fn text(&self, path: &str) -> Result<(String, Fingerprint), String> {
         let changed = || self.words.get("home-report-changed");
         let text = std::fs::read_to_string(path).map_err(|_| changed())?;
@@ -41,7 +93,7 @@ impl Work {
 
     /// What each mark offers, by where it is: the citation its words clearly
     /// name, or else the choice.
-    pub(super) fn mark_fixes(&self, document: &HomeDocument, marks: &[OpenMark]) -> BTreeMap<Place, Target> {
+    fn mark_fixes(&self, document: &HomeDocument, marks: &[OpenMark]) -> BTreeMap<Place, Target> {
         let path = Path::new(&document.path);
         if marks.is_empty() || crate::write::manuscript::target(path).is_err() {
             return BTreeMap::new();
@@ -59,14 +111,14 @@ impl Work {
                     picks: Vec::new(),
                     original: original.clone(),
                 };
-                let target = self.settled(open, &mark, &text).unwrap_or(Target::ChooseMark(mark));
+                let target = self.settled(open, &mark, &text).unwrap_or(self.choose_button(mark));
                 (open.place, target)
             })
             .collect()
     }
 
     /// The write that ends `mark`, when nothing is left to choose.
-    fn settled(&self, open: &OpenMark, mark: &Mark, text: &str) -> Option<Target> {
+    fn resolve_mark(&self, open: &OpenMark, mark: &Mark, text: &str) -> Option<(Mark, HomeLineChange)> {
         let Next::Fill(picks) = next(open, mark.picks.clone()) else {
             return None;
         };
@@ -78,7 +130,7 @@ impl Work {
             before: excerpt(line, change.at, mark_length),
             after: excerpt(&change.after, change.at, citation.len()),
         };
-        Some(Target::FillMark(Mark { picks, ..mark.clone() }, shown))
+        Some((Mark { picks, ..mark.clone() }, shown))
     }
 
     fn opened_mark(&self, mark: &Mark) -> Result<(OpenMark, String), String> {
@@ -95,7 +147,7 @@ impl Work {
 
     /// The references a mark may stand for, each with the line it would give,
     /// and a field to look for others.
-    pub(super) fn choose_mark(&self, mark: Mark) -> Result<HomeResult, String> {
+    fn choose_mark(&self, mark: Mark) -> Result<HomeResult, String> {
         let (open, text) = self.opened_mark(&mark)?;
         let picks = match next(&open, mark.picks.clone()) {
             Next::Fill(mut picks) => {
@@ -112,7 +164,7 @@ impl Work {
             picks.push(candidate.item.clone());
             let chosen = Mark { picks, ..mark.clone() };
             let more = chosen.picks.len() < open.references.len();
-            let target = (self.settled(&open, &chosen, &text)).or_else(|| more.then_some(Target::ChooseMark(chosen)));
+            let target = (self.settled(&open, &chosen, &text)).or_else(|| more.then_some(self.choose_button(chosen)));
             findings.push(HomeFinding {
                 kind: HomeFindingKind::Citation,
                 text: crate::missing_work(candidate),
@@ -120,16 +172,16 @@ impl Work {
                 location: None,
                 action: target.map(|target| {
                     let mut action = self.action(target);
-                    action.label = self.words.get("home-mark-use");
+                    action.label = self.words.get("fill-mark-mark-use");
                     action
                 }),
             });
         }
         let query = asked.map_or(mark.search.as_str(), |asked| asked.query.as_str());
         let id = match (query.is_empty(), findings.is_empty()) {
-            (true, _) => "home-mark-ask-empty",
-            (_, true) => "home-mark-nothing",
-            _ => "home-mark-ask",
+            (true, _) => "fill-mark-mark-ask-empty",
+            (_, true) => "fill-mark-mark-nothing",
+            _ => "fill-mark-mark-ask",
         };
         let HomeResult::Report { mut report } = report(self.words.with(id, &[("words", query)]), findings, None) else {
             unreachable!()
@@ -137,15 +189,15 @@ impl Work {
         report.form = Some(Box::new(HomeForm {
             fields: vec![RecordField {
                 id: WORDS.to_owned(),
-                label: self.words.get("home-mark-words"),
+                label: self.words.get("fill-mark-mark-words"),
                 value: mark.search.clone(),
                 control: RecordControl::Line,
                 visible: true,
                 problem: None,
             }],
-            submit: self.words.get("home-mark-search"),
-            help: self.words.get("home-mark-search-help"),
-            offer: self.offer(Target::ChooseMark(mark.clone())),
+            submit: self.words.get("fill-mark-mark-search"),
+            help: self.words.get("fill-mark-mark-search-help"),
+            offer: self.offer(self.choose_button(mark.clone())),
         }));
         report
             .actions
@@ -154,7 +206,7 @@ impl Work {
     }
 
     /// The same choice for the words typed in the form.
-    pub(super) fn search_mark(&self, mark: Mark, values: &[RecordValue]) -> Result<HomeResult, String> {
+    fn search_mark(&self, mark: Mark, values: &[RecordValue]) -> Result<HomeResult, String> {
         let typed = values.iter().find(|value| value.id == WORDS);
         self.choose_mark(Mark {
             search: typed.map_or("", |value| value.value.trim()).to_owned(),
@@ -164,11 +216,11 @@ impl Work {
     }
 
     /// Write exactly the line that was shown, then check the document again.
-    pub(super) fn fill_mark(&self, mark: &Mark, shown: &HomeLineChange) -> Result<HomeResult, String> {
+    fn fill_mark(&self, mark: &Mark, shown: &HomeLineChange) -> Result<HomeResult, String> {
         let changed = || self.words.get("home-report-changed");
         let document = self.standing(&mark.path)?;
         let (open, text) = self.opened_mark(mark)?;
-        let same = matches!(self.settled(&open, mark, &text), Some(Target::FillMark(now, line)) if now == *mark && line == *shown);
+        let same = matches!(self.resolve_mark(&open, mark, &text), Some((now, line)) if now == *mark && line == *shown);
         let kind = TextKind::of(Path::new(&mark.path)).ok_or_else(changed)?;
         let (citation, keys) = (open.citation(kind, &text, &mark.picks))
             .filter(|_| same)
@@ -188,4 +240,29 @@ impl Work {
             .map_err(|error| self.words.error(error.into()))?;
         self.written(document)
     }
+}
+/// A `[cite: …]` mark in a text file, and the references chosen for it.
+#[derive(Clone, Debug, PartialEq)]
+struct Mark {
+    pub path: String,
+    pub place: ibis_core::contract::Place,
+    /// As the document has them.
+    pub words: String,
+    /// The words looked up: the mark's own, or others typed for it.
+    pub search: String,
+    /// One for each reference settled so far.
+    pub picks: Vec<ItemRef>,
+    pub original: Fingerprint,
+}
+
+fn offer(checked: &mut Checked) -> Result<(), String> {
+    let fixes = checked.work.mark_fixes(checked.document, checked.marks);
+    for (index, finding) in checked.read.findings.iter().enumerate() {
+        if finding.problem == crate::DocumentProblem::LeftMark
+            && let Some(target) = finding.place.as_ref().and_then(|p| fixes.get(p))
+        {
+            checked.fixes.insert(index, target.clone());
+        }
+    }
+    Ok(())
 }
