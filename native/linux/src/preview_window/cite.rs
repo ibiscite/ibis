@@ -28,8 +28,8 @@ impl Pages {
         let entry = gtk::Entry::builder()
             .placeholder_text(&label)
             .max_length(128)
-            .width_chars(6)
-            .max_width_chars(10)
+            .width_chars(label.chars().count() as i32)
+            .max_width_chars(16)
             .build();
         entry.update_property(&[gtk::accessible::Property::Label(&label)]);
         let since = gtk::Button::builder()

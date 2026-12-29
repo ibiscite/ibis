@@ -424,6 +424,20 @@ impl Engine {
         prepared.outcome
     }
 
+    /// A copy kept from the last run knows its references and none of their
+    /// files. What a finished read found of the files serves at once, while
+    /// the rows on screen stay until the read itself is accepted.
+    pub(crate) fn lend_files(&self, read: &PreparedZoteroReload) {
+        let mut source = self.resources.zotero.recover_lock();
+        if source.mode().is_none()
+            && read.outcome.is_ok()
+            && Weak::ptr_eq(&read.origin, &Arc::downgrade(&self.shared))
+            && self.state().is_ok_and(|state| read.base.same_publication(&state))
+        {
+            *source = read.source.clone();
+        }
+    }
+
     pub(crate) fn open_file(&self, path: &Path, cancel: &Cancellation) -> Result<(), EngineError> {
         self.open_file_id(path, cancel).map(|_| ())
     }
@@ -1598,6 +1612,11 @@ pub(crate) mod tests {
         let cache = picker::Cache::default();
         let check = cache.check(&engine, &cancel, true).unwrap();
         assert!(check.healthy && !check.full);
+        // A PDF opens before a search takes up the read.
+        let state = engine.state().unwrap();
+        engine.lend_files(check.read.as_ref().unwrap());
+        assert!(engine.resources.zotero.recover_lock().mode().is_some());
+        assert!(Arc::ptr_eq(&state, &engine.state().unwrap()));
         engine.accept_zotero_reload(check.read.unwrap()).unwrap();
         assert_eq!(
             engine.resources.zotero.recover_lock().mode(),

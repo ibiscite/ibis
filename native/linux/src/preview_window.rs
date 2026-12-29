@@ -641,8 +641,8 @@ pub fn open(
         .title(word("preview-window"))
         .build();
     let split = adw::OverlaySplitView::builder()
-        .min_sidebar_width(260.0)
-        .max_sidebar_width(260.0)
+        .min_sidebar_width(300.0)
+        .max_sidebar_width(300.0)
         .show_sidebar(true)
         .build();
     let header = adw::HeaderBar::new();
