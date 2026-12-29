@@ -33,6 +33,11 @@ pub(in crate::picker) enum Edit {
         order: Vec<u64>,
         keep: bool,
     },
+    Page {
+        id: u64,
+        locator: Option<ibis_core::contract::Locator>,
+        proposed: bool,
+    },
     Style(Option<String>),
 }
 
@@ -50,6 +55,7 @@ impl Edit {
                 !names.is_empty()
             }
             Self::Replace(names, _) => !names.iter().any(|id| gone.contains(id)),
+            Self::Page { id, .. } => !gone.contains(id),
             Self::Order { .. } | Self::Style(_) => true,
         }
     }
@@ -121,6 +127,17 @@ impl Draft {
                 }
                 self.keep_order = keep;
                 before
+            }
+            Edit::Page { id, locator, proposed } => {
+                let kept = &mut self.item(id)?.kept;
+                if kept.details.locator == locator {
+                    return None;
+                }
+                Edit::Page {
+                    id,
+                    locator: std::mem::replace(&mut kept.details.locator, locator),
+                    proposed: std::mem::replace(&mut kept.page_proposed, proposed),
+                }
             }
             Edit::Style(style) => {
                 if self.style == style {

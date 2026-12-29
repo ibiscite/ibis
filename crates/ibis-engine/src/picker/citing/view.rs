@@ -110,10 +110,10 @@ pub(in crate::picker) struct Cite {
 }
 
 impl Cite {
-    /// A typed locator can change the old page. A proposed one cannot.
-    pub(super) fn replacing(&mut self, previous: PickerDetails) {
+    /// The words belong to the citation. The page belongs to the work.
+    pub(super) fn replacing(&mut self, session: &Session, old: &ItemRef, previous: PickerDetails) {
         if self.details.locator.is_none() || self.page_proposed {
-            self.details.locator = previous.locator;
+            self.details.locator = previous.locator.filter(|_| session.same_work(old, &self.row));
             self.page_proposed = false;
         }
         if self.details.prefix.is_none() {
@@ -132,6 +132,24 @@ impl Cite {
 }
 
 impl Session {
+    fn same_work(&self, old: &ItemRef, new: &PickerRow) -> bool {
+        if old == &new.id {
+            return true;
+        }
+        let Some(crate::picker::correction::Correction::Field { snapshot, .. }) = &self.correction else {
+            return false;
+        };
+        let Some(original) = snapshot.get(old).and_then(|o| o.object.as_record()) else {
+            return false;
+        };
+        self.known
+            .rows_now(&self.person)
+            .and_then(|rows| rows.source.as_ref()?.get(&new.id))
+            .filter(|o| o.fingerprints.cite == new.cite)
+            .and_then(|o| o.object.as_record())
+            .is_some_and(|record| crate::service::verification::ConfirmedWork::read(original).described(record))
+    }
+
     /// The paper marked in the list: the chosen one while the list has it. When the person
     /// typed on and it is gone, the first match; when only the library changed, none.
     fn marked(&self, rows: &Rows) -> Option<usize> {
@@ -202,8 +220,8 @@ impl Session {
             && cites[0].occurrence() == Some(id)
             && cites[1].occurrence().is_none()
         {
-            let original = cites.remove(0).details;
-            cites[0].replacing(original);
+            let original = cites.remove(0);
+            cites[0].replacing(self, &original.row.id, original.details);
         }
         cites
     }

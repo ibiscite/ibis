@@ -46,7 +46,7 @@ impl Session {
             return Err(ErrorCode::BadInput.into());
         }
         let mut details = first.map(|c| c.details).unwrap_or_default();
-        details.locator = locator;
+        details.locator = locator.or(details.locator);
         Ok((row, details))
     }
 
@@ -116,9 +116,14 @@ impl Session {
             .find(|i| i.kept.item == row.id)
             .map(|i| i.occurrence)
         {
-            if self.person.draft.set_details(id, details) {
-                self.save(out);
-            }
+            self.edit(
+                Edit::Page {
+                    id,
+                    locator: details.locator,
+                    proposed: false,
+                },
+                out,
+            );
         } else {
             let occurrence = self.person.draft.next_occurrence();
             let item = Item {

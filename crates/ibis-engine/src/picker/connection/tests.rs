@@ -1092,7 +1092,7 @@ fn correcting_word_previews_its_style_and_returns_each_original_reference() {
 }
 
 #[test]
-fn correcting_one_work_keeps_prefix_and_page_and_undo_restores_the_original() {
+fn correcting_one_work_keeps_prefix_but_the_page_belongs_to_the_work() {
     let rig = Switching::new();
     let mut p = editing(&rig);
     let opening = p.open_with(
@@ -1103,10 +1103,7 @@ fn correcting_one_work_keeps_prefix_and_page_and_undo_restores_the_original() {
     p.type_in(opening, 1, "tide");
     p.press(&original, button("cite"), 0);
     let changed = p.scene();
-    assert_eq!(
-        changed.citation.as_ref().unwrap().text.as_deref(),
-        Some("[see @tide, p. 3]")
-    );
+    assert_eq!(changed.citation.as_ref().unwrap().text.as_deref(), Some("[see @tide]"));
     let references = &changed.citation.as_ref().unwrap().references;
     assert_eq!(references.len(), 1);
     assert!(references[0].problem.is_none());
@@ -1162,6 +1159,41 @@ fn dragging_a_row_or_the_shelf_carries_exactly_the_references_on_that_drawing() 
     p.press(&two, json!({"touch":"drag","provider":"late","row":0}), 5);
     let last = p.scene();
     assert_eq!(Some(row.as_str()), last.citation.as_ref().unwrap().text.as_deref());
+}
+
+#[test]
+fn a_field_keeps_its_page_for_the_same_work_under_another_library_key() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let item = json!({"type":"book","title":"Island Atlas","author":[{"family":"Vale","given":"Ann"}],"issued":{"date-parts":[[2021]]}});
+    let code = json!({"citationID":"invented","properties":{"noteIndex":0},"ibisManaged":true,"citationItems":[
+        {"uris":["urn:ibis:elsewhere"],"itemData":item,"locator":"12","label":"page","prefix":"see ","suffix":" here"}]});
+    let offer: crate::libreoffice::Opening = serde_json::from_value(json!({
+        "token":"a".repeat(32), "correction":{"document":"Draft.odt","id":"b1","style":"apa",
+        "code":format!(" ADDIN ZOTERO_ITEM CSL_CITATION {code} "), "text":"(see Vale 2021, p. 12 here)"}
+    }))
+    .unwrap();
+    let token = offer.offer_beside(&rig.settings).unwrap();
+    let app = if cfg!(target_os = "macos") {
+        "org.libreoffice.script"
+    } else {
+        "soffice.bin"
+    };
+    let opening = p.open_with(json!({"language":"en-US","summoned":true,"app":app,
+        "writer_token":token,"presentation":{"paste_ready":true}}));
+    p.scene();
+    for (n, query, page) in [
+        (1, "atlas", Some("12")),
+        (2, "tide", None),
+        (3, "tide, p. 7", Some("7")),
+    ] {
+        p.type_in(opening, n, query);
+        let scene = p.scene();
+        let details = &scene.citation.as_ref().unwrap().references[0].details;
+        assert_eq!(details.locator.as_ref().map(|l| l.value.as_str()), page, "{query}");
+        assert_eq!(details.prefix.as_deref().map(str::trim), Some("see"));
+        assert_eq!(details.suffix.as_deref().map(str::trim), Some("here"));
+    }
 }
 
 #[test]
@@ -1319,7 +1351,7 @@ fn the_first_new_word_preview_uses_the_document_style_and_refusal_keeps_the_text
 }
 
 #[test]
-fn replacing_one_work_in_a_group_preserves_the_other_and_the_original_page() {
+fn replacing_one_work_in_a_group_preserves_the_other_but_not_the_old_page() {
     let rig = Switching::new();
     let mut p = editing(&rig);
     p.choose(&rig.file(
@@ -1340,7 +1372,7 @@ fn replacing_one_work_in_a_group_preserves_the_other_and_the_original_page() {
     let changed = p.scene();
     assert_eq!(
         changed.citation.as_ref().unwrap().text.as_deref(),
-        Some("[see @moon, p. 3; @tide]")
+        Some("[see @moon; @tide]")
     );
     p.press(&changed, button("undo"), 2);
     let original = p.scene();
@@ -1388,6 +1420,27 @@ fn reading_a_pdf_stages_the_reviewed_page_once_and_never_delivers_on_its_own() {
     assert!(line.references[0].added);
     assert_eq!(line.references[0].details.locator.as_ref().unwrap().value, "19");
     assert_eq!(line.text.as_deref(), Some(text.as_str()));
+    let session = &mut p.picker.runner.as_mut().unwrap().session;
+    session.stage_page(&p.picker.engine, item, None).unwrap();
+    p.picker.reader_changed();
+    let still = p.scene();
+    assert_eq!(still.citation.as_ref().unwrap().text.as_deref(), Some(text.as_str()));
+    p.press(&still, button("undo"), 2);
+    let previous = p.scene();
+    assert_eq!(
+        previous.citation.as_ref().unwrap().references[0]
+            .details
+            .locator
+            .as_ref()
+            .unwrap()
+            .value,
+        "14"
+    );
+    p.press(&previous, button("redo"), 3);
+    assert_eq!(
+        p.scene().citation.as_ref().unwrap().text.as_deref(),
+        Some(text.as_str())
+    );
 }
 
 #[test]

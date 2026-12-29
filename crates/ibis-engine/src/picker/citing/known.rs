@@ -199,6 +199,8 @@ type Passages = (RowsAsked, crate::service::PassageRequest, u64);
 
 /// The papers for a search.
 pub(in crate::picker) struct Rows {
+    /// During a field correction the original work can come from another library.
+    pub source: Option<Arc<ibis_core::contract::Snapshot>>,
     /// The words that found the last part's papers.
     pub words: String,
     passages: Option<(crate::service::PassageRequest, u64)>,
@@ -285,6 +287,7 @@ impl Rows {
             parts.push(Found::default());
         }
         Self {
+            source: None,
             entry,
             disclosure: None,
             passages: found.passages,
@@ -570,6 +573,9 @@ pub(in crate::picker) fn answer(
             let found = crate::picker::search(engine, &asked.text, &asked.recent, asked.language, presentation, cancel);
             Answer::Rows(found.map(|found| {
                 let mut rows = Rows::new(asked, found);
+                if document.is_some() {
+                    rows.source = engine.snapshot().ok();
+                }
                 if rows.picks.is_empty() && rows.entry.is_none() {
                     let query = crate::online::outgoing(&asked.text);
                     if !query.is_empty()
