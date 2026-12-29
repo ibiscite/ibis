@@ -3,13 +3,11 @@
 use super::*;
 
 impl Job {
-    pub(super) fn acknowledge(&mut self, revision: u64, next: &mut Job, share: bool) -> Option<HomeResult> {
-        let offered = match self.state.result.as_ref()? {
-            HomeResult::Pack { pack } if !share => pack.acknowledge,
-            HomeResult::Share { share: sheet } if share => sheet.acknowledge,
-            _ => None,
+    pub(super) fn acknowledge(&mut self, revision: u64, next: &mut Job) -> Option<HomeResult> {
+        let Some(HomeResult::Share { share }) = &self.state.result else {
+            return None;
         };
-        if offered != Some(revision) {
+        if share.acknowledge != Some(revision) {
             return None;
         }
         next.upload = self.upload.take();
@@ -18,28 +16,15 @@ impl Job {
 }
 
 impl Work {
-    pub(super) fn review(&self, mut result: HomeResult) -> HomeResult {
-        let complete = match &result {
-            HomeResult::Pack { pack } => pack.exclusions.is_empty(),
-            HomeResult::Share { share } => share.exclusions.is_empty(),
-            _ => unreachable!(),
-        };
-        if complete {
-            return result;
+    /// Holds back the handoff until the person has agreed to what is left out.
+    pub(super) fn review(&self, mut share: HomeShare) -> HomeResult {
+        if !share.exclusions.is_empty() {
+            let withheld = HomeResult::Share { share: share.clone() };
+            self.progress.update(|job, _| job.withheld = Some(withheld));
+            share.acknowledge = Some(self.revision);
+            share.handoff = None;
         }
-        self.progress.update(|job, _| job.withheld = Some(result.clone()));
-        match &mut result {
-            HomeResult::Pack { pack } => {
-                pack.acknowledge = Some(self.revision);
-                pack.handoff = None;
-            }
-            HomeResult::Share { share } => {
-                share.acknowledge = Some(self.revision);
-                share.handoff = None;
-            }
-            _ => unreachable!(),
-        }
-        result
+        HomeResult::Share { share }
     }
 
     pub(super) fn pack_summary(&self, references: usize, attachments: usize) -> String {

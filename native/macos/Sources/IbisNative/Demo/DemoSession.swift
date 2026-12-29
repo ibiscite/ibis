@@ -1,7 +1,5 @@
 import AppKit
 import Combine
-import CIbisNative
-import Darwin
 import SwiftUI
 
 /// One run of the Ibis Demo: a settings folder of its own that the engine
@@ -23,7 +21,8 @@ final class DemoSession: ObservableObject {
     let panel: PickerPanel
     var store: PickerStore { panel.store }
     let usesSamples: Bool
-    private let folder: URL
+    private let profile: DemoProfile
+    private var folder: URL { profile.folder }
     let wordDocument: URL
     private let engine: EngineClient
     private var openedWord = false
@@ -33,7 +32,6 @@ final class DemoSession: ObservableObject {
     /// The format the open picker showed first, so a change can tick the tour.
     private var openedFormat: (generation: UInt64, format: String)?
 
-    nonisolated static let folderPrefix = "IbisDemo-"
     /// Demos started in this run of Ibis, so a later one never shares its
     /// Word document's name with an earlier one Word may still be closing.
     private static var started = 0
@@ -52,65 +50,19 @@ final class DemoSession: ObservableObject {
 
     /// Prepares a fresh folder through the engine and opens the demo's picker on it.
     static func start(binary: URL) -> DemoSession? {
-        guard let folder = makeProfile(binary: binary, source: nil) else { return nil }
-        return DemoSession(binary: binary, folder: folder, usesSamples: true)
+        guard let profile = try? DemoProfile(binary: binary, source: nil) else { return nil }
+        return DemoSession(binary: binary, profile: profile, usesSamples: true)
     }
 
     static func importing(binary: URL, source: URL) async -> DemoSession? {
-        let folder = await Task.detached(priority: .userInitiated) { makeProfile(binary: binary, source: source) }.value
-        guard let folder else { return nil }
-        return DemoSession(binary: binary, folder: folder, usesSamples: false)
+        let profile = await Task.detached(priority: .userInitiated) { try? DemoProfile(binary: binary, source: source) }.value
+        guard let profile else { return nil }
+        return DemoSession(binary: binary, profile: profile, usesSamples: false)
     }
 
-    private nonisolated static func makeProfile(binary: URL, source: URL?) -> URL? {
-        // The manuscript reader opens every component without following links.
-        // In a test build the demo stays inside the profile marked by the
-        // test tools. Neither the app nor the demo engine makes a mark.
-        let base: String
-        if ibis_native_may_touch_own() {
-            base = FileManager.default.temporaryDirectory.path
-        } else {
-            guard let root = ProcessInfo.processInfo.environment["IBIS_CONFIG_DIR"],
-                  root.hasPrefix("/"), FileManager.default.fileExists(atPath: root + "/.ibis-test-profile")
-            else { return nil }
-            base = root
-        }
-        guard let resolved = realpath(base, nil) else { return nil }
-        defer { free(resolved) }
-        let temporary = URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
-        // Also used by screenshot runs, which can overlap a separate live Demo.
-        let activePrefix = "\(folderPrefix)\(ProcessInfo.processInfo.processIdentifier)-"
-        for entry in (try? FileManager.default.contentsOfDirectory(at: temporary, includingPropertiesForKeys: nil)) ?? [] {
-            let name = entry.lastPathComponent
-            guard name.hasPrefix(folderPrefix),
-                  let owner = name.dropFirst(folderPrefix.count).split(separator: "-").first.flatMap({ Int32($0) }),
-                  owner > 0, kill(owner, 0) == -1, errno == ESRCH else { continue }
-            try? FileManager.default.removeItem(at: entry)
-        }
-        let folder = temporary.appendingPathComponent(activePrefix + UUID().uuidString, isDirectory: true)
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
-                                                    attributes: [.posixPermissions: 0o700])
-            let prepare = Process()
-            prepare.executableURL = binary
-            prepare.arguments = ["__demo_profile", folder.path] + [source?.path].compactMap { $0 }
-            var environment = ProcessInfo.processInfo.environment
-            environment["IBIS_CONFIG_DIR"] = folder.path
-            prepare.environment = environment
-            prepare.standardOutput = FileHandle.nullDevice
-            prepare.standardError = FileHandle.nullDevice
-            try prepare.run()
-            prepare.waitUntilExit()
-            guard prepare.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
-            return folder
-        } catch {
-            try? FileManager.default.removeItem(at: folder)
-            return nil
-        }
-    }
-
-    private init(binary: URL, folder: URL, usesSamples: Bool) {
-        self.folder = folder
+    private init(binary: URL, profile: DemoProfile, usesSamples: Bool) {
+        self.profile = profile
+        let folder = profile.folder
         self.usesSamples = usesSamples
         let name = Self.wordDocumentName()
         let wordDocument = folder.appendingPathComponent(name)
@@ -180,7 +132,6 @@ final class DemoSession: ObservableObject {
         let source = document.source(for: tab)
         let folder = self.folder
         let binary = engine.binary
-        let library = folder.appendingPathComponent(usesSamples ? "Sample References.json" : "Demo Library Copy.json")
         do {
             switch tab.id {
             case .word:
@@ -195,23 +146,16 @@ final class DemoSession: ObservableObject {
                 options.addsToRecentItems = false
                 _ = try await NSWorkspace.shared.open([file], withApplicationAt: word, configuration: options)
                 openedWord = true
-            case .markdown:
-                guard let tool = DemoExternal.executable("pandoc", setting: "IBIS_DEMO_PANDOC") else {
-                    NoticeHUD.shared.show(SettingsDeclaration.text(declaration.markdownUnavailable))
+            case .markdown, .latex:
+                let kind = tab.id.rawValue
+                let file = try await Task.detached {
+                    try DemoExternal.rendered(source, as: kind, binary: binary, folder: folder)
+                }.value
+                guard let file else {
+                    let missing = tab.id == .latex ? declaration.latexUnavailable : declaration.markdownUnavailable
+                    NoticeHUD.shared.show(SettingsDeclaration.text(missing))
                     return
                 }
-                let file = try await Task.detached {
-                    try DemoExternal.markdown(source, tool: tool, library: library, folder: folder)
-                }.value
-                try show(file)
-            case .latex:
-                guard let tool = DemoExternal.executable("latexmk", setting: "IBIS_DEMO_LATEXMK") else {
-                    NoticeHUD.shared.show(SettingsDeclaration.text(declaration.latexUnavailable))
-                    return
-                }
-                let file = try await Task.detached {
-                    try DemoExternal.latex(source, tool: tool, binary: binary, library: library, folder: folder)
-                }.value
                 try show(file)
             default:
                 break
@@ -262,8 +206,9 @@ final class DemoSession: ObservableObject {
         let revision = sceneRevision
         let path = folder.appendingPathComponent(name).path
         let work: HomeWork = tab.id == .check ? .checkDocumentLocal(path: path) :
-            .share(options: HomePackOptions(folder: false, numbered: false, pdfs: false, referenceFiles: true, style: nil),
-                   source: .document(path: path))
+            .prepareShare(choice: HomeShareChoice(folder: nil, format: nil, numbered: nil, pdfs: nil, referenceFiles: true,
+                                                  style: nil, way: .pack),
+                          source: .document(path: path))
         let job = try await runHome(work)
         if revision == sceneRevision { sceneResults[tab.id] = job }
         return job
@@ -348,15 +293,12 @@ final class DemoSession: ObservableObject {
     }
 
     private func cleanFolder() {
-        guard openedWord else {
-            try? FileManager.default.removeItem(at: folder)
-            return
-        }
-        let folder = self.folder
+        guard openedWord else { return profile.remove() }
+        let profile = self.profile
         let file = wordDocument
         Task.detached {
-            try? DemoExternal.closeWordDocument(file, folder: folder)
-            try? FileManager.default.removeItem(at: folder)
+            try? DemoExternal.closeWordDocument(file, folder: profile.folder)
+            profile.remove()
         }
     }
 
@@ -389,6 +331,35 @@ final class DemoSession: ObservableObject {
         }
         return 1
     }
+}
+
+/// The Demo's settings folder. `ibis` makes it, and removes it once this end
+/// of the pipe closes, which also happens when Ibis itself ends or crashes.
+private final class DemoProfile: Sendable {
+    let folder: URL
+    private let keeper: FileHandle
+
+    init(binary: URL, source: URL?) throws {
+        let process = Process()
+        let input = Pipe()
+        let output = Pipe()
+        process.executableURL = binary
+        process.arguments = ["__demo_profile"] + [source?.path].compactMap { $0 }
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        var said = Data()
+        while said.last != UInt8(ascii: "\n") {
+            let more = output.fileHandleForReading.availableData
+            guard !more.isEmpty else { throw CocoaError(.fileWriteUnknown) }
+            said += more
+        }
+        folder = URL(fileURLWithPath: String(decoding: said.dropLast(), as: UTF8.self), isDirectory: true)
+        keeper = input.fileHandleForWriting
+    }
+
+    func remove() { try? keeper.close() }
 }
 
 /// Hands a granted delivery to the session once it exists.

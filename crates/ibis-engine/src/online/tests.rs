@@ -3299,8 +3299,9 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
         };
         let rows = pack.upload.review(true, words, read).unwrap();
         assert!(!serde_json::to_string(&rows).unwrap().contains(token));
-        assert_eq!(rows.iter().filter(|row| row.confirmation.is_some()).count(), 1);
-        let row = &rows[slot];
+        // Accounts nobody added are not offered.
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0];
         assert!(row.review.contains("Reading list.html") && row.review.contains("Key ID"));
         let account = crate::service::accounts::UPLOADS[slot];
         assert_eq!(row.destination, words.get(account.label));
@@ -3331,11 +3332,13 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
         let rows = blocked
             .review(true, words, |_| Err(crate::service::accounts::store_error(error)))
             .unwrap();
-        assert!(
-            rows.iter()
-                .all(|offer| offer.confirmation.is_none() && offer.review == words.get(reason))
-        );
+        // One password store is locked once, not once for each account.
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].confirmation.is_none() && rows[0].review == words.get(reason));
     }
+    let nobody = blocked.review(true, words, |_| Ok(None)).unwrap();
+    assert_eq!(nobody.len(), 1);
+    assert_eq!(nobody[0].review, words.get("home-upload-setup"));
     let (plan, id) = prepare(0, "invented-token");
     assert!(
         plan.send(&engine, &id, words, &cancel, |_| Ok(Some("changed".into())))
@@ -3435,6 +3438,76 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
     assert!(files.keys().all(|n| !n.ends_with(".pdf")));
 }
 
+/// A request only shows the pack. The yes belongs to what a person was shown,
+/// covers those files and that account, and is spent once.
+#[test]
+fn an_upload_from_a_command_needs_the_review_a_person_answered() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let pdf = folder.path().join("fen MY PRIVATE NOTES.pdf");
+    std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
+    let library = folder.path().join("refs.bib");
+    std::fs::write(
+        &library,
+        "@article{fen2026lanterns, author={Fen, Rui}, title={Invented lanterns}, year={2026}, \
+         url={https://files.example.org/draft.pdf?token=invented}, file={fen MY PRIVATE NOTES.pdf}}",
+    )
+    .unwrap();
+    let engine = server.engine(folder.path(), true);
+    dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
+    let cancel = Cancellation::default();
+    let params =
+        |to: &str| json!({"pack": {"items": [{"by": "key", "value": "fen2026lanterns"}], "pdfs": true}, "to": to});
+    let review = |to: &str, token: Option<&str>| {
+        let request = serde_json::from_value(params(to)).unwrap();
+        engine
+            .review_upload_with(&request, &cancel, |_| Ok(token.map(str::to_owned)))
+            .unwrap()
+    };
+    let with = |token: &'static str| move |_: ibis_os::secrets::Account<'_>| Ok(Some(token.to_owned()));
+    let sent = || server.requests.lock().unwrap().len();
+
+    let mut confirmed = params("zenodo");
+    confirmed["confirm"] = json!("invented");
+    assert!(engine.dispatch(Method::Upload, &confirmed, &cancel).is_err());
+
+    let none = review("gist", None);
+    assert!(!none.preview.ready && !none.preview.message.is_empty());
+    assert!(none.send_with(&engine, &cancel, with("invented-token")).is_err());
+
+    let shown = review("zenodo", Some("invented-token")).preview;
+    assert!(shown.ready);
+    // The person sees which of their files goes, and the link that opens one.
+    assert!(shown.message.contains("fen MY PRIVATE NOTES.pdf"), "{}", shown.message);
+    assert!(!shown.message.contains(&*folder.path().to_string_lossy()));
+    assert!(shown.message.contains("draft.pdf?token=invented"), "{}", shown.message);
+    let gist = review("gist", Some("invented-token")).preview;
+    assert!(!gist.message.contains("PRIVATE NOTES") && gist.files.iter().all(|file| !file.path.ends_with(".pdf")));
+
+    // Another account or another file is another question.
+    let other = review("zenodo", Some("invented-token"));
+    assert!(other.send_with(&engine, &cancel, with("other-token")).is_err());
+    let replaced = review("zenodo", Some("invented-token"));
+    std::fs::write(&pdf, b"%PDF-1.7\nreplaced after the look\n").unwrap();
+    assert!(replaced.send_with(&engine, &cancel, with("invented-token")).is_err());
+    assert_eq!(sent(), 0);
+
+    let done = review("zenodo", Some("invented-token"))
+        .send_with(&engine, &cancel, with("invented-token"))
+        .unwrap();
+    assert_eq!(done.state, crate::service::UploadState::Complete);
+    assert_eq!(done.link, "https://zenodo.org/uploads/77");
+    let partial = review("zenodo-sandbox", Some("partial-token"))
+        .send_with(&engine, &cancel, with("partial-token"))
+        .unwrap();
+    assert_eq!(partial.state, crate::service::UploadState::Partial);
+    assert_eq!(partial.link, "https://sandbox.zenodo.org/uploads/78");
+    let unknown = review("gist", Some("lost-gist"))
+        .send_with(&engine, &cancel, with("lost-gist"))
+        .unwrap();
+    assert_eq!(unknown.state, crate::service::UploadState::Unknown);
+}
+
 /// `\nocite{*}` means the bibliography the document names, never the rest of
 /// what happens to be open.
 #[test]
@@ -3472,6 +3545,16 @@ fn citing_everything_sends_only_the_documents_own_bibliography() {
         cited(r"\cite{paper}\nocite{*}\bibliography{paper}"),
         (vec!["record:paper".to_owned(), "record:papertoo".to_owned()], false)
     );
+    // Works that nobody looked at are never an all-clear.
+    crate::resting::wake();
+    let draft = folder.path().canonicalize().unwrap().join("draft.tex");
+    std::fs::write(&draft, r"\nocite{*}").unwrap();
+    let target = json!({"target":{"scope":"manuscript","document":draft}});
+    let reply = engine
+        .dispatch(Method::DeadLinkCheck, &target, &Cancellation::default())
+        .unwrap();
+    let text = reply.text.unwrap();
+    assert!(text.contains(r"\nocite{*}"), "{text}");
 }
 
 #[test]
@@ -5055,6 +5138,46 @@ fn university_library_free_copy_first_then_only_the_confirmed_destination_then_w
             .iter()
             .all(|request| request.line.starts_with("GET /v2/10.5555/"))
     );
+}
+
+/// A copy at the Wayback Machine is public, and an address can hold a key of its own.
+#[test]
+fn a_public_copy_is_requested_only_for_the_address_that_was_shown() {
+    use ibis_core::contract::{
+        Language,
+        picker::{PickerActionId, PickerIntent},
+    };
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
+    let mut picker = crate::picker::PickerSession::default();
+    let format = crate::picker::read_format(&owner, None, None).unwrap();
+    let opening = crate::picker::PickerOpening::default();
+    picker.open(&engine, opening, format, Vec::new(), Language::English, None);
+    let mut act = |intent| picker.act(&engine, intent).unwrap().screen.notice;
+    let command = PickerActionId::SaveArchiveLink;
+    let save = || PickerIntent::Online { command, sends: None };
+    let saves = || {
+        let requests = server.requests.lock().unwrap();
+        requests
+            .iter()
+            .filter(|request| request.line.contains("/save/"))
+            .count()
+    };
+    let (first, second) = ("https://example.invalid/new?key=vale", "https://example.invalid/new");
+    for url in [first, second] {
+        act(PickerIntent::Type { query: url.into() });
+        let asked = act(save()).unwrap();
+        assert!(asked.text.contains(url), "{}", asked.text);
+        assert_eq!(asked.command, Some(command));
+        assert_eq!(saves(), 0);
+    }
+    assert!(act(save()).is_some());
+    assert_eq!(saves(), 1);
+    // The next copy is asked about again.
+    act(save());
+    assert_eq!(saves(), 1);
 }
 
 #[test]

@@ -16,6 +16,7 @@ pub(crate) struct PickerApplication {
     tray_session: RefCell<Option<Process>>,
     ibis_window: RefCell<Option<ibis_window::IbisWindow>>,
     quote: OnceCell<ibis_window::QuoteBar>,
+    demo: Rc<crate::demo::Demo>,
 }
 
 pub(crate) fn is_picker_scheme(value: &str) -> bool {
@@ -45,8 +46,13 @@ impl PickerApplication {
     pub(crate) fn start(self: &Rc<Self>, app: &adw::Application) {
         Compositor::current();
         icons::register();
-        google_docs::start();
-        self.desktop_changes(app);
+        // The Demo is another Ibis beside the person's own: it takes no part
+        // in the tray, the browser, search or updates.
+        let demo = crate::demo_window::is_demo();
+        if !demo {
+            google_docs::start();
+            self.desktop_changes(app);
+        }
         // Leaving from a PDF window counts too. GTK settles focus after the notification.
         let state = Rc::downgrade(self);
         app.connect_window_added(move |_, window| {
@@ -102,6 +108,9 @@ impl PickerApplication {
         let state = Rc::downgrade(self);
         let application = app.downgrade();
         glib::spawn_future_local(async move {
+            if demo {
+                return;
+            }
             let Ok(Some((_connection, mut actions, panel))) = tray::start().await else {
                 return;
             };
@@ -287,6 +296,15 @@ impl PickerApplication {
             }
         ));
         app.add_action(&welcome);
+        let demo = gio::SimpleAction::new("demo", None);
+        demo.connect_activate(glib::clone!(
+            #[weak]
+            app,
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| state.demo.open(&app, state.live_shortcut.borrow().clone())
+        ));
+        app.add_action(&demo);
         let configure_shortcut = gio::SimpleAction::new("welcome-shortcut", None);
         configure_shortcut.connect_activate(glib::clone!(
             #[weak]
@@ -487,7 +505,7 @@ impl PickerApplication {
     }
 
     fn start_shortcut(self: &Rc<Self>, app: &adw::Application, window: &impl IsA<gtk::Window>) {
-        if self.shortcut_started.replace(true) {
+        if self.shortcut_started.replace(true) || crate::demo_window::is_demo() {
             return;
         }
         if Compositor::current() == Compositor::Hyprland {
@@ -538,6 +556,7 @@ impl PickerApplication {
                         state.update_shortcut(&app, Some(trigger), status);
                     }
                     Ok(Event::Trigger(None)) => state.update_shortcut(&app, None, word("shortcuts-not-assigned")),
+                    Ok(Event::Activated(token)) if state.demo.summon(token.as_deref()) => {}
                     Ok(Event::Activated(token)) if state.hold.borrow().is_some() => {
                         state.show(&app, None, token.as_deref(), true);
                     }
@@ -766,8 +785,7 @@ impl PickerApplication {
             Feedback { form, .. } => open(&about::feedback(form)),
             CopyDiagnostics => app.activate_action("copy-diagnostics", None),
             About => app.activate_action("about", None),
-            // The Demo window is the Mac's; GNOME's Help does not list it.
-            Demo => unreachable!("macOS only"),
+            Demo => app.activate_action("demo", None),
         }
     }
 
@@ -963,6 +981,9 @@ impl PickerApplication {
         } else {
             // Hyprland's binding activates the launcher, including during practice.
             let from_binding = file.is_none() && Compositor::current() == Compositor::Hyprland;
+            if from_binding && self.demo.summon(None) {
+                return;
+            }
             self.show(app, file, None, from_binding);
         }
     }

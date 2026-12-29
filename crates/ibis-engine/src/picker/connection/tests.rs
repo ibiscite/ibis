@@ -1793,15 +1793,18 @@ fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
     let request = HomeStartRequest {
         language: Language::English,
         library_file: None,
-        work: HomeWork::Share {
+        work: HomeWork::PrepareShare {
             source: HomePackSource::Selection {
                 items: vec![selected, view.rows[0].item.clone()],
             },
-            options: Default::default(),
+            choice: HomeShareChoice {
+                way: Some(HomeShareAs::Pack),
+                ..Default::default()
+            },
         },
     };
     let result = run_home_job(&mut window, request);
-    assert!(matches!(result, HomeResult::Pack { pack } if pack.titles.len() == 2));
+    assert!(matches!(result, HomeResult::Share { share } if share.preview.len() == 2));
 }
 
 fn run_home_job(

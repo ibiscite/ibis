@@ -58,6 +58,22 @@ pub(super) fn record_title(snapshot: &Snapshot, item: &ItemRef) -> Option<String
     Some(record.summary().title.unwrap_or_else(|| item.key.clone()))
 }
 
+/// A pack written to temporary storage. A later job never replaces it while
+/// a recipient can still read it.
+pub(super) struct StagedPack {
+    pub(super) references: usize,
+    pub(super) files: usize,
+    pub(super) preview: Vec<String>,
+    pub(super) exclusions: Vec<String>,
+    pub(super) bytes: u64,
+    pub(super) filename: String,
+    pub(super) path: String,
+    pub(super) uploads: Vec<HomeUploadOffer>,
+    /// Copy as a formatted list only when no extra files were requested.
+    pub(super) text: Option<String>,
+    pub(super) html: Option<String>,
+}
+
 impl Work {
     pub(super) fn copy(
         &self,
@@ -224,9 +240,9 @@ impl Work {
     pub(super) fn stage_pack(
         &self,
         source: HomePackSource,
-        choice: HomePackOptions,
+        choice: &HomeShareChoice,
         saved: &settings::Settings,
-    ) -> Result<(HomePack, HomeHandoff, Vec<String>, u64), String> {
+    ) -> Result<StagedPack, String> {
         self.phase("home-packing")?;
         let (items, document) = self.pack_items(source, saved)?;
         let mut filename = document
@@ -264,7 +280,7 @@ impl Work {
                     document,
                     pdfs: choice.pdfs,
                     reference_files: choice.reference_files,
-                    style: Some(choice.style.unwrap_or_else(|| style(saved))),
+                    style: Some(choice.style.clone().unwrap_or_else(|| style(saved))),
                     output_locale: saved.portable.citation_locale.clone(),
                     folder: choice.folder,
                     numbered: choice.numbered,
@@ -315,40 +331,23 @@ impl Work {
         ] {
             exclusions.extend(titles.iter().map(|title| self.words.with(id, &[("title", title)])));
         }
-        let summary = self.words.with(
-            "home-pack-total",
-            &[
-                ("summary", &self.pack_summary(review.titles.len(), review.attachments)),
-                ("files", &pack.files.len().to_string()),
-                ("bytes", &pack.total_bytes.to_string()),
-            ],
-        );
         self.cancel.check().map_err(|error| self.words.error(error))?;
         // Native sheets, drags and clipboard recipients can read after this
         // window or process exits. Keep the staging directory for a day.
         let uploads = self.upload_offers(review.upload)?;
         let _ = stage.keep();
-        let handoff = HomeHandoff {
-            uploads,
-            filename: filename.clone(),
+        Ok(StagedPack {
+            references: review.titles.len(),
+            files: pack.files.len(),
+            preview: review.preview,
+            exclusions,
+            bytes: pack.total_bytes,
+            filename,
             path: path.to_string_lossy().into_owned(),
+            uploads,
             text: review.text,
             html: review.html,
-        };
-        Ok((
-            HomePack {
-                acknowledge: None,
-                handoff: None,
-                filename,
-                summary,
-                titles: review.titles,
-                files: pack.files.into_iter().map(|file| file.path).collect(),
-                exclusions,
-            },
-            handoff,
-            review.preview,
-            pack.total_bytes,
-        ))
+        })
     }
 
     pub(super) fn write_new(&self, destination: &str, bytes: &[u8]) -> Result<(), String> {

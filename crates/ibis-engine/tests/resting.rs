@@ -17,9 +17,8 @@ fn strings(value: &Value, found: &mut Vec<String>) {
 }
 
 #[test]
-fn settings_welcome_and_the_demo_leave_it_out() {
-    let mut hidden: Vec<String> = ROWS.map(|row| json!(row).as_str().unwrap().to_owned()).into();
-    hidden.push("demo-present".to_owned());
+fn settings_and_welcome_leave_it_out() {
+    let hidden: Vec<String> = ROWS.map(|row| json!(row).as_str().unwrap().to_owned()).into();
     for platform in Platform::ALL {
         let mut declaration = json!(compile(platform, Language::English).unwrap());
         // The word table may hold more than any page shows.

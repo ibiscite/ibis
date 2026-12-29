@@ -167,7 +167,7 @@ impl Work {
             share.main = HomeShareMain::Save;
         }
         share.handoff = Some(handoff);
-        Ok(self.review(HomeResult::Share { share }))
+        Ok(self.review(share))
     }
 
     fn render_share(
@@ -184,40 +184,33 @@ impl Work {
         let count;
         let shown;
         if way == Pack {
-            let options = HomePackOptions {
-                style: choice.style.clone(),
-                folder: choice.folder,
-                numbered: choice.numbered,
-                pdfs: choice.pdfs,
-                reference_files: choice.reference_files,
-            };
-            let (pack, out, preview, bytes) = self.stage_pack(source, options, saved)?;
-            count = pack.titles.len();
+            let pack = self.stage_pack(source, choice, saved)?;
+            count = pack.references;
             shown = count;
-            share.preview = preview;
+            share.preview = pack.preview;
             share.exclusions = pack.exclusions;
             let label = words.get(if choice.folder {
                 "home-pack-folder"
             } else {
                 "home-pack-zip"
             });
-            let bytes = std::fs::metadata(&out.path)
+            let bytes = std::fs::metadata(&pack.path)
                 .ok()
                 .filter(|m| m.is_file())
-                .map_or(bytes, |m| m.len());
+                .map_or(pack.bytes, |m| m.len());
             share.detail = Some(format!(
                 "{label} · {} · {}",
-                words.counted("home-share-file-count", &[("count", pack.files.len())]),
+                words.counted("home-share-file-count", &[("count", pack.files)]),
                 size(bytes)
             ));
             handoff.files.push(HomeShareFile {
                 label,
-                filename: out.filename,
-                path: out.path,
+                filename: pack.filename,
+                path: pack.path,
             });
-            handoff.uploads = out.uploads;
-            handoff.text = out.text;
-            handoff.html = out.html;
+            handoff.uploads = pack.uploads;
+            handoff.text = pack.text;
+            handoff.html = pack.html;
         } else {
             let (mut items, path) = self.pack_items(source, saved)?;
             if let Some(path) = path.as_deref() {

@@ -1097,7 +1097,6 @@ final class HomeStore: ObservableObject {
                 }
             }
         case let .share(share): shareEnded(.success(share))
-        case .pack: break
         case let .copied(html, message, rtf, text):
             if write(text, html: html, rtf: rtf, token: copyToken) {
                 if destination == .library { libraryNotice = LibraryNotice(text: message) }

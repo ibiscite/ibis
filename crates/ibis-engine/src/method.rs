@@ -15,7 +15,7 @@ use crate::service::{
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest,
     PlacementResult, ProjectResult, QuoteResult, ReadResult, ReadingWeekResult, ReferenceSetRequest,
-    ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult,
+    ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, UploadResult,
     ZoteroLinkResult, answers, parameters,
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
@@ -887,6 +887,17 @@ rows! {
             network: Offline,
             palette: [Reference, References],
             facts: [ReadsApp],
+        }
+        /// Preview a pack as Zenodo or GitHub would receive it. It sends nothing: `ibis upload` asks a person at a terminal first.
+        Upload "upload": UploadRequest => Checked<UploadResult> {
+            deadline: Document,
+            answer: answers::upload,
+            reply: |result| Reply::Upload(Box::new(result)),
+            needs: Records,
+            network: Offline,
+            palette: [],
+            facts: [ReadsApp],
+            rests: Uploads,
         }
         /// One `.bib` kept in step with chosen references, for Overleaf's Git or Dropbox sync: sorted by key, the same bytes every run, replaced atomically only when it changes.
         ExportBib "export-bib": ExportBibRequest => Checked<ExportBibResult> {

@@ -61,8 +61,14 @@ public sealed partial class PickerWindow : Window
 
     public PickerWindow() : this(connectServices: true) { }
 
-    private PickerWindow(bool connectServices)
+    /// <summary>The Demo's picker: its documents are the only app it sees, and it takes no tray or shortcut.</summary>
+    internal PickerWindow(DemoWindow demo) : this(connectServices: true, demo) { }
+
+    private readonly DemoWindow? demo;
+
+    private PickerWindow(bool connectServices, DemoWindow? demo = null)
     {
+        this.demo = demo;
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
@@ -113,7 +119,8 @@ public sealed partial class PickerWindow : Window
         if (connectServices)
         {
             StartSettingsWatch();
-            _ = ObserveDesktop();
+            if (demo is null)
+                _ = ObserveDesktop();
         }
     }
 
@@ -150,6 +157,7 @@ public sealed partial class PickerWindow : Window
         foreach (var preview in previewWindows.ToArray())
             preview.Close();
         CloseSetupWindows();
+        demoHost?.Close();
         turns.Clear();
         engine?.Dispose();
         practiceEngine?.Dispose();
@@ -285,7 +293,7 @@ public sealed partial class PickerWindow : Window
             var target = captured?.Target;
             var choice = await CapturePolicy(client, target);
             openedChoice = choice;
-            if (captured is not null)
+            if (captured is not null && demo is null)
                 NativePaste.Choose(captured, choice);
             CopyReason? reason = target is null ? CopyReason.NoTarget :
                 target.Refusal ?? (choice is null ? CopyReason.PasteUnavailable : null);
@@ -296,7 +304,7 @@ public sealed partial class PickerWindow : Window
             bool Shortcut() => HistoryEnabled() && savedSettings?.CanSuggestManuscript is true &&
                 summoned && reference is null && openedWriterToken is null &&
                 captured == capture && captured == shortcut && captured is { Selection: null, Clue: null } && input == inputRevision;
-            bool canRead = WordHistory.CanRead(captured, targetWindow, HistoryEnabled(), editor);
+            bool canRead = demo is null && WordHistory.CanRead(captured, targetWindow, HistoryEnabled(), editor);
             var saved = continuing is null && canRead ? await WordHistory.CaptureAsync(targetWindow) : null;
             if (closing.IsCancellationRequested || source != libraryRevision)
                 return;
@@ -933,7 +941,7 @@ public sealed partial class PickerWindow : Window
             HidePopup(returnFocus: true, forDelivery: true);
         }
         CopyReason? refusal = sameCapture || toEditor ? null : CopyReason.TargetChanged;
-        uint request = NativePaste.Begin(toEditor ? null : openingCapture, attempt.Id);
+        uint request = demo is null ? NativePaste.Begin(toEditor ? null : openingCapture, attempt.Id) : 0;
         using var answered = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
         if (press.Waiting is { } waiting)
             _ = SayWaiting(waiting, source, input, attempt, answered.Token);
@@ -947,6 +955,14 @@ public sealed partial class PickerWindow : Window
             delivered = await engine.DeliverAsync(press, refusal, Current, async (grant, token) =>
             {
                 bool CanWrite() => Current(grant);
+                if (demo is not null)
+                {
+                    // The document takes the citation itself, so nothing is copied or pasted.
+                    if (token.IsCancellationRequested || !CanWrite()) return null;
+                    HandBack();
+                    demo.Insert(grant);
+                    return 1;
+                }
                 if (grant.Editor is { } editor)
                     return await AnswerEditor(attempt, grant.Plan.Action, CanWrite, editor.Copy
                         ? () => NativePaste.WriteAsync(request, grant.Text, grant.Html, grant.Rtf, false, false, CanWrite, token)
@@ -976,10 +992,12 @@ public sealed partial class PickerWindow : Window
                 return receipt;
             }, async receipt =>
             {
+                if (demo is not null)
+                    return new DeliveryEffectPasteSent();
                 bool same = await SameDocument();
                 return await Task.Run(() => NativePaste.Paste(receipt,
                     PastePermission(attempt, () => same && hidden && engine.Running)));
-            }, NativePaste.CopyCurrent, closing.Token,
+            }, demo is null ? NativePaste.CopyCurrent : _ => true, closing.Token,
             async (grant, token) =>
             {
                 if (!StillWanted()) return null;
@@ -1212,6 +1230,7 @@ public sealed partial class PickerWindow : Window
     {
         if (closing.IsCancellationRequested || source != libraryRevision)
             return;
+        demo?.Observe(state);
         // The library's arrival can answer a press after a later reply is already drawn.
         if (Practicing || shownState is not { } shown || state.Revision >= shown.Revision)
         {

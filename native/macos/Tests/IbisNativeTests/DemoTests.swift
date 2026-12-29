@@ -62,9 +62,9 @@ final class DemoTests: XCTestCase {
             XCTAssertTrue(report.findings.contains { $0.text.contains("demo-missing-") })
             session.document.selected = .share
             let packed = try await session.runScene(share)
-            guard case let .pack(pack) = packed.result else { return XCTFail(packed.status) }
-            XCTAssertTrue(pack.files.contains("Reading list.md"))
-            XCTAssertTrue(pack.files.contains("References.bib"))
+            guard case let .share(pack) = packed.result else { return XCTFail(packed.status) }
+            XCTAssertEqual(pack.choice.way, .pack)
+            XCTAssertTrue(pack.preview.contains { $0.contains("Computing Machinery") })
             session.reset()
             XCTAssertEqual(session.document.selected, .latex)
             XCTAssertTrue(session.tour.done.isEmpty && session.sceneResults.isEmpty)
@@ -84,8 +84,7 @@ final class DemoTests: XCTestCase {
         XCTAssertFalse(DemoSession.showsEssay(document: nil, title: nil, essay: essay))
     }
 
-    /// The talk runs opening slide, each scene live with any drawn slide that leads into it,
-    /// the closing drawn slides, the closing slide, and back, one step at a time.
+    /// The talk runs through every stop the engine names and back, one step at a time.
     @MainActor
     func testPresentModeStepsThroughSlidesAndScenes() throws {
         let document = DemoDocument()
@@ -99,12 +98,10 @@ final class DemoTests: XCTestCase {
             visited.append(document.stop)
         }
         XCTAssertEqual(visited, document.stops)
-        XCTAssertEqual(visited.filter { if case .live = $0 { true } else { false } },
-                       (demo.talk + demo.extras).map(DemoStop.live))
-        XCTAssertEqual(visited[1], .live(demo.talk[0]), "The talk opens on a sentence finished live")
+        XCTAssertEqual(visited.count, demo.talk.count)
+        XCTAssertEqual(visited[1], .live(.latex), "The talk opens on a sentence finished live")
         XCTAssertEqual(visited[2], .slide(.explainer(0)), "then how it worked")
-        let outro = try XCTUnwrap(visited.firstIndex(of: .slide(.outro)))
-        XCTAssertEqual(visited.count - outro - 1, demo.extras.count + 1, "the extras, after the close")
+        XCTAssertTrue(visited.contains(.slide(.outro)))
         while document.canGoBack { document.back() }
         XCTAssertEqual(document.stop, .slide(.intro))
     }

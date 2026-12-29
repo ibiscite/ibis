@@ -56,6 +56,7 @@ fn every_reply_keeps_its_kind_and_contents() {
         PageImage => PageImage {"attachment":"one", "pdf_page":1, "width":1, "height":1,
             "png_base64":"", "source_health":health}
         Share => Share {"written":false, "files":[], "total_bytes":0, "source_health":health}
+        Upload => Upload {"message":"Zenodo will receive", "ready":false, "files":[], "source_health":health}
         ExportBib => ExportBib {"keys":[], "dialect":"bibtex", "written":false, "bibtex":"", "source_health":health}
         Fields => Fields {"outcome":"refused", "reason":"no-style"}
         Placement => Placement {"steps":[]}

@@ -210,7 +210,9 @@ public sealed partial class PickerWindow
         }
     }
 
-    private double DisplayScale => Math.Max(1, GetDpiForWindow(Handle) / 96.0);
+    private double DisplayScale => ScaleOf(Handle);
+
+    internal static double ScaleOf(nint window) => Math.Max(1, GetDpiForWindow(window) / 96.0);
 
     // Loading results and refitting text keep the shorter frame. A dialog borrows the large one.
     private (int Width, int Height) DesiredFrame =>
