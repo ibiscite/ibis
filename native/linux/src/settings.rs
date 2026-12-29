@@ -2078,6 +2078,7 @@ mod tests {
             help_line: "settings-row-authors-line",
             help: "settings-row-authors-line",
             search_words: &[],
+            quiet: false,
             control: Control::Toggle { default: true },
             binding: Binding::Preference {
                 key: Preference::RowAuthors,

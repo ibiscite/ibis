@@ -69,7 +69,7 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
         ("import-settings", "Settings imported."),
     ] {
         let request = json!({"operation":"enter","entry":{"kind":entry},"text":root.join("backup.json")});
-        assert_eq!(s.request::<SettingsChange>(request).unwrap()["notice"], notice);
+        assert_eq!(s.run(ShellMethod::SettingsChange, request)["notice"], notice);
     }
     let lookup = s.request::<WelcomeLookup>(json!({"doi":"10.1234/invented"}));
     assert_eq!(lookup.unwrap_err().reason, Some(ErrorReason::OnlineActionsOff));
