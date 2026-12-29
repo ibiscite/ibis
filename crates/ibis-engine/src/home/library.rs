@@ -989,11 +989,7 @@ impl Browse {
             ..
         }
         | HomeWork::ReviewBibliography { view: Some(query), .. }
-        | HomeWork::ExportReferences { view: Some(query), .. }
-        | HomeWork::Share {
-            source: HomePackSource::Shown { query },
-            ..
-        }) = work
+        | HomeWork::ExportReferences { view: Some(query), .. }) = work
         else {
             return None;
         };

@@ -7,6 +7,7 @@
 //! style prints it in full.
 //! `scripts/nlm-journals.mjs` writes the file; only the block a lookup needs is
 //! unpacked, and the last one is kept.
+use std::collections::HashMap;
 use std::io::Read;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -22,6 +23,10 @@ struct Block {
 
 static BLOCKS: LazyLock<Option<Vec<Block>>> = LazyLock::new(|| blocks(DATA));
 static LAST: Mutex<Option<(usize, Arc<str>)>> = Mutex::new(None);
+/// Answers so far: a document asks for the same journals at every citation,
+/// and each may stand in another block.
+static FOUND: LazyLock<Mutex<HashMap<String, Option<String>>>> = LazyLock::new(Mutex::default);
+const MOST_FOUND: usize = 4096;
 
 fn blocks(data: &'static [u8]) -> Option<Vec<Block>> {
     let mut rest = data.strip_prefix(MAGIC)?;
@@ -82,6 +87,20 @@ fn find(key: &str) -> Option<String> {
     if key.is_empty() {
         return None;
     }
+    let found = || FOUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(known) = found().get(key) {
+        return known.clone();
+    }
+    let answer = look_up(key);
+    let mut found = found();
+    if found.len() >= MOST_FOUND {
+        found.clear();
+    }
+    found.insert(key.to_owned(), answer.clone());
+    answer
+}
+
+fn look_up(key: &str) -> Option<String> {
     let blocks = BLOCKS.as_ref()?;
     let index = blocks.partition_point(|block| block.first <= key).checked_sub(1)?;
     let text = block_text(index, blocks[index].frame)?;

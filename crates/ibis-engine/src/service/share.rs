@@ -25,6 +25,7 @@ use unicode_normalization::UnicodeNormalization;
 
 mod upload;
 pub(crate) use upload::UploadPlan;
+pub use upload::{UploadResult, UploadReview, UploadState, Uploaded};
 
 /// The HTML reading list's place in the pack.
 pub const READING_LIST: &str = "Reading list.html";
@@ -318,6 +319,19 @@ struct AttachedPath {
     path: PathBuf,
     pdf: bool,
     name: Option<String>,
+}
+
+/// Each file of a pack with its size.
+fn sizes<'a>(files: impl Iterator<Item = &'a (String, Content)>) -> Vec<PackFile> {
+    files
+        .map(|(path, content)| PackFile {
+            path: path.clone(),
+            bytes: match content {
+                Content::Bytes(bytes) => bytes.len() as u64,
+                Content::Pdf(pdf) => pdf.stamp.bytes(),
+            },
+        })
+        .collect()
 }
 
 impl Engine {
@@ -739,16 +753,7 @@ impl Engine {
                 .map(|(_, (index, _))| *index)
                 .collect()
         };
-        let packed: Vec<PackFile> = files
-            .iter()
-            .map(|(path, content)| PackFile {
-                path: path.clone(),
-                bytes: match content {
-                    Content::Bytes(bytes) => bytes.len() as u64,
-                    Content::Pdf(pdf) => pdf.stamp.bytes(),
-                },
-            })
-            .collect();
+        let packed = sizes(files.iter());
         let total_bytes = packed.iter().map(|file| file.bytes).sum();
         if total_bytes > MAX_PACK_BYTES || packed.len() > MAX_PACK_FILES {
             return Err(error(ErrorCode::ResourceLimit));
@@ -852,6 +857,7 @@ impl Engine {
                 files[1].1 = Content::Bytes(remote.markdown.into_bytes());
             }
             review.upload.files = files;
+            review.upload.links = fields.iter().flat_map(open_links).collect();
         }
         Ok(health::Checked {
             source_health,
@@ -1059,6 +1065,71 @@ fn date_access(map: &mut serde_json::Map<String, serde_json::Value>, kept: &crat
     false
 }
 
+/// The link a reading list opens for one reference, which may leave the scheme
+/// out. The warning before an upload reads the same one.
+fn address(fields: &CitableFields) -> Option<Cow<'_, str>> {
+    link(fields).map(|link| {
+        if link.contains(':') {
+            Cow::Borrowed(link)
+        } else {
+            Cow::Owned(format!("https://{link}"))
+        }
+    })
+}
+
+/// Every way `word` can be read as a link, in any spelling a reader or a
+/// program would open: `HTTPS://`, inside brackets, or without a scheme.
+fn links_in(word: &str) -> impl Iterator<Item = url::Url> {
+    let word = word
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .trim_end_matches(['.', ',', ';', ')', ']', '}', '>', '"', '\'', '”', '’', '»']);
+    let named = word.find("://").and_then(|at| {
+        let scheme = word[..at]
+            .rfind(|c: char| !c.is_ascii_alphanumeric())
+            .map_or(0, |before| {
+                before + word[before..].chars().next().map_or(1, char::len_utf8)
+            });
+        url::Url::parse(&word[scheme..]).ok()
+    });
+    // Without a scheme, the text before the first slash names the host.
+    let host = word.split(['/', '?', '#']).next().unwrap_or_default();
+    let address = host.contains('@') && (!host.contains(':') || host.starts_with("mailto:"));
+    let bare = (host.contains('.') && !address)
+        .then(|| url::Url::parse(&format!("https://{word}")).ok())
+        .flatten();
+    named.into_iter().chain(bare)
+}
+
+/// The links in one record that carry a query, a fragment with a value or a
+/// name, any of which can open a page that isn't public.
+fn open_links(fields: &CitableFields) -> Vec<String> {
+    fn texts<'a>(value: &'a Value, found: &mut Vec<&'a str>) {
+        match value {
+            Value::String(text) => found.push(text),
+            Value::Array(values) => values.iter().for_each(|value| texts(value, found)),
+            Value::Object(fields) => fields.values().for_each(|value| texts(value, found)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    fields.plain().values().for_each(|value| texts(value, &mut found));
+    let words = found.iter().flat_map(|text| text.split_whitespace()).flat_map(links_in);
+    let listed = address(fields).and_then(|address| url::Url::parse(&address).ok());
+    let mut links: Vec<String> = words.chain(listed).filter(opens_more).map(String::from).collect();
+    links.sort();
+    links.dedup();
+    links
+}
+
+/// Whether what a link carries can open a page that isn't public.
+fn opens_more(url: &url::Url) -> bool {
+    url.has_host()
+        && (url.query().is_some_and(|query| !query.is_empty())
+            || url.fragment().is_some_and(|fragment| fragment.contains('='))
+            || !url.username().is_empty()
+            || url.password().is_some())
+}
+
 /// What a link check found, while it is recent enough to show.
 fn recent_link<'a>(
     kept: &'a crate::online::status::Status,
@@ -1235,13 +1306,7 @@ fn reading_list(
             text.push_str(&run.text);
         }
         let link = fields.get(*item).and_then(link);
-        let address = link.map(|link| {
-            if link.contains(':') {
-                Cow::Borrowed(link)
-            } else {
-                Cow::Owned(format!("https://{link}"))
-            }
-        });
+        let address = fields.get(*item).and_then(address);
         let text = text.trim();
         // A style may write the same DOI its own way, bare or with other escapes.
         let doi = fields.get(*item).and_then(CitableFields::doi);
@@ -1864,6 +1929,47 @@ mod tests {
             ("", false),
         ] {
             assert_eq!(doi_ending(text, "10.5555/x(1)<2>Z").is_some(), ends, "{text}");
+        }
+    }
+
+    #[test]
+    fn every_spelling_of_a_link_that_can_open_a_private_page_is_named() {
+        for (text, named) in [
+            (
+                "https://example.org/paper?key=abc",
+                Some("https://example.org/paper?key=abc"),
+            ),
+            (
+                "HTTPS://example.org/paper?key=abc",
+                Some("https://example.org/paper?key=abc"),
+            ),
+            ("example.org/paper?key=abc", Some("https://example.org/paper?key=abc")),
+            ("//example.org/paper?key=abc", Some("https://example.org/paper?key=abc")),
+            ("www.example.org#token=abc", Some("https://www.example.org/#token=abc")),
+            (
+                "See (HtTp://example.org/a?key=abc).",
+                Some("http://example.org/a?key=abc"),
+            ),
+            (
+                "Read at:https://example.org/a?key=abc, today",
+                Some("https://example.org/a?key=abc"),
+            ),
+            (
+                "example.org/a?to=https://b.org/",
+                Some("https://example.org/a?to=https://b.org/"),
+            ),
+            ("ftp://fen:abc@example.org/a", Some("ftp://fen:abc@example.org/a")),
+            ("fen:abc@example.org/a", Some("https://fen:abc@example.org/a")),
+            ("https://example.org/paper", None),
+            ("example.org/paper", None),
+            ("doi:10.5555/x", None),
+            ("fen@example.org", None),
+            ("mailto:fen@example.org", None),
+            ("Who cites whom? Lanterns, e.g. at sea.", None),
+        ] {
+            let links = text.split_whitespace().flat_map(links_in).filter(opens_more);
+            let links: Vec<_> = links.map(String::from).collect();
+            assert_eq!(links, named.into_iter().collect::<Vec<_>>(), "{text}");
         }
     }
 

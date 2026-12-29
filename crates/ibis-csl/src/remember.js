@@ -14,8 +14,8 @@
 // written from nothing every time.
 (() => {
   "use strict";
-  // Documents of a few styles, and the pieces of their last few versions.
-  const STYLES = 2, VERSIONS = 8;
+  // Documents of a few styles, as when a person tries one after the other, and the pieces of their last few versions.
+  const STYLES = 4, VERSIONS = 8;
   const styles = new Map();
   let memory = null; // the style and engine at work, or nothing
   let reading = null; // what the piece being written has read
@@ -61,14 +61,63 @@
     return { number: read.has("citation-number"), notes: [...read].some((name) => name.endsWith("reference-note-number")) };
   };
 
-  const begin = (engine, style, source, items) => {
+  // Building an engine from its style and reading the references into it takes
+  // longer than one more citation. So an engine is used again, set back to
+  // exactly how it was: every object it leads to holds what it held then, in
+  // the same order. Its own style file and callbacks never change.
+  const picture = (engine) => {
+    const seen = new Set([engine.sys, engine.cslXml]), pending = [engine], objects = [];
+    while (pending.length) {
+      const object = pending.pop();
+      if (object === null || typeof object !== "object" || seen.has(object)) continue;
+      seen.add(object);
+      if (object instanceof RegExp) {
+        objects.push([object, null, object.lastIndex]);
+        continue;
+      }
+      if (object instanceof Map || object instanceof Set) {
+        const held = [...object];
+        objects.push([object, null, held]);
+        for (const each of held) if (object instanceof Map) pending.push(...each); else pending.push(each);
+        continue;
+      }
+      const names = Array.isArray(object) ? null : Object.keys(object);
+      const values = names ? names.map((name) => object[name]) : object.slice();
+      objects.push([object, names, values]);
+      for (const value of values) if (value !== null && typeof value === "object") pending.push(value);
+    }
+    return objects;
+  };
+  const setBack = (objects) => {
+    for (const [object, names, values] of objects) {
+      if (object instanceof RegExp) object.lastIndex = values;
+      else if (object instanceof Map) {
+        object.clear();
+        for (const [key, value] of values) object.set(key, value);
+      } else if (object instanceof Set) {
+        object.clear();
+        for (const value of values) object.add(value);
+      } else if (names) {
+        const now = Object.keys(object);
+        if (now.length !== names.length || now.some((name, index) => name !== names[index])) for (const name of now) delete object[name];
+        for (let index = 0; index < names.length; index++) if (object[names[index]] !== values[index]) object[names[index]] = values[index];
+      } else {
+        object.length = values.length;
+        for (let index = 0; index < values.length; index++) if (object[index] !== values[index]) object[index] = values[index];
+      }
+    }
+  };
+
+  // Answers with the engine to write this document with. `memory.filled` says
+  // that it holds these references already.
+  const begin = (create, style, source, items) => {
     const key = JSON.stringify([style, source]);
     const known = styles.get(key) ?? { traits: traits(source), pieces: new Map(), contents: new Map(), numbers: 0, steps: new Map(), initials: new Map(), version: 0 };
     styles.delete(key);
     styles.set(key, known);
     if (styles.size > STYLES) styles.delete(styles.keys().next().value);
     memory = null;
-    if (!known.traits) return;
+    if (!known.traits) return create();
     known.version++;
     const numbers = new Map(), ids = new Map();
     for (const { id, ...content } of items) {
@@ -88,11 +137,20 @@
         text = `${base}${twin}`;
       }
     }
-    // The register reads names through the writer of the last cite; before the
-    // first one there is none.
-    engine.nameOutput ??= new CSL.NameOutput(engine, {});
+    if (!known.engine) {
+      const engine = create();
+      // The register reads names through the writer of the last cite; before the
+      // first one there is none.
+      engine.nameOutput ??= new CSL.NameOutput(engine, {});
+      const { addname, evalname } = engine.registry.namereg;
+      known.engine = { engine, addname, evalname, empty: picture(engine), filled: null };
+    }
+    const { engine, addname, evalname, empty, filled } = known.engine;
+    const holding = JSON.stringify([...numbers]);
+    const again = filled?.holding === holding;
+    setBack(again ? filled.objects : empty);
+    if (again) for (const step of filled.told) step.taken = known.version;
     const names = engine.registry.namereg;
-    const { addname, evalname } = names;
     // One step is one question or name; the pieces that took it share it.
     const step = (parts) => {
       const key = JSON.stringify(parts);
@@ -100,7 +158,7 @@
       if (!step.taken) known.steps.set(key, step);
       return step;
     };
-    memory = { engine, known, numbers, ids, changes: 0, ...known.traits };
+    memory = { engine, known, numbers, ids, holding, filled: again, told: [], changes: 0, ...known.traits };
     names.addname = function (id, name, place) {
       if (memory?.engine !== engine) return addname.call(this, id, name, place);
       const taken = Object.assign(step([numbers.get(id), place, name]), { item: numbers.get(id), name, place });
@@ -118,6 +176,7 @@
     const tell = memory.tell = (taken, id) => {
       if (taken.taken === known.version) return undefined;
       taken.taken = known.version;
+      memory.told.push(taken);
       memory.changes++;
       return addname.call(names, id, taken.name, taken.place);
     };
@@ -134,6 +193,17 @@
       }
       return taken.answer;
     };
+    return engine;
+  };
+  // Reads the references into the engine, unless it holds them.
+  const fill = (engine, read) => {
+    if (memory?.engine !== engine) return read();
+    if (memory.filled) return undefined;
+    read();
+    const { holding, told } = memory;
+    memory.known.engine.filled = { holding, told, objects: picture(engine) };
+    memory.filled = true;
+    return undefined;
   };
   const end = () => {
     if (!memory) return;
@@ -308,6 +378,6 @@
     return result;
   };
   // `observed` also remembers what was seen while a citation was written.
-  const remember = { begin, end, observed: null };
+  const remember = { begin, fill, end, observed: null };
   globalThis.__ibisRemember = remember;
 })();

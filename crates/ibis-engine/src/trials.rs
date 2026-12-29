@@ -197,8 +197,8 @@ pub(crate) fn answer(
     if !request.document.is_absolute() {
         return Err(EngineError::new(ErrorCode::BadInput));
     }
-    let (lines, paragraphs) = engine.plain_lines(&request.document, MAX_TEXT, cancel)?;
-    let trials = read(lines.iter().map(String::as_str));
+    let text = engine.plain_lines(&request.document, MAX_TEXT, cancel)?;
+    let trials = read(text.lines.iter().map(String::as_str));
     let wrong = trials.iter().any(|trial| trial.expected_digits.is_some());
     Ok(crate::service::DispatchResult {
         exit_code: if wrong {
@@ -208,7 +208,10 @@ pub(crate) fn answer(
         },
         text: None,
         source_findings: false,
-        data: Trials { trials, paragraphs },
+        data: Trials {
+            trials,
+            paragraphs: text.paragraphs,
+        },
     })
 }
 

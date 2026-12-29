@@ -291,6 +291,7 @@ pub struct PickerSession {
     /// including one that promotes a suggestion to an added occurrence.
     editing: Option<(PickerEditTarget, u64)>,
     keep_order: bool,
+    not_added: Vec<enter::NotAdded>,
     /// Kept references that the open library doesn't have.
     missing: Vec<Missing>,
     undo: Option<PickerUndo>,
@@ -586,7 +587,12 @@ impl PickerSession {
         }
         self.forget_preview();
         self.entries.clear();
+        let query = self.query.clone();
+        let held_return = self.held_return.take();
+        self.add_waiting(engine);
+        self.held_return = held_return;
         let mut state = self.refresh(engine);
+        state.query_set |= state.query != query;
         if let Some((clue, expires)) = self.pending_clue.take()
             && Instant::now() < expires
             && self.held_return.is_none()
@@ -1183,6 +1189,7 @@ impl PickerSession {
         self.dismissed_at = None;
         self.resumed = None;
         self.notices.clear_draft();
+        self.not_added.clear();
         self.leave_palette();
         self.online.delivered();
     }
@@ -1800,8 +1807,8 @@ impl PickerSession {
             }
             Backspace { shown } => self.backspace(shown),
             Add { shown, details } => {
-                if self.palette_input().is_none() && self.adds(shown, details.as_ref()) {
-                    self.add_pending(engine, false, false)?;
+                if self.palette_input().is_none() {
+                    self.add_shown(engine, shown, details.as_ref())?;
                 }
             }
             CiteSuggestion { offer } => {
@@ -3950,7 +3957,7 @@ impl PickerSession {
                     copy: copy.or_else(|| self.notices.receipt(now)),
                     // What Return would leave out matters more than where the draft came from.
                     resumed: self.notices.resumed(now).filter(|_| self.missing.is_empty()),
-                    remark: self.notices.remark(now).or_else(|| {
+                    remark: self.not_added().or_else(|| self.notices.remark(now)).or_else(|| {
                         // It stands as long as it is true: these won't be in what Return inserts.
                         (!self.missing.is_empty())
                             .then(|| catalogue::count_in(language, "picker-citation-missing", self.missing.len()))

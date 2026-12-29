@@ -4,7 +4,7 @@ extension PickerIntent {
     var practiceRequest: PickerPracticeRequest? {
         switch self {
         case let .type(query): .type(query: query)
-        case let .enter(item?, _, _, _, true, _, _, _): .command(item: item)
+        case let .enter(item?, _, _, _, true, _, _): .command(item: item)
         case .add: .add
         case let .move(_, step): .move(step: step)
         case let .highlight(item): .highlight(item: item)

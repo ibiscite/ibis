@@ -179,6 +179,8 @@ internal sealed class PickerEngine : IDisposable
     private Task? subscription;
     internal event Action? SettingsChanged;
     internal event Action<string?>? EditorChanged;
+    /// <summary>The checked document, or a bibliography behind it, was saved again.</summary>
+    internal event Action<string>? DocumentSaved;
     internal Language InterfaceLanguage { get; }
     private int nextId;
     private Language language = Language.EnUS;
@@ -818,6 +820,9 @@ internal sealed class PickerEngine : IDisposable
                 break;
             case EventOpened opened when opened.Opening.Revision == opening:
                 loading?.TrySetResult(opened.Opening);
+                break;
+            case EventDocument saved:
+                DocumentSaved?.Invoke(saved.Path);
                 break;
             case EventJob update:
                 home?.Writer.TryWrite(update.Job);
