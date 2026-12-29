@@ -53,6 +53,18 @@ fn a_paper_left_out_of_a_grant_report_is_named() {
     std::fs::write(&library, quay).unwrap();
     engine.open_file(&library, &Cancellation::default()).unwrap();
     let document = folder.path().canonicalize().unwrap().join("private-report.md");
+    // A yes from a change is never an instruction to contact Crossref.
+    std::fs::write(&document, "Private results").unwrap();
+    let mut invalid = AbilityRequest::of(ABILITY.id);
+    invalid.document = Some(document.clone());
+    invalid.answers.insert("grant".into(), "AB-42".into());
+    invalid.yes = Some(ibis_core::contract::Fingerprint::of_bytes(b"change"));
+    let error = engine
+        .dispatch(crate::Method::Ability, &json!(invalid), &Cancellation::default())
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::BadInput);
+    assert!(server.requests.lock().unwrap().is_empty());
+
     let ask = |text: &str, grant: &str| {
         std::fs::write(&document, text).unwrap();
         ran(&engine, &document, grant).unwrap().data

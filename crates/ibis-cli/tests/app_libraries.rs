@@ -655,6 +655,12 @@ fn a_grant_report_says_what_goes_to_crossref_before_it_does() {
     }
     let home = Home::new();
     let library = home.library("refs.bib");
+    let (status, help, _) = home.run(&["grant-report", "--help"]);
+    assert_eq!(status, 0);
+    assert!(
+        help.contains("Crossref gets") && help.contains("AB-42 funder:10.13039/501100001659"),
+        "{help}"
+    );
     let report = home.library("report.md");
     let ask = |grant: &str, more: &[&str]| {
         let [report, file] = [&report, &library].map(|path| path.to_str().unwrap());

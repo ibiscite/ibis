@@ -7,6 +7,7 @@ pub(super) static ABILITY: Ability = Ability {
     id: "add-to-project",
     docs: "Add references from the open libraries to a project's .bib file, each under its own citation key. Shows the entries first; one Undo takes them out.",
     help: include_str!("help.md"),
+    after_help: None,
     reads: Reads::AnyLibrary,
     takes: &[Takes::Project, Takes::Works],
     asks: &[],

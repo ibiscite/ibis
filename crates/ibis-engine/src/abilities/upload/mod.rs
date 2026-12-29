@@ -11,6 +11,7 @@ pub(super) static ABILITY: Ability = Ability {
     id: "upload",
     docs: "Upload a pack of references to Zenodo, as a draft only you can publish, or to a secret GitHub Gist.",
     help: include_str!("help.md"),
+    after_help: None,
     reads: Reads::AnyLibrary,
     takes: &[Takes::Pack],
     asks: &[],

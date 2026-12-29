@@ -618,12 +618,14 @@ impl<'a> Backend<'a> {
                 let requested = method.requested(&params);
                 let setup = method == Method::Libraries
                     && (params["action"] == "open-zotero" || params["action"] == "open-zotero-web");
+                // A document ability can send a request before the connection is lost.
+                let repeatable = method.repeatable() && !(method == Method::Ability && params["document"].is_string());
                 let intent = Intent::Method { method, params };
                 let reply: MethodReply = if setup {
                     locked(remote).setup(intent, true)?
                 } else {
                     // Only reads, and an export that writes the same bytes again, may be asked twice.
-                    locked(remote).call(&intent, method.repeatable())?
+                    locked(remote).call(&intent, repeatable)?
                 };
                 reply.into_result(requested)
             }

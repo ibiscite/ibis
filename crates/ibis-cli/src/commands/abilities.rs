@@ -6,6 +6,9 @@ use ibis_engine::abilities::{Ability, Online, Takes};
 
 pub(crate) fn declare(ability: &'static Ability) -> Command {
     let mut command = Command::new(ability.id).about(ability.docs);
+    if let Some(help) = ability.after_help {
+        command = command.after_help(help);
+    }
     if ability.takes.contains(&Takes::Project) {
         command = command.arg(
             Arg::new("project")
