@@ -179,6 +179,10 @@ final class HomeStore: ObservableObject {
     private var copyToken: UInt32 = 0
     private var copyBibliographyOnReply = false
     private var pendingBibliography: (section: HomeSection, items: [ItemRef])?
+    /// The checked document was saved again. Its list is read again once nothing else runs.
+    private var savedDocument: String?
+    /// The list on screen is being read again. It stays there until the new one takes its place.
+    @Published private(set) var refreshing = false
     private var loading = false
 
     struct Bibliography {
@@ -236,6 +240,22 @@ final class HomeStore: ObservableObject {
         self.useLibrary = useLibrary
         self.dropPDF = dropPDF
         recentDocuments = Self.recents()
+        let saved = engine.savedDocuments.stream
+        Task { [weak self] in
+            for await path in saved {
+                guard let self else { return }
+                savedDocument = path
+                readSavedDocument()
+            }
+        }
+    }
+
+    /// Asks nothing online, and leaves any other report or an open review alone.
+    private func readSavedDocument() {
+        guard let path = savedDocument, !busy, reviewing == nil else { return }
+        savedDocument = nil
+        guard reports[.thisDocument]?.tools?.path == path else { return }
+        run(.checkDocumentLocal(path: path), in: .thisDocument)
     }
 
     func load() async {
@@ -883,6 +903,7 @@ final class HomeStore: ObservableObject {
     func cancelReview(_ review: ChangeReview) {
         guard !busy, reviewing?.id == review.id else { return }
         reviewing = nil
+        readSavedDocument()
     }
 
     func applyReview(_ review: ChangeReview) {
@@ -1020,7 +1041,8 @@ final class HomeStore: ObservableObject {
             else { messages[destination] = nil }
         }
         switch work {
-        case .checkDocument, .checkDocumentLocal, .recheckDocument, .compareReply, .undoRename: clearDocumentReport()
+        case .checkDocumentLocal: refreshing = true
+        case .checkDocument, .recheckDocument, .compareReply, .undoRename: clearDocumentReport()
         case .finishDocument, .exportDocument, .exportReferences, .saveRevision, .saveCorrections: savedFiles[destination] = nil
         default: break
         }
@@ -1090,8 +1112,15 @@ final class HomeStore: ObservableObject {
             if case .upload = work {
                 uploadEnded(report, problem: nil)
             } else {
+                let earlier = reports[destination]
                 reports[destination] = report
-                if destination == .thisDocument { evidence = nil }
+                if refreshing {
+                    // The chosen line stays chosen while it is still there.
+                    let chosen = evidence.flatMap { index in earlier?.findings.indices.contains(index) == true ? earlier?.findings[index] : nil }
+                    evidence = report.findings.firstIndex { $0.text == chosen?.text && $0.kind == chosen?.kind }
+                    if report.tools?.items.isEmpty != false { bibliographies[destination] = nil }
+                    if report.message != earlier?.message { NoticeHUD.announce(report.message) }
+                } else if destination == .thisDocument { evidence = nil }
                 if let tools = report.tools {
                     if case .openDocument = work { remember(URL(fileURLWithPath: tools.path)) }
                     pendingBibliography = (destination, tools.items)
@@ -1147,11 +1176,13 @@ final class HomeStore: ObservableObject {
             end(section: destination, reviewing: report)
             return
         }
+        let refreshed = refreshing
         end(section: destination)
         if checkOnlineAfterChoosing, case let .document(next) = result {
             run(.checkDocument(path: next.path), in: destination)
         } else if let pending = pendingBibliography.take(), !busy, !pending.items.isEmpty {
             copyBibliographyOnReply = false
+            refreshing = refreshed
             run(.reviewBibliography(items: pending.items, style: styles[pending.section]?.id, view: nil), in: pending.section)
         } else if overview == nil {
             // A check, a tidy or a new library changes what the Library page says.
@@ -1170,6 +1201,7 @@ final class HomeStore: ObservableObject {
         recordReply = nil
         guard !retired else { return close() }
         busy = false
+        refreshing = false
         job = nil
         task = nil
         if let fixes = report?.fixes {
@@ -1186,6 +1218,8 @@ final class HomeStore: ObservableObject {
             resumeFiles()
         } else if pendingLibraryCheck || section != destination {
             refresh()
+        } else {
+            readSavedDocument()
         }
     }
 
