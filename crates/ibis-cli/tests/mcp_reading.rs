@@ -377,7 +377,7 @@ fn pdf_indexing_reports_only_the_requested_reference_to_ai_apps() {
     assert!(
         files["result"]["content"]
             .to_string()
-            .contains("Try attachments again later")
+            .contains("Try again a little later")
     );
     let status = engine.dispatch(Method::IndexStatus, &json!({}), &cancel).unwrap();
     assert_eq!(status.data["waiting"], 2);
