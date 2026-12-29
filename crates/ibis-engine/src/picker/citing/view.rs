@@ -16,6 +16,7 @@ pub(in crate::picker) struct Screen {
     pub marked: Option<ItemRef>,
     /// The citation as it would be made, the shelf first.
     pub citation: Vec<Cite>,
+    pub reference_ids: Vec<u64>,
     /// How it reads. The one before stays until this one is written.
     pub written: Option<PickerPreviewResult>,
     pub writing: bool,
@@ -457,7 +458,21 @@ impl Session {
         let messages = shown.into_iter().flat_map(|rows| &rows.status).filter(|status| {
             offer.is_none() || status.cause != ibis_core::contract::picker::PickerProblemKind::UnmatchedReference
         });
+        // Add assigns occurrences in draft order, before the style sorts the display.
+        // Preview those same numbers without committing the typed references.
+        let mut next = person.draft.upcoming();
+        let reference_ids = citation
+            .iter()
+            .map(|cite| {
+                cite.occurrence().unwrap_or_else(|| {
+                    let id = next;
+                    next += 1;
+                    id
+                })
+            })
+            .collect();
         Screen {
+            reference_ids,
             #[cfg(test)]
             text: person.field.text().to_owned(),
             sections: shown.map(|rows| rows.sections.clone()).unwrap_or_default(),
@@ -567,9 +582,11 @@ impl Screen {
             return;
         }
         let original = std::mem::take(&mut self.citation);
+        let ids = self.reference_ids.clone();
         for (at, i) in indices.into_iter().enumerate() {
             ranks[i] = at;
             self.citation.push(original[i].clone());
+            self.reference_ids[at] = ids[i];
             self.shown.tokens[at] = original[i].token.clone();
         }
         if !self.writing

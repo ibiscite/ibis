@@ -97,6 +97,7 @@ pub(super) fn run(
                     input: &mut *input,
                     output: &output,
                     shown: None,
+                    to_notes: false,
                     corrects: false,
                     correction: None,
                     told: None,
@@ -289,6 +290,7 @@ struct Writer<'a, R, W> {
     output: &'a RefCell<W>,
     /// The next edit must start from the document the dialog showed.
     shown: Option<Snapshot>,
+    to_notes: bool,
     /// The picker changed a citation that was already there.
     corrects: bool,
     /// The field for this opening, passed back to its own add-on over the private pipe.
@@ -385,6 +387,7 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
         if pasted {
             document::carry(self, app)?;
         }
+        self.to_notes = libreoffice::writes_notes(style);
         document::run(self, app, Edit::Refresh, &look, &mut |request, options| {
             engine
                 .document_fields_with_options(request, options, &Cancellation::default(), moved)
@@ -433,11 +436,25 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
     fn read(&mut self) -> Result<Snapshot, Problem> {
         let mut read = self.ask(json!({ "action": "read" }))?;
         let pieces = serde_json::from_value(read["properties"].take()).map_err(|_| Problem::Word(None))?;
+        // Compare the untouched fields with the dialog before allowing a whole
+        // deletion to travel into a note. It stays held for every in-place edit.
+        let move_only: std::collections::BTreeSet<_> = read["fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|f| self.to_notes && f["move_only"] == true)
+            .filter_map(|f| f["id"].as_str().map(str::to_owned))
+            .collect();
         let fields = serde_json::from_value(read["fields"].take()).map_err(|_| Problem::Word(None))?;
         let name = read["document"].as_str().unwrap_or("writer").to_owned();
-        let snapshot = Snapshot::new(name, pieces, fields);
+        let mut snapshot = Snapshot::new(name, pieces, fields);
         if self.shown.take().is_some_and(|shown| shown != snapshot) {
             return Err(Problem::Changed);
+        }
+        for field in &mut snapshot.fields {
+            if move_only.contains(&field.id) && field.note == 0 && !field.fixed {
+                field.held = false;
+            }
         }
         Ok(snapshot)
     }
@@ -563,6 +580,10 @@ mod tests {
         let styles = super::document_styles();
         for style in ["apa", "ieee", "nature", "chicago-notes-bibliography"] {
             assert!(styles.iter().any(|(_, id)| id == style), "{style} is not offered");
+            assert_eq!(
+                super::libreoffice::writes_notes(style),
+                style == "chicago-notes-bibliography"
+            );
         }
         assert!(
             !styles.iter().any(|(_, id)| id == "pandoc"),

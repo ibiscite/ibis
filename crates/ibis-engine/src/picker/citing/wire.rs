@@ -16,6 +16,10 @@ fn key(key: &str, modifiers: Vec<KeyModifier>) -> Vec<PickerKeyChord> {
     }]
 }
 
+fn reference_id(item: &ItemRef, occurrence: u64) -> String {
+    format!("{occurrence}-{}-{}", item.library.as_str(), item.key)
+}
+
 impl Session {
     pub(in crate::picker) fn drag(
         &self,
@@ -734,10 +738,12 @@ impl Session {
                     page: None,
                 };
                 // Share the keys once, but bind each spot even when double click is disabled.
-                let activate = (numbered.bind)(&context(numbered.id))
-                    .map(|press| {
+                let activate = numbered
+                    .existing
+                    .zip((numbered.bind)(&context(numbered.id)))
+                    .map(|(control, press)| {
                         button(
-                            numbered.existing.unwrap(),
+                            control,
                             say(numbered.label),
                             numbers.take().unwrap_or_default(),
                             on,
@@ -857,7 +863,7 @@ impl Session {
                     },
                 });
             }
-            let id = if let Some(id) = cite.occurrence() {
+            if let Some(id) = cite.occurrence() {
                 if let Some(label) = &replace {
                     actions.push(button("replace", label.clone(), vec![], on, Press::Replace(id)));
                 }
@@ -893,10 +899,7 @@ impl Session {
                 if matches!(self.known.standing_of(id), Some(Standing::DocumentOnly(_))) {
                     problem = Some(say("picker-only-in-document"));
                 }
-                format!("added-{id}")
-            } else {
-                format!("typed-{}-{}", cite.row.id.library.as_str(), cite.row.id.key)
-            };
+            }
             let mut menu = vec![PickerButtonGroup {
                 label: None,
                 buttons: actions,
@@ -931,7 +934,7 @@ impl Session {
                 }
             }
             references.push(PickerReference {
-                id,
+                id: reference_id(&cite.row.id, screen.reference_ids[reference]),
                 item: cite.row.id.clone(),
                 label: if let [first, last] = cite.row.authors.as_slice()
                     && cite.row.author_count == 2
@@ -971,7 +974,7 @@ impl Session {
                 Press::Remove(token),
             );
             references.push(PickerReference {
-                id: format!("added-{}", item.occurrence),
+                id: reference_id(&item.kept.item, item.occurrence),
                 item: item.kept.item.clone(),
                 label: item.kept.work.title.clone(),
                 added: true,
