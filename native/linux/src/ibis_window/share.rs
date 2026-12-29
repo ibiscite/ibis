@@ -1,6 +1,6 @@
 use super::*;
 use ibis_core::contract::home::{
-    HomeShare, HomeShareAs, HomeShareChoice, HomeShareFile, HomeShareMain, HomeShareWords, HomeSendOffer,
+    HomeSendOffer, HomeShare, HomeShareAs, HomeShareChoice, HomeShareFile, HomeShareMain, HomeShareWords,
 };
 
 /// The Share sheet: what is shared, as what, how it will look, and one main button. Every choice

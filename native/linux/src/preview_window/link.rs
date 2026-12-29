@@ -24,12 +24,7 @@ impl Reader {
         }
     }
 
-    pub(super) fn show_reference(
-        &self,
-        title: &str,
-        authors: Option<String>,
-        year: Option<String>,
-    ) {
+    pub(super) fn show_reference(&self, title: &str, authors: Option<String>, year: Option<String>) {
         self.title.set_label(title);
         if let Some(window) = self.window.upgrade() {
             window.set_title(Some(title));

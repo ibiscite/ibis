@@ -276,16 +276,6 @@ pub enum HomeWork {
     /// Check every DOI and ISBN of the open library, ask ORCID for fuller
     /// names and Unpaywall for free copies, as far as each is switched on.
     CheckLibrary {},
-    /// Write a copy of the manuscript with the page corrections the person ticked in
-    /// a report's `HomeCorrections`. The manuscript itself never changes.
-    SaveCorrections {
-        offer: HomeOffer,
-        /// The `id` of each ticked row.
-        chosen: Vec<String>,
-        destination: String,
-        /// The system asked, and the person chose to replace the file there.
-        replace: bool,
-    },
     /// Reopen the selected library on a cancellable worker and run one ability on it.
     Ability {
         id: String,
@@ -846,8 +836,7 @@ pub struct RecordWords {
 }
 
 /// A result that asks for a choice. The engine says what is on it and an app
-/// draws it once for every kind. The connection holds one card: a new one, or
-/// a new answer to a tick, ends the one before.
+/// draws it once for every kind. A report can keep its card while a sheet opens.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeCard {
     pub revision: u64,
@@ -875,6 +864,8 @@ pub struct CardRow {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<HomeLineChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<CardInput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -925,25 +916,23 @@ pub struct CardButton {
     pub lost: Option<String>,
     pub label: String,
     pub enabled: bool,
-    /// Ask for one file with one of these extensions and send it along.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub extensions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<CardAsk>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum CardAsk {
+    Open { extensions: Vec<String> },
+    Save { file: HomeSave, help: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "act", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum CardAct {
-    /// Turn a row's tick over.
-    Tick {
-        row: String,
-    },
-    Open {
-        row: String,
-    },
-    Press {
-        button: CardRole,
-        file: Option<String>,
-    },
+    Set { row: String, on: bool },
+    Open { row: String },
+    Press { button: CardRole, file: Option<String> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1101,9 +1090,9 @@ pub struct HomeReport {
     /// What to fill in before the report's work can start. Draw it below the message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub form: Option<Box<HomeForm>>,
-    /// Page corrections to choose from. Draw them below the message, none ticked.
+    /// A decision drawn below the report message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub corrections: Option<Box<HomeCorrections>>,
+    pub card: Option<Box<HomeCard>>,
     pub findings: Vec<HomeFinding>,
     pub files: Vec<String>,
     pub saved: Option<String>,
@@ -1136,29 +1125,6 @@ pub struct HomeForm {
     pub fields: Vec<RecordField>,
     pub submit: String,
     pub help: String,
-}
-
-/// Rows to tick one by one, and the button that saves the ticked ones in a new
-/// file as `HomeWork::SaveCorrections`. It has no way to tick every row at once.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeCorrections {
-    pub offer: HomeOffer,
-    pub title: String,
-    pub rows: Vec<HomeCorrection>,
-    /// The label of the save button, which works once a row is ticked.
-    pub save: String,
-    pub help: String,
-    pub file: HomeSave,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeCorrection {
-    pub id: String,
-    /// The quotation that was found on the new page.
-    pub text: String,
-    /// Where the citation is, such as “Line 12”.
-    pub location: String,
-    pub line: HomeLineChange,
 }
 
 /// One citation as the document writes it, where it is, and the references

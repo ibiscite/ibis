@@ -464,6 +464,10 @@ impl Engine {
         if asked.pack.destination.is_some()
             || request.yes.is_some()
             || request.project.is_some()
+            || request.url.is_some()
+            || request.publish
+            || request.document.is_some()
+            || !request.answers.is_empty()
             || !request.items.is_empty()
         {
             return Err(bad());

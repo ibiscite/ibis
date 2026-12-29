@@ -192,10 +192,11 @@ impl PickerApplication {
                     }
                     tray::Action::UndoProjectAppend(append) => {
                         glib::spawn_future_local(async move {
-                            let message = match engine::system_call(move |stream| stream.undo_project(append.change)).await {
-                                Ok(result) => result.message,
-                                Err(message) => message,
-                            };
+                            let message =
+                                match engine::system_call(move |stream| stream.undo_project(append.change)).await {
+                                    Ok(result) => result.message,
+                                    Err(message) => message,
+                                };
                             let notice = gio::Notification::new(&word("picker-native-app"));
                             notice.set_body(Some(&message));
                             app.send_notification(Some("project-undo"), &notice);
@@ -555,7 +556,9 @@ impl PickerApplication {
                             .unwrap_or_else(|| trigger.clone());
                         state.update_shortcut(&app, Some(trigger), status);
                     }
-                    Ok(shortcut_portal::Event::Trigger(None)) => state.update_shortcut(&app, None, word("shortcuts-not-assigned")),
+                    Ok(shortcut_portal::Event::Trigger(None)) => {
+                        state.update_shortcut(&app, None, word("shortcuts-not-assigned"))
+                    }
                     Ok(shortcut_portal::Event::Activated(token)) if state.demo.summon(token.as_deref()) => {}
                     Ok(shortcut_portal::Event::Activated(token)) if state.hold.borrow().is_some() => {
                         state.show(&app, None, token.as_deref(), true);

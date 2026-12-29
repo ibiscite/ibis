@@ -2416,7 +2416,7 @@ fn a_folder_is_reviewed_added_to_the_chosen_file_and_taken_out_by_undo() {
     let revised = row("Lake revised");
     assert_eq!(revised["tick"], json!({"on":false,"enabled":true}));
     // Choose the replacement explicitly, as a person reviewing it would.
-    let act = card_act(&refreshed, json!({"act":"tick","row":revised["id"]}));
+    let act = card_act(&refreshed, json!({"act":"set","row":revised["id"],"on":true}));
     let refreshed = intake_job(&mut engine, &mut transcript, act);
     let saved = intake_job(&mut engine, &mut transcript, save_ticked(&refreshed));
     assert!(saved["message"].as_str().unwrap().contains('2'), "{saved}");

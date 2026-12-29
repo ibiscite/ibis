@@ -102,12 +102,19 @@ impl Welcome {
                     ready.add(&shown);
                     shortcut = Some(shown);
                 }
-                (_, Binding::Native { key: Native::PasteAccess }) => {
+                (
+                    _,
+                    Binding::Native {
+                        key: Native::PasteAccess,
+                    },
+                ) => {
                     let paste = PasteAccess::new(row, words, &window, allow.clone());
                     ready.add(&paste.row);
                     access = Some(paste);
                 }
-                (_, Binding::Native { key: Native::LoginItem }) => ready.add(&login::row(row, words, &window, Rc::new(|_, _| {}))),
+                (_, Binding::Native { key: Native::LoginItem }) => {
+                    ready.add(&login::row(row, words, &window, Rc::new(|_, _| {})))
+                }
                 _ => unreachable!("unhandled Ready row"),
             }
         }

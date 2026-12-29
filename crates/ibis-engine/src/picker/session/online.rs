@@ -3,8 +3,8 @@
 use super::*;
 use crate::method::methods;
 use crate::online::{
-    AddRequest, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination, Disclosure,
-    LookedUp, LookupChoice, LookupRequest, UndoRequest,
+    AddRequest, Added, AdditionPreview, CheckOnlineRequest, CheckScope, Destination, Disclosure, LookedUp,
+    LookupChoice, LookupRequest, UndoRequest,
 };
 use crate::picker::RowDetails;
 use crate::picker::commands::{self, Run, command};
@@ -1100,12 +1100,14 @@ impl PickerSession {
                     self.online.publishing = Some(url);
                     return Ok(());
                 }
-                let request = ArchiveRequest {
-                    url,
-                    save: command == SaveArchiveLink,
+                use crate::abilities::{Answer, Origin, for_link};
+                let mut request = crate::request::AbilityRequest::link(for_link().ok_or_else(required)?, url);
+                request.publish = command == SaveArchiveLink;
+                let result = engine.run_ability(&request, self.language, Origin::Command, cancel)?;
+                let Answer::Open { uri, text, .. } = result.value else {
+                    return Err(required());
                 };
-                let result = engine.call::<methods::ArchiveLink>(request, cancel)?;
-                (result.text, result.data.snapshot_url.is_some())
+                (Some(text), uri.is_some())
             }
             AddLookupBibtex | AddLookupZotero => {
                 let destination = if command == AddLookupBibtex {

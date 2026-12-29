@@ -5,11 +5,23 @@
 Use Rust from `rust-toolchain.toml`, Node 26, Python 3 and
 [`cargo-nextest`](https://nexte.st/docs/installation/pre-built-binaries/).
 Mac needs Xcode 27 or later, Windows needs .NET 10 and the Visual Studio C++
-tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev` (or `nix develop`).
+tools. The [Linux app](native/linux/README.md#build-and-verify) needs GTK 4.22 and
+libadwaita 1.9 or later. On Ubuntu 26.04 install `libgtk-4-dev` and
+`libadwaita-1-dev`, or use `nix develop`. With older libraries, `scripts/dev.sh`
+uses Docker for builds, checks and screenshots. Run the interactive app on a
+desktop with both libraries installed.
 
 ## Develop
 
-Start here: [where Ibis stands](https://github.com/ibiscite/ibis/issues/3373) lists the open
+Start with [how to contribute and who decides](CONTRIBUTING.md).
+For integrations, prefer the [documented commands and protocols](docs/cli.md)
+over depending on internal Rust crates. Keep the operations other apps rely
+on small and give their authors notice and time to adapt to changes.
+Design for researchers who switch editors. Preserve readable text, references
+and the information needed to reconnect citations. For proposed library edits,
+keep review in Ibis, call out uncertain matches and plan how to undo a batch.
+
+[Where Ibis stands](https://github.com/ibiscite/ibis/issues/3373) lists the open
 work. What is settled is in [decisions](docs/decisions.md), and what cost others an hour in
 [working notes](docs/working-notes.md). Take one issue and follow
 [one change, from idea to merged](.agents/skills/one-change/SKILL.md). A fault that puts a
@@ -49,6 +61,23 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
 4. `scripts/dev.sh verify` checks what the change touches and lists what still
    needs a real machine. Put that list in the pull request: those checks wait for
    [one round of tries](docs/decisions.md#the-first-release).
+
+## Switch machines or agents
+
+Keep one writer on the branch. In the same checkout, check `git status --short --branch`
+and review the diff before continuing. Leave unrelated changes alone.
+
+To move elsewhere, commit the intended files and push the branch once. A branch
+is enough until the change is ready for a pull request. Leave one line in the
+task or existing pull request with the branch, commit (`git rev-parse HEAD`),
+what passed on which system, and the next step or failure. Keep private data,
+`.local/` and build output on the machine that made them.
+
+Resume in an isolated checkout of that branch. Match the commit before editing.
+Run `scripts/dev.sh verify --dry-run` to see the plan against `origin/main`.
+While editing, use `scripts/dev.sh verify --quick` for nearby tests without
+building the apps. Finish with [the full check](#test) once. A change of editor
+alone needs no new build.
 
 ## Test
 
@@ -120,6 +149,23 @@ one in a Rust file with Mac-only code can (`scripts/verify.py --needs-swift`): t
 it. The "Mac" status on main's last commit stays yellow until one has passed it; every
 merge asks again, or run `scripts/dev.sh check main` on a Mac. Main checks one merge at a
 time and then the newest, so a merge in between is cancelled: not tested, not passed. Fix a red main before anything else.
+
+## Helping while the maintainer is away
+
+1. Keep a single [Ibis report](https://github.com/ibiscite/ibis/issues/new/choose).
+   Link any related work in another repository. Ask before quoting private
+   feedback or naming its sender. Keep [security reports](SECURITY.md) private.
+2. Reproduce with invented data. For the apps, use the setup and tests above.
+   For the [website](website/README.md), run `node website/build.mjs` and
+   `node --test website/tests/*.test.mjs`. For [Obsidian](plugins/obsidian),
+   run `scripts/dev.sh check tests -E 'test(=plugins::obsidian)'` and record the installed
+   plugin version separately from the Ibis version. For a [tap problem](https://github.com/ibiscite/homebrew-tap),
+   record the platform, formula version and source release, then check the
+   tap's Tests workflow on the proposed fix.
+3. Share a tested workaround on the original report. Say which versions you
+   tried, what to back up, how to reverse it and what still fails. Leave
+   a patch, test results and outstanding risks for the maintainer. Leave
+   publishing, tagging and updates to the designated release maintainer.
 
 ## Sharing one machine
 

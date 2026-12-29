@@ -88,6 +88,11 @@ for (const [width, colorScheme, javaScriptEnabled] of [
         await page.keyboard.press("Tab");
         assert.equal(await page.locator(":focus").getAttribute("href"), `/download/${platform}`, "retry the same file");
       }
+      await page.locator('footer a[href="/#help"]').click();
+      await page.locator("#help").waitFor();
+      assert.equal(new URL(page.url()).hash, "#help");
+      assert.equal(await page.locator('#help a[href="mailto:diyanko@ibiscite.org"]').count(), 1);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     } finally {
       await page.close();
     }

@@ -10,8 +10,8 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::preview::{
-    PreviewAnchor, PreviewCommand as Command, PreviewEffect as Effect, PreviewHit as Hit,
-    PreviewNext, PreviewPageReply as PageMeta, PreviewPassage, PreviewPlace, PreviewRecovery, PreviewRect, PreviewReply as Reply,
+    PreviewAnchor, PreviewCommand as Command, PreviewEffect as Effect, PreviewHit as Hit, PreviewNext,
+    PreviewPageReply as PageMeta, PreviewPassage, PreviewPlace, PreviewRecovery, PreviewRect, PreviewReply as Reply,
     PreviewSelection as Selection, PreviewShortcut as Shortcut,
 };
 use ibis_engine::preview::PageInfo;
@@ -514,9 +514,7 @@ async fn read_keys(client: &Client) -> Vec<Shortcut> {
     if let Some(keys) = PREVIEW_KEYS.with(|slot| slot.borrow().clone()) {
         return keys;
     }
-    let Ok(Reply::Keys { shortcuts }) =
-        client.request_preview_keys(&PreviewCatalogueRequest {}, || true).await
-    else {
+    let Ok(Reply::Keys { shortcuts }) = client.request_preview_keys(&PreviewCatalogueRequest {}, || true).await else {
         return Default::default();
     };
     PREVIEW_KEYS.with(|slot| slot.replace(Some(shortcuts.clone())));

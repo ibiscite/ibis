@@ -31,6 +31,8 @@ include!(concat!(env!("OUT_DIR"), "/abilities.rs"));
 pub struct Ability {
     /// The command, and the name on the wire. Its words start with it.
     pub id: &'static str,
+    /// The invocation when this is part of an existing command.
+    pub mode: Option<&'static str>,
     /// One catalogue line.
     pub docs: &'static str,
     /// Its section in the command line's guide, as Markdown.
@@ -44,10 +46,38 @@ pub struct Ability {
     /// An extra condition for offering this beside a checked document.
     pub(crate) offer_if: Option<DocumentCondition>,
     pub online: Online,
-    /// What an AI app is told it is for. Without it no AI app gets it. An app can
-    /// only ask for a change: a person says yes in Ibis.
+    /// A read-only URL lookup, with no access to libraries or permission to publish.
+    pub lookup: Option<Lookup>,
+    /// What an AI app can propose. A person says yes in Ibis.
     pub for_apps: Option<&'static str>,
     pub(crate) run: Run,
+}
+
+pub struct Lookup {
+    pub url_help: &'static str,
+    pub save_help: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    pub output: fn() -> serde_json::Value,
+}
+
+/// The action on a dead link, if installed.
+pub fn for_link() -> Option<&'static Ability> {
+    ALL.iter().copied().find(|ability| ability.takes == [Takes::Link])
+}
+
+/// A local mode of `check`, never a standalone command or RPC.
+pub fn for_quotation() -> Option<&'static Ability> {
+    ALL.iter().copied().find(|ability| ability.takes == [Takes::Quotation])
+}
+
+pub const MAX_QUOTATION_CHARS: usize = 1024;
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Quotation {
+    pub doi: String,
+    pub words: String,
+    pub confirm: Option<String>,
 }
 
 /// What it does when it is asked.
@@ -75,6 +105,10 @@ pub enum Takes {
     Pack,
     /// One document, read and never changed. The window offers it once the document is checked.
     Document,
+    /// A public web link. Only an explicit request can publish a copy.
+    Link,
+    /// A DOI and private words, from stdin or held behind a window offer.
+    Quotation,
 }
 
 type DocumentCondition = fn(&crate::OnlineDocument, &Cancellation) -> Result<bool, EngineError>;
@@ -118,6 +152,11 @@ impl Online {
 pub(crate) enum Answer {
     Rows(ShownRows),
     Report(Report),
+    Open {
+        uri: Option<String>,
+        text: String,
+        data: serde_json::Map<String, serde_json::Value>,
+    },
     Change(Plan),
     /// An answer is missing or can't be used. A window shows its form, a program gets the error.
     Ask {
@@ -130,6 +169,8 @@ pub(crate) enum Answer {
 /// The form's starting values and the exact list the person is asked to send.
 #[derive(Default)]
 pub(crate) struct Form {
+    /// Bind consent to private input as well as the disclosure, when needed.
+    pub shown: Option<Fingerprint>,
     pub message: Option<String>,
     pub defaults: BTreeMap<&'static str, String>,
     pub citations: Vec<String>,
@@ -209,6 +250,8 @@ pub struct Known<'a> {
     engine: &'a Engine,
     words: Words,
     cancel: &'a Cancellation,
+    link: Option<(&'a str, bool)>,
+    quotation: Option<&'a Quotation>,
     origin: Origin,
     online: Online,
     answers: &'a BTreeMap<String, String>,
@@ -316,6 +359,9 @@ impl Ability {
     /// The words its declaration calls for. Its folder may hold more, which its own code names.
     pub fn words(&self) -> Vec<String> {
         let mut names = vec!["title".to_owned()];
+        if self.takes.contains(&Takes::Link) {
+            names.extend(["help", "running"].map(str::to_owned));
+        }
         if self.takes.contains(&Takes::Document) {
             names.push("help".into());
         }
@@ -328,7 +374,9 @@ impl Ability {
                 names.push(format!("bad-{}", asked.name));
             }
         }
-        if matches!(self.online, Online::Asks(_)) && self.sends().is_none() {
+        if self.takes.contains(&Takes::Quotation) {
+            names.extend(["help", "send", "send-help", "running", "confirm"].map(str::to_owned));
+        } else if matches!(self.online, Online::Asks(_)) && self.sends().is_none() {
             names.push("sends".into());
         }
         names.iter().map(|name| format!("{}-{name}", self.id)).collect()
@@ -353,6 +401,45 @@ impl Engine {
             return None;
         }
         fingerprint(&ids).ok()
+    }
+
+    /// Keep the private input in this process. Only the result goes back to the command.
+    pub fn check_quotation(
+        &self,
+        quotation: &str,
+        doi: &str,
+        confirm: Option<&str>,
+        cancel: &Cancellation,
+    ) -> Result<(serde_json::Value, String, bool), EngineError> {
+        let mut request = AbilityRequest::of(for_quotation().ok_or(ErrorCode::Usage)?.id);
+        request.quotation = Some(Box::new(Quotation {
+            doi: doi.to_owned(),
+            words: quotation.to_owned(),
+            confirm: confirm.map(str::to_owned),
+        }));
+        let answer = self.run_ability(&request, crate::catalogue::language(), Origin::Command, cancel)?;
+        let Answer::Report(report) = answer.value else {
+            return Err(ErrorCode::Internal.into());
+        };
+        Ok((serde_json::Value::Object(report.data), report.summary, report.found))
+    }
+
+    /// An app can only ask the declared lookup for an existing page.
+    pub fn lookup_link(
+        &self,
+        ability: &Ability,
+        url: &str,
+        cancel: &Cancellation,
+    ) -> Result<(serde_json::Value, String), EngineError> {
+        if ability.lookup.is_none() || ability.reads != Reads::Nothing || ability.takes != [Takes::Link] {
+            return Err(ErrorCode::Usage.into());
+        }
+        let request = AbilityRequest::link(ability, url.to_owned());
+        let result = self.run_ability(&request, crate::catalogue::language(), Origin::App, cancel)?;
+        let Answer::Open { data, text, .. } = result.value else {
+            return Err(ErrorCode::Internal.into());
+        };
+        Ok((serde_json::Value::Object(data), text))
     }
 
     /// Run an ability for a person. A change is only shown, until the request
@@ -385,6 +472,7 @@ impl Engine {
         }
         let answer = self.run_ability(request, language, Origin::Command, cancel)?;
         let told = match &answer.value {
+            Answer::Open { text, uri, .. } => Some((text.clone(), uri.is_none())),
             Answer::Report(report) => Some((report.text(), report.found)),
             _ => None,
         };
@@ -403,6 +491,7 @@ impl Engine {
             Answer::Rows(_) | Answer::Report(_) if request.yes.is_some() => return Err(ErrorCode::BadInput.into()),
             Answer::Rows(rows) => AbilityAnswer::Rows(rows),
             Answer::Report(report) => AbilityAnswer::Report(report.data),
+            Answer::Open { data, .. } => AbilityAnswer::Report(data),
             Answer::Change(plan) => {
                 AbilityAnswer::Change(self.shown_or_made(&request.id, plan, request.yes.as_ref(), cancel)?)
             }
@@ -439,7 +528,13 @@ impl Engine {
         let takes = |what| ability.takes.contains(&what);
         if takes(Takes::Project) != request.project.is_some()
             || takes(Takes::Works) == request.items.is_empty()
-            || takes(Takes::Document) != request.document.is_some()
+            || takes(Takes::Link) != request.url.is_some()
+            || request.url.is_some() && request.yes.is_some()
+            || request.publish && (self.for_ai_app || !takes(Takes::Link) || !matches!(origin, Origin::Command))
+            || takes(Takes::Quotation) != request.quotation.is_some()
+            || takes(Takes::Quotation) && (request.yes.is_some() || matches!(origin, Origin::App))
+            || (takes(Takes::Document) || takes(Takes::Quotation) && matches!(origin, Origin::Window(_)))
+                != request.document.is_some()
             || request
                 .document
                 .as_ref()
@@ -469,6 +564,8 @@ impl Engine {
             engine: self,
             words: Words(language),
             cancel,
+            quotation: request.quotation.as_deref(),
+            link: request.url.as_deref().map(|url| (url, request.publish)),
             origin,
             online: ability.online,
             answers: &request.answers,
@@ -542,11 +639,20 @@ fn an_ability_keeps_everything_about_it_in_its_folder() {
             "{} is also a method",
             ability.id
         );
+        if ability.lookup.is_some() {
+            assert_eq!(ability.takes, [Takes::Link]);
+            assert_eq!(ability.reads, Reads::Nothing);
+            assert!(ability.for_apps.is_none());
+        }
         let sends = ability.sends().is_some();
         assert_eq!(sends, ability.takes == [Takes::Pack], "{} sends a pack", ability.id);
         assert!(!sends || ability.for_apps.is_none(), "an app could send {}", ability.id);
         assert!(
-            ability.for_apps.is_none() || !ability.takes.contains(&Takes::Document),
+            ability.for_apps.is_none()
+                || !ability
+                    .takes
+                    .iter()
+                    .any(|what| matches!(what, Takes::Document | Takes::Quotation)),
             "{} would give an app a file",
             ability.id
         );

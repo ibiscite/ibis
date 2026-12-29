@@ -2,8 +2,7 @@
 //! Check Library found, stand beside it while they are wanted.
 use super::*;
 use ibis_core::contract::home::{
-    HomeLibraryChange, HomeLibraryListId, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, UndoOffer,
-    HomeLibraryView,
+    HomeLibraryChange, HomeLibraryListId, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, HomeLibraryView, UndoOffer,
 };
 use ibis_core::contract::system_actions::AiAdditionConfirmation;
 
@@ -222,10 +221,12 @@ impl Home {
         self.library.done.take();
         self.toast.dismiss_all();
         let mut query = self.library.query.borrow_mut();
-        let list = query
-            .list
-            .take()
-            .filter(|list| !matches!(list, HomeLibraryListId::CitedIn { .. } | HomeLibraryListId::Collection { .. }));
+        let list = query.list.take().filter(|list| {
+            !matches!(
+                list,
+                HomeLibraryListId::CitedIn { .. } | HomeLibraryListId::Collection { .. }
+            )
+        });
         *query = HomeLibraryQuery {
             list,
             sort: query.sort,
@@ -1801,7 +1802,13 @@ impl Home {
                     items: Vec::new(),
                 })
             };
-            command(menu, &format!("ability-{}", ability.id), &ability.title, true, Box::new(run));
+            command(
+                menu,
+                &format!("ability-{}", ability.id),
+                &ability.title,
+                true,
+                Box::new(run),
+            );
         }
         command(menu, "refresh", &word("home-refresh"), true, Box::new(Self::refresh));
         self.menu.insert_action_group("library", Some(&actions));

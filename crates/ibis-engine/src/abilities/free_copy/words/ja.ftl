@@ -1,0 +1,14 @@
+free-copy-title = 無料版と照合…
+free-copy-help = 引用文を照合する前に、Unpaywall に送信する内容を確認します。
+free-copy-send = DOIとメールアドレスを送信
+free-copy-send-help = { free-copy-help }
+free-copy-running = { home-checking-free-copies }
+free-copy-disclosure = Ibis は DOI { $doi } とメールアドレス { $email } を Unpaywall に送信します。無料の PDF があれば配布元から取得し、このコンピュータで引用文を照合して PDF を破棄します。引用文は外部に送信されません。
+free-copy-unchecked = 引用文は未確認です。無料版を取得できなかったか、照合に必要なテキストを読み取れませんでした。
+free-copy-unavailable = 引用文は未確認です。この DOI に対応する無料の PDF が Unpaywall にありません。
+free-copy-inconclusive = 無料版に似た表現がありましたが、引用文全体は確認できませんでした。引用した版と比較してください。
+free-copy-not-found = 無料版でこの表現が見つかりませんでした。引用した版を確認してください。
+free-copy-multiple = 無料版の複数のページに引用文があります。引用箇所と版を確認してください。
+free-copy-unknown-page = 無料版に引用文がありましたが、印刷ページ番号を確認できませんでした。引用した版を確認してください。
+free-copy-found = 無料版に引用文がありました（{ $pages } ページ）。引用した版のページ番号を確認してください。
+free-copy-confirm = 同意する場合は、同じ引用文を使ってコマンドに --confirm-free-copy { $token } を追加し、再実行してください。

@@ -1,4 +1,8 @@
 {
+  "attribution": {
+    "commit": "Assisted-by: Claude",
+    "pr": "Assisted-by: Claude"
+  },
   "env": {
     "CARGO_BUILD_JOBS": "3",
     "NEXTEST_TEST_THREADS": "4"

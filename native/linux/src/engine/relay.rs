@@ -522,7 +522,8 @@ mod tests {
             let mut notices = lock(router.channels[&1].notices.as_ref().unwrap());
             notices.saved.get_or_insert_with(|| broadcast::channel(4).0).subscribe()
         };
-        let news = json!({"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"document","path":"/invented/draft.md"}});
+        let news =
+            json!({"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"document","path":"/invented/draft.md"}});
         router.receive(1, Some(news));
         assert_eq!(saved.try_recv().unwrap(), "/invented/draft.md");
         assert!(waiting(&changes).is_empty());

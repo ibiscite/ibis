@@ -48,6 +48,65 @@ public sealed partial class IbisWindow
             && (a with { Details = b.Details, More = b.More }) == b;
     }
 
+    private static CheckBox CardCheck(CardRow row, CardTick tick, Action<CardAct> answer)
+    {
+        string text = row.Title ?? "";
+        if (row.Line is { } line)
+            text += $"\n− {line.Before}\n+ {line.After}\n{string.Join("\n", row.Details ?? [])}";
+        var title = ReviewText(text);
+        title.IsTextSelectionEnabled = false;
+        var check = new CheckBox { Content = title, IsEnabled = tick.Enabled, IsChecked = tick.On };
+        AutomationProperties.SetName(check, text);
+        check.Click += (_, _) =>
+        {
+            check.IsChecked = tick.On;
+            answer(new CardActSet(!tick.On, row.Id));
+        };
+        return check;
+    }
+
+    private StackPanel InlineCard(HomeCard card)
+    {
+        var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
+        void Draw()
+        {
+            panel.Children.Clear();
+            var heading = ReviewText(card.Heading);
+            AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
+            panel.Children.Add(heading);
+            foreach (var row in card.Rows)
+            {
+                if (row.Tick is not { } tick) continue;
+                var check = CardCheck(row, tick, async act => await WhenFreeAsync(() => RunAsync(async client =>
+                {
+                    if (await JobAsync(client, new HomeWorkCard(act, card.Revision, [])) is HomeResultCard next
+                        && shownReport?.Card?.Revision == card.Revision)
+                    {
+                        card = next.Card;
+                        shownReport = shownReport with { Card = card };
+                        Draw();
+                    }
+                })));
+                if (card.Focus == row.Id) check.Loaded += (_, _) => check.Focus(FocusState.Keyboard);
+                panel.Children.Add(check);
+            }
+            foreach (var button in card.Buttons)
+            {
+                if (button.Ask is not CardAskSave ask) continue;
+                var save = new Button { Content = button.Label, IsEnabled = button.Enabled,
+                    Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+                AutomationProperties.SetHelpText(save, ask.Help);
+                ToolTipService.SetToolTip(save, ask.Help);
+                var revision = card.Revision;
+                save.Click += async (_, _) => await SaveAsync(ask.File, button.Label, (path, _) =>
+                    new HomeWorkCard(new CardActPress(button.Role, path), revision, []));
+                panel.Children.Add(save);
+            }
+        }
+        Draw();
+        return panel;
+    }
+
     /// <summary>Takes what a Library job answered. False when it failed.</summary>
     private async Task<bool> AnsweredAsync(PickerEngine client, HomeResult? answer)
     {
@@ -85,21 +144,12 @@ public sealed partial class IbisWindow
             }
             if (row.Tick is { } tick)
             {
-                var title = ReviewText(row.Title ?? "");
-                title.IsTextSelectionEnabled = false;
-                var check = new CheckBox { Content = title, IsEnabled = tick.Enabled, IsChecked = tick.On };
-                AutomationProperties.SetName(check, title.Text);
-                // Only an answer changes the tick.
-                check.Click += (_, _) =>
-                {
-                    check.IsChecked = tick.On;
-                    next.TrySetResult(new CardActTick(row.Id));
-                };
+                var check = CardCheck(row, tick, act => next.TrySetResult(act));
                 if (tick.Enabled && row.Input is null) StartIn(row, check);
                 panel.Children.Add(check);
             }
             else if (row.Title is { } title) panel.Children.Add(ReviewText(title));
-            foreach (string text in row.Details ?? []) panel.Children.Add(ReviewText(text));
+            if (row.Line is null) foreach (string text in row.Details ?? []) panel.Children.Add(ReviewText(text));
             if (row.Input is { } input)
             {
                 var box = new TextBox { Header = input.Label, Text = typed.GetValueOrDefault(row.Id, input.Value) };
@@ -141,7 +191,7 @@ public sealed partial class IbisWindow
         {
             args.Cancel = true;
             if (Second() is not { } button) return;
-            if (button.Extensions is not { Length: > 0 } extensions) next.TrySetResult(new CardActPress(button.Role));
+            if (button.Ask is not CardAskOpen { Extensions: var extensions }) next.TrySetResult(new CardActPress(button.Role));
             else if (PickLocalFile(extensions, button.Label) is { } file) next.TrySetResult(new CardActPress(button.Role, file));
         };
         bool waiting = false;

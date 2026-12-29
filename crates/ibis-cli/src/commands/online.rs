@@ -22,25 +22,6 @@ pub(super) fn lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     "pdf": chosen(args, "pdf")?, "style": args.get_one::<String>("style")})))
 }
 
-pub(super) fn declare_archive_link(method: Method, subcommand: Command) -> Command {
-    let flag = flags(method);
-    subcommand
-        .arg(
-            Arg::new("url")
-                .value_name("URL")
-                .required(true)
-                .help("The link to find or save a snapshot of"),
-        )
-        .arg(flag("save", ""))
-}
-
-pub(super) fn archive_link<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
-    let Run { args, .. } = run;
-    Ok(Step::Ask(
-        json!({"url": args.get_one::<String>("url"), "save": args.get_flag("save")}),
-    ))
-}
-
 pub(super) fn declare_add_lookup(_: Method, subcommand: Command) -> Command {
     subcommand
         .after_help(

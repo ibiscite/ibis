@@ -31,7 +31,8 @@ fn reference(root: &Command) -> String {
         }
     }
     for ability in ibis_engine::abilities::ALL {
-        let _ = write!(out, "\n#### About `ibis {}`\n\n{}", ability.id, ability.help);
+        let name = ability.mode.unwrap_or(ability.id);
+        let _ = write!(out, "\n#### About `ibis {name}`\n\n{}", ability.help);
     }
     out
 }

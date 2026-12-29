@@ -1,6 +1,6 @@
 use super::record_fields::{entry, issue};
 use super::*;
-use ibis_core::contract::home::{HomeCorrections, HomeForm, RecordValue, ReviewKind};
+use ibis_core::contract::home::{HomeForm, RecordValue, ReviewKind};
 
 impl Home {
     pub(super) fn home_action(self: &Rc<Self>, action: &HomeAction, finding: Option<usize>) -> gtk::Button {
@@ -117,82 +117,6 @@ impl Home {
         group
     }
 
-    /// Page corrections to tick one by one, and the copy that gets the ticked ones.
-    fn corrections(self: &Rc<Self>, corrections: &HomeCorrections) -> adw::PreferencesGroup {
-        let offer = corrections.offer;
-        let mut ticked = self.ticked.borrow_mut();
-        if ticked.as_ref().is_none_or(|(shown, _)| *shown != offer) {
-            *ticked = Some((offer, HashSet::new()));
-        }
-        let chosen = ticked.as_ref().map(|(_, chosen)| chosen.clone()).unwrap_or_default();
-        drop(ticked);
-        let group = adw::PreferencesGroup::builder().title(&corrections.title).build();
-        let save = button(&corrections.save, true);
-        save.set_widget_name("home-corrections-save");
-        save.set_halign(gtk::Align::Start);
-        save.set_margin_top(design::GAP_RELATED);
-        save.set_tooltip_text(Some(&corrections.help));
-        save.update_property(&[gtk::accessible::Property::Description(&corrections.help)]);
-        for row in &corrections.rows {
-            let check = gtk::CheckButton::builder()
-                .active(chosen.contains(&row.id))
-                .valign(gtk::Align::Center)
-                .build();
-            check.set_widget_name(&format!("home-correction-{}", row.id));
-            let id = row.id.clone();
-            check.connect_toggled(glib::clone!(
-                #[weak(rename_to = home)]
-                self,
-                #[weak]
-                save,
-                move |check| {
-                    if let Some((_, chosen)) = home.ticked.borrow_mut().as_mut() {
-                        if check.is_active() {
-                            chosen.insert(id.clone());
-                        } else {
-                            chosen.remove(&id);
-                        }
-                        save.set_sensitive(!chosen.is_empty());
-                    }
-                }
-            ));
-            let line = adw::ActionRow::builder()
-                .use_markup(false)
-                .title(&row.text)
-                .subtitle(format!(
-                    "\u{2212} {}\n+ {}\n{}",
-                    row.line.before, row.line.after, row.location
-                ))
-                .activatable_widget(&check)
-                .build();
-            line.add_prefix(&check);
-            group.add(&line);
-        }
-        let file = format!("{}.{}", corrections.file.basename, corrections.file.extension);
-        let rows: Vec<_> = corrections.rows.iter().map(|row| row.id.clone()).collect();
-        self.on_click(&save, move |home| {
-            let chosen: Vec<_> = home
-                .ticked
-                .borrow()
-                .as_ref()
-                .filter(|(shown, _)| *shown == offer)
-                .map(|(_, chosen)| rows.iter().filter(|id| chosen.contains(*id)).cloned().collect())
-                .unwrap_or_default();
-            if chosen.is_empty() {
-                return;
-            }
-            home.save(file.clone(), move |destination, replace| HomeWork::SaveCorrections {
-                offer,
-                chosen,
-                destination,
-                replace,
-            });
-        });
-        save.set_sensitive(!chosen.is_empty());
-        group.add(&save);
-        group
-    }
-
     pub(super) fn report(
         self: &Rc<Self>,
         page: &gtk::Box,
@@ -226,8 +150,8 @@ impl Home {
         if let Some(form) = &report.form {
             page.append(&self.report_form(form));
         }
-        if let Some(corrections) = &report.corrections {
-            page.append(&self.corrections(corrections));
+        if let Some(card) = &report.card {
+            page.append(&self.inline_card(card));
         }
         let mut active = None;
         let mut review_next = None;

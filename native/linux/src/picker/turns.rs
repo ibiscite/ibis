@@ -316,7 +316,8 @@ impl Picker {
                             Event::Peek {
                                 revision, item, peek, ..
                             } if revision == self.revision.get()
-                                && self.search.is_mapped() && self.peek.borrow().as_ref() == Some(&item) =>
+                                && self.search.is_mapped()
+                                && self.peek.borrow().as_ref() == Some(&item) =>
                             {
                                 self.show_peek_text(&peek)
                             }
@@ -843,16 +844,18 @@ impl Picker {
                     let current = !grant.authorize_send && current();
                     // The Demo's document takes the citation itself; the clipboard stays as it was.
                     let demo = crate::demo_window::current().filter(|_| current && pasting);
-                    let written =
-                        (current && demo.is_none() && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
-                            .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
-                            .and_then(|content| {
-                                let publish = |data: &gdk::ContentProvider| can_copy() && picker.publish_copy(data);
-                                match &saved {
-                                    Some(saved) => saved.publish(&picker.search.clipboard(), content, publish),
-                                    None => publish(&content).then_some(content),
-                                }
-                            });
+                    let written = (current
+                        && demo.is_none()
+                        && grant.editor.as_ref().is_none_or(|editor| editor.copy)
+                        && !text.contains('\0'))
+                    .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
+                    .and_then(|content| {
+                        let publish = |data: &gdk::ContentProvider| can_copy() && picker.publish_copy(data);
+                        match &saved {
+                            Some(saved) => saved.publish(&picker.search.clipboard(), content, publish),
+                            None => publish(&content).then_some(content),
+                        }
+                    });
                     let published = picker.clipboard_changes.get();
                     let mut copied = written.is_some();
                     let sent = grant.destination_send.is_some();

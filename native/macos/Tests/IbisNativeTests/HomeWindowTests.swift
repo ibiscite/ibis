@@ -325,7 +325,7 @@ final class HomeWindowTests: XCTestCase {
         // Exercise the sheet's actions through the store so the test can run in the background.
         let row = try XCTUnwrap(first.rows.first { $0.tick != nil })
         XCTAssertTrue(row.tick?.on == true && first.button(.main)?.enabled == true)
-        store.answer(.tick(row: row.id), revision: first.revision)
+        store.answer(.set(on: false, row: row.id), revision: first.revision)
         try await eventually { !store.busy && store.card?.button(.main)?.enabled == false }
         let second = try XCTUnwrap(store.card)
         XCTAssertTrue(controller.window?.attachedSheet === sheet)
@@ -371,7 +371,7 @@ final class HomeWindowTests: XCTestCase {
         defer { store.close() }
         await store.load()
         store.changeLibrary(.readMerge(path: other.path))
-        try await eventually { !store.busy && store.card?.button(.more)?.extensions != nil }
+        try await eventually { !store.busy && store.card?.button(.more)?.ask != nil }
         let first = try XCTUnwrap(store.card)
         store.press(.more, file: text.path)
         try await eventually { !store.busy && store.card?.button(.back) != nil }
@@ -624,7 +624,7 @@ final class HomeWindowTests: XCTestCase {
         let findings = ["Invented tides", "Invented lamps"].map {
             HomeFinding(action: nil, kind: .newWork, location: nil, place: nil, text: $0)
         }
-        let report = HomeReport(actions: nil, batch: nil, citations: nil, corrections: nil, files: [], findings: findings, fixes: nil,
+        let report = HomeReport(actions: nil, batch: nil, card: nil, citations: nil, files: [], findings: findings, fixes: nil,
                                 form: nil, link: nil, message: "", note: nil, saved: nil, tools: nil, undo: nil)
         var requests: [HomeWork] = []
         let store = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},

@@ -13,7 +13,10 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::{
     events::Event,
-    home::{HomeCitation, HomeJobState, HomePackSource, HomeReport, HomeResult, HomeShare, HomeShareAs, HomeShareChoice, HomeWork},
+    home::{
+        HomeCitation, HomeJobState, HomePackSource, HomeReport, HomeResult, HomeShare, HomeShareAs, HomeShareChoice,
+        HomeWork,
+    },
     picker::PickerState,
 };
 use ibis_core::destination::System;
@@ -345,7 +348,11 @@ impl DemoWindow {
         controls.set_halign(gtk::Align::Center);
         controls.append(&back);
         controls.append(&under);
-        controls.append(&step("document-properties-symbolic", demo.presenter_notes, "demo.notes"));
+        controls.append(&step(
+            "document-properties-symbolic",
+            demo.presenter_notes,
+            "demo.notes",
+        ));
         controls.append(&step("view-restore-symbolic", demo.end_presentation, "demo.present"));
         controls.append(&forward);
         let progress = gtk::ProgressBar::builder()
@@ -394,7 +401,9 @@ impl DemoWindow {
             app: app.clone(),
             picker,
             shortcut,
-            folder: std::env::var_os("IBIS_CONFIG_DIR").map(PathBuf::from).unwrap_or_default(),
+            folder: std::env::var_os("IBIS_CONFIG_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_default(),
             window,
             view,
             split,
@@ -521,9 +530,7 @@ impl DemoWindow {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |_, key, _, modifiers| {
-                if demo.stop.get().is_none()
-                    || !(modifiers & gtk::accelerator_get_default_mod_mask()).is_empty()
-                {
+                if demo.stop.get().is_none() || !(modifiers & gtk::accelerator_get_default_mod_mask()).is_empty() {
                     return glib::Propagation::Proceed;
                 }
                 match key {
@@ -658,9 +665,7 @@ impl DemoWindow {
     /// Shows an audience where the citation landed.
     fn flash(buffer: &gtk::TextBuffer, start: &gtk::TextMark) {
         let accent = adw::StyleManager::default().accent_color_rgba();
-        let tag = gtk::TextTag::builder()
-            .background_rgba(&accent.with_alpha(0.3))
-            .build();
+        let tag = gtk::TextTag::builder().background_rgba(&accent.with_alpha(0.3)).build();
         buffer.tag_table().add(&tag);
         buffer.apply_tag(
             &tag,
@@ -707,9 +712,17 @@ impl DemoWindow {
         let done = self.done.borrow();
         for (event, mark, row) in self.marks.get().into_iter().flatten() {
             let ticked = done.contains(event);
-            mark.set_icon_name(Some(if ticked { "object-select-symbolic" } else { "radio-symbolic" }));
+            mark.set_icon_name(Some(if ticked {
+                "object-select-symbolic"
+            } else {
+                "radio-symbolic"
+            }));
             mark.set_css_classes(&[if ticked { "accent" } else { "dim-label" }]);
-            let ticked = if ticked { gtk::AccessibleTristate::True } else { gtk::AccessibleTristate::False };
+            let ticked = if ticked {
+                gtk::AccessibleTristate::True
+            } else {
+                gtk::AccessibleTristate::False
+            };
             row.upcast_ref::<gtk::Widget>()
                 .update_state(&[gtk::accessible::State::Checked(ticked)]);
         }
@@ -802,7 +815,11 @@ impl DemoWindow {
 
     fn step(self: &Rc<Self>, forward: bool) {
         let Some(now) = self.stop.get() else { return };
-        let next = if forward { now.checked_add(1) } else { now.checked_sub(1) };
+        let next = if forward {
+            now.checked_add(1)
+        } else {
+            now.checked_sub(1)
+        };
         if let Some(next) = next.filter(|next| *next < self.demo.talk.len()) {
             self.go(Some(next));
         }
@@ -846,7 +863,9 @@ impl DemoWindow {
             .window
             .surface()
             .and_then(|surface| surface.display().monitor_at_surface(&surface));
-        let Some(screen) = screen.map(|screen| screen.geometry()) else { return };
+        let Some(screen) = screen.map(|screen| screen.geometry()) else {
+            return;
+        };
         let scale = f64::min(
             f64::from(screen.width()) / f64::from(WIDTH),
             f64::from(screen.height()) / f64::from(HEIGHT),
@@ -947,7 +966,10 @@ impl DemoWindow {
             buttons.append(&cite);
         }
         if let Some(action) = tab.action {
-            let run = gtk::Button::builder().label(word(action)).action_name("demo.run").build();
+            let run = gtk::Button::builder()
+                .label(word(action))
+                .action_name("demo.run")
+                .build();
             if self.working.get() {
                 run.set_child(Some(&adw::Spinner::new()));
                 run.set_action_name(None);
@@ -999,7 +1021,11 @@ impl DemoWindow {
                 cards.append(&picture("go-next-symbolic", design::GAP_PAGE, &["dim-label"]));
             }
             let content = heading(&word(step.title), &word(step.line), false);
-            let classes: &[&str] = if matches!(step.kind, DemoExplainerKind::Ibis) { &["ibis-mark"] } else { &["accent"] };
+            let classes: &[&str] = if matches!(step.kind, DemoExplainerKind::Ibis) {
+                &["ibis-mark"]
+            } else {
+                &["accent"]
+            };
             content.prepend(&picture(explainer_icon(step.kind), 2 * design::GAP_PAGE, classes));
             let card = adw::Bin::builder().child(&content).hexpand(true).build();
             card.add_css_class("card");
@@ -1039,7 +1065,11 @@ impl DemoWindow {
     }
 
     fn document(&self, tab: &DemoTab) -> gtk::Box {
-        let buffer = self.buffers.iter().find(|(id, _)| *id == tab.id).map(|(_, buffer)| buffer);
+        let buffer = self
+            .buffers
+            .iter()
+            .find(|(id, _)| *id == tab.id)
+            .map(|(_, buffer)| buffer);
         let editor = gtk::TextView::builder()
             .wrap_mode(gtk::WrapMode::WordChar)
             .monospace(tab.id != DemoTabId::Word)
@@ -1049,7 +1079,11 @@ impl DemoWindow {
             .bottom_margin(design::GAP_PAGE)
             .pixels_inside_wrap(design::GAP_TIGHT)
             .accepts_tab(false)
-            .height_request(if self.stop.get().is_some() { HEIGHT / 3 } else { HEIGHT / 4 })
+            .height_request(if self.stop.get().is_some() {
+                HEIGHT / 3
+            } else {
+                HEIGHT / 4
+            })
             .build();
         editor.set_buffer(buffer);
         editor.add_css_class("ibis-demo-document");
@@ -1082,7 +1116,10 @@ impl DemoWindow {
                 DemoRole::Tool => {
                     let tool = column(design::GAP_TIGHT);
                     tool.add_css_class("ibis-demo-tool");
-                    tool.append(&label(&format!("ibis · {}", turn.tool.unwrap_or_default()), &["monospace"]));
+                    tool.append(&label(
+                        &format!("ibis · {}", turn.tool.unwrap_or_default()),
+                        &["monospace"],
+                    ));
                     said.add_css_class("dim-label");
                     tool.append(&said);
                     turns.append(&tool);
