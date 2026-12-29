@@ -8,7 +8,7 @@ use super::store::Locked;
 use super::{Proposals, Target, WriteError, WriteProblem, bib, saved};
 use crate::Cancellation;
 use ibis_core::contract::{Fingerprint, ItemRef, Language, LibraryId};
-use ibis_os::atomic_file::{AtomicFile, StoredFile, sync_directory};
+use ibis_os::atomic_file::{AtomicFile, Replaced, StoredFile, settle_aside, sync_directory};
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -258,7 +258,7 @@ impl Text {
             .and_then(AtomicFile::stored)
             .map_err(|_| WriteProblem::NotWritten)?;
         bib::check_same(&self.target(), &self.after, &Cancellation::default())?;
-        replace(staged, &self.after)
+        replace(&self.path, staged, &self.after, &print(before))
     }
 
     /// Remove the file the change created, only while it is that very file.
@@ -512,6 +512,13 @@ pub(super) fn settle(store: &Locked, id: &str) {
         return;
     };
     // A drive can come back, or a program let go of a file.
+    let texts = change.texts.iter().filter(|text| !gone(&text.path));
+    if texts
+        .map(|text| settle_beside(store, &text.path))
+        .any(|settled| settled.is_err())
+    {
+        return;
+    }
     if let Ok(end) = change.settle()
         && !matches!(end, End::Misnamed { wait: true, .. })
         && change.report(store, &end).is_ok()
@@ -646,7 +653,7 @@ pub(super) fn write(
         noted(&token)?;
         check()?;
         change.stands_so_far(0)?;
-        for (target, before, _) in &ready {
+        for (target, before, ..) in &ready {
             if let Some(before) = before {
                 bib::check_write(target, before, cancel)?;
             }
@@ -727,7 +734,7 @@ fn earlier_additions(store: &Proposals, edit: &Edit) -> Vec<String> {
 }
 
 /// A text on the disk, to take its place with one rename.
-type Ready = (Target, Option<String>, StoredFile);
+type Ready = (Target, Option<String>, Fingerprint, StoredFile);
 
 /// Everything `edits` write, on the disk already, with what they replace kept
 /// first. Shows too that every folder can be written to.
@@ -764,12 +771,12 @@ fn stage(
             after: print(&after),
             file: identity(&target.resolved),
         });
-        ready.push((target, before, staged));
+        ready.push((target, before, print(&after), staged));
     }
     Ok(ready)
 }
 
-fn publish((target, before, staged): Ready, cancel: &Cancellation) -> Result<(), WriteError> {
+fn publish((target, before, after, staged): Ready, cancel: &Cancellation) -> Result<(), WriteError> {
     let Some(before) = before else {
         super::cancelled(cancel)?;
         return staged.create().map_err(|error| match error.kind() {
@@ -778,17 +785,80 @@ fn publish((target, before, staged): Ready, cancel: &Cancellation) -> Result<(),
         });
     };
     bib::check_write(&target, &before, cancel)?;
-    replace(staged, &print(&before))
+    replace(&target.path, staged, &print(&before), &after)
 }
 
-/// Replace the file that holds `text`, and never another program's save.
-fn replace(staged: StoredFile, text: &Fingerprint) -> Result<(), WriteError> {
-    let same = |path: &Path| bib::read(path).is_ok_and(|now| print(&now) == *text);
-    match staged.replace_only(same) {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(WriteProblem::Changed.into()),
+/// Replace the file at `path` that holds `before` with `after`, and never
+/// another program's save.
+fn replace(path: &Path, staged: StoredFile, before: &Fingerprint, after: &Fingerprint) -> Result<(), WriteError> {
+    let aside = aside(path, before, after).ok_or(WriteProblem::NotWritten)?;
+    let holds = |file: &Path, text: &Fingerprint| bib::read(file).is_ok_and(|now| print(&now) == *text);
+    let (seen, ours) = (|file: &Path| holds(file, before), |file: &Path| holds(file, after));
+    // A disk that failed can have kept an earlier try there.
+    if aside.exists() {
+        match settle_aside(&aside, path, seen, ours) {
+            Ok(None) => {}
+            Ok(Some(_)) => return Err(WriteProblem::OtherSave.into()),
+            Err(_) => return Err(WriteProblem::NotWritten.into()),
+        }
+    }
+    match staged.replace_only(&aside, seen, ours) {
+        Ok(Replaced::Yes) => Ok(()),
+        Ok(Replaced::No) => Err(WriteProblem::Changed.into()),
+        Ok(Replaced::Kept(_)) => Err(WriteProblem::OtherSave.into()),
         Err(_) => Err(WriteProblem::NotWritten.into()),
     }
+}
+
+/// How much of a print names a text here.
+const PRINT: usize = 16;
+
+fn short(print: &Fingerprint) -> &str {
+    let print = print.as_str();
+    &print[print.len() - PRINT..]
+}
+
+/// Where a write to `path` waits. The name says which texts Ibis knows, so
+/// after a stop it needs no other record.
+pub(super) fn aside(path: &Path, before: &Fingerprint, after: &Fingerprint) -> Option<PathBuf> {
+    let name = asides(path)?;
+    Some(path.with_file_name(format!("{name}{}-{}", short(before), short(after))))
+}
+
+fn asides(path: &Path) -> Option<String> {
+    let name = Fingerprint::of_bytes(path.file_name()?.as_encoded_bytes());
+    Some(format!(".ibis-{}-", short(&name)))
+}
+
+/// Put away what a stop left beside `path`, and tell the person of a save that
+/// someone else made in that moment. For a writer, before it looks at the file.
+fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteError> {
+    let failed = |_| WriteError::from(WriteProblem::Unreadable);
+    let (Some(folder), Some(start)) = (path.parent(), asides(path)) else {
+        return Ok(());
+    };
+    // Without its folder or its file there is nothing to say yet.
+    for entry in std::fs::read_dir(folder).map_err(failed)?.flatten() {
+        let name = entry.file_name();
+        let Some((before, after)) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(&start)?.split_once('-'))
+        else {
+            continue;
+        };
+        let holds = |file: &Path, text: &str| bib::read(file).is_ok_and(|now| short(&print(&now)) == text);
+        let kept = settle_aside(
+            &entry.path(),
+            path,
+            |file| holds(file, before),
+            |file| holds(file, after),
+        );
+        if let Some(kept) = kept.map_err(failed)? {
+            let args = [("file", path), ("kept", &kept)].map(|(name, path)| (name.into(), super::place(path)));
+            store.report(&[("recovered-other-save".into(), args.into())])?;
+        }
+    }
+    Ok(())
 }
 
 impl Change {
