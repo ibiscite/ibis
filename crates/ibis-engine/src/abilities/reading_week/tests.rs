@@ -49,7 +49,7 @@ fn at(engine: &Engine, now: i64) -> Checked<ShownRows> {
         engine,
         words: Words(Language::English),
         cancel: &Cancellation::default(),
-        app: None,
+        origin: crate::abilities::Origin::Command,
         online: Online::Never,
         answers: &Default::default(),
         document: None,

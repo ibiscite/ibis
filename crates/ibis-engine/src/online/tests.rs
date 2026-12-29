@@ -7,7 +7,6 @@ use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, LazyBu
 
 mod catalogues;
 mod later_citations;
-mod new_works;
 mod shared_bib;
 mod web_legal;
 mod wikidata;
@@ -19,7 +18,7 @@ pub(crate) struct Request {
     pub(crate) body: Vec<u8>,
 }
 
-/// What a service of an ability's own answers, by path, headers and body: its status and body,
+/// What a service of an ability's own answers, by request target, headers and body: its status and body,
 /// or no answer at all.
 pub(crate) type Answers = fn(&str, &str, &[u8]) -> Option<Option<(&'static str, String)>>;
 
@@ -197,7 +196,7 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>, answers: Answers) -> Request {
         headers: headers.clone(),
         body,
     };
-    if let Some(answer) = answers(path, &headers, &request.body) {
+    if let Some(answer) = answers(target, &headers, &request.body) {
         if let Some((status, reply)) = answer {
             send_reply(socket, status, "", &reply);
         }
@@ -217,10 +216,6 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>, answers: Answers) -> Request {
     }
     if let Some(reply) = wikidata::reply(path, target) {
         send_reply(socket, "200 OK", "", &reply);
-        return request;
-    }
-    if let Some((status, reply)) = new_works::reply(path, target) {
-        send_reply(socket, status, "", &reply);
         return request;
     }
     if let Some(reply) = later_citations::reply(path) {
@@ -1029,10 +1024,6 @@ fn a_service_switched_off_is_never_contacted_while_online_actions_is_on() {
             json!({"identifier":"https://web.archive.org/web/20240229010203/https://atlas.example/10.5555/a+b"}),
         ),
         (Method::SuggestNames, json!({"target":{"scope":"library"}})),
-        (
-            Method::NewWorks,
-            json!({"document":folder.path().join("draft.md"),"since":"2026-01-31"}),
-        ),
     ] {
         let error = engine.dispatch(method, &params, &Cancellation::default()).unwrap_err();
         assert_eq!(error.reason, Some(ErrorReason::OnlineServiceOff), "{method:?}");

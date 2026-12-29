@@ -49,6 +49,11 @@ fn writer_leaves_what_a_person_wrote_alone_second_group() {
     writer_group("2");
 }
 
+#[test]
+fn writer_leaves_what_a_person_wrote_alone_third_group() {
+    writer_group("3");
+}
+
 fn writer_group(group: &str) {
     let home = TestHome::new().unwrap();
     let mut node = home.command("node");

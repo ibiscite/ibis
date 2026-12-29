@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 
 const LIBRARY: &str = "@book{lantern2026, author={Vale, Ada}, title={An Invented Lantern}, year={2026}, publisher={Fictional Press}, doi={not-a-doi}}\n";
 
-struct Fixture {
+pub(crate) struct Fixture {
+    http: Option<Arc<crate::online::http::Http>>,
     _folder: tempfile::TempDir,
-    settings: PathBuf,
+    pub(crate) settings: PathBuf,
     library: PathBuf,
     jobs: Session,
     changes: Arc<Subscription>,
@@ -34,6 +35,7 @@ impl Fixture {
         Self {
             changes: Arc::new(changes),
             ready,
+            http: None,
             _folder: folder,
             settings,
             library,
@@ -41,11 +43,18 @@ impl Fixture {
         }
     }
 
+    pub(crate) fn with_server(server: &crate::online::tests::Server) -> Self {
+        Self {
+            http: Some(Arc::new(server.http())),
+            ..Self::new()
+        }
+    }
+
     fn engine() -> Result<Engine, EngineError> {
         Ok(Engine::new()?.without_file_watches().with_documents_in_process())
     }
 
-    fn run(&mut self, work: HomeWork) -> HomeJobState {
+    pub(crate) fn run(&mut self, work: HomeWork) -> HomeJobState {
         self.run_from(Some(self.library.to_str().unwrap().into()), work)
     }
 
@@ -59,7 +68,11 @@ impl Fixture {
                     library_file,
                     work,
                 },
-                Self::engine,
+                || {
+                    let mut engine = Self::engine()?;
+                    engine.online_test_http = self.http.clone();
+                    Ok(engine)
+                },
                 self.settings.clone(),
                 self.changes.clone(),
             )
@@ -115,7 +128,7 @@ impl Fixture {
             .unwrap()
     }
 
-    fn report(&mut self, work: HomeWork) -> HomeReport {
+    pub(crate) fn report(&mut self, work: HomeWork) -> HomeReport {
         let job = self.run(work);
         let Some(HomeResult::Report { report }) = job.result else {
             panic!("{}", job.status)
@@ -135,12 +148,12 @@ impl Fixture {
             .clone()
     }
 
-    fn path(&self, name: &str) -> String {
+    pub(crate) fn path(&self, name: &str) -> String {
         self.library.with_file_name(name).to_str().unwrap().to_owned()
     }
 }
 
-fn offer(action: &HomeAction) -> HomeOffer {
+pub(crate) fn offer(action: &HomeAction) -> HomeOffer {
     match action.target {
         HomeTarget::Run { offer, .. } | HomeTarget::Change { offer, .. } => offer,
         _ => panic!("{} is not an offer", action.label),
@@ -2624,94 +2637,12 @@ fn free_copy_quote_is_an_explicit_action_on_a_local_document_finding() {
 }
 
 #[test]
-fn a_document_report_shows_what_leaves_before_it_looks_for_new_works() {
-    let mut fixture = Fixture::new();
-    let path = fixture.path("private-draft.md");
-    fs::write(&path, "See https://doi.org/10.5555/nw-one and [@lantern2026].\n").unwrap();
-    let offered = |report: &HomeReport| {
-        let mut actions = report.actions.iter();
-        actions.find(|action| action.label_id == "home-new-works").cloned()
-    };
-    for off in [
-        r#"{"online_actions":false}"#,
-        r#"{"online_actions":true,"online_services":["crossref"]}"#,
-    ] {
-        fs::write(&fixture.settings, off).unwrap();
-        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
-        assert!(offered(&report).is_none(), "{off}");
-    }
-    let on = r#"{"online_actions":true,"online_services":["openalex"]}"#;
-    fs::write(&fixture.settings, on).unwrap();
-    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
-    let values = |label: &str, since: &str| {
-        [("label", label), ("since", since)]
-            .map(|(id, value)| RecordValue {
-                id: id.into(),
-                value: value.into(),
-            })
-            .to_vec()
-    };
-    // Nothing is searched for before the DOIs have been shown.
-    let early = fixture.run(HomeWork::Answered {
-        offer: offer(&offered(&report).unwrap()),
-        values: values("", "2026-01-01"),
-    });
-    assert!(early.result.is_none());
-    let ask = fixture.report(HomeWork::Offered {
-        offer: offer(&offered(&report).unwrap()),
-    });
-    let sent: Vec<_> = ask.citations.iter().map(|sent| sent.text.as_str()).collect();
-    assert_eq!(sent, ["10.5555/nw-one"]);
-    let form = ask.form.unwrap();
-    assert_eq!(form.fields[0].value, "private-draft.md");
-    assert!(crate::online::baseline(&form.fields[1].value).is_some());
-
-    // A date still to come gives the form back as it was filled in.
-    let again = fixture.report(HomeWork::Answered {
-        offer: form.offer,
-        values: values("Private label", "9999-01-01"),
-    });
-    let form = again.form.unwrap();
-    let filled: Vec<_> = form.fields.iter().map(|field| field.value.as_str()).collect();
-    assert_eq!(filled, ["Private label", "9999-01-01"]);
-    assert!(form.fields[1].problem.is_some());
-    assert_eq!(again.citations.len(), 1);
-
-    let server = crate::online::tests::Server::new();
-    let mut engine = Fixture::engine().unwrap();
-    engine.online_test_http = Some(Arc::new(server.http()));
-    let work = Work::local(&fixture.settings, Words(Language::English), engine);
-    let dois = vec!["10.5555/nw-one".to_owned(), "10.5555/nw-two".to_owned()];
-    let found = work.new_works(path, dois, 0, &values(" Private label ", "2026-01-01"));
-    let HomeResult::Report { report } = found.unwrap() else {
-        panic!("expected a report")
-    };
-    assert!(report.message.contains("Private label"), "{}", report.message);
-    assert!(report.message.contains("2026-01-01"), "{}", report.message);
-    for request in server.requests.lock().unwrap().iter() {
-        let sent = format!("{}{}", request.line, request.headers).to_lowercase();
-        assert!(!sent.contains("private"), "{sent}");
-    }
-    assert_eq!(report.findings.len(), 3);
-    let first = &report.findings[0];
-    assert!(matches!(first.kind, HomeFindingKind::NewWork));
-    assert!(
-        first
-            .text
-            .contains("Shares 2 references: Invented tides; Invented lamps")
-    );
-    assert!(matches!(
-        &first.action.as_ref().unwrap().target,
-        HomeTarget::OpenLink { url } if url == "https://doi.org/10.5555/nw-both"
-    ));
-}
-
-#[test]
 fn a_document_is_compared_with_a_grant_after_the_window_says_what_goes_out() {
     if crate::abilities::find("grant-report").is_none() {
         return;
     }
-    let mut fixture = Fixture::new();
+    let server = crate::online::tests::Server::new();
+    let mut fixture = Fixture::with_server(&server);
     let path = fixture.path("private-report.md");
     fs::write(&path, "Moss A. An invented tide. See [@lantern2026].\n").unwrap();
     let on = r#"{"online_actions":true,"online_services":["crossref"]}"#;
@@ -2747,16 +2678,11 @@ fn a_document_is_compared_with_a_grant_after_the_window_says_what_goes_out() {
     assert_eq!(form.fields[0].value, "AB-42,has-funder:1");
     assert!(form.fields[0].problem.is_some());
 
-    let server = crate::online::tests::Server::new();
-    let mut engine = Fixture::engine().unwrap();
-    engine.online_test_http = Some(Arc::new(server.http()));
-    engine.open_file(&fixture.library, &Cancellation::default()).unwrap();
-    let work = Work::local(&fixture.settings, Words(Language::English), engine);
-    let mut request = AbilityRequest::of("grant-report");
-    request.document = Some(path.into());
-    let HomeResult::Report { report } = work.answer_form(request, answer(" AB-42 ").to_vec()).unwrap() else {
-        panic!("expected a report")
-    };
+    assert!(server.requests.lock().unwrap().is_empty());
+    let report = fixture.report(HomeWork::Answered {
+        offer: form.offer,
+        values: answer(" AB-42 ").to_vec(),
+    });
     assert!(report.message.contains("3 of 4"), "{}", report.message);
     assert!(
         report.message.contains("its list can lack papers"),

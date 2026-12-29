@@ -23,6 +23,7 @@ fn gist_of(body: &[u8]) -> Value {
 }
 
 fn answers(path: &str, headers: &str, body: &[u8]) -> Option<Option<(&'static str, String)>> {
+    let path = path.split('?').next().unwrap();
     let by = |token: &str| headers.contains(&format!("authorization: bearer {token}"));
     let created = |answer: Value| ("201 Created", answer.to_string());
     let bucket = |host: &str, id: u32| format!("https://{host}/api/files/bucket-{id}");

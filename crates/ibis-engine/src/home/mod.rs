@@ -466,8 +466,7 @@ impl Session {
             Answered { .. } => matches!(
                 target,
                 Some(
-                    Target::NewWorks { shown: true, .. }
-                        | Target::Ability { shown: true, .. }
+                    Target::Ability { shown: Some(_), .. }
                         | Target::Carry { .. }
                         | Target::FreeQuote { confirm: Some(_), .. }
                         | Target::ChooseMark(_)
@@ -880,10 +879,7 @@ impl Work {
             }
         }
         if !matches!(work, ChooseDocument { .. } | CompareReply { .. })
-            && !matches!(
-                target,
-                Some(Target::Archive { .. } | Target::NewWorks { .. } | Target::FreeQuote { .. })
-            )
+            && !matches!(target, Some(Target::Archive { .. } | Target::FreeQuote { .. }))
             && !matches!(&target, Some(Target::Ability { request, .. })
                 if crate::abilities::find(&request.id).is_some_and(|ability| ability.reads == Reads::Nothing))
         {
@@ -971,10 +967,7 @@ impl Work {
                 }) => self.free_quote(path, doi, quote, None),
                 Some(Target::BackToCheck { path }) => self.check(self.standing(&path)?, false),
                 Some(Target::Archive { url }) => self.archive(url),
-                Some(Target::NewWorks {
-                    path, dois, unresolved, ..
-                }) => self.ask_new_works(path, dois, unresolved, None),
-                Some(Target::Ability { request, .. }) => self.run_on_document(request),
+                Some(Target::Ability { request, .. }) => self.run_on_document(request, None),
                 Some(Target::Carry { path, from, confirm }) => self.carry(path, from, confirm),
                 _ => Err(self.words.get("home-report-changed")),
             },
@@ -985,13 +978,10 @@ impl Work {
                     quote,
                     confirm: Some(confirm),
                 }) if values.is_empty() => self.free_quote(path, doi, quote, Some(confirm)),
-                Some(Target::NewWorks {
-                    path,
-                    dois,
-                    unresolved,
-                    shown: true,
-                }) => self.new_works(path, dois, unresolved, &values),
-                Some(Target::Ability { request, shown: true }) => self.answer_form(request, values),
+                Some(Target::Ability {
+                    request,
+                    shown: Some(shown),
+                }) => self.answer_form(request, shown, values),
                 Some(Target::Carry { path, .. }) => self.carry_from(path, &values),
                 Some(Target::ChooseMark(mark)) => self.search_mark(mark, &values),
                 _ => Err(self.words.get("home-report-changed")),
@@ -1123,4 +1113,4 @@ impl Words {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -89,7 +89,6 @@ fn row<R: BufRead>(method: Method) -> (Option<Declare>, Take<R>) {
         Method::ImportPreflight => command(documents::declare_import_preflight, documents::import_preflight),
         Method::Authorities => command(documents::declare_authorities, documents::authorities),
         Method::Trials => command(documents::declare_trials, documents::trials),
-        Method::NewWorks => command(online::declare_new_works, online::new_works),
         Method::Carry => command(documents::declare_carry, documents::carry),
         Method::Format => command(documents::declare_format, documents::format),
         Method::CorrectPages => command(documents::declare_correct_pages, documents::correct_pages),

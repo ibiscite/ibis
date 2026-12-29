@@ -107,7 +107,8 @@ class Selection(unittest.TestCase):
 
     def test_live_writer_groups_follow_the_addon_and_its_harness(self):
         names = ["plugins::writer_leaves_what_a_person_wrote_alone",
-                 "plugins::writer_leaves_what_a_person_wrote_alone_second_group"]
+                 "plugins::writer_leaves_what_a_person_wrote_alone_second_group",
+                 "plugins::writer_leaves_what_a_person_wrote_alone_third_group"]
 
         def groups(part):
             patterns = re.findall(r"test\(/([^/]+)/\)", part)

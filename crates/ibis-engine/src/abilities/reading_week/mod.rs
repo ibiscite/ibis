@@ -17,6 +17,7 @@ pub(super) static ABILITY: Ability = Ability {
     reads: Reads::LocalZotero,
     takes: &[],
     asks: &[],
+    offer_if: None,
     online: Online::Never,
     for_apps: None,
     run: Run::Plan(|known| Ok(week(known, jiff::Timestamp::now().as_second())?.map(Answer::Rows))),
