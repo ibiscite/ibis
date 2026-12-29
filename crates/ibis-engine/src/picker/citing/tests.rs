@@ -103,10 +103,13 @@ fn another_work_under_a_key_waits_until_it_is_meant() {
     assert!(changed.shown.offer.is_none());
     use ibis_core::contract::picking::{PickerSpot, PickerTouch};
     let offered = desk.session.scene(None, false, "APA", &[]);
-    let accept = desk.session.resolve(offered.number, PickerTouch::Button {
-        id: "accept".into(),
-        on: Some(PickerSpot::Reference {reference:0}),
-    });
+    let accept = desk.session.resolve(
+        offered.number,
+        PickerTouch::Button {
+            id: "accept".into(),
+            on: Some(PickerSpot::Reference { reference: 0 }),
+        },
+    );
     desk.press_on(offered.number, accept);
     let meant = desk.settle();
     assert_eq!(meant.citation[0].row.title, "Bird Song");
