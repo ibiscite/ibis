@@ -19,7 +19,7 @@
 #   scripts/dev.sh compare [OUT] [SHOTS_ROOT]  what each system did in its try, and its shots, side by side in one page
 # Screens land in OUT_DIR/{light,dark}-ID.png on Mac and
 # OUT_DIR/{light,dark}/ID.png on Windows and Linux, with the same shared IDs.
-# On Linux with GTK older than 4.22, the app builds and runs its checks in a
+# On Linux without GTK 4.22 or libadwaita 1.9, the app builds and runs its checks in a
 # GNOME 50 container (native/linux/Containerfile) under Docker.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -239,7 +239,12 @@ gnome() {
     -v "${CARGO_HOME:-$HOME/.cargo}:/root/.cargo" -v "${RUSTUP_HOME:-$HOME/.rustup}:/root/.rustup" \
     -v "$PWD:/work" -w /work ibis-gnome50 "$@"
 }
-if [[ $system == linux ]] && ! pkg-config --atleast-version=4.22 gtk4 2>/dev/null && command -v docker >/dev/null; then
+if [[ $system == linux && $command =~ ^(run|check|build|shots|try)$ ]] &&
+    ! pkg-config --exists 'gtk4 >= 4.22' 'libadwaita-1 >= 1.9' 2>/dev/null; then
+  if ! command -v docker >/dev/null; then
+    echo "The Linux app needs GTK 4.22 and libadwaita 1.9 or later. See GUIDE.md or use nix develop." >&2
+    exit 2
+  fi
   case "$command" in
     run) echo "No display in the container: use shots or try." >&2; exit 2 ;;
     check) gnome bash scripts/dev.sh check native "$@"; exit ;;
