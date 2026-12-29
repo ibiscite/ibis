@@ -827,6 +827,86 @@ fn a_stop_after_an_item_may_have_reached_zotero_never_repeats_it() {
     assert_eq!(t.states(&id), [Done]);
 }
 
+#[test]
+fn retry_an_extraction_undo_at_each_record_prefix() {
+    use crate::request::BibRequest;
+    use crate::write::bibtools::BibResult;
+    use ibis_core::contract::write::WriteStatus;
+
+    let original = "@book{fen,title={Invented Beacon}}\n";
+    let extracted = "@book{vale,title={Invented Atlas}}\n";
+    let edited = "@book{lin,title={Invented Garden}}\n";
+    // Before the swap the record can end at Done, Undo or Staged.
+    for lines in 0..=2 {
+        for edit in [false, true] {
+            let dir = crate::test_support::scratch().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let settings = root.join("settings.json");
+            let book = Proposals::beside(&settings).logbook();
+            let engine = crate::Engine::new()
+                .unwrap()
+                .with_online_settings(settings)
+                .with_documents_in_process();
+            let path = root.join("refs.bib");
+            fs::write(&path, original).unwrap();
+            fs::write(root.join("library.bib"), extracted).unwrap();
+            fs::write(root.join("draft.tex"), "\\cite{vale}\n\\bibliography{library}\n").unwrap();
+            let run = |request: &BibRequest| engine.bib(request, &Cancellation::default()).unwrap();
+            let extract = |apply| {
+                run(&BibRequest::Extract {
+                    path: root.join("library.bib"),
+                    document: root.join("draft.tex"),
+                    to: path.clone(),
+                    apply,
+                })
+            };
+            let BibResult::Preview(plan) = extract(None) else {
+                panic!("preview")
+            };
+            let BibResult::Applied(done) = extract(Some(plan.changes.confirm)) else {
+                panic!("extract")
+            };
+            let token = done.undo.unwrap();
+            let before = fs::read(book.place(&token)).unwrap().len();
+            let undo = BibRequest::Undo {
+                path: path.clone(),
+                token: token.clone(),
+            };
+            let retry = || run(&undo).outcome(&undo).unwrap().status;
+            when(&path, "checked", stop);
+            stopped(retry);
+            let open = book.place(&token);
+            let bytes = fs::read(&open).unwrap();
+            // Read every cut and retry once per distinct record.
+            let mut cuts = Vec::new();
+            let mut last = None;
+            for n in before..=bytes.len() {
+                let Read::Known(record) = read(&bytes[..n], true) else {
+                    panic!("byte {n}")
+                };
+                let state = (record.change.steps, record.states, record.originals, record.back);
+                if last.as_ref() != Some(&state) {
+                    cuts.push(n);
+                    last = Some(state);
+                }
+            }
+            assert_eq!(cuts.len(), 3);
+            fs::write(&open, &bytes[..cuts[lines]]).unwrap();
+            assert_eq!(fs::read_to_string(&path).unwrap(), extracted);
+            if edit {
+                fs::write(&path, edited).unwrap();
+                for _ in 0..2 {
+                    assert_eq!(retry(), WriteStatus::Refused);
+                    assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+                }
+                fs::write(&path, extracted).unwrap();
+            }
+            assert_eq!(retry(), WriteStatus::Undone, "lines {lines}, edited {edit}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        }
+    }
+}
+
 // Undo replaces the record at the end. Keep the lines before that happens.
 #[test]
 fn every_record_prefix() {

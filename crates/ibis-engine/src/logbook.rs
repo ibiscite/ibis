@@ -1342,8 +1342,8 @@ impl Logbook {
                     let old = record.originals.get(at).and_then(Option::as_ref);
                     let same = old.is_some() && old == file::identity(path).as_ref();
                     for (was, now) in states.iter().zip(&mut is) {
-                        if *was == State::TakingBack
-                            && (*now == State::Left(Why::Changed) || *now == State::Done && !same)
+                        // Undo swaps files. An edit in the original can still be put back.
+                        if *was == State::TakingBack && !same && matches!(*now, State::Done | State::Left(Why::Changed))
                         {
                             *now = State::Unknown;
                         }
