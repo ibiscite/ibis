@@ -26,7 +26,16 @@ pub(super) struct Cited {
 enum Kind {
     Text(TextKind),
     Office,
+    /// Read only for its words: LyX, Sweave, Org, a notebook and what else can cite.
+    Other,
 }
+
+/// Files whose words never say who cites: lists, what LaTeX makes from the
+/// texts, an editor's older copy, pictures and packed files.
+const NO_TEXT: [&str; 26] = [
+    "bib", "aux", "bbl", "bcf", "blg", "log", "toc", "lof", "lot", "bak", "pdf", "ps", "eps", "png", "jpg", "jpeg",
+    "gif", "tif", "tiff", "webp", "heic", "zip", "gz", "mp3", "mp4", "mov",
+];
 
 impl Kind {
     fn of(path: &Path) -> Option<Self> {
@@ -36,7 +45,22 @@ impl Kind {
             return None;
         }
         let office = || document::Kind::of(path).map(|_| Self::Office);
-        TextKind::of(path).map(Self::Text).or_else(office)
+        let other = || {
+            let kind = path.extension().map(|kind| kind.to_string_lossy().to_lowercase());
+            let text = !kind.is_some_and(|kind| NO_TEXT.contains(&&*kind));
+            // Ibis's own copies of a list, and an editor's.
+            let copy = name.contains(".ibis-") || name.ends_with('~');
+            (text && !copy).then_some(Self::Other)
+        };
+        TextKind::of(path).map(Self::Text).or_else(office).or_else(other)
+    }
+
+    /// The same of a file found in the folder.
+    fn found(path: &Path) -> bool {
+        match Self::of(path) {
+            Some(Self::Other) => !path.is_dir(),
+            kind => kind.is_some(),
+        }
     }
 }
 
@@ -74,7 +98,7 @@ impl Cited {
         match path.parent().map(std::fs::read_dir) {
             Some(Ok(entries)) => {
                 let paths = entries.flatten().map(|entry| entry.path());
-                paths.filter(|path| Kind::of(path).is_some()).for_each(&mut add);
+                paths.filter(|path| Kind::found(path)).for_each(&mut add);
             }
             _ => cited.unread = Some(write::place(path.parent().unwrap_or(path))),
         }
@@ -92,6 +116,7 @@ impl Cited {
             let read = match Kind::of(&path) {
                 Some(Kind::Text(kind)) => text(kind, &path, &root, &mut pending, &stop),
                 Some(Kind::Office) => office(&path, &stop),
+                Some(Kind::Other) => other(&path, &stop),
                 None => None,
             };
             let Some((cites, rest, whole)) = read else {
@@ -131,16 +156,7 @@ fn text(
     stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static),
 ) -> Option<Said> {
     let bytes = document::read(path, MAX_TEXT_BYTES as u64, Arc::new(stop.clone())).ok()?;
-    let utf16 = |unit: fn([u8; 2]) -> u16| {
-        let units: Vec<_> = bytes.as_chunks::<2>().0.iter().map(|pair| unit(*pair)).collect();
-        String::from_utf16_lossy(&units)
-    };
-    // A key is plain text in every other old encoding.
-    let text = match bytes.get(..2) {
-        Some([0xff, 0xfe]) => utf16(u16::from_le_bytes),
-        Some([0xfe, 0xff]) => utf16(u16::from_be_bytes),
-        _ => String::from_utf8_lossy(&bytes).into_owned(),
-    };
+    let text = words(&bytes);
     let scan = manuscript::scan(kind, &text, stop);
     let whole = scan.complete() && scan.problems.is_empty() && !scan.unresolved_includes;
     for name in scan.unread_files {
@@ -162,6 +178,33 @@ fn text(
     let cites = scan.citations.into_iter().flat_map(|cited| cited.cites);
     let keys = cites.map(|cite| cite.key.to_lowercase()).collect();
     Some((keys, manuscript::uncommented(kind, &text, stop)?.to_lowercase(), whole))
+}
+
+fn words(bytes: &[u8]) -> String {
+    let utf16 = |unit: fn([u8; 2]) -> u16| {
+        let units: Vec<_> = bytes.as_chunks::<2>().0.iter().map(|pair| unit(*pair)).collect();
+        String::from_utf16_lossy(&units)
+    };
+    // A key is plain text in every other old encoding.
+    match bytes.get(..2) {
+        Some([0xff, 0xfe]) => utf16(u16::from_le_bytes),
+        Some([0xfe, 0xff]) => utf16(u16::from_be_bytes),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+/// A text of a kind Ibis can't scan: a key in it can be a citation or not.
+fn other(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Said> {
+    let bytes = document::read(path, MAX_TEXT_BYTES as u64, Arc::new(stop.clone())).ok()?;
+    let marked = matches!(bytes.get(..2), Some([0xff, 0xfe] | [0xfe, 0xff]));
+    // Pictures, data and programs hold a zero early on, a text never does.
+    let text = marked || !bytes.iter().take(8_000).any(|byte| *byte == 0);
+    let said = if text {
+        words(&bytes).to_lowercase()
+    } else {
+        String::new()
+    };
+    Some((HashSet::new(), said, true))
 }
 
 fn office(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Said> {
