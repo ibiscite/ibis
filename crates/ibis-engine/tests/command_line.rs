@@ -45,7 +45,6 @@ const COMMANDS: &[(&str, &str)] = &[
     ("verify", "verify-citations check-copied-citation"),
     ("carry", "document:answered"),
     ("format", "document:finish-document"),
-    ("correct-pages", "document:save-corrections"),
     ("reference-set", "document:save-revision"),
     (
         "pack",
