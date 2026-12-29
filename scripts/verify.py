@@ -184,11 +184,17 @@ SWIFT = ("native/macos/", "crates/ibis-native-ffi/", "crates/ibis-gen/", "script
 
 
 def swift_needs(paths, base):
-    """Whether a change can stop the Mac app from compiling. English counts when a word goes."""
+    """Whether a change can stop the Mac app from compiling. English counts when a word goes,
+    and so does a Rust file or manifest with code that only a Mac compiles."""
     def words(text):
         return set(re.findall(r"^([a-z][\w-]*) =", text, re.MULTILINE))
+    def mac_only(path):
+        file = ROOT / path
+        return path.startswith("crates/") and path.endswith((".rs", ".toml")) and (
+            re.search(r"/mac(os)?[/.]", path)
+            or file.is_file() and re.search(r'target_(os|vendor) = "(macos|apple)"', file.read_text(encoding="utf-8")))
     english = "locales/en-US.ftl"
-    return any(path.startswith(SWIFT) for path in paths) or english in paths and bool(
+    return any(path.startswith(SWIFT) or mac_only(path) for path in paths) or english in paths and bool(
         words(git("show", f"{base}:{english}")) - words((ROOT / english).read_text(encoding="utf-8")))
 
 

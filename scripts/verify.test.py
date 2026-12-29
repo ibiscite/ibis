@@ -168,9 +168,11 @@ class Selection(unittest.TestCase):
                         self.assertEqual(verify.check(command), 0)
                         run.assert_called_once_with(command, verify.finish)
 
-    def test_a_contract_change_alone_needs_the_mac_build(self):
+    def test_only_a_contract_change_or_mac_only_code_needs_the_mac_build(self):
         for path in ("crates/ibis-core/src/contract/settings.rs", "crates/ibis-engine/src/settings/declaration.rs",
-                     "scripts/gen-swift.mjs", "native/macos/Package.swift"):
+                     "scripts/gen-swift.mjs", "native/macos/Package.swift",
+                     "crates/ibis-os/src/secrets.rs", "crates/ibis-os/Cargo.toml",
+                     "crates/ibis-native/src/paste/macos/focus.rs"):  # The last three hold Mac-only code.
             self.assertTrue(verify.swift_needs([path], "HEAD"), path)
         self.assertFalse(verify.swift_needs(["crates/ibis-engine/src/kept.rs"], "HEAD"))
         for before, needed in (("app-title = Ibis\ngone-word = Gone\n", True), ("app-title = Other words\n", False)):
