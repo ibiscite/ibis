@@ -60,7 +60,7 @@ pub(super) struct Context<'a> {
     /// The editor is a Google document: it gets a live citation or nothing.
     pub for_docs: bool,
     pub bibliography: Option<&'a Bibliography>,
-    pub project: Option<&'a str>,
+    pub project: Option<&'a settings::writings::Writing>,
     pub word_pane: bool,
     pub keep_open: bool,
 }
@@ -655,8 +655,8 @@ pub(super) fn resolve_write(
 
 /// The transport holds this turn through the acknowledgement. The leases
 /// order format, library publication, and app policy with the native effect.
-/// Nothing here reads a project's `.bib`: the citation goes first, and
-/// [`crate::additions`] writes what it owes afterwards.
+/// Check the project's file before the grant. [`crate::additions`] appends
+/// missing entries only after delivery.
 pub(super) fn deliver(
     engine: &Engine,
     settings_path: &Path,
@@ -699,30 +699,34 @@ pub(super) fn deliver(
     };
     let citation = checked.as_ref().map(|checked| checked.citation());
     let items = citation.map(|citation| citation.items()).unwrap_or_default();
+    // A browser sidebar has no native Office target. It always receives
+    // live fields and can only edit its document, never a project file.
+    let sidebar = context.word_pane && context.destination.is_none();
+    let writing = context.project.filter(|_| !sidebar);
+    // A changed file takes a fresh read. Keep that wait outside the
+    // settings lease so even a change during the read invalidates the offer.
+    let project = if let Some(citation) = citation.filter(|c| c.uses_citation_keys())
+        && let Some(path) = writing.and_then(|w| w.bibliography.as_deref())
+    {
+        let read = context.additions.current(path);
+        if !citation.project_evidence(&read, |_, _| {}).can_copy() {
+            return Err(ibis_core::contract::CitationError::ConflictingKey.into());
+        }
+        if !read.current_complete() {
+            return Err(ErrorCode::SourceUnavailable.into());
+        }
+        Some(read)
+    } else {
+        None
+    };
     settings::with_delivery_settings(settings_path, |saved| {
         if !format_is_current(saved) {
             return Err(SessionError::SnapshotChanged);
         }
-        // A browser sidebar has no native Office target. It always receives
-        // live fields and can only edit its document, never a project file.
-        let sidebar = context.word_pane && context.destination.is_none();
-        let writing = context
-            .project
-            .filter(|_| !sidebar)
-            .and_then(|name| saved.and_then(|saved| settings::writings::find(saved, name).ok()));
-        if let Some(citation) = citation
-            && citation.uses_citation_keys()
-            && let Some(writing) = writing
-            && let Some(known) = context.additions.known(writing)
-            && !citation.project_evidence(&known, |_, _| {}).can_copy()
+        if let Some(opened) = writing
+            && saved.and_then(|s| settings::writings::find(s, &opened.name).ok()) != Some(opened)
         {
-            // The person may be about to correct the file: look at it again.
-            context
-                .additions
-                .learn(writing.bibliography.as_deref().unwrap_or(Path::new("")));
-            return Err(
-                ibis_core::contract::EngineError::citation(ibis_core::contract::CitationError::ConflictingKey).into(),
-            );
+            return Err(SessionError::SnapshotChanged);
         }
         let _publication = engine.lock_picker_delivery(&items)?;
         let guard = checked.as_ref().map(|checked| checked.check(engine)).transpose()?;
@@ -862,8 +866,11 @@ pub(super) fn deliver(
         {
             return Err(ErrorCode::AlreadyDelivered.into());
         }
-        // The claim can wait for another process. It stays spent even when
-        // the deadline passes while taking that lock.
+        // The claim can wait for another process. Never send against older
+        // evidence. The ungranted reservation is released on return.
+        if project.is_some_and(|read| !read.is_current()) {
+            return Err(SessionError::SnapshotChanged);
+        }
         check_time()?;
         let send_until = send_left(context.until, now())
             .filter(|_| matches!(route, Write::Writer | Write::Lyx(_)))
@@ -946,11 +953,21 @@ pub(super) fn deliver(
                 owed: None,
             });
         }
-        let destination_send = sent.transpose().map_err(SessionError::WriterRefused)?;
-        // Plain text never goes in instead.
-        if promised && route == Write::Writer && destination_send.is_none() {
-            return Err(EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NotTaken).into());
-        }
+        // The add-on refused or never claimed its request. No fallback
+        // follows a promised field, so the journal can settle it now.
+        let destination_send = match sent {
+            Some(Ok(send)) => Some(send),
+            None if !promised || route != Write::Writer => None,
+            refused => {
+                claims
+                    .finish(&request.delivery, DeliveryEffect::Stopped {})
+                    .map_err(|_| ErrorCode::SourceUnavailable)?;
+                return Err(match refused {
+                    Some(Err(reason)) => SessionError::WriterRefused(reason),
+                    _ => EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NotTaken).into(),
+                });
+            }
+        };
         if destination_send.is_some() {
             plan = make_plan(None, true, false);
         }
@@ -1455,11 +1472,19 @@ mod tests {
                 ..Context::default()
             };
             let failed = |_| -> io::Result<Dispatch> { panic!("it went somewhere else") };
+            let lookup = WriteLookup {
+                operation: request.delivery.clone().into(),
+            };
             let error = deliver(&engine, &settings_path, request, context, |_| true, failed).err();
             assert!(matches!(
                 error,
                 Some(SessionError::Engine(error)) if error.reason == Some(ErrorReason::NotTaken)
             ));
+            let write = crate::delivered::Deliveries::beside(&settings_path)
+                .lookup(&lookup)
+                .unwrap()
+                .unwrap();
+            assert_eq!(write.effect, Some(DeliveryEffect::Stopped {}));
         }
     }
 

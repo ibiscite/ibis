@@ -216,7 +216,7 @@ impl Session {
         }
         let front = &self.known.front;
         let written = self.known.citation_now();
-        let style = self.person.draft.style.as_deref().or(front.format.as_deref());
+        let style = self.current_style();
         let shares = style
             .and_then(crate::outputs::find)
             .is_some_and(|output| output.exports_records);
@@ -675,10 +675,7 @@ impl Session {
             clue,
             citation,
             format: self
-                .person
-                .draft
-                .style
-                .as_deref()
+                .held_style()
                 .and_then(crate::outputs::find)
                 .map(|f| crate::picker::output_name(&f, language))
                 .unwrap_or_else(|| format.into()),

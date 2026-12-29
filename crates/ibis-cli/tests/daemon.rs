@@ -1345,6 +1345,48 @@ const NEVER_CLOSED: &str = "@article{broken,title={Never closed\n";
 const LANTERN_WITH_DOI: &str =
     "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026},doi={10.5555/lantern}}\n";
 
+const OTHER_OWNER: &str = "@book{harbor,ids={lantern},title={Invented Harbor},doi={10.5555/harbor}}\n";
+
+/// A press belongs to the project file in the preview. No task or deferred
+/// addition can escape if a key is ambiguous or the destination changes.
+fn project_refuses(bib: &str, change: impl FnOnce(&ProjectPicker)) {
+    let mut picker = ProjectPicker::new(bib, LANTERN_WITH_DOI, false);
+    let scene = picker.engine.search(&picker.opening, 1, "lantern");
+    assert_eq!(scene["citation"]["text"], "[@lantern]");
+    change(&picker);
+    let before = picker.bib();
+    picker.engine.press(&scene, "cite");
+    desktop_event(&mut picker.engine, "refusal");
+    assert!(picker.rows().is_empty());
+    assert_eq!(picker.close(), before);
+}
+
+#[test]
+fn project_refuses_a_key_claimed_as_an_alias() {
+    project_refuses(OTHER_OWNER, |_| {});
+}
+
+#[test]
+fn project_refuses_an_alias_even_beside_the_right_primary_key() {
+    project_refuses(&format!("{LANTERN_WITH_DOI}{OTHER_OWNER}"), |_| {});
+}
+
+#[test]
+fn project_refuses_a_key_taken_after_the_preview() {
+    project_refuses("% Invented\n", |picker| {
+        std::fs::write(&picker.bib, OTHER_OWNER.replace("harbor,ids={lantern}", "lantern")).unwrap();
+    });
+}
+
+#[test]
+fn project_refuses_a_different_file_under_the_same_name() {
+    project_refuses("% Invented\n", |picker| {
+        let next = picker.home.0.path().join("other.bib");
+        std::fs::write(&next, "% Next\n").unwrap();
+        picker.settings(|settings| settings["writings"][0]["bibliography"] = json!(next));
+    });
+}
+
 /// Reading and flushing the `.bib` take three seconds each here, more than a
 /// Return has, though it holds only fifteen entries.
 #[test]
@@ -1353,6 +1395,9 @@ fn a_citation_arrives_in_time_while_a_small_bib_is_slow_to_save() {
         .map(|number| format!("@book{{invented{number},title={{Invented {number}}}}}\n"))
         .collect();
     let mut picker = ProjectPicker::new(&entries, LANTERN, true);
+    // Let the opening read publish its keys. Both presses must check that
+    // file without waiting for the second slow read or the pending save.
+    desktop_event(&mut picker.engine, "project-additions");
     // The second one comes while the first is still being saved.
     for _ in 0..2 {
         let started = std::time::Instant::now();
@@ -1404,11 +1449,15 @@ fn a_failed_addition_names_the_paper_and_one_press_tries_again() {
 #[test]
 fn dismissing_a_message_keeps_the_papers_it_only_counts() {
     let mut picker = ProjectPicker::new("% Invented\n", &format!("{LANTERN}{BRIDGE}"), false);
-    // Its drive is gone.
-    std::fs::remove_file(&picker.bib).unwrap();
     for key in ["lantern", "bridge"] {
+        std::fs::write(&picker.bib, "% Invented\n").unwrap();
         assert!(picker.cite_key(key).is_object());
+        // Lose the drive after the citation left, before its acknowledgement.
+        std::fs::remove_file(&picker.bib).unwrap();
         picker.answer("copied");
+        if key == "lantern" {
+            picker.open_reference();
+        }
     }
     let text = |news: &Value| news["open"][0]["text"].as_str().unwrap_or_default().to_owned();
     let both = |news: &Value| text(news).contains("Invented Lantern") && text(news).contains("more reference");
@@ -1422,10 +1471,15 @@ fn dismissing_a_message_keeps_the_papers_it_only_counts() {
 
 #[test]
 fn a_late_dismiss_leaves_the_next_message_alone() {
-    let mut picker = ProjectPicker::new(NEVER_CLOSED, &format!("{LANTERN}{BRIDGE}"), false);
+    let mut picker = ProjectPicker::new("% Invented\n", &format!("{LANTERN}{BRIDGE}"), false);
     for key in ["lantern", "bridge"] {
+        std::fs::write(&picker.bib, "% Invented\n").unwrap();
         assert!(picker.cite_key(key).is_object());
+        std::fs::write(&picker.bib, NEVER_CLOSED).unwrap();
         picker.answer("copied");
+        if key == "lantern" {
+            picker.open_reference();
+        }
     }
     let text = |news: &Value| news["open"][0]["text"].as_str().unwrap_or_default().to_owned();
     let both = |news: &Value| text(news).contains("Invented Lantern") && text(news).contains("more reference");
@@ -1441,8 +1495,9 @@ fn a_late_dismiss_leaves_the_next_message_alone() {
 
 #[test]
 fn a_later_citation_adds_what_an_earlier_one_could_not() {
-    let mut picker = ProjectPicker::new(NEVER_CLOSED, LANTERN, false);
+    let mut picker = ProjectPicker::new("% Invented\n", LANTERN, false);
     assert!(picker.cite().is_object());
+    std::fs::write(&picker.bib, NEVER_CLOSED).unwrap();
     picker.answer("copied");
     let open = picker.open_reference();
     assert_eq!(decisions(&open), ["dismiss"], "trying again cannot repair the file");
@@ -1456,9 +1511,10 @@ fn a_later_citation_adds_what_an_earlier_one_could_not() {
 #[test]
 fn a_key_that_names_another_work_in_the_bib_is_never_written_or_changed() {
     let other = "@book{lantern,title={Invented Harbor},author={Fen, Mira},year={2019},doi={10.5555/harbor}}\n";
-    // Before the engine knows the file, the citation goes ahead and both works are named.
-    let mut picker = ProjectPicker::new(other, LANTERN_WITH_DOI, true);
+    // Another program claims the key after the citation left.
+    let mut picker = ProjectPicker::new("% Invented\n", LANTERN_WITH_DOI, false);
     assert!(picker.cite().is_object());
+    std::fs::write(&picker.bib, other).unwrap();
     picker.answer("copied");
     let open = picker.open_reference();
     names(&open, &["Invented Lantern", "Invented Harbor", "lantern"]);
@@ -1485,13 +1541,13 @@ fn a_project_that_adds_nothing_still_warns_about_a_key_of_another_work() {
     let harbor = "@book{lantern,title={Quiet Harbor},author={Fen, Mira},year={2019},doi={10.5555/harbor}}\n";
     let alias = harbor.replace("{lantern,", "{harbor,ids={lantern},");
     for bib in [harbor, &alias, "% Invented\n"] {
-        let mut picker = ProjectPicker::new(bib, LANTERN_WITH_DOI, false);
-        picker.restart(Some("project.bib"), |saved| {
+        let mut picker = ProjectPicker::new("% Invented\n", LANTERN_WITH_DOI, false);
+        picker.restart(None, |saved| {
             saved["writings"][0]["append_to_bibliography"] = json!(false);
         });
-        // The file is still being read for the first time.
         let grant = picker.cite();
         assert_eq!(grant["text"], "[@lantern]", "{grant}");
+        std::fs::write(&picker.bib, bib).unwrap();
         picker.answer("copied");
         if bib.contains("Harbor") {
             let open = picker.open_reference();
@@ -1647,7 +1703,7 @@ fn citing_again_from_the_same_file_ends_the_undo_of_the_reference_it_added() {
     assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
 }
 
-/// A Return does not even ask whether a project's file is there.
+/// A Return checks only its own project's bibliography.
 #[test]
 fn a_citation_does_not_wait_for_another_projects_share() {
     let mut picker = ProjectPicker::new("% Invented\n", LANTERN, false);

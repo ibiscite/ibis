@@ -939,16 +939,18 @@ impl<'a> Connection<'a> {
             let fresh = request.summoned.unwrap_or(!request.resume);
             // Only the launch bearing this token can take the add-on's document.
             // A reload may continue it on this connection, never another summon.
+            // The opening token binds a live model. The optional file only scopes history.
             let document = if fresh {
-                crate::libreoffice::opened(&self.settings, &token).map(|opening| {
-                    writer_style = opening.style();
-                    opening.document
-                })
+                let Some(opening) = crate::libreoffice::opened(&self.settings, &token) else {
+                    return WriterBinding::Unverified;
+                };
+                writer_style = opening.style();
+                opening.document
             } else if self.writer_binding.token() == Some(token.as_str()) {
                 writer_style = self.writer_style.take();
                 self.history_document.clone()
             } else {
-                None
+                return WriterBinding::Unverified;
             };
             if request.editor.is_some() || request.presentation.as_ref().is_some_and(|shown| shown.word_pane) {
                 return WriterBinding::Ordinary;
@@ -962,16 +964,18 @@ impl<'a> Connection<'a> {
             {
                 return WriterBinding::Unverified;
             }
-            request.history_document = document.filter(|doc| {
-                asked.is_none()
-                    && choice.is_some_and(|saved| saved.portable.recent_citations() && saved.portable.word_fields())
-                    && captured.as_ref().is_none_or(|native| native.identity == doc.identity)
-            });
-            if request.history_document.is_some() {
-                WriterBinding::Verified(token)
-            } else {
-                WriterBinding::Unverified
+            if asked.is_some()
+                || !choice.is_some_and(|saved| saved.portable.word_fields())
+                || captured
+                    .as_ref()
+                    .zip(document.as_ref())
+                    .is_some_and(|(native, doc)| native.identity != doc.identity)
+            {
+                return WriterBinding::Unverified;
             }
+            request.history_document =
+                document.filter(|_| choice.is_some_and(|saved| saved.portable.recent_citations()));
+            WriterBinding::Verified(token)
         });
         let selection = super::open_library_setting(&request, choice)?.map(|source| {
             let mut selection = Selection::new(source, choice);

@@ -1,7 +1,6 @@
-//! A citation reaches the document first. Its references join the project's
-//! `.bib` afterwards, here, so a slow disk or a cloud folder never holds up a
-//! Return. Nothing that delivers a citation reads a project's `.bib`: it asks
-//! [`Additions::known`] for the keys read when the picker opened.
+//! Check a project's keys before a citation leaves, reusing the opening read
+//! only while the file matches it. Missing entries join the project's `.bib`
+//! after delivery, so a slow save need not hold up another Return.
 //!
 //! Each reference has a row on disk from before its citation is granted until
 //! the file holds it, because no later check of the document finds one that is
@@ -234,10 +233,17 @@ impl Additions {
         self.0.want(path);
     }
 
-    /// The project's keys as last read, also while they are being read again;
-    /// None before the first read. Never waits.
-    pub fn known(&self, writing: &Writing) -> Option<ProjectRead> {
-        self.0.kept(writing.bibliography.as_deref()?)
+    /// The background read saves a parse only while its file still matches.
+    pub fn current(&self, path: &Path) -> ProjectRead {
+        let known = self.0.kept(path);
+        if let Some(read) = known.as_ref().filter(|read| read.is_current()) {
+            return read.clone();
+        }
+        let read = project::keys(path, known.as_ref());
+        if read.problem().is_none() {
+            self.0.keep(path, &read);
+        }
+        read
     }
 
     /// Whether this citation's keys are looked up in the project's `.bib`.
@@ -257,7 +263,7 @@ impl Additions {
         citation: &PreparedCitation,
     ) -> Result<Owed, EngineError> {
         let path = writing.bibliography.clone().ok_or(ErrorCode::BadInput)?;
-        let (file, known) = (place(&path), self.known(writing));
+        let file = place(&path);
         let mut cited = Vec::new();
         for record in citation.records() {
             let key = record.citation_key().ok().flatten().ok_or(ErrorCode::BadInput)?;
@@ -291,14 +297,12 @@ impl Additions {
         self.0
             .change(false, |rows| {
                 let taken = cited.iter().any(|(record, new)| {
-                    known.as_ref().is_some_and(|known| known.conflicts(&new.key, record))
-                        || rows
-                            .iter()
-                            .filter(|row| row.file == file && row.key == new.key)
-                            // The file itself has that key: nothing waits for it.
-                            .filter(|row| !matches!(row.trouble, Some(Trouble::Clash(_))))
-                            .filter_map(Row::record)
-                            .any(|open| other_doi(&open, record) == Some(true))
+                    rows.iter()
+                        .filter(|row| row.file == file && row.key == new.key)
+                        // The file itself has that key: nothing waits for it.
+                        .filter(|row| !matches!(row.trouble, Some(Trouble::Clash(_))))
+                        .filter_map(Row::record)
+                        .any(|open| other_doi(&open, record) == Some(true))
                 });
                 if taken {
                     refused = Some(EngineError::citation(CitationError::ConflictingKey));

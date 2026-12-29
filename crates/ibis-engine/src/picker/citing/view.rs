@@ -53,8 +53,8 @@ pub(in crate::picker) struct Shown {
     pub panel: Option<u64>,
 }
 
-/// What a press that cites would take. Two are the same only when all of it is: a page or
-/// signal typed later is the one thing that may differ, so it is not in here.
+/// What a press that cites would take, including the details as shown after
+/// combining shelf edits with the pages and signals in the search.
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::picker) struct Offer {
     pub works: Vec<Work>,
@@ -72,7 +72,8 @@ pub(in crate::picker) struct Work {
     kind: u8,
     passage: Option<(String, Vec<String>)>,
     pub proposed: Option<ibis_core::contract::Locator>,
-    manual: Option<(u64, PickerDetails)>,
+    occurrence: Option<u64>,
+    pub details: PickerDetails,
 }
 
 impl Work {
@@ -86,7 +87,8 @@ impl Work {
                 .as_ref()
                 .map(|s| (s.place.clone(), s.words.iter().map(|w| w.text.clone()).collect())),
             proposed: None,
-            manual: None,
+            occurrence: None,
+            details: PickerDetails::default(),
         }
     }
 }
@@ -223,20 +225,19 @@ impl Session {
             .iter()
             .map(|cite| {
                 let mut work = Work::of(&cite.row);
-                if let Some(id) = cite.occurrence() {
-                    let item = self.person.draft.items.iter().find(|i| i.occurrence == id)?;
-                    work.manual = Some((id, item.kept.details.clone()));
-                } else if cite.page_proposed {
-                    work.proposed = cite.details.locator.clone();
+                work.occurrence = cite.occurrence();
+                work.details = cite.details.clone();
+                if cite.page_proposed {
+                    work.proposed = work.details.locator.take();
                 }
-                Some(work)
+                work
             })
-            .collect::<Option<_>>()?;
+            .collect();
         (!works.is_empty()).then(|| Offer {
             works,
             front: self.known.front.clone(),
             keep_order: self.person.draft.keep_order,
-            style: self.person.draft.style.clone(),
+            style: self.held_style().map(str::to_owned),
             arrives: self.arrives(cites),
         })
     }
@@ -247,7 +248,7 @@ impl Session {
         let front = &self.known.front;
         Some(CitationAsked {
             cites: cites.into_iter().map(Asked).collect(),
-            format: draft.style.clone().or_else(|| front.format.clone())?,
+            format: self.current_style()?.to_owned(),
             form: front.form,
             locale: front.locale.clone(),
             keep_order: draft.keep_order,
@@ -298,6 +299,12 @@ impl Session {
             .citation_asked(citation.clone())
             .and_then(|asked| self.known.citation_for(&asked)?.as_ref().err());
         let status = self.failure().into_iter().chain(refused);
+        let offer = self.offer();
+        // Search cannot see a choice already made for a finished part.
+        // Once every part is accounted for, don't ask for it again.
+        let messages = shown.into_iter().flat_map(|rows| &rows.status).filter(|status| {
+            offer.is_none() || status.cause != ibis_core::contract::picker::PickerProblemKind::UnmatchedReference
+        });
         Screen {
             #[cfg(test)]
             text: person.field.text().to_owned(),
@@ -306,10 +313,7 @@ impl Session {
             marked: marked.map(|at| picks[at].row.id.clone()),
             written: written.map(|written| written.shown.clone()),
             writing: self.writing(),
-            status: status
-                .chain(shown.into_iter().flat_map(|rows| &rows.status))
-                .cloned()
-                .collect(),
+            status: status.chain(messages).cloned().collect(),
             count_label: shown.and_then(|rows| rows.count_label.clone()),
             empty: shown.and_then(|rows| rows.empty.clone()),
             hint: shown.and_then(|rows| rows.hint.clone()),
@@ -326,7 +330,7 @@ impl Session {
                 marked_typed,
                 unknown: self.unknown(),
                 added: person.draft.order(),
-                offer: self.offer(),
+                offer,
                 spent: self.known.spent,
                 tokens: citation.iter().map(|cite| cite.token.clone()).collect(),
                 bindings: Vec::new(),

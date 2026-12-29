@@ -12,12 +12,14 @@ pub(super) enum Menu {
 }
 
 impl Session {
+    // A saved format belongs to the draft. A document with a fixed style
+    // must use that style for its preview, label and actual field.
+    pub(super) fn held_style(&self) -> Option<&str> {
+        self.person.draft.style.as_deref().filter(|_| !self.fixed_style)
+    }
+
     pub(in crate::picker) fn current_style(&self) -> Option<&str> {
-        self.person
-            .draft
-            .style
-            .as_deref()
-            .or(self.known.front.format.as_deref())
+        self.held_style().or(self.known.front.format.as_deref())
     }
 
     pub(in crate::picker) fn show_formats(&mut self, menu: PickerFormatMenu) -> Vec<Out> {
@@ -77,7 +79,7 @@ impl Session {
                 return;
             }
             WhyFormat => {
-                if self.person.draft.style.is_none() {
+                if self.held_style().is_none() {
                     self.notice = self.why.clone();
                     return;
                 }
@@ -185,7 +187,7 @@ impl Session {
                     Some(Press::Command(id))
                 }
                 Settings | OpenIbisWindow | ChooseLibrary | ResetPosition if !pane => Some(Press::Command(id)),
-                WhyFormat if self.person.draft.style.is_some() || self.why.is_some() => Some(Press::Command(id)),
+                WhyFormat if self.held_style().is_some() || self.why.is_some() => Some(Press::Command(id)),
                 DeliverBibliography if !pane => (ready
                     && self.known.citation_now().is_some_and(|c| c.bibliography.is_some()))
                 .then_some(Press::Cite(Way::Bibliography)),

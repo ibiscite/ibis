@@ -304,7 +304,9 @@ fn return_needs_the_offer_on_that_drawing_and_carries_the_original_clipboard_cou
     let tide = p.scene();
     assert_eq!(tide.citation.as_ref().unwrap().references[0].label, "Tide Tables");
     p.type_in(opening, 3, "tide, p. 41");
-    p.press(&tide, button("cite"), 33);
+    p.press(&tide, button("cite"), 32);
+    let with_page = p.scene();
+    p.press(&with_page, button("cite"), 33);
     let (sending, tasks) = p.settle();
     assert_eq!(tasks.len(), 1);
     let task = &tasks[0];
@@ -875,4 +877,57 @@ fn a_late_selection_cannot_replace_the_persons_search() {
         Some(ibis_core::contract::picking::PickerPanel::Paper { .. })
     ));
     assert!(!paper.buttons.iter().any(|b| b.id == "cite"));
+}
+
+#[test]
+fn changing_libraries_searches_the_visible_words_alongside_the_new_shelf() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let open = p.open(false);
+    p.type_in(open, 1, "tide, p. 27");
+    let tide = p.scene();
+    p.press(&tide, button("add"), 1);
+    assert!(p.scene().citation.as_ref().unwrap().references[0].added);
+    let other = rig.file(
+        "other.bib",
+        "@book{other,title={Other Atlas},author={Lind, Bo},year={2022}}",
+    );
+    let reload = |p: &mut Switcher<'_>, during: Option<&str>| {
+        let open = p.call(
+            ShellMethod::Open,
+            json!({"language":"en-US","resume":true,"reload":true}),
+        );
+        let number = open["revision"].as_u64().unwrap();
+        if let Some(words) = during {
+            p.type_in(number, 1, words);
+        }
+        p.picker
+            .complete_library(p.loaded.recv_timeout(Duration::from_secs(5)).unwrap())
+            .unwrap();
+        number
+    };
+    p.choose(&other);
+    let number = reload(&mut p, None);
+    p.type_in(number, 1, "atlas");
+    assert_eq!(p.scene().citation.as_ref().unwrap().references[0].label, "Other Atlas");
+    p.choose(rig.home.path().join("atlas.bib").to_str().unwrap());
+    reload(&mut p, None);
+    let back = p.scene();
+    let refs = &back.citation.as_ref().unwrap().references;
+    let tide = refs.iter().find(|r| r.label == "Tide Tables" && r.added).unwrap();
+    assert_eq!(tide.details.locator.as_ref().unwrap().value, "27");
+    assert!(refs.iter().any(|r| r.label == "Island Atlas" && !r.added));
+    assert_eq!(back.field.set.as_ref().unwrap().text, "atlas");
+    reload(&mut p, Some("tide"));
+    let after = p.scene();
+    assert_eq!(after.field.typed, 1);
+    assert!(
+        !after
+            .citation
+            .as_ref()
+            .unwrap()
+            .references
+            .iter()
+            .any(|r| r.label == "Island Atlas")
+    );
 }

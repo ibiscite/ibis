@@ -614,7 +614,8 @@ fn requests() -> Option<PathBuf> {
 #[serde(deny_unknown_fields)]
 pub struct Opening {
     token: String,
-    pub(crate) document: PickerHistoryDocument,
+    // The add-on holds the model identity even without a saved file.
+    pub(crate) document: Option<PickerHistoryDocument>,
     /// The numbered properties that hold the document's style.
     #[serde(default)]
     properties: Vec<(String, String)>,
@@ -642,24 +643,20 @@ impl Opening {
     /// or another window may handle the launch without opening the picker.
     pub fn launch(
         &self,
-        toggle: impl FnOnce(Option<&str>) -> Result<(), ibis_core::contract::EngineError>,
+        toggle: impl FnOnce(&str) -> Result<(), ibis_core::contract::EngineError>,
     ) -> Result<(), ibis_core::contract::EngineError> {
-        let Some(settings) = ibis_os::paths::settings_file() else {
-            return toggle(None);
-        };
+        let settings = ibis_os::paths::settings_file().ok_or(ErrorCode::SourceUnavailable)?;
         self.launch_beside(&settings, toggle)
     }
 
     fn launch_beside(
         &self,
         settings: &Path,
-        toggle: impl FnOnce(Option<&str>) -> Result<(), ibis_core::contract::EngineError>,
+        toggle: impl FnOnce(&str) -> Result<(), ibis_core::contract::EngineError>,
     ) -> Result<(), ibis_core::contract::EngineError> {
-        let token = self.offer_beside(settings);
-        let launched = toggle(token.as_deref());
-        if launched.is_err()
-            && let Some(token) = token
-        {
+        let token = self.offer_beside(settings).ok_or(ErrorCode::SourceUnavailable)?;
+        let launched = toggle(&token);
+        if launched.is_err() {
             let _ = std::fs::remove_file(settings.with_file_name("libreoffice").join(format!("{token}.opening")));
         }
         launched
@@ -669,17 +666,18 @@ impl Opening {
         let folder = settings.parent()?.join("libreoffice");
         let settings = crate::settings::load(settings);
         let saved = settings.cites().ok()?;
-        if !saved.portable.recent_citations() || !saved.portable.word_fields() {
-            return None;
-        }
         ibis_os::paths::private_folder(&folder).ok()?;
         sweep(&folder);
-        self.offer_in(&folder, now())
+        let mut offer = self.clone();
+        if !saved.portable.recent_citations() || !saved.portable.word_fields() {
+            offer.document = None;
+        }
+        offer.offer_in(&folder, now())
     }
 
     fn offer_in(&self, folder: &Path, at: u64) -> Option<String> {
         let path = Handoff::new(folder, &self.token)?.request.with_extension("opening");
-        if !crate::recents::valid_document(&self.document) {
+        if !self.document.as_ref().is_none_or(crate::recents::valid_document) {
             return None;
         }
         let mut file = create_private(&path).ok()?;
@@ -708,7 +706,11 @@ fn opening_in(folder: &Path, token: &str, at: u64) -> Option<Opening> {
     let left = waiting.until_ms.checked_sub(at)?;
     (left <= OPENS_WITHIN.as_millis() as u64
         && waiting.opening.token == token
-        && crate::recents::valid_document(&waiting.opening.document))
+        && waiting
+            .opening
+            .document
+            .as_ref()
+            .is_none_or(crate::recents::valid_document))
     .then_some(waiting.opening)
 }
 
@@ -1218,21 +1220,41 @@ mod tests {
     }
 
     #[test]
+    fn an_unsaved_writer_opening_is_bound_even_without_history() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = folder.path().join("settings.json");
+        std::fs::write(&settings, r#"{"recent_citations":false,"word_fields":true}"#).unwrap();
+        let token = "a".repeat(32);
+        let opening: Opening = serde_json::from_value(serde_json::json!({
+            "token": token, "document": null, "properties": []
+        }))
+        .unwrap();
+        opening
+            .launch_beside(&settings, |seen| {
+                assert_eq!(seen, token);
+                Ok(())
+            })
+            .unwrap();
+        assert!(opened(&settings, &token).is_some());
+        assert!(opened(&settings, &token).is_none());
+    }
+
+    #[test]
     fn writer_launch_returns_before_the_picker_reads_the_offer() {
         let folder = tempfile::tempdir().unwrap();
         let settings = folder.path().join("settings.json");
         std::fs::write(&settings, r#"{"recent_citations":true,"word_fields":true}"#).unwrap();
         let opening = Opening {
             token: "a".repeat(32),
-            document: PickerHistoryDocument {
+            document: Some(PickerHistoryDocument {
                 identity: "b".repeat(64),
                 name: "Invented.odt".into(),
-            },
+            }),
             properties: vec![],
         };
         opening
             .launch_beside(&settings, |token| {
-                assert_eq!(token, Some(opening.token.as_str()));
+                assert_eq!(token, opening.token);
                 Ok(())
             })
             .unwrap();
@@ -1249,10 +1271,10 @@ mod tests {
         let folder = folder.path();
         let mut opening = Opening {
             token: "a".repeat(32),
-            document: PickerHistoryDocument {
+            document: Some(PickerHistoryDocument {
                 identity: "b".repeat(64),
                 name: "Invented.odt".into(),
-            },
+            }),
             properties: vec![],
         };
         let token = opening.offer_in(folder, 100).unwrap();
@@ -1264,9 +1286,9 @@ mod tests {
             opening.offer_in(folder, 100).unwrap();
             assert!(opening_in(folder, &token, at).is_none());
         }
-        opening.document.name = "folder/Invented.odt".into();
+        opening.document.as_mut().unwrap().name = "folder/Invented.odt".into();
         assert!(opening.offer_in(folder, 100).is_none());
-        opening.document.name = "Invented.odt".into();
+        opening.document.as_mut().unwrap().name = "Invented.odt".into();
         opening.token = "../invented".into();
         assert!(opening.offer_in(folder, 100).is_none());
     }

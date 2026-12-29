@@ -8,7 +8,7 @@ use std::path::PathBuf;
 /// A session over the real search. Answers come when the test asks for them.
 pub(super) struct Desk {
     folder: tempfile::TempDir,
-    engine: Engine,
+    pub(super) engine: Engine,
     pub session: Session,
     jobs: Vec<(u64, Question)>,
     late: Vec<(u64, Question)>,
@@ -54,11 +54,12 @@ impl Desk {
     }
 
     /// Ibis starts again over the same library.
-    pub fn restart(&mut self) {
-        self.session = Session::new(1, Language::English, Vec::new());
+    pub fn restart(&mut self) -> Session {
+        let earlier = std::mem::replace(&mut self.session, Session::new(1, Language::English, Vec::new()));
         self.jobs.clear();
         self.typed = 0;
         self.input(Input::Library(Some(known::Library { reading: self.readings })));
+        earlier
     }
 
     fn path(&self) -> PathBuf {
@@ -198,12 +199,12 @@ const WORDS: [&str; 9] = [
 
 fn library(dice: &mut Dice) -> String {
     let mut text = String::new();
-    for key in 0..TITLES.len() {
+    for (key, default_title) in TITLES.into_iter().enumerate() {
         if dice.roll(6) > 0 {
             let title = if dice.roll(8) == 0 {
                 TITLES[dice.roll(TITLES.len())]
             } else {
-                TITLES[key]
+                default_title
             };
             text += &format!(
                 "@book{{key{key}, title={{{title}}}, author={{Vale, Mira}}, year={{20{}}}}}\n",
@@ -328,12 +329,14 @@ fn run(seed: u64) -> usize {
                     Press::Again(true) => screen.shown.unknown.and_then(|id| permitted.get(&id).cloned()),
                     Press::CiteRow(id, _) => screen.shown.offer.clone().map(|mut offer| {
                         let pick = screen.shown.picks.iter().find(|p| &p.row.id == id).unwrap();
+                        let mut work = view::Work::of(&pick.row);
                         if screen.shown.marked_typed {
-                            offer.works.pop();
+                            work.details = offer.works.pop().unwrap().details;
                         }
                         if !offer.works.iter().any(|w| &w.item == id) {
-                            let mut work = view::Work::of(&pick.row);
-                            work.proposed = pick.page.clone();
+                            if work.details.locator.is_none() {
+                                work.proposed = pick.page.clone();
+                            }
                             offer.works.push(work);
                         }
                         offer

@@ -53,10 +53,7 @@ pub(super) fn run(
         Some(("open", _)) => {
             let opening: libreoffice::Opening =
                 serde_json::from_reader(input.take(8192)).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
-            opening.launch(|token| match token {
-                Some(token) => crate::toggle::writer(token),
-                None => crate::toggle::run(None),
-            })?;
+            opening.launch(crate::toggle::writer)?;
             Ok(ExitCode::Ok)
         }
         Some(("status", _)) => {

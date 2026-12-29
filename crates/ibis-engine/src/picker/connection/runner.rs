@@ -16,6 +16,7 @@ use std::{collections::VecDeque, sync::mpsc};
 pub(super) struct Runner {
     pub(super) session: citing::Session,
     pub(super) scope: PickerFormatScope,
+    project: Option<settings::writings::Writing>,
     list: Option<crate::picker::reference_list::AppReferenceList>,
     jobs: BTreeMap<u64, Cancellation>,
     answers: mpsc::Receiver<(u64, Answer)>,
@@ -420,7 +421,7 @@ impl Runner {
                 editor: cx.editor.as_ref().map(|_| PickerEditorDelivery { copy: false }),
                 for_docs: front.editor == Some(true),
                 bibliography: citation.bibliography.as_ref(),
-                project: self.scope.project.as_deref(),
+                project: self.project.as_ref(),
                 word_pane: front.pane,
                 keep_open: self.session.stays,
             },
@@ -428,7 +429,10 @@ impl Runner {
                 Some(editor) => {
                     cx.editors.waiting(&editor.id) && self.scope == crate::picker::format_scope::for_editor(editor)
                 }
-                None => crate::picker::scope_is_current(&self.scope, saved, cx.target.as_ref(), cx.site.as_ref()),
+                None => {
+                    self.scope.project.is_some() == self.project.is_some()
+                        && crate::picker::scope_is_current(&self.scope, saved, cx.target.as_ref(), cx.site.as_ref())
+                }
             },
             |grant| {
                 let action = if front.pane {
@@ -675,13 +679,15 @@ impl Connection<'_> {
         let choices = saved.cites().map(|s| s.portable.picker_choices()).unwrap_or_default();
         let presentation = opening.presentation.clone().unwrap_or_default();
         let pane = presentation.word_pane;
+        let project = result
+            .format_scope
+            .project
+            .as_deref()
+            .and_then(|name| settings::writings::find(saved.cites().ok()?, name).ok().cloned());
         if !pane
             && !self.sample
             && self.editor.is_none()
-            && let Some(name) = result.format_scope.project.as_deref()
-            && let Ok(saved) = saved.cites()
-            && let Ok(writing) = settings::writings::find(saved, name)
-            && let Some(path) = &writing.bibliography
+            && let Some(path) = project.as_ref().and_then(|writing| writing.bibliography.as_deref())
         {
             self.owner().additions.learn(path);
         }
@@ -748,7 +754,6 @@ impl Connection<'_> {
         session.step(Input::Front(front));
         let status = result.status.clone();
         let mut sent = None;
-        let mut set = None;
         if let Some(earlier) = &mut self.runner {
             sent = earlier.sent.take();
             if !opening.continuing
@@ -768,14 +773,6 @@ impl Connection<'_> {
                 });
             }
             session.resume(&mut earlier.session);
-            if !session.person.field.is_empty() {
-                set = Some(PickerSetText {
-                    id: crate::picker::next_offer(),
-                    after: 0,
-                    text: session.person.field.text().to_owned(),
-                    selected: false,
-                });
-            }
         } else if !self.sample
             && self.choose.is_none()
             && !self.memory_only_draft
@@ -791,6 +788,23 @@ impl Connection<'_> {
                 session.notice = Some(crate::catalogue::say(self.language, "picker-delivery-no-answer", &[]));
             }
         }
+        // A different library has its own draft. Only the words cross over,
+        // so neither a row choice nor a delayed result from the old one can.
+        if !opening.continuing
+            && (opening.reload || opening.restore)
+            && let Some(earlier) = &self.runner
+        {
+            session
+                .person
+                .field
+                .retype(earlier.session.person.field.text(), 0, opening.language);
+        }
+        let set = (!session.person.field.is_empty()).then(|| PickerSetText {
+            id: crate::picker::next_offer(),
+            after: 0,
+            text: session.person.field.text().to_owned(),
+            selected: false,
+        });
         // Library reading and processor construction can run in parallel.
         // Key formats leave the formatter worker unstarted.
         if let Some(output) = session.current_style().and_then(crate::outputs::find)
@@ -814,6 +828,7 @@ impl Connection<'_> {
             list,
             session,
             scope: result.format_scope.clone(),
+            project,
             jobs: BTreeMap::new(),
             answers,
             send,
