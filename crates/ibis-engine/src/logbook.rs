@@ -24,6 +24,7 @@ mod attack;
 #[cfg(test)]
 mod attack2;
 pub(crate) mod bib;
+pub(crate) mod file;
 #[cfg(test)]
 mod laws;
 mod needed;
@@ -496,7 +497,7 @@ impl Record {
 }
 
 enum Read {
-    Known(Record),
+    Known(Box<Record>),
     /// Of a newer Ibis.
     Newer,
     /// Something was here, and nobody knows what.
@@ -529,7 +530,7 @@ fn read(bytes: &[u8], open: bool) -> Read {
     if !open && record.under_way() {
         return Read::Damaged;
     }
-    Read::Known(record)
+    Read::Known(Box::new(record))
 }
 
 /// The folder of the records, beside the app's `settings.json`.
@@ -622,7 +623,7 @@ impl Logbook {
         let path = self.place(id);
         let open = path.file_name()?.to_str()?.starts_with(OPEN);
         match read(&std::fs::read(path).ok()?, open) {
-            Read::Known(record) => Some(record),
+            Read::Known(record) => Some(*record),
             Read::Newer | Read::Damaged => None,
         }
     }

@@ -653,7 +653,7 @@ fn a_stop_between_trades_keeps_the_other_save() {
     let staged = file.stored().unwrap();
     let theirs = "% Note\n".to_owned() + &s.old;
     let before = Fingerprint::of_bytes(s.old.as_bytes());
-    let aside = crate::write::change::aside(&s.path, &before, &s.step.mark).unwrap();
+    let aside = file::aside(&s.path, &before, &s.step.mark).unwrap();
     let seen = |path: &Path| {
         if path != s.path {
             assert_eq!(fs::read_to_string(path).unwrap(), theirs);
