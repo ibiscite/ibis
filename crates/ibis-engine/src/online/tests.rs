@@ -2483,6 +2483,7 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
         sort: false,
         files: false,
         pdfs: true,
+        missing_keys: false,
         set: Vec::new(),
         apply,
     };

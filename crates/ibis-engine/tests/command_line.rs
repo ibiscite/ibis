@@ -46,6 +46,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("new-works", "document:answered"),
     // Answers its question in the window too, as `new-works` does.
     ("grant-report", ""),
+    ("carry", ""),
     ("format", "document:finish-document"),
     ("correct-pages", "document:save-corrections"),
     ("reference-set", "document:save-revision"),
