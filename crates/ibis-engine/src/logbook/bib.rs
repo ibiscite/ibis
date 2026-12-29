@@ -1,9 +1,10 @@
-//! A `.bib` as a document of the logbook. A spot is a citation key.
+//! A `.bib` as a document of the logbook. A spot is a citation key, an
+//! `@string{name}`, or the whole file for a change that can't be told by those.
 use super::{Carrier, Document, Edit, Move, Now, Order, Seen, Step, Text};
 use crate::write::{self, Locked, Target, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::AtomicFile;
-use ibis_sources::bibtex_edit::{BibFile, EditProblem};
+use ibis_sources::bibtex_edit::{BibFile, EditProblem, Name, Piece};
 use std::ops::Range;
 use std::path::Path;
 
@@ -18,57 +19,143 @@ fn kept(text: &str) -> Text {
     }
 }
 
+const WHOLE: &str = "";
+const STRING: &str = "@string{";
+
 /// The step that puts `entries`, each with its key, at the end of `file`.
 pub(crate) fn adding(path: &Path, file: &BibFile<'_>, entries: &[(String, String)]) -> Result<Step, WriteError> {
     let texts: Vec<_> = entries.iter().map(|(_, text)| text.as_str()).collect();
     let keys: Vec<_> = entries.iter().map(|(key, _)| key.as_str()).collect();
     let after = write::bib::appended(file, &texts.join("\n\n"), &keys)?;
-    let added = BibFile::for_adding(&after).map_err(write::bib::problem)?;
-    let added = &added.entries()[file.entries().len()..];
-    let mut from = file.text().len();
-    let edits = added.iter().enumerate().map(|(at, entry)| {
-        let to = if at + 1 == added.len() {
-            after.len()
-        } else {
-            entry.place().end
-        };
-        let own = &after[std::mem::replace(&mut from, to)..to];
-        Edit {
-            spot: entry.key.clone(),
-            before: None,
-            after: Some(kept(own)),
-            needs: Vec::new(),
-        }
-    });
-    Ok(Step {
+    step(path, file.text(), &after)
+}
+
+/// The step that makes `after` of `before`. It has a spot for each entry and
+/// `@string` that comes or changes. An entry that gets a key, or another one,
+/// has the new key for its spot. Anything else is a change of the whole file,
+/// which Undo takes back only while nobody changed the file.
+pub(crate) fn step(path: &Path, before: &str, after: &str) -> Result<Step, WriteError> {
+    let step = |edits| Step {
         document: Document::Bib { path: path.into() },
-        edits: edits.collect(),
+        edits,
         mark: Fingerprint::of_bytes(after.as_bytes()),
-    })
-}
-
-/// What stands under `key`. None when the key is free, an error when someone
-/// uses it in another way.
-fn entry<'a>(file: &BibFile<'a>, key: &str) -> Result<Option<(&'a str, Range<usize>)>, EditProblem> {
-    match file.entry(key) {
-        Ok(entry) => Ok(Some((entry.text(), entry.place()))),
-        Err(EditProblem::NotFound) if !file.key_taken(key) => Ok(None),
-        Err(problem) => Err(problem),
-    }
-}
-
-fn now(file: &BibFile<'_>, edit: &Edit) -> Now {
-    let Ok(stands) = entry(file, &edit.spot) else {
-        return Now::Changed;
     };
-    let print = stands.map(|(text, _)| Fingerprint::of_bytes(text.as_bytes()));
-    let is = |text: &Option<Text>| text.as_ref().map(|text| &text.print) == print.as_ref();
-    if is(&edit.after) {
-        Now::After
-    } else if is(&edit.before) {
-        Now::Before
-    } else {
-        Now::Changed
+    let told = step(edits(&List::read(before)?, &List::read(after)?).unwrap_or_default());
+    if !told.edits.is_empty() && moved(before, &moves(&told)).is_ok_and(|text| text == after) {
+        return Ok(told);
+    }
+    Ok(step(vec![Edit {
+        spot: WHOLE.into(),
+        before: Some(kept(before)),
+        after: Some(kept(after)),
+        at: None,
+        needs: Vec::new(),
+    }]))
+}
+
+fn moves(step: &Step) -> Vec<Move<'_>> {
+    step.edits.iter().map(|edit| Move { edit, back: false }).collect()
+}
+
+/// What tells the two apart, spot by spot. None when pieces went or moved.
+fn edits(before: &List<'_>, after: &List<'_>) -> Option<Vec<Edit>> {
+    let (stood, added) = after.pieces.split_at_checked(before.pieces.len())?;
+    let changed = before
+        .pieces
+        .iter()
+        .zip(stood)
+        .filter(|(old, new)| old.text != new.text);
+    let changed = changed.map(|(old, new)| (new, Some(kept(old.text)), new.text));
+    let tail = before
+        .pieces
+        .last()
+        .map_or(before.text.len(), |last| before.text.len() - last.place.end);
+    let mut from = stood.last().map_or(0, |last| last.place.end) + tail;
+    let added = added.iter().enumerate().map(|(at, new)| {
+        let to = if at + 1 == added.len() {
+            after.text.len()
+        } else {
+            new.place.end
+        };
+        let own = after.text.get(std::mem::replace(&mut from, to)..to).unwrap_or(new.text);
+        (new, None, own)
+    });
+    let edits = changed.chain(added).map(|(new, before, text)| {
+        Some(Edit {
+            spot: match &new.name {
+                Name::Key(key) => key.clone(),
+                Name::Macro(name) => format!("{STRING}{name}}}"),
+                Name::None => return None,
+            },
+            before,
+            after: Some(kept(text)),
+            at: None,
+            needs: Vec::new(),
+        })
+    });
+    edits.collect()
+}
+
+fn string(spot: &str) -> Option<&str> {
+    spot.strip_prefix(STRING)?.strip_suffix('}')
+}
+
+struct List<'a> {
+    text: &'a str,
+    file: BibFile<'a>,
+    pieces: Vec<Piece<'a>>,
+}
+
+impl<'a> List<'a> {
+    fn read(text: &'a str) -> Result<Self, WriteError> {
+        let file = BibFile::for_adding(text).map_err(write::bib::problem)?;
+        let pieces = file.pieces();
+        Ok(Self { text, file, pieces })
+    }
+
+    /// What stands at `spot`, and where. None when it is free, an error when
+    /// two have it or something else uses the name.
+    fn at(&self, spot: &str) -> Result<Option<(&'a str, Range<usize>)>, EditProblem> {
+        if spot == WHOLE {
+            return Ok(Some((self.text, 0..self.text.len())));
+        }
+        if let Some(name) = string(spot) {
+            let mut named = self
+                .pieces
+                .iter()
+                .filter(|piece| matches!(&piece.name, Name::Macro(own) if own == name));
+            let first = named.next().map(|piece| (piece.text, piece.place.clone()));
+            return named.next().map_or(Ok(first), |_| Err(EditProblem::Repeated));
+        }
+        match self.file.entry(spot) {
+            Ok(entry) => Ok(Some((entry.text(), entry.place()))),
+            Err(EditProblem::NotFound) if !self.file.key_taken(spot) => Ok(None),
+            Err(problem) => Err(problem),
+        }
+    }
+
+    /// Where `text` stands under another name or none, if that is one place.
+    fn unnamed(&self, text: &Text) -> Option<Range<usize>> {
+        let same = |piece: &&Piece<'_>| Fingerprint::of_bytes(piece.text.as_bytes()) == text.print;
+        let mut same = self.pieces.iter().filter(same);
+        let first = same.next()?;
+        same.next().is_none().then(|| first.place.clone())
+    }
+
+    fn now(&self, edit: &Edit) -> Now {
+        let Ok(stands) = self.at(&edit.spot) else {
+            return Now::Changed;
+        };
+        let print = stands.map(|(text, _)| Fingerprint::of_bytes(text.trim().as_bytes()));
+        let is = |text: &Option<Text>| text.as_ref().map(|text| &text.print) == print.as_ref();
+        let waits = || print.is_none() && edit.before.as_ref().is_some_and(|text| self.unnamed(text).is_some());
+        if is(&edit.after) {
+            Now::After
+        } else if is(&edit.before) || waits() {
+            Now::Before
+        } else {
+            Now::Changed
+        }
     }
 }
 
@@ -82,13 +169,13 @@ fn with_space(list: &str, place: Range<usize>, own: &str) -> Range<usize> {
     start..end
 }
 
-fn moved(list: &str, moves: &[Move<'_>]) -> Result<String, WriteError> {
-    let file = BibFile::for_adding(list).map_err(write::bib::problem)?;
+pub(super) fn moved(list: &str, moves: &[Move<'_>]) -> Result<String, WriteError> {
+    let read = List::read(list)?;
     let mut places = Vec::new();
-    let mut added = Vec::new();
+    let mut added = String::new();
     for Move { edit, back } in moves {
         let from = if *back { Now::After } else { Now::Before };
-        if now(&file, edit) != from {
+        if read.now(edit) != from {
             return Err(WriteProblem::Changed.into());
         }
         let (old, new) = if *back {
@@ -100,12 +187,18 @@ fn moved(list: &str, moves: &[Move<'_>]) -> Result<String, WriteError> {
             None => Ok(None),
             Some(text) => text.text.clone().map(Some).ok_or(WriteProblem::Changed),
         };
+        let stands = read.at(&edit.spot).ok().flatten().map(|(_, place)| place);
+        let stands = stands.or_else(|| read.unnamed(old.as_ref()?));
         let (old, new) = (text(old)?, text(new)?);
-        let stands = entry(&file, &edit.spot).ok().flatten();
         match (stands, new) {
-            (None, Some(new)) => added.push(new.trim().to_owned()),
-            (Some((_, place)), Some(new)) => places.push((place, new.trim().to_owned())),
-            (Some((_, place)), None) => {
+            (Some(place), Some(new)) if edit.spot == WHOLE => places.push((place, new)),
+            (None, Some(new)) => {
+                let space = &new[..new.len() - new.trim_start().len()];
+                added.push_str(if space.contains('\n') { space } else { "\n\n" });
+                added.push_str(new.trim());
+            }
+            (Some(place), Some(new)) => places.push((place, new.trim().to_owned())),
+            (Some(place), None) => {
                 let place = with_space(list, place, old.as_deref().unwrap_or_default());
                 // Keep the text written after the entry off the line before it.
                 let joins = place.start > 0
@@ -126,11 +219,22 @@ fn moved(list: &str, moves: &[Move<'_>]) -> Result<String, WriteError> {
     for (place, new) in places.into_iter().rev() {
         text.replace_range(place, &new);
     }
-    if added.is_empty() {
-        return Ok(text);
+    if !added.is_empty() {
+        text = BibFile::for_adding(&text)
+            .map_err(write::bib::problem)?
+            .append(added.trim());
     }
-    let file = BibFile::for_adding(&text).map_err(write::bib::problem)?;
-    Ok(file.append(&added.join("\n\n")))
+    // A key can be someone else's by now, or hide in what came back.
+    let read = List::read(&text)?;
+    let stands = |Move { edit, back }: &Move<'_>| match read.now(edit) {
+        Now::Before => *back,
+        Now::After => !*back,
+        Now::Changed => false,
+    };
+    if !moves.iter().all(stands) {
+        return Err(WriteProblem::Changed.into());
+    }
+    Ok(text)
 }
 
 impl Carrier for Bib<'_> {
@@ -140,9 +244,9 @@ impl Carrier for Bib<'_> {
 
     fn look(&self, step: &Step) -> Result<Seen, WriteError> {
         let text = write::bib::read(self.0)?;
-        let file = BibFile::for_adding(&text).map_err(write::bib::problem)?;
+        let list = List::read(&text)?;
         Ok(Seen {
-            now: step.edits.iter().map(|edit| now(&file, edit)).collect(),
+            now: step.edits.iter().map(|edit| list.now(edit)).collect(),
             marked: Fingerprint::of_bytes(text.as_bytes()) == step.mark,
         })
     }
@@ -150,8 +254,12 @@ impl Carrier for Bib<'_> {
     fn used(&self, going: &[&str]) -> Result<Vec<String>, WriteError> {
         let text = write::bib::read(self.0)?;
         let file = BibFile::for_adding(&text).map_err(write::bib::problem)?;
-        let used = going.iter().filter(|key| file.takes_from(key, going));
-        Ok(used.map(|key| (*key).to_owned()).collect())
+        let strings: Vec<_> = going.iter().filter_map(|spot| string(spot)).collect();
+        let used = going.iter().filter(|spot| match string(spot) {
+            Some(name) => file.uses_string(name, going, &strings),
+            None => **spot != WHOLE && file.takes_from(spot, going),
+        });
+        Ok(used.map(|spot| (*spot).to_owned()).collect())
     }
 
     fn carry_out(&self, order: &Order<'_>, check: &dyn Fn() -> Result<(), WriteError>) -> Result<(), WriteError> {

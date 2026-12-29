@@ -77,6 +77,10 @@ pub(crate) struct Edit {
     /// None where nothing stands.
     pub before: Option<Text>,
     pub after: Option<Text>,
+    /// Where a new spot goes, in the document's own words, such as the text it
+    /// takes the place of. Only the carrier reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
     /// Edits this one counts on, by step and place. It isn't made without
     /// them, and Undo leaves them while it stays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -258,11 +262,21 @@ impl State {
 }
 
 impl Document {
-    pub fn path(&self) -> &Path {
+    /// The file it is, if it is one that Ibis writes.
+    pub fn file(&self) -> Option<&Path> {
         match self {
-            Self::Bib { path } => path,
+            Self::Bib { path } => Some(path),
             #[cfg(test)]
-            Self::Invented { path } => path,
+            Self::Invented { .. } => None,
+        }
+    }
+
+    /// Its name for a person. Not every document has a path.
+    pub fn place(&self) -> String {
+        match self {
+            Self::Bib { path } => crate::write::place(path),
+            #[cfg(test)]
+            Self::Invented { path } => crate::write::place(path),
         }
     }
 
@@ -745,7 +759,7 @@ impl Logbook {
                 let unknown = step.edits.iter().zip(&is).filter(|(_, is)| **is == State::Unknown);
                 let unknown: Vec<_> = unknown.map(|(edit, _)| edit.spot.as_str()).collect();
                 if !unknown.is_empty() {
-                    files.unknown(step.document.path(), &unknown)?;
+                    files.unknown(step.document.place(), &unknown)?;
                 }
                 self.add(&id, &said(at, is), false)
             });
