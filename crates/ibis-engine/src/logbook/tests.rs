@@ -63,13 +63,29 @@ impl Tried {
     }
 
     fn undo(&self, id: &Fingerprint) -> Result<Vec<String>, WriteError> {
-        self.logbook
-            .undo(&self.files.lock().unwrap(), id, &Cancellation::default())
+        stays(
+            self.logbook
+                .undo(&self.files.lock().unwrap(), id, &Cancellation::default()),
+        )
     }
 
     fn look(&self) -> Vec<Now> {
         self.step.document.carrier().look(&self.step).unwrap().now
     }
+}
+
+/// The spots that Undo left, or an error when it left all.
+pub(super) fn stays(claims: Result<Vec<Claim>, WriteError>) -> Result<Vec<String>, WriteError> {
+    let undone = crate::write::change::Undone {
+        claims: claims?,
+        ..Default::default()
+    };
+    if undone.refused() {
+        return Err(WriteProblem::Changed.into());
+    }
+    let left = |is| matches!(is, Became::Changed | Became::Used | Became::CantTell);
+    let claims = undone.claims.into_iter().filter(|claim| left(claim.is));
+    Ok(claims.map(|claim| claim.spot).collect())
 }
 
 #[test]
@@ -125,13 +141,16 @@ fn equal_words_alone_are_unknown_and_nobody_touches_them() {
     let tried = a_bib();
     let id = tried.logbook.begin(tried.change()).unwrap();
     let permit = tried.logbook.start(&id, 0).unwrap();
-    let order = tried.step.order(&permit, &[State::Started; 2]);
+    let order = tried.step.order(&permit, &[State::Started, State::Started]);
     tried.step.document.carrier().carry_out(&order, &|| Ok(())).unwrap();
     (tried.someone)(None);
     let left = (tried.all)();
     let said = tried.files.interrupted(ibis_core::contract::Language::default());
     assert!(said.unwrap().contains("lantern, bridge"));
-    assert_eq!(tried.logbook.record(&id).unwrap().states[0], [State::Unknown; 2]);
+    assert_eq!(
+        tried.logbook.record(&id).unwrap().states[0],
+        [State::Unknown, State::Unknown]
+    );
     assert!(tried.undo(&id).is_err());
     assert_eq!((tried.all)(), left);
 }
@@ -165,7 +184,7 @@ fn a_step_that_failed_stops_only_what_needs_it() {
     let states = tried.logbook.record(&id).unwrap().states;
     assert_eq!(
         states,
-        [State::NotDone, State::NotDone, State::Started].map(|state| vec![state; 2])
+        [State::NotDone, State::NotDone, State::Started].map(|state| vec![state.clone(), state])
     );
 }
 
@@ -274,4 +293,76 @@ fn undo_leaves_a_string_that_something_else_uses() {
         (tried.all)(),
         format!("{before}\n\n@string{{press = {{Shore}}}}\n{theirs}")
     );
+}
+
+/// Undo asks the drafts beside the list, what they include, and every link.
+#[test]
+fn undo_leaves_what_a_draft_or_a_link_still_needs() {
+    let used = |by: &str| (Became::Used, Some(by.to_owned()));
+    let cant_tell = (Became::CantTell, None);
+    let gone = (Became::TakenBack, None);
+    for (name, text, lantern) in [
+        ("draft.md", "See [@lantern].", used("draft.md")),
+        ("draft.md", "A lantern stands there.", gone.clone()),
+        ("draft.tex", "\\cite{Lantern}", used("draft.tex")),
+        ("draft.tex", "\\nocite{*}", gone.clone()),
+        ("draft.tex", "\\input{parts/one}", used("one.tex")),
+        ("draft.tex", "\\input{parts/lost}", cant_tell.clone()),
+        ("project.bib", "@inbook{part,crossref=\"lan\" # \"tern\"}", used("part")),
+        (
+            "project.bib",
+            "@string{up={lantern}}\n@inbook{part,xdata=up}",
+            used("part"),
+        ),
+        ("project.bib", "@inbook{part,crossref=nowhere}", cant_tell.clone()),
+        ("project.bib", "@book{part,note=nowhere}", gone.clone()),
+    ] {
+        let tried = a_bib();
+        let path = tried.step.document.file().unwrap().to_owned();
+        let id = tried.make().unwrap();
+        std::fs::create_dir(path.with_file_name("parts")).unwrap();
+        std::fs::write(path.with_file_name("parts/one.tex"), "\\cite{lantern}").unwrap();
+        let file = path.with_file_name(name);
+        let before = std::fs::read_to_string(&file).unwrap_or_default();
+        std::fs::write(&file, before + text).unwrap();
+        let files = tried.files.lock().unwrap();
+        let claims = tried.logbook.undo(&files, &id, &Cancellation::default()).unwrap();
+        let claim = &claims[0];
+        let by = claim.by.as_ref().map(|by| by.rsplit('/').next().unwrap().to_owned());
+        assert_eq!((claim.spot.as_str(), (claim.is, by)), ("lantern", lantern), "{text}");
+        assert_eq!((tried.all)().contains("@book{lantern,"), claim.is != Became::TakenBack);
+    }
+}
+
+/// Each state has its own words, and what stays is never told as taken back.
+#[test]
+fn every_state_is_told_as_it_is() {
+    use State::*;
+    let states = [
+        Planned,
+        Started,
+        Done,
+        NotDone,
+        Unknown,
+        TakingBack,
+        TakenBack,
+        Gone,
+        Left(Why::Changed),
+        Left(Why::Used("draft.md".into())),
+        Left(Why::CantTell),
+    ];
+    let mut words = std::collections::BTreeMap::new();
+    for state in states {
+        for spots in [vec!["fen"], vec!["fen", "sea"], vec![""]] {
+            let claims: Vec<_> = spots.iter().map(|spot| state.claim(spot)).collect();
+            let said = crate::catalogue::left(None, &[], &claims).unwrap();
+            assert!(
+                spots.iter().all(|spot| said.contains(spot)) && !said.contains("claim-"),
+                "{said}"
+            );
+            assert_eq!(said.contains("Took back"), state == TakenBack);
+            let is = words.entry(said).or_insert(claims[0].is);
+            assert_eq!(*is, claims[0].is);
+        }
+    }
 }

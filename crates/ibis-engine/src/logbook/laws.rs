@@ -178,13 +178,19 @@ impl Carrier for Memory<'_> {
             marked: p.mark.as_ref() == Some(&step.mark),
         }))
     }
-    fn used(&self, going: &[&str]) -> Result<Vec<String>, WriteError> {
+    fn mark(&self, _: &[Move<'_>]) -> Result<Fingerprint, WriteError> {
+        page(self.0, |p| {
+            Ok(Fingerprint::of_bytes(format!("back from {}", p.words).as_bytes()))
+        })
+    }
+    fn needed(&self, _: &Proposals, going: &[&Edit]) -> Result<Vec<(usize, Why)>, WriteError> {
         page(self.0, |p| {
             if p.words.contains("unreadable") {
                 return Err(WriteProblem::Unreadable.into());
             }
-            let used = going.iter().filter(|s| p.words.contains(&format!("use {s}\n")));
-            Ok(used.map(|s| s.to_string()).collect())
+            let used = |edit: &Edit| p.words.contains(&format!("use {}\n", edit.spot));
+            let used = going.iter().enumerate().filter(|(_, edit)| used(edit));
+            Ok(used.map(|(place, _)| (place, Why::Used("theirs".into()))).collect())
         })
     }
     fn carry_out(&self, order: &Order<'_>, check: &dyn Fn() -> Result<(), WriteError>) -> Result<(), WriteError> {
@@ -263,9 +269,12 @@ impl Carrier for Watch<'_> {
         self.at("looked");
         seen
     }
-    fn used(&self, going: &[&str]) -> Result<Vec<String>, WriteError> {
+    fn mark(&self, moves: &[Move<'_>]) -> Result<Fingerprint, WriteError> {
+        self.1.mark(moves)
+    }
+    fn needed(&self, files: &Proposals, going: &[&Edit]) -> Result<Vec<(usize, Why)>, WriteError> {
         self.at("used");
-        let used = self.1.used(going);
+        let used = self.1.needed(files, going);
         self.at("asked");
         used
     }
@@ -347,7 +356,7 @@ impl Trial {
     }
     fn undo(&self, id: &Fingerprint) -> Result<Vec<String>, WriteError> {
         let lock = self.files.lock().unwrap();
-        self.files.logbook().undo(&lock, id, &Default::default())
+        super::tests::stays(self.files.logbook().undo(&lock, id, &Default::default()))
     }
     fn states(&self, id: &Fingerprint) -> Vec<State> {
         self.book.record(id).unwrap().states.iter().map(|s| whole(s)).collect()
@@ -366,11 +375,11 @@ impl Trial {
 
 /// One word for a step, the most doubtful of its edits.
 fn whole(states: &[State]) -> State {
-    let is = |of: fn(&State) -> bool| states.iter().copied().find(of);
+    let is = |of: fn(&State) -> bool| states.iter().find(|state| of(state)).cloned();
     let doubt = is(|s| *s == Unknown).or(is(|s| matches!(s, Left(_))));
     doubt.unwrap_or_else(|| {
         assert!(states.iter().all(|s| *s == states[0]), "{states:?}");
-        states[0]
+        states[0].clone()
     })
 }
 fn allow(s: &Site, back: bool) -> Permit {
@@ -384,7 +393,7 @@ fn allow(s: &Site, back: bool) -> Permit {
 }
 fn all_of<'a>(s: &'a Site, permit: &'a Permit) -> Order<'a> {
     let runs = if permit.back { TakingBack } else { Started };
-    s.step.order(permit, &[runs; 2])
+    s.step.order(permit, &[runs.clone(), runs])
 }
 fn stops<R: Rig>(back: bool, power: bool) {
     let events = [
@@ -418,9 +427,9 @@ fn stops<R: Rig>(back: bool, power: bool) {
                 let moved = writing && (earlier || (i == at && event == "carried"));
                 expected.push(if moved != back { s.added() } else { s.old.clone() });
                 states.push(match (back, moved) {
+                    (_, true) if i == at && !R::MARKED => Unknown,
                     (true, true) => TakenBack,
                     (false, false) => NotDone,
-                    (false, true) if i == at && !R::MARKED => Unknown,
                     _ => Done,
                 });
             }
@@ -522,7 +531,7 @@ fn a_late_change_spares_independent_steps() {
     let t = trial::<Invented<3>>();
     t.hook(0, "checked", |path| page(path, |p| p.words.push_str("a0 Sea\n")));
     let id = t.make();
-    assert_eq!(t.states(&id), [Unknown, NotDone, Done], "changed a0 at check");
+    assert_eq!(t.states(&id), [NotDone, NotDone, Done], "changed a0 at check");
     let s = &t.sites;
     assert_eq!(s[0].all(), "old Hill\na0 Sea\n", "a0 changed after check");
     assert_eq!(s[1].all(), s[1].old, "a1 needs a0");
@@ -606,7 +615,11 @@ fn an_unreadable_user_leaves_the_whole_step() {
     s.put(&(s.all() + "unreadable\n"));
     assert_eq!(t.undo(&id).unwrap(), ["a0", "a1", "b1"]);
     let r = t.book.record(&id).unwrap();
-    assert_eq!(r.states[1], [Left(Why::Used); 2], "a1 and b1 still in use");
+    assert_eq!(
+        r.states[1],
+        [Left(Why::CantTell), Left(Why::CantTell)],
+        "a1 and b1 still in use"
+    );
     assert!(r.change.steps[1].edits.iter().all(Edit::has_way_back), "{r:?}");
 }
 #[test]
@@ -658,7 +671,6 @@ fn a_missing_logbook_is_unknown() {
     fs::remove_dir_all(&t.book.dir).unwrap();
     assert!(!t.news().is_empty(), "no warning after removing logbook");
 }
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_stop_between_trades_keeps_the_other_save() {
     let t = trial::<Bib>();

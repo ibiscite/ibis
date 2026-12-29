@@ -3,6 +3,7 @@
 use super::*;
 use crate::chosen::{Chosen, NamedByApp};
 use crate::write::{self, Proposals, WriteError, WriteProblem};
+use ibis_core::contract::write::Claim;
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
 
@@ -78,9 +79,8 @@ pub enum ProjectMutation {
     },
     Unchanged,
     Undone {
-        /// Entries that were changed since, and so stay.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        stay: Vec<String>,
+        /// What became of each entry.
+        claims: Vec<Claim>,
     },
     Refused {
         problem: ibis_core::contract::Problem,
@@ -105,6 +105,7 @@ impl ProjectMutation {
         let (status, undo) = match self {
             Self::Appended { undo, .. } => (WriteStatus::Committed, Some(undo.as_str().to_owned())),
             Self::Unchanged => return None,
+            Self::Undone { claims } if Claim::none_back(claims) => (WriteStatus::Refused, None),
             Self::Undone { .. } => (WriteStatus::Undone, None),
             Self::Refused { .. } => (WriteStatus::Refused, None),
         };
@@ -122,7 +123,11 @@ impl ProjectResult {
     /// Every key is in the file, as far as a check can say.
     pub fn settled(&self) -> bool {
         if let Some(mutation) = &self.mutation {
-            return !matches!(mutation, ProjectMutation::Refused { .. });
+            return match mutation {
+                ProjectMutation::Refused { .. } => false,
+                ProjectMutation::Undone { claims } => !Claim::none_back(claims),
+                _ => true,
+            };
         }
         self.problem.is_none() && self.keys.iter().all(|key| matches!(key.check, KeyCheck::In { .. }))
     }
@@ -346,7 +351,7 @@ impl Engine {
             Some(
                 self.project_store()
                     .and_then(|store| write::change::undo(&store, &path, undo, cancel))
-                    .map(|undone| ProjectMutation::Undone { stay: undone.stay }),
+                    .map(|undone| ProjectMutation::Undone { claims: undone.claims }),
             )
         } else if request.append {
             let state = self.state()?;
