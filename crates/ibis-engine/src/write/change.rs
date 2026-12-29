@@ -7,10 +7,10 @@ use super::store::Locked;
 use super::{Proposals, Target, WriteError, WriteProblem, bib, saved};
 use crate::Cancellation;
 use crate::logbook::Document;
-use crate::logbook::file::{identity, remove, replace, settle_beside, staged};
+use crate::logbook::file::{identity, publish_creation, remove, replace, settle_beside, stage_creation, staged};
 use ibis_core::contract::write::{Became, Claim};
 use ibis_core::contract::{Fingerprint, ItemRef, Language, LibraryId};
-use ibis_os::atomic_file::{AtomicFile, StoredFile};
+use ibis_os::atomic_file::StoredFile;
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -189,7 +189,7 @@ struct Text {
     /// change created.
     before: Option<(PathBuf, Fingerprint)>,
     after: Fingerprint,
-    /// The file as it stood when it was last about to change, or once created.
+    /// The file about to change, or the staged file about to take a free name.
     /// Every save makes another one, so an equal text in another is not it.
     file: Option<Fingerprint>,
 }
@@ -240,6 +240,10 @@ fn print(text: &str) -> Fingerprint {
 }
 
 impl Text {
+    fn same_file(&self) -> bool {
+        self.file.is_some() && identity(&self.path) == self.file
+    }
+
     fn target(&self) -> Target {
         Target {
             library: ibis_sources::library_id(&self.path),
@@ -279,7 +283,7 @@ impl Change {
                 let now = print(&now);
                 if text.before.as_ref().is_some_and(|(_, before)| *before == now) {
                     Now::Before
-                } else if now == text.after {
+                } else if now == text.after && (text.before.is_some() || text.same_file()) {
                     Now::After
                 } else {
                     Now::Changed
@@ -342,7 +346,11 @@ impl Change {
         // in another file is over. So is a change that nobody can tell from none.
         let kept = match end {
             End::Stands => !self.undoing || !self.replaced(),
-            End::Changed(_) => self.texts.len() == 1 && self.undoing != self.replaced(),
+            End::Changed(_) => {
+                self.texts.len() == 1
+                    && (self.undoing || self.texts[0].before.is_some())
+                    && self.undoing != self.replaced()
+            }
             End::Misnamed { wait: true, .. } => return Ok(()),
             End::PutBack(_) | End::Misnamed { .. } => false,
         };
@@ -357,11 +365,7 @@ impl Change {
     fn keep(&self, store: &Locked, id: &str) -> Result<(), WriteError> {
         // The record from before the Undo still says all of it.
         if !self.undoing {
-            let mut done = self.clone();
-            for text in done.texts.iter_mut().filter(|text| text.before.is_none()) {
-                text.file = identity(&text.path);
-            }
-            store.put_note(DONE, id, &done)?;
+            store.put_note(DONE, id, self)?;
             for other in &self.replaces {
                 store.drop_note(DONE, other);
             }
@@ -496,11 +500,11 @@ pub(super) fn settle(store: &Locked, id: &str) {
     let Some(change) = read(store, OPEN, id) else {
         return;
     };
-    // A drive can come back, or a program let go of a file.
-    let texts = change.texts.iter().filter(|text| !gone(&text.path));
-    if texts
-        .map(|text| settle_beside(store, &text.path))
-        .any(|settled| settled.is_err())
+    // A missing name can mean Undo stopped with someone else's save set aside.
+    if change
+        .texts
+        .iter()
+        .any(|text| settle_beside(store, &text.path).is_err())
     {
         return;
     }
@@ -661,7 +665,7 @@ pub(super) fn write(
     let written = named.and_then(|()| change.place(pdfs, &mut placed)).and_then(|()| {
         ready.into_iter().enumerate().try_for_each(|(at, one)| {
             change.stands_so_far(at)?;
-            publish(one, cancel)
+            publish(one, &change.texts[at], cancel)
         })
     });
     let Err(error) = written else {
@@ -751,7 +755,7 @@ fn earlier_additions(store: &Proposals, edit: &Edit) -> Vec<String> {
 }
 
 /// A text on the disk, to take its place with one rename.
-type Ready = (Target, Option<String>, Fingerprint, StoredFile);
+type Ready = (Target, Option<String>, StoredFile);
 
 /// Everything `edits` write, on the disk already, with what they replace kept
 /// first. Shows too that every folder can be written to.
@@ -785,13 +789,13 @@ fn stage(
         }
         let next = print(&after);
         let previous = before.as_deref().map(print);
-        let staged = if let Some(previous) = &previous {
-            settle_beside(store, &target.path)?;
-            staged(&target.path, after.as_bytes(), previous, &next)?
+        settle_beside(store, &target.resolved)?;
+        let (staged, file) = if let Some(previous) = &previous {
+            let staged = staged(&target.path, after.as_bytes(), previous, &next)?;
+            (staged, identity(&target.resolved))
         } else {
-            AtomicFile::new(&target.path, after.as_bytes())
-                .and_then(AtomicFile::stored)
-                .map_err(|_| WriteProblem::NotWritten)?
+            let (staged, file) = stage_creation(&target.resolved, &after, &next)?;
+            (staged, Some(file))
         };
         let kept = before
             .as_ref()
@@ -800,24 +804,22 @@ fn stage(
         change.texts.push(Text {
             path: target.resolved.clone(),
             before: kept.transpose()?,
-            after: next.clone(),
-            file: identity(&target.resolved),
+            after: next,
+            file,
         });
-        ready.push((target, before, next, staged));
+        ready.push((target, before, staged));
     }
     Ok(ready)
 }
 
-fn publish((target, before, after, staged): Ready, cancel: &Cancellation) -> Result<(), WriteError> {
+fn publish((target, before, staged): Ready, text: &Text, cancel: &Cancellation) -> Result<(), WriteError> {
     let Some(before) = before else {
         super::cancelled(cancel)?;
-        return staged.create().map_err(|error| match error.kind() {
-            std::io::ErrorKind::AlreadyExists => WriteProblem::Changed.into(),
-            _ => WriteProblem::NotWritten.into(),
-        });
+        let id = text.file.as_ref().ok_or(WriteProblem::NotWritten)?;
+        return publish_creation(&text.path, staged, &text.after, id);
     };
     bib::check_write(&target, &before, cancel)?;
-    replace(&target.path, staged, &print(&before), &after)
+    replace(&target.path, staged, &print(&before), &text.after)
 }
 
 impl Change {
@@ -1240,6 +1242,71 @@ pub(super) mod tests {
     const LIST: &str = "@book{fen,title={Clouds}}\n";
     const MERGED: &str = "@book{fen,title={Clouds}}\n@book{fena,title={Mist}}\n";
     const TEXTS: [&str; 2] = ["first.md", "second.md"];
+
+    fn extract(path: &Path) -> Plan {
+        let mut plan = Plan::edit(&Target::real(path), "", LIST);
+        plan.edits[0].before = None;
+        plan
+    }
+
+    #[test]
+    fn extract_never_claims_an_identical_file_that_got_the_name_first() {
+        for stop in [false, true] {
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().canonicalize().unwrap().join("out.bib");
+            let store = Proposals::beside(&path.with_file_name("settings.json"));
+            let lock = store.lock().unwrap();
+            let check = || {
+                std::fs::write(&path, LIST).unwrap();
+                if stop {
+                    panic!("Ibis stops before publication");
+                }
+                Ok(())
+            };
+            let save = || write(&lock, extract(&path), |_| Ok(()), check, &Cancellation::default());
+            if stop {
+                assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(save)).is_err());
+                assert_eq!(store.notes(OPEN).len(), 1);
+            } else {
+                assert_eq!(save().unwrap_err().kind(), WriteProblem::Changed);
+            }
+            drop(lock);
+            store.settle();
+            assert!(store.notes(OPEN).is_empty());
+            assert!(offers(&store).is_empty());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), LIST);
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_stopped_extract_undo_restores_the_save_it_moved_aside() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().canonicalize().unwrap().join("out.bib");
+        let store = Proposals::beside(&path.with_file_name("settings.json"));
+        let token = write(
+            &store.lock().unwrap(),
+            extract(&path),
+            |_| Ok(()),
+            || Ok(()),
+            &Cancellation::default(),
+        )
+        .unwrap();
+        let begun = stopped_undo(&store, &path, &token);
+        let text = &begun.undo.texts[0];
+        let aside = crate::logbook::file::removal_path(&path, text.file.as_ref().unwrap(), &text.after).unwrap();
+        // Another writer saves after the last check. Undo stops after the rename.
+        std::fs::rename(&path, path.with_extension("original")).unwrap();
+        std::fs::write(&path, MERGED).unwrap();
+        ibis_os::atomic_file::rename_free(&path, &aside).unwrap();
+        for _ in 0..2 {
+            store.settle();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), MERGED);
+            assert!(!aside.exists());
+            assert!(store.notes(OPEN).is_empty());
+            assert!(offers(&store).is_empty());
+        }
+    }
 
     /// A merge into a list and two texts, stopped after some of its files.
     struct Stopped {

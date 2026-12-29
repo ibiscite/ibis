@@ -4,6 +4,7 @@ use super::{Carrier, Document, Edit, Move, Now, Order, Review, Seen, Step, Text,
 use crate::write::{self, Locked, Proposals, Target, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
 use ibis_sources::bibtex_edit::{BibFile, EditProblem, Name, Piece};
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
@@ -58,17 +59,8 @@ pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Ste
     };
     if let Some(text) = before {
         let old = List::read(text)?;
-        // A permutation of keys on the same works would silently redirect citations.
-        for (a, b) in old.pieces.iter().zip(&new.pieces) {
-            if let (Name::Key(from), Name::Key(to)) = (&a.name, &b.name)
-                && from != to
-                && old.file.defines(to)
-                && new.file.defines(from)
-                && let Ok(entry) = old.file.entry(from)
-                && entry.rekeyed(a.text, to) == b.text
-            {
-                return Err(WriteProblem::Changed.into());
-            }
+        if swapped(&old.file, &new.file) {
+            return Err(WriteProblem::Changed.into());
         }
         if let Some(edits) = edits(&old, &new).filter(|edits| !edits.is_empty()) {
             let moves: Vec<_> = edits.iter().map(|edit| Move { edit, back: false }).collect();
@@ -87,6 +79,18 @@ pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Ste
         needs: Vec::new(),
     });
     Ok(step)
+}
+
+/// A surviving key must not take over another surviving key's work.
+/// Compare only bodies that changed hands, wherever they stand in the file.
+fn swapped(old: &BibFile<'_>, new: &BibFile<'_>) -> bool {
+    let by_key: HashMap<_, _> = old.entries().iter().map(|e| (&e.key, e)).collect();
+    let mut changed = new.entries().iter().filter_map(|entry| {
+        let was = by_key.get(&entry.key)?;
+        (was.text() != entry.text()).then_some((*was, entry))
+    });
+    let bodies: HashSet<_> = changed.clone().map(|(was, _)| was.rekeyed(was.text(), "")).collect();
+    changed.any(|(_, entry)| bodies.contains(&entry.rekeyed(entry.text(), "")))
 }
 
 fn print(text: &str) -> Fingerprint {
@@ -108,7 +112,6 @@ fn string(spot: &str) -> Option<&str> {
 /// Match surviving names in order. A name present on both sides but out of
 /// order means a sort. Between matches an entry can change its name.
 fn edits(old: &List<'_>, new: &List<'_>) -> Option<Vec<Edit>> {
-    use std::collections::HashSet;
     let names = |list: &List<'_>| list.pieces.iter().map(spot).collect::<HashSet<_>>();
     let (before, after) = (names(old), names(new));
     let mut edits = Vec::new();
@@ -248,7 +251,7 @@ impl<'a> List<'a> {
     }
 
     fn unique(&self) -> Result<(), WriteError> {
-        let mut keys = std::collections::HashMap::new();
+        let mut keys = HashMap::new();
         let aliases = self.aliases.as_ref().ok_or(WriteProblem::Changed)?;
         for entry in self.file.entries() {
             if keys.insert(entry.key.to_lowercase(), &entry.key).is_some() || self.file.key_shared(&entry.key) {
@@ -362,6 +365,40 @@ impl<'a> List<'a> {
         }
     }
 
+    /// A removed child cannot safely come back if the name it relied on
+    /// belongs to someone else now. A child can itself be a parent.
+    fn spots(&self, edits: &[Edit]) -> Vec<Now> {
+        let mut now: Vec<_> = edits.iter().map(|edit| self.now(edit)).collect();
+        let mut changed: Vec<_> = edits
+            .iter()
+            .zip(&now)
+            .filter(|(_, state)| **state == Now::Changed)
+            .map(|(edit, _)| edit)
+            .collect();
+        while let Some(parent) = changed.pop() {
+            let mut lost = names(&parent.before);
+            if parent.after.is_none() && lost.is_empty() {
+                let name =
+                    string(&parent.spot).map_or_else(|| Name::Key(parent.spot.clone()), |s| Name::Macro(s.into()));
+                lost.push(name);
+            }
+            if lost.is_empty() {
+                continue;
+            }
+            for (edit, state) in edits.iter().zip(&mut now) {
+                if *state != Now::After || edit.before.is_none() {
+                    continue;
+                }
+                let restored = words(&edit.before).ok().and_then(|text| BibFile::for_adding(text).ok());
+                if restored.is_none_or(|file| lost.iter().any(|name| file.needs(name).is_some())) {
+                    *state = Now::Changed;
+                    changed.push(edit);
+                }
+            }
+        }
+        now
+    }
+
     fn anchor(&self, at: Option<&str>) -> Option<usize> {
         let Some(at) = at else { return Some(0) };
         let mut end = 0;
@@ -427,6 +464,13 @@ fn apply(list: &str, moves: &[Move<'_>]) -> Result<String, WriteError> {
         let (from, to) = sides(edit, back);
         if from.is_none() {
             let new = words(to)?;
+            if !back
+                && names(to)
+                    .iter()
+                    .any(|name| matches!(name, Name::Key(key) if !read.file.key_unused(key)))
+            {
+                return Err(WriteProblem::Changed.into());
+            }
             if back && let Some(at) = read.anchor(edit.at.as_deref()) {
                 places.push((at..at, new));
             } else {
@@ -509,7 +553,7 @@ impl Carrier for Bib<'_> {
         let text = write::bib::read(self.0)?;
         let list = List::read(&text)?;
         Ok(Seen {
-            now: step.edits.iter().map(|edit| list.now(edit)).collect(),
+            now: list.spots(&step.edits),
             marked: print(&text) == step.mark,
         })
     }

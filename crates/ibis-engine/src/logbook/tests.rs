@@ -125,6 +125,51 @@ fn a_spot_changed_at_the_last_moment_stops_the_whole_step() {
 }
 
 #[test]
+fn an_append_cannot_supply_another_writers_missing_parent() {
+    const CHILD: &str = "\n@inbook{leaf,crossref={lantern}}\n";
+    let tried = a_bib();
+    let theirs = (tried.all)() + CHILD;
+    laws::when(tried.step.document.file().unwrap(), "carry", |path| {
+        std::fs::write(path, std::fs::read_to_string(path).unwrap() + CHILD).unwrap();
+    });
+    assert!(tried.make().is_err());
+    assert_eq!((tried.all)(), theirs);
+}
+
+#[test]
+fn undo_cannot_restore_a_chapter_under_someone_elses_parent() {
+    let mut tried = a_bib();
+    let path = tried.step.document.file().unwrap().to_owned();
+    let independent = "@book{elm,title={Leaves}}";
+    let before = format!("@book{{oak,title={{Trees}}}}\n@inbook{{leaf,crossref={{oak}}}}\n{independent}\n");
+    std::fs::write(&path, &before).unwrap();
+    tried.step = bib::step(&path, Some(&before), "").unwrap();
+    let id = tried.make().unwrap();
+    let theirs = "@book{oak,title={Rocks}}\n";
+    std::fs::write(&path, theirs).unwrap();
+    assert_eq!(tried.undo(&id).unwrap(), ["oak", "leaf"]);
+    let text = (tried.all)();
+    assert!(text.contains(theirs) && text.contains(independent), "{text}");
+    assert!(!text.contains("leaf") && !text.contains("Trees"), "{text}");
+}
+
+#[test]
+fn a_new_string_cannot_hide_a_swap_of_two_keys() {
+    let mut tried = a_bib();
+    let path = tried.step.document.file().unwrap().to_owned();
+    let before = "@book{a,title={Trees}}\n@book{b,title={Rocks}}\n";
+    let after = "@string{x={X}}\n@book{b,title={Trees}}\n@book{a,title={Rocks}}\n";
+    std::fs::write(&path, before).unwrap();
+    std::fs::write(path.with_file_name("draft.tex"), r"\cite{a}").unwrap();
+    let made = bib::step(&path, Some(before), after).and_then(|step| {
+        tried.step = step;
+        tried.make()
+    });
+    assert!(made.is_err());
+    assert_eq!((tried.all)(), before);
+}
+
+#[test]
 fn an_ibis_that_does_not_know_the_record_changes_nothing() {
     let tried = a_bib();
     let id = tried.make().unwrap();
