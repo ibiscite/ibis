@@ -65,7 +65,7 @@ pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions, fixes,
 };
-pub(crate) use review::{identifiers, initials_of, names, open_access, open_access_checks, unpaywall_ready};
+pub(crate) use review::{identifiers, names, open_access, open_access_checks, unpaywall_ready};
 pub use university::CopyOptions;
 
 /// Today where the person is.
@@ -565,7 +565,7 @@ pub(crate) fn lookup_record(
     identifier: &ibis_core::identifier::Identifier,
     cancel: &Cancellation,
 ) -> Result<Value, EngineError> {
-    let record = lookup_input::identified(engine, identifier.clone(), cancel)?;
+    let record = engine.online_http(cancel)?.identified(identifier.clone(), cancel)?;
     cancel.check()?;
     Ok(record)
 }

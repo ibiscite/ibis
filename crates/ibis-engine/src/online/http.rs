@@ -94,7 +94,7 @@ fn spacing(url: &Url) -> Duration {
 #[derive(Clone)]
 pub(crate) struct Http {
     agent: Agent,
-    cancel: crate::Cancellation,
+    pub(super) cancel: crate::Cancellation,
     providers: Arc<Providers>,
     deadline: Option<Instant>,
     /// The services switched on for this request; [`Http::endpoint`] refuses the rest.

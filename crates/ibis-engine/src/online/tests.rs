@@ -2058,6 +2058,12 @@ fn chosen_doi_discloses_the_redirect_fallback() {
     use ibis_core::contract::Language;
     let line = say_sent(Language::English, "picker-online-sends", "10.5555/other-registry", &[]).unwrap();
     assert!(line.contains("Crossref") && line.contains("OpenAlex"), "{line}");
+    let long = format!("https://example.org/{}/tail", "a".repeat(320));
+    assert!(
+        say_sent(Language::English, "picker-online-sends", &long, &[])
+            .unwrap()
+            .contains(&long)
+    );
     for (text, hosts) in [
         (
             "github:invented/lantern",
@@ -2089,8 +2095,8 @@ fn review_online_close_references_still_offer_the_paper() {
             "10.5555/beacon",
             false,
         ),
-        ("Fen et al. (2025). Invented beacon study.", "10.5555/beacon", false),
-        ("Fen, R. et al. (2025). Invented beacon study.", "10.5555/beacon", false),
+        ("Fen et al. (2025). Invented beacon study.", "10.5555/beacon", true),
+        ("Fen, R. et al. (2025). Invented beacon study.", "10.5555/beacon", true),
         (
             "Lantern and Beacon Group (2025). Invented harbour. doi:10.5555/group",
             "10.5555/group",
@@ -2255,6 +2261,7 @@ fn lookup_disclosure_covers_the_actual_destinations_and_values_including_fallbac
         ("arxiv:2601.00005v2", 1),
         ("arxiv:2601.00123", 2),
         ("grant:AB-420 in:Hidden", 2),
+        ("Fen, R. (2025). Invented beacon study. Invented Signals, 3, 1-9.", 2),
         ("https://pmc.ncbi.nlm.nih.gov/articles/PMC7123456/pdf/Hidden.pdf", 1),
         ("Fen, R. (2025). The invented beacon trial. doi:10.5555/beacon", 1),
     ] {
@@ -2262,21 +2269,45 @@ fn lookup_disclosure_covers_the_actual_destinations_and_values_including_fallbac
         let _ = engine.dispatch(Method::Lookup, &json!({"identifier":input}), &Cancellation::default());
         let sent = std::mem::take(&mut *http.sent.lock().unwrap());
         assert_eq!(sent.len(), count, "{input}: {sent:?}");
+        let shown = say_sent(
+            ibis_core::contract::Language::English,
+            "picker-online-sends",
+            input,
+            &[],
+        )
+        .unwrap();
+        assert!(shown.contains(&query), "{shown}");
+        let mut recipients = to.split(|step| matches!(step, To::ReturnedDoi));
+        let mut to = recipients.next().unwrap();
         for url in sent {
+            let returned = url.path() == "/10.5555/beacon" && !input.contains("10.5555/beacon");
+            if returned {
+                assert!(shown.contains("DOI found there"), "{shown}");
+                to = recipients.next().unwrap();
+            }
             let host = url.host_str().unwrap();
             assert!(
                 to.iter().any(|recipient| match recipient {
                     To::Host(name) => name == host,
                     To::Service(id) => catalogues().any(|c| c.id == *id && c.hosts.contains(&host)),
-                    To::Configured(..) => false,
+                    To::Configured(..) | To::ReturnedDoi => false,
                 }),
                 "{input}: {host}"
             );
-            let decoded = ibis_core::identifier::percent_decode(url.as_str());
-            assert!(!decoded.contains("Hidden"));
+            let value = url
+                .query_pairs()
+                .find_map(|(key, value)| {
+                    matches!(&*key, "id" | "id_list" | "filter" | "bibkeys" | "query.bibliographic").then_some(value)
+                })
+                .unwrap_or_else(|| ibis_core::identifier::percent_decode(url.path().trim_start_matches('/')));
+            let value = value
+                .trim_start_matches("works/https://doi.org/")
+                .trim_start_matches("ISBN:")
+                .trim_start_matches("isbn:");
+            assert!(!url.as_str().contains("Hidden"));
             assert!(
-                query.split(", ").any(|q| decoded.contains(q.trim_start_matches("PMC"))),
-                "{query}: {decoded}"
+                returned || query.split(", ").any(|q| q.trim_start_matches("PMC") == value),
+                "{query}: {value}"
             );
         }
     }

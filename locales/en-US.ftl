@@ -2388,6 +2388,7 @@ picker-see-all =
        *[other] See all { $count }
     }
 picker-online-enable-lookup = Turn On and Look Up
+picker-returned-doi = { $services } and may send the DOI found there to { $registries }
 picker-online-sends = Looking it up online sends “{ $query }” to { $to }.
 picker-online-longer = { $start }… and { $count } more characters
 # A search result's flag from the last online check, shown as a card while the row is selected.

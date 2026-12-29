@@ -37,8 +37,7 @@ pub(crate) fn validate_endpoint(address: &str, owner: OnlineService) -> Result<(
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"/-._~".contains(&b))
         || url.as_str().trim_end_matches('/') != address.trim_end_matches('/')
-        || super::super::catalogues()
-            .any(|source| source.hosts.contains(&host) && source.switch() != Some(owner))
+        || super::super::catalogues().any(|source| source.hosts.contains(&host) && source.switch() != Some(owner))
     {
         return Err(input());
     }
