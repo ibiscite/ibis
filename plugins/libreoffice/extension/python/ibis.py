@@ -368,15 +368,15 @@ def working(document, title):
         bar.end()
 
 
-def edit(command, *args, document=None):
+def edit(command, *args, document=None, correcting=False):
     """Whether the command went through."""
     try:
-        return edit_document(command, *args, document=document)
+        return edit_document(command, *args, document=document, correcting=correcting)
     except DisposedException:
         return False
 
 
-def edit_document(command, *args, document=None):
+def edit_document(command, *args, document=None, correcting=False):
     if document is None:
         document = writer_document()
     ibis = ibis_command()
@@ -389,7 +389,8 @@ def edit_document(command, *args, document=None):
     if ibis is None:
         say(WORDS["no-ibis"])
         return False
-    title = WORDS["step-" + ("refresh" if command == "restore" else command)]
+    step_name = "change" if correcting else "refresh" if command == "restore" else command
+    title = WORDS["step-" + step_name]
     with working(document, title) as moved:
         writer = Writer(document, live=True)
         with writer.still():
@@ -421,6 +422,8 @@ def edit_document(command, *args, document=None):
     if failed:
         say(failed["message"] if isinstance(failed, dict) else WORDS.get(failed, WORDS["failed"]))
         return False
+    if command == "change":
+        return done.get("correction")
     # All of it in one message: each names something else to settle.
     told = [done["told"]] if done.get("told") else []
     if done.get("warning"):
@@ -480,9 +483,11 @@ def insert(*args, opening=None):
         edit("insert", token)
         return
     document = writer_document()
-    saved = saved_document(document)
-    if active_model(document) and front.opening == (opening, document.RuntimeUID, saved):
-        edit("insert", token, document=document)
+    if not active_model(document) or not front.opening:
+        return
+    expected, model, saved, correcting = front.opening
+    if opening == expected and document.RuntimeUID == model and saved_document(document) == saved:
+        edit("insert", token, document=document, correcting=correcting)
 
 
 def add_bibliography(*_):
@@ -491,11 +496,10 @@ def add_bibliography(*_):
 
 # Opens the picker on the citation at the cursor; its Enter comes back through `insert`.
 def change_citation(*_):
-    if edit("change"):
-        watch_front(XSCRIPTCONTEXT.getComponentContext(), writer_document()).opening = None  # noqa: F821
-        open_picker()
-        return True
-    return False
+    document = writer_document()
+    correction = edit("change", document=document)
+    if correction and document and correction["document"] == document.RuntimeUID:
+        launch(document, correction)
 
 
 # The person's own words for an entry, or leaving it out.
@@ -587,7 +591,7 @@ def save_for_word(*_):
 
 
 def active_model(document):
-    """The active Writer model has a runtime identity even before its first save."""
+    """Bind even an untitled paper to the same open Writer model."""
     try:
         frame = XSCRIPTCONTEXT.getDesktop().getActiveFrame()  # noqa: F821
         controller = frame.getController() if frame else None
@@ -597,9 +601,9 @@ def active_model(document):
 
 
 def saved_document(document):
-    """Never infer a file from a title or the only window left open."""
+    """Only a saved local file can supply a history scope."""
     try:
-        if not active_model(document) or not document.hasLocation():
+        if not document.hasLocation():
             return None
         location = urlsplit(document.getLocation())
         if (location.scheme != "file" or location.netloc or location.query or location.fragment
@@ -621,31 +625,39 @@ def add_citation(*_):
     if document is None:
         say(WORDS["open-first"])
         return
-    # In a citation, the paper chosen takes its place. One Ibis can't read gets a new one after it.
-    if Writer(document, live=True).on_citation() and change_citation():
+    # An unreadable or changed field must never turn into an insertion.
+    if Writer(document, live=True).on_citation():
+        change_citation()
         return
+    launch(document)
+
+
+def launch(document, correction=None):
     front = watch_front(XSCRIPTCONTEXT.getComponentContext(), document)  # noqa: F821
     front.opening = None
-    saved = saved_document(document)
-    if active_model(document):
-        token = secrets.token_hex(16)
-        front.document = document.RuntimeUID
-        front.opening = (token, front.document, saved)
-        properties = read_prefs(document.getDocumentProperties().getUserDefinedProperties())
-        open_picker({"token": token, "document": saved, "properties": properties})
-    else:
+    if not active_model(document):
         say(WORDS["open-first"])
+        return
+    saved = saved_document(document)
+    token = secrets.token_hex(16)
+    front.document = document.RuntimeUID
+    front.opening = (token, front.document, saved, correction is not None)
+    properties = read_prefs(document.getDocumentProperties().getUserDefinedProperties())
+    opening = {"token": token, "document": saved, "properties": properties}
+    if correction:
+        opening["correction"] = correction
+    open_picker(opening)
 
 
-def open_picker(opening=None):
+def open_picker(opening):
     ibis = ibis_command()
     if ibis is None:
         say(WORDS["no-ibis"])
         return
     try:
-        command = [ibis, "libreoffice", "open"] if opening else [ibis, "toggle"]
-        source = {"input": json.dumps(opening).encode()} if opening else {"stdin": subprocess.DEVNULL}
-        opened = subprocess.run(command, **source, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        command = [ibis, "libreoffice", "open"]
+        opened = subprocess.run(command, input=json.dumps(opening, ensure_ascii=False).encode(),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 timeout=15, **hidden()).returncode == 0
     except subprocess.TimeoutExpired:
         opened = True

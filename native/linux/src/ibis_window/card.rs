@@ -132,7 +132,6 @@ impl Sheet {
         view.add_top_bar(&header);
         view.set_content(Some(&body));
         dialog.set_child(Some(&view));
-        dialog.set_default_widget(Some(&apply));
         // While the engine answers the card can't close, and only Cancel does something.
         for part in [body.upcast_ref::<gtk::Widget>(), main.upcast_ref()] {
             dialog
@@ -362,6 +361,10 @@ impl Sheet {
         while let Some(widget) = self.actions.first_child() {
             self.actions.remove(&widget);
         }
+        // A review can have only Cancel when everything is already in the project.
+        let main = card.buttons.iter().any(|button| button.role == CardRole::Main);
+        self.apply.set_visible(main);
+        self.dialog.set_default_widget(main.then_some(&self.apply));
         for shown in card.buttons {
             match shown.role {
                 CardRole::Main => {
@@ -480,6 +483,14 @@ mod tests {
         };
         home.show_card(card.clone());
         let sheet = home.library.card.borrow().clone().unwrap();
+        let mut unchanged = card.clone();
+        unchanged.buttons.retain(|button| button.role != CardRole::Main);
+        home.show_card(unchanged);
+        assert!(!sheet.apply.is_visible());
+        assert!(sheet.dialog.default_widget().is_none());
+        home.show_card(card.clone());
+        assert!(sheet.apply.is_visible());
+        assert_eq!(sheet.dialog.default_widget(), Some(sheet.apply.clone().upcast()));
         assert_eq!(sheet.rows.n_items(), 5002);
         let row = |i| sheet.rows.item(i).and_downcast::<glib::BoxedAnyObject>().unwrap();
         let last = row(5000);

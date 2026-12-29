@@ -11,6 +11,23 @@ internal readonly record struct PickerGuard(ulong Value)
     internal bool Matches(long turn, uint sequence) => Capture(turn, sequence) == this;
 }
 
+// The Windows drag can finish before the engine answers. A reply can fill
+// only the data package of the gesture that requested it.
+internal sealed class PickerDragSource(Func<PickerDragResult, bool> fill)
+{
+    private readonly TaskCompletionSource<bool> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task<bool> Ready => ready.Task;
+    internal string Provider { get; } = Guid.NewGuid().ToString("N");
+
+    internal bool Supply(PickerTaskDrag drag)
+    {
+        if (Provider != drag.Provider || Ready.IsCompleted) return false;
+        bool filled = false;
+        try { return filled = fill(drag.Content); }
+        finally { ready.TrySetResult(filled); }
+    }
+}
+
 // One per engine connection, across openings. Claim an id before any await.
 // A failed operation spends the id too. A lost delivery answer is never a retry.
 internal sealed class PickerTasks
@@ -42,6 +59,7 @@ internal sealed class PickerTasks
 internal sealed record PickerOperations(
     Func<PickerHandOver, PickerGuard, Task<PickerOutcomeDelivered>> Deliver,
     Func<PickerTaskCopy, PickerGuard, Task<bool>> Copy,
+    Func<PickerTaskDrag, bool> Drag,
     Func<PickerCapture, PickerGuard?, Task<string?>> Capture,
     Func<PickerTaskOpen, Task<bool>> Open,
     Func<string, bool> Reveal,
@@ -87,8 +105,7 @@ internal sealed record PickerOperations(
             case PickerTaskHelp: Help(); break;
             case PickerTaskClose: Close(); break;
             case PickerTaskChosen chosen: return Finished(Chosen(chosen.Works));
-            // No Windows caller has promised a drag provider.
-            case PickerTaskDrag: return new PickerOutcomeFailed();
+            case PickerTaskDrag drag: return Finished(Drag(drag));
             default: throw new InvalidDataException(nameof(news.Task));
         }
         return new PickerOutcomeDone();

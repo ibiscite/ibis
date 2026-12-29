@@ -15,17 +15,24 @@ import unohelper
 from com.sun.star.lang import XServiceInfo
 from com.sun.star.task import XJob
 from ibis_build import FORMATS, WORDS
-from ibis_session import Lent, message_box, once, run
+from ibis_session import Lent, message_box, once, remember_list, run, update_list, watch_front
 from ibis_writer import Writer, from_word, has_marks, says_marks
 
 NAME = "org.ibiscite.ibis.Files"
+notices = {}  # Tell the person only after Writer has saved the file.
 lent = {}  # What each document has lent to the file being saved, by the document's id.
 
 
 def shown(context, document):
     # A second window comes later, and what was pasted meanwhile can wait for a command.
-    if document.isReadonly() or document.getUndoManager().isUndoPossible() or not from_word(document):
+    if document.isReadonly() or document.getUndoManager().isUndoPossible():
         return
+    if not from_word(document):
+        if remember_list(document):
+            # Even without a menu command, retire the fingerprints on unload.
+            watch_front(context, document)
+        return
+    watch_front(context, document)
     # Opening is no change of the person's to save or undo.
     modified = document.isModified()
     _, failed = run(Writer(document), "to-writer")
@@ -36,9 +43,31 @@ def shown(context, document):
     document.setModified(modified)
     if failed:
         message_box(context, document, WORDS["file-kept"])
+    else:
+        # Conversion restored the fields, but did not refresh the list.
+        remember_list(document)
+
+
+def before_save(context, document):
+    # An unreadable document must not stop the save or its Word conversion.
+    try:
+        reason = update_list(document)
+    except Exception:
+        reason = "save-stale"
+    if reason:
+        notices[document.RuntimeUID] = reason
+    else:
+        notices.pop(document.RuntimeUID, None)
+
+
+def report_save(context, document):
+    reason = notices.pop(document.RuntimeUID, None)
+    if reason and once(document, reason):
+        message_box(context, document, WORDS[reason])
 
 
 def saving(context, document):
+    before_save(context, document)
     if format_of(document) == "word" and says_marks(document):
         held = lent[document.RuntimeUID] = Lent(document)
         # Writer writes the file now whatever happened, over the last one that was live.
@@ -82,7 +111,10 @@ def keep(document, losing):
 
 def saved(context, document, modified=False):
     held = lent.pop(document.RuntimeUID, None)
+    if modified:
+        notices.pop(document.RuntimeUID, None)
     if held is None:
+        report_save(context, document)
         # Said when the person chose the format too, but not for a file that came in it.
         if not modified and format_of(document) is None and has_marks(document) and once(document, "format-plain"):
             message_box(context, document, WORDS["format-plain"])
@@ -94,9 +126,11 @@ def saved(context, document, modified=False):
         message_box(context, document, WORDS["word-plain" if held.failed else "word-held"] + beside)
     elif unfinished:
         message_box(context, document, WORDS["unfinished"])
+    report_save(context, document)
 
 
 def saved_as(context, document):
+    report_save(context, document)
     # Only now is the new format known, so the file is written once more.
     kept = format_of(document)
     if kept == "word" and says_marks(document):
@@ -120,6 +154,7 @@ def format_of(document):
 EVENTS = {
     "OnViewCreated": shown,
     "OnSave": saving,
+    "OnSaveAs": before_save,
     "OnSaveDone": saved,
     "OnSaveFailed": lambda context, document: saved(context, document, modified=True),
     "OnSaveAsDone": saved_as,

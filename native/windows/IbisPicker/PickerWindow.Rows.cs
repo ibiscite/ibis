@@ -51,6 +51,8 @@ public sealed partial class PickerWindow
         if (!trackedRows.TryAdd(container, this))
             return;
         container.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) => RowDown(container, args)), true);
+        EnableDrag(container, () => rowDown is { Touch: not null } held && held.Row == container.Content
+            ? PlaceOf(held.Row) : null);
         container.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) =>
         {
             var held = rowDown;

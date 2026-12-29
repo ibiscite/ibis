@@ -65,7 +65,7 @@ impl Picker {
         view.present(shortcut);
         self.native(Turn::Discover);
         if self.process.borrow().is_none() {
-            self.start(false);
+            self.start(false, None);
         }
     }
 
@@ -114,7 +114,7 @@ impl Picker {
         // Discovery also finds the libraries already on this computer.
         self.native(Turn::Discover);
         if self.process.borrow().is_none() {
-            self.start(false);
+            self.start(false, None);
         }
         view
     }

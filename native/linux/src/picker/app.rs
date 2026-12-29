@@ -180,14 +180,13 @@ impl PickerApplication {
                     }
                     tray::Action::UndoProjectAppend(append) => {
                         glib::spawn_future_local(async move {
-                            let message =
-                                match engine::system_call(move |stream| stream.undo_project(append.change)).await {
-                                    Ok(result) => result.message,
-                                    Err(message) => message,
-                                };
-                            let notice = gio::Notification::new(&word("picker-native-app"));
-                            notice.set_body(Some(&message));
-                            app.send_notification(Some("project-undo"), &notice);
+                            let result = engine::system_call(move |stream| stream.undo_project(append.change)).await;
+                            let message = if result.is_ok_and(|done| done.undone) {
+                                "picker-online-undone"
+                            } else {
+                                "picker-project-notice"
+                            };
+                            app.send_notification(Some("project-undo"), &project_notification(message));
                         });
                     }
                     tray::Action::DecideProject(request) => {
@@ -195,9 +194,8 @@ impl PickerApplication {
                             match engine::system_call(move |stream| stream.decide_project(&request)).await {
                                 Ok(Some(query)) => system_search::open(query, None),
                                 Ok(None) => {}
-                                Err(message) => {
-                                    let notice = gio::Notification::new(&word("picker-native-app"));
-                                    notice.set_body(Some(&message));
+                                Err(_) => {
+                                    let notice = project_notification("picker-project-notice");
                                     app.send_notification(Some("project-additions"), &notice);
                                 }
                             }
@@ -660,11 +658,11 @@ impl PickerApplication {
                                     }
                                 }
                                 Event::ProjectAdditions { undo, open, notice } => {
-                                    if let Some(notice) = notice.filter(|notice| notice.id > noticed) {
-                                        noticed = notice.id;
-                                        let alert = gio::Notification::new(&word("picker-native-app"));
-                                        alert.set_body(Some(&notice.text));
-                                        app.send_notification(Some("project-additions"), &alert);
+                                    if let Some(message) = project_alert(&mut noticed, notice) {
+                                        app.send_notification(
+                                            Some("project-additions"),
+                                            &project_notification(message),
+                                        );
                                     }
                                     tray::set_project_additions(undo, open);
                                 }
@@ -944,6 +942,13 @@ impl PickerApplication {
         from_shortcut: bool,
         source: Source,
     ) {
+        // The desktop launcher doubles as a shortcut. Read the active
+        // page before either a new or a reused picker takes the focus.
+        let page = if file.is_none() && matches!(source, Source::Desktop) {
+            preview_window::active_page()
+        } else {
+            None
+        };
         let (editor, desktop_query, writer_token) = match source {
             Source::Desktop => (None, None, None),
             Source::Editor(id) => (Some(id), None, None),
@@ -994,18 +999,8 @@ impl PickerApplication {
                         from_shortcut && window.picker.can_suggest_manuscript.get(),
                     );
                 }
-                // When the shortcut is pressed over the reader the page belongs
-                // to the existing session. Capture both targets before moving focus.
-                if from_shortcut
-                    && editor.is_none()
-                    && desktop_query.is_none()
-                    && let Some(page) = preview_window::active_page()
-                    && let Some(at) = window.picker.drawn()
-                {
-                    window.picker.press(at, PickerTouch::Page { page });
-                }
                 window.present(token);
-                window.picker.summoned();
+                window.picker.summoned(page);
             }
             _ => {
                 self.close();
@@ -1098,7 +1093,7 @@ impl PickerApplication {
                 } else {
                     window.present(token);
                 }
-                window.picker.start(true);
+                window.picker.summoned(page);
             }
         }
         if let Some(query) = desktop_query
@@ -1184,4 +1179,37 @@ impl Picker {
             }
         ));
     }
+}
+
+fn project_notification(message: &'static str) -> gio::Notification {
+    let alert = gio::Notification::new(&word("picker-native-app"));
+    alert.set_body(Some(&word(message)));
+    alert
+}
+
+fn project_alert(last: &mut u64, notice: Option<ibis_core::contract::events::ProjectNotice>) -> Option<&'static str> {
+    let notice = notice.filter(|notice| notice.id > *last)?;
+    *last = notice.id;
+    // The full explanation belongs in the project actions, never on a lock screen.
+    Some("picker-project-notice")
+}
+
+#[test]
+fn a_project_alert_keeps_the_clash_inside_ibis() {
+    let markers = [
+        "Invented Harbor",
+        "Invented Lantern",
+        "vale1997",
+        "Island Survey",
+        "coast.bib",
+    ];
+    let notice = ibis_core::contract::events::ProjectNotice {
+        id: 8,
+        text: markers.join(" "),
+    };
+    let mut last = 0;
+    let body = word(project_alert(&mut last, Some(notice.clone())).unwrap());
+    assert!(!body.is_empty());
+    assert!(markers.iter().all(|marker| !body.contains(marker)));
+    assert!(project_alert(&mut last, Some(notice)).is_none());
 }

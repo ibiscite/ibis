@@ -458,13 +458,16 @@ enum WriterBinding {
     #[default]
     Ordinary,
     Unverified,
-    Verified(String),
+    Verified {
+        token: String,
+        correction: Option<Box<crate::Asked>>,
+    },
 }
 
 impl WriterBinding {
     fn token(&self) -> Option<&str> {
         match self {
-            Self::Verified(token) => Some(token),
+            Self::Verified { token, .. } => Some(token),
             _ => None,
         }
     }

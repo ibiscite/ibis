@@ -20,6 +20,8 @@ public sealed partial class PickerWindow
     private void ConfigureScene()
     {
         Results.Choose = ChooseResult;
+        EnableDrag(CitationPreviewButton);
+        EnableDrag(PagePreview);
         Search.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => searchSelectionIsSeeded = false), true);
         TrackFlyout(rowMenu);
         BindButton(MainButton, () => MainButton.Tag as string);

@@ -22,12 +22,12 @@ public sealed partial class PickerWindow
     // PreviewKeyDown sees Backspace before the search box handles text editing.
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key == VirtualKey.Escape)
-            CancelDelivery();
         // While an input method composes, its keys are its own: Enter picks a candidate, arrows move
         // through them, Escape cancels the composition. The picker acts on none of them.
         if (composing || editor?.Composing is true || (int)args.Key == VkProcessKey)
             return;
+        if (args.Key == VirtualKey.Escape)
+            CancelDelivery();
         if (RunKey(args))
             args.Handled = true;
         else if (!PickerKeys.IsModifier(args.Key))

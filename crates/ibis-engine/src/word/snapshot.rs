@@ -89,8 +89,12 @@ impl Snapshot {
     ///
     /// Its number is only its place in the list, which any citation added before it
     /// moves. So of several alike it counts only while the whole list is the same.
-    pub(super) fn find_asked(&self, asked: &crate::Asked) -> Option<DocField> {
+    pub(super) fn find_asked(&self, app: FieldsApp, asked: &crate::Asked) -> Option<DocField> {
         if self.name != asked.document {
+            return None;
+        }
+        let codes = self.fields.iter().map(|field| field.code.as_str());
+        if Field::document_style(app, self.prefs.as_deref(), codes) != asked.style {
             return None;
         }
         if let Some(among) = &asked.among {
@@ -100,7 +104,7 @@ impl Snapshot {
         }
         let mut like = self.like(&asked.code);
         let only = like.next()?;
-        like.next().is_none().then(|| only.clone())
+        (like.next().is_none() && only.code == asked.code).then(|| only.clone())
     }
 
     /// Those that cite the same. A refresh writes a citation's own numbers again.

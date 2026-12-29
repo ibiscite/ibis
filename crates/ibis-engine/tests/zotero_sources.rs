@@ -169,7 +169,7 @@ mod picker {
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
-    use std::time::{Duration, Instant, SystemTime};
+    use std::time::{Duration, Instant};
 
     use ibis_core::contract::{
         events::Event,

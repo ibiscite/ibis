@@ -299,6 +299,105 @@ fn a_click_finishing_after_a_redraw_names_its_own_scene() {
 
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
+fn dragging_from_the_list_and_citation_uses_the_drawing_at_pointer_down() {
+    let PickerWindow { window, picker } = window("PickerDrag");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    picker.draw(Arc::new(scene(1, 2)));
+    window.present();
+    settle();
+    let drag = |widget: &gtk::Widget| {
+        widget
+            .observe_controllers()
+            .iter::<glib::Object>()
+            .filter_map(|c| c.ok()?.downcast::<gtk::GestureDrag>().ok())
+            .find(|c| c.propagation_phase() == gtk::PropagationPhase::Capture)
+            .unwrap()
+    };
+    let list = drag(picker.results.upcast_ref());
+    let row = picker.results.row_at_index(1).unwrap();
+    let y = f64::from(row.compute_bounds(&picker.results).unwrap().y()) + 5.;
+    list.emit_by_name::<()>("drag-begin", &[&5., &y]);
+    picker.draw(Arc::new(scene(2, 1)));
+    list.emit_by_name::<()>("drag-update", &[&1., &1.]);
+    assert!(rx.try_recv().is_err());
+    list.emit_by_name::<()>("drag-update", &[&90., &0.]);
+    list.emit_by_name::<()>("drag-update", &[&110., &0.]);
+    let Ok(Message::Press(PickerPress {
+        scene: 1,
+        what: PickerTouch::Drag {
+            row: Some(1),
+            provider: first,
+        },
+        ..
+    })) = rx.try_recv()
+    else {
+        panic!("a drag must name the row that was there at the start")
+    };
+    list.emit_by_name::<()>("drag-end", &[&110., &0.]);
+    let line = drag(&picker.shelf_home.first_child().unwrap().first_child().unwrap());
+    line.emit_by_name::<()>("drag-begin", &[&5., &5.]);
+    line.emit_by_name::<()>("drag-update", &[&90., &0.]);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            scene: 2,
+            what: PickerTouch::Drag { row: None, provider },
+            ..
+        })) if provider != first
+    ));
+    line.emit_by_name::<()>("drag-end", &[&90., &0.]);
+    assert!(rx.try_recv().is_err());
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn a_reader_page_goes_once_to_the_first_ready_drawing_of_its_own_opening() {
+    let PickerWindow { window, picker } = window("PickerReader");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    picker.draw(Arc::new(scene(6, 1)));
+    window.present();
+    settle();
+    let page = PickerReaderPage {
+        item: invented_row("2026").id,
+        attachment: ibis_core::contract::Fingerprint::of_bytes(b"lantern.pdf"),
+        page: 17,
+        printed: Some("xii".into()),
+        snapshot: ibis_core::contract::Fingerprint::of_bytes(b"lantern library"),
+    };
+    picker.open_with_page(true, false, Some(page.clone()));
+    let Ok(Message::Native(Turn::Open { .. }, request)) = rx.try_recv() else {
+        panic!("the reader must open the picker before sending its page")
+    };
+    picker.begin_opening(9, request);
+    picker.draw(Arc::new(scene(7, 1)));
+    let mut loading = scene(1, 0);
+    loading.opening = 9;
+    loading.searching = true;
+    picker.draw(Arc::new(loading));
+    assert!(rx.try_recv().is_err());
+    for number in [2, 3] {
+        let mut next = scene(number, 1);
+        next.opening = 9;
+        picker.draw(Arc::new(next));
+    }
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            opening: 9,
+            scene: 2,
+            what: PickerTouch::Page { page: sent },
+            ..
+        })) if sent == page
+    ));
+    assert!(rx.try_recv().is_err());
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
 fn typing_and_preedit_survive_a_late_field_assignment() {
     let PickerWindow { window, picker } = window("PickerPreedit");
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -657,4 +756,134 @@ fn a_menu_and_a_paper_keep_focus_and_scroll_when_news_arrives() {
     }
     window.settings().set_gtk_enable_animations(animations);
     window.destroy();
+}
+
+fn focus_x11(window: &impl IsA<gtk::Window>) {
+    use x11rb::{
+        connection::Connection,
+        protocol::xproto::{ConnectionExt, InputFocus},
+    };
+    let id = window
+        .upcast_ref::<gtk::Window>()
+        .surface()
+        .and_downcast::<gdk4_x11::X11Surface>()
+        .unwrap()
+        .xid();
+    let (x, _) = x11rb::connect(None).unwrap();
+    x.set_input_focus(InputFocus::PARENT, id as u32, 0u32)
+        .unwrap()
+        .check()
+        .unwrap();
+    x.flush().unwrap();
+    settle();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable X11 display"]
+fn a_pinned_picker_cannot_paste_after_a_tab_switch() {
+    let PickerWindow { window, picker } = window("PickerTabs");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    picker.delivery.enabled.set(true);
+    let editor = gtk::Window::new();
+    let tabs = gtk::Notebook::new();
+    let first = gtk::Entry::new();
+    let second = gtk::Entry::new();
+    tabs.append_page(&first, Some(&gtk::Label::new(Some("A"))));
+    tabs.append_page(&second, Some(&gtk::Label::new(Some("B"))));
+    editor.set_child(Some(&tabs));
+    editor.present();
+    settle();
+    focus_x11(&editor);
+    picker.delivery.focus.capture(&window, false);
+    assert!(picker.delivery.focus.captured());
+    let mut shown = scene(1, 1);
+    shown.stays = true;
+    picker.draw(Arc::new(shown));
+    window.present();
+    settle();
+    focus_x11(&window);
+    let task = PickerTaskNews {
+        opening: 8,
+        id: DeliveryId::try_from("c".repeat(32)).unwrap(),
+        clipboard_guard: Some(picker.clipboard_changes.get()),
+        task: PickerTask::Deliver {
+            delivery: Box::new(PickerHandOver {
+                action: DeliveryAction::Paste,
+                before: None,
+                text: "(Vale 2026)".into(),
+                html: None,
+                rtf: None,
+                word: None,
+                over: None,
+                give_back: false,
+                reopen: true,
+            }),
+        },
+    };
+    focus_x11(&editor);
+    tabs.set_current_page(Some(1));
+    second.grab_focus();
+    settle();
+    glib::MainContext::default().block_on(picker.task(&task));
+    settle();
+    let done = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|message| match message {
+        Message::Done(done) => Some(done.outcome),
+        _ => None,
+    });
+    let untouched = first.text().is_empty() && second.text().is_empty();
+    editor.destroy();
+    window.destroy();
+    assert!(matches!(
+        done,
+        Some(PickerOutcome::Delivered {
+            effect: DeliveryEffect::Stopped {},
+            ..
+        })
+    ));
+    assert!(untouched);
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable X11 display"]
+fn unicode_return_and_escape_belong_to_the_input_method() {
+    let PickerWindow { window, picker } = window("PickerUnicode");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    let mut shown = scene(1, 1);
+    let mut escape = shown.buttons[0].clone();
+    escape.id = "Close".into();
+    escape.keys[0].key = "Escape".into();
+    shown.buttons.push(escape);
+    picker.draw(Arc::new(shown));
+    window.present();
+    settle();
+    focus_x11(&window);
+    picker.search.grab_focus_without_selecting();
+    picker.enter_text("Abara");
+    for key in ["Escape", "Return"] {
+        assert!(
+            std::process::Command::new("xdotool")
+                .args(["key", "--clearmodifiers", "ctrl+shift+u", "0", "0", "4", "2", key])
+                .status()
+                .unwrap()
+                .success()
+        );
+        settle();
+    }
+    let text = picker.search.text();
+    let buttons = std::iter::from_fn(|| rx.try_recv().ok())
+        .filter(|message| {
+            matches!(
+                message,
+                Message::Press(PickerPress {
+                    what: PickerTouch::Button { .. },
+                    ..
+                })
+            )
+        })
+        .count();
+    window.destroy();
+    assert_eq!(buttons, 0);
+    assert_eq!(text, "AbaraB");
 }

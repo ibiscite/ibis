@@ -1,4 +1,4 @@
-use super::SettingsAct;
+use super::{Focus, SettingsAct};
 use crate::layout_tokens::design;
 use crate::{engine::Process, word};
 use adw::prelude::*;
@@ -54,8 +54,21 @@ pub(super) struct Content {
     status: glib::WeakRef<gtk::Label>,
     revision: Cell<u64>,
     busy: Cell<bool>,
+    focus: Focus,
     /// Zotero asks the person in its own window, so its answer is read once they are back here.
     asked: Cell<bool>,
+}
+
+fn key_menu(label: &str, popover: &gtk::Popover) -> gtk::MenuButton {
+    let name = format!("{} · {label}", word("settings-copy-key"));
+    let menu = gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .tooltip_text(&name)
+        .valign(gtk::Align::Center)
+        .popover(popover)
+        .build();
+    menu.update_property(&[gtk::accessible::Property::Label(&name)]);
+    menu
 }
 
 impl Content {
@@ -85,6 +98,7 @@ impl Content {
             status: status.downgrade(),
             revision: Cell::new(0),
             busy: Cell::new(false),
+            focus: Focus::default(),
             asked: Cell::new(false),
         });
         if let Some(window) = content.host.window.upgrade() {
@@ -133,6 +147,8 @@ impl Content {
                     }
                     search.set_visible(result.search_prompt.is_some());
                     search.set_placeholder_text(result.search_prompt.as_deref());
+                    let focused = content.focus.current(&rows);
+                    content.focus.controls.borrow_mut().clear();
                     while let Some(child) = rows.first_child() {
                         rows.remove(&child);
                     }
@@ -156,6 +172,7 @@ impl Content {
                         }
                         rows.append(&section);
                     }
+                    content.focus.restore(focused);
                 }
                 _ => content.report(Some(&word("picker-native-request-failed"))),
             }
@@ -194,18 +211,14 @@ impl Content {
             copy.connect_clicked(move |button| button.clipboard().set_text(&key));
             let popover = gtk::Popover::new();
             popover.set_child(Some(&copy));
-            card.add_suffix(
-                &gtk::MenuButton::builder()
-                    .icon_name("view-more-symbolic")
-                    .valign(gtk::Align::Center)
-                    .popover(&popover)
-                    .build(),
-            );
+            let menu = key_menu(&row.label, &popover);
+            self.focus.track(&row.id, 0, &menu);
+            card.add_suffix(&menu);
         }
         let mut entry: Option<gtk::Widget> = None;
         // The field says its own label, so it stands alone.
         let mut named = false;
-        for control in row.controls {
+        for (index, control) in row.controls.into_iter().enumerate() {
             match control {
                 Control::Button {
                     label,
@@ -219,6 +232,7 @@ impl Content {
                     } else {
                         let link = gtk::LinkButton::with_label(&url, &label);
                         link.set_valign(gtk::Align::Center);
+                        self.focus.track(&row.id, index + 1, &link);
                         card.add_suffix(&link);
                         card.set_activatable_widget(Some(&link));
                     }
@@ -240,6 +254,7 @@ impl Content {
                             content.perform(action.clone());
                         }
                     });
+                    self.focus.track(&row.id, index + 1, &button);
                     card.add_suffix(&button);
                 }
                 Control::Toggle { on, action } => {
@@ -257,6 +272,7 @@ impl Content {
                             }
                         });
                     }
+                    self.focus.track(&row.id, index + 1, &switch);
                     card.add_suffix(&switch);
                 }
                 Control::Choice { selected, options } => {
@@ -275,6 +291,7 @@ impl Content {
                             content.perform(option.action.clone());
                         }
                     });
+                    self.focus.track(&row.id, index + 1, &choice);
                     card.add_suffix(&choice);
                 }
                 Control::Text {
@@ -434,7 +451,10 @@ impl Content {
             if let Some(file) = response.ok().and_then(crate::local_path) {
                 content.perform(match picker.entry {
                     Some(entry) => Effect::Change {
-                        request: Change::Enter { entry, text: Some(file) },
+                        request: Change::Enter {
+                            entry,
+                            text: Some(file),
+                        },
                         return_to_parent: false,
                     },
                     None => Effect::Navigate {
@@ -460,9 +480,11 @@ impl Content {
         if self.busy.replace(true) {
             return;
         }
-        if let Some(rows) = self.rows.upgrade() {
+        let focused = self.rows.upgrade().and_then(|rows| {
+            let focused = self.focus.current(&rows);
             rows.set_sensitive(false);
-        }
+            focused
+        });
         let content = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
@@ -474,6 +496,9 @@ impl Content {
             content.busy.set(false);
             if let Some(rows) = content.rows.upgrade() {
                 rows.set_sensitive(true);
+                if rows.root().is_some_and(|root| root.focus().is_none()) {
+                    content.focus.restore(focused);
+                }
             }
             match result {
                 Ok(Ok(notice)) => {
@@ -498,4 +523,39 @@ impl Content {
 
 fn launch(uri: &str) {
     let _ = gio::AppInfo::launch_default_for_uri(uri, None::<&gio::AppLaunchContext>);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn detail_reply_keeps_focus_and_names_the_key_menu() {
+        adw::init().unwrap();
+        let rows = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let window = gtk::Window::builder().child(&rows).build();
+        let menu = key_menu("Invented service", &gtk::Popover::new());
+        assert!(gtk::test_accessible_has_property(&menu, gtk::AccessibleProperty::Label));
+        rows.append(&menu);
+        let focus = Focus::default();
+        let first = gtk::Switch::new();
+        rows.append(&first);
+        focus.track("service", 1, &first);
+        window.present();
+        assert!(first.grab_focus());
+        let selected = focus.current(&rows);
+        rows.set_sensitive(false);
+        rows.set_sensitive(true);
+        focus.restore(selected);
+        let selected = focus.current(&rows);
+        focus.controls.borrow_mut().clear();
+        rows.remove(&first);
+        let next = gtk::Switch::new();
+        rows.append(&next);
+        focus.track("service", 1, &next);
+        focus.restore(selected);
+        assert_eq!(rows.root().unwrap().focus(), Some(next.upcast()));
+        window.close();
+    }
 }

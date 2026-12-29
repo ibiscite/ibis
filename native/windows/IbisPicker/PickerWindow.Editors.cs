@@ -48,7 +48,8 @@ public sealed partial class PickerWindow
                         if (project.Notice is { } notice && notice.Id > noticed)
                         {
                             noticed = notice.Id;
-                            icon.Notify(notice.Text);
+                            // The full explanation names works and files. Keep it in Ibis.
+                            icon.Notify(SettingsDeclaration.Text("picker-project-notice"));
                         }
                     }
                     if (change is EventUpdate update)

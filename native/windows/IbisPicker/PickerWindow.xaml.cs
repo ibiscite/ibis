@@ -225,9 +225,9 @@ public sealed partial class PickerWindow : Window
                     is SystemActionResultText result && !closing.IsCancellationRequested)
                     await ShowReference(client, result.Text);
             }
-            catch (PickerRequestException refusal)
+            catch (PickerRequestException)
             {
-                notificationArea?.Notify(refusal.Error.Text);
+                notificationArea?.Notify(SettingsDeclaration.Text("requestFailed"));
             }
         });
     }
@@ -250,6 +250,9 @@ public sealed partial class PickerWindow : Window
         string? problem = null;
         NativeCapture? captured = capture;
         string? editor = editorRequest;
+        var reader = summoned && demo is null && editor is null && writerToken is null
+            ? previewWindows.FirstOrDefault(w => WinRT.Interop.WindowNative.GetWindowHandle(w) == targetWindow) : null;
+        var page = reader?.ReaderPage;
         long source = libraryRevision;
         opening = true;
         try
@@ -315,8 +318,9 @@ public sealed partial class PickerWindow : Window
             ConfirmOpening(opened);
             if (summoned && demo is null && editor is null && writerToken is null && !captureSuperseded)
             {
-                openingFact = previewWindows.FirstOrDefault(w => WinRT.Interop.WindowNative.GetWindowHandle(w) == targetWindow)?.ReaderPage is { } page
-                    ? new PickerTouchPage(page) : captured is { Target: not null, Selection: { Length: > 0 } selection }
+                openingFact = reader is not null
+                    ? page is not null && previewWindows.Contains(reader) && page == reader.ReaderPage ? new PickerTouchPage(page) : null
+                    : captured is { Target: not null, Selection: { Length: > 0 } selection }
                     ? new PickerTouchSelected(selection) : openedChoice?.Enabled is true && captured is { Target: not null, Browser: { Length: > 0 } url }
                     ? new PickerTouchBrowser(url) : null;
             }

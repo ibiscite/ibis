@@ -68,7 +68,7 @@ class WriterOpeningTest(unittest.TestCase):
             self.menu["insert_for"]("a" * 32, "2", "1", token)
 
         deliver()
-        self.edit.assert_called_once_with("insert", "a" * 32, document=self.document)
+        self.edit.assert_called_once_with("insert", "a" * 32, document=self.document, correcting=False)
         self.edit.reset_mock()
         self.document.RuntimeUID = "reopened"
         deliver()
@@ -83,15 +83,34 @@ class WriterOpeningTest(unittest.TestCase):
         deliver()
         self.edit.assert_not_called()
 
-    def test_adding_in_a_citation_opens_that_one_and_an_unreadable_one_gets_another_after_it(self):
-        self.on_citation.return_value = True
-        self.menu["add_citation"]()
-        self.edit.assert_called_once_with("change")
-        self.assertEqual(self.launch.call_args.args[0], ["ibis", "toggle"])
-        self.assertIsNone(self.front.opening)
-        self.edit.return_value = False
-        self.menu["add_citation"]()
+    def test_correction_is_bound_to_one_launch_and_one_unsaved_model(self):
+        self.document.hasLocation.return_value = False
+        field = {"document": "first", "code": "Invented citation", "id": "b1", "text": "(Vale, 2024)"}
+        self.edit.return_value = field
+        self.menu["change_citation"]()
+        self.edit.assert_called_once_with("change", document=self.document)
         self.assertEqual(self.launch.call_args.args[0], ["ibis", "libreoffice", "open"])
+        payload = json.loads(self.launch.call_args.kwargs["input"])
+        self.assertEqual(payload["correction"], field)
+        token = payload["token"]
+        self.menu["change_citation"]()
+        latest = json.loads(self.launch.call_args.kwargs["input"])["token"]
+        self.edit.reset_mock()
+        self.menu["insert_for"]("a" * 32, "2", "1", token)
+        self.document.RuntimeUID = "second"
+        self.menu["insert_for"]("a" * 32, "2", "1", latest)
+        self.edit.assert_not_called()
+        self.document.RuntimeUID = "first"
+        self.menu["insert_for"]("a" * 32, "2", "1", latest)
+        self.edit.assert_called_once_with("insert", "a" * 32, document=self.document, correcting=True)
+
+    def test_an_unreadable_or_switched_citation_never_becomes_an_insertion(self):
+        self.on_citation.return_value = True
+        for reply in [False, None, {"document": "second"}]:
+            self.edit.return_value = reply
+            self.menu["add_citation"]()
+            self.edit.assert_called_with("change", document=self.document)
+            self.launch.assert_not_called()
 
     def test_return_after_visiting_another_document_still_checks_the_original(self):
         self.menu["add_citation"]()
@@ -112,40 +131,46 @@ class WriterOpeningTest(unittest.TestCase):
         self.menu["insert_for"]("b" * 32, "2900", "2", opening)
         self.edit.assert_not_called()
         self.menu["insert_for"]("c" * 32, "3100", "2", opening)
-        self.edit.assert_called_once_with("insert", "c" * 32, document=self.document)
+        self.edit.assert_called_once_with("insert", "c" * 32, document=self.document, correcting=False)
 
-    def test_an_unsaved_opening_cannot_follow_another_model(self):
+    def test_unsaved_opening_cannot_insert_into_another_model(self):
         self.document.hasLocation.return_value = False
+        self.document.getLocation.return_value = ""
         self.menu["add_citation"]()
-        opening = json.loads(self.launch.call_args.kwargs["input"])
-        self.assertIsNone(opening["document"])
-        other = Mock(RuntimeUID="second")
-        self.context.getDocument.return_value = other
+        other = Mock(RuntimeUID="other")
+        other.getLocation.return_value = self.file.as_uri()
         self.controller.getModel.return_value = other
-        self.menu["insert_for"]("a" * 32, "2", "1", opening["token"])
+        self.context.getDocument.return_value = other
+        args = ("a" * 32, "2", "2")
+        payload = json.loads(self.launch.call_args.kwargs["input"])
+        self.assertIsNone(payload["document"])
+        self.menu["insert_for"](*args, payload["token"])
         self.edit.assert_not_called()
         self.context.getDocument.return_value = self.document
         self.controller.getModel.return_value = self.document
-        self.menu["insert_for"]("b" * 32, "2", "1", opening["token"])
-        self.edit.assert_called_once_with("insert", "b" * 32, document=self.document)
+        self.menu["insert_for"](*args, payload["token"])
+        self.edit.assert_called_once_with("insert", args[0], document=self.document, correcting=False)
 
     def test_unsaved_remote_missing_and_conflicting_documents_have_no_scope(self):
         for location in ["", "https://example.org/notes.odt", "file://server/notes.odt",
                          self.file.with_name("Missing.odt").as_uri(), "file:relative.odt"]:
             self.document.getLocation.return_value = location
             self.menu["add_citation"]()
+            self.assertEqual(self.launch.call_args.args[0], ["ibis", "libreoffice", "open"])
             self.assertIsNone(json.loads(self.launch.call_args.kwargs["input"])["document"])
-            self.assertIsNone(self.front.opening[2])
         self.document.getLocation.return_value = self.file.as_uri()
         self.launch.reset_mock()
         self.menu["add_citation"].__globals__.update(say=Mock(), WORDS={"open-first": "Choose a document"})
         self.controller.getModel.return_value = Mock(RuntimeUID="another")
-        self.menu["add_citation"]()
-        self.assertIsNone(self.front.opening)
+        self.launch.reset_mock()
+        with patch.dict(self.menu["add_citation"].__globals__, WORDS={"open-first": "Open first"}, say=Mock()):
+            self.menu["add_citation"]()
         self.launch.assert_not_called()
-        self.menu["change_citation"]()
-        self.edit.assert_called_once_with("change")
-        self.assertEqual(self.launch.call_args.args[0], ["ibis", "toggle"])
+        self.assertIsNone(self.front.opening)
+        self.edit.return_value = {"document": self.document.RuntimeUID}
+        with patch.dict(self.menu["change_citation"].__globals__, WORDS={"open-first": "Open first"}, say=Mock()):
+            self.menu["change_citation"]()
+        self.launch.assert_not_called()
 
 
 class WriterAdapterTest(unittest.TestCase):
@@ -386,6 +411,14 @@ class HelperTest(unittest.TestCase):
         self.assertFalse(self.session["idle"])
         self.helper.wait.assert_called_once()
 
+    def test_save_discards_a_write_without_a_complete_reply(self):
+        self.session["frames"] = lambda stream: iter([
+            {"action": "read"}, {"action": "write", "prefs": None, "edits": []},
+        ])
+        self.assertIsNone(self.session["save_plan"]({"fields": []}, "save"))
+        self.assertFalse(self.session["idle"])
+        self.helper.wait.assert_called_once()
+
     def test_save_retries_once_when_the_insert_helper_ends_before_its_first_frame(self):
         fresh = self.start.return_value = Mock()
         self.session["frames"] = Mock(side_effect=[iter([]), iter([{"done": {"written": 1}}])])
@@ -472,7 +505,7 @@ class HelperTest(unittest.TestCase):
     def test_save_as_retires_the_writer_opening(self):
         first = SimpleNamespace(RuntimeUID="first")
         front = self.session["watch_front"](MagicMock(), first)
-        front.opening = ("a" * 32, "first", {})
+        front.opening = ("a" * 32, "first", {}, False)
         front.documentEventOccured(SimpleNamespace(Source=first, EventName="OnSaveAsDone"))
         self.assertIsNone(front.opening)
 
@@ -482,10 +515,14 @@ class HelperTest(unittest.TestCase):
         for uid in ("first", "second"):
             doc = MagicMock(RuntimeUID=uid)
             self.session["once"](doc, "copied")
+            self.session["known_marks"][uid] = {b"mark"}
+            self.session["listed"][uid] = (b"list", (b"mark",))
             ibis_writer.remember(doc)
         self.addCleanup(ibis_writer.seen.clear)
         front.documentEventOccured(SimpleNamespace(Source=doc, EventName="OnUnload"))
         self.assertEqual(set(ibis_writer.seen), {"first"})
+        self.assertEqual(set(self.session["known_marks"]), {"first"})
+        self.assertEqual(set(self.session["listed"]), {"first"})
         self.assertEqual(self.session["told"], {("first", "copied")})
 
     def test_close_during_write_does_not_raise_or_park(self):

@@ -142,6 +142,9 @@ pub(in crate::picker) enum Answer {
 
 #[derive(Clone, PartialEq)]
 pub(in crate::picker) struct RowsAsked {
+    // Retyping the same words is a new search. Highlights may have
+    // arrived since the earlier answer.
+    typing: u64,
     pub text: String,
     pub sort: PickerSort,
     pub language: Language,
@@ -334,6 +337,7 @@ impl Known {
 
     pub fn rows_asked(&self, person: &Person, language: Language) -> Option<RowsAsked> {
         Some(RowsAsked {
+            typing: person.field.number(),
             text: person.field.asked(),
             sort: person.sort,
             language,
@@ -493,7 +497,10 @@ impl Known {
     pub fn rows_now(&self, person: &Person) -> Option<&Rows> {
         let (asked, rows) = self.rows.have.as_ref()?;
         rows.as_ref().ok().filter(|_| {
-            Some(asked.library) == self.library && asked.sort == person.sort && asked.text == person.field.asked()
+            Some(asked.library) == self.library
+                && asked.typing == person.field.number()
+                && asked.sort == person.sort
+                && asked.text == person.field.asked()
         })
     }
 

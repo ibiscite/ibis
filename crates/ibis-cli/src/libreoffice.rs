@@ -51,12 +51,9 @@ pub(super) fn run(
     let json = matches.get_flag("json");
     match args.subcommand() {
         Some(("open", _)) => {
-            let opening: libreoffice::Opening =
-                serde_json::from_reader(input.take(8192)).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
-            opening.launch(|token| match token {
-                Some(token) => crate::toggle::writer(token),
-                None => crate::toggle::run(None),
-            })?;
+            let opening: libreoffice::Opening = serde_json::from_reader(input.take(ibis_os::paths::MAX_SETTINGS_BYTES))
+                .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+            opening.launch(crate::toggle::writer)?;
             Ok(ExitCode::Ok)
         }
         Some(("status", _)) => {
@@ -101,11 +98,15 @@ pub(super) fn run(
                     output: &output,
                     shown: None,
                     corrects: false,
+                    correction: None,
                     told: None,
                 };
                 let answer = change(engine, matches, defaults, name, token, &mut writer);
                 let line = match &answer {
-                    Ok(outcome) => json!({ "done": outcome, "corrected": writer.corrects, "told": writer.told }),
+                    Ok(outcome) => json!({
+                        "done": outcome, "corrected": writer.corrects, "told": writer.told,
+                        "correction": writer.correction,
+                    }),
                     Err(problem) => json!({ "failed": refusal(problem) }),
                 };
                 let written = protocol::write_frame(*output.borrow_mut(), &line)
@@ -177,7 +178,27 @@ fn change(
                 field.set = field.corrected().then_some(ibis_engine::FieldSet::Restore);
             }
         }
-        libraries.fields(&request, options, &mut moved)
+        if name == "save" {
+            // Only an ordinary, complete refresh of the document's own records is safe at Save.
+            let codes = request.fields.iter().map(|field| field.code.as_str());
+            let prefs = ibis_engine::Field::document_preferences(request.app, request.prefs.as_deref(), codes);
+            if prefs.as_ref().is_some_and(|(_, _, options)| options.delay_updates) {
+                return Err(Problem::Refused("delayed".into()));
+            }
+            if prefs.is_none() || request.needs_library() {
+                return Err(Problem::Refused("cancelled".into()));
+            }
+        }
+        let result = libraries.fields(&request, options, &mut moved)?;
+        if name == "save"
+            && !matches!(&result, ibis_engine::FieldsResult::Refreshed(answer)
+            if answer.kept.is_empty() && answer.damaged.is_empty() && answer.warning.is_none()
+                && answer.move_fields.is_empty() && answer.steps.is_empty()
+                && Some(&answer.prefs) == request.prefs.as_ref())
+        {
+            return Err(Problem::Refused("cancelled".into()));
+        }
+        Ok(result)
     };
     let mut style = None;
     let command = match name {
@@ -222,7 +243,7 @@ fn change(
         "to-word" => return document::carry(writer, FieldsApp::Word),
         "to-writer" => return document::carry(writer, FieldsApp::Libreoffice),
         "refresh-library" => Edit::RefreshFromLibrary,
-        "refresh" | "restore" => Edit::Refresh,
+        "refresh" | "restore" | "save" => Edit::Refresh,
         _ => return Err(Problem::Word(None)),
     };
     let look = Look::new(style.as_deref(), false);
@@ -264,6 +285,8 @@ struct Writer<'a, R, W> {
     shown: Option<Snapshot>,
     /// The picker changed a citation that was already there.
     corrects: bool,
+    /// The field for this opening, passed back to its own add-on over the private pipe.
+    correction: Option<ibis_engine::Asked>,
     /// What to say once the command is done.
     told: Option<String>,
 }
@@ -369,10 +392,10 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
             serde_json::from_value(self.ask(json!({"action":"selected"}))?).map_err(|_| Problem::Changed)?;
         let snapshot = self.read()?;
         let asked = snapshot.asked(FieldsApp::Libreoffice, &field).ok_or(Problem::Changed)?;
-        libreoffice::ask(asked).map_err(|code| match code {
-            ErrorCode::BadInput => Problem::Refused("unreadable-field".into()),
-            _ => Problem::Engine,
-        })?;
+        if !libreoffice::Opening::can_correct(&asked) {
+            return Err(Problem::Refused("unreadable-field".into()));
+        }
+        self.correction = Some(asked);
         Ok(document::Outcome::default())
     }
 
@@ -446,11 +469,16 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
     }
 
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[document::Edit]) -> Result<(), Problem> {
-        self.ask(json!({
+        let mut request = json!({
             "action": "write",
             "prefs": prefs,
             "edits": edits.iter().map(|edit| &edit.source).collect::<Vec<_>>(),
-        }))?;
+        });
+        // Writer needs the Undo title before the first change, not in the final reply.
+        if self.corrects {
+            request["corrected"] = json!(true);
+        }
+        self.ask(request)?;
         Ok(())
     }
 
@@ -476,6 +504,7 @@ fn refusal(problem: &Problem) -> Value {
                     | "paragraph"
                     | "field-changed"
                     | "cancelled"
+                    | "delayed"
                     | "read-only"
                     | "no-citation"
                     | "citation-changed"

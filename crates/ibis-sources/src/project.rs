@@ -253,6 +253,14 @@ impl ProjectRead {
         self.read.as_ref().map(|read| &read.digest)
     }
 
+    /// Check the resolved project file again just before using its keys.
+    pub fn is_current(&self) -> bool {
+        self.path
+            .as_deref()
+            .zip(self.fingerprint())
+            .is_some_and(|(path, digest)| file::SourceSnapshot::matches(path, digest))
+    }
+
     pub fn name(&self) -> String {
         self.path
             .as_deref()
@@ -270,8 +278,7 @@ impl ProjectRead {
     /// The file gives `key` to another work. Damage elsewhere in it does not
     /// hide this.
     pub fn conflicts(&self, key: &str, library: &Record) -> bool {
-        self.record(key)
-            .is_some_and(|project| other_doi(project, library) == Some(true))
+        self.named(key).any(|project| other_doi(project, library) == Some(true))
     }
 
     /// The file's own entry for `key`.

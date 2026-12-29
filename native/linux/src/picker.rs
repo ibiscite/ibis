@@ -2,6 +2,7 @@
 mod app;
 mod citation;
 mod connection;
+mod drag;
 mod key_presses;
 mod library;
 mod panels;
@@ -35,7 +36,8 @@ use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryId, PasteUncertainty, PickerAnnouncement, PickerForm,
-    PickerLibraryCondition, PickerOpenResult, PickerResultAnnouncement, PickerSectionKind, TrayLibraryCommand,
+    PickerLibraryCondition, PickerOpenResult, PickerReaderPage, PickerResultAnnouncement, PickerSectionKind,
+    TrayLibraryCommand,
 };
 use ibis_core::contract::picking::*;
 use ibis_core::contract::settings::{
@@ -164,6 +166,8 @@ struct Picker {
     delivery: delivery::Delivery,
     clipboard_changes: Rc<Cell<u64>>,
     tasks: RefCell<HashSet<DeliveryId>>,
+    pending_drag: RefCell<Option<(String, gtk::GestureDrag)>>,
+    reader_page: RefCell<Option<Box<PickerReaderPage>>>,
     process: RefCell<Option<Process>>,
     sender: RefCell<Option<tokio::sync::mpsc::UnboundedSender<Message>>>,
     closed: Cell<bool>,
@@ -210,6 +214,8 @@ impl Picker {
     }
 
     fn hide(&self) {
+        self.pending_drag.take();
+        self.reader_page.take();
         self.placement.cancel();
         self.cancel_speech();
         self.held.borrow_mut().clear();

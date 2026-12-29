@@ -30,6 +30,18 @@ pub(crate) fn replace(
     before: &Fingerprint,
     after: &Fingerprint,
 ) -> Result<(), WriteError> {
+    replace_if(path, staged, before, after, |_| true)
+}
+
+/// Check what the edit depends on at the last comparison and the identity
+/// of the file that actually came out of the trade.
+pub(super) fn replace_if(
+    path: &Path,
+    staged: StoredFile,
+    before: &Fingerprint,
+    after: &Fingerprint,
+    check: impl Fn(&Path) -> bool,
+) -> Result<(), WriteError> {
     if ibis_os::atomic_file::has_other_name(path).map_err(|_| WriteProblem::Unreadable)? {
         return Err(WriteProblem::HardLink.into());
     }
@@ -41,7 +53,7 @@ pub(crate) fn replace(
         Ok(Replaced::Kept(_)) => return Err(WriteProblem::OtherSave.into()),
         Err(_) => return Err(WriteProblem::NotWritten.into()),
     }
-    match staged.replace_only(&aside, seen, ours) {
+    match staged.replace_only(&aside, |file| seen(file) && check(file), ours) {
         Ok(Replaced::Yes) => Ok(()),
         Ok(Replaced::No) => Err(WriteProblem::Changed.into()),
         Ok(Replaced::Kept(_)) => Err(WriteProblem::OtherSave.into()),
@@ -77,9 +89,8 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
     let (Some(folder), Some(start)) = (path.parent(), asides(path)) else {
         return Ok(());
     };
-    // Without its folder or its file there is nothing to say yet.
-    for entry in std::fs::read_dir(folder).map_err(failed)?.flatten() {
-        let entry = entry.file_name();
+    for entry in std::fs::read_dir(folder).map_err(failed)? {
+        let entry = entry.map_err(failed)?.file_name();
         let name = entry.to_str().map(|name| name.strip_suffix(OLD).unwrap_or(name));
         let Some((name, (before, after))) =
             name.and_then(|name| Some((name, name.strip_prefix(&start)?.split_once('-')?)))
@@ -142,18 +153,40 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
 pub(super) fn create(
     path: &Path,
     text: &str,
-    check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+    check: &dyn Fn(Option<super::Staged>) -> Result<(), WriteError>,
 ) -> Result<(), WriteError> {
     let after = Fingerprint::of_bytes(text.as_bytes());
-    let staged = staged(path, text.as_bytes(), &absent(), &after)?;
+    let (staged, id) = stage_creation(path, text, &after)?;
+    check(Some(super::Staged {
+        file: id.clone(),
+        replaces: None,
+    }))?;
+    publish_creation(path, staged, &after, &id)
+}
+
+/// Record this identity before the new file can get its name.
+pub(crate) fn stage_creation(
+    path: &Path,
+    text: &str,
+    after: &Fingerprint,
+) -> Result<(StoredFile, Fingerprint), WriteError> {
+    let staged = staged(path, text.as_bytes(), &absent(), after)?;
     let id = identity(staged.staged_path()).ok_or(WriteProblem::NotWritten)?;
-    check(Some(id.clone()))?;
+    Ok((staged, id))
+}
+
+pub(crate) fn publish_creation(
+    path: &Path,
+    staged: StoredFile,
+    after: &Fingerprint,
+    id: &Fingerprint,
+) -> Result<(), WriteError> {
     write::bib::ours(path)?;
     staged.create_original().map_err(|error| match error.kind() {
         std::io::ErrorKind::AlreadyExists => WriteProblem::Changed,
         _ => WriteProblem::NotWritten,
     })?;
-    if identity(path) != Some(id) || !holds(path, &after) {
+    if identity(path).as_ref() != Some(id) || !holds(path, after) {
         return Err(WriteProblem::NotWritten.into());
     }
     Ok(())
@@ -187,13 +220,18 @@ pub(crate) fn remove(path: &Path, after: &Fingerprint, file: Option<&Fingerprint
         if identity(path).as_ref() != Some(id) {
             return Err(WriteProblem::Changed.into());
         }
-        let name = asides(path).ok_or(WriteProblem::NotWritten)?;
-        let aside = path.with_file_name(format!("{name}remove-{}-{}", id.as_str(), after.as_str()));
+        let aside = removal_path(path, id, after).ok_or(WriteProblem::NotWritten)?;
         ibis_os::atomic_file::rename_free(path, &aside).map_err(|_| WriteProblem::NotWritten)?;
         finish_removal(path, &aside, id, after)?;
     }
     sync_directory(path);
     Ok(())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn removal_path(path: &Path, id: &Fingerprint, after: &Fingerprint) -> Option<PathBuf> {
+    let name = asides(path)?;
+    Some(path.with_file_name(format!("{name}remove-{}-{}", id.as_str(), after.as_str())))
 }
 
 /// Check the object that actually lost the name. A competing save goes back.

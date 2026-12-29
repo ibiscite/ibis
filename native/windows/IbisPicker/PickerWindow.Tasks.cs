@@ -1,3 +1,5 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace IbisPicker;
@@ -12,6 +14,8 @@ public sealed partial class PickerWindow
     // starts a new turn, and a delivery holds only in the turn of the press that asked for it.
     private long deliveryTurn;
     private PickerTasks replies = new();
+    private PickerDragSource? dragSource;
+    private bool draggingOut;
 
     internal void CancelDelivery() => Interlocked.Increment(ref deliveryTurn);
 
@@ -60,6 +64,7 @@ public sealed partial class PickerWindow
             Copy: async (copy, mark) => await WriteCopy(copy.Text, copy.Html, copy.Rtf, mark,
                 () => Current() && !suspended && AppWindow.IsVisible && GetForegroundWindow() == Handle)
                 is DeliveryEffectCopied { Reason: null },
+            Drag: drag => Current() && dragSource?.Supply(drag) is true,
             Capture: async (source, mark) =>
             {
                 string? text = await CaptureText(source, mark);
@@ -115,6 +120,61 @@ public sealed partial class PickerWindow
             ResetPosition: () => PlacePopup(Handle, reset: true),
             Help: () => ShowSettingsPage(SettingsPageId.Shortcuts),
             Close: () => DismissPopup(returnFocus: true));
+    }
+
+    // WinUI asks for the data after the pointer has moved. Bind that
+    // request to the drawing at pointer-down, even across a redraw.
+    private void EnableDrag(UIElement source, Func<ulong?>? row = null)
+    {
+        (Gesture At, ulong? Row)? down = null;
+        source.CanDrag = true;
+        source.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) =>
+        {
+            down = null;
+            if (Drawn() is not { } at) return;
+            var place = row?.Invoke();
+            if (row is null || place is not null)
+                down = (at, place);
+        }), true);
+        source.PointerCanceled += (_, _) => down = null;
+        source.DropCompleted += (_, _) => draggingOut = false;
+        source.DragStarting += async (_, args) =>
+        {
+            var held = down;
+            down = null;
+            if (held is not { } start || dragSource is not null || session != start.At.Opening ||
+                scene is not { Searching: false, Panel: null } drawing || drawing.Number != start.At.Scene ||
+                drawing.Field.Typed != typed || composing || editorRequest is not null || practice is not null ||
+                drawing.Citation?.Replaces is not null || start.Row is null && drawing.Main is null)
+            {
+                args.Cancel = true;
+                return;
+            }
+            var deferral = args.GetDeferral();
+            try
+            {
+                var provider = new PickerDragSource(content =>
+                {
+                    if (!AppWindow.IsVisible || suspended) return false;
+                    args.Data.RequestedOperation = DataPackageOperation.Copy;
+                    Copying.Fill(args.Data, content.Text, content.Html, content.Rtf);
+                    return true;
+                });
+                dragSource = provider;
+                Press(start.At, new PickerTouchDrag(provider.Provider, start.Row));
+                draggingOut = await provider.Ready.WaitAsync(TimeSpan.FromSeconds(8), closing.Token);
+                args.Cancel = !draggingOut;
+            }
+            catch (Exception error) when (error is TimeoutException || IsShellError(error))
+            {
+                args.Cancel = true;
+            }
+            finally
+            {
+                dragSource = null;
+                deferral.Complete();
+            }
+        };
     }
 
     private async Task<bool> Permission(PickerPermission permission)
@@ -199,7 +259,7 @@ public sealed partial class PickerWindow
         return Matches(guard) ? NativePaste.Begin(target, guard.Value) : 0;
     }
 
-    private async Task<DeliveryEffect> WriteCopy(string text, string? html, string? rtf, PickerGuard guard, Func<bool> current, CopyReason? reason = null)
+    private async Task<DeliveryEffect> WriteCopy(string text, string? html, string? rtf, PickerGuard guard, Func<bool> current)
     {
         if (!current() || text.Contains('\0')) return new DeliveryEffectStopped();
         uint request = BeginWrite(null, guard);
@@ -210,7 +270,7 @@ public sealed partial class PickerWindow
         {
             null => new DeliveryEffectStopped(),
             0 => new DeliveryEffectWriteFailed(),
-            { } written => new DeliveryEffectCopied(NativePaste.CopyCurrent(written) ? reason : CopyReason.ClipboardChanged),
+            { } written => new DeliveryEffectCopied(NativePaste.CopyCurrent(written) ? null : CopyReason.ClipboardChanged),
         };
     }
 
@@ -250,7 +310,7 @@ public sealed partial class PickerWindow
         if (delivery.Action == DeliveryAction.Copy)
             return Said(await WriteCopy(delivery.Text, delivery.Html, delivery.Rtf, guard, CanWrite));
 
-        // A summon since the engine opened retargets the picker: until it reopens for the new app, this only copies.
+        // A paste that lost its destination cannot turn itself into a copy.
         var target = !captureSuperseded && openedFor == capture ? openedFor : null;
         var document = openedDocument;
         // Word can change documents without changing processes. A pinned
@@ -268,12 +328,7 @@ public sealed partial class PickerWindow
             await Task.Delay(40);
             return await WordHistory.ReadAsync(target.Window) == document;
         }
-        CopyReason? refusal = target is null ? CopyReason.TargetChanged
-            : target.Target is null ? CopyReason.NoTarget
-            : !await SameDocument(checkedByHelper: delivery.Word is not null) ? CopyReason.TargetChanged : null;
-        if (refusal is not null)
-            return Said(await WriteCopy(delivery.Text, delivery.Html, delivery.Rtf, guard, CanWrite, refusal));
-        if (!CanWrite())
+        if (target?.Target is null || !await SameDocument(checkedByHelper: delivery.Word is not null) || !CanWrite())
             return Said(new DeliveryEffectStopped());
 
         PickerOutcomeDelivered outcome;
@@ -281,7 +336,7 @@ public sealed partial class PickerWindow
         {
             if (!Matches(guard)) return Said(new DeliveryEffectStopped());
             HidePopup(returnFocus: true, forDelivery: true);
-            var word = await InsertInWord(citation, target!, document?.Identity, Current, () => SameDocument(checkedByHelper: true));
+            var word = await InsertInWord(citation, target, document?.Identity, Current, () => SameDocument(checkedByHelper: true));
             outcome = new(word switch
             {
                 null => new DeliveryEffectStopped(),

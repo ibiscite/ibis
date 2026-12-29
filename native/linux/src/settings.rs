@@ -24,11 +24,50 @@ use ibis_core::contract::system_actions::{
 };
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{
-    Action, Binding, Capability, ChoiceStyle, Condition, Control, Declaration, Hit, Native, PageId, Row, RowId, WritingApp,
+    Action, Binding, Capability, ChoiceStyle, Condition, Control, Declaration, Hit, Native, PageId, Row, RowId,
+    WritingApp,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
+
+// Rows may move or disappear between replies. Match the row and its control, not its position.
+type FocusTarget = (String, usize, glib::WeakRef<gtk::Widget>);
+
+#[derive(Default)]
+struct Focus {
+    controls: RefCell<Vec<FocusTarget>>,
+}
+
+impl Focus {
+    fn track(&self, id: &str, index: usize, widget: &impl IsA<gtk::Widget>) {
+        self.controls
+            .borrow_mut()
+            .push((id.into(), index, widget.as_ref().downgrade()));
+    }
+
+    fn current(&self, rows: &impl IsA<gtk::Widget>) -> Option<(String, usize)> {
+        let focus = rows.root()?.focus()?;
+        self.controls.borrow().iter().find_map(|(id, index, weak)| {
+            let widget = weak.upgrade()?;
+            (focus == widget || focus.is_ancestor(&widget)).then(|| (id.clone(), *index))
+        })
+    }
+
+    fn restore(&self, key: Option<(String, usize)>) {
+        if let Some((id, index)) = key
+            && let Some((_, _, weak)) = self
+                .controls
+                .borrow()
+                .iter()
+                .find(|(row, i, _)| *row == id && *i == index)
+            && let Some(widget) = weak.upgrade()
+            && widget.is_mapped()
+        {
+            widget.grab_focus();
+        }
+    }
+}
 
 pub struct Settings {
     window: adw::Window,
@@ -37,7 +76,7 @@ pub struct Settings {
     additions: adw::PreferencesGroup,
     additions_row: adw::ActionRow,
     pub library: LibraryRow,
-    search_grants: gtk::Box,
+    search_grants: Rc<crate::system_search::Grants>,
     preferences: Vec<Rc<PreferenceRow>>,
     sample: gtk::ListBox,
     paste_access: Option<PasteAccess>,
@@ -231,7 +270,7 @@ impl Settings {
         additions_row.set_activatable_widget(Some(&review));
         additions.add(&additions_row);
         let mut library = None;
-        let search_grants = crate::system_search::grants();
+        let search_grants = crate::system_search::Grants::new();
         let mut preferences = Vec::new();
         let sample = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
@@ -514,8 +553,13 @@ impl Settings {
                             typed,
                             ref entry,
                         } => {
-                            let field =
-                                TextRow::new(row, &declaration.words, placeholder, entry.clone(), settings_act.clone());
+                            let field = TextRow::new(
+                                row,
+                                &declaration.words,
+                                placeholder,
+                                entry.clone(),
+                                settings_act.clone(),
+                            );
                             let shown = field.row.clone();
                             field.entry.set_input_purpose(input_purpose(typed));
                             texts.push(field);
@@ -525,7 +569,7 @@ impl Settings {
                     place(rendered.upcast_ref());
                     drawn = true;
                     if row.id == RowId::SearchLibrary {
-                        place(search_grants.upcast_ref());
+                        place(search_grants.group.upcast_ref());
                     }
                     if matches!(row.control, Control::Library { .. })
                         && let Some(library) = &library
@@ -558,7 +602,7 @@ impl Settings {
 
         let keys = KeyRows::new(keys, &window, set_key);
         let toast = adw::ToastOverlay::new();
-        let split = search::layout(&window, pages, targets, declaration);
+        let split = search::layout(&window, pages, targets, declaration, &search_grants.group);
         navigation.add(&adw::NavigationPage::new(&split, &word("shortcuts-command-settings")));
         toast.set_child(Some(&navigation));
         window.set_content(Some(&toast));
@@ -635,13 +679,22 @@ impl Settings {
 
     /// Opens the settings file in the app this desktop edits it with; its note says why it does not read.
     pub fn open_file(&self, file: &SettingsFile) {
-        if let Some((row, line)) = &self.file {
-            row.set_subtitle(file.note.as_deref().unwrap_or(line));
-        }
+        // A handler can accept the launch and then fail to start. Leave the path visible either way.
+        let Some((row, line)) = &self.file else { return };
+        row.set_subtitle(&file_location(file, line, false));
+        let failure = file_location(file, line, true);
+        row.set_subtitle_selectable(true);
+        let row = row.downgrade();
         gtk::FileLauncher::new(Some(&gio::File::for_path(&file.path))).launch(
             Some(&self.window),
             None::<&gio::Cancellable>,
-            |_| (),
+            move |result| {
+                if result.is_err()
+                    && let Some(row) = row.upgrade()
+                {
+                    row.set_subtitle(&failure);
+                }
+            },
         );
     }
 
@@ -741,7 +794,7 @@ impl Settings {
             row.set_subtitle(state.file.note.as_deref().unwrap_or(line));
         }
         self.library.saved(state);
-        crate::system_search::refresh(&self.search_grants);
+        self.search_grants.refresh();
     }
 
     /// The engine refused a change: the rows waiting for it say so and can be changed again.
@@ -820,10 +873,7 @@ impl TextRow {
         act: Rc<dyn Fn(SettingsAct)>,
     ) -> Rc<Self> {
         let shown = action_row(row, words);
-        let entry = gtk::Entry::builder()
-            .valign(gtk::Align::Center)
-            .width_chars(20)
-            .build();
+        let entry = gtk::Entry::builder().valign(gtk::Align::Center).width_chars(20).build();
         entry.set_placeholder_text(placeholder.map(|id| words[id].as_str()));
         entry.update_property(&[gtk::accessible::Property::Label(&words[row.label])]);
         let apply = gtk::Button::builder()
@@ -1001,7 +1051,7 @@ pub struct LibraryRow {
     found_rows: RefCell<Vec<(String, adw::ActionRow)>>,
     /// Where to collect and organize papers, which Ibis leaves to a reference manager.
     manager: adw::PreferencesGroup,
-    manager_line: std::cell::OnceCell<gtk::Label>,
+    manager_line: std::cell::OnceCell<gtk::Box>,
     select: Rc<dyn Fn(LibraryChoice)>,
 }
 
@@ -1227,15 +1277,31 @@ fn folder_button(row: &adw::ActionRow) -> gtk::Button {
 }
 
 /// The quiet line for someone who wants to collect and organize papers.
-fn manager_line(manager: &SettingsManagerLine) -> gtk::Label {
-    let [line, link, url] = [&manager.line, &manager.link, &manager.url].map(|text| glib::markup_escape_text(text));
-    gtk::Label::builder()
-        .label(format!("{line} <a href=\"{url}\">{link}</a>"))
-        .use_markup(true)
+fn manager_line(manager: &SettingsManagerLine) -> gtk::Box {
+    // GTK 4.22 can leave a label's inline link in the AT-SPI cache after its dialog closes.
+    let line = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let label = gtk::Label::builder()
+        .label(&manager.line)
         .wrap(true)
         .xalign(0.0)
         .css_classes(["dim-label", "caption"])
-        .build()
+        .build();
+    let link = gtk::LinkButton::with_label(&manager.url, &manager.link);
+    link.set_halign(gtk::Align::Start);
+    link.add_css_class("caption");
+    line.append(&label);
+    line.append(&link);
+    line
+}
+
+fn file_location(file: &SettingsFile, line: &str, failed: bool) -> String {
+    let mut lines = Vec::new();
+    if failed {
+        lines.push(word("settings-file-launch-failed"));
+    }
+    lines.push(file.note.as_deref().unwrap_or(line).to_owned());
+    lines.push(file.path.clone());
+    lines.join("\n")
 }
 
 fn action_row(row: &Row, words: &BTreeMap<&'static str, String>) -> adw::ActionRow {
@@ -1369,11 +1435,7 @@ impl KeyRow {
 }
 
 impl KeyRows {
-    fn new(
-        rows: Vec<KeyRow>,
-        window: &adw::Window,
-        set_key: impl Fn(RowId, Option<String>) + 'static,
-    ) -> Rc<Self> {
+    fn new(rows: Vec<KeyRow>, window: &adw::Window, set_key: impl Fn(RowId, Option<String>) + 'static) -> Rc<Self> {
         let keys = Rc::new(Self {
             rows,
             recording: Cell::new(None),
@@ -1802,6 +1864,18 @@ mod tests {
     use super::*;
     use ibis_engine::settings::declaration::{self, Capability, Platform, RowId};
 
+    #[test]
+    fn settings_file_launch_preserves_the_note_and_path_on_failure() {
+        let file = SettingsFile {
+            path: "/invented/settings.json".into(),
+            note: Some("Check line 4".into()),
+        };
+        let shown = file_location(&file, "", false);
+        assert_eq!(shown, "Check line 4\n/invented/settings.json");
+        let failed = file_location(&file, "", true);
+        assert!(failed.ends_with(&shown) && failed.len() > shown.len() + 1);
+    }
+
     fn descendant<T: IsA<gtk::Widget>>(root: &gtk::Widget) -> Option<T> {
         if let Ok(widget) = root.clone().downcast::<T>() {
             return Some(widget);
@@ -1820,6 +1894,15 @@ mod tests {
     #[ignore = "requires a disposable GTK display"]
     fn settings_controls_send_requests_and_reveal_engine_search_results() {
         adw::init().unwrap();
+        let manager = SettingsManagerLine {
+            line: "Invented library".into(),
+            link: "Open example".into(),
+            url: "https://example.invalid".into(),
+        };
+        let line = manager_line(&manager);
+        let link = descendant::<gtk::LinkButton>(line.upcast_ref()).unwrap();
+        assert_eq!(link.label().as_deref(), Some(manager.link.as_str()));
+        assert_eq!(link.uri(), manager.url);
         let parent = adw::ApplicationWindow::builder().build();
         let declaration = Rc::new(declaration::compile(Platform::Linux, catalogue::language()).unwrap());
         let changes = Rc::new(RefCell::new(Vec::new()));
@@ -1916,8 +1999,30 @@ mod tests {
             &search,
             gtk::AccessibleProperty::Label
         ));
-        assert_eq!(search.key_capture_widget().as_ref(), Some(settings.window.upcast_ref()));
+        assert_eq!(search.key_capture_widget().as_ref(), Some(split.upcast_ref()));
         let content = toolbar.content().and_downcast::<gtk::Stack>().unwrap();
+        let library = || ibis_core::contract::system_actions::SpotlightLibrary {
+            id: ibis_core::contract::LibraryId::new("shore").unwrap(),
+            name: "shore".into(),
+            enabled: true,
+            shortcuts: false,
+        };
+        let title = crate::word_with("picker-desktop-search-library", &[("name", "shore")]);
+        search.set_text("desktop search");
+        settings.search_grants.show(vec![library()]);
+        let group = &settings.search_grants.group;
+        let switch = descendant::<adw::SwitchRow>(group.upcast_ref()).unwrap();
+        settings.search_grants.show(vec![library()]);
+        assert_eq!(descendant::<adw::SwitchRow>(group.upcast_ref()), Some(switch));
+        let results = descendant::<gtk::ListBox>(&content.visible_child().unwrap()).unwrap();
+        assert_eq!(
+            results
+                .row_at_index(0)
+                .and_downcast::<adw::ActionRow>()
+                .unwrap()
+                .title(),
+            title
+        );
         let file = settings.file.as_ref().unwrap().0.title();
         search.set_text(&file);
         let results = descendant::<gtk::ListBox>(&content.visible_child().unwrap()).unwrap();

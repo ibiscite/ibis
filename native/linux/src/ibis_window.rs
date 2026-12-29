@@ -413,6 +413,10 @@ impl IbisWindow {
             generation: Cell::new(0),
             turn: tokio::sync::Semaphore::new(1),
         });
+        let details = word("home-local-details");
+        home.details.set_tooltip_text(Some(&details));
+        home.details
+            .update_property(&[gtk::accessible::Property::Label(&details)]);
         home.build(quote);
         Self(home)
     }
@@ -2343,6 +2347,10 @@ mod tests {
     #[ignore = "requires a disposable GTK display"]
     fn the_library_keeps_typed_words_and_its_buttons_stay_in_place() {
         let (app, home) = test_home("org.ibiscite.Test.Library");
+        assert!(gtk::test_accessible_has_property(
+            &home.details,
+            gtk::AccessibleProperty::Label
+        ));
         home.toast_message("Invented missing PDF", None, 0);
         home.say("Copied", None);
         assert!(home.warning.borrow().is_some());

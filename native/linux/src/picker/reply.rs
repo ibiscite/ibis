@@ -132,6 +132,19 @@ impl Picker {
         if let Some(change) = scene.announcement.as_ref() {
             self.announce_change(&self.search.text(), change);
         }
+        // The capture belongs to this open reply. Only a drawing can
+        // receive it, and typing or composition takes precedence.
+        if !scene.searching
+            && let Some(page) = self.reader_page.take()
+            && self.typed.get() == 0
+            && !self.composing.get()
+            && self.search.is_mapped()
+        {
+            self.press(
+                Drawn::new(&scene, self.clipboard_changes.get()),
+                PickerTouch::Page { page: *page },
+            );
+        }
     }
 
     fn draw_above(self: &Rc<Self>, scene: &PickerScene) {
@@ -181,7 +194,21 @@ impl Picker {
         self.above.set_margin_bottom(gap);
     }
 
+    pub(super) fn result_at(&self, x: f64, y: f64) -> Option<usize> {
+        // A nested button owns its sequence. It must not select or drag the row.
+        if self.row_menu_open.get()
+            || self
+                .results
+                .pick(x, y, gtk::PickFlags::DEFAULT)
+                .is_some_and(|hit| hit.is::<gtk::Button>() || hit.ancestor(gtk::Button::static_type()).is_some())
+        {
+            return None;
+        }
+        Some(self.results.row_at_y(y as i32)?.index() as usize)
+    }
+
     pub(super) fn bind_results(self: &Rc<Self>) {
+        self.bind_drag(&self.results);
         // A press belongs to the list. Even the row under it can change
         // before release. Save the hit and its scene together on pointer down.
         let tap = gtk::GestureClick::new();
@@ -198,15 +225,7 @@ impl Picker {
                 {
                     results.add_css_class("ibis-touched");
                 }
-                // A nested button owns its sequence. It must not also select the row.
-                if picker.row_menu_open.get()
-                    || results.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|hit| {
-                        hit.is::<gtk::Button>() || hit.ancestor(gtk::Button::static_type()).is_some()
-                    })
-                {
-                    return None;
-                }
-                let row = results.row_at_y(y as i32)?.index() as usize;
+                let row = picker.result_at(x, y)?;
                 let scene = picker.scene.borrow();
                 let scene = scene.as_deref()?;
                 let id = row_menu(scene, row).and_then(|menu| {

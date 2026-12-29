@@ -308,7 +308,9 @@ fn return_needs_the_offer_on_that_drawing_and_carries_the_original_clipboard_cou
     let tide = p.scene();
     assert_eq!(tide.citation.as_ref().unwrap().references[0].label, "Tide Tables");
     p.type_in(opening, 3, "tide, p. 41");
-    p.press(&tide, button("cite"), 33);
+    p.press(&tide, button("cite"), 32);
+    let with_page = p.scene();
+    p.press(&with_page, button("cite"), 33);
     let (sending, tasks) = p.settle();
     assert_eq!(tasks.len(), 1);
     let task = &tasks[0];
@@ -930,6 +932,59 @@ fn a_late_selection_cannot_replace_the_persons_search() {
     assert!(!paper.buttons.iter().any(|b| b.id == "cite"));
 }
 
+#[test]
+fn changing_libraries_searches_the_visible_words_alongside_the_new_shelf() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let open = p.open(false);
+    p.type_in(open, 1, "tide, p. 27");
+    let tide = p.scene();
+    p.press(&tide, button("add"), 1);
+    assert!(p.scene().citation.as_ref().unwrap().references[0].added);
+    let other = rig.file(
+        "other.bib",
+        "@book{other,title={Other Atlas},author={Lind, Bo},year={2022}}",
+    );
+    let reload = |p: &mut Switcher<'_>, during: Option<&str>| {
+        let open = p.call(
+            ShellMethod::Open,
+            json!({"language":"en-US","resume":true,"reload":true}),
+        );
+        let number = open["revision"].as_u64().unwrap();
+        if let Some(words) = during {
+            p.type_in(number, 1, words);
+        }
+        p.picker
+            .complete_library(p.loaded.recv_timeout(Duration::from_secs(5)).unwrap())
+            .unwrap();
+        number
+    };
+    p.choose(&other);
+    let number = reload(&mut p, None);
+    p.type_in(number, 1, "atlas");
+    assert_eq!(p.scene().citation.as_ref().unwrap().references[0].label, "Other Atlas");
+    p.choose(rig.home.path().join("atlas.bib").to_str().unwrap());
+    reload(&mut p, None);
+    let back = p.scene();
+    let refs = &back.citation.as_ref().unwrap().references;
+    let tide = refs.iter().find(|r| r.label == "Tide Tables" && r.added).unwrap();
+    assert_eq!(tide.details.locator.as_ref().unwrap().value, "27");
+    assert!(refs.iter().any(|r| r.label == "Island Atlas" && !r.added));
+    assert_eq!(back.field.set.as_ref().unwrap().text, "atlas");
+    reload(&mut p, Some("tide"));
+    let after = p.scene();
+    assert_eq!(after.field.typed, 1);
+    assert!(
+        !after
+            .citation
+            .as_ref()
+            .unwrap()
+            .references
+            .iter()
+            .any(|r| r.label == "Island Atlas")
+    );
+}
+
 fn editing(rig: &Switching) -> Switcher<'_> {
     std::fs::write(&rig.settings, r#"{"paste":true,"word_fields":true}"#).unwrap();
     let mut p = books(rig);
@@ -1059,6 +1114,9 @@ fn correcting_one_work_keeps_prefix_and_page_and_undo_restores_the_original() {
         changed.citation.as_ref().unwrap().text.as_deref(),
         Some("[see @tide, p. 3]")
     );
+    let references = &changed.citation.as_ref().unwrap().references;
+    assert_eq!(references.len(), 1);
+    assert!(references[0].problem.is_none());
     p.press(&changed, button("add"), 1);
     let shelf = p.scene();
     assert_eq!(shelf.citation.as_ref().unwrap().references.len(), 1);
@@ -1135,9 +1193,20 @@ fn correcting_writer_keeps_a_separate_draft_and_preserves_a_second_reference() {
         style: Some("apa".into()),
         among: None,
     };
-    let request =
-        serde_json::from_value(json!({"language":"en-US","resume":true,"presentation":{"paste_ready":true}})).unwrap();
-    let result = p.picker.open_on(request, Some(asked.clone())).unwrap();
+    let offer: crate::libreoffice::Opening = serde_json::from_value(json!({
+        "token":"a".repeat(32), "correction":asked
+    }))
+    .unwrap();
+    let token = offer.offer_beside(&rig.settings).unwrap();
+    let app = if cfg!(target_os = "macos") {
+        "org.libreoffice.script"
+    } else {
+        "soffice.bin"
+    };
+    let request = serde_json::from_value(json!({"language":"en-US","resume":true,"summoned":true,
+        "app":app,"writer_token":token,"presentation":{"paste_ready":true}}))
+    .unwrap();
+    let result = p.picker.open(request).unwrap();
     if result.libraries[0].condition == PickerLibraryCondition::Loading {
         p.picker
             .complete_library(p.loaded.recv_timeout(Duration::from_secs(5)).unwrap())
@@ -1172,6 +1241,20 @@ fn correcting_writer_keeps_a_separate_draft_and_preserves_a_second_reference() {
         assert_eq!(*index, i);
         assert_eq!(was.prefix, now.prefix);
         assert_eq!(now.locator.as_ref().unwrap().value, ["27", "42"][i]);
+    }
+    for reload in [false, true] {
+        p.open_with(
+            json!({"language":"en-US","resume":true,"reload":reload,"summoned":false,
+            "app":app,"writer_token":token,"presentation":{"paste_ready":true}}),
+        );
+        let refreshed = p.scene();
+        assert_eq!(refreshed.citation.as_ref().unwrap().text.as_deref(), Some(preview));
+    }
+    for missing in [Value::Null, json!("b".repeat(32))] {
+        let reload = serde_json::from_value(json!({"language":"en-US","resume":true,"reload":true,
+            "app":app,"writer_token":missing,"presentation":{"paste_ready":true}}))
+        .unwrap();
+        assert!(p.picker.open(reload).is_err());
     }
     p.open_with(json!({"language":"en-US","resume":true}));
     let resumed = p.scene();
@@ -1578,6 +1661,39 @@ fn zotero_keys_are_written_only_for_the_exact_offer_and_an_unchanged_library() {
             );
         } else {
             assert_eq!(now, item, "{change}");
+fn a_drag_checks_the_project_and_source_again_for_both_the_row_and_the_citation() {
+    let rig = Switching::new();
+    let app = ibis_core::destination::AppId::named("com.invented.writer", crate::SYSTEM);
+    let project = rig.file("project.bib", "% Original\n");
+    let path = rig.file("source.bib", "@book{atlas,title={Island Atlas},doi={10.5555/atlas}}");
+    let settings = |file: &str| {
+        let saved = json!({"schema_version":2,
+            "writings":[{"name":"Paper","format":"pandoc","bibliography":file}],
+            "writing_apps":{(crate::app_context::app_key(&app)):"Paper"}});
+        std::fs::write(&rig.settings, saved.to_string()).unwrap();
+    };
+    settings(&project);
+    let mut p = rig.picker();
+    let opening = p.open_with(json!({"language":"en-US","file":path,"app":app.id}));
+    p.type_in(opening, 1, "atlas");
+    let mut scene = p.scene();
+    assert_eq!(scene.citation.as_ref().unwrap().text.as_deref(), Some("[@atlas]"));
+    for changed in 0..4 {
+        match changed {
+            1 => std::fs::write(&project, "@book{shore,ids={atlas},title={Shore},doi={10.5555/shore}}").unwrap(),
+            2 => settings(&rig.file("second.bib", "% New\n")),
+            3 => {
+                settings(&project);
+                std::fs::write(&project, "% Original\n").unwrap();
+                std::fs::write(&path, "@book{atlas,title={Other book}}").unwrap();
+            }
+            _ => (),
+        }
+        for row in [Some(0), None] {
+            p.press(&scene, json!({"touch":"drag","provider":"held","row":row}), 1);
+            let (next, tasks) = p.settle();
+            assert_eq!(tasks.len(), usize::from(changed == 0), "case {changed}, row {row:?}");
+            scene = next;
         }
     }
 }
@@ -1935,4 +2051,14 @@ fn browsing_a_format_shows_a_sample_page_without_replacing_the_citation_ticket()
         panic!()
     };
     assert_eq!(Some(&delivery.text), atlas.citation.as_ref().unwrap().text.as_ref());
+fn an_expired_writer_menu_command_cannot_offer_a_fresh_insertion_or_drag() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let opening = p.open_with(json!({"language":"en-US","app":"soffice.bin",
+      "writer_token":"f".repeat(32),"summoned":true,"presentation":{"paste_ready":true}}));
+    p.type_in(opening, 1, "atlas");
+    let shown = p.scene();
+    assert!(p.picker.runner.as_ref().unwrap().session.refused.is_some());
+    p.press(&shown, button("cite"), 1);
+    assert!(p.settle().1.is_empty());
 }

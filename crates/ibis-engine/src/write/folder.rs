@@ -124,7 +124,7 @@ impl Engine {
             }
             let fields = details.as_ref().map(csl).unwrap_or_default();
             let key = style.key(&CitableFields::new(key_fields(&fields, relative)), |key| {
-                file.key_taken(key) || taken.contains(&key.to_lowercase())
+                taken.contains(&key.to_lowercase()) || !file.key_unused(key)
             });
             taken.insert(key.to_lowercase());
             entries.push(entry(&file, &key, fields, relative)?);

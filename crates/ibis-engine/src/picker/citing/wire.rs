@@ -22,7 +22,7 @@ impl Session {
         engine: &crate::Engine,
         scene: u64,
         row: Option<usize>,
-    ) -> Option<ibis_core::contract::picker::PickerDragResult> {
+    ) -> Option<std::sync::Arc<crate::service::PreparedCitation>> {
         let shown = self.screens.back()?;
         if shown.number != scene
             || self.known.front.pane
@@ -33,17 +33,12 @@ impl Session {
             || self.panel.is_some()
             || self.review.is_some()
             || self.known.searching(&self.person, self.language)
+            || self.sent().is_some()
+            || shown.typing != self.person.field.number()
+            || self.offer() != shown.offer
         {
             return None;
         }
-        let result = |citation: &ibis_core::contract::CitationResult, count| {
-            let copy = citation.copy_content(count)?;
-            Some(ibis_core::contract::picker::PickerDragResult {
-                text: copy.text.to_owned(),
-                html: copy.html.map(str::to_owned),
-                rtf: copy.rtf.map(str::to_owned),
-            })
-        };
         if let Some(at) = row {
             let row = &shown.picks.get((*shown.rows.get(at)?)?)?.row;
             let cites = self.citation();
@@ -52,18 +47,21 @@ impl Session {
                 (Some(c), None) => c.details.clone(),
                 _ => Default::default(),
             };
+            let current = engine.snapshot().ok()?;
+            let now = crate::picker::row(current.get(&row.id)?, self.language, self.controls.details)?;
+            if now.cite != row.cite {
+                return None;
+            }
             let mut draft = crate::picker::citation_draft([(row, &details)], self.current_style()?, false);
             draft.output_locale = self.known.front.locale.clone();
             let request = crate::citations::draft_request(draft).ok()?;
             let prepared = engine
                 .prepare_picker_citation(&request, None, &crate::Cancellation::default())
                 .ok()?;
-            result(prepared.result(), 1)
+            Some(std::sync::Arc::new(prepared))
         } else {
             let offer = shown.offer.as_ref()?;
-            if offer.arrives.is_none() || self.offer().as_ref() != Some(offer) {
-                return None;
-            }
+            offer.arrives.as_ref()?;
             let preview = &self.known.citation_now()?.shown;
             let prepared = engine
                 .citations()
@@ -73,7 +71,7 @@ impl Session {
                     &preview.content_hash,
                 )
                 .ok()?;
-            result(prepared.result(), offer.works.len())
+            Some(prepared)
         }
     }
 
@@ -590,7 +588,9 @@ impl Session {
         // to take that occurrence out without losing the rest of the shelf.
         for item in &self.person.draft.items {
             let token = Token::Added(item.occurrence);
-            if s.tokens.contains(&token) {
+            // The old work is deliberately absent while typing a replacement.
+            // Only a work without a row needs an extra removal control.
+            if s.tokens.contains(&token) || self.shelf_row(item).is_some() {
                 continue;
             }
             let reference = references.len();
@@ -926,10 +926,7 @@ impl Session {
             clue,
             citation,
             format: self
-                .person
-                .draft
-                .style
-                .as_deref()
+                .held_style()
                 .and_then(crate::outputs::find)
                 .map(|f| crate::picker::output_name(&f, language))
                 .unwrap_or_else(|| format.into()),

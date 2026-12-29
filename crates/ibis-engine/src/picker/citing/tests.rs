@@ -30,6 +30,7 @@ fn each_part_of_a_search_keeps_its_own_choice() {
     desk.press(Press::Choose(desk.item("atlas")));
     let screen = desk.search("quartz; quartz; tide");
     assert_eq!(keys(&screen.citation), ["census", "atlas", "tides"]);
+    assert!(screen.status.is_empty());
     // A page typed into the first part changes nothing about its paper.
     let screen = desk.search("quartz, p. 4; quartz; tide");
     assert_eq!(keys(&screen.citation), ["census", "atlas", "tides"]);
@@ -63,7 +64,14 @@ fn undo_brings_a_reference_back_and_leaves_later_pages_alone() {
     desk.press(Press::Remove(Token::Added(census)));
     let mut details = shelf.citation[1].details.clone();
     details.locator.as_mut().unwrap().value = "28".into();
-    desk.press(Press::Details(Token::Added(atlas), details));
+    desk.press(Press::OpenDetails(Token::Added(atlas)));
+    desk.press(Press::ChangeDetails(
+        atlas,
+        ibis_core::contract::picker::PickerDetailControl::LocatorValue,
+        ibis_core::contract::LocatorTerm::Page,
+        details,
+    ));
+    desk.press(Press::Escape);
     let back = desk.press(Press::Undo);
     assert_eq!(keys(&back.citation), ["census", "atlas"]);
     assert_eq!(page(&back.citation[1]), Some("28"));
@@ -78,9 +86,9 @@ fn a_press_takes_only_what_its_screen_offered() {
     let screen = desk.press(Press::Add);
     assert!(screen.shown.added.is_empty());
     assert_eq!(keys(&screen.citation), ["atlas"]);
-    // A page typed after the screen goes with the press.
+    // Shift+Return can put the new page on the shelf without sending it.
     desk.type_only("atlas, p. 7");
-    let screen = desk.press_unsettled(Press::Add);
+    let screen = desk.press_unsettled(Press::QuickAdd);
     assert_eq!((screen.shown.added.len(), page(&screen.citation[0])), (1, Some("7")));
     // Other words do not.
     desk.search("census");
@@ -183,20 +191,72 @@ fn return_sends_the_citation_its_screen_offered_once() {
 }
 
 #[test]
-fn a_page_typed_with_return_goes_along() {
+fn sending_waits_for_a_fresh_press_after_the_page_or_signal_changes() {
+    for (text, way) in [("atlas, p. 42", Way::Main), ("see atlas, p. 4", Way::Copy)] {
+        let mut desk = Desk::new(LIBRARY);
+        over_an_app(&mut desk, |_| {});
+        let first = desk.search("atlas, p. 4");
+        desk.type_only(text);
+        let changed = desk.press_unsettled(Press::Cite(way));
+        assert_ne!(
+            first.written.as_ref().unwrap().text,
+            changed.written.as_ref().unwrap().text
+        );
+        assert!(desk.orders.is_empty(), "sent {text} before showing it");
+        desk.press(Press::Cite(way));
+        assert_eq!(desk.orders.len(), 1);
+        assert_eq!(
+            desk.orders[0].content_hash,
+            changed.written.as_ref().unwrap().content_hash
+        );
+    }
+}
+
+#[test]
+fn an_arrow_on_older_rows_does_not_choose_for_new_words() {
     let mut desk = Desk::new(LIBRARY);
-    over_an_app(&mut desk, |_| {});
-    desk.search("atlas");
-    desk.type_only("atlas, p. 41");
-    desk.press_unsettled(Press::Cite(Way::Main));
+    let atlas = desk.search("atlas");
+    desk.type_only("lantern");
+    desk.press_on(atlas.shown.number, Press::Move(1));
+    desk.type_only("lantern;tide");
+    let shown = desk.settle();
+    assert_eq!(keys(&shown.citation), ["lanterns", "tides"]);
+    desk.press(Press::Cite(Way::Main));
     assert_eq!(desk.orders.len(), 1);
-    assert_eq!(desk.screen().written.as_ref().unwrap().text, "(Vale, 2021, p. 41)");
-    // Another paper does not.
-    receipt(&mut desk, Outcome::Arrived);
-    desk.search("atlas");
-    desk.type_only("census");
-    desk.press_unsettled(Press::Cite(Way::Main));
-    assert_eq!(desk.orders.len(), 1);
+}
+
+#[test]
+fn a_saved_style_cannot_override_the_writer_documents_format() {
+    for resume in [false, true] {
+        let mut desk = Desk::new(LIBRARY);
+        desk.search("atlas");
+        desk.press(Press::Style(Some("ieee".into())));
+        desk.press(Press::Add);
+        let kept = desk.saved.clone().unwrap();
+        let mut earlier = desk.restart();
+        desk.session.fixed_style = true;
+        if resume {
+            desk.session.resume(&mut earlier, true);
+        } else {
+            desk.input(Input::Restore(kept));
+        }
+        over_an_app(&mut desk, |front| front.writer = true);
+        let shown = desk.screen();
+        assert_eq!(shown.written.as_ref().unwrap().text, "(Vale, 2021)");
+        assert_eq!(
+            shown.shown.offer.as_ref().unwrap().arrives.as_ref().unwrap().format,
+            "apa"
+        );
+        desk.press(Press::Cite(Way::Main));
+        let order = &desk.orders[0];
+        let prepared = desk
+            .engine
+            .citations()
+            .prepared(crate::citations::SessionId::PICKER, &order.ticket, &order.content_hash)
+            .unwrap();
+        assert_eq!(prepared.word_citation().unwrap().style, "apa");
+        assert_eq!(prepared.result().text, shown.written.as_ref().unwrap().text);
+    }
 }
 
 #[test]

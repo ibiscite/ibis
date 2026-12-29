@@ -878,12 +878,7 @@ impl<'a> Connection<'a> {
         }
     }
 
-    /// `asked` is a citation of the open Writer document, to be changed.
-    fn open_on(
-        &mut self,
-        mut request: PickerOpenRequest,
-        asked: Option<crate::Asked>,
-    ) -> Result<PickerOpenResult, EngineError> {
+    pub(super) fn open(&mut self, mut request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
         if let Some(practice) = request.practice.take() {
             let samples = super::practice::samples()?;
             let _speaking = self.speak_as(request.language)?;
@@ -920,6 +915,13 @@ impl<'a> Connection<'a> {
             self.library_for_picker(true);
             return Ok(result);
         }
+        // A reload is still the same opening. Losing or changing its Writer
+        // token must not turn an edit into a paste or retarget its field.
+        if (request.reload || request.summoned == Some(false))
+            && self.writer_binding.token() != request.writer_token.as_deref()
+        {
+            return Err(ErrorCode::Usage.into());
+        }
         // Refuse unsupported openings before touching the current target or its orders.
         if request.editor.is_some()
             && (request.presentation.is_some()
@@ -937,19 +939,26 @@ impl<'a> Connection<'a> {
         let suggested = choice.and_then(|saved| document::Manuscript::offer(&request, saved));
         let mut writer_style = None;
         let writer_binding = request.writer_token.take().map_or(WriterBinding::Ordinary, |token| {
-            let fresh = request.summoned.unwrap_or(!request.resume);
+            let fresh = !request.reload && request.summoned.unwrap_or(!request.resume);
             // Only the launch bearing this token can take the add-on's document.
             // A reload may continue it on this connection, never another summon.
-            let document = if fresh {
-                crate::libreoffice::opened(&self.settings, &token).map(|opening| {
-                    writer_style = opening.style();
-                    opening.document
-                })
-            } else if self.writer_binding.token() == Some(token.as_str()) {
-                writer_style = self.writer_style.take();
-                Some(self.history_document.clone())
+            // The opening token binds a live model. The optional file only scopes history.
+            let (document, correction) = if fresh {
+                let Some(opening) = crate::libreoffice::opened(&self.settings, &token) else {
+                    return WriterBinding::Unverified;
+                };
+                writer_style = opening.style();
+                (opening.document, opening.correction.map(Box::new))
+            } else if let WriterBinding::Verified {
+                token: original,
+                correction,
+            } = &self.writer_binding
+                && *original == token
+            {
+                writer_style = self.writer_style.clone();
+                (self.history_document.clone(), correction.clone())
             } else {
-                None
+                return WriterBinding::Unverified;
             };
             if request.editor.is_some() || request.presentation.as_ref().is_some_and(|shown| shown.word_pane) {
                 return WriterBinding::Ordinary;
@@ -963,20 +972,17 @@ impl<'a> Connection<'a> {
             {
                 return WriterBinding::Unverified;
             }
-            if let Some(document) = document
-                && asked.is_none()
-                && choice.is_some_and(|saved| saved.portable.word_fields())
-                && !captured
+            if !choice.is_some_and(|saved| saved.portable.word_fields())
+                || captured
                     .as_ref()
                     .zip(document.as_ref())
                     .is_some_and(|(native, doc)| native.identity != doc.identity)
             {
-                request.history_document =
-                    document.filter(|_| choice.is_some_and(|saved| saved.portable.recent_citations()));
-                WriterBinding::Verified(token)
-            } else {
-                WriterBinding::Unverified
+                return WriterBinding::Unverified;
             }
+            request.history_document =
+                document.filter(|_| choice.is_some_and(|saved| saved.portable.recent_citations()));
+            WriterBinding::Verified { token, correction }
         });
         let selection = if let Some(file) = manuscript.as_ref().and_then(document::Manuscript::file) {
             Some(Selection::file(file.to_owned()))
@@ -1010,19 +1016,16 @@ impl<'a> Connection<'a> {
             super::open_destination(&request),
             request.identity,
         );
-        if asked.is_some() && self.target.is_none() {
-            self.target = Some(AppId {
-                system: crate::SYSTEM,
-                id: if cfg!(target_os = "macos") {
-                    "org.libreoffice.script".into()
-                } else {
-                    "soffice.bin".into()
-                },
-            });
-        }
         self.writer_style = writer_style.filter(|_| writer_binding.token().is_some());
         self.sample = false;
         self.choose = request.choose;
+        // A settings refresh can reopen the same window without reloading the library.
+        // A new Writer command always has a different one-use token.
+        let same_document = match &writer_binding {
+            WriterBinding::Verified { token, .. } => self.writer_binding.token() == Some(token),
+            WriterBinding::Ordinary => request.reload,
+            WriterBinding::Unverified => false,
+        };
         self.writer_binding = writer_binding;
         self.history_document = request.history_document;
 
@@ -1050,7 +1053,7 @@ impl<'a> Connection<'a> {
         let mut opening = Opening {
             suggested,
             manuscript,
-            writer_change: asked,
+            same_document,
             language: request.language,
             presentation: request.presentation,
             reload: request.reload

@@ -175,7 +175,6 @@ pub(super) enum Press {
     Backspace,
     /// Move a reference this many places. The citation then keeps this order.
     Reorder(u64, i32),
-    Details(Token, PickerDetails),
     KeepOrder(bool),
     Style(Option<String>),
     /// The record behind a reference is another one now, and is meant.
@@ -297,6 +296,7 @@ impl Session {
 
     pub(in crate::picker) fn delivery_draft(&self) -> PickerDraft {
         let mut draft = self.person.draft.kept();
+        draft.held = self.held_style().map(str::to_owned);
         draft.items = self
             .citation()
             .iter()
@@ -648,6 +648,18 @@ impl Session {
         if !matches!(press, Press::Filter(_) | Press::Mark(_)) && self.menu.take().is_some() && press == Press::Escape {
             return;
         }
+        // Each search answer owns one shared list of picks. The previous
+        // list stays visible while newer words or a new part are read.
+        if matches!(
+            press,
+            Press::Move(_) | Press::Choose(_) | Press::AddRow(_) | Press::CiteRow(..)
+        ) && !self
+            .known
+            .rows_now(&self.person)
+            .is_some_and(|rows| Arc::ptr_eq(&rows.picks, &screen.picks))
+        {
+            return;
+        }
         match press {
             Press::Excerpt(excerpt) => {
                 self.excerpt = excerpt;
@@ -891,10 +903,6 @@ impl Session {
                     )
                     && screen.typing == self.person.field.number()
                     && !self.known.searching(&self.person, self.language)
-                    && self
-                        .known
-                        .rows_now(&self.person)
-                        .is_some_and(|r| r.picks.contains(pick))
                     && self.person.draft.order() == screen.added
                 {
                     self.person.field.choose(pick, &screen.words, Some((screen.number, at)));
@@ -968,7 +976,9 @@ impl Session {
                     Suffix => changed.suffix = details.suffix,
                     ShowAs => changed.form = details.form,
                 }
-                self.press(screen, Press::Details(Token::Added(id), changed), out);
+                if self.person.draft.set_details(id, changed) {
+                    self.save(out);
+                }
             }
             Press::CiteRow(item, way) => {
                 if screen.spent == self.known.spent
@@ -1014,33 +1024,6 @@ impl Session {
             Press::Reorder(occurrence, steps) => {
                 if let Some(order) = self.person.draft.moved(occurrence, steps) {
                     self.edit(Edit::Order { order, keep: true }, out);
-                }
-            }
-            Press::Details(Token::Added(occurrence), details) => {
-                if self.person.draft.set_details(occurrence, details) {
-                    self.save(out);
-                }
-            }
-            // A page given to a match by hand is a decision to cite it.
-            Press::Details(Token::Typed(work), details) => {
-                if !screen
-                    .offer
-                    .as_ref()
-                    .is_some_and(|offer| self.stands(&Press::Add, offer))
-                {
-                    return;
-                }
-                let at = self
-                    .citation()
-                    .into_iter()
-                    .position(|cite| cite.token == Token::Typed(work.clone()));
-                if let Some(at) = at {
-                    self.add(out);
-                    if let Some(occurrence) = self.person.draft.items.get(at).map(|item| item.occurrence)
-                        && self.person.draft.set_details(occurrence, details)
-                    {
-                        self.save(out);
-                    }
                 }
             }
             Press::KeepOrder(keep) => {

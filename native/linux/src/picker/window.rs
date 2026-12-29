@@ -150,6 +150,8 @@ impl Picker {
             delivery: delivery::Delivery::default(),
             clipboard_changes: Rc::default(),
             tasks: RefCell::default(),
+            pending_drag: RefCell::default(),
+            reader_page: RefCell::default(),
             process: RefCell::default(),
             sender: RefCell::default(),
             closed: Cell::default(),
@@ -182,6 +184,17 @@ impl Picker {
             move |_| picker.queue_fit_rows()
         ));
 
+        // Losing focus before our deliberate hide ends the paste grant, even
+        // when pinning keeps the picker open or focus comes straight back.
+        let weak = Rc::downgrade(&picker);
+        window.connect_is_active_notify(move |window| {
+            if !window.is_active()
+                && window.is_visible()
+                && let Some(picker) = weak.upgrade()
+            {
+                picker.delivery.focus.forget_target();
+            }
+        });
         picker.bind_field();
         picker.bind_results();
         picker.install_keys(&window);
@@ -236,6 +249,7 @@ impl Picker {
     pub(super) fn watch_preedit(self: &Rc<Self>, field: &impl IsA<gtk::Editable>) {
         if let Some(text) = field.delegate().and_downcast::<gtk::Text>() {
             let weak = Rc::downgrade(self);
+            self.install_text_keys(&text);
             text.connect_preedit_changed(move |_, preedit| {
                 let Some(picker) = weak.upgrade() else { return };
                 // A held Return must stop even before the input method commits text.

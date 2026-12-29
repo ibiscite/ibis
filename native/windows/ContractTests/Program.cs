@@ -608,6 +608,7 @@ static async Task CheckPickerMessages()
             return Task.FromResult(new PickerOutcomeDelivered(new DeliveryEffectPasteSent()));
         },
         Copy: (_, guard) => Task.FromResult(guard.Value == 33 && Called()),
+        Drag: drag => Called() && drag is { Provider: "test", Content.Text: "Vale" },
         Capture: (_, _) => Task.FromResult<string?>(Called() ? "Vale" : null),
         Open: _ => Try(), Reveal: _ => Called(), Read: _ => Called(),
         ChooseFile: _ => { Run(); return Task.FromResult<string?>(null); },
@@ -624,9 +625,8 @@ static async Task CheckPickerMessages()
         {
             calls = 0;
             var reply = await consumer.Answer(news, mode != "retired", actions);
-            bool unsupported = news.Task is PickerTaskDrag;
             if (reply?.Id != news.Id || await consumer.Answer(news, true, actions) is not null ||
-                calls != (mode == "retired" || unsupported ? 0 : 1))
+                calls != (mode == "retired" ? 0 : 1))
                 throw new Exception($"Expected one answer to {news.Task.GetType().Name} in {mode}.");
             using var wire = JsonDocument.Parse(PickerEngine.Request(EngineMethods.PickerDone, 1, reply));
             var result = wire.RootElement.GetProperty("params").Deserialize(EngineMethods.PickerDone.Parameters);
@@ -638,8 +638,8 @@ static async Task CheckPickerMessages()
                 ("success", PickerTaskCapture, PickerOutcomeText { Text: "Vale" }) => true,
                 ("success", PickerTaskChooseFile, PickerOutcomeChosen { Path: null }) => true,
                 ("success", PickerTaskSaveFile, PickerOutcomeChosen { Path: "test.pdf" }) => true,
-                (_, _, PickerOutcomeFailed) => unsupported || mode != "success" && news.Task is not PickerTaskDeliver,
-                ("success", _, PickerOutcomeDone) => !unsupported && news.Task is not
+                (_, _, PickerOutcomeFailed) => mode != "success" && news.Task is not PickerTaskDeliver,
+                ("success", _, PickerOutcomeDone) => news.Task is not
                     (PickerTaskDeliver or PickerTaskCapture or PickerTaskChooseFile or PickerTaskSaveFile),
                 _ => false,
             };
@@ -647,6 +647,13 @@ static async Task CheckPickerMessages()
         }
     }
     fail = false;
+    calls = 0;
+    var drag = (PickerTaskDrag)tasks.Single(t => t.Task is PickerTaskDrag).Task;
+    var source = new PickerDragSource(content => { Called(); return content == drag.Content; });
+    if (source.Supply(drag) || source.Ready.IsCompleted || calls != 0 ||
+        !source.Supply(drag with { Provider = source.Provider }) || !await source.Ready ||
+        source.Supply(drag with { Provider = source.Provider }) || calls != 1)
+        throw new Exception("A late or repeated drag replaced another provider's data.");
     calls = 0;
     var waiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
     var once = new PickerTasks();
@@ -857,6 +864,14 @@ static void CheckPreviewReplies()
     var rendering = new WinPreviewDoc(new object(), 4, "pdf", "loose", "tides.pdf", null, null, 1, null,
         null, null, new(new(1, 0), "revision"), [], "Link");
     var updated = rendering.Linked(binding);
+    var reader = new PickerReaderPage("pdf", binding.Reference, 1, "revision", "41");
+    var shownPage = new WinPreviewPage(1, 600000, 800000, 0, "41", null, "41", "41", "41", "41", [], reader);
+    if (shownPage.ForPicker(updated.Reference, 1) != reader ||
+        shownPage.ForPicker(null, 1) is not null ||
+        shownPage.ForPicker(new ItemRef("other", "atlas"), 1) is not null ||
+        shownPage.ForPicker(updated.Reference, 2) is not null ||
+        (shownPage with { Reader = reader with { Page = 2 } }).ForPicker(updated.Reference, 1) is not null)
+        throw new Exception("A reader page followed a new work or page.");
     if (updated.Identity != rendering.Identity || updated.HandleKey != rendering.HandleKey ||
         updated.LinkLabel is not null || updated.Title != "Invented Tides" || !rendering.SameHandle(updated) ||
         rendering.SameHandle(updated with { Doc = 5 }) || rendering.SameHandle(updated with { Connection = new object() }))

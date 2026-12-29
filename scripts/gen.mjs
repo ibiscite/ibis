@@ -252,6 +252,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const windowsWords = settingsWords("windows");
   for (const [language, words] of Object.entries(windowsWords)) {
     Object.assign(words, previewWords(language));
+    for (const id of ["picker-project-notice", "picker-online-undone"]) words[id] = gtkWords[language][id];
     for (const id of new Set([...WINDOWS_PICKER_WORDS, ...minimum])) {
       const label = pickerWords[language][id];
       if (typeof label !== "string" || (Object.hasOwn(words, id) && words[id] !== label)) {

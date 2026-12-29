@@ -1,6 +1,10 @@
 //! GTK handles text editing and composition. A shortcut is a button on the drawn screen.
 use super::*;
 
+fn is_return(key: gdk::Key) -> bool {
+    matches!(key, gdk::Key::Return | gdk::Key::KP_Enter)
+}
+
 impl Picker {
     pub(super) fn install_keys(self: &Rc<Self>, window: &adw::ApplicationWindow) {
         let keys = gtk::EventControllerKey::new();
@@ -10,6 +14,18 @@ impl Picker {
             let Some(picker) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
+            if picker
+                .search
+                .root()
+                .and_then(|root| root.focus())
+                .is_some_and(|focus| focus.is::<gtk::Text>())
+            {
+                // Remember Return even when the IM consumes the first event.
+                if is_return(key) && !picker.held.borrow_mut().insert(code) {
+                    return glib::Propagation::Stop;
+                }
+                return glib::Propagation::Proceed;
+            }
             picker.key(key, code, mods)
         });
         let weak = Rc::downgrade(self);
@@ -21,9 +37,31 @@ impl Picker {
         window.add_controller(keys);
     }
 
+    /// GtkText filters keys through its IM in the target phase. Handle only
+    /// the keys left over, before entry shortcuts, even for an empty preedit.
+    pub(super) fn install_text_keys(self: &Rc<Self>, text: &gtk::Text) {
+        let keys = gtk::EventControllerKey::new();
+        let weak = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, key, code, mods| {
+            let Some(picker) = weak.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            if is_return(key) {
+                picker.dispatch_key(key, code, mods, false)
+            } else {
+                picker.key(key, code, mods)
+            }
+        });
+        text.add_controller(keys);
+    }
+
     pub(super) fn key(&self, key: gdk::Key, code: u32, mods: gdk::ModifierType) -> glib::Propagation {
-        use glib::Propagation::{Proceed, Stop};
         let repeat = !self.held.borrow_mut().insert(code);
+        self.dispatch_key(key, code, mods, repeat)
+    }
+
+    fn dispatch_key(&self, key: gdk::Key, code: u32, mods: gdk::ModifierType, repeat: bool) -> glib::Propagation {
+        use glib::Propagation::{Proceed, Stop};
         if self.composing.get()
             || self.row_menu_open.get()
             || self

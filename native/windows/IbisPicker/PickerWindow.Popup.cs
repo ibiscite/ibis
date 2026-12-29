@@ -363,7 +363,8 @@ public sealed partial class PickerWindow
         CancelDelivery();
         if (scene?.Stays is true)
         {
-            if (foreground != 0 && foreground != capture?.Window && !captureSuperseded)
+            // Returning to the same HWND can still switch documents or tabs.
+            if (!captureSuperseded)
             {
                 captureSuperseded = true;
                 ReportFront(false);
@@ -577,9 +578,9 @@ public sealed partial class PickerWindow
                 if (await change(client) is { } message)
                     notificationArea?.Notify(message);
             }
-            catch (PickerRequestException refusal)
+            catch (PickerRequestException)
             {
-                notificationArea?.Notify(refusal.Error.Text);
+                notificationArea?.Notify(SettingsDeclaration.Text("requestFailed"));
             }
         });
     }
@@ -640,7 +641,9 @@ public sealed partial class PickerWindow
                 break;
             case NotificationArea.Command.UndoProjectAppend:
                 if (selection.Append is { } append && notificationArea?.ProjectAppend == append)
-                    RunTrayChange(async client => (await client.UndoProjectAppendAsync(append, closing.Token)).Message);
+                    RunTrayChange(async client => (await client.UndoProjectAppendAsync(append, closing.Token)).Undone
+                        ? SettingsDeclaration.Text("picker-online-undone")
+                        : SettingsDeclaration.Text("picker-project-notice"));
                 break;
             case NotificationArea.Command.DecideProject when selection.Decide is { } decide:
                 // Adding answers with a notice of its own.

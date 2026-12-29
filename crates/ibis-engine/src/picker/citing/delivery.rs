@@ -231,11 +231,15 @@ impl Session {
             .choose(pick, &screen.words, Some((screen.number, place)));
         let Some(mut offer) = screen.offer.clone() else { return };
         // The paper marked there was only typed, so this one takes its place, the last.
-        if screen.marked_typed {
-            offer.works.pop();
-        }
         let mut work = Work::of(&pick.row);
-        work.proposed = pick.page.clone();
+        if screen.marked_typed
+            && let Some(marked) = offer.works.pop()
+        {
+            work.details = marked.details;
+        }
+        if work.details.locator.is_none() {
+            work.proposed = pick.page.clone();
+        }
         if !offer.works.iter().any(|w| w.item == work.item) {
             offer.works.push(work);
         }

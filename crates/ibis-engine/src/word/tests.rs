@@ -485,6 +485,18 @@ fn the_citation_the_picker_opened_on_is_replaced_where_it_stands_or_nothing_is()
     let mut other = before.clone();
     other.name = "Another.docx".into();
     assert_eq!(refused(&mut other), changed);
+    // The same citation and items no longer suffice after the code or style changed.
+    let mut recoded = before.clone();
+    recoded.fields[0].0 = recoded.fields[0].0.replacen('{', "{ ", 1);
+    assert_ne!(recoded.fields[0].0, before.fields[0].0);
+    let whole = recoded.fields.clone();
+    assert_eq!(refused(&mut recoded), changed);
+    assert_eq!(recoded.fields, whole);
+    let mut restyled = change.clone();
+    restyled.asked.style = Some("ieee".into());
+    let mut original = before.clone();
+    assert!(insert(&mut original, Command::Correct(restyled)).is_err());
+    assert_eq!(original.fields, before.fields);
     // The person gave it other words meanwhile. Neither they nor the paper under them change.
     let mut reworded = before;
     reworded.fields[0].1 = "(VALE, 2024)".into();

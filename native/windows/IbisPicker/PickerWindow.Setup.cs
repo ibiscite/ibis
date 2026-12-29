@@ -743,13 +743,13 @@ public sealed partial class PickerWindow
         else if (AppWindow.IsVisible)
             SetStatus(problem);
         else
-            notificationArea?.Notify(problem);
+            notificationArea?.Notify(SettingsDeclaration.Text("requestFailed"));
     }
 
     private bool CanChooseLibraryFile => !choosingLibraryFile && !opening && engine is not null &&
         settingsReadProblem is null && !closing.IsCancellationRequested;
 
-    private bool CanDropFiles => practice is null && CanChooseLibraryFile && AppWindow.IsVisible && !menuOpen;
+    private bool CanDropFiles => !draggingOut && practice is null && CanChooseLibraryFile && AppWindow.IsVisible && !menuOpen;
 
     private void FilesDragOver(object sender, DragEventArgs args)
     {

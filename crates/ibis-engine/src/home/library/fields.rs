@@ -81,8 +81,10 @@ pub(super) fn type_label(words: Words, id: &str) -> String {
         "paper-conference" => words.get("record-conference"),
         "document" => words.get("record-other"),
         "webpage" => words.get("record-web"),
-        _ if TYPES.contains(&id) => words.with("row-item-type", &[("type", id)]),
-        _ => id.into(),
+        _ => {
+            let label = words.with("row-item-type", &[("type", id)]);
+            if label.is_empty() { id.into() } else { label }
+        }
     }
 }
 

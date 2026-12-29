@@ -539,10 +539,6 @@ fn an_isbn_returns_the_book_with_the_exact_isbn() {
     );
 }
 
-/// Text from another app, or Add Reference: what leaves shows first, and one press sends it.
-
-/// A picker over the .bib file at `path`, its opening changed by `change`.
-
 pub(crate) fn dispatch(engine: &Engine, method: Method, params: Value) -> Value {
     engine.dispatch(method, &params, &Cancellation::default()).unwrap().data
 }
