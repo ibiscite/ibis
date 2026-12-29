@@ -25,6 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     println!("cargo::rustc-env=IBIS_BUILD_COMMIT={short}");
     integrations()?;
+    abilities()?;
     write_licences()
 }
 
@@ -78,6 +79,52 @@ fn integrations() -> Result<(), Box<dyn std::error::Error>> {
             kind.to_uppercase()
         ));
         fs::write(out.join(format!("{kind}.rs")), code)?;
+    }
+    Ok(())
+}
+
+/// Every folder in `src/abilities` is one ability, with its words beside the catalogue's.
+fn abilities() -> Result<(), Box<dyn std::error::Error>> {
+    println!("cargo::rerun-if-changed=src/abilities");
+    println!("cargo::rerun-if-changed=../../locales");
+    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("src/abilities");
+    let out = PathBuf::from(env::var("OUT_DIR")?);
+    let mut folders = Vec::new();
+    for entry in fs::read_dir(&root)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            folders.push(path);
+        }
+    }
+    folders.sort();
+    let mut code = String::new();
+    let mut entries = String::new();
+    for folder in &folders {
+        let name = folder
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or("invalid ability name")?;
+        code.push_str(&format!("#[path = {:?}]\nmod {name};\n", folder.join("mod.rs")));
+        entries.push_str(&format!("&{name}::ABILITY, "));
+    }
+    code.push_str(&format!("pub static ALL: &[&Ability] = &[{entries}];\n"));
+    fs::write(out.join("abilities.rs"), code)?;
+    fs::create_dir_all(out.join("words"))?;
+    for entry in fs::read_dir("../../locales")? {
+        let path = entry?.path();
+        if path.extension().is_none_or(|ext| ext != "ftl") {
+            continue;
+        }
+        let name = path.file_name().ok_or("invalid catalogue name")?;
+        let mut words = fs::read_to_string(&path)?;
+        for folder in &folders {
+            let own = folder.join("words").join(name);
+            if own.try_exists()? {
+                words.push('\n');
+                words.push_str(&fs::read_to_string(own)?);
+            }
+        }
+        fs::write(out.join("words").join(name), words)?;
     }
     Ok(())
 }

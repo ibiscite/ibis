@@ -19,7 +19,7 @@ export class TimedOut extends Error {
  * when the server sent headers or trickles out the JSON one byte at a time. */
 export async function engineCall(method, params, send, unavailable, budget) {
   const name = method === "picker" ? params.frame?.method ?? "picker/deliver"
-    : ["field-review", "disconnect"].includes(method) ? "fields" : method;
+    : ["edit", "field-review", "disconnect"].includes(method) ? "fields" : method;
   const ms = budget ?? deadlineMs[name];
   if (ms === undefined) throw new Error(unavailable);
   if (ms <= 0) throw new TimedOut(unavailable);
@@ -140,6 +140,31 @@ export async function call(command, options, method, params) {
   return answer.data;
 }
 
+/** The engine's side of `run` for a program outside the pane: one process for each document. */
+export async function stepping(command, options) {
+  const { spawn } = await import("node:child_process");
+  const { createInterface } = await import("node:readline");
+  const child = spawn(command, ["word", "steps", ...options], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+  const closed = new Promise((resolve) => {
+    child.on("error", resolve);
+    child.on("close", resolve);
+  });
+  child.stdin.on("error", () => {}); // Report an exited process through its missing answer.
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  return {
+    async engine(message) {
+      child.stdin.write(`${JSON.stringify(message)}\n`);
+      const { value, done } = await lines.next();
+      if (done) throw new WordActionError("actionEngineUnavailable");
+      return JSON.parse(value);
+    },
+    close() {
+      child.stdin.end();
+      return closed;
+    },
+  };
+}
+
 /** Desktop options precede `--`, library options follow it. */
 export async function desktopArgs(extra = {}) {
   const { parseArgs } = await import("node:util");
@@ -195,7 +220,7 @@ export async function desktop(adapter) {
         const texts = new Map(snapshot.fields.map(({ id, text }) => [id, text]));
         const edits = answer.edits.map((edit) => desktopEdit(edit, texts.get(edit.id) ?? ""));
         const changed = prefs || edits.length ? adapter.write(name, prefs, edits) : [];
-        return { written: edits.length - changed.length, changed, kept: answer.kept };
+        if (changed.length) throw new WordActionError("actionDocumentChanged");
       },
     };
     const call = params => fields(ibis, options, params);
@@ -205,7 +230,14 @@ export async function desktop(adapter) {
       try { data = JSON.parse(readFileSync(0, "utf8")); }
       catch { throw new WordActionError("actionEngineInvalidReply"); }
       console.log(JSON.stringify(await returnToWord(doc, data, call)));
-    } else console.log(JSON.stringify(await run(command, values, doc, call)));
+      return;
+    }
+    const { engine, close } = await stepping(ibis, options);
+    try {
+      console.log(JSON.stringify(await run(command, values, doc, engine)));
+    } finally {
+      await close();
+    }
   } catch (failure) {
     console.error(failure.message);
     process.exitCode = 1;
@@ -233,7 +265,8 @@ export async function returnToWord(doc, data, ibis) {
     if (!field || (edit.code_only && edit.text !== field.text)) reject();
     edit.expect = field.code;
   }
-  return store(doc, original, answer);
+  checkUnchanged(await doc.read(), original);
+  return doc.apply(original, answer);
 }
 
 // Bind the file exchange to the original Word document and its exact fields.
@@ -427,109 +460,6 @@ export function checkUnchanged(now, snapshot) {
   if (!unchanged(now, snapshot)) throw new WordActionError("actionDocumentChanged");
 }
 
-// An answer covers the whole document as read, so it is written only into
-// that document: a change anywhere meanwhile leaves everything as it is.
-async function store(doc, snapshot, answer, beginWrite) {
-  checkUnchanged(await doc.read(), snapshot);
-  const result = await whole(doc, snapshot, () => doc.apply(snapshot, answer, beginWrite));
-  return reportChanges(result, snapshot, answer);
-}
-
-function reportChanges(result, snapshot, answer) {
-  for (const kept of result.kept ?? []) {
-    if (!kept.correction) continue;
-    const field = snapshot.fields.find(({ id }) => id === kept.id);
-    const code = answer.edits.find(({ id }) => id === kept.id)?.code ?? field.code;
-    kept.original = { ...field, code, unsorted: kept.correction.correct.unsorted };
-  }
-  if (answer.style_back) result.styleBack = answer.style_back;
-  if (answer.stale) result.stale = answer.stale;
-  if (answer.warning) result.warning = answer.warning;
-  if (answer.unresolved) result.unresolved = answer.unresolved;
-  if (listKept(snapshot, answer)) result.listKept = true;
-  if (answer.outdated) result.outdated = true;
-  if (answer.unprinted?.length) result.unprinted = true;
-  const damaged = snapshot.fields.find(({ id }) => id === answer.damaged?.[0]);
-  if (damaged) result.damaged = clipped(damaged.text);
-  return result;
-}
-
-// A change that fails after it began: a document that still is as it was gives
-// the reason, and one that holds a part of the change says how to go back.
-// Until it has `begun`, a changed document holds only what a person did.
-async function whole(doc, before, change, begun = false) {
-  try {
-    return await change();
-  } catch (error) {
-    if (error?.word === "actionTracking" || error?.word === "actionCopiesLeft" || !doc.halfway ||
-        error?.unconfirmed || !begun && error?.word === "actionDocumentChanged") throw error;
-    const now = await doc.read().catch(() => null);
-    throw now && unchanged(now, before) && now.notes === before.notes ? error : new WordActionError(doc.halfway, {}, { cause: error });
-  }
-}
-
-/** Whether the bibliography stayed as the person changed it, without the works cited since. */
-function listKept({ fields }, { kept = [] }) {
-  return kept.some(({ id, reason }) => reason === "edited" && fields.some((field) => field.id === id && isBibliography(field)));
-}
-
-// A note number counts only its own kind. Check every field, including
-// unmoved citations whose notes shifted, before accepting Word's new ids.
-function checkPlaces(before, moved, places, steps) {
-  const entering = new Map(places.map(({ ids, notes_before }) => [ids[0], notes_before]));
-  const moves = new Set(steps.flatMap((step) => (step.citations ?? [step]).map(({ id }) => id)));
-  const gone = { n: new Set(), e: new Set() };
-  let added = 0;
-  const stop = () => { throw new WordActionError("actionHalfway"); };
-  if (before.fields.length !== moved.fields.length) stop();
-  before.fields.forEach(({ id, note }, index) => {
-    let kind = id[0];
-    if (moves.has(id)) {
-      if (note) {
-        gone[kind].add(note);
-        kind = "b";
-        note = 0;
-      } else {
-        kind = "n";
-        note = entering.get(id) + ++added;
-      }
-    } else if (note) note += (kind === "n" ? added : 0) - gone[kind].size;
-    const field = moved.fields[index];
-    if (field.id[0] !== kind || field.note !== note) stop();
-  });
-  if (moved.notes !== before.notes + added - gone.n.size - gone.e.size) stop();
-}
-
-function follow(answer, before, moved, places) {
-  if (places) checkPlaces(before, moved, places, answer.steps);
-  const said = ({ prefs, fields }) => JSON.stringify([prefs,
-    fields.map(({ code, text, held, inserted }) => [code.trim(), text, Boolean(held), Boolean(inserted)])]);
-  if (said(before) !== said(moved)) throw new WordActionError("actionDocumentChanged");
-  const now = new Map(before.fields.map(({ id }, index) => [id, moved.fields[index]]));
-  const renamed = (id) => now.get(id).id;
-  const rename = (entry) => ({ ...entry, id: renamed(entry.id) });
-  return {
-    ...answer,
-    edits: answer.edits.map((edit) => ({ ...rename(edit), expect: now.get(edit.id).code })),
-    kept: answer.kept?.map(rename),
-    damaged: answer.damaged?.map(renamed),
-    unprinted: answer.unprinted?.map(renamed),
-    move_fields: answer.move_fields?.map(renamed),
-    steps: answer.steps.map((step) => step.citations ? { ...step, citations: step.citations.map(rename) } : rename(step)),
-  };
-}
-
-export function matchesCitation(fields, original) {
-  return fields.some(({ id, code, text, held }) => id === original.id && code === original.code && text === original.text
-    && Boolean(held) === Boolean(original.held));
-}
-
-/**
- * Run one command: `refresh`, `insert` (a citation at the selection, in a new
- * footnote for a note style), `bibliography` (at the selection) or `edit`
- * (`values.field`'s citation). `values` holds `style`, `key`, `page` and `field`,
- * or `references` for a citation of several.
- */
 /**
  * What a finished write left for the person to settle, in the order both panes
  * say it. Each entry names something else, so a pane says all of them, never
@@ -549,157 +479,162 @@ export function leftToSettle({ warning, kept = [], stale, listKept, outdated, un
   ].filter(Boolean);
 }
 
-export async function run(command, values, doc, ibis, beginWrite = () => {}) {
-  const app = doc.app ?? "word";
-  const inserting = command === "insert" || command === "bibliography";
-  const target = inserting ? await doc.captureInsertion?.(command === "bibliography") : undefined;
-  let snapshot = await doc.read();
-  let set = {};
-  // The field whose content the person decides here, unlike what follows from it.
-  let own;
-  const style = values.style ? { style: values.style, ...(values.defaultStyle ? { default_style: true } : {}) } : {};
-  if (values.original && (values.field !== values.original.id || !matchesCitation(snapshot.fields, values.original))) {
-    throw new WordActionError("actionCitationChanged");
+// What the command is to do and how the document is to look, as the engine takes it.
+function asked(command, values, original) {
+  const look = {
+    ...(values.style ? { style: values.style, restyle: !values.defaultStyle } : {}),
+  };
+  const field = () => {
+    if (!original) throw new WordActionError("actionNeedField");
+    const { id, code, text, note = 0, held = false } = original;
+    return { id, code, text, note, held };
+  };
+  const revise = (set) => ({ command: { revise: [field(), set] }, look });
+  switch (command) {
+    case "insert":
+      return { command: values.resolvedReferences ? { "insert-resolved": values.resolvedReferences } : { insert: cite(values) }, look };
+    case "bibliography":
+      return { command: "bibliography", look };
+    case "refresh":
+      return { command: values.currentLibrary ? "refresh-from-library" : "refresh", look };
+    case "language":
+      return { command: "refresh", look: { ...look, locale: values.locale ?? "" } };
+    case "document-options":
+      return { command: "refresh", look: { ...look, options: {
+        include_url: values.includeUrl, journal_abbreviations: values.journalAbbreviations, delay_updates: values.delayUpdates,
+      } } };
+    case "review-bibliography":
+      return { look };
+    case "edit":
+      return revise({ citation: cite(values) });
+    case "revise":
+      // Nothing of a damaged citation is left to keep, so its references are all new.
+      return revise(original.damaged ? { citation: values.references.map((reference) => reference.cite) }
+        : { correct: { cites: values.references, unsorted: Boolean(original.unsorted) } });
+    case "keep":
+    case "restore":
+      return revise(command);
+    case "edit-bibliography":
+      return revise({ "edit-bibliography": { [values.uri]: values.text } });
+    default:
+      throw new WordActionError("actionUnknownCommand", { command });
   }
-  if (inserting) {
-    // Ask for nothing Ibis would refuse before touching the document.
-    const citation = command === "bibliography" ? "bibliography" : values.resolvedReferences
-      ? { "resolved-citation": values.resolvedReferences } : { citation: cite(values) };
-    const first = await ask(ibis, request(app, snapshot, style)).catch((error) => {
-      if (command !== "insert" || error.values?.reason !== "unreadable-field") throw error;
-      // Ask the engine whether this insert depends on the unreadable citation.
-      const pending = { id: "pending", code: "", text: "", note: 0 };
-      return ask(ibis, request(app, { ...snapshot, fields: [...snapshot.fields, pending] }, style, { pending: citation }));
-    });
-    const notes = command === "insert" && Boolean(first.notes);
-    // Word can prepare a field at the caret in memory, so
-    // Word sees just one change including the result and any renumbering.
-    if (command === "insert" && doc.insertCitation) {
-      let answer;
-      const result = await doc.insertCitation(target, snapshot, notes, async (ordered, id) => {
-        answer = await ask(ibis, request(app, ordered, style, { [id]: citation }));
-        return answer;
-      }, beginWrite);
-      reportChanges(result, snapshot, answer);
-      // Word numbers fields by position. An insertion can move an edited
-      // field, so offer the action only for a unique, unchanged match.
-      const actions = result.kept?.filter(({ original }) => original);
-      if (actions?.length) {
-        const current = await doc.read();
-        for (const kept of actions) {
-          const { code, text } = kept.original;
-          const matches = current.fields.filter(field => field.code === code && field.text === text);
-          if (matches.length === 1) kept.id = kept.original.id = matches[0].id;
-          else delete kept.original;
+}
+
+function outcome({ written, left = [], style_back, stale, warning, unresolved, list_kept, outdated, unprinted, damaged, tracked }) {
+  const kept = left.map(({ original, ...field }) => original
+    ? { ...field, original: { ...original, unsorted: field.correction.correct.unsorted } } : field);
+  const said = { styleBack: style_back, stale, warning, unresolved, listKept: list_kept, outdated, unprinted, damaged, tracked };
+  return { written, kept, ...Object.fromEntries(Object.entries(said).filter(([, value]) => value)) };
+}
+
+// What a failed step means for the rest of the change.
+function howItFailed(error) {
+  if (error?.word === "actionTracking") return "tracking-off";
+  if (error?.unconfirmed) return "unconfirmed";
+  return ["actionDocumentChanged", "actionPlaceholderChanged"].includes(error?.word) ? "changed" : "failed";
+}
+
+// Why the engine stopped. A failure of the document's own app keeps its words.
+function stopped({ why, because, reason, style, field, citation, message }, failures, doc, changed) {
+  const last = failures.at(-1);
+  switch (why) {
+    case "changed":
+      return last ?? new WordActionError(changed);
+    case "halfway":
+      return failures.find(({ word }) => ["actionTracking", "actionCopiesLeft"].includes(word))
+        ?? (!doc.halfway && last || new WordActionError(doc.halfway ?? "actionHalfway", {}, { cause: failures[0] }));
+    case "tracking-off":
+      return last ?? new WordActionError("actionTracking");
+    case "empty-left": {
+      const cause = stopped(because, failures.slice(0, -1), doc, changed);
+      return new WordActionError("emptyLeft", { message: cause.message }, { cause });
+    }
+    case "refused":
+      return message ? new Error(message)
+        : new WordActionError("actionFieldsRefused", { reason, ...(style ? { style } : {}), ...(field ? { field, citation } : {}) });
+    default:
+      return last ?? new WordActionError("actionEngineUnavailable");
+  }
+}
+
+/**
+ * Run one command: `refresh`, `insert` (a citation at the selection, in a new
+ * footnote for a note style), `bibliography` (at the selection) or one that
+ * changes `values.original`, a field as the document showed it. The engine says
+ * which step comes next; `doc` carries it out and nothing more. `engine` sends
+ * a message and gives the answer. `beginWrite` runs just before the first write.
+ */
+export async function run(command, values, doc, engine, beginWrite = () => {}) {
+  const inserting = command === "insert" || command === "bibliography";
+  // The place is where the cursor is now, not after the document is read.
+  if (inserting) await doc.capture?.(command === "bibliography");
+  let original = values.original;
+  if (command === "edit" && !original) original = (await doc.read()).fields.find(({ id }) => id === values.field);
+  const start = { app: doc.app ?? "word", ...asked(command, values, original) };
+  let last, placed, moved = false, wrote;
+  const carryOut = {
+    async read() {
+      last = await doc.read();
+      const { prefs = null, fields, notes = 0, tracked = false } = last;
+      return { prefs, notes, tracked, fields: fields.map(({ id, code, text, note, held, fixed }) => ({
+        id, code, text, note, ...(held ? { held } : {}), ...(fixed ? { fixed } : {}),
+      })) };
+    },
+    async placeholder({ insert }) {
+      return placed = await doc.placeholder(insert, last, beginWrite);
+    },
+    remove: ({ id }) => doc.remove?.(id),
+    // What the person decides here, unlike what follows from it, is theirs.
+    async write({ prefs, edits }) {
+      await doc.apply(last, { prefs: prefs ?? last.prefs ?? null, edits, own: original?.id }, beginWrite);
+      wrote = edits.length;
+    },
+    places: ({ notes, ids }) => doc.places(notes, ids, last),
+    async convert({ steps }) {
+      await doc.convert(steps, last);
+      moved = true;
+    },
+    "confirm-zotero": async () => Boolean(await values.confirmZotero?.()),
+  };
+  const failures = [];
+  for (let message = { start }; ;) {
+    let answer;
+    try {
+      answer = await engine(message);
+    } catch (error) {
+      // Writing is the last step: someone told that it failed would do it again.
+      if (wrote !== undefined) return { written: wrote, kept: [] };
+      if (moved && doc.halfway) throw new WordActionError(doc.halfway, {}, { cause: error });
+      if (placed !== undefined) {
+        try {
+          await doc.remove?.(placed);
+        } catch {
+          throw new WordActionError("emptyLeft", { message: error?.message ?? String(error) }, { cause: error });
         }
       }
-      return result;
+      throw error;
     }
-    // A new bibliography goes under a heading of its own, as the style names its list.
-    const insert = command === "insert"
-      ? { kind: "citation", code: PLACEHOLDER, footnote: notes, raised: Boolean(first.raised) }
-      : { kind: "bibliography", code: BIBLIOGRAPHY, heading: first.bibliography_heading };
-    const { code } = insert;
-    const id = await doc.placeholder(insert, target, snapshot, beginWrite);
+    const { turn, step, done, entries } = answer;
+    if (done) return outcome(done);
+    if (entries) return { original: entries.list, entries: entries.entries };
+    if (!step) {
+      const { reason } = answer.stopped;
+      if (command === "review-bibliography" && reason === "kept-edited") return { entries: [], listKept: true };
+      if (command === "review-bibliography" && reason === "no-entries") return { entries: [] };
+      throw stopped(answer.stopped, failures, doc,
+        original && !isBibliography(original) ? "actionCitationChanged" : "actionDocumentChanged");
+    }
+    let said;
     try {
-      const next = await doc.read();
-      const existing = next.fields.filter((field) => field.id !== id);
-      // Inserting a field can renumber fields and notes. Removing the new
-      // field from the snapshot must leave the previous contents in order.
-      if ((target && !next.fields.some((field) => field.id === id && field.code === code && !field.text))
-          || next.prefs !== snapshot.prefs || existing.length !== snapshot.fields.length
-          || next.fields.length !== existing.length + 1
-          || existing.some((field, index) => field.code !== snapshot.fields[index].code
-            || field.text !== snapshot.fields[index].text)) {
-        throw new WordActionError("actionPlaceholderChanged");
-      }
-      snapshot = next;
-      set = { [id]: citation };
-      return await store(doc, snapshot, await ask(ibis, request(app, snapshot, style, set)), beginWrite);
-    } catch (failure) {
-      // Live clients remove their own empty placeholder; file clients discard
-      // their unsaved edits when they close the document.
-      try {
-        await doc.remove?.(id);
-      } catch {
-        throw new WordActionError("emptyLeft", { message: failure?.message ?? String(failure) }, { cause: failure });
-      }
-      throw failure;
+      const { do: name, ...what } = step;
+      said = { did: await carryOut[name](what) ?? null };
+    } catch (error) {
+      failures.push(error);
+      said = { failed: howItFailed(error) };
     }
+    message = { said: [turn, said] };
   }
-  if (command === "review-bibliography") {
-    const field = snapshot.fields.find(isBibliography);
-    if (!field) throw new WordActionError("actionNeedField");
-    const answer = await ask(ibis, request(app, snapshot, style, { [field.id]: { "edit-bibliography": {} } }));
-    return { snapshot, field: field.id, entries: answer.entries ?? [], listKept: listKept(snapshot, answer) };
-  }
-  if (command === "edit") {
-    if (!snapshot.fields.some(({ id, code }) => id === values.field && code.includes("ZOTERO_ITEM CSL_CITATION "))) {
-      throw new WordActionError("actionNeedField");
-    }
-    set = { [values.field]: { citation: cite(values) } };
-    own = values.field;
-  } else if (command === "revise") {
-    const { damaged, unsorted } = values.original;
-    // Nothing of a damaged citation is left to keep, so its references are all new.
-    set = { [values.field]: damaged ? { citation: values.references.map((reference) => reference.cite) }
-      : { correct: { cites: values.references, unsorted } } };
-    own = values.field;
-  } else if (command === "keep" || command === "restore") {
-    set = { [values.field]: command };
-    if (command === "restore") own = values.field;
-  } else if (command === "edit-bibliography") {
-    checkUnchanged(snapshot, values.snapshot);
-    set = { [values.field]: { "edit-bibliography": { [values.uri]: values.text } } };
-    own = values.field;
-  } else if (command === "language") {
-    return store(doc, snapshot, await ask(ibis, request(app, snapshot, { ...style, locale: values.locale ?? "" })));
-  } else if (command === "document-options") {
-    const prefs = snapshot.prefs ?? (await ask(ibis, request(app, snapshot, style))).prefs;
-    const answer = await ask(ibis, request(app, { ...snapshot, prefs: withDocumentOptions(prefs, values) }));
-    return store(doc, snapshot, answer);
-  } else if (command !== "refresh") {
-    throw new WordActionError("actionUnknownCommand", { command });
-  }
-  const update = (document, more = {}) => ask(ibis, {
-    ...request(app, document, style, set),
-    ...more,
-    ...(values.currentLibrary ? { current_library: true } : {}),
-  });
-  let answer;
-  try {
-    answer = await update(snapshot);
-  } catch (error) {
-    if (command !== "refresh" || error.values?.reason !== "zotero-confirmation"
-        || !await values.confirmZotero?.()) throw error;
-    // Only the request refused before a write can be resubmitted. store
-    // checks that the person is still looking at the same fields.
-    const adopted = await ask(ibis, { ...request(app, snapshot, style), adopt_zotero: true });
-    return store(doc, snapshot, adopted);
-  }
-  if (command !== "refresh" || !answer.move_fields?.length) return store(doc, snapshot, { ...answer, own });
-  // A restyle between note and in-text styles moves the citations, as Zotero
-  // does. The second answer is whole: the moves, and every field as they leave
-  // the document. Nothing is left to ask once the document starts to change.
-  if (!doc.convert) throw new WordActionError("actionStylePlacement");
-  const kept = new Set(answer.kept?.map(({ id }) => id));
-  const places = await doc.places(answer.notes, answer.move_fields, snapshot, kept);
-  // A place Word cannot safely move is fixed for this plan only. The engine
-  // still formats it, and numbers the other notes around it.
-  const fixed = new Set(answer.move_fields);
-  for (const place of places) for (const id of place.ids) fixed.delete(id);
-  const fields = snapshot.fields.map((field) => fixed.has(field.id) ? { ...field, fixed: true } : field);
-  answer = await update({ ...snapshot, fields }, { places });
-  if (!answer.steps?.length) return store(doc, snapshot, answer);
-  await whole(doc, snapshot, () => doc.convert(answer.steps, snapshot));
-  return whole(doc, snapshot, async () => {
-    if (doc.applyMoved) {
-      const { result, moved, followed } = await doc.applyMoved((now) => follow(answer, snapshot, now, places));
-      return reportChanges(result, moved, followed);
-    }
-    const moved = await doc.read();
-    return store(doc, moved, follow(answer, snapshot, moved));
-  }, true);
 }
 
 /** Turn every citation and bibliography into plain text; returns how many. */
@@ -736,20 +671,6 @@ export function documentOptions({ prefs }) {
   return Object.fromEntries(Object.entries(DOCUMENT_OPTIONS).map(([option, name]) => [
     option, ["true", "1"].includes(values.get(name)),
   ]));
-}
-
-function withDocumentOptions(prefs, values) {
-  const updates = Object.entries(DOCUMENT_OPTIONS).filter(([option]) => typeof values[option] === "boolean");
-  if (!updates.length) return prefs;
-  if (!PREFS_ELEMENT.test(prefs)) prefs = prefs.replace(/<\/data\s*>\s*$/, "<prefs/></data>");
-  return prefs.replace(PREFS_ELEMENT, (_, start, body = "") => {
-    for (const [option, name] of updates) {
-      const element = `<pref name="${name}" value="${values[option]}"/>`;
-      body = body.replace(PREF_ELEMENTS, (pref) => prefAttribute(pref, "name") === name ? "" : pref);
-      body += element;
-    }
-    return `${start}>${body}</prefs>`;
-  });
 }
 
 /** Read typed clues before asking the engine. The Word revision stays in the pane. */
@@ -948,7 +869,7 @@ export function bibliographyEditor(container, review, words, save) {
     button.onclick = action;
     return button;
   }
-  const write = text => save({ snapshot: review.snapshot, field: review.field, uri: select.value, text });
+  const write = text => save({ original: review.original, uri: select.value, text });
   const restore = button(words.restoreEntry, () => write(null));
   const omit = button(words.omitEntry, () => write(""));
   const apply = button(words.save, () => write(input.value));

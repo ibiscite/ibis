@@ -257,7 +257,6 @@ impl Picker {
                 shown: Some(shown),
                 variant,
                 copy: false,
-                seen: None,
                 clicked,
                 page: None,
                 run_action,

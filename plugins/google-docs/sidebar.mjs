@@ -195,7 +195,7 @@ async function repairPlain(chosen, shown) {
   // Only what the person saw, and only where it still stands.
   adopted.push(...(await plainText(doc)).plain.filter(spot => wanted.has(exact(spot))));
   if (adopted.length !== chosen.length) throw new WordActionError("actionDocumentChanged");
-  await listDocument(await run("refresh", { defaultStyle: true, style: styles.value }, doc, p => rpc("fields", p)));
+  await listDocument(await run("refresh", { defaultStyle: true, style: styles.value }, doc, steps));
 }
 
 async function listDocument(result) {
@@ -263,9 +263,11 @@ async function listDocument(result) {
   else if (!result.written) tell(words.noUpdates);
 }
 
+// Ibis says each step of a change to the document.
+const steps = message => rpc("edit", message);
 const inTab = shown => googleDocument(undefined, rpc, [], shown);
 function write(name, options = {}, doc = inTab(), beginWrite) {
-  return run(name, { defaultStyle: true, style: styles.value, ...options }, doc, p => rpc("fields", p), beginWrite);
+  return run(name, { defaultStyle: true, style: styles.value, ...options }, doc, steps, beginWrite);
 }
 const command = (name, options, shown) => write(name, options, inTab(shown)).then(listDocument);
 
