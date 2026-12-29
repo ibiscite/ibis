@@ -2222,7 +2222,7 @@ mod tests {
         assert_eq!(shown.label(), message);
     }
 
-    fn test_home(id: &str) -> (adw::Application, Rc<Home>) {
+    pub(super) fn new_home(id: &str) -> (adw::Application, Rc<Home>) {
         adw::init().unwrap();
         let app = adw::Application::builder()
             .application_id(id)
@@ -2241,6 +2241,11 @@ mod tests {
             &QuoteBar::default(),
         )
         .0;
+        (app, home)
+    }
+
+    fn test_home(id: &str) -> (adw::Application, Rc<Home>) {
+        let (app, home) = new_home(id);
         home.model.replace(Some(ibis_engine::home::model(
             ibis_core::contract::home::HomeReadRequest {
                 language: ibis_engine::catalogue::language(),

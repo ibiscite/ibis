@@ -1,7 +1,7 @@
 # Zotero formatting goldens
 
 All data is invented. `expected.json` holds four Zotero items (the
-`formatted-*` cases of `fixtures/zotero/mapping/cases.json`: the records of
+`formatted-*` cases of `fixtures/zotero/mapping/generate.mjs`: the records of
 `../source-files` as Zotero stores them) and their expected text, HTML and RTF
 for the five bundled styles, citation and bibliography.
 
@@ -13,7 +13,7 @@ corpus) and formats it with the pinned citeproc-js through
 reference entry). Regenerate or verify from the repository root:
 
 ```sh
-node fixtures/zotero/mapping/generate.mjs
+node fixtures/zotero/mapping/generate.mjs --check
 node fixtures/formatted/zotero/generate.mjs
 node fixtures/formatted/zotero/generate.mjs --check
 ```

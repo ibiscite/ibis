@@ -504,26 +504,7 @@ enum DateKind {
 /// `14 March 2018`, or of a day such as `2018-03-14`. Any other word, such as `accessed`, or a second year leaves
 /// the date out.
 fn worded_year(values: &[&str]) -> Option<Value> {
-    const WORDS: &[&str] = &[
-        "january",
-        "february",
-        "march",
-        "april",
-        "may",
-        "june",
-        "july",
-        "august",
-        "september",
-        "october",
-        "november",
-        "december",
-        "sept",
-        "spring",
-        "summer",
-        "autumn",
-        "fall",
-        "winter",
-    ];
+    const WORDS: &[&str] = &["sept", "spring", "summer", "autumn", "fall", "winter"];
     let year = |text: &str| -> Option<String> {
         let (mut year, mut month) = (None, false);
         let mut parts = text
@@ -535,6 +516,7 @@ fn worded_year(values: &[&str]) -> Option<Value> {
                 year.replace(part.to_owned()).is_none()
             } else if WORDS
                 .iter()
+                .chain(&ibis_core::citable::MONTHS)
                 .any(|name| *name == word || word.len() == 3 && name.starts_with(&word))
             {
                 month = true;

@@ -17,6 +17,7 @@ use crate::service::{
     PlacementResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply,
     SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, answers, parameters,
 };
+use crate::settings;
 use ibis_core::contract::ability::AbilityAnswer;
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::events::{Subscribe, Subscribed};

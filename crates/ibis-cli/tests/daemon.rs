@@ -382,12 +382,24 @@ fn link_refuses_a_runtime_another_user_can_replace() {
 #[cfg(unix)]
 #[test]
 fn link_stalled_after_hello_ends_at_the_turn_deadline() {
+    stalled_turn(false);
+}
+
+#[cfg(unix)]
+#[test]
+fn link_quit_interrupts_a_stalled_turn_within_five_seconds() {
+    stalled_turn(true);
+}
+
+#[cfg(unix)]
+fn stalled_turn(quit: bool) {
     use ibis_link::transport::{Status, Welcome};
     use std::os::unix::net::UnixListener;
     let home = Home::new();
     let endpoint = home.endpoint();
     endpoint.prepare().unwrap();
     let listener = UnixListener::bind(home.socket_path()).unwrap();
+    let (stalled, waiting) = std::sync::mpsc::channel();
     let peer = std::thread::spawn(move || {
         let (socket, _) = listener.accept().unwrap();
         socket.set_read_timeout(Some(READINESS_TIMEOUT)).unwrap();
@@ -404,18 +416,26 @@ fn link_stalled_after_hello_ends_at_the_turn_deadline() {
         let message = ibis_engine::protocol::read_frame(&mut reader).unwrap().unwrap();
         assert_eq!(message["id"], 7);
         reader.get_mut().write_all(b"Content-Length: 200\r\n").unwrap();
+        stalled.send(()).unwrap();
         assert_eq!(reader.read(&mut [0]).unwrap(), 0);
     });
     let link = endpoint.picker().unwrap();
-    let started = std::time::Instant::now();
-    let error = link
-        .send(br#"{"jsonrpc":"2.0","id":7,"method":"changes/subscribe","params":{}}"#)
-        .unwrap_err();
-    let budget = ibis_engine::Deadline::Read.duration();
-    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-    assert!(started.elapsed() < budget + Duration::from_secs(2));
-    assert!(!link.is_open());
-    link.close();
+    std::thread::scope(|scope| {
+        let start = std::time::Instant::now();
+        let turn = scope.spawn(|| link.send(br#"{"jsonrpc":"2.0","id":7,"method":"changes/subscribe","params":{}}"#));
+        waiting.recv_timeout(READINESS_TIMEOUT).unwrap();
+        if quit {
+            let closing = std::time::Instant::now();
+            link.close();
+            assert!(turn.join().unwrap().is_err());
+            assert!(closing.elapsed() < Duration::from_secs(5));
+        } else {
+            let error = turn.join().unwrap().unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+            assert!(start.elapsed() < ibis_link::Deadline::Read.duration() + Duration::from_secs(2));
+        }
+        assert!(!link.is_open());
+    });
     peer.join().unwrap();
 }
 
@@ -444,7 +464,6 @@ fn link_without_a_runtime_shares_one_private_engine_and_releases_it() {
 
 #[test]
 fn link_lost_before_receipt_never_replays_a_delivery_on_the_replacement() {
-    use ibis_engine::delivered::Deliveries;
     use ibis_link::Frame;
     let home = Home::new();
     let mut daemon = Process(home.command().arg("daemon").spawn().unwrap());
@@ -491,9 +510,7 @@ fn link_lost_before_receipt_never_replays_a_delivery_on_the_replacement() {
     linked_call(&link, 4, "picker/press", press_button(&scene, "copy"));
     let task = next("task")["task"].take();
     assert_eq!(task["task"]["delivery"]["action"], "copy");
-    let id = serde_json::from_value(task["id"].clone()).unwrap();
-    let journal = Deliveries::beside(&home.config().join(PICKER_PROFILE).join("settings.json"));
-    assert!(journal.contains(&id));
+    let lookup = json!({"operation":task["id"]});
     daemon.0.kill().unwrap();
     daemon.0.wait().unwrap();
     let done = json!({"jsonrpc":"2.0","id":5,"method":"picker/done","params":receipt(&task,"copied")});
@@ -501,16 +518,29 @@ fn link_lost_before_receipt_never_replays_a_delivery_on_the_replacement() {
     link.close();
     let fresh = endpoint.picker().unwrap();
     assert!(!fresh.is_private());
-    assert!(journal.contains(&id));
+    let (tasks, repeated) = std::sync::mpsc::channel();
+    fresh
+        .on_frame(move |frame| {
+            if let Frame::Change(bytes) = frame
+                && serde_json::from_slice::<Value>(bytes).unwrap()["params"]["kind"] == "task"
+            {
+                tasks.send(()).unwrap();
+            }
+        })
+        .unwrap();
+    assert!(linked_call(&fresh, 6, "changes/subscribe", json!({}))["result"].is_object());
+    let after = linked_call(&fresh, 7, "write/lookup", lookup);
+    assert_eq!(after["result"]["outcome"]["operation"], task["id"]);
+    assert_eq!(after["result"]["outcome"]["status"], "unknown", "{after}");
     // An old scene cannot issue a second grant on the new session.
     assert!(linked_call(&fresh, 4, "picker/press", press_button(&scene, "copy"))["error"].is_object());
-    assert!(linked_call(&fresh, 6, "changes/subscribe", json!({}))["result"].is_object());
     fresh.close();
+    assert!(repeated.try_iter().next().is_none());
     assert!(events.try_iter().all(|event| event["kind"] != "task"));
 }
 
 #[test]
-fn a_newer_client_drains_the_older_build_and_starts_one_replacement() {
+fn link_drains_the_older_build_and_starts_one_replacement() {
     let home = Home::new();
     let path = home.library();
     let older = home.older_build();

@@ -1,16 +1,16 @@
 // Formatted goldens for Zotero data (#1258). Run from any directory with Node 22+.
 // Takes Zotero's own CSL for the invented `formatted-*` items in
-// fixtures/zotero/mapping/cases.json (pinned itemToCSLJSON) and formats it with
+// fixtures/zotero/mapping/generate.mjs (pinned itemToCSLJSON) and formats it with
 // the pinned citeproc-js through crates/ibis-csl/tests/node-oracle.mjs. Never
 // runs Ibis's Rust mapper or formatter, Zotero, or a real library.
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { cases as mapping } from "../../zotero/mapping/generate.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const cases = JSON.parse(await readFile(path.join(here, "../../zotero/mapping/cases.json"), "utf8"))
-  .filter(({ name }) => name.startsWith("formatted-"));
+const cases = mapping.filter(({ name }) => name.startsWith("formatted-"));
 const items = cases.map(({ item }) => item);
 const csl = cases.map(({ expected }, index) => ({ ...expected, id: `ibis-${index}` }));
 const cites = csl.map(({ id }) => ({ id, prefix: "", suffix: "", "suppress-author": false, "author-only": false }));

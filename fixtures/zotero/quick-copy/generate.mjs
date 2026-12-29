@@ -4,7 +4,7 @@
 // Runs pinned, unmodified Zotero code (quickCopy.js, style.js, cite.js) over the
 // citeproc-js, styles and locale Ibis bundles. Never runs Ibis's mapper or
 // formatter, Zotero itself, or a real library.
-import { createHash } from "node:crypto";
+import { cases, manifest, vendor } from "../mapping/generate.mjs";
 import { readFile, writeFile } from "node:fs/promises";
 import { JSDOM } from "jsdom";
 import { fileURLToPath } from "node:url";
@@ -14,13 +14,6 @@ import vm from "node:vm";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../../..");
-const vendor = path.join(root, "crates/ibis-sources/vendor/zotero");
-const manifest = JSON.parse(await readFile(path.join(vendor, "manifest.json"), "utf8"));
-process.env.TZ = manifest.oracleProfile.timeZone;
-for (const { out, sha256 } of manifest.files) {
-  const bytes = await readFile(path.join(vendor, out));
-  if (createHash("sha256").update(bytes).digest("hex") !== sha256) throw new Error(`Pinned oracle digest changed: ${out}`);
-}
 const { window } = new JSDOM("");
 const { default: CSL } = await import("../../../crates/ibis-csl/vendor/citeproc.mjs");
 
@@ -90,7 +83,6 @@ zotero.Styles.get = (id) => styles.get(id);
 // corpus (fixtures/zotero/mapping), which records exactly that output minus `id`.
 zotero.Cite.System.prototype.retrieveItem = (id) => ({ ...items.get(String(id)).csl, id });
 
-const cases = JSON.parse(await readFile(path.join(root, "fixtures/zotero/mapping/cases.json"), "utf8"));
 // What Zotero.Style's constructor reads from a style file, for an installed
 // style at `path` (its short id), read here with the DOM's own selectors.
 const shortId = (styleID) => styleID.replace(/^.*\//, "");
@@ -130,13 +122,19 @@ for (const [index, { name, expected }] of cases.entries()) {
     }
   }
 }
-// One case a line: reviewable diffs without doubling the file's size.
+// Group only after asking Zotero every question. A later release may split a group.
+const answers = new Map();
+for (const { name, ...answer } of results) {
+  const key = JSON.stringify(answer);
+  if (!answers.has(key)) answers.set(key, { ...answer, names: [] });
+  answers.get(key).names.push(name);
+}
 const formats = Object.fromEntries(curated.map((id) => {
   const doc = new window.DOMParser().parseFromString(sources.get(id), "application/xml");
   return [id, doc.querySelector("info > category[citation-format]").getAttribute("citation-format")];
 }));
 const head = JSON.stringify({ zotero: manifest.sources.zotero.commit, locale, formats });
-const output = `${head.slice(0, -1)},"cases":[\n${results.map((result) => JSON.stringify(result)).join(",\n")}\n]}\n`;
+const output = `${head.slice(0, -1)},"cases":[\n${[...answers.values()].map((result) => JSON.stringify(result)).join(",\n")}\n]}\n`;
 const outputPath = path.join(here, "expected.json");
 if (process.argv.includes("--check")) {
   if (await readFile(outputPath, "utf8") !== output) throw new Error("Zotero Quick Copy fixture drift");

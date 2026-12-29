@@ -12,11 +12,9 @@ use std::{collections::BTreeMap, io::Cursor, path::Path, sync::Arc};
 
 pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-/// The mapping corpus's cases.
-pub fn cases() -> TestResult<Vec<Value>> {
-    let cases: Value = serde_json::from_str(include_str!("../../../../fixtures/zotero/mapping/cases.json"))?;
-    Ok(cases.as_array().ok_or("mapping cases")?.clone())
-}
+#[path = "../../../ibis-sources/tests/support/mapping.rs"]
+mod mapping;
+pub use mapping::cases;
 
 /// The engine and each case's item, read one way.
 pub struct Reader {

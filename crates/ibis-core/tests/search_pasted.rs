@@ -2,7 +2,7 @@
 use ibis_core::{
     contract::*,
     identifier::Identifier,
-    search::{SearchScope, SnapshotIndex},
+    search::{PastedList, SearchScope, SnapshotIndex},
     syntax,
 };
 use std::sync::Arc;
@@ -45,6 +45,17 @@ fn index_with_keys(keys: &[&str]) -> SnapshotIndex {
     SnapshotIndex::new(Arc::new(Snapshot::new(records).unwrap()))
 }
 
+fn pasted<'a>(index: &'a SnapshotIndex, query: &str, expected: &[&str], missing: &[&str]) -> PastedList<'a> {
+    let list = index
+        .pasted_list_within(query, ALL_LIBRARIES, &|| false)
+        .unwrap()
+        .unwrap();
+    let keys: Vec<_> = list.hits.iter().map(|hit| hit.item.object.id().key.as_str()).collect();
+    assert_eq!(keys, expected, "{query}");
+    assert_eq!(list.missing, missing, "{query}");
+    list
+}
+
 #[test]
 fn raw_lists_resolve_marker_keys_before_citation_syntax() {
     let index = index_with_keys(&["a", "b", "c", "[a]", "@a"]);
@@ -55,32 +66,9 @@ fn raw_lists_resolve_marker_keys_before_citation_syntax() {
         ("@a\nb", vec!["@a", "b"]),
         ("[A], B, c", vec!["[a]", "b", "c"]),
     ] {
-        let list = index
-            .pasted_list_within(query, ALL_LIBRARIES, &|| false)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            list.hits
-                .iter()
-                .map(|hit| hit.item.object.id().key.as_str())
-                .collect::<Vec<_>>(),
-            expected,
-            "{query}"
-        );
-        assert!(list.missing.is_empty(), "{query}");
+        pasted(&index, query, &expected, &[]);
     }
-    let list = index
-        .pasted_list_within("[a], @a, b PMID:999", ALL_LIBRARIES, &|| false)
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        list.hits
-            .iter()
-            .map(|hit| hit.item.object.id().key.as_str())
-            .collect::<Vec<_>>(),
-        ["[a]", "@a", "b"]
-    );
-    assert_eq!(list.missing, ["PMID:999"]);
+    pasted(&index, "[a], @a, b PMID:999", &["[a]", "@a", "b"], &["PMID:999"]);
     // A bracket without a citation is still a literal token. It cannot vanish
     // and turn an incomplete raw-key list into a successful partial list.
     for query in ["[absent], b", "[absent], b, c"] {
@@ -99,46 +87,11 @@ fn json_metadata_is_not_read_as_citation_syntax() {
     let index = index();
     for field in ["citation-key", "citationKey"] {
         let query = serde_json::json!([{field: "a", "title": "}][#b]", "note": "[@absent] #cite(<b>)"}]).to_string();
-        let list = index
-            .pasted_list_within(&query, ALL_LIBRARIES, &|| false)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            list.hits
-                .iter()
-                .map(|hit| hit.item.object.id().key.as_str())
-                .collect::<Vec<_>>(),
-            ["a"],
-            "{query}"
-        );
-        assert!(list.missing.is_empty(), "{query}");
-        let followed = format!("{query} @b");
-        let list = index
-            .pasted_list_within(&followed, ALL_LIBRARIES, &|| false)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            list.hits
-                .iter()
-                .map(|hit| hit.item.object.id().key.as_str())
-                .collect::<Vec<_>>(),
-            ["a", "b"]
-        );
+        pasted(&index, &query, &["a"], &[]);
+        pasted(&index, &format!("{query} @b"), &["a", "b"], &[]);
     }
     for query in [r#"@a [{"title": "}][#b]",}] @日本🌙"#, r#"@a ["}][#b]",] @日本🌙"#] {
-        let list = index
-            .pasted_list_within(query, ALL_LIBRARIES, &|| false)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            list.hits
-                .iter()
-                .map(|hit| hit.item.object.id().key.as_str())
-                .collect::<Vec<_>>(),
-            ["a", "日本🌙"],
-            "{query}"
-        );
-        assert!(list.missing.is_empty(), "{query}");
+        pasted(&index, query, &["a", "日本🌙"], &[]);
     }
 }
 
@@ -155,25 +108,14 @@ fn citation_syntaxes_ignore_locators_and_preserve_paste_order() {
         "[[see @b]; @a]",
         "\\cite{b,a",
     ] {
-        let list = index
-            .pasted_list_within(query, ALL_LIBRARIES, &|| false)
-            .unwrap()
-            .unwrap();
-        let keys: Vec<_> = list.hits.iter().map(|hit| hit.item.object.id().key.as_str()).collect();
-        assert_eq!(keys, ["b", "a"], "{query}");
-        assert!(list.missing.is_empty(), "{query}");
+        let list = pasted(&index, query, &["b", "a"], &[]);
         assert!(
             list.hits
                 .iter()
                 .all(|hit| hit.score == 3000 && !hit.typo && !hit.partial)
         );
     }
-    let list = index
-        .pasted_list_within("@{any key} @日本🌙", ALL_LIBRARIES, &|| false)
-        .unwrap()
-        .unwrap();
-    assert_eq!(list.hits.len(), 2);
-    assert_eq!(list.hits[0].item.object.id().key, "any key");
+    pasted(&index, "@{any key} @日本🌙", &["any key", "日本🌙"], &[]);
 }
 
 #[test]
@@ -185,13 +127,7 @@ fn a_key_written_exactly_names_no_other_spelling() {
         ("@Vale2020 @vale2020", vec!["Vale2020", "vale2020"]),
         ("@VALE2020", vec!["Vale2020", "vale2020"]),
     ] {
-        let list = index
-            .pasted_list_within(query, ALL_LIBRARIES, &|| false)
-            .unwrap()
-            .unwrap();
-        let keys: Vec<_> = list.hits.iter().map(|hit| hit.item.object.id().key.as_str()).collect();
-        assert_eq!(keys, expected, "{query}");
-        assert!(list.missing.is_empty(), "{query}");
+        pasted(&index, query, &expected, &[]);
     }
 }
 

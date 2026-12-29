@@ -265,7 +265,7 @@ impl Picker {
     }
 
     pub(super) fn bind_results(self: &Rc<Self>) {
-        self.bind_drag(&self.results);
+        self.bind_drag(&self.results, None);
         // A press belongs to the list. Even the row under it can change
         // before release. Save the hit and its scene together on pointer down.
         let tap = gtk::GestureClick::new();
@@ -391,22 +391,33 @@ impl Picker {
                 if let Some(menu) = menu.filter(|m| !m.inline.is_empty()) {
                     let actions = bar();
                     actions.add_css_class("ibis-row-actions");
+                    if let Some(title) = &menu.drag_file {
+                        let handle = gtk::Button::from_icon_name("mail-attachment-symbolic");
+                        handle.add_css_class("flat");
+                        handle.set_focusable(false);
+                        handle.set_tooltip_text(Some(title));
+                        handle.update_property(&[gtk::accessible::Property::Label(title)]);
+                        self.bind_drag(&handle, Some(place));
+                        actions.append(&handle);
+                    }
                     for id in &menu.inline {
                         if let Some(button) = self.button(scene, id, Some(on)) {
                             button.set_focusable(false);
                             button.add_css_class("flat");
-                            if menu.toggle.as_ref() == Some(id)
-                                && scene
-                                    .buttons
-                                    .iter()
-                                    .find(|b| &b.id == id)
-                                    .is_some_and(|b| b.symbol.is_none())
-                            {
-                                button.set_icon_name(if mark.is_some() {
-                                    "list-remove-symbolic"
-                                } else {
-                                    "list-add-symbolic"
+                            let icon = scene
+                                .buttons
+                                .iter()
+                                .find(|b| &b.id == id)
+                                .and_then(|b| b.symbol.as_deref())
+                                .or_else(|| {
+                                    (menu.toggle.as_ref() == Some(id)).then_some(if mark.is_some() {
+                                        "list-remove-symbolic"
+                                    } else {
+                                        "list-add-symbolic"
+                                    })
                                 });
+                            if let Some(icon) = icon {
+                                button.set_icon_name(icon);
                                 button.add_css_class("circular");
                             }
                             actions.append(&button);

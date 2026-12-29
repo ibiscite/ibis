@@ -2752,34 +2752,6 @@ mod tests {
         assert!(!found.warnings.is_empty());
         assert_eq!(chosen_directory(&found, Some("Lab")), Err(ZoteroError::Location));
     }
-    struct ParityApi;
-    impl Transport for ParityApi {
-        fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-            let collections = path.contains("/collections?");
-            let body = if collections {
-                json!([])
-            } else if path.ends_with("format=versions") {
-                json!({"SYNTH001":1,"SYNTH002":1})
-            } else {
-                json!([{"key":"SYNTH001","version":1,"data":{"key":"SYNTH001","version":1,"itemType":"book",
-                "title":"The Synthetic Atlas","date":"Spring 2020","accessDate":"2020-02-03 04:05:06","citationKey":"Synthetic2020",
-                "creators":[{"creatorType":"author","firstName":"Ada","lastName":"Example"},{"creatorType":"editor","name":"Synthetic Institute","fieldMode":1}],
-                "dateAdded":"2020-01-01T00:00:00Z","dateModified":"2020-02-02T00:00:00Z"}},
-                {"key":"SYNTH002","version":1,"data":{"key":"SYNTH002","version":1,"itemType":"book","title":"x".repeat(300_000),"creators":[],"dateAdded":"2020-01-01T00:00:00Z","dateModified":"2020-02-02T00:00:00Z"}}])
-            };
-            Ok(Response {
-                status: 200,
-                body: serde_json::to_vec(&body).unwrap(),
-                headers: vec![
-                    ("Zotero-API-Version".into(), "3".into()),
-                    ("X-Zotero-Version".into(), "10.0.6".into()),
-                    ("Zotero-Server-ID".into(), "invented-parity".into()),
-                    ("Last-Modified-Version".into(), "1".into()),
-                    ("Total-Results".into(), if collections { "0" } else { "2" }.into()),
-                ],
-            })
-        }
-    }
     fn keys(loaded: &LoadedLibrary) -> Vec<(String, CitationKeySource)> {
         loaded
             .snapshot
@@ -2791,6 +2763,44 @@ mod tests {
             })
             .map(|key| (key.value, key.source))
             .collect()
+    }
+
+    fn listen(
+        server: &'static str,
+        items: usize,
+        reply: impl Fn(&str, Vec<u8>) -> (u16, Value) + Send + 'static,
+    ) -> u16 {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // Serves until the test process ends.
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = BufReader::new(stream.unwrap());
+                let (mut head, mut line, mut length) = (String::new(), String::new(), 0);
+                while stream.read_line(&mut line).unwrap() > 2 {
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                    head.push_str(&line);
+                    line.clear();
+                }
+                let mut body = vec![0; length];
+                stream.read_exact(&mut body).unwrap();
+                crate::zotero_app::assert_known(&head);
+                let (status, answer) = reply(&head, body);
+                let total = if head.contains("/collections?") { 0 } else { items };
+                let answer = serde_json::to_vec(&answer).unwrap();
+                let _ = write!(
+                    stream.get_mut(),
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\n\
+                     X-Zotero-Version: 10.0.6\r\nZotero-Server-ID: {server}\r\nLast-Modified-Version: 1\r\nTotal-Results: {total}\r\n\r\n",
+                    answer.len()
+                );
+                let _ = stream.get_mut().write_all(&answer);
+            }
+        });
+        port
     }
 
     type Answer = Arc<std::sync::Mutex<(u16, Value)>>;
@@ -2807,56 +2817,29 @@ mod tests {
         Arc<std::sync::Mutex<Vec<String>>>,
         Arc<std::sync::atomic::AtomicUsize>,
     ) {
-        use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
         let asked = Arc::new(std::sync::Mutex::new(vec![]));
         let seen = asked.clone();
         let payloads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let downloaded = payloads.clone();
-        // Serves until the test process ends.
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let mut stream = BufReader::new(stream.unwrap());
-                let (mut head, mut line, mut length) = (String::new(), String::new(), 0);
-                while stream.read_line(&mut line).unwrap() > 2 {
-                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = value.trim().parse().unwrap();
-                    }
-                    head.push_str(&line);
-                    line.clear();
-                }
-                let mut body = vec![0; length];
-                stream.read_exact(&mut body).unwrap();
-                crate::zotero_app::assert_known(&head);
-                let (status, answer) = if head.starts_with("POST /better-bibtex/json-rpc ") {
-                    seen.lock().unwrap().push(String::from_utf8(body).unwrap());
-                    bbt.lock().unwrap().clone()
-                } else if head.contains("format=versions") {
-                    (200, json!({"SYNTH001":1,"SYNTH002":1}))
-                } else if head.contains("/collections?") {
-                    (200, json!([]))
-                } else {
-                    downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    (
-                        200,
-                        json!([
-                            {"key":"SYNTH001","version":1,"data":{"key":"SYNTH001","version":1,"itemType":"book",
-                            "title":"Invented atlas","extra":extra,"creators":[],"dateModified":"2026-10-26T12:00:00Z"}},
-                            {"key":"SYNTH002","version":1,"data":{"key":"SYNTH002","version":1,"itemType":"book",
-                            "title":"Invented field guide","citationKey":"Own2026","creators":[],"dateModified":"2026-10-26T12:00:00Z"}}
-                        ]),
-                    )
-                };
-                let total = if head.contains("/collections?") { 0 } else { 2 };
-                let answer = serde_json::to_vec(&answer).unwrap();
-                let _ = write!(
-                    stream.get_mut(),
-                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\n\
-                     X-Zotero-Version: 10.0.6\r\nZotero-Server-ID: invented-bbt\r\nLast-Modified-Version: 1\r\nTotal-Results: {total}\r\n\r\n",
-                    answer.len()
-                );
-                let _ = stream.get_mut().write_all(&answer);
+        let port = listen("invented-bbt", 2, move |head, body| {
+            if head.starts_with("POST /better-bibtex/json-rpc ") {
+                seen.lock().unwrap().push(String::from_utf8(body).unwrap());
+                bbt.lock().unwrap().clone()
+            } else if head.contains("format=versions") {
+                (200, json!({"SYNTH001":1,"SYNTH002":1}))
+            } else if head.contains("/collections?") {
+                (200, json!([]))
+            } else {
+                downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                (
+                    200,
+                    json!([
+                        {"key":"SYNTH001","version":1,"data":{"key":"SYNTH001","version":1,"itemType":"book",
+                        "title":"Invented atlas","extra":extra,"creators":[],"dateModified":"2026-10-26T12:00:00Z"}},
+                        {"key":"SYNTH002","version":1,"data":{"key":"SYNTH002","version":1,"itemType":"book",
+                        "title":"Invented field guide","citationKey":"Own2026","creators":[],"dateModified":"2026-10-26T12:00:00Z"}}
+                    ]),
+                )
             }
         });
         (port, asked, payloads)
@@ -2896,79 +2879,53 @@ mod tests {
     }
 
     fn serve_groups_with_answer(bbt_libraries: Answer) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
-        use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
         let asked = Arc::new(std::sync::Mutex::new(vec![]));
         let seen = asked.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let mut stream = BufReader::new(stream.unwrap());
-                let (mut head, mut line, mut length) = (String::new(), String::new(), 0);
-                while stream.read_line(&mut line).unwrap() > 2 {
-                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = value.trim().parse().unwrap();
-                    }
-                    head.push_str(&line);
-                    line.clear();
+        let port = listen("invented-groups", 1, move |head, body| {
+            let title = if head.contains("groups/7/") {
+                "Invented group atlas"
+            } else {
+                "Invented atlas"
+            };
+            if head.starts_with("POST /better-bibtex/json-rpc ") {
+                let request: Value = serde_json::from_slice(&body).unwrap();
+                seen.lock().unwrap().push(request.to_string());
+                if request["method"] == "user.groups" {
+                    bbt_libraries.lock().unwrap().clone()
+                } else {
+                    let names = request["params"][0].as_array().unwrap();
+                    let result: Value = names
+                        .iter()
+                        .map(|name| {
+                            let name = name.as_str().unwrap();
+                            let key = match name {
+                                "SYNTH001" => json!("Personal2026"),
+                                "2:SYNTH001" => json!("Group2026"),
+                                _ => Value::Null,
+                            };
+                            (name.to_owned(), key)
+                        })
+                        .collect::<serde_json::Map<_, _>>()
+                        .into();
+                    (200, json!({"jsonrpc":"2.0","id":1,"result":result}))
                 }
-                let mut body = vec![0; length];
-                stream.read_exact(&mut body).unwrap();
-                crate::zotero_app::assert_known(&head);
-                let title = if head.contains("groups/7/") {
-                    "Invented group atlas"
-                } else {
-                    "Invented atlas"
-                };
-                let (status, answer) = if head.starts_with("POST /better-bibtex/json-rpc ") {
-                    let request: Value = serde_json::from_slice(&body).unwrap();
-                    seen.lock().unwrap().push(request.to_string());
-                    if request["method"] == "user.groups" {
-                        bbt_libraries.lock().unwrap().clone()
-                    } else {
-                        let names = request["params"][0].as_array().unwrap();
-                        let result: Value = names
-                            .iter()
-                            .map(|name| {
-                                let name = name.as_str().unwrap();
-                                let key = match name {
-                                    "SYNTH001" => json!("Personal2026"),
-                                    "2:SYNTH001" => json!("Group2026"),
-                                    _ => Value::Null,
-                                };
-                                (name.to_owned(), key)
-                            })
-                            .collect::<serde_json::Map<_, _>>()
-                            .into();
-                        (200, json!({"jsonrpc":"2.0","id":1,"result":result}))
-                    }
-                } else if head.contains("groups/99/") {
-                    (404, json!({}))
-                } else if head.contains("users/0/groups") {
-                    (
-                        200,
-                        json!([{"id":7,"version":1,"data":{"id":7,"name":"Invented group"}}]),
-                    )
-                } else if head.contains("format=versions") {
-                    (200, json!({"SYNTH001":1}))
-                } else if head.contains("/collections?") {
-                    (200, json!([]))
-                } else {
-                    (
-                        200,
-                        json!([{"key":"SYNTH001","version":1,"data":{"key":"SYNTH001","version":1,"itemType":"book",
+            } else if head.contains("groups/99/") {
+                (404, json!({}))
+            } else if head.contains("users/0/groups") {
+                (
+                    200,
+                    json!([{"id":7,"version":1,"data":{"id":7,"name":"Invented group"}}]),
+                )
+            } else if head.contains("format=versions") {
+                (200, json!({"SYNTH001":1}))
+            } else if head.contains("/collections?") {
+                (200, json!([]))
+            } else {
+                (
+                    200,
+                    json!([{"key":"SYNTH001","version":1,"data":{"key":"SYNTH001","version":1,"itemType":"book",
                         "title":title,"creators":[],"dateAdded":"2026-10-26T12:00:00Z","dateModified":"2026-10-26T12:00:00Z"}}]),
-                    )
-                };
-                let total = if head.contains("/collections?") { 0 } else { 1 };
-                let answer = serde_json::to_vec(&answer).unwrap();
-                let _ = write!(
-                    stream.get_mut(),
-                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\n\
-                     X-Zotero-Version: 10.0.6\r\nZotero-Server-ID: invented-groups\r\nLast-Modified-Version: 1\r\nTotal-Results: {total}\r\n\r\n",
-                    answer.len()
-                );
-                let _ = stream.get_mut().write_all(&answer);
+                )
             }
         });
         (port, asked)
@@ -3479,7 +3436,14 @@ mod tests {
         let mut closed = ZoteroSource::default();
         let closed_data = closed.publish_closed(&acquired, None, &|| false).unwrap().remove(0);
         let mut live = ZoteroSource::default();
-        let live_data = live.refresh(&mut ParityApi, false, &|| false).unwrap().remove(0);
+        let mut api = ItemsApi(vec![
+            json!({"key":"SYNTH001","itemType":"book","title":"The Synthetic Atlas","date":"Spring 2020",
+                "accessDate":"2020-02-03 04:05:06","citationKey":"Synthetic2020",
+                "creators":[{"creatorType":"author","firstName":"Ada","lastName":"Example"},
+                    {"creatorType":"editor","name":"Synthetic Institute","fieldMode":1}]}),
+            json!({"key":"SYNTH002","itemType":"book","title":"x".repeat(300_000),"creators":[]}),
+        ]);
+        let live_data = live.refresh(&mut api, false, &|| false).unwrap().remove(0);
         assert_eq!(closed.mode(), Some(ZoteroMode::Closed));
         assert_eq!(live.mode(), Some(ZoteroMode::Live));
         assert_eq!(closed_data.snapshot.objects().len(), 1);
