@@ -1,6 +1,5 @@
-//! A native picker's ordered RPC turns, over the daemon's socket or, with no
-//! daemon, over the standard streams of an engine the shell started for
-//! itself. Each reply precedes its changes. A native task owns the delivery
+//! Ordered picker turns on the shared link or an isolated test's standard
+//! streams. Each reply precedes its changes. A native task owns the delivery
 //! fence until its receipt, expiry or disconnect.
 use super::{Endpoint, FrameSize, Framed, decode as decode_frame, read_frame_by, remaining, send_value_by};
 use crate::rpc;
@@ -74,7 +73,6 @@ struct WriteRequest {
     done: mpsc::SyncSender<io::Result<()>>,
 }
 
-#[derive(Clone)]
 struct Pipes {
     writes: mpsc::SyncSender<WriteRequest>,
 }
@@ -123,7 +121,8 @@ pub(super) fn warm(
     framed: Framed,
     host: &crate::headless::Host,
     draining: &AtomicBool,
-    access: Access<'_>,
+    turn: &Mutex<()>,
+    endpoint: &Endpoint,
 ) -> io::Result<()> {
     let (sender, events) = mpsc::sync_channel(2);
     let Framed { reader, mut writer } = framed;
@@ -141,15 +140,22 @@ pub(super) fn warm(
             events,
             host,
             draining,
-            access,
-            PRIVATE_PROFILE,
+            connection::Access::Warm {
+                turn,
+                draining,
+                editors: &host.editors,
+                paste: true,
+            },
+            endpoint,
         );
         control.stop_reading();
         result
     })
 }
 
-pub(super) fn private(host: &crate::headless::Host, profile: &str, paste: bool) -> io::Result<()> {
+pub(super) fn private(host: &crate::headless::Host) -> io::Result<()> {
+    let endpoint = Endpoint::current()?;
+    endpoint.prepare()?;
     let (sender, events) = mpsc::sync_channel(2);
     let pipes = Pipes::start(BufReader::new(io::stdin()), io::stdout(), sender.clone());
     serve(
@@ -158,24 +164,10 @@ pub(super) fn private(host: &crate::headless::Host, profile: &str, paste: bool) 
         events,
         host,
         &AtomicBool::new(false),
-        Access::Private { paste },
-        profile,
+        connection::Access::Private { paste: true },
+        &endpoint,
     )
 }
-
-/// Who answers a picker connection, and whether its delivery may paste.
-pub(crate) enum Access<'a> {
-    /// The shell's own engine on its standard streams.
-    Private { paste: bool },
-    Warm {
-        turn: &'a Mutex<()>,
-        paste: Option<&'a Endpoint>,
-    },
-}
-
-/// The settings every native picker reads and writes: the app's, the
-/// same file `--app-libraries` reads.
-pub(super) const PRIVATE_PROFILE: &str = ibis_engine::settings::PROFILE;
 
 /// Carry one shell's turns to the engine's picker connection until the shell
 /// closes or the engine drains.
@@ -185,8 +177,8 @@ fn serve(
     events: mpsc::Receiver<Event>,
     host: &crate::headless::Host,
     draining: &AtomicBool,
-    access: Access<'_>,
-    profile: &str,
+    access: connection::Access<'_>,
+    endpoint: &Endpoint,
 ) -> io::Result<()> {
     let engine = || host.cli_engine();
     let settings = |path| host.settings_for(path);
@@ -205,33 +197,11 @@ fn serve(
             let _ = sender.send(Event::Library(Box::new(completion)));
         }),
     };
-    let endpoint = if matches!(access, Access::Private { .. }) {
-        let endpoint = Endpoint::current()?;
-        endpoint.prepare()?;
-        Some(endpoint)
-    } else {
-        None
-    };
-    let lock_at = match &access {
-        Access::Warm { paste, .. } => *paste,
-        Access::Private { .. } => endpoint.as_ref(),
-    };
-    let lock = lock_at.map(|at| move || at.lock("delivery"));
-    let access = match access {
-        Access::Private { paste } => connection::Access::Private { paste },
-        Access::Warm { turn, .. } => connection::Access::Warm {
-            turn,
-            draining,
-            editors: &host.editors,
-            paste: lock_at.is_some(),
-        },
-    };
+    let lock = || endpoint.lock("delivery");
     let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
-    let settings = config.join(profile).join("settings.json");
+    let settings = config.join(ibis_engine::settings::PROFILE).join("settings.json");
     let mut picker = Connection::new(services, access, settings).map_err(|_| io::Error::other("engine unavailable"))?;
-    if let Some(lock) = &lock {
-        picker.delivery_fence = Some(lock);
-    }
+    picker.delivery_fence = Some(&lock);
     let mut deferred = Vec::new();
     let mut start = None;
     while !draining.load(Ordering::Acquire) {

@@ -12,7 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 pub(crate) mod mcp;
-pub(crate) mod picker;
+mod picker;
 
 const IDLE: Duration = Duration::from_secs(60);
 /// Tests leave daemons behind, and Linux allows 128 file watchers at once.
@@ -243,28 +243,15 @@ fn serve(
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)
         }
-        Mode::Picker => picker::warm(
-            framed,
-            host,
-            &connections.draining,
-            picker::Access::Warm {
-                turn: delivery,
-                paste: Some(endpoint),
-            },
-        ),
+        Mode::Picker => picker::warm(framed, host, &connections.draining, delivery, endpoint),
     }
 }
 
-/// A picker engine of the shell's own over its standard streams, for when the
-/// daemon cannot be reached: the same turns and files, without the socket.
+/// Isolated test tools exchange picker turns on standard streams.
 pub fn picker_stdio() -> io::Result<()> {
-    private_picker(picker::PRIVATE_PROFILE, true)
-}
-
-fn private_picker(profile: &str, paste: bool) -> io::Result<()> {
     ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
     let host = crate::headless::Host::new().map_err(|_| io::Error::other("engine unavailable"))?;
-    picker::private(&host, profile, paste)
+    picker::private(&host)
 }
 
 fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connections) -> io::Result<()> {
