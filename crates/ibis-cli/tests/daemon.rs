@@ -3437,14 +3437,13 @@ fn read_intake(paths: Value, text: &str) -> Value {
     intake_change(json!({"action":"read-intake","paths":paths,"text":text}))
 }
 
-/// Save everything the review starts with ticked, as pressing Save at once does.
-fn save_ticked(review: &Value) -> Value {
-    let rows = review["review"]["rows"].as_array().unwrap().iter().enumerate();
-    let picks: Vec<usize> = rows
-        .filter(|(_, row)| row["state"] == "selected")
-        .map(|(index, _)| index)
-        .collect();
-    intake_change(json!({"action":"save-intake","revision":review["review"]["revision"],"picks":picks}))
+/// Press the card's main button at once.
+fn save_ticked(card: &Value) -> Value {
+    card_act(card, json!({"act":"press","button":"main"}))
+}
+
+fn card_act(card: &Value, act: Value) -> Value {
+    json!({"action":"card","revision":card["card"]["revision"],"act":act,"typed":[]})
 }
 
 #[test]
@@ -3466,26 +3465,25 @@ fn a_folder_is_reviewed_added_to_the_chosen_file_and_taken_out_by_undo() {
     let mut engine = intake_engine(&home, &library);
     let mut transcript = shell_turn(&mut engine, "changes/subscribe", json!({}));
     let review = intake_job(&mut engine, &mut transcript, read_intake(json!([folder]), ""));
-    assert_eq!(review["review"]["rows"].as_array().unwrap().len(), 3, "{review}");
+    assert_eq!(review["card"]["rows"].as_array().unwrap().len(), 3, "{review}");
     assert_eq!(
         std::fs::read_to_string(&library).unwrap(),
         before,
         "a review writes nothing"
     );
     std::fs::write(&lake, paper("Lake revised")).unwrap();
-    let mut refreshed = intake_job(&mut engine, &mut transcript, save_ticked(&review));
-    assert!(refreshed["review"]["message"].is_string(), "{refreshed}");
-    let rows = refreshed["review"]["rows"].as_array_mut().unwrap();
+    let refreshed = intake_job(&mut engine, &mut transcript, save_ticked(&review));
+    assert!(refreshed["card"]["message"].is_string(), "{refreshed}");
+    let rows = refreshed["card"]["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 3);
-    assert!(
-        rows.iter()
-            .any(|row| row["title"] == "River" && row["state"] == "selected")
-    );
-    assert!(rows.iter().any(|row| row["state"] == "blocked"));
-    let revised = rows.iter_mut().find(|row| row["title"] == "Lake revised").unwrap();
-    assert_eq!(revised["state"], "available");
+    let row = |title: &str| rows.iter().find(|row| row["title"] == title).unwrap();
+    assert_eq!(row("River")["tick"]["on"], true);
+    assert!(rows.iter().any(|row| row["tick"]["enabled"] == false));
+    let revised = row("Lake revised");
+    assert_eq!(revised["tick"], json!({"on":false,"enabled":true}));
     // Choose the replacement explicitly, as a person reviewing it would.
-    revised["state"] = json!("selected");
+    let act = card_act(&refreshed, json!({"act":"tick","row":revised["id"]}));
+    let refreshed = intake_job(&mut engine, &mut transcript, act);
     let saved = intake_job(&mut engine, &mut transcript, save_ticked(&refreshed));
     assert!(saved["message"].as_str().unwrap().contains('2'), "{saved}");
     // The person's own files can go: the library has its copies.
@@ -3525,7 +3523,7 @@ fn intake_ignores_the_doi_of_a_cited_work_and_never_adds_a_paper_twice() {
     );
     let mut frames = shell_turn(&mut engine, "changes/subscribe", json!({}));
     let mut run = |change| intake_job(&mut engine, &mut frames, change);
-    let state = |review: &Value, row: usize| review["review"]["rows"][row]["state"].clone();
+    let state = |review: &Value, row: usize| review["card"]["rows"][row]["tick"]["on"].clone();
     let paper = home.0.path().join("harbor.pdf");
     std::fs::write(
         &paper,
@@ -3541,11 +3539,11 @@ fn intake_ignores_the_doi_of_a_cited_work_and_never_adds_a_paper_twice() {
     let review = run(read_intake(json!([]), cited));
     run(save_ticked(&review));
     let review = run(read_intake(json!([paper]), ""));
-    assert_eq!(state(&review, 0), "selected", "{review}");
+    assert_eq!(state(&review, 0), true, "{review}");
     run(save_ticked(&review));
     // Here already with this very title: nothing is ticked for the person.
     let review = run(read_intake(json!([paper]), ""));
-    assert_ne!(state(&review, 0), "selected", "{review}");
+    assert_eq!(state(&review, 0), false, "{review}");
 
     // The name of a PDF that states no title is shown, but says nothing about
     // which paper it is.
@@ -3553,8 +3551,8 @@ fn intake_ignores_the_doi_of_a_cited_work_and_never_adds_a_paper_twice() {
     let pdf = ibis_sources::pdf::invented::invented_pdf_with_details(&["Another text"], &[], None);
     std::fs::write(&unnamed, pdf).unwrap();
     let review = run(read_intake(json!([unnamed]), ""));
-    assert_eq!(review["review"]["rows"][0]["title"], "Invented harbors", "{review}");
-    assert_eq!(state(&review, 0), "selected", "{review}");
+    assert_eq!(review["card"]["rows"][0]["title"], "Invented harbors", "{review}");
+    assert_eq!(state(&review, 0), true, "{review}");
 
     // Two papers that fit one saved reference: only a person knows which it is.
     let vague = "@article{vague,title={Invented tides},author={Reed, Ana},year={2026}}";
@@ -3565,7 +3563,7 @@ fn intake_ignores_the_doi_of_a_cited_work_and_never_adds_a_paper_twice() {
     let review = run(read_intake(json!([]), two));
     assert_eq!(
         [state(&review, 0), state(&review, 1)],
-        ["available", "available"],
+        [false, false],
         "{review}"
     );
     engine.close();
@@ -4122,7 +4120,7 @@ fn shell_replies_are_captured_for_the_shells() {
         &mut window,
         read_intake(json!([]), "@book{reed,title={Invented Reed}}"),
     );
-    assert_eq!(proposal["review"]["rows"][0]["state"], "selected", "{proposal}");
+    assert_eq!(proposal["card"]["rows"][0]["tick"]["on"], true, "{proposal}");
     let saved = intake_job(&mut window_engine, &mut window, save_ticked(&proposal));
     assert_eq!(saved["outcome"], "library-changed");
     window_engine.close();

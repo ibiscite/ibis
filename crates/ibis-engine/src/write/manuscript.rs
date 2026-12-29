@@ -63,6 +63,21 @@ impl Keys {
         self.lines.keys().copied()
     }
 
+    /// The line to change for `key` in a citation that starts on `line`: this one,
+    /// or the later one a longer citation puts the key on.
+    pub(crate) fn line_of(&self, line: usize, key: &str) -> usize {
+        let cites = |row: &Line| {
+            row.keys.iter().any(|&index| {
+                let cited = &self.read.cited[index];
+                cited.value == key && cited.citation_line == line
+            })
+        };
+        self.lines
+            .range(line..)
+            .find_map(|(&number, row)| cites(row).then_some(number))
+            .unwrap_or(line)
+    }
+
     /// The keys `change` replaces, one for each citation.
     pub(super) fn replaced<'a>(&'a self, change: &'a Renamed) -> impl Iterator<Item = &'a str> {
         change
@@ -174,7 +189,10 @@ pub(crate) fn rename_key(
         return Err(WriteProblem::Changed.into());
     }
     let keys = keys(path, &before, cancel).ok_or(WriteProblem::Changed)?;
-    let change = renamed(&before, &keys, line, |key| (key == from).then_some(to)).ok_or(WriteProblem::Changed)?;
+    let change = renamed(&before, &keys, keys.line_of(line, from), |key| {
+        (key == from).then_some(to)
+    })
+    .ok_or(WriteProblem::Changed)?;
     let mut after = before.clone();
     after.replace_range(change.line, &change.after);
     let named = |index, key| {

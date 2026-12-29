@@ -1632,7 +1632,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     };
     assert!(matches!(
         run(HomeWork::LibraryChange { change: intake }),
-        HomeResult::Intake { .. }
+        HomeResult::Card { .. }
     ));
 
     let mut change =
@@ -3632,19 +3632,116 @@ mod merge {
     use super::*;
     use HomeLibraryChange::*;
 
+    fn read(path: String) -> HomeWork {
+        HomeWork::LibraryChange {
+            change: ReadMerge { path },
+        }
+    }
+
+    fn answer(revision: u64, act: CardAct) -> HomeWork {
+        HomeWork::Card {
+            revision,
+            act,
+            typed: vec![],
+        }
+    }
+
+    fn tick(revision: u64, id: usize) -> HomeWork {
+        answer(revision, CardAct::Tick { row: id.to_string() })
+    }
+
+    fn open(revision: u64, id: usize) -> HomeWork {
+        answer(revision, CardAct::Open { row: id.to_string() })
+    }
+
+    fn press(revision: u64, button: CardRole, file: Option<String>) -> HomeWork {
+        answer(revision, CardAct::Press { button, file })
+    }
+
+    fn apply(revision: u64) -> HomeWork {
+        press(revision, CardRole::Main, None)
+    }
+
+    fn with_text(revision: u64, file: Option<String>) -> HomeWork {
+        press(revision, file.as_ref().map_or(CardRole::Back, |_| CardRole::More), file)
+    }
+
+    /// The card, sorted by what its rows are.
+    struct Shown {
+        revision: u64,
+        heading: String,
+        message: Option<String>,
+        lines: Vec<Line>,
+        clashes: Vec<CardRow>,
+        places: Vec<CardRow>,
+        only_yours: Vec<String>,
+        formatting: Option<String>,
+        apply: String,
+        can_apply: bool,
+        back: Option<String>,
+        choose_text: Option<String>,
+    }
+
+    struct Line {
+        id: usize,
+        label: String,
+        taken: bool,
+        enabled: bool,
+        details: Option<Vec<String>>,
+    }
+
+    impl Shown {
+        fn of(card: &HomeCard) -> Self {
+            let kind = |kind: &str| -> Vec<CardRow> {
+                let rows = card.rows.iter().filter(|row| row.id.starts_with(kind));
+                rows.cloned().collect()
+            };
+            let label = |role| {
+                let button = card.buttons.iter().find(|button| button.role == role);
+                button.map(|button| button.label.clone())
+            };
+            let main = card
+                .buttons
+                .iter()
+                .find(|button| button.role == CardRole::Main)
+                .unwrap();
+            let line = |row: &CardRow| {
+                Some(Line {
+                    id: row.id.parse().ok()?,
+                    label: row.title.clone()?,
+                    taken: row.tick?.on,
+                    enabled: row.tick?.enabled,
+                    details: row.more.as_ref().map(|more| more.lines.clone().unwrap_or_default()),
+                })
+            };
+            Self {
+                revision: card.revision,
+                heading: card.heading.clone(),
+                message: card.message.clone(),
+                lines: card.rows.iter().filter_map(line).collect(),
+                clashes: kind("clash"),
+                places: kind("place"),
+                only_yours: kind("yours").into_iter().flat_map(|row| row.details).collect(),
+                formatting: kind("formatting").into_iter().flat_map(|row| row.details).next(),
+                apply: main.label.clone(),
+                can_apply: main.enabled,
+                back: label(CardRole::Back),
+                choose_text: label(CardRole::More),
+            }
+        }
+    }
+
     impl Fixture {
-        fn compare(&mut self, change: HomeLibraryChange) -> Box<HomeMergeView> {
-            let job = self.run(HomeWork::LibraryChange { change });
-            let Some(HomeResult::Merge { review }) = job.result else {
+        fn compare(&mut self, work: HomeWork) -> Shown {
+            let job = self.run(work);
+            let Some(HomeResult::Card { card }) = job.result else {
                 panic!("{}", job.status)
             };
-            review
+            Shown::of(&card)
         }
 
         fn apply_list(&mut self, revision: u64) -> UndoOffer {
-            let job = self.run(HomeWork::LibraryChange {
-                change: ApplyMerge { revision },
-            });
+            let job = self.run(apply(revision));
             let Some(HomeResult::LibraryChanged { undo: Some(undo), .. }) = job.result else {
                 panic!("{}", job.status)
             };
@@ -3678,9 +3775,11 @@ mod merge {
                 .iter()
                 .any(|a| matches!(&a.target, HomeTarget::Merge { extensions } if extensions == &["bib"]))
         );
-        let picked = f.compare(ReadMerge { path: path.clone() });
-        let dropped = f.compare(DropFiles {
-            paths: vec![path.clone()],
+        let picked = f.compare(read(path.clone()));
+        let dropped = f.compare(HomeWork::LibraryChange {
+            change: DropFiles {
+                paths: vec![path.clone()],
+            },
         });
         assert!(dropped.heading.contains("Mira.bib"));
         assert_eq!(dropped.lines.len(), 3);
@@ -3689,32 +3788,18 @@ mod merge {
         assert_eq!(dropped.only_yours.len(), 1);
         assert!(dropped.only_yours[0].contains("Wren"));
         assert!(dropped.formatting.unwrap().contains("spacing"));
-        let line = |kind| dropped.lines.iter().find(|line| line.kind == kind).unwrap();
-        let pages = line(HomeMergeKind::Different);
+        let line = |of: &str| dropped.lines.iter().find(|line| line.label.contains(of)).unwrap();
+        let pages = line("401-422");
         assert!(pages.enabled && !pages.taken && pages.label.contains("401-420") && pages.label.contains("401-422"));
-        assert!(line(HomeMergeKind::Added).taken);
-        assert!(line(HomeMergeKind::New).taken);
-        let selected = f.compare(ToggleMerge {
-            revision: dropped.revision,
-            id: pages.id,
-        });
+        assert!(line("12").taken);
+        assert!(line("Salt roads").taken);
+        let selected = f.compare(tick(dropped.revision, pages.id));
         assert!(selected.lines.iter().all(|line| line.taken));
         assert!(selected.apply.contains('3'));
-        let chosen = f.compare(ToggleMerge {
-            revision: selected.revision,
-            id: line(HomeMergeKind::New).id,
-        });
+        let chosen = f.compare(tick(selected.revision, line("Salt roads").id));
         assert!(chosen.can_apply && chosen.apply.contains('2'));
-        for change in [
-            ApplyMerge {
-                revision: selected.revision,
-            },
-            ToggleMerge {
-                revision: chosen.revision,
-                id: 0,
-            },
-        ] {
-            assert!(f.run(HomeWork::LibraryChange { change }).result.is_none());
+        for change in [apply(selected.revision), tick(chosen.revision, 0)] {
+            assert!(f.run(change).result.is_none());
         }
         assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
         let undo = f.apply_list(chosen.revision);
@@ -3731,19 +3816,14 @@ mod merge {
         let mut f = Fixture::new();
         let path = f.path("returned.bib");
         fs::write(&path, "@book{a,title={Waves}}").unwrap();
-        let first = f.compare(ReadMerge { path: path.clone() });
+        let first = f.compare(read(path.clone()));
         fs::write(&path, "@book{b,title={Marshes}}").unwrap();
-        let fresh = f.compare(ApplyMerge {
-            revision: first.revision,
-        });
+        let fresh = f.compare(apply(first.revision));
         assert!(fresh.message.unwrap().contains("changed"));
         assert!(fresh.lines[0].taken && fresh.lines[0].label.contains("Marshes"));
         assert_eq!(fs::read_to_string(&f.library).unwrap(), LIBRARY);
         fs::write(&f.library, "@book{c,title={Roads}}").unwrap();
-        let again = f.compare(ToggleMerge {
-            revision: fresh.revision,
-            id: fresh.lines[0].id,
-        });
+        let again = f.compare(tick(fresh.revision, fresh.lines[0].id));
         assert!(again.message.is_some() && again.lines[0].taken);
         assert_ne!(fresh.revision, again.revision);
     }
@@ -3753,16 +3833,11 @@ mod merge {
         let mut f = Fixture::new();
         let path = f.path("returned.bib");
         fs::write(&path, "@book{a,title={Waves}}\n@book{b,title={Reeds}}").unwrap();
-        let first = f.compare(ReadMerge { path: path.clone() });
-        let next = f.compare(ToggleMerge {
-            revision: first.revision,
-            id: first.lines[0].id,
-        });
+        let first = f.compare(read(path.clone()));
+        let next = f.compare(tick(first.revision, first.lines[0].id));
         assert!(next.can_apply && !next.lines[0].taken);
         fs::write(&path, "@book{c,title={Forests}}").unwrap();
-        let stale = f.compare(ApplyMerge {
-            revision: next.revision,
-        });
+        let stale = f.compare(apply(next.revision));
         assert!(stale.message.is_some() && stale.lines[0].label.contains("Forests"));
         assert_eq!(fs::read_to_string(&f.library).unwrap(), LIBRARY);
     }
@@ -3778,32 +3853,24 @@ mod merge {
         let text = f.path("their.tex");
         let original = "% \\cite{fen}\n\\cite{fen}\n\\cite{fen}";
         fs::write(&text, original).unwrap();
-        let view = f.compare(ReadMerge { path: path.clone() });
+        let view = f.compare(read(path.clone()));
         assert_eq!(view.choose_text.as_deref(), Some("Change it in their text"));
-        assert!(view.clashes[0].ours.contains("Clouds"));
-        assert!(view.clashes[0].theirs.contains("Mist"));
-        let preview = |revision| PreviewMergeText {
-            revision,
-            path: Some(text.clone()),
-        };
+        assert!(view.clashes[0].details[0].contains("Clouds"));
+        assert!(view.clashes[0].details[1].contains("Mist"));
+        let preview = |revision| with_text(revision, Some(text.clone()));
         let proposed = f.compare(preview(view.revision));
         assert_eq!(proposed.places.len(), 2);
-        assert!(proposed.places[0].location.contains("their.tex"));
-        assert!(proposed.places[0].before.contains("\\cite{fen}"));
-        assert!(proposed.places[0].after.contains("\\cite{fena}"));
+        assert!(proposed.places[0].heading.as_ref().unwrap().contains("their.tex"));
+        assert!(proposed.places[0].details[0].contains("\\cite{fen}"));
+        assert!(proposed.places[0].details[1].contains("\\cite{fena}"));
         assert!(proposed.back.is_some() && proposed.can_apply && proposed.apply.contains('2'));
         assert_eq!(fs::read_to_string(&text).unwrap(), original);
-        let back = f.compare(PreviewMergeText {
-            revision: proposed.revision,
-            path: None,
-        });
+        let back = f.compare(with_text(proposed.revision, None));
         assert!(back.places.is_empty() && back.choose_text.is_some());
         let proposal = f.compare(preview(back.revision));
         let edited = format!("{original}\nMore");
         fs::write(&text, &edited).unwrap();
-        let fresh = f.compare(ApplyMerge {
-            revision: proposal.revision,
-        });
+        let fresh = f.compare(apply(proposal.revision));
         assert!(fresh.message.is_some() && fresh.places.is_empty());
         assert_eq!(fs::read_to_string(&text).unwrap(), edited);
         assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
@@ -3830,7 +3897,7 @@ mod merge {
 
         fs::write(&text, &edited).unwrap();
         fs::write(&f.library, ours).unwrap();
-        let view = f.compare(ReadMerge { path: path.clone() });
+        let view = f.compare(read(path.clone()));
         let proposal = f.compare(preview(view.revision));
         let undo = f.apply_list(proposal.revision);
         assert_eq!(fs::read_to_string(&text).unwrap(), written);
@@ -3845,18 +3912,10 @@ mod merge {
         let mut f = Fixture::new();
         let path = f.path("incoming.bib");
         fs::write(&path, "@book{a,title={Waves}}").unwrap();
-        let review = f.compare(ReadMerge { path });
+        let review = f.compare(read(path));
         let other = f.path("second.bib");
         fs::write(&other, LIBRARY).unwrap();
-        let late = f.run_from(
-            Some(other),
-            HomeWork::LibraryChange {
-                change: ToggleMerge {
-                    revision: review.revision,
-                    id: 1,
-                },
-            },
-        );
+        let late = f.run_from(Some(other), tick(review.revision, 1));
         assert!(late.result.is_none());
         let undo = f.apply_list(review.revision);
         assert!(undo.label.contains("test.bib"));
@@ -3890,7 +3949,7 @@ mod merge {
         fs::write(&f.library, ours).unwrap();
         let path = f.path("theirs.bib");
         fs::write(&path, ours.replace("420", "422")).unwrap();
-        let view = f.compare(ReadMerge { path });
+        let view = f.compare(read(path));
         assert_eq!(view.lines.len(), 2);
         for (key, title) in [("one", "Waves"), ("two", "Forests")] {
             assert!(
@@ -3906,10 +3965,10 @@ mod merge {
         let mut f = Fixture::new();
         let path = f.path("theirs.bib");
         fs::write(&path,"@string{press={North}}\n@book{a,title={Waves},publisher=press,file={papers/waves.pdf}}\n@book{b,title={Trees}}").unwrap();
-        let view = f.compare(ReadMerge { path: path.clone() });
+        let view = f.compare(read(path.clone()));
         assert!(view.lines.iter().all(|l| l.details.as_ref().unwrap().is_empty()));
         let id = view.lines.iter().find(|l| l.label.contains("Waves")).unwrap().id;
-        let show = |revision| MergeDetails { revision, id };
+        let show = |revision| super::merge::open(revision, id);
         let open = f.compare(show(view.revision));
         let text = open
             .lines
@@ -3940,23 +3999,18 @@ mod merge {
         fs::write(&f.library, ours).unwrap();
         let path = f.path("other.bib");
         fs::write(&path, theirs).unwrap();
-        let first = f.compare(ReadMerge { path: path.clone() });
-        let left = f.compare(ToggleMerge {
-            revision: first.revision,
-            id: first.lines.iter().find(|l| l.label.contains("Sky")).unwrap().id,
-        });
+        let first = f.compare(read(path.clone()));
+        let left = f.compare(tick(
+            first.revision,
+            first.lines.iter().find(|l| l.label.contains("Sky")).unwrap().id,
+        ));
         assert!(left.choose_text.is_some());
         assert_eq!(left.lines.iter().filter(|l| !l.taken).count(), 2);
         let text = f.path("draft.md");
         // Even when only x is cited, changing x to y could switch papers on retry.
         for draft in ["[@x]", "[@x]\n[@y]"] {
             fs::write(&text, draft).unwrap();
-            let blocked = f.run(HomeWork::LibraryChange {
-                change: PreviewMergeText {
-                    revision: left.revision,
-                    path: Some(text.clone()),
-                },
-            });
+            let blocked = f.run(with_text(left.revision, Some(text.clone())));
             assert!(
                 blocked.result.is_none() && blocked.status.contains("draft.md:1"),
                 "{}",
@@ -3986,18 +4040,13 @@ mod merge {
         fs::write(&path,"@book{fen,title={Mist},author={Lee, Eva},year=2025}\n@book{lake,title={Trees},author={Tree, May},year=2024}").unwrap();
         let text = f.path("their.md");
         fs::write(&text, "[@fen] and [@lake]").unwrap();
-        let first = f.compare(ReadMerge { path });
-        let left = f.compare(ToggleMerge {
-            revision: first.revision,
-            id: first.lines.iter().find(|l| l.label.contains("Mist")).unwrap().id,
-        });
+        let first = f.compare(read(path));
+        let left = f.compare(tick(
+            first.revision,
+            first.lines.iter().find(|l| l.label.contains("Mist")).unwrap().id,
+        ));
         assert!(left.choose_text.is_some());
-        let blocked = f.run(HomeWork::LibraryChange {
-            change: PreviewMergeText {
-                revision: left.revision,
-                path: Some(text.clone()),
-            },
-        });
+        let blocked = f.run(with_text(left.revision, Some(text.clone())));
         assert!(
             blocked.result.is_none() && blocked.status.contains("fen") && blocked.status.contains("their.md"),
             "{}",
@@ -4018,14 +4067,11 @@ mod merge {
         fs::write(f.path("colleague/wrong.pdf"), "another").unwrap();
         fs::write(f.path("kept.pdf"), "same").unwrap();
         fs::hard_link(f.path("kept.pdf"), f.path("colleague/kept.pdf")).unwrap();
-        let view = f.compare(ReadMerge { path });
+        let view = f.compare(read(path));
         for name in ["wrong.pdf", "kept.pdf", "missing.pdf"] {
             assert!(view.lines[0].label.contains(name), "{}", view.lines[0].label);
         }
-        let open = f.compare(MergeDetails {
-            revision: view.revision,
-            id: view.lines[0].id,
-        });
+        let open = f.compare(open(view.revision, view.lines[0].id));
         let details = open.lines[0].details.as_ref().unwrap().join(" ");
         assert!(!details.contains(".pdf"), "{details}");
         f.apply_list(open.revision);
@@ -4067,7 +4113,7 @@ mod merge {
         let link = root_relative.to_str().unwrap().replace('\\', "/");
         assert!(link.starts_with('/'));
         let path = other_folder(&f, &format!("@book{{a,title={{Hill}},file={{{link}}}}}"));
-        let view = f.compare(ReadMerge { path });
+        let view = f.compare(read(path));
         assert!(view.lines[0].label.contains("local.pdf"));
         f.apply_list(view.revision);
         assert!(attachment_parents(&f).is_empty());
@@ -4095,19 +4141,14 @@ mod merge {
             fs::write(f.path("first.pdf"), "chapter").unwrap();
             let path = f.path("other.bib");
             fs::write(&path, "@book{ours,title={Atlas},doi={10.5555/atlas},crossref={volume}}\n@book{volume,title={Volume},doi={10.5555/volume}}\n@book{ice,title={Ice}}").unwrap();
-            let view = f.compare(ReadMerge { path });
+            let view = f.compare(read(path));
             let link = view.lines.iter().find(|line| line.label.contains("first.pdf")).unwrap();
             assert!(
                 !link.taken && link.label.contains("book.pdf") && link.label.contains(affected),
                 "{}",
                 link.label
             );
-            let blocked = f.run(HomeWork::LibraryChange {
-                change: ToggleMerge {
-                    revision: view.revision,
-                    id: link.id,
-                },
-            });
+            let blocked = f.run(tick(view.revision, link.id));
             assert!(
                 blocked.result.is_none() && blocked.status.contains(affected) && blocked.status.contains("attachment"),
                 "{}",
@@ -4146,7 +4187,7 @@ mod merge {
                 &format!("{theirs}\n{chapter}\n@inbook{{bare,title={{Bare}},crossref={{theirs}}}}"),
             );
             fs::hard_link(f.path("first.pdf"), f.path("colleague/first.pdf")).unwrap();
-            let view = f.compare(ReadMerge { path });
+            let view = f.compare(read(path));
             let undo = f.apply_list(view.revision);
             let saved = fs::read_to_string(&f.library).unwrap();
             assert!(saved.contains("crossref={ours}") && saved.contains(first), "{saved}");
@@ -4176,7 +4217,7 @@ mod merge {
         fs::write(f.path("chapter.pdf"), "unrelated").unwrap();
         fs::write(f.path("book.pdf"), "same").unwrap();
         fs::hard_link(f.path("book.pdf"), f.path("colleague/book.pdf")).unwrap();
-        let view = f.compare(ReadMerge { path });
+        let view = f.compare(read(path));
         assert!(view.lines[1].label.contains("chapter.pdf") && view.lines[1].label.contains("notes.pdf"));
         f.apply_list(view.revision);
         let saved = fs::read_to_string(&f.library).unwrap();
@@ -4202,7 +4243,7 @@ mod merge {
             let mut f = Fixture::new();
             fs::write(f.path("first.pdf"), "unrelated").unwrap();
             let path = other_folder(&f, &format!("@book{{a,title={{Hill}},{fields}}}"));
-            let view = f.compare(ReadMerge { path });
+            let view = f.compare(read(path));
             let line = &view.lines[0].label;
             assert!(line.contains("first.pdf") && line.contains("last.pdf"), "{line}");
             f.apply_list(view.revision);
@@ -4221,7 +4262,7 @@ mod merge {
             &f,
             "@book{a,title={Hill},file={café.pdf}}\n@book{b,title={Vale},file={paper.pdf}}",
         );
-        let view = f.compare(ReadMerge { path });
+        let view = f.compare(read(path));
         assert!(view.lines[0].label.contains("café.pdf"));
         assert!(view.lines[1].label.contains("paper.pdf"));
         f.apply_list(view.revision);
@@ -4242,11 +4283,11 @@ mod merge {
             ),
         )
         .unwrap();
-        let view = f.compare(ReadMerge { path });
-        let left = f.compare(ToggleMerge {
-            revision: view.revision,
-            id: view.lines.iter().find(|l| l.label.contains("Clouds")).unwrap().id,
-        });
+        let view = f.compare(read(path));
+        let left = f.compare(tick(
+            view.revision,
+            view.lines.iter().find(|l| l.label.contains("Clouds")).unwrap().id,
+        ));
         assert!(left.lines.iter().any(|l| l.label.contains("Hill") && l.taken));
         f.apply_list(left.revision);
         let saved = fs::read_to_string(&f.library).unwrap();
@@ -4281,13 +4322,10 @@ mod merge {
             fs::write(&path, theirs).unwrap();
             let text = f.path("draft.md");
             fs::write(&text, format!("[@{old}]")).unwrap();
-            let view = f.compare(ReadMerge { path });
+            let view = f.compare(read(path));
             assert!(view.choose_text.is_some(), "{old}");
-            let preview = f.compare(PreviewMergeText {
-                revision: view.revision,
-                path: Some(text),
-            });
-            assert!(preview.can_apply && preview.places[0].after.contains(&format!("@{new}]")));
+            let preview = f.compare(with_text(view.revision, Some(text)));
+            assert!(preview.can_apply && preview.places[0].details[1].contains(&format!("@{new}]")));
         }
     }
 
@@ -4300,9 +4338,8 @@ mod merge {
             "@book{p,title={Atlas}}\n@inbook{a,title={Hills},crossref={p}}\n@inbook{b,title={Lakes},crossref={p}}",
         )
         .unwrap();
-        let view = f.compare(ReadMerge { path });
-        let tick = |revision, id| ToggleMerge { revision, id };
-        let selected = |v: &HomeMergeView| v.lines.iter().filter(|l| l.taken).map(|l| l.id).collect::<Vec<_>>();
+        let view = f.compare(read(path));
+        let selected = |v: &Shown| v.lines.iter().filter(|l| l.taken).map(|l| l.id).collect::<Vec<_>>();
         let one = f.compare(tick(view.revision, 2));
         assert_eq!(selected(&one), [1, 3]);
         let none = f.compare(tick(one.revision, 1));
@@ -4326,7 +4363,7 @@ mod merge {
         let mut marked = original.clone();
         marked.set_readonly(true);
         fs::set_permissions(&parent, marked).unwrap();
-        let view = f.compare(ReadMerge { path });
+        let view = f.compare(read(path));
         fs::set_permissions(&parent, original).unwrap();
         assert!(view.can_apply && view.lines[0].enabled);
     }
@@ -4340,22 +4377,13 @@ mod merge {
             "@book{a,title={Waves},related={b}}\n@book{b,title={Trees},related={a}}\n@book{c,title={Reeds}}",
         )
         .unwrap();
-        let first = f.compare(ReadMerge { path });
-        let off = f.compare(ToggleMerge {
-            revision: first.revision,
-            id: 1,
-        });
+        let first = f.compare(read(path));
+        let off = f.compare(tick(first.revision, 1));
         assert!(off.message.unwrap().contains("together"));
         assert_eq!(off.lines.iter().filter(|l| l.taken).count(), 1);
-        let on = f.compare(ToggleMerge {
-            revision: off.revision,
-            id: 2,
-        });
+        let on = f.compare(tick(off.revision, 2));
         assert!(on.message.unwrap().contains("together") && on.lines.iter().all(|l| l.taken));
-        let off = f.compare(ToggleMerge {
-            revision: on.revision,
-            id: 2,
-        });
+        let off = f.compare(tick(on.revision, 2));
         f.apply_list(off.revision);
         let text = fs::read_to_string(f.library).unwrap();
         assert!(text.contains("Reeds") && !text.contains("Trees") && !text.contains("Waves"));
@@ -4366,12 +4394,11 @@ mod merge {
         let mut f = Fixture::new();
         let path = f.path("other.bib");
         fs::write(&path, "@book{hill,title={Hill}}").unwrap();
-        let first = f.compare(ReadMerge { path });
-        let tick = f.compare(ToggleMerge {
-            revision: first.revision,
-            id: 1,
-        });
-        let revision = tick.revision;
+        let first = f.compare(read(path));
+        let Some(HomeResult::Card { card }) = f.run(tick(first.revision, 1)).result else {
+            panic!("expected the card")
+        };
+        let revision = card.revision;
         let id = f.jobs.next + 1;
         f.jobs.next = id;
         f.jobs.state.recover_lock().last = Some(Job::new(
@@ -4386,12 +4413,12 @@ mod merge {
             session: Arc::downgrade(&f.jobs.state),
         };
         f.jobs.cancel(id).unwrap();
-        progress.finish(Ok(HomeResult::Merge { review: tick }), |_, _| {});
+        progress.finish(Ok(HomeResult::Card { card }), |_, _| {});
         assert!(
             matches!(&f.jobs.state.recover_lock().last.as_ref().unwrap().state.result,
-            Some(HomeResult::Merge{review}) if review.revision==revision)
+            Some(HomeResult::Card{card}) if card.revision==revision)
         );
-        assert!(f.compare(ToggleMerge { revision, id: 1 }).can_apply);
+        assert!(f.compare(tick(revision, 1)).can_apply);
     }
 
     #[test]
@@ -4399,7 +4426,7 @@ mod merge {
         let mut f = Fixture::new();
         let path = f.path("only.bib");
         fs::write(&path, "@string{press={North}}").unwrap();
-        let view = f.compare(ReadMerge { path });
+        let view = f.compare(read(path));
         assert!(!view.can_apply && view.message.unwrap().contains("only definitions"));
         assert_eq!(fs::read_to_string(f.library).unwrap(), LIBRARY);
     }
@@ -4413,13 +4440,10 @@ mod merge {
         fs::write(&path, ours.replace("shore", "coast")).unwrap();
         let text = f.path("sea.md");
         fs::write(&text, "[@coast]").unwrap();
-        let view = f.compare(ReadMerge { path });
+        let view = f.compare(read(path));
         assert!(view.choose_text.is_some() && !view.can_apply);
-        let proposal = f.compare(PreviewMergeText {
-            revision: view.revision,
-            path: Some(text.clone()),
-        });
-        assert!(proposal.can_apply && proposal.places[0].after.contains("shore"));
+        let proposal = f.compare(with_text(view.revision, Some(text.clone())));
+        assert!(proposal.can_apply && proposal.places[0].details[1].contains("shore"));
         assert_eq!(fs::read_to_string(&text).unwrap(), "[@coast]");
         let undo = f.apply_list(proposal.revision);
         assert_eq!(fs::read_to_string(&text).unwrap(), "[@shore]");
@@ -4437,7 +4461,7 @@ mod merge {
         let mut locked = permissions.clone();
         locked.set_readonly(true);
         fs::set_permissions(&f.library, locked).unwrap();
-        let view = f.compare(ReadMerge { path });
+        let view = f.compare(read(path));
         fs::set_permissions(&f.library, permissions).unwrap();
         assert!(!view.can_apply && !view.lines[0].enabled);
         assert!(view.message.unwrap().contains("can’t write"));
@@ -4448,19 +4472,15 @@ mod merge {
         let mut f = Fixture::new();
         let path = f.path("draft.txt");
         fs::write(&path, LIBRARY).unwrap();
-        let refused = f.run(HomeWork::LibraryChange {
-            change: ReadMerge { path },
-        });
+        let refused = f.run(read(path));
         assert!(refused.result.is_none() && refused.status.contains(".bib"));
         let path = f.path("empty.bib");
         fs::write(&path, "").unwrap();
-        let view = f.compare(ReadMerge { path });
+        let view = f.compare(read(path));
         assert!(view.lines.is_empty() && !view.can_apply && view.message.is_some());
         assert_eq!(view.only_yours.len(), 1);
-        let change = ApplyMerge {
-            revision: view.revision,
-        };
-        assert!(f.run(HomeWork::LibraryChange { change }).result.is_none());
+        let change = apply(view.revision);
+        assert!(f.run(change).result.is_none());
         assert_eq!(fs::read_to_string(&f.library).unwrap(), LIBRARY);
     }
 }
@@ -4666,6 +4686,27 @@ fn manuscript_guard_rechecks_the_rename() {
         assert!(denied.result.is_none());
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
     }
+}
+
+#[test]
+fn a_mistyped_key_on_the_second_line_of_a_citation_is_corrected() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.tex");
+    fs::write(
+        fixture.path("named.bib"),
+        "@book{vale2026,title={South}}\n@book{lantern2025,title={North}}",
+    )
+    .unwrap();
+    let text = "\\addbibresource{named.bib}\nAs shown \\autocite{vale2026,\n  lanternn2025}.\n";
+    fs::write(&path, text).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    fixture.report(HomeWork::Offered {
+        offer: offer(fix(&report)),
+    });
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        text.replace("lanternn2025", "lantern2025")
+    );
 }
 
 #[cfg(unix)]
