@@ -1,6 +1,5 @@
 import AppKit
 import CIbisNative
-import ImageIO
 
 private final class PagePhotoView: NSScrollView {
     @objc func zoom(_ button: NSButton) {
@@ -22,21 +21,6 @@ private final class PagePhotoView: NSScrollView {
 }
 
 enum PagePhoto {
-    /// Apply the camera orientation before both Vision and the review see it.
-    static func load(_ url: URL) async throws -> CGImage {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard url.isFileURL, let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              size > 0, size <= 64 * 1024 * 1024,
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 4096
-              ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
-        return image
-    }
-
     @MainActor
     static func words(_ text: String, page: String? = nil) -> String {
         let prefix = page == nil ? nil : PickerWords.text(.photoPrefix)

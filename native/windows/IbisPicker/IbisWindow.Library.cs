@@ -123,13 +123,21 @@ public sealed partial class IbisWindow
             _ = ReadLibraryAgainAsync(client, wait);
     }
 
-    private async Task CheckLibraryAsync(PickerEngine client, string title)
+    /// <summary>The check belongs to the library as it is now, so it is offered by a fresh overview.</summary>
+    internal void CheckFromPicker() => RunWhenReady(async (client, _) =>
+    {
+        await ReadOverviewAsync(client);
+        var check = overview?.Actions.FirstOrDefault(action => action.Target is HomeTargetLibraryReport);
+        if (check?.Target is HomeTargetLibraryReport library) await CheckLibraryAsync(client, check.Label, library.Offer);
+    });
+
+    private async Task CheckLibraryAsync(PickerEngine client, string title, HomeOffer offer)
     {
         if (overview is not { } source)
             return;
         ClearLibraryReport();
         var generation = libraryGeneration;
-        var result = await JobAsync(client, new HomeWorkCheckLibrary(), source.Path);
+        var result = await JobAsync(client, new HomeWorkOffered(offer), source.Path, fromLibrary: true);
         if (generation != libraryGeneration) return;
         await ReadOverviewAsync(client);
         if (generation != libraryGeneration) return;

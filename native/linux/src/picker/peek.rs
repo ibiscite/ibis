@@ -43,7 +43,12 @@ impl Picker {
         }
     }
 
-    pub(super) async fn open_preview(self: &Rc<Self>, item: &ItemRef, location: preview_window::Location) -> bool {
+    pub(super) async fn open_preview(
+        self: &Rc<Self>,
+        item: &ItemRef,
+        attachment: Option<ibis_core::contract::Fingerprint>,
+        location: preview_window::Location,
+    ) -> bool {
         let Some(app) = self
             .search
             .root()
@@ -58,7 +63,7 @@ impl Picker {
         preview_window::open(
             &app,
             self.preview_client(),
-            preview_client::item_target(item),
+            preview_client::item_target(item, attachment),
             library_file,
             location,
             move |next| {

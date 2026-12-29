@@ -137,6 +137,7 @@ impl Picker {
             opening: Cell::default(),
             scene: RefCell::default(),
             held: RefCell::default(),
+            numbering: Cell::default(),
             pending_speech: RefCell::default(),
             row_menu_open: Cell::default(),
             frame: Cell::default(),
@@ -150,7 +151,11 @@ impl Picker {
             delivery: delivery::Delivery::default(),
             clipboard_changes: Rc::default(),
             tasks: RefCell::default(),
+            share: OnceCell::new(),
             pending_drag: RefCell::default(),
+            active_drag: glib::WeakRef::new(),
+            quick_look: glib::WeakRef::new(),
+            screen_on_open: Cell::default(),
             reader_page: RefCell::default(),
             process: RefCell::default(),
             sender: RefCell::default(),
@@ -184,6 +189,14 @@ impl Picker {
             move |_| picker.queue_fit_rows()
         ));
 
+        body.vadjustment().connect_value_changed(glib::clone!(
+            #[weak]
+            picker,
+            move |_| if picker.numbering.get() {
+                picker.queue_fit_rows();
+            }
+        ));
+
         // Losing focus before our deliberate hide ends the paste grant, even
         // when pinning keeps the picker open or focus comes straight back.
         let weak = Rc::downgrade(&picker);
@@ -193,6 +206,7 @@ impl Picker {
                 && let Some(picker) = weak.upgrade()
             {
                 picker.delivery.focus.forget_target();
+                picker.hold_numbers(false);
             }
         });
         picker.bind_field();
@@ -233,6 +247,7 @@ impl Picker {
         self.filter.connect_changed(move |filter| {
             if let Some(picker) = weak.upgrade()
                 && !picker.composing.get()
+                && !picker.assigning.get()
                 && filter.is_child_visible()
                 && let Some(at) = picker.drawn()
             {
@@ -252,11 +267,12 @@ impl Picker {
             self.install_text_keys(&text);
             text.connect_preedit_changed(move |_, preedit| {
                 let Some(picker) = weak.upgrade() else { return };
-                // A held Return must stop even before the input method commits text.
+                // Stop a drag and a held Return before the input method commits text.
                 if !picker.composing.replace(!preedit.is_empty())
                     && !preedit.is_empty()
                     && let Some(at) = picker.drawn()
                 {
+                    picker.cancel_drag();
                     picker.press(at, PickerTouch::Composing {});
                 }
                 // GTK commits the preedit after clearing it. Let that change take its
@@ -285,6 +301,7 @@ impl Picker {
 
     pub(super) fn send_text(&self) {
         self.field_tools();
+        self.cancel_drag();
         let number = self.typed.get() + 1;
         self.typed.set(number);
         self.send(Message::Typed {
@@ -365,7 +382,7 @@ impl Picker {
         window.set_visible(true);
     }
 
-    fn queue_fit_rows(self: &Rc<Self>) {
+    pub(super) fn queue_fit_rows(self: &Rc<Self>) {
         if !self.fitting.replace(true) {
             glib::idle_add_local_once(glib::clone!(
                 #[weak(rename_to = picker)]
@@ -373,6 +390,9 @@ impl Picker {
                 move || {
                     picker.fitting.set(false);
                     picker.fit_rows();
+                    if picker.numbering.get() {
+                        picker.refresh_numbers();
+                    }
                 }
             ));
         }

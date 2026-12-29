@@ -227,6 +227,12 @@ fn change(
             Edit::Bibliography
         }
         "change" => return writer.hand_over(),
+        "adoption" => {
+            if writer.read()?.fields().any(|field| field.needs_zotero_consent()) {
+                writer.confirm_zotero()?;
+            }
+            return Ok(document::Outcome::default());
+        }
         "entries" => {
             let snapshot = writer.read()?;
             let (list, entries) = document::entries(&snapshot, FieldsApp::Libreoffice, &mut fields)?;

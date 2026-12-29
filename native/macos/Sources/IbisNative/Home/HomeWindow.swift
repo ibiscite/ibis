@@ -173,7 +173,7 @@ private struct HomeRoot: View {
         // A bridged searchable field has no independent disabled state in Documents.
         ToolbarItem(placement: .principal) {
             NativeTextField(text: store.libraryFilters.query, placeholder: PickerWords.text(.search),
-                            style: .search, register: { store.librarySearch = $0 }, command: { selector in
+                            register: { store.librarySearch = $0 }, command: { selector in
                 guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
                 if store.libraryFilters.query.isEmpty { store.window?.makeFirstResponder(nil) }
                 else { store.setLibraryFilter(\.query, to: "") }

@@ -265,6 +265,7 @@
                         </Grid>
                         <ScrollViewer x:Name="LibraryInspector" Grid.Row="1" HorizontalScrollMode="Disabled">
                             <Grid>
+                                <ContentControl x:Name="LibraryCard" HorizontalContentAlignment="Stretch" Visibility="Collapsed" />
                                 <StackPanel x:Name="libraryDetails" Spacing="{StaticResource GapGroup}" />
                                 <StackPanel x:Name="LibraryReport" Spacing="{StaticResource GapGroup}" Visibility="Collapsed">
                                     <TextBlock x:Name="LibraryReportMessage" TextWrapping="Wrap" IsTextSelectionEnabled="True"

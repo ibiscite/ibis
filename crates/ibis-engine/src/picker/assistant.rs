@@ -5,7 +5,6 @@ use crate::Engine;
 use crate::settings::{agent_access, backup, load, read_regular_bytes, writer_lock};
 use ibis_core::contract::picker::PickerOutputKind;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef, LibraryObject};
-#[cfg(test)]
 use ibis_core::contract::{ErrorReason, picker::PickerOutputDecision};
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -22,7 +21,6 @@ pub(super) struct Pending {
     pub items: Vec<ItemRef>,
 }
 
-#[cfg(test)]
 impl Pending {
     /// The proposal as the picker shows it. The new `id` names the references'
     /// details too, so a decision never covers later ones.
@@ -35,6 +33,39 @@ impl Pending {
         self.id = Fingerprint::of_bytes(&serde_json::to_vec(&(&self.id, records)).ok()?);
         Some(self)
     }
+}
+
+pub(super) fn describe(
+    engine: &Engine,
+    path: &Path,
+    language: ibis_core::contract::Language,
+) -> Option<(Fingerprint, PickerOutputKind, String)> {
+    let proposal = next(engine, path)?;
+    let snapshot = engine.snapshot().ok()?;
+    let titles = proposal
+        .items
+        .iter()
+        .map(|item| Some(super::row(snapshot.get(item)?, language, Default::default())?.title))
+        .collect::<Option<Vec<_>>>()?;
+    let app = crate::agent_apps::label(&proposal.app)?;
+    let mut text = crate::catalogue::say(
+        language,
+        if titles.len() == 1 {
+            "picker-assistant-output"
+        } else {
+            "picker-assistant-output-more"
+        },
+        &[
+            ("app", app),
+            ("title", titles.first()?),
+            ("count", &(titles.len() - 1).to_string()),
+        ],
+    );
+    for title in titles.iter().skip(1) {
+        text.push('\n');
+        text.push_str(title);
+    }
+    Some((proposal.id, proposal.kind, text))
 }
 
 fn file(path: &Path) -> PathBuf {
@@ -109,7 +140,6 @@ pub fn propose(
     Ok(id)
 }
 
-#[cfg(test)]
 pub(super) fn next(engine: &Engine, path: &Path) -> Option<Pending> {
     let pending = read(&file(path)).ok()?;
     if pending.is_empty() {
@@ -123,7 +153,6 @@ pub(super) fn next(engine: &Engine, path: &Path) -> Option<Pending> {
         .find_map(|proposal| proposal.shown(engine))
 }
 
-#[cfg(test)]
 pub(super) fn decide<T>(
     engine: &Engine,
     path: &Path,

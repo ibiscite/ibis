@@ -18,9 +18,12 @@ final class EditorRequestsTests: XCTestCase {
             XCTAssertEqual(text, scene.citation?.text)
             XCTAssertEqual(task.clipboardGuard, 7)
             try await engine.pickerInput(PickerDoneMethod.self, .init(id: task.id, outcome: .failed))
-            let failed = try await engine.draw(in: opened.revision, after: scene.number) { !$0.says.isEmpty }
+            // The editor's format reminder is already on screen before the copy fails.
+            let failed = try await engine.draw(in: opened.revision, after: scene.number) {
+                $0.says.contains { $0.outside != nil }
+            }
             XCTAssertNil(failed.citation)
-            XCTAssertNotNil(failed.says.first?.outside)
+            XCTAssertTrue(failed.says.contains { $0.outside == $0.text })
         }
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertEqual(String(decoding: body, as: UTF8.self), #"\textcite{vale2024lanterns}"#)

@@ -16,12 +16,14 @@ const MARK: &str = "7707077";
 pub(super) fn find(
     engine: &Engine,
     entries: &[PickerEntry],
+    page_at: Option<usize>,
     draft: impl FnOnce(Vec<(&super::PickerRow, &super::PickerDetails)>) -> super::Draft,
     shown: &PickerPreviewResult,
     language: Language,
     lookup: Option<&Arc<Snapshot>>,
 ) -> Option<PickerAddPage> {
-    let last = entries.last()?;
+    let at = page_at?;
+    let last = entries.get(at)?;
     if last.details.locator.is_some() || last.locator_kind != LocatorTerm::Page {
         return None;
     }
@@ -31,7 +33,7 @@ pub(super) fn find(
         value: MARK.into(),
     });
     let mut items: Vec<_> = entries.iter().map(|entry| (&entry.row, &entry.details)).collect();
-    items.last_mut()?.1 = &paged;
+    items[at].1 = &paged;
     let request = crate::citations::draft_request(draft(items)).ok()?;
     let marked = engine
         .prepare_picker_citation(&request, lookup, &Cancellation::default())
@@ -67,13 +69,19 @@ fn place(plain: &str, marked: &str) -> Option<Place> {
         return None;
     }
     let same = |(a, b): &(char, char)| a == b;
-    let before: usize = plain
-        .chars()
-        .zip(marked[..mark].chars())
-        .take_while(same)
-        .map(|(c, _)| c.len_utf8())
-        .sum();
-    let rest: usize = plain[before..]
+    // Some formats wrap a bare key in brackets only once it has a page.
+    let prefix = marked[..mark]
+        .strip_prefix('[')
+        .filter(|body| body.starts_with(plain))
+        .map_or(0, |_| 1);
+    let before: usize = prefix
+        + plain
+            .chars()
+            .zip(marked[prefix..mark].chars())
+            .take_while(same)
+            .map(|(c, _)| c.len_utf8())
+            .sum::<usize>();
+    let rest: usize = plain[before - prefix..]
         .chars()
         .rev()
         .zip(marked[end..].chars().rev())
@@ -138,6 +146,7 @@ mod tests {
                 "\\autocite[7707077]{vale}",
                 Some("\\autocite[+]{vale}"),
             ),
+            ("@vale", "[@vale, p. 7707077]", Some("[@vale, +]")),
             ("[@vale]", "[@vale, p. 7707077]", Some("[@vale, +]")),
             ("（谷，2024）", "（谷，2024，第7707077页）", Some("（谷，2024，+）")),
             (

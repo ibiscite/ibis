@@ -71,7 +71,7 @@ public sealed partial class PickerWindow
         if (editor?.Shows(panel.Reference, reference) != true)
         {
             var row = scene?.Sections.SelectMany(section => section.Rows).FirstOrDefault(row => row.Id == reference.Item);
-            var opened = new CitationDetailsEditor(panel.Reference, reference, row, panel.Locators, showItemType,
+            var opened = new CitationDetailsEditor(panel.Reference, reference, row, panel.Locators, showItemType, TrackPickerText,
                 (control, kind, details) =>
                 {
                     if (scene?.Panel is PickerPanelDetails current && current.Reference == panel.Reference &&
@@ -95,7 +95,8 @@ public sealed partial class PickerWindow
                     opened.FocusLocator();
             });
         }
-        editor!.ShowForms(choices.Forms.Where(option => panel.Forms.Contains(option.Form)).ToArray(), panel.Examples);
+        var forms = panel.Forms.Join(choices.Forms, form => form, option => option.Form, (_, option) => option);
+        editor!.ShowForms(forms.ToArray(), panel.Examples);
     }
 
     private bool CloseDetails()
@@ -118,12 +119,17 @@ public sealed partial class PickerWindow
             return;
         }
         shownAsk = ask;
+        PanelArea.ChangeView(null, 0, null, true);
         PanelContent.Children.Clear();
         var title = PanelText(ask.Title, "SubtitleTextBlockStyle");
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
         PanelContent.Children.Add(title);
         foreach (string paragraph in ask.Text)
-            PanelContent.Children.Add(PanelText(paragraph));
+        {
+            var words = PanelText(paragraph);
+            words.IsTextSelectionEnabled = true;
+            PanelContent.Children.Add(words);
+        }
         if (ask.Sends is { } sends)
             PanelContent.Children.Add(WordForWord(sends));
         if (ask.Changes is { } changes)
@@ -187,8 +193,8 @@ public sealed partial class PickerWindow
         }
         if (!wasOpen || MenuTitle.Text != menu.Title)
         {
-            filter = "";
-            MenuFilter.Text = "";
+            filter = menu.Filter;
+            MenuFilter.Text = filter;
             if (active) MenuFilter.Focus(FocusState.Programmatic);
         }
         filterWaiting = menu.Filter != MenuFilter.Text;

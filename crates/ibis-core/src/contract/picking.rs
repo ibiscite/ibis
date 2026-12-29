@@ -108,12 +108,20 @@ pub enum PickerTouch {
     Browser {
         url: String,
     },
+    ZoteroRows {
+        titles: Vec<String>,
+    },
     Manager {
         zotero: super::settings::ZoteroPresence,
         previous: bool,
     },
     Shown {
         say: u64,
+    },
+    /// While a receipt is hovered or contains keyboard focus.
+    PauseNotice {
+        say: u64,
+        paused: bool,
     },
     Used {
         button: Option<String>,
@@ -234,6 +242,9 @@ pub struct PickerScene {
     /// Every button there is, also those only a key presses. All other places name
     /// one by its `id`, and a key pressed anywhere in the window is looked up here.
     pub buttons: Vec<PickerButton>,
+    /// The shortcuts that work on this screen, grouped for keyboard help.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shortcuts: Vec<PickerShortcutGroup>,
     /// The one accented button, at the end of the footer.
     pub main: Option<String>,
     /// The other buttons of the footer, in order.
@@ -241,9 +252,24 @@ pub struct PickerScene {
     /// Stay visible while another window has the focus.
     pub stays: bool,
     pub size: super::settings::PickerSize,
+    pub text_size: super::settings::TextSize,
+    pub library: Option<String>,
     pub tour_step: Option<String>,
     /// For a screen reader. Speak it once.
     pub announcement: Option<PickerAnnouncement>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerShortcutGroup {
+    pub title: String,
+    pub items: Vec<PickerShortcut>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerShortcut {
+    pub label: String,
+    /// Display only. A range like 1–9 stands for several numbered buttons.
+    pub keys: Vec<PickerKeyChord>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -426,6 +452,14 @@ pub enum PickerPanel {
     },
 }
 
+/// One locally readable PDF. Native Quick Look uses the URL, Ibis readers
+/// select the same file by its attachment identity.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerPdf {
+    pub uri: String,
+    pub attachment: super::Fingerprint,
+}
+
 /// Something only the window or its system can do. Do it once, in order, and answer
 /// with the same `id`.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -442,7 +476,19 @@ pub struct PickerTaskNews {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "task", rename_all = "kebab-case")]
 pub enum PickerTask {
+    EnableLogin {},
+    /// Only this staged version may restart and only this local report may be copied.
+    RestartUpdate {
+        version: String,
+    },
+    CopyCrashReport {
+        written: u64,
+    },
     Chosen {
+        works: Vec<PickedWork>,
+    },
+    /// Open the Home share sheet for exactly these staged references. Send nothing.
+    Share {
         works: Vec<PickedWork>,
     },
     Drag {
@@ -450,6 +496,7 @@ pub enum PickerTask {
         content: super::picker::PickerDragResult,
     },
     Reload {},
+    Restart {},
     ResetPosition {},
     Capture {
         source: PickerCapture,
@@ -458,11 +505,20 @@ pub enum PickerTask {
         page: String,
     },
     ChooseLibrary {},
+    /// Ask for the moved library file, starting in its former folder.
+    LocateLibrary {},
     CheckDocument {},
+    /// A command for the Word document the picker opened over.
+    Word {
+        command: super::picker::PickerActionId,
+        format: Option<String>,
+    },
     Help {},
+    /// From sample practice, take Welcome to its Library step.
+    UseOwnLibrary {},
     PracticeComplete {
         citation: String,
-        items: Vec<ItemRef>,
+        items: Vec<super::CitationItem>,
     },
     Deliver {
         delivery: Box<PickerHandOver>,
@@ -482,9 +538,21 @@ pub enum PickerTask {
     Reveal {
         uri: String,
     },
+    QuickLook {
+        title: String,
+        item: ItemRef,
+        files: Vec<PickerPdf>,
+    },
+    CopyFile {
+        uri: String,
+    },
+    ShareFile {
+        uri: String,
+    },
     /// The PDF in Ibis's own reader.
     Read {
         item: ItemRef,
+        attachment: Option<super::Fingerprint>,
         printed: Option<String>,
         words: Option<String>,
     },
@@ -512,9 +580,12 @@ pub enum PickerTask {
 #[serde(rename_all = "kebab-case")]
 pub enum PickerCapture {
     Clipboard,
+    ClipboardMatch,
     Selection,
     Screen,
     Photo,
+    /// Only after choosing to read an image on the clipboard.
+    Screenshot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -575,4 +646,6 @@ pub enum PickerOutcome {
     },
     Done {},
     Failed {},
+    /// The requested OCR tool or language is missing.
+    NoReader {},
 }

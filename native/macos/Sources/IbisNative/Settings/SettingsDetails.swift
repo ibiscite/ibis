@@ -54,7 +54,7 @@ struct SettingsDetailContents: View {
         Group {
             if let detail {
                 if let prompt = detail.searchPrompt {
-                    NativeTextField(text: query, placeholder: prompt, style: .search, command: moveOrChoose) {
+                    NativeTextField(text: query, placeholder: prompt, command: moveOrChoose) {
                         query = $0
                         marked = nil
                     }

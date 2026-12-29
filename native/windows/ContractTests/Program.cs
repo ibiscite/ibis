@@ -153,7 +153,7 @@ try
     if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
         || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
         || checkedJob.OpenedDocument?.Actions is not [{ Target: HomeTargetCheckDocument }, { Target: HomeTargetOpenDocument },
-                                                  { Target: HomeTargetReveal }, { Target: HomeTargetCompareReply }])
+                                                  { Target: HomeTargetReveal }, { Target: HomeTargetWithFile }])
         throw new Exception("Missing document controls.");
     if ((await engine.RunHomeAsync(new HomeWorkOpenReference(cited), token, file)).Result
         is not HomeResultOpen { Uri: "https://example.net/invented" })
@@ -170,9 +170,12 @@ try
     const string responseText = "Line 1:\n“We counted four lanterns.”\n“The river froze.” (Line 4)";
     File.WriteAllText(revisionPath, revisedPaper);
     File.WriteAllText(letterPath, responseText);
-    var comparison = await engine.RunHomeAsync(new HomeWorkCompareReply(revisionPath, letterPath), token, file);
+    var openedRevision = await engine.RunHomeAsync(new HomeWorkOpenDocument(revisionPath), token, file);
+    var chooseFile = openedRevision.OpenedDocument?.Actions.Select(row => row.Target).OfType<HomeTargetWithFile>().Single()
+        ?? throw new Exception("Missing file comparison.");
+    var comparison = await engine.RunHomeAsync(new HomeWorkAnswered(chooseFile.Offer, [new RecordValue("file", letterPath)]), token, file);
     if (comparison.Result is not HomeResultReport { Report.Findings: [
-            { Action.Target: HomeTargetCopyReply { Text: "“We counted six lanterns.” (Line 3)" } },
+            { Action.Target: HomeTargetCopyText { Text: "“We counted six lanterns.” (Line 3)" } },
             { Action: null }
         ] } || File.ReadAllText(revisionPath) != revisedPaper || File.ReadAllText(letterPath) != responseText)
         throw new Exception("A reviewer reply must offer only the unique replacement and leave both files intact.");
@@ -211,7 +214,7 @@ try
         throw new Exception("The dropped list did not show what it holds.");
     var extra = returned.Rows.Single(row => row.Title?.Contains("Reeds") == true);
     if (extra is not { Tick.On: true, More: { Lines: null } } || !extra.Title!.Contains("extra")
-        || await CardJob(returned.Revision, new CardActOpen(extra.Id)) is not HomeResultCard { Card: var expanded }
+        || await CardJob(returned.Revision, new CardActOpen(true, extra.Id)) is not HomeResultCard { Card: var expanded }
         || expanded.Rows.Single(row => row.Id == extra.Id).More?.Lines?.Any(text => text.Contains("Reeds")) != true)
         throw new Exception("The new paper must show its fields on request.");
     if (await CardJob(expanded.Revision, new CardActSet(false, extra.Id)) is not HomeResultCard { Card: var chosen }
@@ -609,13 +612,18 @@ static async Task CheckPickerMessages()
         },
         Copy: (_, guard) => Task.FromResult(guard.Value == 33 && Called()),
         Drag: drag => Called() && drag is { Provider: "test", Content.Text: "Vale" },
-        Capture: (_, _) => Task.FromResult<string?>(Called() ? "Vale" : null),
-        Open: _ => Try(), Reveal: _ => Called(), Read: _ => Called(),
+        Capture: (_, _) => { Run(); return Task.FromResult<PickerOutcome>(new PickerOutcomeText("Vale")); },
+        QuickLook: preview => preview.Files is [{ Attachment.Length: 64 }] ? Try() : Task.FromResult(false),
+        Share: works => works.Length == 1 && Called(),
+        Open: _ => Try(), Reveal: _ => Called(), Read: read => read.Attachment?.Length == 64 && Called(),
         ChooseFile: _ => { Run(); return Task.FromResult<string?>(null); },
         SaveFile: _ => Task.FromResult<string?>(Called() ? "test.pdf" : null),
         Settings: _ => Called(), Permission: _ => Try(), Home: _ => Called(), Chosen: _ => Called(),
-        ChooseLibrary: Try, CheckDocument: Try, PracticeComplete: _ => Called(),
-        Reload: Run, ResetPosition: Run, Help: Run, Close: Run);
+        ChooseLibrary: Try, CheckDocument: Try, Word: _ => Try(), PracticeComplete: practice => practice.Items is [{ SuppressAuthor: true }] && Called(),
+        EnableLogin: Try, RestartUpdate: version => version == "1.2.3" ? Try() : Task.FromResult(false),
+        CopyCrashReport: (written, guard) => written == 7 && guard.Value == 33 ? Try() : Task.FromResult(false),
+        LocateLibrary: Called, UseOwnLibrary: Called,
+        Reload: Try, ResetPosition: Run, Help: Try, Close: Run);
 
     foreach (var mode in new[] { "success", "failure", "retired" })
     {
@@ -625,6 +633,13 @@ static async Task CheckPickerMessages()
         {
             calls = 0;
             var reply = await consumer.Answer(news, mode != "retired", actions);
+            if (news.Task is PickerTaskRestart or PickerTaskCopyFile or PickerTaskShareFile)
+            {
+                if (calls != 0 || reply?.Outcome is not PickerOutcomeFailed || reply.Id != news.Id ||
+                    await consumer.Answer(news, true, actions) is not null)
+                    throw new Exception("A Mac-only task was accepted or retried.");
+                continue;
+            }
             if (reply?.Id != news.Id || await consumer.Answer(news, true, actions) is not null ||
                 calls != (mode == "retired" ? 0 : 1))
                 throw new Exception($"Expected one answer to {news.Task.GetType().Name} in {mode}.");
@@ -648,6 +663,13 @@ static async Task CheckPickerMessages()
     }
     fail = false;
     calls = 0;
+    if (await actions.Perform(new PickerTaskNews("clipboard", 7, new PickerTaskCapture(PickerCapture.ClipboardMatch))) is not PickerOutcomeFailed ||
+        await actions.Perform(new PickerTaskNews("image", 7, new PickerTaskCapture(PickerCapture.Screenshot))) is not PickerOutcomeFailed || calls != 0)
+        throw new Exception("An unguarded clipboard read reached the app.");
+    var refused = actions with { Word = _ => Task.FromResult(false), Reload = () => Task.FromResult(false) };
+    foreach (var request in tasks.Where(t => t.Task is PickerTaskWord or PickerTaskReload))
+        if (await refused.Perform(request) is not PickerOutcomeFailed)
+            throw new Exception("A refused task must not be reported as done.");
     var drag = (PickerTaskDrag)tasks.Single(t => t.Task is PickerTaskDrag).Task;
     var source = new PickerDragSource(content => { Called(); return content == drag.Content; });
     if (source.Supply(drag) || source.Ready.IsCompleted || calls != 0 ||
@@ -664,7 +686,7 @@ static async Task CheckPickerMessages()
     waiting.SetResult(false);
     if (await pending is not { Outcome: PickerOutcomeFailed })
         throw new Exception("A declined copy needs an answer.");
-    foreach (var news in tasks.Where(t => t.Task is PickerTaskDeliver or PickerTaskCopy))
+    foreach (var news in tasks.Where(t => t.Task is PickerTaskDeliver or PickerTaskCopy or PickerTaskCopyCrashReport))
         if (await actions.Perform(news with { ClipboardGuard = null }) is not
             (PickerOutcomeDelivered { Effect: DeliveryEffectStopped } or PickerOutcomeFailed) || calls != 0)
             throw new Exception("A missing clipboard count authorized a write.");

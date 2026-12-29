@@ -277,6 +277,7 @@ impl Stream {
             zotero_presence: self.zotero,
             has_previous_zotero: self.previous_zotero,
             word_pane: false,
+            ..Default::default()
         });
         if !self.subscribed {
             self.subscribe()?;

@@ -27,7 +27,7 @@ pub(crate) mod links;
 pub mod assistant;
 
 pub(crate) mod citing;
-pub(crate) mod commands;
+pub(crate) use citing::commands;
 pub mod connection;
 pub(crate) mod correction;
 pub(crate) mod delivery;
@@ -40,6 +40,8 @@ mod filters;
 mod format_scope;
 pub mod layout;
 mod near;
+mod question;
+pub use question::question;
 pub(crate) mod pdf_places;
 mod practice;
 mod reference_list;
@@ -288,6 +290,26 @@ fn open_result(
             ))
         })
     });
+    let problem = problem.map(|mut p| {
+        let help = match p.cause {
+            PickerProblemKind::SettingsUnreadable => Some("picker-settings-unreadable-hint"),
+            PickerProblemKind::LibraryMissing => Some("picker-native-library-missing-hint"),
+            PickerProblemKind::LibraryUnreadable
+                if error.is_some_and(|e| e.reason == Some(ErrorReason::ZoteroSharingOff)) =>
+            {
+                Some("picker-native-zotero-sharing-off")
+            }
+            PickerProblemKind::LibraryUnreadable if p.fix == Some(PickerFix::ChooseLibrary) => {
+                Some("picker-native-library-unreadable-hint")
+            }
+            _ => None,
+        };
+        if let Some(id) = help {
+            p.text.push_str(". ");
+            p.text.push_str(&crate::catalogue::say(language, id, &[]));
+        }
+        p
+    });
     let format_scope = match destination {
         Destination::App { app, site } => format_scope::for_destination(settings, app, site),
         Destination::Editor(request) => format_scope::for_editor(request),
@@ -402,6 +424,7 @@ fn native_message(language: Language, message: &Message) -> Option<String> {
 }
 
 pub(crate) struct PickerSearchResult {
+    hidden: Option<filters::Hidden>,
     passages: Option<(crate::service::PassageRequest, u64)>,
     sample: Option<near::Sample>,
     /// No complete match. The person must choose before citing a suggestion.
@@ -479,8 +502,6 @@ impl WriterBinding {
 pub struct PickerChoices {
     /// Each command's keys; a command missing here has its default keys.
     pub keys: std::collections::BTreeMap<PickerActionId, Vec<crate::keys::Binding>>,
-    /// The Reader's keys, which the keyboard guide lists.
-    pub reader_keys: Vec<crate::preview::contract::PreviewShortcut>,
     pub text_size: settings_contract::TextSize,
     pub picker_size: settings_contract::PickerSize,
     pub details: RowDetails,
@@ -499,7 +520,6 @@ impl Default for PickerChoices {
     fn default() -> Self {
         Self {
             keys: Default::default(),
-            reader_keys: crate::keys::preview_shortcuts(&Default::default(), crate::SYSTEM),
             text_size: Default::default(),
             picker_size: Default::default(),
             details: RowDetails::default(),
@@ -1615,6 +1635,7 @@ pub(crate) fn search(
     };
     status.extend(source_status(health, language));
     let mut found = PickerSearchResult {
+        hidden,
         passages,
         sample: None,
         near,
@@ -1887,3 +1908,12 @@ pub fn forms(engine: &Engine, request: PickerFormsRequest, cancel: Cancellation)
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+impl PickerChoices {
+    fn chords(&self, id: PickerActionId) -> Vec<ibis_core::contract::picker::PickerKeyChord> {
+        self.keys.get(&id).map_or_else(
+            || crate::keys::default_chords(id, crate::SYSTEM),
+            |keys| keys.iter().map(crate::keys::Binding::chord).collect(),
+        )
+    }
+}

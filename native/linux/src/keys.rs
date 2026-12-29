@@ -161,6 +161,7 @@ pub fn accelerator(chord: &PickerKeyChord) -> Option<String> {
         });
     }
     let name = match chord.key.as_str() {
+        key if key.contains('–') => key.replace('–', "..."),
         "Backspace" => "BackSpace".to_owned(),
         "Space" => "space".to_owned(),
         "PageUp" => "Page_Up".to_owned(),

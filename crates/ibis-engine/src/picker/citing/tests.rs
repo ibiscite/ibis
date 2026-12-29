@@ -22,6 +22,40 @@ fn page(cite: &Cite) -> Option<&str> {
 }
 
 #[test]
+fn a_selection_stays_in_zotero_order_and_needs_a_fresh_return() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.session.can_use_library = true;
+    desk.session.zotero = true;
+    desk.session.offer_selection(vec![]);
+    let mut out = Vec::new();
+    desk.session.ask(&mut out);
+    let [Out::Start(job, Question::Clue(_))] = out.as_slice() else {
+        panic!("expected a selection question")
+    };
+    let snapshot = desk.engine.snapshot().unwrap();
+    let rows = Arc::new(
+        ["lanterns", "census", "atlas"]
+            .map(|key| {
+                let object = snapshot.get(&desk.item(key)).unwrap();
+                crate::picker::row(object, desk.session.language, Default::default()).unwrap()
+            })
+            .to_vec(),
+    );
+    desk.input(Input::Answer {
+        job: *job,
+        answer: Box::new(Answer::Clue(Some(known::Hint::Selection(rows.clone())))),
+    });
+    let shown = desk.screen();
+    let staged = desk.press(Press::StageSelection(rows));
+    assert_eq!(keys(&staged.citation), ["lanterns", "census", "atlas"]);
+    assert!(staged.keep_order);
+    desk.press_on(shown.shown.number, Press::Cite(Way::Main));
+    assert!(desk.orders.is_empty());
+    desk.press(Press::Cite(Way::Main));
+    assert_eq!(desk.orders.len(), 1);
+}
+
+#[test]
 fn each_part_of_a_search_keeps_its_own_choice() {
     let mut desk = Desk::new(LIBRARY);
     desk.search("quartz");
@@ -29,12 +63,14 @@ fn each_part_of_a_search_keeps_its_own_choice() {
     desk.search("quartz; quartz");
     desk.press(Press::Choose(desk.item("atlas")));
     let screen = desk.search("quartz; quartz; tide");
-    assert_eq!(keys(&screen.citation), ["census", "atlas", "tides"]);
+    assert_eq!(keys(&desk.session.citation()), ["census", "atlas", "tides"]);
+    assert_eq!(keys(&screen.citation), ["tides", "census", "atlas"]);
     assert!(screen.status.is_empty());
     // A page typed into the first part changes nothing about its paper.
     let screen = desk.search("quartz, p. 4; quartz; tide");
-    assert_eq!(keys(&screen.citation), ["census", "atlas", "tides"]);
-    assert_eq!(page(&screen.citation[0]), Some("4"));
+    assert_eq!(keys(&desk.session.citation()), ["census", "atlas", "tides"]);
+    assert_eq!(keys(&screen.citation), ["tides", "census", "atlas"]);
+    assert_eq!(page(&screen.citation[1]), Some("4"));
 }
 
 #[test]
@@ -66,7 +102,7 @@ fn undo_brings_a_reference_back_and_leaves_later_pages_alone() {
     details.locator.as_mut().unwrap().value = "28".into();
     desk.press(Press::OpenDetails(Token::Added(atlas)));
     desk.press(Press::ChangeDetails(
-        atlas,
+        Token::Added(atlas),
         ibis_core::contract::picker::PickerDetailControl::LocatorValue,
         ibis_core::contract::LocatorTerm::Page,
         details,
@@ -220,7 +256,8 @@ fn an_arrow_on_older_rows_does_not_choose_for_new_words() {
     desk.press_on(atlas.shown.number, Press::Move(1));
     desk.type_only("lantern;tide");
     let shown = desk.settle();
-    assert_eq!(keys(&shown.citation), ["lanterns", "tides"]);
+    assert_eq!(keys(&desk.session.citation()), ["lanterns", "tides"]);
+    assert_eq!(keys(&shown.citation), ["tides", "lanterns"]);
     desk.press(Press::Cite(Way::Main));
     assert_eq!(desk.orders.len(), 1);
 }
@@ -304,7 +341,7 @@ fn nothing_written_changes_nothing_and_a_doubt_is_never_repeated_by_itself() {
     let screen = receipt(&mut desk, Outcome::NotWritten(refused.clone()));
     assert_eq!(
         (keys(&screen.citation), screen.text.as_str()),
-        (vec!["atlas", "census"], "atlas; census")
+        (vec!["census", "atlas"], "atlas; census")
     );
     assert_eq!(screen.status[0].text, refused.text);
     // The next order has a ticket of its own.
@@ -327,9 +364,39 @@ fn a_click_cites_the_row_it_hit() {
     over_an_app(&mut desk, |_| {});
     let screen = desk.search("vale");
     let other = screen.shown.picks[1].row.clone();
-    desk.press(Press::CiteRow(other.id.clone(), Way::Main));
+    desk.press(Press::CiteRow(1, Way::Main));
     assert_eq!(desk.orders.len(), 1);
     assert_eq!(desk.screen().citation[0].row.id, other.id);
+}
+
+#[test]
+fn numbered_delivery_requires_the_same_drawn_row_even_without_double_click() {
+    use ibis_core::contract::picking::{PickerSpot, PickerTouch};
+    let mut desk = Desk::new(LIBRARY);
+    over_an_app(&mut desk, |_| {});
+    desk.search("vale");
+    let drawn = desk.session.scene(None, false, "APA", &[]);
+    assert_eq!(drawn.buttons.iter().find(|b| b.id == "cite-row").unwrap().keys.len(), 9);
+    assert!(drawn.row_menus.iter().all(|m| m.activate.is_none()));
+    let touch = || PickerTouch::Button {
+        id: "cite-row".into(),
+        on: Some(PickerSpot::Row { row: 1 }),
+    };
+    let press = desk.session.resolve(drawn.number, touch());
+    assert!(matches!(press, Press::CiteRow(1, _)));
+    desk.search("census");
+    desk.press_on(drawn.number, press);
+    desk.settle();
+    assert!(desk.orders.is_empty());
+
+    let shown = desk.search("vale");
+    let expected = shown.shown.picks[1].row.id.clone();
+    let drawn = desk.session.scene(None, false, "APA", &[]);
+    let press = desk.session.resolve(drawn.number, touch());
+    desk.press_on(drawn.number, press);
+    let after = desk.settle();
+    assert_eq!(desk.orders.len(), 1);
+    assert_eq!(after.citation[0].row.id, expected);
 }
 
 /// The design allows 4 ms for a screen of a library of 50,000.
@@ -348,4 +415,247 @@ fn a_screen_of_a_large_library_is_quick() {
     let mean = began.elapsed() / 1_000;
     println!("a screen takes {mean:?}");
     assert!(mean < std::time::Duration::from_millis(4));
+}
+
+#[test]
+fn a_second_page_stays_for_repeat_and_never_relabels_the_first() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas, p. 12");
+    let id = desk.press(Press::Add).shown.added[0];
+    desk.search("atlas, p. 22");
+    let scene = desk.session.scene(None, false, "apa", &[]);
+    assert!(
+        scene
+            .says
+            .iter()
+            .any(|s| s.text.contains("already in the citation") && !s.text.contains("22"))
+    );
+    let duplicate = desk.press(Press::Add);
+    assert_eq!(duplicate.text, "atlas, p. 22");
+    let repeated = desk.press(Press::Repeat(id));
+    assert_eq!(
+        repeated.citation.iter().map(page).collect::<Vec<_>>(),
+        [Some("12"), Some("22")]
+    );
+    assert!(repeated.text.is_empty());
+}
+
+#[test]
+fn start_over_remembers_what_the_search_gave_the_shelf() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas");
+    desk.press(Press::Add);
+    desk.search("see atlas, p. 25; tide");
+    let scene = desk.session.scene(None, false, "apa", &[]);
+    assert!(
+        scene
+            .says
+            .iter()
+            .any(|s| s.text.contains("see") && s.text.contains("25") && s.text.contains("1 more"))
+    );
+    desk.press(Press::StartOver);
+    let restored = desk.press(Press::Undo);
+    assert_eq!(keys(&restored.citation), ["atlas"]);
+    assert_eq!(page(&restored.citation[0]), Some("25"));
+    assert_eq!(restored.citation[0].details.prefix.as_deref(), Some("see"));
+}
+
+#[test]
+fn focus_follows_one_occurrence_and_backspace_follows_the_style() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.press(Press::Style(Some("apa".into())));
+    desk.search("atlas; census");
+    let shelf = desk.press(Press::Add);
+    assert_eq!(keys(&shelf.citation), ["census", "atlas"]);
+    let atlas = shelf.shown.added[0];
+    let left = desk.press(Press::Backspace);
+    assert_eq!(keys(&left.citation), ["census"]);
+    desk.press(Press::Undo);
+    desk.press(Press::Repeat(atlas));
+    let focused = desk.press(Press::Focus(Token::Added(atlas)));
+    assert!(focused.shown.target == Some(Token::Added(atlas)));
+    let panel = desk.press(Press::OpenDetails(focused.shown.target.clone().unwrap()));
+    assert!(panel.shown.panel == Some(Token::Added(atlas)));
+}
+
+#[test]
+fn a_removed_page_stays_off_until_typed_again() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas");
+    let id = desk.press(Press::Add).shown.added[0];
+    desk.search("see atlas, p. 25");
+    desk.press(Press::OpenDetails(Token::Added(id)));
+    desk.press(Press::ChangeDetails(
+        Token::Added(id),
+        ibis_core::contract::picker::PickerDetailControl::LocatorValue,
+        ibis_core::contract::LocatorTerm::Page,
+        PickerDetails::default(),
+    ));
+    let closed = desk.press(Press::Escape);
+    assert_eq!(page(&closed.citation[0]), None);
+    assert_eq!(closed.citation[0].details.prefix.as_deref(), Some("see"));
+    let next = desk.search("see atlas, p. 26");
+    assert_eq!(page(&next.citation[0]), Some("26"));
+}
+
+#[test]
+fn reopening_last_is_one_reversible_replacement() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("tide, p. 14");
+    let previous = Arc::new(desk.session.delivery_draft());
+    desk.session.last = Some(previous.clone());
+    desk.search("atlas");
+    desk.press(Press::Add);
+    desk.search("see atlas, p. 32");
+    let recalled = desk.press(Press::Reopen(previous));
+    assert_eq!(keys(&recalled.citation), ["tides"]);
+    assert_eq!(page(&recalled.citation[0]), Some("14"));
+    let back = desk.press(Press::Undo);
+    assert_eq!(keys(&back.citation), ["atlas"]);
+    assert_eq!(page(&back.citation[0]), Some("32"));
+    assert_eq!(back.citation[0].details.prefix.as_deref(), Some("see"));
+}
+
+#[test]
+fn publishing_asks_about_the_exact_url_and_a_stale_yes_never_sends_it() {
+    use ibis_core::contract::{picker::PickerActionId::SaveArchiveLink, picking::PickerPanel};
+    let mut desk = Desk::new(LIBRARY);
+    desk.session.online = true;
+    let url = "https://example.org/first?edition=2";
+    let screen = desk.search(url);
+    desk.press(Press::CheckOnline(SaveArchiveLink, url.into()));
+    let question = desk.session.scene(None, false, "", &[]);
+    let Some(PickerPanel::Ask { text, .. }) = question.panel else {
+        panic!("no disclosure")
+    };
+    assert!(text[0].contains(url));
+    assert!(desk.session.fact.is_none());
+    desk.search("https://example.org/second");
+    desk.press_on(question.number, Press::Publish(url.into(), screen.shown.number));
+    assert!(desk.session.fact.is_none());
+}
+
+#[test]
+fn a_miss_names_the_library_and_never_offers_to_send_a_file_path() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.session.online = true;
+    desk.session.source = Some(ibis_core::contract::picker::PickerLibrary {
+        name: "Test shelf".into(),
+        kind: ibis_core::contract::LibraryKind::File,
+        condition: ibis_core::contract::picker::PickerLibraryCondition::Ready,
+        file: None,
+    });
+    desk.search("/home/example/unlisted.pdf");
+    let scene = desk.session.scene(None, false, "", &[]);
+    let miss = scene.empty.unwrap();
+    assert!(miss.detail.unwrap().contains("Test shelf"));
+    assert!(!miss.buttons.iter().any(|id| id == "lookup"));
+}
+
+#[test]
+fn a_reference_list_delivers_only_the_run_that_was_shown() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas; tide");
+    desk.press(Press::Add);
+    let list = Arc::new(desk.session.person.draft.kept());
+    desk.press(Press::StartOver);
+    let front = Box::new(desk.session.known.front.clone());
+    let send = Press::SendList(list.clone(), front, "apa".into());
+    desk.session.can_use_library = true;
+    desk.press(send.clone());
+    assert!(desk.orders.is_empty());
+    desk.session.list = Some(list);
+    desk.press(send);
+    assert_eq!(desk.orders.len(), 1);
+    assert_eq!(desk.session.citation().len(), 2);
+    assert!(
+        desk.session
+            .citation()
+            .iter()
+            .all(|c| c.details.form == Some(ibis_core::contract::CitationForm::BibliographyOnly))
+    );
+}
+
+#[test]
+fn a_lookup_can_be_cited_without_becoming_a_saved_reference() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("a distant moon");
+    let record = Arc::new(serde_json::json!({"id":"moon","type":"book","title":"A distant moon",
+        "author":[{"family":"Shore"}],"issued":{"date-parts":[[2021]]}}));
+    desk.session.offer_lookup(record.clone());
+    desk.press(Press::UseHit(record));
+    desk.press(Press::Add);
+    assert!(desk.session.person.draft.is_empty());
+    assert_eq!(desk.session.citation()[0].row.title, "A distant moon");
+    desk.press(Press::Cite(Way::Main));
+    assert_eq!(desk.orders.len(), 1);
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn word_restyle_is_bound_to_the_app_and_a_named_csl_style() {
+    use ibis_core::contract::picker::PickerActionId::*;
+    let mut desk = Desk::new(LIBRARY);
+    desk.session.can_use_library = true;
+    assert!(desk.session.word_format(WordRefresh).is_none());
+    let mut front = desk.session.known.front.clone();
+    front.app = Some(app("com.microsoft.Word"));
+    desk.input(Input::Front(front.clone()));
+    assert_eq!(desk.session.word_format(WordRestyle), Some(Some("apa".into())));
+    assert_eq!(desk.session.word_format(WordRefresh), Some(None));
+    front.format = Some("pandoc".into());
+    desk.input(Input::Front(front));
+    assert_eq!(desk.session.word_format(WordRestyle), None);
+}
+
+#[test]
+fn choosing_one_key_does_not_excuse_a_missing_key_in_an_earlier_part() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("@atlas @nobody2020");
+    desk.press(Press::Move(1));
+    let both = desk.search("@atlas @nobody2020; tide");
+    assert!(both.status.iter().any(|s| s.text.contains("nobody2020")));
+    assert!(both.shown.offer.is_none());
+    desk.press(Press::Cite(Way::Main));
+    assert!(desk.session.sent().is_none());
+    assert!(desk.search("@atlas; tide").shown.offer.is_some());
+}
+
+#[test]
+fn a_lost_editor_answer_does_not_offer_to_send_to_the_spent_request() {
+    let mut desk = Desk::new(LIBRARY);
+    over_an_app(&mut desk, |front| front.editor = Some(false));
+    desk.search("atlas");
+    desk.press(Press::Cite(Way::Main));
+    receipt(&mut desk, Outcome::Unknown);
+    let scene = desk.session.scene(None, false, "APA", &[]);
+    assert_eq!(scene.says[0].buttons, ["arrived"]);
+    assert_eq!(desk.orders.len(), 1);
+}
+
+#[test]
+fn a_project_notice_never_precedes_the_refusal_of_a_new_copy() {
+    use ibis_core::contract::picker::{ProjectOpenReference, ProjectReferenceAction, ProjectReferenceDecision};
+    let mut desk = Desk::new(LIBRARY);
+    over_an_app(&mut desk, |_| {});
+    desk.search("atlas");
+    desk.session.project_problem = Some(ProjectOpenReference {
+        id: ibis_core::contract::Fingerprint::of_bytes(b"project"),
+        title: "Atlas".into(),
+        text: "Previous conflict".into(),
+        actions: vec![ProjectReferenceAction {
+            decision: ProjectReferenceDecision::Dismiss,
+            label: "Dismiss".into(),
+        }],
+    });
+    desk.press(Press::Cite(Way::Copy));
+    assert!(desk.session.scene(None, false, "APA", &[]).says.is_empty());
+    receipt(
+        &mut desk,
+        Outcome::NotWritten(crate::picker::details::not_taken("Conflicting key")),
+    );
+    let scene = desk.session.scene(None, false, "APA", &[]);
+    assert_eq!(scene.says[0].text, "Conflicting key");
+    assert_eq!(scene.says[1].text, "Previous conflict");
+    assert_eq!(scene.says[1].buttons, ["project-0"]);
 }

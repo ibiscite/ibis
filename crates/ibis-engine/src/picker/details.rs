@@ -91,14 +91,14 @@ pub struct NoticeMemory {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub welcome_practiced: Option<bool>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    tips_shown: BTreeMap<String, u8>,
+    pub(in crate::picker) tips_shown: BTreeMap<String, u8>,
     /// The day (counted from 1970) and the catalogue tip chosen for it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    daily_tip: Option<(u32, NoticePrompt)>,
+    pub(in crate::picker) daily_tip: Option<(u32, NoticePrompt)>,
     /// The newest crash report answered or dismissed, by when it was written
     /// (seconds since 1970). Only a report written later is offered.
     #[serde(skip_serializing_if = "Option::is_none")]
-    crash_report_answered: Option<u64>,
+    pub(in crate::picker) crash_report_answered: Option<u64>,
 }
 
 impl NoticeMemory {

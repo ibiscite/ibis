@@ -153,7 +153,7 @@ public sealed partial class PickerWindow
     private static PickerScene Scene(PickerPanel? panel = null, PickerSetText? set = null, PickerButton[]? buttons = null,
         string? main = null, PickerSection[]? sections = null, ulong? marked = null, string? hint = null, PickerSay[]? says = null,
         PickerCitationLine? citation = null, string? count = null, string[]? footer = null, bool stays = false) =>
-        new(buttons ?? [], new("Search", 0, set), [], footer ?? [], "APA", 1, 7, [], says ?? [], [], false, sections ?? [], PickerSize.Standard, stays,
+        new(buttons ?? [], new("Search", 0, set), [], footer ?? [], "APA", 1, 7, [], says ?? [], [], false, sections ?? [], PickerSize.Standard, stays, TextSize.Default,
             Citation: citation, Count: count, Hint: hint, Main: main, Marked: marked, Panel: panel);
 
     // The window has no engine here, so nothing is sent. It only draws, and says what it would press.
@@ -193,16 +193,22 @@ public sealed partial class PickerWindow
         composing = false;
         Search.Text = fieldText;
 
-        PickerButton cite = new("cite", [new("Return", [])], "Cite", false), more = new("more", [new("k", [KeyModifier.Control])], "Actions", false),
+        double height = ReferenceHeight;
+        PickerButton cite = new("cite", [new("Return", [])], "Cite", false, Description: "Paste\nCopy instead (Ctrl+C)"),
+            more = new("more", [new("k", [KeyModifier.Control])], "Actions", false),
             off = new("format", [], "Format", false, Off: "Nothing to format");
         Draw(Scene(buttons: [cite, more, off], main: "cite", footer: ["more", "format"],
-            citation: new([], false, Text: "(Vale, 2026)"), count: "3 results"));
+            citation: new([], false, Text: "(Vale, 2026)"), count: "3 results") with { TextSize = TextSize.Larger });
+        if (ReferenceHeight <= height || !Equals(ToolTipService.GetToolTip(MainButton), cite.Description))
+            throw new InvalidOperationException("Use the scene's text size and complete delivery hint.");
         if (MainButton.Visibility != Visibility.Visible || MainCap.Visibility != Visibility.Visible || FooterButtons.Children.Count != 2 ||
             FooterButtons.Children[1] is not Button { IsEnabled: true } format || AutomationProperties.GetHelpText(format) != "Nothing to format" ||
             CitationPreviewButton.Visibility != Visibility.Visible || Status.Visibility != Visibility.Collapsed)
             throw new InvalidOperationException("Draw the scene's buttons, one of them accented, and the citation instead of the count.");
         var kept = FooterButtons.Children[0];
         Draw(Scene(buttons: [cite with { }, more with { Keys = [new("k", [KeyModifier.Control])] }, off with { }], main: "cite", footer: ["more", "format"]));
+        if (ReferenceHeight != height)
+            throw new InvalidOperationException("Restore the text size on the next scene.");
         if (!ReferenceEquals(kept, FooterButtons.Children[0]))
             throw new InvalidOperationException("A scene between press and release must not take the button away.");
 
@@ -318,7 +324,7 @@ public sealed partial class PickerWindow
             Citation = new DisplayTree([new DisplayNode([], [new DisplayRun("(Vale, 2026, p. 71)", Italic: true)])]),
         });
         ShowRowWords(row, again);
-        if (again.ReferenceVisibility != Visibility.Collapsed || !again.ToString().Contains(again.Row.FullByline) ||
+        if (!again.ToString().Contains(again.Row.FullByline) ||
             title.Inlines.Count != 1 || title.Inlines[0] is not Run { Text: "(Vale, 2026, p. 71)", FontStyle: Windows.UI.Text.FontStyle.Italic })
             throw new InvalidOperationException("A whole citation keeps its formatting, locator and spoken byline.");
         var match = new PickerSentence("In the PDF", [new(false, new string('x', 120)), new(true, "lantern")]);

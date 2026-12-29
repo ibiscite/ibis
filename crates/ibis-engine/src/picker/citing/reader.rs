@@ -18,7 +18,13 @@ impl Session {
     pub(crate) fn check_row(&self, number: u64, id: &ItemRef) -> Result<(), EngineError> {
         self.screens
             .iter()
-            .any(|s| s.number == number && s.picks.iter().any(|pick| &pick.row.id == id))
+            .any(|s| {
+                s.number == number
+                    && (s.picks.iter().any(|pick| &pick.row.id == id)
+                        || s.offer
+                            .as_ref()
+                            .is_some_and(|offer| offer.works.iter().any(|work| &work.item == id)))
+            })
             .then_some(())
             .ok_or_else(|| ErrorCode::BadInput.into())
     }

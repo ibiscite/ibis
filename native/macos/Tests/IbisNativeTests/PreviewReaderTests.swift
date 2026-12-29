@@ -21,8 +21,10 @@ private func looseDocument() -> PreviewDocumentInfo {
 final class PreviewSharedFiles: FileSharingPicker {
     var files: [URL] = []
 
-    override func show(_ items: [Any], relativeTo rect: CGRect, of view: NSView, onFailure: (() -> Void)?) {
-        files += items.compactMap { $0 as? URL }
+    override func show(_ items: [Any], relativeTo rect: CGRect, of view: NSView, onFailure: (() -> Void)?) -> Bool {
+        let urls = items.compactMap { $0 as? URL }
+        files += urls
+        return !urls.isEmpty
     }
 }
 

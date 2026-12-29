@@ -13,7 +13,8 @@ final class EngineClientTests: XCTestCase {
         let ledger = fixture.settings.deletingLastPathComponent().appendingPathComponent("deliveries.json")
         let document = fixture.root.appendingPathComponent("invented-document")
         let client = fixture.client()
-        let presentation = PickerPresentation(copy: nil, document: nil, foregroundDocument: nil, hasPreviousZotero: nil, pasteReady: true, targetName: nil,
+        let presentation = PickerPresentation(copy: nil, crashReport: nil, document: nil, foregroundDocument: nil, hasPreviousZotero: nil,
+                                              offerLogin: false, pasteReady: true, targetName: nil, updateReady: nil,
                                               wordPane: nil, zoteroPresence: nil)
         let opening = PickerOpenRequest(app: "com.microsoft.Word", appRun: nil, choose: nil, editor: nil, file: fixture.library.path,
                                         historyDocument: nil, identity: nil, language: .enUS, practice: nil, presentation: presentation,

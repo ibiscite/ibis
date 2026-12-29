@@ -413,3 +413,15 @@ fn adding_a_saved_choice_uses_only_the_exact_record_without_repeating_the_search
     );
     assert!(!shown.contains("Red Lanterns"));
 }
+
+#[test]
+fn show_question_only_prints_the_shareable_work() {
+    let lab = Lab::new();
+    let file = lab.file("work.csl.json",r#"[{"id":"private-id","citation-key":"marsh","title":"Marsh","type":"book","note":"private note","URL":"https://example.org/private-link"}]"#);
+    let (code, text, error) = lab.run(&["show", "marsh", "--question", "--file", &file, "--json"]);
+    assert_eq!(code, 0, "{error}");
+    let result: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let data = &result["data"];
+    assert!(data["question"].as_str().unwrap().contains("Marsh"));
+    assert!(!data.to_string().contains("private"));
+}

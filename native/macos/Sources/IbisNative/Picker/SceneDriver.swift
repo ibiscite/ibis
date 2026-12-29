@@ -19,9 +19,18 @@ final class SceneDriver: ObservableObject {
     var smallSurprises = false
     var libraryComing = false
     var didDeliver: (() -> Void)?
+    var showCited: (() -> Void)?
+    var checkLibrary: (() -> Void)?
+    var checkDocument: ((URL) -> Void)?
+    var addReference: (() -> Void)?
     var didReceiveDelivery: ((String, DeliveryEffect) -> Void)?
+    var login: LoginItem?
+    var report: CrashReport?
+    var readyVersion: (() -> String?)?
+    var restartUpdate: ((String) async -> Bool)?
+    var useOwnLibrary: (() -> Bool)?
     var practiceProgress: ((PracticeProgress) -> Void)?
-    var practiceCompleted: ((String, [CitationItem]) -> Void)?
+    var practiceCompleted: ((String, [CitationItem]) -> Bool)?
     var editor: String? { request?.editor }
     var practiceDestination: String? { request?.practice == nil ? nil : "sample" }
     var citation: [PickerReference] { scene?.citation?.references ?? [] }
@@ -53,12 +62,19 @@ final class SceneDriver: ObservableObject {
     private var request: PickerOpenRequest?
     private var typed: UInt64 = 0
     private var assigned: UInt64?
+    var searchScreenOnOpen = false
+    var visibleRows: [UInt64] = []
+    @Published var numbering = false
+    @Published var focusFooter = 0
+    @Published var moveToken = 0
     private var capture: PickerTouch?
+    private var openingSelection: String?
     private var textTarget: AccessibilityWindow.TextDestination?
     private var received = Set<DeliveryId>()
     private var drags: [String: AsyncStream<PickerDragResult>.Continuation] = [:]
     private var opening: Task<Void, Never>?
     private var openingNow = false
+    private var reopened = false
     private var listener: Task<Void, Never>?
     private(set) var openingGeneration: UInt64 = 0
     private(set) var dismissal: Task<Void, Never>?
@@ -81,9 +97,22 @@ final class SceneDriver: ObservableObject {
                         self.assigned = set.id
                         self.window?.assign(set.text, selected: set.selected)
                     }
+                    // The demo has its own presentation magnification.
+                    if self.writeCitation == nil, self.textSize != next.textSize { self.textSize = next.textSize }
                     self.scene = next
                     self.window?.draw(next)
-                    if let fact = self.capture {
+                    if let offer = next.says.first, offer.kind == .offer, self.window?.isVisible == true {
+                        self.press(.shown(say: offer.id), on: next)
+                    }
+                    if self.searchScreenOnOpen {
+                        guard !next.searching else { continue }
+                        self.searchScreenOnOpen = false
+                        self.capture = nil
+                        if self.typed == 0, self.window?.composing == false, self.window?.isVisible == true,
+                           let action = next.buttons.first(where: { $0.id == "cmd-SearchFromScreen" && $0.off == nil }) {
+                            self.press(.button(id: action.id, on: nil), on: next)
+                        }
+                    } else if let fact = self.capture {
                         self.capture = nil
                         if self.typed == 0, self.window?.composing == false {
                             self.press(fact, on: next)
@@ -116,15 +145,19 @@ final class SceneDriver: ObservableObject {
         catalog = nil
         typed = 0
         assigned = nil
+        searchScreenOnOpen = false
         capture = nil
+        openingSelection = nil
         if !reload {
+            reopened = false
             textTarget = nil
             destinationDocument = nil
         }
         if !reload, choose == nil, editor == nil, practice == nil, NSApp.isActive,
            let reader = (NSApp.keyWindow as? PreviewNativeWindow)?.reader,
            let page = reader.pageInfo[reader.current.page]?.reader, reader.document?.reference == page.item {
-            capture = .page(page: page)
+            capture = .page(page: PickerReaderPage(attachment: page.attachment, item: page.item, page: page.page,
+                                                   printed: page.printed, snapshot: page.snapshot, typed: reader.typedPage))
         }
         for value in drags.values { value.finish() }
         drags.removeAll()
@@ -166,8 +199,13 @@ final class SceneDriver: ObservableObject {
                 let count = ibis_native_take_text(0, &text, text.count)
                 let selected = String(decoding: text.prefix(count), as: UTF8.self)
                 let link = ibis_native_take_text(1, &text, text.count)
-                if typed == 0, count > 0 {
+                if canRead, typed == 0, !searchScreenOnOpen, !window.changedTarget,
+                   app.lowercased() == "org.zotero.zotero", let destination {
+                    let titles = AccessibilityWindow.zoteroRows(destination)
+                    capture = titles.isEmpty ? .manager(previous: true, zotero: .available) : .zoteroRows(titles: titles)
+                } else if typed == 0, count > 0 {
                     capture = .selected(text: selected)
+                    openingSelection = selected
                 } else if link > 0, choice?.enabled == true {
                     capture = .browser(url: String(decoding: text.prefix(link), as: UTF8.self))
                 }
@@ -178,6 +216,7 @@ final class SceneDriver: ObservableObject {
             if !reload, let destination, editor == nil, choose == nil, practice == nil {
                 if destination.bundleIdentifier?.lowercased() == "com.microsoft.word" {
                     capture = nil
+                    openingSelection = nil
                     offer = await window?.word?.offer() ?? .unavailable
                     guard generation == openingGeneration, window?.pickerIsOpen == true else { return }
                 } else if writer == nil, destination.bundleIdentifier?.lowercased() != "org.libreoffice.script",
@@ -189,8 +228,10 @@ final class SceneDriver: ObservableObject {
             }
             let manuscript = historyEnabled && canRead && capture == nil && writer == nil && site == nil
                 && typed == 0 ? destinationDocument?.file?.absoluteString : nil
-            let presentation = PickerPresentation(copy: decision.copyReason, document: offer, foregroundDocument: manuscript,
-                hasPreviousZotero: nil, pasteReady: decision == .pasteSent, targetName: name,
+            login?.refresh()
+            let presentation = PickerPresentation(copy: decision.copyReason, crashReport: report?.written, document: offer,
+                foregroundDocument: manuscript, hasPreviousZotero: nil, offerLogin: login?.status == .off,
+                pasteReady: decision == .pasteSent, targetName: name, updateReady: readyVersion?(),
                 wordPane: nil, zoteroPresence: nil)
             let document = historyEnabled ? destination.flatMap(AccessibilityWindow.reportedDocument).map(AccessibilityWindow.historyDocument) : nil
             let ask = PickerOpenRequest(app: destination?.bundleIdentifier ?? window?.pinned?.app,
@@ -234,7 +275,14 @@ final class SceneDriver: ObservableObject {
             await previous?.value
             guard generation == openingGeneration, let revision = catalog?.revision else { return }
             do { try await input(revision) }
-            catch { window?.refuse(pickerError(error)) }
+            catch {
+                // The engine restarted under the open picker. Open it again once, with its text and draft.
+                if let link = error as? LinkError, link == .changed || link == .disconnected, !reopened,
+                   window?.isVisible == true, editor == nil, let request, request.practice == nil, request.choose == nil {
+                    reopened = true
+                    reload()
+                } else { window?.refuse(pickerError(error)) }
+            }
         }
     }
 
@@ -248,11 +296,13 @@ final class SceneDriver: ObservableObject {
     }
 
     func press(_ what: PickerTouch, on drawing: PickerScene) {
+        // Practice stays inside Ibis. Without a pasteboard, no press can grant a copy.
+        let board: NSPasteboard? = practiceDestination == nil ? .general : nil
         if case let .button(id, _) = what {
             if id != "escape", window?.acceptsMenuChoice(drawing) == false { return }
-            ibis_native_pressed()
+            if board != nil { ibis_native_pressed() }
         }
-        let press = PickerPress(clipboardGuard: UInt64(NSPasteboard.general.changeCount),
+        let press = PickerPress(clipboardGuard: board.map { UInt64($0.changeCount) },
                                 opening: drawing.opening, scene: drawing.number, what: what)
         enqueue { [engine] revision in
             guard press.opening == revision else { return }
@@ -308,6 +358,11 @@ final class SceneDriver: ObservableObject {
     }
 
     private func perform(_ news: PickerTaskNews) async {
+        func run(_ action: (() -> Void)?) -> PickerOutcome {
+            guard let action else { return .failed }
+            action()
+            return .done
+        }
         var outcome = PickerOutcome.done
         switch news.task {
         case let .deliver(delivery):
@@ -339,30 +394,178 @@ final class SceneDriver: ObservableObject {
                 }
                 if !receipt { outcome = .failed }
             } else { outcome = .failed }
-        case .reload: reload()
-        case .resetPosition: window?.place(reset: true)
-        case .close: window?.dismiss(forDelivery: true)
-        case .chooseLibrary: window?.chooseLibrary(nil)
-        case .help: window?.showShortcuts?()
-        case .settings: window?.openSettings?()
-        case .home("added-by-ai"): window?.reviewAdditions?()
-        case .home("library"): window?.openHome?([])
+        case .reload:
+            reload()
+            await opening?.value
+            if catalog == nil { outcome = .failed }
+        case .resetPosition: outcome = run(window.map { panel in { panel.place(reset: true) } })
+        case .close: outcome = run(window.map { panel in { panel.dismiss(forDelivery: true) } })
+        case .chooseLibrary: outcome = run(window.map { panel in { panel.chooseLibrary(nil) } })
+        case let .saveFile(name, replace, title):
+            let dialog = NSSavePanel()
+            dialog.title = title
+            dialog.nameFieldStringValue = name
+            guard let window, window.isVisible else { outcome = .failed; break }
+            let response = await dialog.beginSheetModal(for: window)
+            guard news.opening == scene?.opening else { outcome = .failed; break }
+            if response == .OK, let url = dialog.url, replace || !FileManager.default.fileExists(atPath: url.path) {
+                outcome = .chosen(path: url.path)
+            } else { outcome = .chosen(path: nil) }
+        case let .chooseFile(extensions, title):
+            let dialog = NSOpenPanel()
+            dialog.title = title
+            dialog.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
+            guard let window, window.isVisible else { outcome = .failed; break }
+            let response = await dialog.beginSheetModal(for: window)
+            guard news.opening == scene?.opening else { outcome = .failed; break }
+            outcome = .chosen(path: response == .OK ? dialog.url?.path : nil)
+        case .help:
+            if window?.showShortcuts() != true { outcome = .failed }
+        case .locateLibrary:
+            guard let window, let path = catalog?.libraries.first(where: { $0.condition == .missing })?.file else {
+                outcome = .failed
+                break
+            }
+            window.chooseLibrary(URL(fileURLWithPath: path))
+        case .useOwnLibrary:
+            if practiceDestination == nil || useOwnLibrary?() != true { outcome = .failed }
+        case .enableLogin:
+            guard let login else { outcome = .failed; break }
+            login.setEnabled(true)
+            for _ in 0..<4 where login.status == .off && !login.refused {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            if login.status == .needsApproval { login.openSystemSettings() }
+            if login.status != .on { outcome = .failed }
+        case let .restartUpdate(version):
+            if await restartUpdate?(version) != true { outcome = .failed }
+        case let .copyCrashReport(written):
+            guard let report, report.written == written, window?.isVisible == true,
+                  CrashReports.copy(report, guardCount: news.clipboardGuard) else { outcome = .failed; break }
+        case .settings(nil): outcome = run(window?.openSettings)
+        case .home("added-by-ai"): outcome = run(window?.reviewAdditions)
+        case .home("library"): outcome = run(window?.openHome.map { open in { open([]) } })
+        case .home("cited-since-opening"): outcome = run(showCited)
+        case .home("check-library"): outcome = run(checkLibrary)
+        case .home("add-reference"): outcome = run(addReference)
+        case let .word(command, format):
+            guard let window, window.isVisible, !window.changedTarget, !window.suspended,
+                  let target = window.target, let destination = window.word else { outcome = .failed; break }
+            let generation = openingGeneration
+            window.orderOut(nil)
+            target.activate()
+            for _ in 0..<25 where !target.isActive { try? await Task.sleep(for: .milliseconds(20)) }
+            guard generation == openingGeneration, !window.changedTarget, destination.active != nil else {
+                NoticeHUD.shared.show(SettingsDeclaration.text("picker-word-not-done"))
+                outcome = .failed
+                break
+            }
+            outcome = await withCheckedContinuation { reply in
+                WordPane.shared.document(command, format: format, destination: destination) { ok in
+                    reply.resume(returning: ok ? .done : .failed)
+                }
+            }
+        case .checkDocument:
+            let dialog = NSOpenPanel()
+            dialog.allowedContentTypes = (catalog?.documentExtensions ?? []).compactMap { UTType(filenameExtension: $0) }
+            guard let window, window.isVisible, let checkDocument,
+                  await dialog.beginSheetModal(for: window) == .OK, let path = dialog.url,
+                  news.opening == scene?.opening else { outcome = .failed; break }
+            checkDocument(path)
+        case .capture(.selection):
+            if let openingSelection, window?.changedTarget == false, window?.isVisible == true {
+                outcome = .text(text: openingSelection)
+            } else { outcome = .failed }
+        case .capture(.photo):
+            guard let window, window.isVisible else { outcome = .failed; break }
+            let dialog = NSOpenPanel()
+            dialog.allowedContentTypes = [.image]
+            guard await dialog.beginSheetModal(for: window) == .OK else { break }
+            guard let url = dialog.url, let image = try? await ScreenText.loadPhoto(url),
+                  let lines = try? await ScreenText.read(image), !lines.isEmpty,
+                  news.opening == scene?.opening, window.isVisible else { outcome = .failed; break }
+            await PagePhoto.review(image, text: lines.joined(separator: "\n"), in: window) { quote in
+                guard news.opening == self.scene?.opening else { return false }
+                let board = NSPasteboard.general
+                board.clearContents()
+                return board.setString(quote, forType: .string)
+            }
+        case .capture(.screen), .capture(.screenshot):
+            guard let window, window.isVisible else { outcome = .failed; break }
+            do {
+                let lines: [String]
+                if case .capture(.screenshot) = news.task {
+                    lines = try await ScreenText.screenshot(guardCount: news.clipboardGuard)
+                } else {
+                    guard ScreenSnip.canCapture else { outcome = .failed; break }
+                    window.snipping = true
+                    defer { window.snipping = false }
+                    guard let image = try await ScreenSnip().capture() else { break }
+                    lines = try await ScreenText.read(image)
+                }
+                guard news.opening == scene?.opening, window.isVisible else { outcome = .failed; break }
+                outcome = .text(text: lines.joined(separator: "\n"))
+            } catch { outcome = .failed }
+        case .capture(.clipboard), .capture(.clipboardMatch):
+            let board = NSPasteboard.general
+            if let guardCount = news.clipboardGuard, guardCount == UInt64(board.changeCount),
+               let text = board.string(forType: .string), !text.isEmpty, guardCount == UInt64(board.changeCount) {
+                outcome = .text(text: text)
+            } else { outcome = .failed }
+        case let .share(works):
+            if window?.isVisible != true || window?.shareDraft?(works.map(\.item)) != true { outcome = .failed }
         case let .chosen(works):
-            window?.dismiss(forDelivery: true)
-            window?.openHome?(works.map(\.item))
+            guard !works.isEmpty, let window, let open = window.openHome else { outcome = .failed; break }
+            window.dismiss(forDelivery: true)
+            open(works.map(\.item))
         case let .practiceComplete(text, items):
-            practiceProgress?(.submitted)
-            if items == citation.map(\.item) {
-                practiceCompleted?(text, citation.map(\.practiceItem))
+            if practiceDestination != nil, !items.isEmpty, practiceCompleted?(text, items) == true {
+                practiceProgress?(.submitted)
             } else { outcome = .failed }
-        case let .read(item, printed, words):
-            if let scene, let read = window?.openReader, window?.isVisible == true,
-               references.contains(where: { $0.id == item }) {
-                read(PreviewOpenRequest(target: .item(item), printed: printed, words: words, peek: scene.number))
-            } else { outcome = .failed }
-        case let .open(_, uri):
-            if let url = URL(string: uri), ["https", "http", "file", "zotero"].contains(url.scheme ?? "") {
-                if !NSWorkspace.shared.open(url) { outcome = .failed }
+        case let .quickLook(files, _, _):
+            if window?.showQuickLook(files) != true { outcome = .failed }
+        case let .read(attachment, item, printed, words):
+            guard let scene, let read = window?.openReader, window?.isVisible == true else { outcome = .failed; break }
+            read(PreviewOpenRequest(target: .item(attachment: attachment, item: .id(value: item)),
+                                    printed: printed, words: words, peek: scene.number))
+        case let .copyFile(uri), let .shareFile(uri):
+            guard let window, window.isVisible, let url = URL(string: uri), url.isFileURL,
+                  FileManager.default.isReadableFile(atPath: url.path) else { outcome = .failed; break }
+            if case .copyFile = news.task {
+                if news.clipboardGuard != UInt64(NSPasteboard.general.changeCount) || !FileSharingPicker.copy(url) {
+                    outcome = .failed
+                }
+            } else {
+                let offered = window.sharing.show([url], relativeTo: window.field.bounds, of: window.field) {
+                    NoticeHUD.shared.show(PickerWords.text(.requestFailed))
+                }
+                if !offered { outcome = .failed }
+            }
+        case .restart:
+            guard let window, window.isVisible, settled, window.field.stringValue.isEmpty, !window.composing,
+                  citation.isEmpty, !isDelivering, ScreenSnip.relaunch() else { outcome = .failed; break }
+        case .permission(.paste): PermissionHelper.shared.show()
+        case let .permission(permission):
+            if permission == .screenRecording { ScreenSnip.requestAccessOnce() }
+            let pane = switch permission {
+            case .automation: "Privacy_Automation"
+            case .files: "Privacy_FilesAndFolders"
+            case .screenRecording: "Privacy_ScreenCapture"
+            default: ""
+            }
+            if pane.isEmpty || !NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!) {
+                outcome = .failed
+            }
+        case let .reveal(uri):
+            guard let url = URL(string: uri), url.isFileURL, FileManager.default.fileExists(atPath: url.path),
+                  NSWorkspace.shared.selectFile(url.path, inFileViewerRootedAtPath: "") else {
+                outcome = .failed
+                break
+            }
+        case let .open(page, uri):
+            if var target = URLComponents(string: uri), ["https", "http", "file", "zotero", "x-bdsk"].contains(target.scheme ?? "") {
+                if target.scheme == "file", let page { target.fragment = "page=\(page)" }
+                if target.url.map({ NSWorkspace.shared.open($0) }) != true { outcome = .failed }
             } else { outcome = .failed }
         default: outcome = .failed
         }
@@ -429,16 +632,5 @@ final class SceneDriver: ObservableObject {
         guard current() else { return .unknown(uncertainty: .noAnswer) }
         do { try await wait() } catch { return .unknown(uncertainty: .noAnswer) }
         return current() ? .pasteSent : .unknown(uncertainty: .noAnswer)
-    }
-}
-
-extension PickerReference {
-    var practiceItem: CitationItem {
-        func runs(_ text: String?) -> [TextRun]? {
-            text.map { [TextRun(bold: nil, italic: nil, script: nil, text: $0)] }
-        }
-        return CitationItem(annotation: nil, expectedAnnotationCite: nil, expectedCite: nil, form: details.form,
-                            item: item, locator: details.locator, prefix: runs(details.prefix), suffix: runs(details.suffix),
-                            suppressAuthor: nil)
     }
 }
