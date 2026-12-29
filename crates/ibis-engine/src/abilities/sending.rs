@@ -390,6 +390,7 @@ impl SendPlan {
             mark,
             relies: vec![],
             created: None,
+            staged: None,
         };
         let failed = |_| EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable);
         let store = engine.project_store().and_then(|store| store.lock()).map_err(failed)?;

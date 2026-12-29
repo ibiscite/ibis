@@ -132,6 +132,7 @@ fn build(path: &Path, before: Option<Fingerprint>, mark: Fingerprint, data: Cont
     };
     Step {
         created: None,
+        staged: None,
         document: Document::Output { path: path.into() },
         edits: vec![edit],
         mark,
@@ -252,7 +253,7 @@ impl Carrier for Output<'_> {
     fn carry_out(
         &self,
         order: &Order<'_>,
-        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+        check: &dyn Fn(Option<super::Staged>) -> Result<(), WriteError>,
     ) -> Result<(), WriteError> {
         let moves = order.moves(&Document::Output { path: self.0.into() })?;
         let [one] = moves else {
@@ -292,7 +293,7 @@ impl Carrier for Output<'_> {
                 if Fingerprint::of_reader(reader, &|| false).map_err(failed)? != *order.mark {
                     return Err(WriteProblem::Changed.into());
                 }
-                check(None)?;
+                check(Some(file::publication(self.0, &staged, before.is_some())?))?;
                 if edit.at.as_deref() == Some("pdf") {
                     let parent = self.0.parent().ok_or(WriteProblem::Invalid)?;
                     if !parent.exists() {

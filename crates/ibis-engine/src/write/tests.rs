@@ -802,6 +802,26 @@ fn a_batch_retires_only_the_reused_key_in_the_same_library() {
 }
 
 #[test]
+fn a_chosen_key_cannot_supply_a_missing_parent() {
+    let fixture = Fixture::new();
+    let text = "@inbook{leaf,title={Leaves},crossref={oak}}\n";
+    fs::write(&fixture.bib, text).unwrap();
+    let target = fixture.engine.add_destination(&fixture.settings, None).unwrap();
+    let fields = json!({"type":"book", "title":"Rocks"}).as_object().unwrap().clone();
+    let mut proposal = Proposal::by_person(target, fields);
+    proposal.preferred_key = Some("Oak".into());
+    let result = fixture.engine.add(
+        &fixture.settings,
+        proposal,
+        Review::None,
+        None,
+        &Cancellation::default(),
+    );
+    assert!(matches!(result, Err(error) if error.kind() == WriteProblem::KeyTaken));
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), text);
+}
+
+#[test]
 fn appending_a_cited_entry_also_retires_the_old_addition() {
     use crate::request::{BibRequest, CitedAs, ItemSelector};
     use bibtools::BibResult;

@@ -115,6 +115,8 @@ impl Paper {
 }
 
 const TREE: &str = "@book{cedar,title={Invented Cedar}}\n";
+const LEAF: &str = "@inbook{leaf,crossref={cedar}}\n";
+const OAK: &str = "@book{oak,title={Invented Oak}}\n";
 
 fn plan(steps: Vec<Step>) -> Change {
     Change {
@@ -129,6 +131,12 @@ fn plan(steps: Vec<Step>) -> Change {
 }
 
 impl Paper {
+    fn list(&self, name: &str, text: &str) -> Step {
+        let path = self.path.with_file_name(name);
+        fs::write(&path, "").unwrap();
+        bib::step(&path.canonicalize().unwrap(), Some(""), text).unwrap()
+    }
+
     fn draft(&self, name: &str, text: impl AsRef<[u8]>) {
         fs::write(self.path.with_file_name(name), text).unwrap();
     }
@@ -245,7 +253,7 @@ probe!(undo_rechecks_a_new_crossref_before_removing_its_parent, p, {
     let files = p.store.lock().unwrap();
     let record = p.start_undo(&files, &id);
     let step = record.asked(0);
-    let permit = permit(&id, &record, 0, true);
+    let permit = permit(&id, &record, 0, true).unwrap();
     let mut order = step.order(&permit, &record.states[0]);
     order.input = review.input;
     p.save(&(p.read() + "@inbook{leaf,crossref={cedar}}\n"));
@@ -579,4 +587,123 @@ probe!(a_macro_alias_can_take_over_the_citation, p, {
     let claims = p.book.undo(&p.store.lock().unwrap(), &id, &Default::default()).unwrap();
     assert_eq!(claims[0].is, Became::Changed);
     assert_eq!(p.read(), both);
+});
+
+probe!(
+    a_later_step_must_not_cite_a_parent_lost_during_an_independent_step,
+    p,
+    {
+        let parent = p.list("refs.bib", TREE);
+        let other = p.list("other.bib", OAK);
+        let mut child = p.list("child.bib", LEAF);
+        child.edits[0].needs.push((0, 0));
+        laws::when(other.document.file().unwrap(), "carried", |path| {
+            fs::write(path.with_file_name("refs.bib"), "% Removed by a co-author\n").unwrap();
+        });
+        let change = plan(vec![parent, other, child]);
+        let made = p.book.make(&p.store.lock().unwrap(), change, &|| Ok(())).unwrap();
+        assert_eq!(made.claims[2].is, Became::NotDone);
+        assert_eq!(p.read(), "% Removed by a co-author\n");
+        assert_eq!(fs::read_to_string(p.path.with_file_name("other.bib")).unwrap(), OAK);
+        assert_eq!(fs::read_to_string(p.path.with_file_name("child.bib")).unwrap(), "");
+
+        // A newly created parent counts until someone replaces that file,
+        // even if the replacement has the very same bytes.
+        let parent_path = p.path.canonicalize().unwrap().with_file_name("new.bib");
+        for replace in [false, true] {
+            let parent = bib::step(&parent_path, None, TREE).unwrap();
+            let mut child = p.list("child.bib", LEAF);
+            child.edits[0].needs.push((0, 0));
+            if replace {
+                laws::when(child.document.file().unwrap(), "carry", |path| {
+                    let parent = path.with_file_name("new.bib");
+                    fs::rename(&parent, path.with_file_name("original.bib")).unwrap();
+                    fs::write(parent, TREE).unwrap();
+                });
+            }
+            let change = plan(vec![parent, child]);
+            let made = p.book.make(&p.store.lock().unwrap(), change, &|| Ok(())).unwrap();
+            assert_eq!(made.claims[1].is, if replace { Became::NotDone } else { Became::Done });
+            assert_eq!(
+                fs::read_to_string(p.path.with_file_name("child.bib")).unwrap(),
+                if replace { "" } else { LEAF }
+            );
+            fs::remove_file(&parent_path).unwrap();
+        }
+    }
+);
+
+probe!(an_unknown_dependent_can_still_need_its_parent, p, {
+    let parent = p.list("refs.bib", TREE);
+    let mut child = p.list("child.bib", LEAF);
+    child.edits[0].needs.push((0, 0));
+    let change = plan(vec![parent, child]);
+    let files = p.store.lock().unwrap();
+    let id = p.book.begin(change.clone()).unwrap();
+    for (at, step) in change.steps.iter().enumerate() {
+        let permit = p.book.start(&id, at).unwrap();
+        let order = step.order(&permit, &[State::Started]);
+        step.document
+            .carrier()
+            .unwrap()
+            .carry_out(&order, &|_| permit.check())
+            .unwrap();
+        // The second document took the write but its answer was lost.
+        p.book
+            .ended(&permit, if at == 0 { State::Done } else { State::Unknown })
+            .unwrap();
+    }
+    let claims = p.book.undo(&files, &id, &Default::default()).unwrap();
+    assert_eq!(claims[0].is, Became::CantTell);
+    assert_eq!(p.read(), TREE);
+    assert_eq!(fs::read_to_string(p.path.with_file_name("child.bib")).unwrap(), LEAF);
+});
+
+probe!(undo_waits_for_an_open_change_on_the_same_document, p, {
+    let id = p.revise("", TREE);
+    let files = p.store.lock().unwrap();
+    let step = bib::step(&p.path.canonicalize().unwrap(), Some(TREE), &format!("{TREE}{OAK}")).unwrap();
+    let open = p.book.begin(plan(vec![step])).unwrap();
+    let permit = p.book.start(&open, 0).unwrap();
+    let undo = || p.book.undo(&files, &id, &Default::default());
+    assert_eq!(undo().unwrap_err().kind(), WriteProblem::Busy);
+    assert_eq!(p.read(), TREE);
+    p.book.ended(&permit, State::NotDone).unwrap();
+    assert_eq!(undo().unwrap()[0].is, Became::TakenBack);
+    assert_eq!(p.read(), "");
+});
+
+probe!(a_partial_undo_reports_the_file_it_already_changed, p, {
+    let first = p.list("refs.bib", TREE);
+    let last = p.list("other.bib", OAK);
+    let files = p.store.lock().unwrap();
+    let id = p.book.make(&files, plan(vec![first, last]), &|| Ok(())).unwrap().change;
+    laws::when(&p.path.canonicalize().unwrap(), "carry", |path| {
+        fs::rename(path, path.with_file_name("away.bib")).unwrap();
+    });
+    let claims = p.book.undo(&files, &id, &Default::default()).unwrap();
+    let said: Vec<_> = claims.iter().map(|claim| (claim.spot.as_str(), claim.is)).collect();
+    assert_eq!(said, [("cedar", Became::Unknown), ("oak", Became::TakenBack)]);
+    assert_eq!(fs::read_to_string(p.path.with_file_name("away.bib")).unwrap(), TREE);
+    assert_eq!(fs::read_to_string(p.path.with_file_name("other.bib")).unwrap(), "");
+});
+
+probe!(a_permit_for_one_step_cannot_write_another_in_the_same_file, p, {
+    let first = p.list("refs.bib", TREE);
+    let other = p.list("refs.bib", OAK);
+    let files = p.store.lock().unwrap();
+    assert!(project::make(&files, plan(vec![first.clone(), other.clone()]), &|| Ok(())).is_err());
+    assert_eq!(p.read(), "");
+    let id = p.book.begin(plan(vec![first])).unwrap();
+    let permit = p.book.start(&id, 0).unwrap();
+    let order = other.order(&permit, &[State::Started]);
+    assert!(
+        other
+            .document
+            .carrier()
+            .unwrap()
+            .carry_out(&order, &|_| permit.check())
+            .is_err()
+    );
+    assert_eq!(p.read(), "");
 });

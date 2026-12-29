@@ -288,6 +288,7 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
             edits: edits.into(),
             relies: vec![],
             created: None,
+            staged: None,
             mark: Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes()),
         };
         Site {
@@ -350,7 +351,7 @@ impl Carrier for Memory<'_> {
     fn carry_out(
         &self,
         order: &Order<'_>,
-        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+        check: &dyn Fn(Option<Staged>) -> Result<(), WriteError>,
     ) -> Result<(), WriteError> {
         check(None)?;
         let moves = order.moves(&Document::Invented { path: self.0.into() })?;
@@ -444,7 +445,7 @@ impl Carrier for Watch<'_> {
     fn carry_out(
         &self,
         order: &Order<'_>,
-        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+        check: &dyn Fn(Option<Staged>) -> Result<(), WriteError>,
     ) -> Result<(), WriteError> {
         self.at("carry");
         let done = self.1.carry_out(order, &|file| {
@@ -527,13 +528,21 @@ impl Trial {
             let (id, path, open) = self.book.places().pop().unwrap();
             let record = self.book.record(&id).unwrap();
             let mut expected = self.change();
-            for step in &mut expected.steps {
+            let at = record.states.iter().position(|s| s[0] == Started).unwrap();
+            for (i, step) in expected.steps.iter_mut().enumerate() {
+                if i < at
+                    && let Some(path) = step.document.file()
+                {
+                    let staged = record.change.steps[i].staged.as_ref().unwrap();
+                    assert_eq!(file::identity(path).as_ref(), Some(&staged.file));
+                    assert!(staged.replaces.is_some());
+                    step.staged = Some(staged.clone());
+                }
                 if let Document::Output { .. } = step.document {
                     step.edits[0].after.as_mut().unwrap().bytes = None;
                 }
             }
             assert_eq!(record.change, expected, "plan at check {path:?}");
-            let at = record.states.iter().position(|s| s[0] == Started).unwrap();
             assert!(open, "closed before write {path:?}");
             assert!(
                 last.replace(Some(at)).is_none_or(|i| i < at),
@@ -575,14 +584,16 @@ fn whole(states: &[State]) -> State {
     })
 }
 fn allow(s: &Site, back: bool) -> Permit {
-    Permit {
+    let mut permit = Permit {
         change: s.step.mark.clone(),
-        shown: s.step.shown(0, back),
         step: 0,
         document: s.step.document.clone(),
         back,
         until: u64::MAX,
-    }
+        proof: s.step.mark.clone(),
+    };
+    permit.proof = all_of(s, &permit).proof().unwrap();
+    permit
 }
 fn all_of<'a>(s: &'a Site, permit: &'a Permit) -> Order<'a> {
     let runs = if permit.back { TakingBack } else { Started };
@@ -821,13 +832,10 @@ fn a_stop_after_an_item_may_have_reached_zotero_never_repeats_it() {
 fn every_record_prefix() {
     let (t, id) = made::<Bib>();
     let s = &t.sites[0];
-    // Keep the original object until the swap. Rewriting its words
-    // into the replacement would be someone else's identical save.
-    t.hook(0, "carry", stop);
+    t.hook(0, "carried", stop);
     stopped(|| t.undo(&id));
     let open = t.book.place(&id);
-    let record = t.book.record(&id).unwrap();
-    assert_eq!(s.all(), s.added(), "before cutting Undo {open:?}");
+    assert_eq!(s.all(), s.old, "before cutting Undo {open:?}");
     let turning = fs::read(&open).unwrap().len();
     t.book.add(&id, &said(0, vec![TakenBack; 2]), false).unwrap();
     let bytes = fs::read(&open).unwrap();
@@ -835,23 +843,19 @@ fn every_record_prefix() {
     let head = ends[0]; // A line ends the one before it first.
     for n in (0..=bytes.len()).filter(|n| *n + 1 >= head || n % 32 == 0) {
         let back = n > turning;
-        let started = bytes[..n]
+        // Undo installed another file. Rewriting it cannot prove the
+        // original trade without the line recording its success.
+        let has = |state| {
+            bytes[..n]
+                .split(|b| *b == b'\n')
+                .any(|line| matches!(serde_json::from_slice(line), Ok(Line::Step {is, ..}) if is.contains(&state)))
+        };
+        let undo = bytes[..n]
             .split(|b| *b == b'\n')
-            .any(|line| matches!(serde_json::from_slice(line), Ok(Line::Step {is, ..}) if is.contains(&Started)));
+            .any(|line| matches!(serde_json::from_slice(line), Ok(Line::Undo { .. })));
         let words = if back { s.old.clone() } else { s.added() };
+        s.put(&words);
         fs::write(&open, &bytes[..n]).unwrap();
-        if n == turning + 1 {
-            let step = record.asked(0);
-            let permit = permit(&id, &record, 0, true);
-            let mut order = step.order(&permit, &record.states[0]);
-            order.input = Some(s.step.mark.clone());
-            step.document
-                .carrier()
-                .unwrap()
-                .carry_out(&order, &|_| permit.check())
-                .unwrap();
-            assert_eq!(s.all(), s.old);
-        }
         let why = format!("{open:?} byte {n}");
         if n < head {
             let news = t.news();
@@ -867,8 +871,13 @@ fn every_record_prefix() {
                 t.states(&id),
                 [if back {
                     TakenBack
-                } else if started {
+                } else if undo {
+                    // The words are back, but the file that Undo started from is gone.
+                    Unknown
+                } else if has(Done) {
                     Done
+                } else if has(Started) {
+                    Unknown
                 } else {
                     NotDone
                 }],
@@ -1138,12 +1147,13 @@ fn an_unstarted_change_cannot_undo_a_coauthors_identical_save() {
             fs::create_dir(&folder).unwrap();
             t.sites.push(Bib::arrange(&folder, 1));
         }
-        let id = t.book.begin(t.change()).unwrap();
-        if later {
-            let permit = t.book.start(&id, 0).unwrap();
-            t.sites[0].put(&t.sites[0].added());
-            t.book.ended(&permit, Done).unwrap();
-        }
+        let id = if later {
+            t.hook(0, "carried", stop);
+            stopped(|| t.make());
+            t.book.places().pop().unwrap().0
+        } else {
+            t.book.begin(t.change()).unwrap()
+        };
         let theirs = t.sites.last().unwrap();
         theirs.put(&theirs.added());
         t.twice();
@@ -1169,6 +1179,18 @@ fn creating_never_takes_another_files_name_or_identity() {
         assert_eq!(s.all(), theirs);
         assert!(t.book.undoable().is_empty());
     }
+    let t = trial::<Creating>();
+    let s = &t.sites[0];
+    t.hook(0, "checked", |path| {
+        fs::write(path, LIST).unwrap();
+        stop(path);
+    });
+    stopped(|| t.make());
+    t.twice();
+    assert!(!t.book.is_open());
+    assert!(t.book.undoable().is_empty());
+    assert_eq!(s.all(), LIST);
+
     let (t, id) = made::<Creating>();
     let s = &t.sites[0];
     fs::rename(&s.path, s.path.with_extension("aside")).unwrap();
@@ -1177,6 +1199,28 @@ fn creating_never_takes_another_files_name_or_identity() {
     let claims = t.book.undo(&t.files.lock().unwrap(), &id, &Default::default()).unwrap();
     assert_eq!(claims[0].is, Became::Changed);
     assert_eq!(s.all(), LIST);
+}
+
+#[cfg(not(windows))]
+#[test]
+fn a_stopped_removal_restores_the_save_it_moved_aside() {
+    let (t, id) = made::<Creating>();
+    let s = &t.sites[0];
+    t.hook(0, "checked", stop);
+    stopped(|| t.undo(&id));
+    let record = t.book.record(&id).unwrap();
+    let step = &record.change.steps[0];
+    let aside = file::removal_path(&s.path, step.created.as_ref().unwrap(), &step.mark).unwrap();
+    fs::rename(&s.path, s.path.with_extension("original")).unwrap();
+    s.put("Another save");
+    ibis_os::atomic_file::rename_free(&s.path, &aside).unwrap();
+    for _ in 0..2 {
+        drop(t.files.lock().unwrap());
+        assert_eq!(s.all(), "Another save");
+        assert!(!aside.exists());
+        assert!(!t.book.is_open());
+        assert!(t.book.undoable().is_empty());
+    }
 }
 
 #[test]

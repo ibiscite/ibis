@@ -50,6 +50,7 @@ pub(crate) fn step(
 ) -> Step {
     Step {
         created: None,
+        staged: None,
         document: Document::Zotero {
             library: library.clone(),
         },
@@ -223,7 +224,9 @@ impl Logbook {
             disk::rename(&self.place(id), &self.dir.join(format!("{OPEN}{}", id.as_str())))
                 .map_err(|_| WriteProblem::NotSaved)?;
             self.add(id, &said(0, vec![State::TakingBack]), true)?;
-            permit(id, &record, 0, true)
+            let mut record = record;
+            record.states[0].fill(State::TakingBack);
+            permit(id, &record, 0, true)?
         };
         match self.sent(&permit, remove) {
             Err(error) if error.kind() == WriteProblem::UnknownReference => Ok(()),

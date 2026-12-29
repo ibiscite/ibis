@@ -1641,7 +1641,7 @@ pub(super) mod tests {
         let client = Client {
             permit: Some(Permit {
                 change: Fingerprint::of_bytes(b"script"),
-                shown: Fingerprint::of_bytes(b"script"),
+                proof: Fingerprint::of_bytes(b"script"),
                 step: 0,
                 document: logbook::Document::Zotero {
                     library: LibraryId::new("invented").unwrap(),
