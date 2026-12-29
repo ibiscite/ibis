@@ -650,3 +650,29 @@ fn a_stop_between_trades_keeps_the_other_save() {
     t.twice();
     assert_eq!((s.all(), t.states(&id)), (theirs, vec![NotDone]), "between trades");
 }
+#[test]
+fn an_unstarted_change_cannot_undo_a_coauthors_identical_save() {
+    // The first step of a change, and a later one after a stop between the two.
+    for later in [false, true] {
+        let mut t = trial::<Bib>();
+        if later {
+            let folder = t.sites[0].path.with_file_name("later");
+            fs::create_dir(&folder).unwrap();
+            t.sites.push(Bib::arrange(&folder, 1));
+        }
+        let id = t.book.begin(t.change()).unwrap();
+        if later {
+            let permit = t.book.start(&id, 0).unwrap();
+            t.sites[0].put(&t.sites[0].added());
+            t.book.ended(&permit, Done).unwrap();
+        }
+        let theirs = t.sites.last().unwrap();
+        theirs.put(&theirs.added());
+        t.twice();
+        let _ = t.undo(&id);
+        assert_eq!(theirs.all(), theirs.added(), "later step: {later}");
+        if later {
+            assert_eq!(t.sites[0].all(), t.sites[0].old, "the step that was done");
+        }
+    }
+}
