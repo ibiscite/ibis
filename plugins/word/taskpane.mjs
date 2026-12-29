@@ -1113,7 +1113,7 @@ export function mountPane(page, office, word, host, platform) {
         const shown = library.state()?.revision;
         // A clicked row with details is in the citation now.
         const row = staged ? null : clicked;
-        state = await library.act({ intent: "enter", seen: row ?? library.seen(), shown, clicked: row, page: null, run_action: false });
+        state = await library.act({ intent: "enter", shown, clicked: row, page: null, run_action: false });
       }
       const granted = state?.deliver && state.screen.preview;
       if (passage && !(granted && state.citation.some(({ row }) => sameItem(row.id, clicked) && row.cite === passage.cite))) {
