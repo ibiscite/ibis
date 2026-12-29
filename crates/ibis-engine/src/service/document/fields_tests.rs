@@ -443,6 +443,25 @@ fn words_in_an_abandoned_placeholder_belong_to_the_author() {
 }
 
 #[test]
+fn writer_makes_a_typed_citation_live_in_the_same_words() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = word_fixture("apa");
+    request.app = FieldsApp::Libreoffice;
+    request.fields.truncate(1);
+    let field = &mut request.fields[0];
+    field.code = "ZOTERO_ITEM CSL_CITATION {} RNDinvented".into();
+    field.text = "(Vale, 2024)".into();
+    field.set = Some(FieldSet::Citation(vec![cite("vale2024", None)]));
+    assert_eq!(answer(&engine, &request).edits.len(), 1);
+    // Several at once, as when Ibis looks through a whole paper.
+    let mut second = request.fields[0].clone();
+    second.id = "second".into();
+    second.code = "ZOTERO_ITEM CSL_CITATION {} RNDsecond".into();
+    request.fields.push(second);
+    assert_eq!(answer(&engine, &request).edits.len(), 2);
+}
+
+#[test]
 fn a_locator_edit_keeps_the_citation_and_refreshes_its_text() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {

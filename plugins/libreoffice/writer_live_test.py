@@ -1484,11 +1484,11 @@ class WriterLiveTest(unittest.TestCase):
         self.cite(VALE)
         self.within(self.mark(), 1, 4).setString("VALE")
         self.command("refresh")
-        asked = self.ask_to_edit()
+        asked, before = self.ask_to_edit(), self.everything()
+        # The citation is not changed under words that would no longer fit it.
         said = self.correct(asked, {"kept": {"index": 0, "was": {}, "now": {"prefix": "see "}}})
-        self.assertEqual(len(said), 1)
-        self.assertIn("see Vale", said[0])
-        self.assertTrue(said[0].endswith(self.words["kept-edited"]), said)
+        self.assertEqual(said, [self.words["kept-edited"]])
+        self.assertEqual(self.everything(), before)
         self.assertIn("VALE", self.mark().getString())
 
     def test_editing_away_from_a_citation_does_not_ask_for_the_main_text(self):

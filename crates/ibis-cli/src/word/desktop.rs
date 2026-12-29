@@ -351,6 +351,75 @@ fn revision_state(changes: &[(i64, i64, i64)], begin: i64, lo: i64, hi: i64) -> 
     (deleted, totals.into_iter().any(|n| n > 0 && n < hi - lo))
 }
 
+/// A script that stops by itself once `timeout` is over, also after the process
+/// that watches it has died, and marks the end of its answer. The time is all of
+/// it: a script stopped early leaves the rest of a long paper with old numbers.
+#[cfg(any(target_os = "macos", test))]
+fn bounded(source: &str, marker: &str, timeout: std::time::Duration) -> String {
+    let seconds = timeout.as_secs().max(1);
+    // Also bound the orphan if the process running the watchdog dies.
+    let mut source_with_checks = String::new();
+    for line in source.lines() {
+        source_with_checks.push_str(line);
+        source_with_checks.push('\n');
+        if line.trim_start().starts_with("repeat ") || line.starts_with("on writeField") {
+            source_with_checks.push_str("    my checkDeadline()\n");
+        }
+    }
+    let source = source_with_checks;
+    let handler = source
+        .replacen("on run argv", "on ibisAction(argv)", 1)
+        .replacen("end run", "end ibisAction", 1);
+    format!(
+        r#"property ibisLimit : missing value
+on checkDeadline()
+  if (current date) ≥ ibisLimit then error number -1712
+end checkDeadline
+{handler}
+on run argv
+  try
+    set ibisLimit to (current date) + {seconds}
+    with timeout of {seconds} seconds
+      set ibisText to my ibisAction(argv)
+    end timeout
+    return "ok:" & ibisText & "{marker}"
+  on error number errorNumber
+    return "error:" & (errorNumber as text) & "{marker}"
+  end try
+end run
+"#
+    )
+}
+
+#[test]
+fn a_long_paper_gets_all_the_time_its_changes_were_given() {
+    let time = std::time::Duration::from_secs(2030);
+    let script = bounded("on run argv\n  repeat 2 times\n  end repeat\nend run", "end", time);
+    assert!(script.contains("set ibisLimit to (current date) + 2030\n"), "{script}");
+    assert!(script.contains("with timeout of 2030 seconds\n"), "{script}");
+    assert!(
+        script.contains("  repeat 2 times\n    my checkDeadline()\n"),
+        "{script}"
+    );
+}
+
+/// Word can still turn Track Changes off after Ibis stopped waiting for that.
+#[cfg(any(target_os = "macos", test))]
+fn pause_failed(problem: ibis_engine::word::Problem) -> ibis_engine::word::Problem {
+    use ibis_engine::word::Problem;
+    match problem {
+        Problem::ChangeUnconfirmed => Problem::TrackingOff,
+        problem => problem,
+    }
+}
+
+#[test]
+fn an_unanswered_pause_says_that_track_changes_may_be_off() {
+    use ibis_engine::word::Problem;
+    assert_eq!(pause_failed(Problem::ChangeUnconfirmed), Problem::TrackingOff);
+    assert_eq!(pause_failed(Problem::Protected), Problem::Protected);
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     mod apple_events;
@@ -503,7 +572,7 @@ mod mac {
         }
 
         fn untracked<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T, Problem>) -> Result<T, Problem> {
-            let tracked = self.mark("pause")?;
+            let tracked = self.mark("pause").map_err(pause_failed)?;
             let done = work(self);
             if tracked {
                 if !(0..2).any(|_| self.mark("resume") == Ok(true)) {
@@ -565,39 +634,7 @@ mod mac {
             ScriptKind::Change => Problem::ChangeUnconfirmed,
         };
         let marker = nonce().map_err(|_| failed.clone())?;
-        let seconds = timeout.as_secs().clamp(1, 300);
-        // Also bound the orphan if the process running the watchdog dies.
-        let mut source_with_checks = String::new();
-        for line in source.lines() {
-            source_with_checks.push_str(line);
-            source_with_checks.push('\n');
-            if line.trim_start().starts_with("repeat ") || line.starts_with("on writeField") {
-                source_with_checks.push_str("    my checkDeadline()\n");
-            }
-        }
-        let source = source_with_checks;
-        let handler = source
-            .replacen("on run argv", "on ibisAction(argv)", 1)
-            .replacen("end run", "end ibisAction", 1);
-        let script = format!(
-            r#"property ibisLimit : missing value
-on checkDeadline()
-  if (current date) ≥ ibisLimit then error number -1712
-end checkDeadline
-{handler}
-on run argv
-  try
-    set ibisLimit to (current date) + {seconds}
-    with timeout of {seconds} seconds
-      set ibisText to my ibisAction(argv)
-    end timeout
-    return "ok:" & ibisText & "{marker}"
-  on error number errorNumber
-    return "error:" & (errorNumber as text) & "{marker}"
-  end try
-end run
-"#
-        );
+        let script = bounded(source, &marker, timeout);
         // Include osascript's own newline in the frame, preserving every script newline.
         let end = format!("{marker}\n");
         let output = run_until_marker(
