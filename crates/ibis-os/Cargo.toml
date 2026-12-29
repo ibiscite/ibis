@@ -52,7 +52,7 @@ zbus = { version = "5.19.0", default-features = false, features = ["p2p"] }
 tempfile = "3.27.0"
 
 # Deny unsafe except in the scoped boundary: asking the system which app holds a folder, how many windows one has,
-# where the person's home is, and to rename a file without replacing another.
+# where the person's home is, and to rename or replace a file without losing another.
 [lints.rust]
 unsafe_code = "deny"
 

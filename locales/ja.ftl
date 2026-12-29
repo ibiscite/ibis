@@ -1120,7 +1120,6 @@ key-remove-from-citation = 引用から削除
 row-et-al = ほか
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = 「{ $project }」の文献リストへの追加を取り消す
-picker-project-undone = 「{ $project }」の文献リストを復元しました。
 picker-project-missing =
     { $count ->
         [0] 「{ $title }」はまだ「{ $project }」の文献リストにありません。
@@ -3434,7 +3433,6 @@ cli-key-empty = 引用キーを空にはできません。
 cli-styles-showing = スタイル { $total } 件中 { $shown } 件を表示。絞り込み：ibis styles WORDS
 cli-project-unreadable = { $name } を読み取れません：{ $reason }。
 cli-project-appended = { $name } に { $count } 件追加しました。取り消しトークン：{ $undo }
-cli-project-undone = { $name } を追加前の状態に戻しました。
 cli-project-damaged = { $name } 全体を読み取れません。{ $lines } 行目を確認してください。
 cli-warning-text-kept = { $subject } を完全には変換できず、原文を使用します
 cli-warning-date = { $subject } を完全には変換できず、文献を保持しました。引用前に日付を確認してください

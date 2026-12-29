@@ -3017,7 +3017,12 @@
           "const": "merge-halfway"
         },
         {
-          "description": "The record of changes is a newer Ibis's, and this one can't follow it.",
+          "description": "Another change to the file hasn't ended yet.",
+          "type": "string",
+          "const": "busy"
+        },
+        {
+          "description": "The record of changes is another version's, and this one can't follow it.",
           "type": "string",
           "const": "newer-ibis"
         },

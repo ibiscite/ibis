@@ -341,7 +341,6 @@ picker-choose-library-menu = 选择文献库…
 picker-format-label = 引用格式
 picker-group-library = 群组 { $id }
 picker-project-undo = 撤销对 { $project } 的参考文献追加
-picker-project-undone = 已恢复 { $project } 的参考文献。
 picker-project-missing =
     { $count ->
         [0] “{ $title }”尚未加入 { $project } 的参考文献。
@@ -3255,7 +3254,6 @@ cli-key-empty = 引用键不能为空。
 cli-styles-showing = 显示 { $shown } 种样式，共 { $total } 种。缩小范围：ibis styles WORDS
 cli-project-unreadable = 无法读取 { $name }：{ $reason }。
 cli-project-appended = 已向 { $name } 添加 { $count } 个条目。撤销令牌：{ $undo }
-cli-project-undone = 已将 { $name } 恢复到追加前的状态。
 cli-project-damaged = 无法完整读取 { $name }，请检查第 { $lines } 行。
 cli-warning-text-kept = { $subject } 未能完整转换，Ibis 将使用原文
 cli-warning-date = { $subject } 未能完整转换，文献已保留，请在引用前检查日期

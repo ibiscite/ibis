@@ -8,9 +8,11 @@
 //! Ids come from the codes' wire names: `ErrorCode::SourceUnavailable` is
 //! `error-source-unavailable`.
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue, concurrent::FluentBundle};
+use ibis_core::contract::write::{Became, Claim};
 use ibis_core::contract::{EngineError, ErrorCode, Language};
 use ibis_core::pseudo::Pseudo;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 pub mod parity;
@@ -342,20 +344,37 @@ fn pdfs_stay(language: Option<Language>, pdfs: &[String]) -> Option<String> {
     }
 }
 
-/// What an Undo leaves: PDFs the change saved, and entries changed since.
-pub fn left(language: Option<Language>, pdfs: &[String], entries: &[String]) -> Option<String> {
-    let entries = (!entries.is_empty()).then(|| {
-        let keys = entries.join(", ");
-        let counts = [("count", entries.len())];
+/// What became of a change, spot by spot, and the PDFs it leaves. The one place
+/// that puts this in words.
+pub fn left(language: Option<Language>, pdfs: &[String], claims: &[Claim]) -> Option<String> {
+    let mut groups: BTreeMap<(Became, Option<&str>), Vec<String>> = BTreeMap::new();
+    for claim in claims {
+        let spot = match (claim.spot.as_str(), language) {
+            ("", Some(language)) => say(language, "claim-whole-file", &[]),
+            ("", None) => counted("claim-whole-file", &[], &[]).unwrap_or_default(),
+            (spot, _) => spot.to_owned(),
+        };
+        groups.entry((claim.is, claim.by.as_deref())).or_default().push(spot);
+    }
+    let claims = groups.into_iter().filter_map(|((is, by), spots)| {
+        let id = match is {
+            Became::Done => "claim-done",
+            Became::NotDone => "claim-not-done",
+            Became::TakenBack => "claim-taken-back",
+            Became::Changed => "claim-changed",
+            Became::Used => "claim-used",
+            Became::CantTell => "claim-cant-tell",
+            Became::Gone => "claim-gone",
+            Became::Unknown => "claim-unknown",
+        };
+        let args = [("spots", &*spots.join(", ")), ("by", by.unwrap_or_default())];
+        let counts = [("count", spots.len())];
         match language {
-            Some(language) => counted_in(language, "undone-stay", &[("keys", &keys)], &counts),
-            None => counted("undone-stay", &[("keys", &keys)], &counts),
+            Some(language) => counted_in(language, id, &args, &counts),
+            None => counted(id, &args, &counts),
         }
     });
-    let said: Vec<_> = [entries.flatten(), pdfs_stay(language, pdfs)]
-        .into_iter()
-        .flatten()
-        .collect();
+    let said: Vec<_> = claims.chain(pdfs_stay(language, pdfs)).collect();
     (!said.is_empty()).then(|| said.join(" "))
 }
 

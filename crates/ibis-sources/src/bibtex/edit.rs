@@ -4,11 +4,12 @@
 //! would take. An entry may still be added after damaged ones that are closed,
 //! under a key none of them holds.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use super::dates::{DATE_PARTS, simple_date};
 use super::lexer::{Part, field_spans, parse_string, split_blocks};
-use super::project::{KeyScan, LINKS, key_is_delimited, scan};
+use super::project::{KeyScan, LINKS, built_in, key_is_delimited, scan};
 
 /// Why a file or an entry cannot be edited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,10 +64,20 @@ pub struct Piece<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Name {
+    /// A key, or an `ids` alias.
     Key(String),
     /// Of an `@string`, in lower case: BibTeX reads it in any.
     Macro(String),
     None,
+}
+
+/// Who needs a key or an `@string`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Need {
+    /// The entry or `@string` of this name.
+    By(String),
+    /// Something that can't be read or followed may.
+    CantTell,
 }
 
 struct Field<'a> {
@@ -84,6 +95,24 @@ fn names(text: &str, key: &str) -> bool {
         let after = text[at + key.len()..].chars().next();
         !before.into_iter().chain(after).any(char::is_alphanumeric)
     })
+}
+
+/// The value that joined `parts` give, followed through each `@string`.
+fn joined(parts: &[Part<'_>], strings: &HashMap<String, Option<Vec<Part<'_>>>>, depth: usize) -> Option<String> {
+    let mut value = String::new();
+    for part in parts {
+        match part {
+            Part::Text(text) => value.push_str(text),
+            Part::Number(number) => value.push_str(number),
+            Part::Macro(name) if built_in(name) && !strings.contains_key(name) => value.push_str(name),
+            Part::Macro(_) if depth > 20 => return None,
+            Part::Macro(name) => {
+                let inner = strings.get(&name.to_ascii_lowercase())?.as_ref()?;
+                value.push_str(&joined(inner, strings, depth + 1)?);
+            }
+        }
+    }
+    Some(value)
 }
 
 /// Whether the body of an entry can be read once it has a key.
@@ -248,16 +277,85 @@ impl<'a> BibFile<'a> {
     /// Whether `key` names nothing here yet: it is not taken, and no entry
     /// takes details from an entry under it that is missing.
     pub fn key_unused(&self, key: &str) -> bool {
-        !self.key_taken(key) && !self.takes_from(key, &[])
+        !self.key_taken(key) && !matches!(self.needs_key(key), Some(Need::By(_)))
     }
 
-    /// Whether an entry, apart from those under `but`, takes details from the
-    /// one under `key`.
-    pub fn takes_from(&self, key: &str, but: &[&str]) -> bool {
-        self.entries.iter().any(|entry| {
-            let linked = |name: &&str| entry.written(name).is_some_and(|value| names(value, key));
-            !but.contains(&entry.key.as_str()) && LINKS.iter().any(linked)
-        })
+    /// Whether something in the file needs what `name` names, as it is or once it
+    /// is gone.
+    pub fn needs(&self, name: &Name) -> Option<Need> {
+        match name {
+            Name::Key(key) => self.needs_key(key),
+            Name::Macro(name) => self.needs_string(name),
+            Name::None => None,
+        }
+    }
+
+    fn needs_key(&self, key: &str) -> Option<Need> {
+        let strings = self.strings();
+        let mut unread = self.unread.iter().any(|(_, text)| names(text, key));
+        for entry in &self.entries {
+            let links = entry.fields.iter().filter(|field| LINKS.contains(&field.name.as_str()));
+            for link in links {
+                match joined(&link.parts, &strings, 0) {
+                    Some(value) if names(&value, key) => return Some(Need::By(entry.key.clone())),
+                    Some(_) => {}
+                    None => unread = true,
+                }
+            }
+        }
+        unread.then_some(Need::CantTell)
+    }
+
+    fn needs_string(&self, name: &str) -> Option<Need> {
+        let is = |part: &Part<'_>| matches!(part, Part::Macro(used) if used.eq_ignore_ascii_case(name));
+        let uses = |entry: &&Entry<'_>| entry.fields.iter().any(|field| field.parts.iter().any(is));
+        if let Some(entry) = self.entries.iter().find(uses) {
+            return Some(Need::By(entry.key.clone()));
+        }
+        let blocks = split_blocks(self.text).0;
+        let mut unread = self.unread.iter().any(|(_, text)| names(text, name));
+        for block in &blocks {
+            match (block.kind.as_str(), parse_string(block)) {
+                ("string", Some((own, parts))) if parts.iter().any(is) => return Some(Need::By(own)),
+                ("string", Some(_)) => {}
+                ("string" | "preamble", _) => unread |= names(block.body, name),
+                _ => {}
+            }
+        }
+        unread.then_some(Need::CantTell)
+    }
+
+    /// Each `@string` by name. None where two have the same one.
+    fn strings(&self) -> HashMap<String, Option<Vec<Part<'a>>>> {
+        let mut strings = HashMap::new();
+        let blocks = split_blocks(self.text).0;
+        for (name, parts) in blocks
+            .iter()
+            .filter(|block| block.kind == "string")
+            .filter_map(parse_string)
+        {
+            strings
+                .entry(name)
+                .and_modify(|parts| *parts = None)
+                .or_insert(Some(parts));
+        }
+        strings
+    }
+
+    /// Whether another entry has `key` as an alias, or a comment an entry with it.
+    pub fn key_shared(&self, key: &str) -> bool {
+        self.scan.shared(key)
+    }
+
+    /// Every name in the file: keys, `ids` aliases and `@string`s.
+    pub fn names(&self) -> Vec<Name> {
+        let keys = self.entries.iter().flat_map(|entry| {
+            let aliases = self.scan.aliases_of(&entry.key).map(str::to_owned);
+            std::iter::once(entry.key.clone()).chain(aliases)
+        });
+        keys.map(Name::Key)
+            .chain(self.strings().into_keys().map(Name::Macro))
+            .collect()
     }
 
     /// The entries and `@string`s in their order, also entries without a key.
@@ -280,26 +378,6 @@ impl<'a> BibFile<'a> {
             })
         });
         named.collect()
-    }
-
-    /// Whether something uses the `@string` `name`, apart from the entries under
-    /// `keys` and the strings `names`. Text that can't be read may.
-    pub fn uses_string(&self, name: &str, keys: &[&str], names_out: &[&str]) -> bool {
-        let is = |part: &Part<'_>| matches!(part, Part::Macro(used) if used.eq_ignore_ascii_case(name));
-        let entries = self.entries.iter().filter(|entry| !keys.contains(&entry.key.as_str()));
-        let mut fields = entries.flat_map(|entry| &entry.fields);
-        let blocks = split_blocks(self.text).0;
-        let mut others = blocks
-            .iter()
-            .filter(|block| matches!(block.kind.as_str(), "string" | "preamble"));
-        fields.any(|field| field.parts.iter().any(is))
-            || self.unread.iter().any(|(_, text)| names(text, name))
-            || others.any(|block| match parse_string(block) {
-                Some((own, parts)) if block.kind == "string" => {
-                    !names_out.iter().any(|out| own.eq_ignore_ascii_case(out)) && parts.iter().any(is)
-                }
-                _ => names(block.body, name),
-            })
     }
 
     /// Whether `after` is this file with entries under `keys` added at its end

@@ -293,14 +293,26 @@ pub enum Replaced {
     Kept(PathBuf),
 }
 
+/// What the end of a name beside `aside` can be, see [`settle_aside`].
+pub const OLD: &str = ".old";
+
 /// After a stop: end what a [`StoredFile::replace_only`] of `path` left under
-/// the name `aside`.
+/// the name `aside`, or that name with [`OLD`]. `No` when it left nothing.
 pub fn settle_aside(
     aside: &Path,
     path: &Path,
     seen: impl Fn(&Path) -> bool,
     ours: impl Fn(&Path) -> bool,
 ) -> io::Result<Replaced> {
+    if let Some(kept) = end_half_trade(aside, path)? {
+        if ours(aside) {
+            fs::remove_file(aside)?;
+        }
+        return Ok(Replaced::Kept(kept));
+    }
+    if !aside.try_exists()? {
+        return Ok(Replaced::No);
+    }
     fs::metadata(path)?;
     if ours(aside) {
         // It never got the name.
@@ -496,9 +508,75 @@ fn trade(one: &Path, other: &Path) -> io::Result<()> {
     Ok(renameat_with(CWD, one, CWD, other, RenameFlags::EXCHANGE)?)
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+/// Windows trades no names, but it gives what it replaces a name.
+#[cfg(windows)]
+fn trade(one: &Path, other: &Path) -> io::Result<()> {
+    trade_with(one, other, replace_keeping)
+}
+
+/// `to` gets the file `from`, and what was there the name `old`.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn replace_keeping(from: &Path, to: &Path, old: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED};
+    use windows_sys::Win32::Storage::FileSystem::{
+        REPLACEFILE_IGNORE_ACL_ERRORS, REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
+    };
+    let [from, to, old] = [from, to, old].map(|path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>());
+    let flags = REPLACEFILE_IGNORE_ACL_ERRORS | REPLACEFILE_IGNORE_MERGE_ERRORS;
+    let none = std::ptr::null();
+    // SAFETY: the paths are NUL-terminated and outlive the call, and the last two must be null.
+    if unsafe { ReplaceFileW(to.as_ptr(), from.as_ptr(), old.as_ptr(), flags, none, none) } != 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    let lacks = [ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED].map(|code| Some(code.cast_signed()));
+    Err(match lacks.contains(&error.raw_os_error()) {
+        true => io::ErrorKind::Unsupported.into(),
+        false => error,
+    })
+}
+
+#[cfg(any(windows, test))]
+fn trade_with(one: &Path, other: &Path, replace: impl FnOnce(&Path, &Path, &Path) -> io::Result<()>) -> io::Result<()> {
+    let old = between(one);
+    // The replacement would delete a file of that name.
+    if old.try_exists()? {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let replaced = replace(one, other, &old);
+    // It can fail or stop halfway, with no file under the name.
+    end_half_trade(one, other)?;
+    replaced
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn trade(_one: &Path, _other: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
+}
+
+/// What the file that `aside` replaces is called until it is `aside` itself.
+fn between(aside: &Path) -> PathBuf {
+    let mut name = aside.as_os_str().to_owned();
+    name.push(OLD);
+    name.into()
+}
+
+/// Give the old file the name that is free: its own, or else `aside`. When
+/// neither is, someone saved meanwhile, and it gets one beside theirs.
+fn end_half_trade(aside: &Path, path: &Path) -> io::Result<Option<PathBuf>> {
+    let old = between(aside);
+    if !old.try_exists()? {
+        return Ok(None);
+    }
+    for free in [path, aside] {
+        match folder_after(rename_new(&old, free), &old, free) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            done => return done.map(|()| None),
+        }
+    }
+    keep_beside(&old, path).map(Some)
 }
 
 /// std has no no-replace rename here; a hard link stands in.
@@ -703,7 +781,6 @@ mod tests {
 
     /// Other programs save right before the files trade places, and again right
     /// before what came out goes back. No save may ever be gone.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn saves_by_other_programs_in_those_moments_stay() -> io::Result<()> {
         let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
@@ -745,7 +822,6 @@ mod tests {
     }
 
     /// The same when Ibis stops between the trade and the look.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn after_a_stop_only_a_known_text_is_deleted() -> io::Result<()> {
         let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
@@ -766,6 +842,45 @@ mod tests {
         }
         assert_eq!(fs::read_to_string(other)?, "one");
         assert_eq!(fs::read_dir(directory.path())?.count(), 2);
+        Ok(())
+    }
+
+    /// Windows can fail or stop with the file under neither name, and someone can
+    /// save in that moment.
+    #[test]
+    fn a_replacement_that_ends_halfway_loses_no_file() -> io::Result<()> {
+        let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
+        for (whole, save, stops, name, kept) in [
+            (true, None, false, "ours", None),
+            (true, None, true, "ours", None),
+            (false, None, false, "seen", None),
+            (false, None, true, "seen", None),
+            (false, Some("theirs"), false, "theirs", Some("seen")),
+            (false, Some("theirs"), true, "theirs", Some("seen")),
+        ] {
+            let directory = tempfile::tempdir()?;
+            let [path, aside] = ["invented.bib", "aside"].map(|name| directory.path().join(name));
+            fs::write(&path, "seen")?;
+            fs::write(&aside, "ours")?;
+            let replace = |from: &Path, to: &Path, old: &Path| {
+                fs::rename(to, old)?;
+                if whole {
+                    return fs::rename(from, to);
+                }
+                save.map_or(Ok(()), |save| fs::write(to, save))?;
+                Err(io::ErrorKind::PermissionDenied.into())
+            };
+            let done = match stops {
+                true => replace(&aside, &path, &between(&aside)),
+                false => trade_with(&aside, &path, replace),
+            };
+            assert_eq!(done.is_ok(), whole);
+            settle_aside(&aside, &path, holds("seen"), holds("ours"))?;
+            let other = directory.path().join("invented (other save 1).bib");
+            assert_eq!(fs::read_to_string(&path)?, name);
+            assert_eq!(fs::read_to_string(other).ok().as_deref(), kept);
+            assert_eq!(fs::read_dir(directory.path())?.count(), 1 + usize::from(kept.is_some()));
+        }
         Ok(())
     }
 
