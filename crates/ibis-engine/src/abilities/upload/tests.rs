@@ -11,13 +11,28 @@ use serde_json::{Value, json};
 fn answers(path: &str, headers: &str) -> Option<Option<(&'static str, &'static str)>> {
     Some(Some(match path {
         "/gists" if headers.contains("authorization: bearer lost-gist") => return Some(None),
-        "/api/deposit/depositions" if headers.contains("authorization: bearer partial-token") => ("201 Created", r#"{"id":78,"links":{"bucket":"https://sandbox.zenodo.org/api/files/bucket-78"}}"#),
+        "/api/deposit/depositions" if headers.contains("authorization: bearer partial-token") => (
+            "201 Created",
+            r#"{"id":78,"links":{"bucket":"https://sandbox.zenodo.org/api/files/bucket-78"}}"#,
+        ),
         _ if path.starts_with("/api/files/bucket-78/") => ("403 Forbidden", "{}"),
-        "/api/deposit/depositions" if headers.contains("authorization: bearer invented-token") => ("201 Created", r#"{"id":77,"links":{"html":"https://zenodo.org/deposit/77","bucket":"https://zenodo.org/api/files/bucket-77"}}"#),
+        "/api/deposit/depositions" if headers.contains("authorization: bearer invented-token") => (
+            "201 Created",
+            r#"{"id":77,"links":{"html":"https://zenodo.org/deposit/77","bucket":"https://zenodo.org/api/files/bucket-77"}}"#,
+        ),
         "/api/deposit/depositions" => ("403 Forbidden", r#"{"status":403}"#),
-        "/gists" if headers.contains("authorization: bearer wrong-audience") => ("201 Created", r#"{"html_url":"https://gist.github.com/invented/abc","public":true}"#),
-        "/gists" if headers.contains("authorization: bearer leaked") => ("201 Created", r#"{"html_url":"https://leaked@gist.github.com/invented/abc?token=leaked","public":false}"#),
-        "/gists" if headers.contains("authorization: bearer invented-gist-token") => ("201 Created", r#"{"id":"abc","html_url":"https://gist.github.com/invented/abc","public":false}"#),
+        "/gists" if headers.contains("authorization: bearer wrong-audience") => (
+            "201 Created",
+            r#"{"html_url":"https://gist.github.com/invented/abc","public":true}"#,
+        ),
+        "/gists" if headers.contains("authorization: bearer leaked") => (
+            "201 Created",
+            r#"{"html_url":"https://leaked@gist.github.com/invented/abc?token=leaked","public":false}"#,
+        ),
+        "/gists" if headers.contains("authorization: bearer invented-gist-token") => (
+            "201 Created",
+            r#"{"id":"abc","html_url":"https://gist.github.com/invented/abc","public":false}"#,
+        ),
         "/gists" => ("401 Unauthorized", r#"{"message":"Bad credentials"}"#),
         _ if path.starts_with("/api/files/bucket-77/") => ("201 Created", r#"{"size":1}"#),
         _ => return None,
@@ -75,7 +90,9 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
 
     let mut blocked = SendPlan::default();
     let offline = blocked
-        .review(&[&SENDS], false, words, &cancel, |_| panic!("offline review read a key"))
+        .review(&[&SENDS], false, words, &cancel, |_| {
+            panic!("offline review read a key")
+        })
         .unwrap();
     assert!(offline.iter().all(|offer| offer.confirmation.is_none()));
     for (error, reason) in [
@@ -211,8 +228,7 @@ fn an_upload_from_a_command_needs_the_review_a_person_answered() {
     let engine = server.engine(folder.path(), true);
     dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
     let cancel = Cancellation::default();
-    let params =
-        |to: &str| json!({"id": "upload", "send": {"pack": {"items": [{"by": "key", "value": "fen2026lanterns"}], "pdfs": true}, "to": to}});
+    let params = |to: &str| json!({"id": "upload", "send": {"pack": {"items": [{"by": "key", "value": "fen2026lanterns"}], "pdfs": true}, "to": to}});
     let review = |to: &str, token: Option<&str>| {
         let request = serde_json::from_value(params(to)).unwrap();
         engine
