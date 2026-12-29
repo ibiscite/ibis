@@ -1887,7 +1887,7 @@ pub(super) fn moments(platform: Platform) -> Vec<OnboardingMoment> {
             "welcome-idea",
             "welcome-cite-sentence",
             ["welcome-cite-open", "welcome-cite-open-without"],
-            "Shannon",
+            FIRST_PRACTICE_WORDS,
             OnboardingLanded {
                 line: None,
                 next: "welcome-cite-next",
@@ -2116,6 +2116,7 @@ pub fn key_format(place: WritingPlace) -> Option<&'static str> {
 }
 
 /// The practice paper in the default style and by its key, as the bundled samples have it.
+pub(crate) const FIRST_PRACTICE_WORDS: &str = "Shannon";
 const PRACTICE_CITATION: &str = "(Shannon, 1948)";
 const PRACTICE_KEY: &str = "shannon1948";
 

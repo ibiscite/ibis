@@ -103,6 +103,7 @@ impl Desk {
                 | Out::SaveEntry(..)
                 | Out::Open(..)
                 | Out::Formats(_)
+                | Out::ResizeText(..)
                 | Out::ChangeFormat(_)
                 | Out::Task(_) => panic!("unexpected external action"),
                 Out::Save(kept) => self.saved = Some(kept),
@@ -323,7 +324,7 @@ fn run(seed: u64) -> usize {
                     (7, ..) => Press::Undo,
                     (8, ..) => Press::Redo,
                     (9, _, Some(token)) => Press::OpenDetails(token),
-                    (10, Some(row), _) => Press::CiteRow(row.clone(), Way::Main),
+                    (10, Some(_), _) => Press::CiteRow(dice.roll(rows.len()), Way::Main),
                     (11, ..) => Press::Cite(Way::Copy),
                     (12, ..) => Press::Cite(Way::Bibliography),
                     (13, ..) => Press::Cite(Way::Main),
@@ -337,13 +338,13 @@ fn run(seed: u64) -> usize {
                 grant = match &press {
                     Press::Cite(_) => screen.shown.offer.clone(),
                     Press::Again(true) => screen.shown.unknown.and_then(|id| permitted.get(&id).cloned()),
-                    Press::CiteRow(id, _) => screen.shown.offer.clone().map(|mut offer| {
-                        let pick = screen.shown.picks.iter().find(|p| &p.row.id == id).unwrap();
+                    Press::CiteRow(at, _) => screen.shown.offer.clone().map(|mut offer| {
+                        let pick = &screen.shown.picks[*at];
                         let mut work = view::Work::of(&pick.row);
                         if screen.shown.marked_typed {
                             work.details = offer.works.pop().unwrap().details;
                         }
-                        if !offer.works.iter().any(|w| &w.item == id) {
+                        if !offer.works.iter().any(|w| w.item == pick.row.id) {
                             if work.details.locator.is_none() {
                                 work.proposed = pick.page.clone();
                             }

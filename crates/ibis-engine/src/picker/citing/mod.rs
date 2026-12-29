@@ -14,18 +14,19 @@ mod draft;
 mod field;
 pub(super) mod files;
 pub(super) mod known;
-mod media;
 mod menu;
 #[cfg(test)]
 mod random;
 mod reader;
 mod screen_text;
+mod shortcuts;
 mod suggestions;
 #[cfg(test)]
 mod tests;
 mod view;
 mod wire;
 use super::connection::document::Manuscript;
+use ibis_core::contract::settings::TextSize;
 use menu::Menu;
 
 use delivery::{Delivery, Front, Order, Outcome, Way};
@@ -88,7 +89,8 @@ pub(crate) struct Session {
     selection: Option<String>,
     pub(in crate::picker) zotero: bool,
     pub(in crate::picker) save_entry: bool,
-    pub(in crate::picker) library_name: Option<String>,
+    pub(in crate::picker) source: Option<ibis_core::contract::picker::PickerLibrary>,
+    pub(in crate::picker) references: Option<usize>,
     pub(in crate::picker) online: bool,
     pub(in crate::picker) output: Option<(
         ibis_core::contract::Fingerprint,
@@ -126,6 +128,8 @@ pub(crate) struct Session {
     pub(super) repeats: Vec<(String, Arc<PickerDraft>)>,
     pub(super) list: Option<Arc<PickerDraft>>,
     pub controls: crate::picker::PickerChoices,
+    pub(in crate::picker) practice_words: Option<String>,
+    pub(in crate::picker) choose: Option<ibis_core::contract::picking::PickerChoose>,
     pub stays: bool,
     pub fixed_style: bool,
     panel: Option<Token>,
@@ -238,6 +242,7 @@ pub(super) enum Press {
     Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
     StageSelection(Arc<Vec<ibis_core::contract::picker::PickerRow>>),
     OpenIdentifier(String),
+    UseOwnLibrary,
     Share(Vec<ibis_core::contract::picking::PickedWork>),
     DismissClue,
     DismissNotice,
@@ -267,7 +272,7 @@ pub(super) enum Press {
     /// Put the whole citation in the document, or on the clipboard.
     Cite(Way),
     /// The same with another paper of the list than the marked one.
-    CiteRow(ItemRef, Way),
+    CiteRow(usize, Way),
     /// Nobody could tell whether the last citation arrived: put it in again, or it is there.
     Again(bool),
     Remove(Token),
@@ -282,6 +287,7 @@ pub(super) enum Press {
     Redo,
     Sort(PickerSort),
     ClearSearch,
+    Explain(String),
     Cancel,
     Escape,
     QuickAdd,
@@ -291,6 +297,7 @@ pub(super) enum Press {
     Formats(String),
     Filter(String),
     Mark(String),
+    ResizeText(TextSize, TextSize),
     ChangeFormat(Box<ibis_core::contract::picker::PickerChangeFormatRequest>),
     StartOver,
     Command(ibis_core::contract::picker::PickerActionId),
@@ -333,6 +340,7 @@ pub(super) enum Out {
     Start(u64, Question),
     Open(ItemRef, ibis_core::contract::Fingerprint, Option<std::num::NonZeroU32>),
     Formats(String),
+    ResizeText(TextSize, TextSize),
     ChangeFormat(Box<ibis_core::contract::picker::PickerChangeFormatRequest>),
     Task(ibis_core::contract::picking::PickerTask),
     Stop(u64),
@@ -378,7 +386,8 @@ impl Session {
             excerpt: None,
             zotero: false,
             save_entry: false,
-            library_name: None,
+            source: None,
+            references: None,
             online: false,
             output: None,
             proposals: 0,
@@ -400,6 +409,8 @@ impl Session {
             repeats: vec![],
             list: None,
             controls: Default::default(),
+            practice_words: None,
+            choose: None,
             stays: false,
             fixed_style: false,
             panel: None,
@@ -545,7 +556,7 @@ impl Session {
                 }
             }
             Input::Press { opening, screen, what } => {
-                if !matches!(what, Press::Focus(_) | Press::Cancel) {
+                if !matches!(what, Press::Focus(_) | Press::Cancel | Press::Explain(_)) {
                     self.removed = None;
                     self.dismiss();
                 }
@@ -966,6 +977,10 @@ impl Session {
     }
 
     fn press(&mut self, screen: &Shown, press: Press, out: &mut Vec<Out>) {
+        if let Press::Explain(why) = press {
+            self.notice = Some(why);
+            return;
+        }
         if matches!(press, Press::Cancel) {
             return;
         }
@@ -1057,7 +1072,14 @@ impl Session {
             }
             return;
         }
-        if !matches!(press, Press::Filter(_) | Press::Mark(_)) && self.menu.take().is_some() && press == Press::Escape {
+        if !matches!(
+            press,
+            Press::Filter(_)
+                | Press::Mark(_)
+                | Press::Command(ibis_core::contract::picker::PickerActionId::KeyboardHelp)
+        ) && self.menu.take().is_some()
+            && press == Press::Escape
+        {
             return;
         }
         // Each search answer owns one shared list of picks. The previous
@@ -1213,6 +1235,15 @@ impl Session {
                     && self.staged_for_share(screen).as_ref() == Some(&works)
                 {
                     out.push(Out::Task(ibis_core::contract::picking::PickerTask::Share { works }));
+                }
+            }
+            Press::UseOwnLibrary => {
+                if self.practice_words.is_some()
+                    && screen.typing == self.person.field.number()
+                    && screen.added == self.person.draft.order()
+                    && self.sent().is_none()
+                {
+                    out.push(Out::Task(ibis_core::contract::picking::PickerTask::UseOwnLibrary {}));
                 }
             }
             Press::OpenIdentifier(uri) => {
@@ -1528,6 +1559,7 @@ impl Session {
                     }
                 }
             }
+            Press::ResizeText(from, to) => out.push(Out::ResizeText(from, to)),
             Press::ChangeFormat(request) => out.push(Out::ChangeFormat(request)),
             Press::Command(id) => (commands::command(id).run)(self, out),
             Press::Add | Press::Cite(_) => self.take(screen, press, out),
@@ -1546,7 +1578,7 @@ impl Session {
                     self.save(out);
                 }
             }
-            Press::Cancel => (),
+            Press::Cancel | Press::Explain(_) => (),
             Press::AddRow(at) => {
                 if let Some(pick) = screen.picks.get(at)
                     && screen.spent == self.known.spent
@@ -1655,10 +1687,15 @@ impl Session {
                     Token::Typed(_) => self.person.proposal = Some((token, crate::picker::details::tidy(changed))),
                 }
             }
-            Press::CiteRow(item, way) => {
+            Press::CiteRow(at, way) => {
                 if screen.spent == self.known.spent
+                    && screen.typing == self.person.field.number()
                     && self.sent().is_none()
-                    && let Some(at) = screen.picks.iter().position(|pick| pick.row.id == item)
+                    && at < screen.picks.len()
+                    && screen
+                        .offer
+                        .as_ref()
+                        .is_some_and(|shown| self.stands(&Press::Cite(way), shown))
                 {
                     self.cite_row(screen, at, way, out);
                 }

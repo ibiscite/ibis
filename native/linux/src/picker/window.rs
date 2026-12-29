@@ -137,6 +137,7 @@ impl Picker {
             opening: Cell::default(),
             scene: RefCell::default(),
             held: RefCell::default(),
+            numbering: Cell::default(),
             pending_speech: RefCell::default(),
             row_menu_open: Cell::default(),
             frame: Cell::default(),
@@ -188,6 +189,14 @@ impl Picker {
             move |_| picker.queue_fit_rows()
         ));
 
+        body.vadjustment().connect_value_changed(glib::clone!(
+            #[weak]
+            picker,
+            move |_| if picker.numbering.get() {
+                picker.queue_fit_rows();
+            }
+        ));
+
         // Losing focus before our deliberate hide ends the paste grant, even
         // when pinning keeps the picker open or focus comes straight back.
         let weak = Rc::downgrade(&picker);
@@ -197,6 +206,7 @@ impl Picker {
                 && let Some(picker) = weak.upgrade()
             {
                 picker.delivery.focus.forget_target();
+                picker.hold_numbers(false);
             }
         });
         picker.bind_field();
@@ -372,7 +382,7 @@ impl Picker {
         window.set_visible(true);
     }
 
-    fn queue_fit_rows(self: &Rc<Self>) {
+    pub(super) fn queue_fit_rows(self: &Rc<Self>) {
         if !self.fitting.replace(true) {
             glib::idle_add_local_once(glib::clone!(
                 #[weak(rename_to = picker)]
@@ -380,6 +390,9 @@ impl Picker {
                 move || {
                     picker.fitting.set(false);
                     picker.fit_rows();
+                    if picker.numbering.get() {
+                        picker.refresh_numbers();
+                    }
                 }
             ));
         }

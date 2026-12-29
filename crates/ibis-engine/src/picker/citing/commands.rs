@@ -5,7 +5,7 @@ use super::files::Action;
 use super::{Out, Press, Screen, Session, Way};
 use PickerActionId::*;
 use ibis_core::contract::picking::{PickerCapture, PickerTask};
-use ibis_core::contract::settings::PickerSize;
+use ibis_core::contract::settings::{PickerSize, TextSize};
 
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::SettingsRowId;
@@ -128,6 +128,15 @@ pub(super) struct Context<'a> {
 }
 
 impl Context<'_> {
+    fn text_size(&self, target: TextSize) -> Option<Press> {
+        let current = self.s.controls.text_size;
+        let next = match (current, target) {
+            (TextSize::Larger, TextSize::Smaller) | (TextSize::Smaller, TextSize::Larger) => TextSize::Default,
+            _ => target,
+        };
+        (current != next).then_some(Press::ResizeText(current, next))
+    }
+
     fn simple(&self) -> Option<Press> {
         Some(Press::Command(self.id))
     }
@@ -257,5 +266,23 @@ fn choose_manuscript(s: &mut Session, out: &mut Vec<Out>) {
                 .map(|ext| (*ext).to_owned())
                 .collect(),
         }));
+    }
+}
+
+impl Session {
+    fn missing_library(&self) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(|s| s.condition == ibis_core::contract::picker::PickerLibraryCondition::Missing)
+    }
+    fn source_uri(&self) -> Option<String> {
+        let source = self.source.as_ref()?;
+        if source.kind == ibis_core::contract::LibraryKind::Zotero {
+            return Some("zotero://select/library".into());
+        }
+        if source.condition != ibis_core::contract::picker::PickerLibraryCondition::Ready {
+            return None;
+        }
+        url::Url::from_file_path(source.file.as_deref()?).ok().map(Into::into)
     }
 }

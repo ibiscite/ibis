@@ -358,7 +358,11 @@ impl Connection<'_> {
     pub(super) fn repeats(&self) -> Vec<(String, Arc<PickerDraft>)> {
         use crate::picker::draft::{KeptItem, RepeatOf};
         let history = self.history();
-        if self.sample || self.choose.is_some() || self.memory_only_draft || !history.enabled(&self.settings) {
+        if self.before_practice.is_some()
+            || self.choose.is_some()
+            || self.memory_only_draft
+            || !history.enabled(&self.settings)
+        {
             return vec![];
         }
         let Some(scope) = self.document_scope() else {

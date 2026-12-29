@@ -13,20 +13,24 @@ use std::collections::BTreeMap;
 /// A command as `docs/cli.md` lists it, and the window actions it does.
 const COMMANDS: &[(&str, &str)] = &[
     ("search", "sort-relevance sort-year sort-date-added home/browse"),
-    ("show", "peek home/record"),
+    (
+        "show",
+        "peek home/record copy-key copy-doi copy-link open-link open-time copy-time copy-question",
+    ),
     (
         "preview",
-        "quick-look-pdf open-reference open-at-page document:open-reference preview/open",
+        "quick-look-pdf read-paper open-reference open-at-page document:open-reference preview/open",
     ),
     ("find", "preview/find"),
+    ("attachments", "attachments"),
     ("read", "preview/text"),
     ("quote", "preview/act"),
-    ("highlights", "preview/highlights"),
+    ("highlights", "highlights preview/highlights"),
     ("page-image", "preview/tile"),
-    ("zotero-link", "open-source reveal-in-zotero"),
+    ("zotero-link", "open-source reveal-in-zotero zotero-pdf"),
     (
         "cite",
-        "choose-manuscript page keep-order copy copy-entry deliver-bibliography reference-list document:copy-citation \
+        "choose-manuscript page keep-order copy copy-one copy-entry copy-bibtex copy-ris copy-csl-json copy-selection deliver-bibliography reference-list document:copy-citation \
          document:review-bibliography",
     ),
     ("outputs", "format"),
@@ -99,13 +103,16 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
 
 /// The window's own business: its size, its draft, what is selected in it, and the asking and
 /// answering between it and the engine.
+/// File manager, native app and share sheet actions operate on the local file. The
+/// command line names it directly. Number keys refer to the window's visible rows.
 /// `read-page-photo` is a local file chooser and transient selection editor. Its photo and text stay in the window.
 /// `picker/pick` is the Google Docs connection asking for the window's picker. `ibis cite` picks by name.
 /// `document:ability` runs an ability, and each is a command by itself. `document:send` is the yes to one that sends a pack.
 /// `document:card` is a press on a card the window shows. Each card belongs to a command, such as `ibis bib merge`.
 const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo start-over row-menu clear-search suggest-clipboard \
+    deliver-by-number open-pdf reveal-pdf copy-path save-pdf copy-file share-file bib-desk \
     read-page-photo respond-to-notice dismiss-notice open-ibis-window reload cited-since-opening larger-text smaller-text \
-    reset-text-size larger-picker keep-open reset-position actions practice allow-paste allow-file-access library \
+    reset-text-size larger-picker keep-open reset-position actions allow-paste allow-file-access library \
     document:choose-document document:card document:acknowledge-share document:library-change document:ability document:send \
     picker/hello changes/subscribe picker/capture-policy picker/place library/open \
     picker/practice-paper welcome/step picker/typed picker/press picker/done picker/pick write/lookup \

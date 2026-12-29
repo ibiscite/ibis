@@ -1306,7 +1306,6 @@ citation-details-prefix = Text before
 citation-details-suffix = Text after
 citation-details-form = Show as
 # Why a citation form is left out of the Show as menu.
-setup-samples = Try Sample References
 setup-sample-title = Sample references
 # The Welcome window on first run and in the Help menu. $value is the step's number and $count how many there are.
 onboarding-title = Welcome to Ibis
@@ -1540,7 +1539,15 @@ picker-bar-several =
         [one] { $action }: 1 Reference
        *[other] { $action }: { $count } References
     }
-# The first screen's practice: Enter pastes into Ibis itself, to try it.
+picker-native-use-references = Use References
+picker-native-practice-confirm = Practice Citation
+picker-native-practice-result = Your practice citation
+picker-sample-card-title = Try Ibis with sample references
+picker-sample-card-line = Type { $words }, then press { $key }.
+picker-sample-card-more = Press { $key } to try this citation in Welcome.
+picker-native-return = Return
+picker-native-enter = Enter
+picker-use-own-library = Use Your Own Library…
 # Said to a screen reader when Enter is pressed on a refused citation. $reason: why, in the engine's words.
 picker-closest-matches = Closest matches
 picker-closest-match = Closest match
@@ -3296,6 +3303,16 @@ picker-left-out-year-letters = Year letters are left out. Use the letters from y
 picker-chosen-references = Chosen references
 picker-keyboard-help = Keyboard Shortcuts
 picker-native-main-menu = Main Menu
+picker-keys-navigation = Navigation
+picker-keys-deliver = Deliver
+picker-key-move = Move Highlight
+picker-key-run-action = Run Command
+picker-key-next-control = Next Control
+picker-key-previous-control = Previous Control
+picker-key-remove-last = Remove Last Reference
+picker-key-deliver-by-number = Deliver by Number
+picker-key-move-token = Move Between Tokens
+picker-copy-instead = Copy instead
 picker-key-close = Clear Search or Close
 picker-reopen-last = Reuse Last Citation
 picker-row-menu = Reference Actions
@@ -3465,6 +3482,8 @@ picker-native-open-source = Open Source
 picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
 picker-native-text-reset = Default Text Size
+picker-native-text-limit = The picker is at its text size limit.
+picker-native-text-default = The picker already uses the default text size.
 picker-native-density = Row size
 # A private review of one chosen photograph. Only the selected quotation goes on the clipboard.
 picker-native-read-page-photo = Read a Book Page from a Photo
@@ -5089,3 +5108,43 @@ picker-native-screen-recording-restart = Once Ibis is on in Screen Recording, re
 picker-native-restart-ibis = Restart Ibis
 picker-native-copied-screenshot = From your copied screenshot.
 picker-native-reading-screen-text = Reading…
+
+delight-library100 = 100 references. A good start.
+delight-library1000 = 1,000 references. A solid library.
+delight-library10000 = 10,000 references. A remarkable library.
+picker-first-return = Return cites, Shift+Return adds another
+picker-first-enter = Enter cites, Shift+Enter adds another
+picker-tip-page = Next time, press { $key } to edit the page.
+picker-tip-add = Next time, press { $key } to add a reference.
+picker-tip-actions = Next time, press { $key } to open { -commands-name }.
+picker-tip-card-commands = Type what you want to do, such as Settings. Commands show below your references.
+picker-tip-card-peek = Peek shows a reference’s details and PDF beside the picker.
+picker-tip-card-details = Click the citation to add a page or words around it.
+picker-tip-card-lookup = Paste a DOI or a link to add a reference you don’t have.
+picker-tip-card-drag = Drag the beak beside the citation into your document.
+picker-tip-card-bibliography = Copy Bibliography in Commands copies the reference list.
+picker-tip-card-verify = { verify-command } checks copied citations against your library.
+picker-tip-card-fields = Type a:Vale or y:2021 to search one author or one year.
+picker-native-login-offer = Open Ibis at login?
+picker-native-login-offer-turn-on = Turn On
+picker-native-login-offer-not-now = Not Now
+picker-native-notice-restart = An Ibis update is ready.
+picker-native-notice-crash = Ibis quit unexpectedly last time.
+picker-native-notice-crash-action = Copy Report
+delight-citation = { $count ->
+    [1] First citation
+   *[other] Citation { $count }
+    }
+
+setup-empty-line = Add references to it, or choose another library.
+library-reloaded = Reloaded { $name }
+library-empty-title = No references in { $name }
+picker-open-named-source = Open { $name }
+picker-native-choose-to-search = Choose a library to search
+picker-native-settings-replace-library = Replace Library…
+picker-native-library-missing-hint = It may have moved or been renamed.
+picker-native-library-unreadable-hint = Choose another library file or connect Zotero.
+picker-native-zotero-sharing-off = In Zotero, open Settings › Advanced and turn on “Allow other applications on this computer to communicate with Zotero”. Ibis tries again each time it opens.
+picker-native-no-missing-file = There’s no missing library file to find.
+picker-settings-unreadable-hint = Open Settings to see what’s wrong or reset them. Your library is unchanged.
+cli-question-unavailable = This reference has no shareable title, DOI or citation key.

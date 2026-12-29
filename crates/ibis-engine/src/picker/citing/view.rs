@@ -166,7 +166,14 @@ impl Session {
     fn marked(&self, rows: &Rows) -> Option<usize> {
         let field = &self.person.field;
         let part = field.parts().last()?;
-        let place = |pick: &Pick| rows.picks.iter().position(|row| row.row.id == pick.row.id);
+        // Several passages can belong to one work. Prefer the actual choice while
+        // this search answer stands, then follow its work across a library refresh.
+        let place = |pick: &Arc<Pick>| {
+            rows.picks
+                .iter()
+                .position(|row| Arc::ptr_eq(row, pick))
+                .or_else(|| rows.picks.iter().position(|row| row.row.id == pick.row.id))
+        };
         match &part.choice {
             // The recent papers of an empty search wait to be pointed at.
             None => rows

@@ -250,6 +250,23 @@ pub(crate) fn reference_row(
     (view, trailing)
 }
 
+pub(super) fn add_keycap(row: &gtk::ListBoxRow) {
+    let Some(content) = row.child() else { return };
+    row.set_child(None::<&gtk::Widget>);
+    let number = gtk::Label::builder()
+        .halign(gtk::Align::End)
+        .valign(gtk::Align::Center)
+        .margin_end(design::GAP_GROUP)
+        .can_target(false)
+        .visible(false)
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .css_classes(["ibis-keycap", "numeric"])
+        .build();
+    let overlay = gtk::Overlay::builder().child(&content).build();
+    overlay.add_overlay(&number);
+    row.set_child(Some(&overlay));
+}
+
 /// Pango markup for a rich citation, or None when its runs do not spell the plain text.
 pub(crate) fn display_markup(display: &DisplayTree, text: &str) -> Option<String> {
     let runs = || display.nodes.iter().flat_map(|node| &node.content);

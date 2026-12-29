@@ -37,6 +37,17 @@ impl Picker {
                 }
                 true
             }
+            PickerTask::UseOwnLibrary {} => {
+                let Some(view) = self
+                    .welcome
+                    .get()
+                    .filter(|v| window.is_modal() && v.waiting_for_shortcut())
+                else {
+                    return PickerOutcome::Failed {};
+                };
+                view.use_own_library();
+                self.finish_practice(&window)
+            }
             PickerTask::PracticeComplete { citation, items } => {
                 let Some(view) = self
                     .welcome
@@ -45,12 +56,7 @@ impl Picker {
                 else {
                     return PickerOutcome::Failed {};
                 };
-                let works = items
-                    .iter()
-                    .cloned()
-                    .map(ibis_core::contract::CitationItem::new)
-                    .collect();
-                view.practice_landed(citation.clone(), works);
+                view.practice_landed(citation.clone(), items.clone());
                 self.finish_practice(&window)
             }
             PickerTask::Reload {} => {
@@ -89,6 +95,10 @@ impl Picker {
             }
             PickerTask::Help {} => {
                 self.show_key_help(&window);
+                true
+            }
+            PickerTask::LocateLibrary {} => {
+                self.open_chooser(true);
                 true
             }
             PickerTask::ChooseLibrary {} => {
@@ -237,7 +247,10 @@ impl Picker {
                     _ => false,
                 }
             }
-            PickerTask::Word { .. }
+            PickerTask::EnableLogin {}
+            | PickerTask::RestartUpdate { .. }
+            | PickerTask::CopyCrashReport { .. }
+            | PickerTask::Word { .. }
             | PickerTask::Restart {}
             | PickerTask::CopyFile { .. }
             | PickerTask::ShareFile { .. }

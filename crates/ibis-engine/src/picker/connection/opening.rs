@@ -5,6 +5,8 @@ use super::*;
 /// What an opening asked for that waits for its library.
 #[derive(Default)]
 pub(super) struct Opening {
+    pub(super) practice_words: Option<String>,
+    pub(super) returning: bool,
     pub(super) suggested: Option<document::Manuscript>,
     pub(super) manuscript: Option<document::Manuscript>,
     pub(super) language: Language,
@@ -93,6 +95,29 @@ impl<'a> Connection<'a> {
             self.start_picker(opening, &result);
         } else if let Some(runner) = &mut self.runner {
             runner.status = result.status.clone();
+        }
+        if let Some(runner) = &mut self.runner {
+            let session = &mut runner.session;
+            session.source = result.libraries.first().cloned();
+            session.references = ready
+                .then(|| {
+                    self.engine
+                        .health()
+                        .ok()
+                        .map(|(_, libs)| libs.iter().map(|l| l.objects).sum())
+                })
+                .flatten();
+            if opening.reload
+                && ready
+                && session.can_use_library
+                && let Some(lib) = &session.source
+            {
+                session.notice = Some(crate::catalogue::say(
+                    self.language,
+                    "library-reloaded",
+                    &[("name", &lib.name)],
+                ));
+            }
         }
         self.library_for_picker(ready);
         result

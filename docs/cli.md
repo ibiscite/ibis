@@ -477,6 +477,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--at TIME` | Print the recording link at one timestamp (12:34 or 1:02:03) |
 | `--text WORDS` | Print a web page link containing these exact words from the page |
 | `--page N` | Print a direct PDF link at the file’s own page, counting from 1 |
+| `--question` | Print a question with shareable citation details for this work |
 
 **`ibis zotero-link`**: Print a link to a reference or PDF in Zotero
 

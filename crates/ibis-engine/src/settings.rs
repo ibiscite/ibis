@@ -747,7 +747,6 @@ impl Portable {
     pub fn picker_choices(&self) -> crate::picker::PickerChoices {
         crate::picker::PickerChoices {
             keys: crate::keys::picker_keys(crate::SYSTEM, self.shortcut.here(), &self.keys_here()),
-            reader_keys: crate::keys::preview_shortcuts(&self.keys_here(), crate::SYSTEM),
             text_size: self.text_size(),
             picker_size: self.picker_size(),
             commands_in_search: self.commands_in_search(),

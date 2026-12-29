@@ -40,7 +40,7 @@ impl Runner {
     }
 
     pub(super) fn file(&mut self, cx: &Connection<'_>, target: Arc<Target>, action: Action) {
-        if cx.sample || cx.memory_only_draft {
+        if cx.before_practice.is_some() || cx.memory_only_draft {
             return;
         }
         let failure = match &action {

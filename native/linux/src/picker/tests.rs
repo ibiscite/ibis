@@ -185,6 +185,7 @@ fn scene(number: u64, count: usize) -> PickerScene {
             button("Keep", vec![Shift]),
             button("Take", vec![Alt]),
         ],
+        shortcuts: vec![],
         main: Some("Send".into()),
         footer: vec![],
         stays: false,

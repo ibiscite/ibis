@@ -146,6 +146,7 @@ struct Picker {
     opening: Cell<Option<u64>>,
     scene: RefCell<Option<Arc<PickerScene>>>,
     held: RefCell<HashSet<u32>>,
+    numbering: Cell<bool>,
     results: gtk::ListBox,
     above: gtk::Box,
     list: gtk::ScrolledWindow,
@@ -227,6 +228,7 @@ impl Picker {
         self.placement.cancel();
         self.cancel_speech();
         self.held.borrow_mut().clear();
+        self.hold_numbers(false);
         self.offering_sources.set(false);
     }
 

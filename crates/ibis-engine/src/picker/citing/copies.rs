@@ -43,7 +43,7 @@ impl Request {
             Link | OpenLink => crate::picker::links::link(record)?,
             CopyTime => ibis_core::identifier::shared_recording_link(record, self.details.locator.as_ref()?)?,
             OpenTime => ibis_core::identifier::recording_link(record, self.details.locator.as_ref()?)?,
-            Question => super::media::question(record, session.language)?,
+            Question => crate::picker::question(record, session.language)?,
             Key => crate::picker::row(work, session.language, Default::default())?.citation_key?,
             Citation | Entry | Export(_) => {
                 let row = crate::picker::row(work, session.language, Default::default())?;

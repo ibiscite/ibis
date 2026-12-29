@@ -224,7 +224,11 @@ impl Switcher<'_> {
         assert!(reply.get("state").is_none());
         let opening: PickerOpenResult = serde_json::from_value(reply).unwrap();
         assert_eq!(opening.document_extensions, crate::home::document::EXTENSIONS);
-        if opening.libraries[0].condition == PickerLibraryCondition::Loading {
+        if opening
+            .libraries
+            .first()
+            .is_some_and(|library| library.condition == PickerLibraryCondition::Loading)
+        {
             let read = self.loaded.recv_timeout(Duration::from_secs(5)).unwrap();
             assert_eq!(self.picker.complete_library(read).unwrap().revision, opening.revision);
         }
@@ -2180,6 +2184,41 @@ fn waiting_additions_invite_review_without_acting_on_the_proposal() {
 }
 
 #[test]
+fn text_size_commands_persist_without_changing_the_search() {
+    use ibis_core::contract::settings::TextSize::*;
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "atlas, p. 19");
+    let mut scene = p.scene();
+    let citation = scene.citation.as_ref().unwrap().text.clone();
+    for (id, size) in [
+        ("cmd-LargerText", Larger),
+        ("cmd-SmallerText", Default),
+        ("cmd-SmallerText", Smaller),
+        ("cmd-ResetTextSize", Default),
+    ] {
+        p.press(&scene, button(id), 0);
+        scene = p.scene();
+        assert_eq!(settings::load(&rig.settings).settings.portable.text_size(), size);
+        assert!(scene.field.set.is_none());
+        assert_eq!(scene.citation.as_ref().unwrap().text, citation);
+        let limit = if size == Default { "cmd-ResetTextSize" } else { id };
+        let reason = scene
+            .buttons
+            .iter()
+            .find(|b| b.id == limit)
+            .unwrap()
+            .off
+            .clone()
+            .unwrap();
+        p.press(&scene, button(limit), 0);
+        scene = p.scene();
+        assert!(scene.says.iter().any(|s| s.text == reason));
+    }
+}
+
+#[test]
 fn keyboard_help_leaves_the_offer_and_field_alone() {
     let rig = Switching::new();
     let mut p = books(&rig);
@@ -2188,6 +2227,13 @@ fn keyboard_help_leaves_the_offer_and_field_alone() {
     let atlas = p.scene();
     let help = atlas.buttons.iter().find(|b| b.id == "cmd-KeyboardHelp").unwrap();
     assert!(!help.keys.is_empty());
+    let delivery = atlas.shortcuts.iter().find(|g| g.title == "Deliver").unwrap();
+    assert!(
+        delivery
+            .items
+            .iter()
+            .any(|item| item.keys.iter().any(|k| k.key == "Return" && k.modifiers.is_empty()))
+    );
     p.press(&atlas, button(&help.id), 0);
     let (same, tasks) = p.settle();
     assert!(matches!(tasks.as_slice(),[task] if matches!(task.task,PickerTask::Help{})));
@@ -2196,6 +2242,19 @@ fn keyboard_help_leaves_the_offer_and_field_alone() {
         same.citation.as_ref().unwrap().text,
         atlas.citation.as_ref().unwrap().text
     );
+    p.press(&same, button("cmd-Actions"), 0);
+    let menu = p.scene();
+    p.press(&menu, button(&help.id), 0);
+    let (menu, tasks) = p.settle();
+    assert!(matches!(tasks.as_slice(),[task] if matches!(task.task,PickerTask::Help{})));
+    let returns: Vec<_> = menu
+        .shortcuts
+        .iter()
+        .flat_map(|g| &g.items)
+        .filter(|item| item.keys.iter().any(|k| k.key == "Return" && k.modifiers.is_empty()))
+        .map(|item| item.label.as_str())
+        .collect();
+    assert_eq!(returns, ["Run Command"]);
 }
 
 #[test]
@@ -2457,6 +2516,80 @@ fn checking_the_clipboard_is_local_and_a_late_capture_cannot_replace_a_search() 
             if late { "Island Atlas" } else { "Tide Tables" }
         );
     }
+}
+
+#[test]
+fn welcome_practice_keeps_the_page_and_returns_to_the_unfinished_search() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "tide, p. 8");
+    let typed = p.scene();
+    p.press(&typed, button("add"), 0);
+    p.scene();
+    p.type_in(opening, 2, "atlas");
+    let prior = p.scene();
+    let sample = p.open_with(json!({"language":"en-US","practice":{"language":"en-US","words":"Turing 433"}}));
+    let guide = p.scene();
+    assert!(guide.field.set.as_ref().unwrap().text.is_empty());
+    assert!(guide.clue.as_ref().unwrap().detail.contains("Turing 433"));
+    assert!(!guide.buttons.iter().any(|b| b.id.starts_with("cmd-")));
+    p.type_in(sample, 1, "Turing 433");
+    let preview = p.scene();
+    assert!(
+        preview
+            .buttons
+            .iter()
+            .any(|b| b.id == "cite" && b.label == "Practice Citation")
+    );
+    p.press(&preview, button("cite"), 0);
+    let (_, tasks) = p.settle();
+    assert_eq!(tasks.len(), 1);
+    let PickerTask::PracticeComplete { citation, items } = &tasks[0].task else {
+        panic!()
+    };
+    assert!(citation.contains("433"));
+    assert_eq!(items[0].locator.as_ref().unwrap().value, "433");
+    p.open_with(json!({"language":"en-US","practice":{"language":"en-US"}}));
+    let fresh = p.scene();
+    assert!(fresh.field.prompt.contains("Shannon"));
+    p.press(&fresh, button("own-library"), 0);
+    let (_, tasks) = p.settle();
+    assert_eq!(tasks.len(), 1);
+    assert!(matches!(tasks[0].task, PickerTask::UseOwnLibrary {}));
+    p.open_with(json!({"language":"en-US","resume":true}));
+    let back = p.scene();
+    assert_eq!(back.field.set.as_ref().unwrap().text, "atlas");
+    let restored = &back.citation.as_ref().unwrap().references;
+    assert_eq!(restored.len(), 2);
+    for (now, earlier) in restored.iter().zip(&prior.citation.as_ref().unwrap().references) {
+        assert_eq!(now.item, earlier.item);
+        assert_eq!(now.details, earlier.details);
+        assert_eq!(now.added, earlier.added);
+    }
+}
+
+#[test]
+fn library_selection_says_use_references_and_only_returns_the_selected_work() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open_with(json!({"language":"en-US","choose":"one"}));
+    p.type_in(opening, 1, "atlas");
+    let shown = p.scene();
+    assert!(
+        shown
+            .buttons
+            .iter()
+            .any(|b| b.id == "cite" && b.label == "Use References")
+    );
+    p.press(&shown, button("cite"), 0);
+    let (_, tasks) = p.settle();
+    assert_eq!(tasks.len(), 1);
+    let PickerTask::Chosen { works } = &tasks[0].task else {
+        panic!()
+    };
+    assert_eq!(works.len(), 1);
+    assert_eq!(works[0].item, shown.citation.as_ref().unwrap().references[0].item);
 }
 
 #[test]
@@ -2999,4 +3132,92 @@ fn screen_capture_never_replaces_typing() {
             assert!(after.says.iter().any(|s| s.text.contains("No text")));
         }
     }
+}
+
+#[test]
+fn a_notice_answer_only_applies_to_its_visible_report_and_its_opening() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let show = |p: &mut Switcher<'_>, written| {
+        p.open_with(json!({"language":"en-US","presentation":{"crash_report":written,"update_ready":"1.2.3"}}));
+        p.scene()
+    };
+    let first = show(&mut p, 12);
+    let old = button(&first.says[0].buttons[0]);
+    let next = show(&mut p, 13);
+    p.press(&next, old, 11);
+    p.press(&next, button(&next.says[0].buttons[0]), 12);
+    let (_, tasks) = p.settle();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].clipboard_guard, Some(12));
+    assert!(matches!(tasks[0].task, PickerTask::CopyCrashReport { written: 13 }));
+    let after = show(&mut p, 13);
+    assert!(after.says[0].text.contains("1.2.3"));
+}
+
+#[test]
+fn login_needs_three_deliveries_and_only_a_visible_milestone_counts() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let owner = p.picker.owner();
+    let show = |p: &mut Switcher<'_>| {
+        p.open_with(json!({"language":"en-US","presentation":{"offer_login":true}}));
+        p.scene()
+    };
+    owner
+        .change(|s| {
+            let d = s.device.delights.get_or_insert_default();
+            d.paste_count = 2;
+            d.citation_milestone = Some(1);
+            Ok::<_, settings::SettingsError>(())
+        })
+        .unwrap();
+    let first = show(&mut p);
+    assert_eq!(first.says[0].text, "First citation");
+    owner
+        .change(|s| {
+            s.device.delights.get_or_insert_default().paste_count = 3;
+            Ok::<_, settings::SettingsError>(())
+        })
+        .unwrap();
+    let login = show(&mut p);
+    assert_eq!(login.says[0].text, "Open Ibis at login?");
+    p.press(&login, button(login.says[0].close.as_deref().unwrap()), 1);
+    p.scene();
+    let next = show(&mut p);
+    assert_eq!(next.says[0].text, "First citation");
+    p.press(&next, json!({"touch":"shown","say":next.says[0].id}), 1);
+    assert!(
+        owner
+            .view()
+            .settings
+            .device
+            .delights
+            .as_ref()
+            .unwrap()
+            .citation_milestone
+            .is_none()
+    );
+}
+
+#[test]
+fn a_moved_library_offers_locate_and_replace_and_keeps_typing() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    std::fs::rename(rig.home.path().join("atlas.bib"), rig.home.path().join("moved.bib")).unwrap();
+    let opening = p.open(false);
+    p.type_in(opening, 1, "Island");
+    let missing = p.scene();
+    let offer = missing
+        .says
+        .iter()
+        .find(|s| s.text.contains("atlas"))
+        .unwrap_or_else(|| panic!("{}", json!(missing)));
+    assert_eq!(offer.buttons.len(), 2);
+    p.press(&missing, button(&offer.buttons[0]), 1);
+    let (scene, tasks) = p.settle();
+    assert_eq!(tasks.len(), 1);
+    assert!(matches!(tasks[0].task, PickerTask::LocateLibrary {}));
+    assert_eq!(scene.field.typed, 1);
+    assert!(scene.field.set.is_none());
 }

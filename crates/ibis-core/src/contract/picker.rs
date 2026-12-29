@@ -975,6 +975,11 @@ pub enum PickerDocument {
 #[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerPresentation {
+    /// Supplied only by a shell with these local actions available.
+    #[serde(default)]
+    pub offer_login: bool,
+    pub update_ready: Option<String>,
+    pub crash_report: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub document: Option<PickerDocument>,
     /// A file URL from the focused window on a native shortcut. Consumed

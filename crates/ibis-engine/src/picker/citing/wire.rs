@@ -160,7 +160,13 @@ impl Session {
                 .map(|b| b.2.clone())
                 .unwrap_or(Press::Cancel),
             PickerTouch::Filter { text } if text.len() <= 4096 => Press::Filter(text),
-            PickerTouch::Mark { id } if s.bindings.iter().any(|b| b.0 == id) => Press::Mark(id),
+            PickerTouch::Mark { id }
+                if s.bindings
+                    .iter()
+                    .any(|b| b.0 == id && !matches!(b.2, Press::Explain(_))) =>
+            {
+                Press::Mark(id)
+            }
             PickerTouch::Move { steps } if s.panel.is_none() => Press::Move(steps),
             PickerTouch::Row { row } if s.panel.is_none() => s
                 .rows
@@ -196,7 +202,7 @@ impl Session {
         format: &str,
         status: &[ibis_core::contract::picker::PickerStatus],
     ) -> PickerScene {
-        use KeyModifier::*;
+        use ibis_core::contract::picker::PickerActionId as Id;
         let screen = self.view();
         let s = &screen.shown;
         let language = self.language;
@@ -410,9 +416,9 @@ impl Session {
                         AllowAutomation => Press::Permission(PickerPermission::Automation),
                         AllowFileAccess => Press::Permission(PickerPermission::Files),
                         ReloadLibrary => Press::Command(ibis_core::contract::picker::PickerActionId::Reload),
-                        ChooseLibrary | LocateLibrary => {
-                            Press::Command(ibis_core::contract::picker::PickerActionId::ChooseLibrary)
-                        }
+                        OpenZotero => Press::Command(Id::OpenSource),
+                        LocateLibrary => Press::Command(Id::LocateLibrary),
+                        ChooseLibrary => Press::Command(Id::ChooseLibrary),
                         ChooseFormat if !self.fixed_style => Press::Formats(String::new()),
                         EditLocator | EditCitation => Press::OpenDetails(s.target.clone()?),
                         ClearSearch => Press::ClearSearch,
@@ -426,7 +432,26 @@ impl Session {
                         press,
                     ))
                 });
-                message(status.text.clone(), action.into_iter().collect());
+                let mut actions: Vec<_> = action.into_iter().collect();
+                if self.can_use_library {
+                    use PickerProblemKind::*;
+                    let repair = match status.cause {
+                        SettingsUnreadable => Some(("app-tray-settings", Id::Settings)),
+                        LibraryMissing => Some(("picker-native-settings-replace-library", Id::ChooseLibrary)),
+                        _ if status.fix == Some(OpenZotero) => Some((ReloadLibrary.label_id(), Id::Reload)),
+                        _ => None,
+                    };
+                    if let Some((label, id)) = repair {
+                        actions.push(button(
+                            &format!("repair-{id:?}"),
+                            say(label),
+                            vec![],
+                            None,
+                            Press::Command(id),
+                        ));
+                    }
+                }
+                message(status.text.clone(), actions);
             }
         }
         let unavailable = self
@@ -604,33 +629,34 @@ impl Session {
         if screen.citation.len() > 1 {
             crate::picker::delivery::label_several(&mut plan, screen.citation.len(), language);
         }
-        let title = if front.pane {
+        let practice = self.practice_words.is_some();
+        let desktop = !practice && self.choose.is_none() && !front.pane && front.editor.is_none();
+        let title = if practice {
+            say("picker-native-practice-confirm")
+        } else if self.choose.is_some() {
+            say("picker-native-use-references")
+        } else if front.pane {
             say("picker-pane-insert")
         } else {
             plan.title
         };
         let ready = s.offer.as_ref().and_then(|o| o.arrives.as_ref());
-        let primary = if crate::SYSTEM == ibis_core::destination::System::Macos {
-            Command
-        } else {
-            Control
-        };
         if self.panel.is_none() {
             let enter = button(
                 "cite",
                 title.clone(),
-                key("Return", vec![]),
+                self.controls.chords(Id::Deliver),
                 None,
                 Press::Cite(Way::Main),
             );
             if ready.is_some() {
                 main = Some(enter);
             }
-            if self.correction.is_none() && !front.pane && front.editor.is_none() && ready.is_some() {
+            if self.correction.is_none() && desktop && ready.is_some() {
                 button(
                     "copy",
                     say("picker-native-copy"),
-                    key("Return", vec![Alt]),
+                    self.controls.chords(Id::Copy),
                     None,
                     Press::Cite(Way::Copy),
                 );
@@ -638,19 +664,21 @@ impl Session {
             footer.push(button(
                 "add",
                 say("picker-details-add"),
-                key("Return", vec![Shift]),
+                self.controls.chords(Id::Toggle),
                 None,
                 Press::QuickAdd,
             ));
             if screen.can_undo {
-                button("undo", say("picker-undo"), key("z", vec![primary]), None, Press::Undo);
+                button(
+                    "undo",
+                    say("picker-undo"),
+                    self.controls.chords(Id::Undo),
+                    None,
+                    Press::Undo,
+                );
             }
             if screen.can_redo {
-                let keys = if crate::SYSTEM == ibis_core::destination::System::Windows {
-                    key("y", vec![primary])
-                } else {
-                    key("z", vec![Shift, primary])
-                };
+                let keys = self.controls.chords(Id::Redo);
                 button("redo", say("picker-native-redo"), keys, None, Press::Redo);
             }
             if s.added.len() > 1 {
@@ -667,19 +695,33 @@ impl Session {
                     Press::KeepOrder(!screen.keep_order),
                 ));
             }
+            let numbered = commands::command(Id::DeliverByNumber);
+            let mut numbers = ready.map(|_| self.controls.chords(numbered.id));
             for (row, place) in s.rows.iter().enumerate() {
                 let Some(at) = *place else { continue };
                 let on = Some(PickerSpot::Row { row });
                 let item = &s.picks[at].row.id;
-                let activate = (double_click && ready.is_some()).then(|| {
-                    button(
-                        "cite-row",
-                        title.clone(),
-                        vec![],
-                        on,
-                        Press::CiteRow(item.clone(), Way::Main),
-                    )
-                });
+                let context = |id| commands::Context {
+                    s: self,
+                    screen: &screen,
+                    id,
+                    ready: ready.is_some(),
+                    row: Some(at),
+                    shelf: None,
+                    page: None,
+                };
+                // Share the keys once, but bind each spot even when double click is disabled.
+                let activate = (numbered.bind)(&context(numbered.id))
+                    .map(|press| {
+                        button(
+                            numbered.existing.unwrap(),
+                            say(numbered.label),
+                            numbers.take().unwrap_or_default(),
+                            on,
+                            press,
+                        )
+                    })
+                    .filter(|_| double_click);
                 let toggle = if let Some(cite) = screen
                     .citation
                     .iter()
@@ -696,23 +738,14 @@ impl Session {
                     button("add-row", say("picker-details-add"), vec![], on, Press::AddRow(at))
                 };
                 let mut groups = vec![];
-                if !front.pane && front.editor.is_none() && !screen.searching {
+                if desktop && !screen.searching {
                     let paper = &s.picks[at].row;
                     let actions = commands::ALL
                         .iter()
                         .filter_map(|&id| {
                             let spec = commands::command(id);
                             let key = spec.row?;
-                            let context = commands::Context {
-                                s: self,
-                                screen: &screen,
-                                id,
-                                ready: ready.is_some(),
-                                row: Some(at),
-                                shelf: None,
-                                page: None,
-                            };
-                            Some(button(key, say(spec.label), vec![], on, (spec.bind)(&context)?))
+                            Some(button(key, say(spec.label), vec![], on, (spec.bind)(&context(id))?))
                         })
                         .collect();
                     groups.push(PickerButtonGroup {
@@ -770,7 +803,7 @@ impl Session {
                 let finish = button(
                     "finish-details",
                     say("picker-details-add"),
-                    key("Return", vec![Shift]),
+                    self.controls.chords(Id::Toggle),
                     None,
                     Press::FinishDetails(cite.token.clone()),
                 );
@@ -845,7 +878,7 @@ impl Session {
                 label: None,
                 buttons: actions,
             }];
-            if !front.pane && front.editor.is_none() && self.panel.is_none() && !screen.searching && problem.is_none() {
+            if desktop && self.panel.is_none() && !screen.searching && problem.is_none() {
                 let actions: Vec<_> = commands::ALL
                     .iter()
                     .filter_map(|&id| {
@@ -970,7 +1003,35 @@ impl Session {
             }
         });
         let hint = self.fact.as_ref().and_then(|fact| self.known.hint(fact, language));
-        let mut clue = if let Some(doc) = self.suggested_document() {
+        let mut clue = if let Some(words) = self.practice_words.as_deref() {
+            let key = say(if crate::SYSTEM == ibis_core::destination::System::Macos {
+                "picker-native-return"
+            } else {
+                "picker-native-enter"
+            });
+            let (title, detail) = if ready.is_some() {
+                (
+                    say("picker-native-practice-result"),
+                    crate::catalogue::say(language, "picker-sample-card-more", &[("key", &key)]),
+                )
+            } else {
+                (
+                    say("picker-sample-card-title"),
+                    crate::catalogue::say(language, "picker-sample-card-line", &[("words", words), ("key", &key)]),
+                )
+            };
+            Some(PickerClue {
+                title,
+                detail,
+                buttons: vec![button(
+                    "own-library",
+                    say("picker-use-own-library"),
+                    vec![],
+                    None,
+                    Press::UseOwnLibrary,
+                )],
+            })
+        } else if let Some(doc) = self.suggested_document() {
             let check = button(
                 "document-library",
                 say(if doc.file().is_some() {
@@ -1343,7 +1404,7 @@ impl Session {
                             let mut label = vec![hit.record["title"].as_str().unwrap_or_default().to_owned()];
                             label.extend(hit.grants.iter().map(|g| g.line(language)));
                             let press = if let Some(row) = &hit.held {
-                                label.push(self.library_name.as_deref().map_or_else(
+                                label.push(self.source.as_ref().map(|l| l.name.as_str()).map_or_else(
                                     || say("picker-online-held-unnamed"),
                                     |name| crate::catalogue::say(language, "picker-online-held", &[("library", name)]),
                                 ));
@@ -1397,7 +1458,7 @@ impl Session {
                 }
                 empty = Some(result);
             } else if !self.person.field.is_empty() && (rows.picks.is_empty() || rows.near) {
-                let name = self.library_name.as_deref();
+                let name = self.source.as_ref().map(|l| l.name.as_str());
                 let title = crate::catalogue::say(language, "picker-no-matches-for", &[("query", &screen.shown.words)]);
                 if self.save_entry
                     && let Some((query, disclosure)) = &rows.disclosure
@@ -1443,6 +1504,42 @@ impl Session {
                 None,
                 Press::OpenIdentifier(link),
             ));
+        }
+        if self.can_use_library
+            && self.person.field.is_empty()
+            && screen.sections.is_empty()
+            && self.person.draft.is_empty()
+        {
+            use ibis_core::contract::picker::PickerLibraryCondition::*;
+            let named = |id: &str, name: &str| crate::catalogue::say(language, id, &[("name", name)]);
+            let info = match self.source.as_ref() {
+                None if status.is_empty() => Some((
+                    say("picker-native-choose-to-search"),
+                    None,
+                    Some(("picker-choose-library-menu", Id::ChooseLibrary)),
+                )),
+                Some(lib) if lib.condition == Loading => Some((
+                    named("picker-native-library-loading", &lib.name),
+                    Some(say("picker-native-library-loading-hint")),
+                    None,
+                )),
+                Some(lib) if lib.condition == Ready && self.references == Some(0) => Some((
+                    named("library-empty-title", &lib.name),
+                    Some(say("setup-empty-line")),
+                    Some(("picker-add-reference", Id::AddReference)),
+                )),
+                _ => None,
+            };
+            if let Some((title, detail, action)) = info {
+                empty = Some(PickerNothing {
+                    title,
+                    detail,
+                    buttons: action
+                        .map(|(label, id)| button("library-action", say(label), vec![], None, Press::Command(id)))
+                        .into_iter()
+                        .collect(),
+                });
+            }
         }
         if let Some(miss) = &mut empty
             && self.lookup.is_none()
@@ -1681,7 +1778,9 @@ impl Session {
         if let Some(arrives) = ready
             && let Some(enter) = buttons.iter_mut().find(|b| b.id == "cite")
         {
-            enter.description = if arrives.live {
+            enter.description = if practice || self.choose.is_some() {
+                None
+            } else if arrives.live {
                 Some(say("picker-will-be-editable"))
             } else {
                 plan.recovery
@@ -1698,7 +1797,10 @@ impl Session {
             opening: self.opening,
             number: s.number,
             field: PickerFieldText {
-                prompt: say("picker-try-search"),
+                prompt: self.practice_words.as_deref().map_or_else(
+                    || say("picker-try-search"),
+                    |words| crate::catalogue::say(language, "welcome-type", &[("value", words)]),
+                ),
                 typed: s.typing,
                 set,
             },
@@ -1733,6 +1835,7 @@ impl Session {
             says,
             panel,
             buttons,
+            shortcuts: vec![],
             main,
             footer,
             stays: self.stays,
@@ -1740,7 +1843,8 @@ impl Session {
             tour_step: None,
             announcement: None,
         };
-        if self.panel.is_none() && self.review.is_none() && self.paper.is_none() && self.reading.is_none() {
+        if !practice && self.panel.is_none() && self.review.is_none() && self.paper.is_none() && self.reading.is_none()
+        {
             self.commands(&screen, &mut scene, &mut bindings);
         }
         if self.enable.is_some()
@@ -1766,6 +1870,13 @@ impl Session {
             bindings.retain(|binding| allowed(&binding.0));
             scene.footer.clear();
             scene.row_menus.clear();
+        }
+        if !front.pane && front.editor.is_none() {
+            self.shortcuts(
+                &mut scene,
+                &bindings,
+                ready.is_some_and(|a| a.action == ibis_core::contract::picker::DeliveryAction::Paste),
+            );
         }
         let before = self.screens.iter().rev().nth(1);
         let changed = before.is_none_or(|old| old.words != s.words || old.rows != s.rows || old.panel != s.panel);
@@ -1833,6 +1944,12 @@ impl Session {
             });
         }
         if let Some(shown) = self.screens.back_mut() {
+            // A shortcut on a dimmed button says why, just like its tooltip.
+            for button in &scene.buttons {
+                if let Some(why) = &button.off {
+                    bindings.push(Binding(button.id.clone(), None, Press::Explain(why.clone())));
+                }
+            }
             shown.bindings = bindings;
         }
         scene

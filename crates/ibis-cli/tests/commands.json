@@ -1934,12 +1934,13 @@
       "--help Help -h"
     ],
     "ibis show": [
-      "ArgGroup { id: \"location\", args: [\"at\", \"text\", \"page\"], required: false, requires: [], conflicts: [], multiple: false }",
+      "ArgGroup { id: \"location\", args: [\"at\", \"text\", \"page\", \"question\"], required: false, requires: [], conflicts: [], multiple: false }",
       "[KEY] Set conflicts=id required-unless=[\"id\"]",
       "--id <ID_JSON> Set",
       "--at <TIME> Set",
       "--text <WORDS> Set",
       "--page <N> Set",
+      "--question SetTrue default=false",
       "--file <PATH> Append",
       "--zotero-group <GROUP_ID> Append",
       "--source <NAME[=LIBRARY]> Append",

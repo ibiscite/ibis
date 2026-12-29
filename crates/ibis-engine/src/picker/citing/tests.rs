@@ -364,9 +364,39 @@ fn a_click_cites_the_row_it_hit() {
     over_an_app(&mut desk, |_| {});
     let screen = desk.search("vale");
     let other = screen.shown.picks[1].row.clone();
-    desk.press(Press::CiteRow(other.id.clone(), Way::Main));
+    desk.press(Press::CiteRow(1, Way::Main));
     assert_eq!(desk.orders.len(), 1);
     assert_eq!(desk.screen().citation[0].row.id, other.id);
+}
+
+#[test]
+fn numbered_delivery_requires_the_same_drawn_row_even_without_double_click() {
+    use ibis_core::contract::picking::{PickerSpot, PickerTouch};
+    let mut desk = Desk::new(LIBRARY);
+    over_an_app(&mut desk, |_| {});
+    desk.search("vale");
+    let drawn = desk.session.scene(None, false, "APA", &[]);
+    assert_eq!(drawn.buttons.iter().find(|b| b.id == "cite-row").unwrap().keys.len(), 9);
+    assert!(drawn.row_menus.iter().all(|m| m.activate.is_none()));
+    let touch = || PickerTouch::Button {
+        id: "cite-row".into(),
+        on: Some(PickerSpot::Row { row: 1 }),
+    };
+    let press = desk.session.resolve(drawn.number, touch());
+    assert!(matches!(press, Press::CiteRow(1, _)));
+    desk.search("census");
+    desk.press_on(drawn.number, press);
+    desk.settle();
+    assert!(desk.orders.is_empty());
+
+    let shown = desk.search("vale");
+    let expected = shown.shown.picks[1].row.id.clone();
+    let drawn = desk.session.scene(None, false, "APA", &[]);
+    let press = desk.session.resolve(drawn.number, touch());
+    desk.press_on(drawn.number, press);
+    let after = desk.settle();
+    assert_eq!(desk.orders.len(), 1);
+    assert_eq!(after.citation[0].row.id, expected);
 }
 
 /// The design allows 4 ms for a screen of a library of 50,000.
@@ -509,7 +539,12 @@ fn publishing_asks_about_the_exact_url_and_a_stale_yes_never_sends_it() {
 fn a_miss_names_the_library_and_never_offers_to_send_a_file_path() {
     let mut desk = Desk::new(LIBRARY);
     desk.session.online = true;
-    desk.session.library_name = Some("Test shelf".into());
+    desk.session.source = Some(ibis_core::contract::picker::PickerLibrary {
+        name: "Test shelf".into(),
+        kind: ibis_core::contract::LibraryKind::File,
+        condition: ibis_core::contract::picker::PickerLibraryCondition::Ready,
+        file: None,
+    });
     desk.search("/home/example/unlisted.pdf");
     let scene = desk.session.scene(None, false, "", &[]);
     let miss = scene.empty.unwrap();

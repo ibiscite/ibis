@@ -257,10 +257,7 @@ impl Session {
                     continue;
                 }
                 if let Some(button) = scene.buttons.iter_mut().find(|b| b.id == *key && b.keys.is_empty()) {
-                    button.keys = self.controls.keys.get(&id).map_or_else(
-                        || crate::keys::default_chords(id, crate::SYSTEM),
-                        |keys| keys.iter().map(crate::keys::Binding::chord).collect(),
-                    );
+                    button.keys = self.controls.chords(id);
                 }
                 continue;
             }
@@ -273,7 +270,17 @@ impl Session {
                 shelf: None,
                 page: page_number,
             };
-            let press = (spec.bind)(&context);
+            // Reuse the exact proposal behind a drawn button. In particular a
+            // lookup carries the recipient and query token shown on that miss.
+            let press = spec
+                .existing
+                .and_then(|key| {
+                    bindings
+                        .iter()
+                        .find(|b| b.0 == key && b.1.is_none())
+                        .map(|b| b.2.clone())
+                })
+                .or_else(|| (spec.bind)(&context));
             if press.is_none() && spec.off.is_none() {
                 continue;
             }
@@ -289,6 +296,11 @@ impl Session {
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("cmd-{id:?}"));
             let mut label = say(spec.label);
+            if id == OpenSource
+                && let Some(source) = &self.source
+            {
+                label = crate::catalogue::say(self.language, "picker-open-named-source", &[("name", &source.name)]);
+            }
             if id == OpenAtPage
                 && let Some(page) = page_number
             {
@@ -320,10 +332,7 @@ impl Session {
                 label.push_str(" · ");
                 label.push_str(value);
             }
-            let keys = self.controls.keys.get(&id).map_or_else(
-                || crate::keys::default_chords(id, crate::SYSTEM),
-                |keys| keys.iter().map(crate::keys::Binding::chord).collect(),
-            );
+            let keys = self.controls.chords(id);
             let enabled = press.is_some();
             if let Some(button) = scene.buttons.iter_mut().find(|b| b.id == key) {
                 button.keys = keys;

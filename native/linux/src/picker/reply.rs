@@ -375,6 +375,9 @@ impl Picker {
                     .get()
                     .then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
                 let (view, trailing) = reference_row(row, mark, icon, mark.is_some());
+                if menu.is_some() {
+                    add_keycap(&view);
+                }
                 if mark.is_some() {
                     let check = gtk::Image::from_icon_name("object-select-symbolic");
                     check.add_css_class("accent");
@@ -423,6 +426,9 @@ impl Picker {
             self.results.invalidate_headers();
         }
         let selected = scene.marked.and_then(|i| self.results.row_at_index(i as i32));
+        if self.numbering.get() {
+            self.queue_fit_rows();
+        }
         if self.results.selected_row() == selected && old.is_some_and(|s| s.marked == scene.marked) {
             return;
         }
@@ -454,6 +460,12 @@ impl Picker {
     fn draw_notice(self: &Rc<Self>, scene: &PickerScene) {
         clear(&self.notice);
         if let Some(say) = scene.says.first() {
+            if say.kind == PickerSayKind::Offer {
+                self.press(
+                    Drawn::new(scene, self.clipboard_changes.get()),
+                    PickerTouch::Shown { say: say.id },
+                );
+            }
             let line = bar();
             line.add_css_class("ibis-action-row");
             let text = label(&say.text);
@@ -615,11 +627,13 @@ impl Picker {
             if let Some(picker) = weak.upgrade()
                 && let Some(at) = down.take().or_else(|| picker.drawn())
             {
+                let id = button.widget_name().to_string();
+                picker.press(at, PickerTouch::Button { id: id.clone(), on });
                 picker.press(
                     at,
-                    PickerTouch::Button {
-                        id: button.widget_name().into(),
-                        on,
+                    PickerTouch::Used {
+                        button: Some(id),
+                        mouse: true,
                     },
                 );
             }
@@ -745,7 +759,7 @@ pub(super) fn same_menu(old: &PickerScene, scene: &PickerScene, groups: &[Picker
     same_buttons(old, scene, groups.iter().flat_map(|g| &g.buttons))
 }
 
-fn row_menu(scene: &PickerScene, index: usize) -> Option<&PickerRowMenuPlace> {
+pub(super) fn row_menu(scene: &PickerScene, index: usize) -> Option<&PickerRowMenuPlace> {
     scene.row_menus.iter().find(|menu| menu.rows.contains(&index))
 }
 

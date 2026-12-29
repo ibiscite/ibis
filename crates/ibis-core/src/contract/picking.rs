@@ -242,6 +242,9 @@ pub struct PickerScene {
     /// Every button there is, also those only a key presses. All other places name
     /// one by its `id`, and a key pressed anywhere in the window is looked up here.
     pub buttons: Vec<PickerButton>,
+    /// The shortcuts that work on this screen, grouped for keyboard help.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shortcuts: Vec<PickerShortcutGroup>,
     /// The one accented button, at the end of the footer.
     pub main: Option<String>,
     /// The other buttons of the footer, in order.
@@ -252,6 +255,19 @@ pub struct PickerScene {
     pub tour_step: Option<String>,
     /// For a screen reader. Speak it once.
     pub announcement: Option<PickerAnnouncement>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerShortcutGroup {
+    pub title: String,
+    pub items: Vec<PickerShortcut>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerShortcut {
+    pub label: String,
+    /// Display only. A range like 1–9 stands for several numbered buttons.
+    pub keys: Vec<PickerKeyChord>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -458,6 +474,14 @@ pub struct PickerTaskNews {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "task", rename_all = "kebab-case")]
 pub enum PickerTask {
+    EnableLogin {},
+    /// Only this staged version may restart and only this local report may be copied.
+    RestartUpdate {
+        version: String,
+    },
+    CopyCrashReport {
+        written: u64,
+    },
     Chosen {
         works: Vec<PickedWork>,
     },
@@ -479,6 +503,8 @@ pub enum PickerTask {
         page: String,
     },
     ChooseLibrary {},
+    /// Ask for the moved library file, starting in its former folder.
+    LocateLibrary {},
     CheckDocument {},
     /// A command for the Word document the picker opened over.
     Word {
@@ -486,9 +512,11 @@ pub enum PickerTask {
         format: Option<String>,
     },
     Help {},
+    /// From sample practice, take Welcome to its Library step.
+    UseOwnLibrary {},
     PracticeComplete {
         citation: String,
-        items: Vec<ItemRef>,
+        items: Vec<super::CitationItem>,
     },
     Deliver {
         delivery: Box<PickerHandOver>,

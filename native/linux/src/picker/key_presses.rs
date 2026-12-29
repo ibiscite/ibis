@@ -14,6 +14,12 @@ impl Picker {
             let Some(picker) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
+            picker.hold_numbers(
+                !picker.composing.get()
+                    && !picker.row_menu_open.get()
+                    && (mods & gtk::accelerator_get_default_mod_mask()).is_empty()
+                    && matches!(key, gdk::Key::Alt_L | gdk::Key::Alt_R),
+            );
             if picker
                 .search
                 .root()
@@ -29,8 +35,11 @@ impl Picker {
             picker.key(key, code, mods)
         });
         let weak = Rc::downgrade(self);
-        keys.connect_key_released(move |_, _, code, _| {
+        keys.connect_key_released(move |_, key, code, _| {
             if let Some(picker) = weak.upgrade() {
+                if matches!(key, gdk::Key::Alt_L | gdk::Key::Alt_R) {
+                    picker.hold_numbers(false);
+                }
                 picker.held.borrow_mut().remove(&code);
             }
         });
@@ -165,9 +174,46 @@ impl Picker {
                 self.filter.grab_focus_without_selecting();
             }
         }
+        let at = Drawn::new(scene, self.clipboard_changes.get());
+        let used = |button| {
+            self.press(
+                at,
+                PickerTouch::Used {
+                    button: Some(button),
+                    mouse: false,
+                },
+            )
+        };
         let what = if let Some(shortcut) = shortcut(scene, key, mods, repeat) {
             match shortcut {
                 Shortcut::Consume => return Stop,
+                Shortcut::Row(index) => {
+                    let Some(row) = self.numbered_rows(scene).nth(index) else {
+                        return Stop;
+                    };
+                    PickerTouch::Button {
+                        id: "cite-row".into(),
+                        on: Some(PickerSpot::Row {
+                            row: row.index() as usize,
+                        }),
+                    }
+                }
+                Shortcut::Press(PickerTouch::Button { id, .. }) if id == "focus-footer" => {
+                    return if searching && self.footer.child_focus(gtk::DirectionType::TabForward) {
+                        used(id);
+                        Stop
+                    } else {
+                        Proceed
+                    };
+                }
+                Shortcut::Press(PickerTouch::Button { id, .. }) if id == "row-menu" => {
+                    if let Some(row) = scene.marked.and_then(|i| self.results.row_at_index(i as i32)) {
+                        self.reveal_row(&row);
+                        panels::row_popup(&row, f64::from(row.width() / 2), f64::from(row.height() / 2));
+                        used(id);
+                    }
+                    return Stop;
+                }
                 Shortcut::Press(what) => what,
             }
         } else if mods.is_empty() && searching {
@@ -186,21 +232,82 @@ impl Picker {
         } else {
             return Proceed;
         };
-        self.press(Drawn::new(scene, self.clipboard_changes.get()), what);
+        let button = match &what {
+            PickerTouch::Button { id, .. } if !mods.is_empty() || !(key == gdk::Key::Escape || is_return(key)) => {
+                Some(id.clone())
+            }
+            _ => None,
+        };
+        self.press(at, what);
+        if let Some(button) = button {
+            used(button);
+        }
         Stop
     }
 
     fn page_steps(&self) -> i32 {
-        let height = self.list.height() as f32;
+        self.visible_rows().count().max(1) as i32
+    }
+
+    fn visible_rows(&self) -> impl Iterator<Item = gtk::ListBoxRow> {
+        let body = self.list.ancestor(gtk::ScrolledWindow::static_type());
         std::iter::successors(self.results.first_child(), gtk::Widget::next_sibling)
-            .filter(|row| {
-                row.is::<gtk::ListBoxRow>()
-                    && row
-                        .compute_bounds(&self.list)
-                        .is_some_and(|r| r.y() >= -1. && r.y() + r.height() <= height + 1.)
+            .filter_map(|row| row.downcast::<gtk::ListBoxRow>().ok())
+            .filter(move |row| {
+                let inside = |view: &gtk::Widget| {
+                    row.compute_bounds(view)
+                        .is_some_and(|r| r.y() >= 0. && r.y() + r.height() <= view.height() as f32)
+                };
+                row.is_mapped()
+                    && row.height() > 0
+                    && inside(self.list.upcast_ref())
+                    && body.as_ref().is_none_or(inside)
             })
-            .count()
-            .max(1) as i32
+    }
+
+    // The keys and the labels count the same fully visible references, skipping commands.
+    fn numbered_rows(&self, scene: &PickerScene) -> impl Iterator<Item = gtk::ListBoxRow> {
+        self.visible_rows().filter(move |row| {
+            self.opening.get() == Some(scene.opening)
+                && self.typed.get() == scene.field.typed
+                && !scene.searching
+                && scene.panel.is_none()
+                && reply::row_menu(scene, row.index() as usize).is_some()
+        })
+    }
+
+    pub(super) fn hold_numbers(&self, held: bool) {
+        if self.numbering.replace(held) != held {
+            self.refresh_numbers();
+        }
+    }
+
+    pub(super) fn refresh_numbers(&self) {
+        let drawn = self.scene.borrow();
+        let mut numbered = Vec::new();
+        if self.numbering.get()
+            && let Some(scene) = drawn.as_deref()
+            && let Some(button) = scene.buttons.iter().find(|b| b.id == "cite-row")
+        {
+            numbered.extend(self.numbered_rows(scene).zip(&button.keys));
+        }
+        for row in std::iter::successors(self.results.first_child(), gtk::Widget::next_sibling)
+            .filter_map(|row| row.downcast::<gtk::ListBoxRow>().ok())
+        {
+            let Some(label) = row
+                .child()
+                .and_downcast::<gtk::Overlay>()
+                .and_then(|overlay| overlay.last_child())
+                .and_downcast::<gtk::Label>()
+            else {
+                continue;
+            };
+            let chord = numbered.iter().find(|(shown, _)| shown == &row);
+            if let Some((_, key)) = chord {
+                label.set_text(&keys::shown(key));
+            }
+            label.set_visible(chord.is_some());
+        }
     }
 
     pub(super) fn accept_drop(self: &Rc<Self>, window: &adw::ApplicationWindow) {
@@ -244,14 +351,16 @@ impl Picker {
         // GNOME's own shortcuts dialog, with its search, in the Shortcuts page's groups.
         let dialog = adw::ShortcutsDialog::new();
         if let Some(scene) = self.scene.borrow().as_deref() {
-            let section = adw::ShortcutsSection::new(Some(&word("picker-native-app")));
-            for button in &scene.buttons {
-                let keys: Vec<_> = button.keys.iter().filter_map(keys::accelerator).collect();
-                if !keys.is_empty() {
-                    section.add(adw::ShortcutsItem::new(&button.label, &keys.join(" ")));
+            for group in &scene.shortcuts {
+                let section = adw::ShortcutsSection::new(Some(&group.title));
+                for item in &group.items {
+                    let keys: Vec<_> = item.keys.iter().filter_map(keys::accelerator).collect();
+                    if !keys.is_empty() {
+                        section.add(adw::ShortcutsItem::new(&item.label, &keys.join(" ")));
+                    }
                 }
+                dialog.add(section);
             }
-            dialog.add(section);
         }
         for group in &page.groups {
             let section = adw::ShortcutsSection::new(group.title.map(text).as_deref());
@@ -279,6 +388,7 @@ impl Picker {
 
 pub(super) enum Shortcut {
     Consume,
+    Row(usize),
     Press(PickerTouch),
 }
 
@@ -287,12 +397,15 @@ pub(super) fn shortcut(scene: &PickerScene, key: gdk::Key, mods: gdk::ModifierTy
         return Some(Shortcut::Consume);
     }
     let binding = Binding::parse(&keys::binding(key, mods))?;
-    let button = scene
+    let (button, index) = scene
         .buttons
         .iter()
-        .find(|b| b.keys.iter().any(|k| Binding::from(k) == binding))?;
+        .find_map(|b| b.keys.iter().position(|k| Binding::from(k) == binding).map(|n| (b, n)))?;
     if repeat && !button.repeats {
         return Some(Shortcut::Consume);
+    }
+    if button.id == "cite-row" {
+        return Some(Shortcut::Row(index));
     }
     Some(Shortcut::Press(PickerTouch::Button {
         id: button.id.clone(),

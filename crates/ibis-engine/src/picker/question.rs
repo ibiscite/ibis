@@ -3,7 +3,7 @@ use ibis_core::citable::CitableFields;
 use ibis_core::contract::{Language, Record};
 use ibis_core::summary::RecordSummary;
 
-pub(in crate::picker) fn question(record: &Record, language: Language) -> Option<String> {
+pub fn question(record: &Record, language: Language) -> Option<String> {
     let fields = CitableFields::for_shared_file(
         ["title", "author", "issued", "container-title", "publisher"]
             .into_iter()
