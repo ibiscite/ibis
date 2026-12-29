@@ -371,62 +371,50 @@ impl Picker {
             if let Some(view) = self.results.row_at_index(place as i32) {
                 self.results.remove(&view);
             }
-            let view = if row.command.is_some() {
-                command_row(row)
-            } else {
-                let icon = self
-                    .show_item_type
-                    .get()
-                    .then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
-                let (view, trailing) = reference_row(row, mark, icon, mark.is_some());
-                if menu.is_some() {
-                    add_keycap(&view);
+            let icon = self
+                .show_item_type
+                .get()
+                .then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
+            let (view, trailing) = reference_row(row, mark, icon, mark.is_some());
+            if menu.is_some() {
+                add_keycap(&view);
+            }
+            if mark.is_some() {
+                let check = gtk::Image::from_icon_name("object-select-symbolic");
+                check.add_css_class("accent");
+                check.set_tooltip_text(Some(&word("picker-native-cited")));
+                trailing.append(&check);
+            }
+            if let Some(menu) = menu.filter(|m| !m.inline.is_empty()) {
+                let actions = bar();
+                actions.add_css_class("ibis-row-actions");
+                if let Some(title) = &menu.drag_file {
+                    let handle = gtk::Button::from_icon_name("mail-attachment-symbolic");
+                    handle.add_css_class("flat");
+                    handle.set_focusable(false);
+                    handle.set_tooltip_text(Some(title));
+                    handle.update_property(&[gtk::accessible::Property::Label(title)]);
+                    self.bind_drag(&handle, Some(place));
+                    actions.append(&handle);
                 }
-                if mark.is_some() {
-                    let check = gtk::Image::from_icon_name("object-select-symbolic");
-                    check.add_css_class("accent");
-                    check.set_tooltip_text(Some(&word("picker-native-cited")));
-                    trailing.append(&check);
-                }
-                if let Some(menu) = menu.filter(|m| !m.inline.is_empty()) {
-                    let actions = bar();
-                    actions.add_css_class("ibis-row-actions");
-                    if let Some(title) = &menu.drag_file {
-                        let handle = gtk::Button::from_icon_name("mail-attachment-symbolic");
-                        handle.add_css_class("flat");
-                        handle.set_focusable(false);
-                        handle.set_tooltip_text(Some(title));
-                        handle.update_property(&[gtk::accessible::Property::Label(title)]);
-                        self.bind_drag(&handle, Some(place));
-                        actions.append(&handle);
-                    }
-                    for id in &menu.inline {
-                        if let Some(button) = self.button(scene, id, Some(on)) {
-                            button.set_focusable(false);
-                            button.add_css_class("flat");
-                            let icon = scene
-                                .buttons
-                                .iter()
-                                .find(|b| &b.id == id)
-                                .and_then(|b| b.symbol.as_deref())
-                                .or_else(|| {
-                                    (menu.toggle.as_ref() == Some(id)).then_some(if mark.is_some() {
-                                        "list-remove-symbolic"
-                                    } else {
-                                        "list-add-symbolic"
-                                    })
-                                });
-                            if let Some(icon) = icon {
-                                button.set_icon_name(icon);
-                                button.add_css_class("circular");
-                            }
-                            actions.append(&button);
+                for id in &menu.inline {
+                    if let Some(button) = self.button(scene, id, Some(on)) {
+                        button.set_focusable(false);
+                        button.add_css_class("flat");
+                        let icon = scene
+                            .buttons
+                            .iter()
+                            .find(|b| &b.id == id)
+                            .and_then(|b| b.symbol.as_deref());
+                        if let Some(icon) = icon {
+                            button.set_icon_name(icon);
+                            button.add_css_class("circular");
                         }
+                        actions.append(&button);
                     }
-                    trailing.append(&actions);
                 }
-                view
-            };
+                trailing.append(&actions);
+            }
             view.set_focusable(false);
             view.set_activatable(false);
             if let Some(menu) = menu.filter(|m| !m.groups.is_empty()) {
@@ -489,11 +477,7 @@ impl Picker {
                 text.add_css_class("error")
             }
             line.append(&text);
-            for id in say.buttons.iter().chain(&say.close) {
-                if let Some(button) = self.button(scene, id, None) {
-                    line.append(&button);
-                }
-            }
+            self.actions(scene, &line, say.buttons.iter().chain(&say.close));
             if say.close.is_some() {
                 let weak = Rc::downgrade(self);
                 let at = Drawn::new(scene, self.clipboard_changes.get());
@@ -583,7 +567,12 @@ impl Picker {
         }
     }
 
-    pub(super) fn actions(self: &Rc<Self>, scene: &PickerScene, line: &gtk::Box, ids: &[String]) {
+    pub(super) fn actions<'a>(
+        self: &Rc<Self>,
+        scene: &PickerScene,
+        line: &gtk::Box,
+        ids: impl IntoIterator<Item = &'a String>,
+    ) {
         for id in ids {
             if let Some(button) = self.button(scene, id, None) {
                 line.append(&button);
@@ -721,9 +710,10 @@ fn paint_button(button: &gtk::Button, scene: &PickerScene, data: &PickerButton) 
             .or(data.description.as_deref())
             .or(Some(&data.label)),
     );
-    button.remove_css_class("dim-label");
     if data.off.is_some() {
         button.add_css_class("dim-label");
+    } else {
+        button.remove_css_class("dim-label");
     }
 }
 
@@ -818,7 +808,7 @@ fn row_header(scene: &PickerScene, mut index: usize) -> Option<gtk::Box> {
         if index == 0 && section.heading {
             let line = bar();
             line.set_margin_end(design::GAP_GROUP);
-            let title = section_header(section.kind, section.title.as_deref().or(section.word.as_deref()));
+            let title = section_header(section.title.as_deref().or(section.word.as_deref())?);
             title.set_hexpand(true);
             title.set_ellipsize(pango::EllipsizeMode::End);
             line.append(&title);

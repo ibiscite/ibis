@@ -1323,15 +1323,20 @@ fn replacing_one_work_in_a_group_preserves_the_other_but_not_the_old_page() {
     assert_eq!(citation_text(&original), Some("[see @atlas, p. 3; @tide]"));
 }
 
-#[test]
-fn reading_a_pdf_stages_the_reviewed_page_once_and_never_delivers_on_its_own() {
-    let rig = Switching::new();
+fn reader(rig: &Switching) -> Switcher<'_> {
     let mut p = rig.picker();
     rig.file("first.pdf", "%PDF-1.7\nfirst");
     p.choose(&rig.file(
         "reader.bib",
         "@book{vale,title={Imaginary lanterns},file={:first.pdf:PDF}}",
     ));
+    p
+}
+
+#[test]
+fn reading_a_pdf_stages_the_reviewed_page_once_and_never_delivers_on_its_own() {
+    let rig = Switching::new();
+    let mut p = reader(&rig);
     let open = p.open(false);
     let scene = p.search(open, 1, "lanterns, p. 14");
     let (_, task) = p.task(&scene, row("read-paper", 0), 1);
@@ -1406,12 +1411,7 @@ fn a_reader_clue_only_carries_a_printed_label_and_must_still_name_the_opened_fil
         (None, Some("58"), Some("58"), false),
     ] {
         let rig = Switching::new();
-        let mut p = rig.picker();
-        rig.file("first.pdf", "%PDF-1.7\nfirst");
-        p.choose(&rig.file(
-            "reader.bib",
-            "@book{vale,title={Imaginary lanterns},file={:first.pdf:PDF}}",
-        ));
+        let mut p = reader(&rig);
         p.open(false);
         let first = p.scene();
         let target = PreviewTarget::Item {

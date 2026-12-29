@@ -38,15 +38,13 @@ use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryId, PasteUncertainty, PickerAnnouncement, PickerForm,
-    PickerLibraryCondition, PickerOpenResult, PickerReaderPage, PickerResultAnnouncement, PickerSectionKind,
-    TrayLibraryCommand,
+    PickerLibraryCondition, PickerOpenResult, PickerReaderPage, PickerResultAnnouncement, TrayLibraryCommand,
 };
 use ibis_core::contract::picking::*;
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsChangeRequest as Change,
     SettingsResult, TextSize,
 };
-use ibis_core::contract::system_actions::RecentAction;
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};

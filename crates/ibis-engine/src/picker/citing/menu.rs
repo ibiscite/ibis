@@ -291,10 +291,7 @@ impl Session {
                 Some(Press::Command(LargerPicker)) => Some(scene.size == PickerSize::Large),
                 _ => None,
             };
-            let key = spec
-                .existing
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("cmd-{id:?}"));
+            let key = spec.button_id();
             let mut label = say(spec.label);
             if id == OpenSource
                 && let Some(source) = &self.source

@@ -28,7 +28,7 @@ mod wire;
 use super::connection::document::Manuscript;
 use ibis_core::contract::settings::TextSize;
 use menu::Menu;
-pub(in crate::picker) use wire::button;
+pub(in crate::picker) use wire::{button, notice};
 
 use delivery::{Delivery, Front, Order, Outcome, Way};
 use draft::{Draft, Edit, Item};
@@ -1828,16 +1828,18 @@ impl Session {
         out.push(Out::Save(self.person.draft.kept()));
     }
 
-    /// The screen as it is now. A press can name it from here on.
-    pub(super) fn view(&mut self) -> Arc<Screen> {
+    fn view(&self) -> Screen {
         let mut screen = self.screen(self.next_screen);
         screen.arrange(self.screens.back());
-        let screen = Arc::new(screen);
+        screen
+    }
+
+    /// A press can name a drawing only after its buttons and their meanings agree.
+    fn remember(&mut self, shown: Shown) {
         self.next_screen += 1;
         if self.screens.len() == SCREENS {
             self.screens.pop_front();
         }
-        self.screens.push_back(screen.shown.clone());
-        screen
+        self.screens.push_back(shown);
     }
 }

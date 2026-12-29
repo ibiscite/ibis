@@ -100,13 +100,18 @@ fn row_keeps_the_literal_date_in_its_byline_and_tooltip() {
     assert_eq!(byline.text(), format!("Imani Vale · {date}"));
     assert!(row.tooltip_text().is_some_and(|text| text.contains(date)));
     assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));
+}
 
-    let mut command = reference;
-    command.full_byline = word("picker-native-select-reference");
-    command.bylines = vec![command.full_byline.clone()];
-    let disabled = command_row(&command);
-    assert!(disabled.tooltip_text().is_none());
-    command.title = "Reload Library".into();
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn command_buttons_show_the_assigned_shortcut() {
+    let PickerWindow { window, picker } = window("PickerKeys");
+    let mut drawn = scene(1, 0);
+    let why = word("picker-native-select-reference");
+    drawn.buttons[0].off = Some(why.clone());
+    let disabled = picker.button(&drawn, "Send", None).unwrap();
+    assert_eq!(disabled.tooltip_text().as_deref(), Some(why.as_str()));
+    drawn.buttons[0].off = None;
     for (binding, label) in [
         ("Escape", "Escape"),
         ("Control+Shift+f", "Shift+Ctrl+F"),
@@ -115,13 +120,13 @@ fn row_keeps_the_literal_date_in_its_byline_and_tooltip() {
         ("Control+,", "Ctrl+,"),
         ("Control++", "Ctrl++"),
     ] {
-        command.bylines = vec![binding.into()];
-        command.full_byline = binding.into();
-        let row = command_row(&command);
+        drawn.buttons[0].keys = vec![Binding::parse(binding).unwrap().chord()];
+        let row = picker.button(&drawn, "Send", None).unwrap();
         let shortcut = row.child().unwrap().last_child().and_downcast::<gtk::Label>().unwrap();
         assert_eq!(shortcut.text(), label);
         assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));
     }
+    window.destroy();
 }
 
 fn scene(number: u64, count: usize) -> PickerScene {
@@ -154,7 +159,7 @@ fn scene(number: u64, count: usize) -> PickerScene {
             word: None,
             more: None,
             title: None,
-            kind: PickerSectionKind::Best,
+            kind: ibis_core::contract::picker::PickerSectionKind::Best,
             heading: false,
             rows: vec![invented_row("2026"); count],
         }],
@@ -205,14 +210,31 @@ fn settle() {
     wait.run();
 }
 
-fn window(name: &str) -> PickerWindow {
+pub(super) fn new_window(id: &str) -> PickerWindow {
     adw::init().unwrap();
     let app = adw::Application::builder()
-        .application_id(format!("org.ibiscite.Test.{name}"))
+        .application_id(id)
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.register(gio::Cancellable::NONE).unwrap();
-    let window = Picker::new_window(&app, None);
+    Picker::new_window(&app, None)
+}
+
+fn recording(
+    name: &str,
+) -> (
+    adw::ApplicationWindow,
+    Rc<Picker>,
+    tokio::sync::mpsc::UnboundedReceiver<Message>,
+) {
+    let PickerWindow { window, picker } = window(name);
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    (window, picker, rx)
+}
+
+fn window(name: &str) -> PickerWindow {
+    let window = new_window(&format!("org.ibiscite.Test.{name}"));
     window.picker.opening.set(Some(8));
     window
 }
@@ -220,9 +242,7 @@ fn window(name: &str) -> PickerWindow {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn a_click_finishing_after_a_redraw_names_its_own_scene() {
-    let PickerWindow { window, picker } = window("PickerClick");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    picker.sender.replace(Some(tx));
+    let (window, picker, mut rx) = recording("PickerClick");
     picker.draw(Arc::new(scene(1, 1)));
     window.present();
     settle();
@@ -320,9 +340,7 @@ fn a_click_finishing_after_a_redraw_names_its_own_scene() {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn dragging_from_the_list_and_citation_uses_the_drawing_at_pointer_down() {
-    let PickerWindow { window, picker } = window("PickerDrag");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    picker.sender.replace(Some(tx));
+    let (window, picker, mut rx) = recording("PickerDrag");
     picker.draw(Arc::new(scene(1, 2)));
     window.present();
     settle();
@@ -379,9 +397,7 @@ fn dragging_from_the_list_and_citation_uses_the_drawing_at_pointer_down() {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn a_reader_page_goes_once_to_the_first_ready_drawing_of_its_own_opening() {
-    let PickerWindow { window, picker } = window("PickerReader");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    picker.sender.replace(Some(tx));
+    let (window, picker, mut rx) = recording("PickerReader");
     picker.draw(Arc::new(scene(6, 1)));
     window.present();
     settle();
@@ -425,9 +441,7 @@ fn a_reader_page_goes_once_to_the_first_ready_drawing_of_its_own_opening() {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn typing_and_preedit_survive_a_late_field_assignment() {
-    let PickerWindow { window, picker } = window("PickerPreedit");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    picker.sender.replace(Some(tx));
+    let (window, picker, mut rx) = recording("PickerPreedit");
     let show = |number, after, id| {
         let mut scene = scene(number, 1);
         scene.field.set = Some(PickerSetText {
@@ -599,14 +613,17 @@ fn return_variants_use_the_drawn_buttons_once_even_if_marked_repeatable() {
         (gdk::ModifierType::ALT_MASK, "Take"),
     ] {
         for key in [gdk::Key::Return, gdk::Key::KP_Enter] {
-            let Some(Shortcut::Press(what)) = shortcut(&first, key, mods, false) else {
+            let Some(Shortcut::Button(button)) = shortcut(&first, key, mods, false) else {
                 panic!("missing button")
             };
             let mut redraw = scene(8, 1);
             redraw.buttons.clear();
             assert!(matches!(shortcut(&redraw, key, mods, true), Some(Shortcut::Consume)));
             assert_eq!(
-                at.press(what),
+                at.press(PickerTouch::Button {
+                    id: button.into(),
+                    on: None
+                }),
                 PickerPress {
                     opening: 8,
                     scene: 7,
@@ -624,9 +641,7 @@ fn return_variants_use_the_drawn_buttons_once_even_if_marked_repeatable() {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn a_repeated_task_closes_only_once_and_answers_once() {
-    let PickerWindow { window, picker } = window("PickerTask");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    picker.sender.replace(Some(tx));
+    let (window, picker, mut rx) = recording("PickerTask");
     picker.draw(Arc::new(scene(1, 1)));
     let task = PickerTaskNews {
         opening: 8,
@@ -648,9 +663,7 @@ fn a_repeated_task_closes_only_once_and_answers_once() {
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
 fn quick_look_owns_return_and_closes_with_the_picker() {
-    let PickerWindow { window, picker } = window("PickerQuickLook");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    picker.sender.replace(Some(tx));
+    let (window, picker, mut rx) = recording("PickerQuickLook");
     picker.draw(Arc::new(scene(1, 1)));
     window.present();
     let row = invented_row("2026");
@@ -699,9 +712,7 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
         citation::LocatorTerm,
         picker::{PickerDetailControl, PickerDetails, PickerLocator},
     };
-    let PickerWindow { window, picker } = window("PickerReorder");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    picker.sender.replace(Some(tx));
+    let (window, picker, mut rx) = recording("PickerReorder");
     let paper = invented_row("2026");
     let occurrence = |id: &str| PickerReference {
         id: id.to_owned(),
@@ -858,9 +869,7 @@ fn focus_x11(window: &impl IsA<gtk::Window>) {
 #[gtk::test]
 #[ignore = "requires a disposable X11 display"]
 fn a_pinned_picker_cannot_paste_after_a_tab_switch() {
-    let PickerWindow { window, picker } = window("PickerTabs");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    picker.sender.replace(Some(tx));
+    let (window, picker, mut rx) = recording("PickerTabs");
     picker.delivery.enabled.set(true);
     let editor = gtk::Window::new();
     let tabs = gtk::Notebook::new();
@@ -924,9 +933,7 @@ fn a_pinned_picker_cannot_paste_after_a_tab_switch() {
 #[gtk::test]
 #[ignore = "requires a disposable X11 display"]
 fn unicode_return_and_escape_belong_to_the_input_method() {
-    let PickerWindow { window, picker } = window("PickerUnicode");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    picker.sender.replace(Some(tx));
+    let (window, picker, mut rx) = recording("PickerUnicode");
     let mut shown = scene(1, 1);
     let mut escape = shown.buttons[0].clone();
     escape.id = "Close".into();
