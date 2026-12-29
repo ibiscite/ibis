@@ -139,6 +139,7 @@ on run argv
     if nowCode is not expect or nowText is not txt then return "changed"
   end considering
   tell application "Microsoft Word"
+    if name of active document is not docName then return "changed"
     set content of field code of ${ref} to code
     set r to result range of ${ref}
     set base to start of content of r
@@ -158,13 +159,32 @@ on run argv
     repeat with s in spanList
       if (length of s) > 0 then
         set {a, b, flags} to text items of (contents of s)
-        set segmentRange to set range r start (base + a) end (base + b)
-        if flags contains "i" then set italic of font object of segmentRange to true
-        if flags contains "b" then set bold of font object of segmentRange to true
-        if flags contains "c" then set small caps of font object of segmentRange to true
-        if flags contains "u" then set underline of font object of segmentRange to underline single
-        if flags contains "p" then set superscript of font object of segmentRange to true
-        if flags contains "s" then set subscript of font object of segmentRange to true
+        set j to a as integer
+        set stopAt to b as integer
+        repeat while j < stopAt
+          if story type of r is main text story then
+            set segmentRange to create range d start (base + j) end (base + stopAt)
+            set j to stopAt
+          else
+            -- A note range made with set range loses its story. Use whole
+            -- words where they fit, including any trailing space Word counts.
+            set segmentRange to character (j + 1) of r
+            set part to word 1 of segmentRange
+            set nextOffset to (end of content of part) - base
+            if nextOffset > j and nextOffset ≤ stopAt and (start of content of part) is (base + j) then
+              set segmentRange to part
+              set j to nextOffset
+            else
+              set j to j + 1
+            end if
+          end if
+          if flags contains "i" then set italic of font object of segmentRange to true
+          if flags contains "b" then set bold of font object of segmentRange to true
+          if flags contains "c" then set small caps of font object of segmentRange to true
+          if flags contains "u" then set underline of font object of segmentRange to underline single
+          if flags contains "p" then set superscript of font object of segmentRange to true
+          if flags contains "s" then set subscript of font object of segmentRange to true
+        end repeat
       end if
     end repeat
   end tell

@@ -417,7 +417,7 @@ fn edit(
     #[cfg(target_os = "macos")]
     if name == "insert" {
         word = word.and_then(|mut word| {
-            word.read_ahead()?;
+            word.read_ahead(with_app)?;
             Ok(word)
         });
     }

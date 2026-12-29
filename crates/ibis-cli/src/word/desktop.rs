@@ -397,6 +397,7 @@ mod mac {
         opening: Option<String>,
         story: String,
         hit: Option<String>,
+        preceding_fields: Option<i64>,
         selection: Option<(Selection, WordPlacement)>,
         /// The citations a restyle would move, and what their notes said.
         moving: Vec<(CitationPlace, String)>,
@@ -421,6 +422,7 @@ mod mac {
                 opening: None,
                 story: String::new(),
                 hit: None,
+                preceding_fields: None,
                 selection: None,
                 moving: Vec::new(),
                 space: String::new(),
@@ -817,6 +819,7 @@ on locationData(argv)
     set totalFields to count of fields of bucket
     set lo to 1
     set hi to totalFields + 1
+    if totalFields > 0 and (start of content of field code of field 1 of bucket) > selectionEnd then set hi to 1
     repeat while lo < hi
       set midIndex to (lo + hi) div 2
       if (end of content of result range of field midIndex of bucket) + 1 < selectionEnd then
@@ -825,11 +828,13 @@ on locationData(argv)
         set hi to midIndex
       end if
     end repeat
+    set precedingFields to lo - 1
     repeat with k from lo to totalFields
       set f to field k of bucket
       set codeStart to start of content of field code of f
       if codeStart > selectionEnd then exit repeat
       set resultEnd to end of content of result range of f
+      if selectionEnd = resultEnd + 1 then set precedingFields to k
       if selectionEnd = resultEnd + 1 and selectionStart < selectionEnd and selectionStart ≥ codeStart - 1 and includeOutline is "0" and codeStart > hereStart then
         -- A citation selected whole, with its closing mark, is still that citation.
         set c to content of field code of f
@@ -850,23 +855,24 @@ on locationData(argv)
         end if
       end if
     end repeat
+    set out to out & "O" & unitSep & precedingFields & recordSep
     set out to out & "E" & unitSep & enclosing & recordSep
     set out to out & "S" & unitSep & selectionStart & unitSep & selectionEnd & unitSep & my beforePoint(d, bucket, storyID, hereStart, prefixEnd) & recordSep
     if storyID is not "" then return out & "C" & unitSep & "0" & unitSep & unitSep & my shownText(content of bucket) & recordSep
-    set out to out & "C" & unitSep & my paragraphData(here, unitSep) & recordSep
+    set out to out & "C" & unitSep & my paragraphData(here, unitSep, includeOutline) & recordSep
     if hereStart > 0 then
       set priorPoint to hereStart - 1
       set prior to paragraph 1 of (create range d start priorPoint end priorPoint)
-      set out to out & "P" & unitSep & my paragraphData(prior, unitSep) & recordSep
+      set out to out & "P" & unitSep & my paragraphData(prior, unitSep, includeOutline) & recordSep
     end if
     if hereEnd < (end of content of text object of d) then
       set followingParagraph to paragraph 1 of (create range d start hereEnd end hereEnd)
-      set out to out & "N" & unitSep & my paragraphData(followingParagraph, unitSep) & recordSep
+      set out to out & "N" & unitSep & my paragraphData(followingParagraph, unitSep, includeOutline) & recordSep
     end if
     if includeOutline is "1" then
       set paragraphsInDocument to paragraphs of d
       repeat with one in paragraphsInDocument
-        if outline level of one is not outline level body text then set out to out & "H" & unitSep & my paragraphData(one, unitSep) & recordSep
+        if outline level of one is not outline level body text then set out to out & "H" & unitSep & my paragraphData(one, unitSep, includeOutline) & recordSep
       end repeat
     end if
     return out
@@ -878,7 +884,10 @@ on beforePoint(d, bucket, storyID, hereStart, p)
     if storyID is "" then
       set r to create range d start hereStart end p
     else
-      set r to set range bucket start hereStart end p
+      set n to my noteOffset(bucket, p)
+      if n is 0 then return ""
+      set shown to content of bucket
+      return text 1 thru n of shown
     end if
     set shown to my shownText(content of r)
     if my endsRaised(r, p) then set shown to shown & (string id 2)
@@ -904,8 +913,9 @@ on endsRaised(r, caret)
   return false
 end endsRaised
 
-on paragraphData(p, sep)
+on paragraphData(p, sep, includeOutline)
   tell application "Microsoft Word"
+    if includeOutline is "0" then return "0" & sep & sep & (my shownText(content of text object of p))
     set levels to {outline level1, outline level2, outline level3, outline level4, outline level5, outline level6, outline level7, outline level8, outline level9}
     set depth to 0
     set levelOfParagraph to outline level of p
@@ -955,12 +965,8 @@ end paragraphData"#;
       else if op is "insert-text" then
         set gapText to arg1
       else if op is "insert-field" then
-        set placed to my insertField(d, p, storyID, arg1, arg2, gapText)
+        set placed to my insertField(d, p, storyID, arg1, arg2, gapText, readyText)
         if readyText is not "" then
-          set f to field ((text 2 thru -1 of placed) as integer) of d
-          if not my isSame(content of field code of f, arg1) or my shownText(content of result range of f) is not "" then error number -2700
-          set content of result range of f to readyText
-          if not my isSame(my shownText(content of result range of f), readyText) then error number -2700
           if lastPref > 9 then my writePreferences(d, items 10 thru lastPref of argv)
         end if
         return placed
@@ -980,39 +986,46 @@ end builtinStyle"#;
     // A detached, collapsed range stays in its own story. Do not select it:
     // the person can be typing elsewhere throughout a refresh.
     const INSERT_FIELD: &str = r#"
-on rangeAt(d, storyID, p, q)
+on insertField(d, p, storyID, code, inNote, gapText, shown)
   tell application "Microsoft Word"
-    if storyID is "" then return create range d start p end q
-    set holder to my noteOf(d, character 1 of storyID, text 2 thru -1 of storyID)
-    set body to text object of holder
-    if p < (start of content of body) or q > (end of content of body) then error number -128
-    return set range body start p end q
-  end tell
-end rangeAt
-
-on insertField(d, p, storyID, code, inNote, gapText)
-  tell application "Microsoft Word"
-    set spot to my rangeAt(d, storyID, p, p)
+    if storyID is "" then
+      set spot to create range d start p end p
+      if (start of content of spot) is not p or (end of content of spot) is not p then error number -128
+    end if
     if inNote is "1" then
-      set newNote to make new footnote at spot
+      -- "at spot" alone inserts at the active selection instead.
+      set newNote to make new footnote at d with properties {text range:spot}
       if (start of content of note reference of newNote) is not p then error number -2700
       set storyID to "n" & (entry_index of newNote)
-      set spot to text object of newNote
-      set p to end of content of spot
-      set spot to set range spot start p end p
+      set body to text object of newNote
+      if (content of body) is "No Reference" then set content of body to ""
+      set p to start of content of body
     end if
-    if (start of content of spot) is not p or (end of content of spot) is not p then error number -128
-    set fieldInstruction to code
-    if fieldInstruction starts with " " then set fieldInstruction to text 2 thru -1 of fieldInstruction
-    if fieldInstruction ends with " " then set fieldInstruction to text 1 thru -2 of fieldInstruction
+    set initialText to shown
+    -- Quotes and switches are field syntax. Write those as literal result text.
+    if shown contains quote or shown contains "\\" or shown contains return or shown contains linefeed or shown contains tab then set initialText to ""
+    set instruction to ""
+    if initialText is not "" then set instruction to quote & initialText & quote
     try
-      create new field text range spot field type field empty field text fieldInstruction without preserve formatting
+      -- Word creates ADDIN without a result separator. AutoTextList
+      -- supplies one, so the result stays inside the field.
+      if storyID is "" then
+        make new field at spot with properties {field type:field auto text list, field text:instruction}
+      else
+        set body to text object of (my noteOf(d, character 1 of storyID, text 2 thru -1 of storyID))
+        set offsetInNote to my noteOffset(body, p)
+        if offsetInNote is 0 then
+          if p is not (start of content of body) then error number -128
+          make new field at beginning of body with properties {field type:field auto text list, field text:instruction}
+        else
+          if p is not (end of content of character offsetInNote of body) then error number -128
+          make new field at after character offsetInNote of body with properties {field type:field auto text list, field text:instruction}
+        end if
+      end if
     on error why number failureNumber
       if inNote is "1" and failureNumber is not -1712 then
         try
-          set body to text object of newNote
-          set noteText to my shownText(content of body)
-          if (count of fields of body) is 0 and (noteText is "" or noteText is (string id 2)) then delete newNote
+          if (count of fields of body) is 0 and my shownText(content of body) is "" then delete newNote
         end try
       end if
       error why number failureNumber
@@ -1026,18 +1039,30 @@ on insertField(d, p, storyID, code, inNote, gapText)
     end if
     repeat with k from 1 to (count of fields of fieldZone)
       if (start of content of field code of field k of fieldZone) is (p + 1) then
-        if not my isSame(content of field code of field k of fieldZone, code) then error number -2700
         if storyID is not "" then
           set placed to storyID & "." & k
+          set f to field k of fieldZone
         else
           set i to entry_index of (field k of fieldZone)
-          if (start of content of field code of field i of d) is not (p + 1) then error number -1728
+          set f to field i of d
           set placed to "b" & i
         end if
+        if (start of content of field code of f) is not (p + 1) or field type of f is not field auto text list then error number -2700
+        if not my isSame(my shownText(content of result range of f), initialText) then error number -2700
+        set content of field code of f to code
+        if not my isSame(content of field code of f, code) then error number -2700
+        if initialText is "" and shown is not "" then
+          if my shownText(content of result range of f) is not "" then error number -2700
+          set content of result range of f to shown
+        end if
+        if not my isSame(my shownText(content of result range of f), shown) then error number -2700
         if gapText is not "" then
-          set gapRange to my rangeAt(d, storyID, p, p)
-          if (start of content of field code of field k of fieldZone) is not (p + 1) then error number -2700
-          set content of gapRange to gapText
+          if (start of content of field code of f) is not (p + 1) then error number -2700
+          if storyID is "" then
+            set content of (create range d start p end p) to gapText
+          else if offsetInNote > 0 then
+            insert text gapText at after character offsetInNote of body
+          end if
         end if
         return placed
       end if
@@ -1097,6 +1122,24 @@ on noteOf(d, kind, j)
     return endnote (j as integer) of d
   end tell
 end noteOf
+
+-- Word's set range loses the note story. Character references retain it,
+-- and Word counts visible characters here, excluding field instructions.
+on noteOffset(body, p)
+  tell application "Microsoft Word"
+    set lo to 0
+    set hi to count of characters of body
+    repeat while lo < hi
+      set midIndex to (lo + hi + 1) div 2
+      if (end of content of character midIndex of body) ≤ p then
+        set lo to midIndex
+      else
+        set hi to midIndex - 1
+      end if
+    end repeat
+    return lo
+  end tell
+end noteOffset
 
 -- Notes can read alike, as each "Ibid." does, but no two hold the same codes.
 on noteState(holder)
@@ -1410,12 +1453,11 @@ on moveToNote(d, n, gapText, said)
     set shown to my shownText(content of result range of f)
     set q to (end of content of result range of f) + 1
     my checkUnchanged(my fieldState(f), said)
-    set placed to my insertField(d, q, "", code, "1", "")
+    set placed to my insertField(d, q, "", code, "1", "", shown)
     set AppleScript's text item delimiters to "."
     set j to (text 2 thru -1 of (text item 1 of placed)) as integer
     set holder to footnote j of d
     try
-      my showAs(field 1 of text object of holder, code, shown)
       set f to field n of d
       my checkCopy(my fieldState(f), said)
       if not my plainField(d, f) then error number -2700
@@ -1455,16 +1497,6 @@ on moveToNote(d, n, gapText, said)
   end tell
 end moveToNote
 
-on showAs(f, code, shown)
-  tell application "Microsoft Word"
-    my checkCopy(content of field code of f, code)
-    my checkCopy(my shownText(content of result range of f), "")
-    set content of result range of f to shown
-    my checkCopy(content of field code of f, code)
-    my checkCopy(my shownText(content of result range of f), shown)
-  end tell
-end showAs
-
 on readCopy(d, fieldNumber, gapSize)
   tell application "Microsoft Word"
     set f to field fieldNumber of d
@@ -1492,10 +1524,8 @@ on moveToText(d, kind, j, said, citations)
         -- The mark moves on with each citation put in front of it.
         my checkCopy(my noteState(holder), said)
         set p to start of content of note reference of holder
-        set placed to my insertField(d, p, "", code, "0", gapText)
+        set placed to my insertField(d, p, "", code, "0", gapText, shown)
         set fieldNumber to (text 2 thru -1 of placed) as integer
-        set targetField to field fieldNumber of d
-        my showAs(targetField, code, shown)
         set end of placedFields to {fieldNumber, code & linefeed & shown, gapText}
         set holder to my noteOf(d, kind, j)
       end repeat
@@ -1571,13 +1601,22 @@ on run argv
       set f to field i of bucket
       set shown to my shownText(content of result range of f)
       if my isSame(content of field code of f, code) and shown is "" then
+        if storyID is not "" then
+          set p to (start of content of field code of f) - 1
+          delete f
+          if gapText is not "" then
+            set k to my noteOffset(bucket, p)
+            if k > 0 and my isSame(content of character k of bucket, gapText) then delete character k of bucket
+          end if
+          return ""
+        end if
         set p to (start of content of field code of f) - 1
         set q to (end of content of result range of f) + 1
         if gapText is not "" and p ≥ (length of gapText) then
           set lo to p - (length of gapText)
-          if my isSame(content of (my rangeAt(d, storyID, lo, p)), gapText) then set p to lo
+          if my isSame(content of (create range d start lo end p), gapText) then set p to lo
         end if
-        set emptyRange to my rangeAt(d, storyID, p, q)
+        set emptyRange to create range d start p end q
         if (count of fields of emptyRange) is 1 and my isSame(my shownText(content of emptyRange), gapText) then set content of emptyRange to ""
       end if
     else
@@ -1708,13 +1747,32 @@ on writeField{index}(d, args)
     repeat with s in spanList
       if (length of s) > 0 then
         set {{a, b, flags}} to text items of (contents of s)
-        set segmentRange to set range r start (base + a) end (base + b)
-        if flags contains "i" then set italic of font object of segmentRange to true
-        if flags contains "b" then set bold of font object of segmentRange to true
-        if flags contains "c" then set small caps of font object of segmentRange to true
-        if flags contains "u" then set underline of font object of segmentRange to underline single
-        if flags contains "p" then set superscript of font object of segmentRange to true
-        if flags contains "s" then set subscript of font object of segmentRange to true
+        set j to a as integer
+        set stopAt to b as integer
+        repeat while j < stopAt
+          if story type of r is main text story then
+            set segmentRange to create range d start (base + j) end (base + stopAt)
+            set j to stopAt
+          else
+            -- A note range made with set range loses its story. Use whole
+            -- words where they fit, including any trailing space Word counts.
+            set segmentRange to character (j + 1) of r
+            set part to word 1 of segmentRange
+            set nextOffset to (end of content of part) - base
+            if nextOffset > j and nextOffset ≤ stopAt and (start of content of part) is (base + j) then
+              set segmentRange to part
+              set j to nextOffset
+            else
+              set j to j + 1
+            end if
+          end if
+          if flags contains "i" then set italic of font object of segmentRange to true
+          if flags contains "b" then set bold of font object of segmentRange to true
+          if flags contains "c" then set small caps of font object of segmentRange to true
+          if flags contains "u" then set underline of font object of segmentRange to underline single
+          if flags contains "p" then set superscript of font object of segmentRange to true
+          if flags contains "s" then set subscript of font object of segmentRange to true
+        end repeat
       end if
     end repeat
   end tell
@@ -1858,6 +1916,7 @@ on run argv
             for record in reply.split(moves::RECORD).filter(|record| !record.is_empty()) {
                 let mut parts = record.splitn(4, moves::UNIT);
                 match (parts.next(), parts.next(), parts.next(), parts.next()) {
+                    (Some("O"), Some(n), None, None) => self.preceding_fields = Some(position(n)?),
                     (Some("I"), Some(id), None, None) => self.hit = Some(id.into()),
                     (Some("T"), Some(story), None, None) => self.story = story.into(),
                     (Some("E"), Some(count), None, None) => {
@@ -1941,7 +2000,13 @@ on run argv
 
         fn body_point(&self) -> Option<i64> {
             let selection = &self.selection.as_ref()?.0;
-            (self.story.is_empty() && selection.enclosing == 0).then_some(selection.end)
+            if !self.story.is_empty() || selection.enclosing > 0 {
+                return None;
+            }
+            if self.last.as_ref().is_some_and(read::Survey::body_only) {
+                return self.preceding_fields;
+            }
+            Some(selection.end)
         }
 
         fn insert_prepared(
@@ -2148,6 +2213,15 @@ end run"#,
             SCRIPTS.with_borrow_mut(|scripts| scripts.as_mut().map(|all| all.insert(source.to_owned())).is_some())
         }
 
+        // A sandboxed compiler has no Launch Services connection to resolve
+        // an application name. Load the installed dictionary directly.
+        pub(super) fn word_terms(source: &str) -> String {
+            source.replace(
+                r#"application "Microsoft Word""#,
+                r#"application "/Applications/Microsoft Word.app""#,
+            )
+        }
+
         fn edit(id: &str, spans: &[&str], indent: bool, code_only: bool) -> Edit {
             let expect = "ADDIN ZOTERO_ITEM CSL_CITATION {}";
             Edit {
@@ -2259,7 +2333,7 @@ end run"#,
                 .iter()
                 .filter_map(|source| {
                     let script = folder.path().join("invented.applescript");
-                    std::fs::write(&script, source).unwrap();
+                    std::fs::write(&script, word_terms(source)).unwrap();
                     let done = Command::new("/usr/bin/osacompile")
                         .arg("-o")
                         .arg(folder.path().join("invented.scpt"))
@@ -2306,6 +2380,16 @@ end run"#
     }
 
     #[test]
+    fn a_body_without_notes_orders_the_caret_and_fields_by_number() {
+        let (u, r) = (moves::UNIT, moves::RECORD);
+        let mut word = Word::front(None, None).unwrap();
+        let reply = format!("T{u}{r}O{u}7{r}E{u}0{r}S{u}8012{u}8012{u}Words{r}");
+        word.remember(reply).unwrap();
+        word.last = Some(read::Survey::default());
+        assert_eq!(word.body_point(), Some(7));
+    }
+
+    #[test]
     fn the_note_story_decides_which_of_three_identical_citations_to_replace() {
         let (u, r) = (moves::UNIT, moves::RECORD);
         let fields = ["b1", "n1.1", "e1.1"].map(|id| DocField {
@@ -2327,9 +2411,11 @@ end run"#
     }
 
     #[test]
-    fn insertion_sets_the_code_in_the_same_word_command() {
-        assert!(INSERT_FIELD.contains("create new field text range spot field type field empty field text"));
-        assert!(!INSERT_FIELD.contains("set content of field code"));
+    fn insertion_preserves_a_result_separator_and_anchors_new_notes() {
+        assert!(INSERT_FIELD.contains("field type:field auto text list, field text:instruction"));
+        assert!(INSERT_FIELD.contains("if initialText is not \"\" then set instruction"));
+        assert!(INSERT_FIELD.contains("set content of field code of f to code"));
+        assert!(INSERT_FIELD.contains("make new footnote at d with properties {text range:spot}"));
         assert_eq!(Word::front(None, None).unwrap().shown(), Some(""));
         assert_eq!(REMOVE.matches("shown is \"\"").count(), 2);
     }
@@ -2473,7 +2559,7 @@ end run"#;
         }
         // Compile the actual entry point, without sending an event to Word.
         let compile = source.replacen("on run argv", "on run argv\n  return \"\"", 1);
-        osascript(&compile, &[], ScriptKind::Read).unwrap();
+        osascript(&compiling::word_terms(&compile), &[], ScriptKind::Read).unwrap();
     }
 
     #[test]
@@ -2606,7 +2692,7 @@ end run"#
         }
         for id in ["b16", "n2.1", "e3.1"] {
             let script = edit_handler(0, id).unwrap();
-            assert!(script.contains("set range r start"));
+            assert!(script.contains("word 1 of segmentRange"));
             assert!(!script.contains("select"));
         }
     }
