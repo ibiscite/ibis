@@ -52,6 +52,7 @@ impl Tried {
     fn change(&self) -> Change {
         Change {
             proposed_by: None,
+            answers: None,
             yes: Fingerprint::of_bytes(b"shown"),
             steps: vec![self.step.clone()],
         }
@@ -299,22 +300,31 @@ fn undo_leaves_a_string_that_something_else_uses() {
 #[test]
 fn undo_leaves_what_a_draft_or_a_link_still_needs() {
     let used = |by: &str| (Became::Used, Some(by.to_owned()));
-    let cant_tell = (Became::CantTell, None);
+    let cant_tell = |by: Option<&str>| (Became::CantTell, by.map(str::to_owned));
     let gone = (Became::TakenBack, None);
     for (name, text, lantern) in [
         ("draft.md", "See [@lantern].", used("draft.md")),
-        ("draft.md", "A lantern stands there.", gone.clone()),
+        ("draft.md", "A lantern stands there.", cant_tell(Some("draft.md"))),
+        ("draft.md", "A lantern-tree. <!-- lantern -->", gone.clone()),
+        ("draft.tex", "% lantern\n\\url{a%b}", gone.clone()),
+        (
+            "draft.tex",
+            "\\url{a%b}\\ownalias{lantern}",
+            cant_tell(Some("draft.tex")),
+        ),
+        ("draft.typ", "// lantern\n/* lantern */", gone.clone()),
+        ("draft.typ", "#let one = cite(<lantern>)", cant_tell(Some("draft.typ"))),
         ("draft.tex", "\\cite{Lantern}", used("draft.tex")),
         ("draft.tex", "\\nocite{*}", gone.clone()),
         ("draft.tex", "\\input{parts/one}", used("one.tex")),
-        ("draft.tex", "\\input{parts/lost}", cant_tell.clone()),
+        ("draft.tex", "\\input{parts/lost}", cant_tell(Some("lost.tex"))),
         ("project.bib", "@inbook{part,crossref=\"lan\" # \"tern\"}", used("part")),
         (
             "project.bib",
             "@string{up={lantern}}\n@inbook{part,xdata=up}",
             used("part"),
         ),
-        ("project.bib", "@inbook{part,crossref=nowhere}", cant_tell.clone()),
+        ("project.bib", "@inbook{part,crossref=nowhere}", cant_tell(None)),
         ("project.bib", "@book{part,note=nowhere}", gone.clone()),
     ] {
         let tried = a_bib();
@@ -349,7 +359,8 @@ fn every_state_is_told_as_it_is() {
         Gone,
         Left(Why::Changed),
         Left(Why::Used("draft.md".into())),
-        Left(Why::CantTell),
+        Left(Why::CantTell(None)),
+        Left(Why::CantTell(Some("draft.md".into()))),
     ];
     let mut words = std::collections::BTreeMap::new();
     for state in states {

@@ -2424,6 +2424,35 @@ fn an_address_that_two_works_go_by_is_no_answer() {
     }
 }
 
+/// A paragraph pasted from another document brings its records with it, also
+/// under a key that names another paper here.
+#[test]
+fn a_pasted_citation_keeps_the_work_it_named_in_the_other_document() {
+    let (here, _one) = open(Some(
+        "@book{vale2024,title={Quiet orchards},author={Fen, Bo},year={2024}}\n",
+    ));
+    let (there, _two) = open(Some(
+        "@book{vale2024,title={Harbour lanterns},author={Vale, Ada},year={2024}}\n",
+    ));
+    let mut request = numbered(&here, &["vale2024"]);
+    let mut pasted = numbered(&there, &["vale2024"]).fields[0].clone();
+    pasted.id = "pasted".into();
+    request.fields.insert(1, pasted);
+    for library in [false, true] {
+        request.current_library = library;
+        request.style = Some("apa".into());
+        let answered = answer(&here, &request);
+        apply(&mut request, &answered);
+        assert!(request.fields[0].text.contains("Fen"), "{}", request.fields[0].text);
+        assert!(request.fields[1].text.contains("Vale"), "{}", request.fields[1].text);
+        let list = &request.fields[2].text;
+        assert!(
+            list.contains("Quiet orchards") && list.contains("Harbour lanterns"),
+            "{list}"
+        );
+    }
+}
+
 #[test]
 fn a_document_has_one_bibliography() {
     let (engine, _folder) = open(Some(LIBRARY));

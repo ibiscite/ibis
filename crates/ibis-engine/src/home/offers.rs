@@ -88,6 +88,13 @@ pub(crate) enum Target {
         path: String,
         shown: bool,
     },
+    /// Ask which document a paragraph was copied from, show what its citations
+    /// need here, or do what was shown.
+    Carry {
+        path: String,
+        from: Option<PathBuf>,
+        confirm: Option<Fingerprint>,
+    },
     Rename(Rename),
     /// Choose the reference a `[cite: …]` mark stands for.
     ChooseMark(Mark),
@@ -98,6 +105,10 @@ pub(crate) enum Target {
         document: String,
         file: PathBuf,
         entries: Vec<CitedAs>,
+    },
+    /// Give the entries of a `.bib` that have no citation key one each.
+    GiveKeys {
+        path: PathBuf,
     },
     TidyFile {
         path: PathBuf,
@@ -178,6 +189,7 @@ impl Target {
             | Self::Archive { .. }
             | Self::NewWorks { .. }
             | Self::GrantReport { .. }
+            | Self::Carry { .. }
             | Self::ChooseMark(_)
             | Self::FillMark(..)
             | Self::Rename(_) => HomeTarget::Run {
@@ -188,9 +200,11 @@ impl Target {
                 offer,
                 recheck: Some(document.clone()),
             },
-            Self::TidyFile { .. } | Self::RenameFiles { .. } | Self::FreePdfs { .. } | Self::Correct { .. } => {
-                HomeTarget::Change { offer, recheck: None }
-            }
+            Self::GiveKeys { .. }
+            | Self::TidyFile { .. }
+            | Self::RenameFiles { .. }
+            | Self::FreePdfs { .. }
+            | Self::Correct { .. } => HomeTarget::Change { offer, recheck: None },
         }
     }
 
@@ -198,7 +212,10 @@ impl Target {
     pub(super) fn ends_report(&self) -> bool {
         matches!(
             self,
-            Self::Rename(_) | Self::FillMark(..) | Self::ZoteroCollection { confirm: Some(_), .. }
+            Self::Rename(_)
+                | Self::FillMark(..)
+                | Self::Carry { confirm: Some(_), .. }
+                | Self::ZoteroCollection { confirm: Some(_), .. }
         )
     }
 
@@ -214,6 +231,7 @@ impl Target {
             files,
             pdfs,
             set: set.to_vec(),
+            missing_keys: false,
             apply,
         };
         Some(match self {
@@ -225,6 +243,13 @@ impl Target {
                 },
                 file,
             ),
+            Self::GiveKeys { path } => {
+                let mut request = fix(path, false, false, false, &[], apply);
+                if let BibRequest::Fix { missing_keys, .. } = &mut request {
+                    *missing_keys = true;
+                }
+                (request, path)
+            }
             Self::TidyFile { path } => (fix(path, true, false, false, &[], apply), path),
             Self::RenameFiles { path } => (fix(path, false, true, false, &[], apply), path),
             Self::FreePdfs { path } => (fix(path, false, false, true, &[], apply), path),

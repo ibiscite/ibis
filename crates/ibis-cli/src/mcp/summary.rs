@@ -70,7 +70,7 @@ pub(super) fn text(tool: &str, answer: &mut Value) -> String {
             line(data.get("media_type").and_then(Value::as_str).unwrap_or_default()),
             data.get("bytes").and_then(Value::as_u64).unwrap_or_default(),
         )],
-        "add_reference" | "project_append" => added(data),
+        "add_reference" => added(data),
         "additions" => additions(data),
         "propose_edit" | "propose_insert" | "propose_export" => vec![
             data.get("message")

@@ -21,12 +21,15 @@ use std::time::Duration;
 
 #[cfg(test)]
 mod attack;
+#[cfg(test)]
+mod attack2;
 pub(crate) mod bib;
 #[cfg(test)]
 mod laws;
 mod needed;
 #[cfg(test)]
 mod tests;
+pub(crate) mod waiting;
 
 /// Another number means that another version of Ibis wrote the record. This one
 /// then changes nothing.
@@ -45,6 +48,9 @@ pub(crate) struct Change {
     /// The app that proposed it. Only a person agrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposed_by: Option<String>,
+    /// The question this is the yes to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Fingerprint>,
     /// The print of what the person was shown.
     pub yes: Fingerprint,
     /// In their order: a later one can count on what an earlier one put.
@@ -127,8 +133,8 @@ pub(crate) enum Why {
     Changed,
     /// This, for a person, still uses it.
     Used(String),
-    /// Nobody can tell whether something uses it.
-    CantTell,
+    /// Nobody can tell whether something uses it, such as this.
+    CantTell(Option<String>),
 }
 
 /// What stands at a spot.
@@ -144,7 +150,6 @@ pub(crate) enum Now {
 pub(crate) struct Order<'a> {
     permit: &'a Permit,
     /// To keep in the same write, where the document has a place for it.
-    #[allow(dead_code, reason = "a .bib has no place for it, and Word's rebuild brings one")]
     pub mark: &'a Fingerprint,
     moves: Vec<Move<'a>>,
 }
@@ -258,6 +263,39 @@ impl Step {
     }
 }
 
+impl Change {
+    pub fn by_person(steps: Vec<Step>) -> Result<Self, WriteError> {
+        Ok(Self {
+            proposed_by: None,
+            answers: None,
+            yes: Self::shown(&steps)?,
+            steps,
+        })
+    }
+
+    /// The print a person says yes to: every spot, before and after. The rest
+    /// of a document may change meanwhile, and the yes still stands.
+    fn shown(steps: &[Step]) -> Result<Fingerprint, WriteError> {
+        let side = |text: &Option<Text>| text.as_ref().map(|text| text.print.clone());
+        let edits = |step: &Step| -> Vec<_> {
+            let edits = step.edits.iter();
+            edits
+                .map(|edit| {
+                    (
+                        edit.spot.clone(),
+                        edit.at.clone(),
+                        side(&edit.before),
+                        side(&edit.after),
+                    )
+                })
+                .collect()
+        };
+        let all: Vec<_> = steps.iter().map(|step| (&step.document, edits(step))).collect();
+        let bytes = serde_json::to_vec(&all).map_err(|_| WriteProblem::Invalid)?;
+        Ok(Fingerprint::of_bytes(&bytes))
+    }
+}
+
 impl State {
     fn runs(&self, back: bool) -> bool {
         *self == if back { Self::TakingBack } else { Self::Started }
@@ -272,7 +310,7 @@ impl State {
             Self::Gone => (Became::Gone, None),
             Self::Left(Why::Changed) => (Became::Changed, None),
             Self::Left(Why::Used(by)) => (Became::Used, Some(by.clone())),
-            Self::Left(Why::CantTell) => (Became::CantTell, None),
+            Self::Left(Why::CantTell(by)) => (Became::CantTell, by.clone()),
             Self::Planned | Self::Started | Self::TakingBack | Self::Unknown => (Became::Unknown, None),
         };
         Claim {
@@ -470,6 +508,10 @@ impl Logbook {
         Self {
             dir: settings.with_file_name("logbook"),
         }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     /// The turn to write a line. Held only that long.
@@ -904,11 +946,13 @@ impl Logbook {
                     break;
                 }
                 let edits: Vec<_> = going.iter().map(|place| &step.edits[*place]).collect();
-                let all = |_| (0..going.len()).map(|place| (place, Why::CantTell)).collect();
+                let all = |_| (0..going.len()).map(|place| (place, Why::CantTell(None))).collect();
+                let moves: Vec<_> = edits.iter().map(|edit| Move { edit, back: true }).collect();
+                // Before asking, so that a save made meanwhile stops the write.
+                let mark = carrier.mark(&moves);
                 let needed = carrier.needed(files, &edits).unwrap_or_else(all);
                 if needed.is_empty() {
-                    let moves: Vec<_> = edits.iter().map(|edit| Move { edit, back: true }).collect();
-                    marks[at] = Some(carrier.mark(&moves)?);
+                    marks[at] = Some(mark?);
                     break;
                 }
                 for (place, why) in needed {
@@ -962,7 +1006,9 @@ impl Logbook {
             let came = came(going, &seen);
             let _ = self.became(&permit, |at| came[at].clone());
             record.states[at] = came;
-            if record.states[at].contains(&State::TakenBack) {
+            // An earlier try can have taken some back.
+            let news = |(is, was): (&State, &State)| *is == State::TakenBack && is != was;
+            if record.states[at].iter().zip(&was[at]).any(news) {
                 continue;
             }
             // Nothing was sent for the steps before it.
@@ -971,7 +1017,7 @@ impl Logbook {
                 let going = record.states[before].iter_mut().filter(|state| state.runs(true));
                 going.for_each(|state| *state = State::Done);
             }
-            if !record.states.iter().flatten().any(|state| *state == State::TakenBack) {
+            if !record.states.iter().flatten().zip(was.iter().flatten()).any(news) {
                 return Err(error);
             }
             break;

@@ -2,6 +2,7 @@
 //! the request they make, so changing a command touches one place.
 use super::*;
 
+pub(super) mod abilities;
 pub(super) mod bib;
 pub(super) mod cite;
 pub(super) mod developer;
@@ -70,7 +71,7 @@ fn row<R: BufRead>(method: Method) -> (Option<Declare>, Take<R>) {
         Method::Records | Method::Fields | Method::Placement | Method::Clues | Method::Typed | Method::Choices => {
             hidden(|_| Err(EngineError::new(ErrorCode::Usage).into()))
         }
-        Method::Ability => hidden(|run| Ok(Step::Ask(json!({"id": run.command})))),
+        Method::Ability => hidden(abilities::run),
         Method::ExportBib => hidden(bib::export_bib),
         Method::RetractionCheck
         | Method::DeadLinkCheck
@@ -90,6 +91,7 @@ fn row<R: BufRead>(method: Method) -> (Option<Declare>, Take<R>) {
         Method::Trials => command(documents::declare_trials, documents::trials),
         Method::NewWorks => command(online::declare_new_works, online::new_works),
         Method::GrantReport => command(online::declare_grant_report, online::grant_report),
+        Method::Carry => command(documents::declare_carry, documents::carry),
         Method::Format => command(documents::declare_format, documents::format),
         Method::CorrectPages => command(documents::declare_correct_pages, documents::correct_pages),
         Method::ReferenceSet => command(documents::declare_reference_set, documents::reference_set),

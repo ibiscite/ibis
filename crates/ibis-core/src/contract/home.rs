@@ -290,6 +290,8 @@ pub enum HomeWork {
     /// Reopen the selected library on a cancellable worker and run one ability on it.
     Ability {
         id: String,
+        /// The chosen references, for one of `on_references`.
+        items: Vec<ItemRef>,
     },
     LibraryChange {
         change: HomeLibraryChange,
@@ -717,6 +719,8 @@ pub struct HomeLibraryWords {
     pub check_results: String,
     /// What can be done with this library, in the menu's order.
     pub abilities: Vec<AbilityOffer>,
+    /// What can be done with the chosen references, in each of their menus.
+    pub on_references: Vec<AbilityOffer>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

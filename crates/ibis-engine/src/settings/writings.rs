@@ -139,6 +139,12 @@ pub fn validate(writings: &[Writing]) -> Result<(), WritingError> {
     }
     Ok(())
 }
+/// The names of the projects that take references, in their saved order.
+pub fn taking(settings: &Settings) -> Vec<String> {
+    let taking = settings.device.writings.iter().filter(|writing| writing.appends());
+    taking.map(|writing| writing.name.clone()).collect()
+}
+
 pub fn find<'a>(settings: &'a Settings, name: &str) -> Result<&'a Writing, WritingError> {
     settings
         .device

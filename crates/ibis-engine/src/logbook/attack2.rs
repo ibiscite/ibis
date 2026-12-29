@@ -1,0 +1,480 @@
+//! What Astra's second attack found, and what held. The first round's fixture is private to attack.rs.
+//! Keep its isolated HOME here too, including for Better BibTeX discovery.
+use super::*;
+use crate::test_support::TestHome;
+use crate::write::{change, project};
+use ibis_core::contract::{Language, Record as Work};
+use std::fs;
+use std::process::Command;
+
+fn test_command(cmd: &mut Command, name: &str) {
+    cmd.args(["--exact", &format!("logbook::attack2::{name}"), "--nocapture"]);
+}
+
+fn run(cmd: &mut Command) {
+    let output = cmd.output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+macro_rules! probe {
+    ($name:ident, $p:ident, $body:block) => {
+        #[test]
+        fn $name() {
+            let name = stringify!($name);
+            if std::env::var("IBIS_ATTACK2").as_deref() != Ok(name) {
+                let home = TestHome::new().unwrap();
+                let mut cmd = home.command(std::env::current_exe().unwrap());
+                test_command(&mut cmd, name);
+                run(cmd.env("IBIS_ATTACK2", name));
+                return;
+            }
+            let $p = Paper::new();
+            $body
+        }
+    };
+}
+
+struct Paper {
+    _dir: tempfile::TempDir,
+    path: PathBuf,
+    store: Proposals,
+    book: Logbook,
+}
+
+impl Paper {
+    fn new() -> Self {
+        let dir = crate::test_support::scratch().unwrap();
+        let path = dir.path().join("refs.bib");
+        fs::write(&path, "").unwrap();
+        let store = Proposals::beside(&dir.path().join("settings.json"));
+        Self {
+            _dir: dir,
+            path,
+            book: store.logbook(),
+            store,
+        }
+    }
+
+    fn save(&self, text: &str) {
+        fs::write(&self.path, text).unwrap()
+    }
+
+    fn read(&self) -> String {
+        fs::read_to_string(&self.path).unwrap()
+    }
+
+    fn works(&self, keys: &[&str]) -> Vec<Work> {
+        let source = self.path.with_file_name("library.bib");
+        let text: String = keys
+            .iter()
+            .map(|k| {
+                format!("@book{{{k},title={{Invented {k}}},author={{Vale, Ada}},year=2026,doi={{10.5555/{k}}}}}\n")
+            })
+            .collect();
+        fs::write(&source, text).unwrap();
+        let read = project::keys(&source, None);
+        keys.iter().map(|k| read.record(k).unwrap().clone()).collect()
+    }
+
+    fn attempt(&self, keys: &[&str]) -> Result<Option<project::Appended>, WriteError> {
+        let works = self.works(keys);
+        let file = project::fresh(&self.path, None)?;
+        project::append(
+            &self.store,
+            &file,
+            &works.iter().collect::<Vec<_>>(),
+            &|| true,
+            &Cancellation::default(),
+        )
+    }
+
+    fn add(&self, keys: &[&str]) -> Fingerprint {
+        self.attempt(keys).unwrap().unwrap().undo
+    }
+
+    fn undo(&self, id: &Fingerprint) -> Result<change::Undone, WriteError> {
+        change::undo(&self.store, &self.path, id, &Cancellation::default())
+    }
+
+    fn news(&self) -> Option<String> {
+        self.store.interrupted(Language::English)
+    }
+
+    fn engine(&self) -> crate::Engine {
+        crate::Engine::new()
+            .unwrap()
+            .without_file_watches()
+            .with_online_settings(self.path.with_file_name("settings.json"))
+            .with_documents_in_process()
+    }
+}
+
+const TREE: &str = "@book{cedar,title={Invented Cedar}}\n";
+
+fn plan(steps: Vec<Step>) -> Change {
+    Change {
+        proposed_by: None,
+        answers: None,
+        yes: Fingerprint::of_bytes(b"shown"),
+        steps,
+    }
+}
+
+impl Paper {
+    fn draft(&self, name: &str, text: impl AsRef<[u8]>) {
+        fs::write(self.path.with_file_name(name), text).unwrap();
+    }
+
+    fn keep_cedar(&self, id: &Fingerprint) {
+        let result = self.undo(id);
+        assert!(self.read().contains("@book{cedar,"), "Undo returned {result:?}");
+    }
+
+    // A stop after the durable Undo line, before the first write.
+    fn start_undo(&self, _files: &Locked, id: &Fingerprint) -> Record {
+        let _turn = self.book.turn().unwrap();
+        let open = self.book.dir.join(format!("{OPEN}{}", id.as_str()));
+        disk::rename(&self.book.place(id), &open).unwrap();
+        let undo = Line::Undo {
+            states: vec![vec![State::TakingBack]],
+            marks: vec![Some(Fingerprint::of_bytes(b""))],
+            at: now(),
+        };
+        self.book.add(id, &undo, true).unwrap();
+        self.book.record(id).unwrap()
+    }
+}
+
+probe!(typst_cite_in_a_printed_binding, p, {
+    let id = p.add(&["cedar"]);
+    p.draft(
+        "book.typ",
+        "#let source = cite(<cedar>)\n#source\n#bibliography(\"refs.bib\")",
+    );
+    p.keep_cedar(&id);
+});
+
+probe!(natbib_alias_is_a_citation, p, {
+    let id = p.add(&["cedar"]);
+    p.draft(
+        "book.tex",
+        r"\defcitealias{cedar}{Study I}\citepalias{cedar}\bibliography{refs}",
+    );
+    p.keep_cedar(&id);
+});
+
+probe!(utf16_is_not_a_clean_negative, p, {
+    let id = p.add(&["cedar"]);
+    let text: Vec<_> = "\u{feff}See [@cedar]."
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    p.draft("book.Rmd", text);
+    p.keep_cedar(&id);
+});
+
+#[cfg(unix)]
+probe!(absolute_tex_include_has_a_relative_namesake, p, {
+    let id = p.add(&["cedar"]);
+    let dir = p.path.parent().unwrap();
+    let real = dir.join("parts/one.tex");
+    fs::create_dir(dir.join("parts")).unwrap();
+    fs::write(&real, r"\cite{cedar}").unwrap();
+    // A relative file is no evidence about the absolute input.
+    let shadow = dir.join(real.strip_prefix("/").unwrap());
+    fs::create_dir_all(shadow.parent().unwrap()).unwrap();
+    fs::write(shadow, "% no citations").unwrap();
+    p.draft("book.tex", format!("\\input{{{}}}", real.display()));
+    p.keep_cedar(&id);
+});
+
+probe!(recovery_rewinds_a_save_made_after_a_good_swap, p, {
+    let before = Fingerprint::of_bytes(b"");
+    let after = Fingerprint::of_bytes(TREE.as_bytes());
+    // The file that came out was exactly the expected one. The editor saw
+    // the new entry and saved a further change before recovery.
+    let aside = change::aside(&p.path, &before, &after).unwrap();
+    fs::write(aside, "").unwrap();
+    let latest = format!("{TREE}% Correction after the swap\n");
+    p.save(&latest);
+    change::settle_beside(&p.store.lock().unwrap(), &p.path).unwrap();
+    assert_eq!(p.read(), latest, "report: {:?}", p.news());
+});
+
+probe!(undo_rechecks_a_new_crossref_before_removing_its_parent, p, {
+    let id = p.add(&["cedar"]);
+    let record = p.book.record(&id).unwrap();
+    let step = &record.change.steps[0];
+    let carrier = step.document.carrier();
+    assert!(carrier.needed(&p.store, &[&step.edits[0]]).unwrap().is_empty());
+    let files = p.store.lock().unwrap();
+    let record = p.start_undo(&files, &id);
+    let step = record.asked(0);
+    let permit = permit(&id, &record, 0, true);
+    let order = step.order(&permit, &record.states[0]);
+    p.save(&(p.read() + "@inbook{leaf,crossref={cedar}}\n"));
+    let _ = carrier.carry_out(&order, &|| permit.check());
+    assert!(p.read().contains("@book{cedar,"));
+});
+
+probe!(an_older_success_does_not_turn_a_cancelled_retry_into_a_write, p, {
+    let id = p.add(&["cedar", "elm"]);
+    p.draft("draft.md", "See [@cedar].");
+    p.undo(&id).unwrap();
+    assert!(p.read().contains("cedar") && !p.read().contains("elm"));
+    p.draft("draft.md", "");
+    let cancel = Cancellation::default();
+    cancel.cancel();
+    if let Ok(result) = change::undo(&p.store, &p.path, &id, &cancel) {
+        let words = crate::catalogue::left(Some(Language::English), &[], &result.claims);
+        assert!(
+            !result
+                .claims
+                .iter()
+                .any(|c| matches!(c.is, Became::Done | Became::TakenBack)),
+            "{words:?}"
+        );
+    }
+});
+
+// An earlier change names a draft on a drive that is off, or in a folder that
+// hasn't synced. Nobody can tell what it cites.
+probe!(a_known_draft_that_is_away_is_not_a_clean_negative, p, {
+    let id = p.add(&["cedar"]);
+    let list = p.path.canonicalize().unwrap();
+    let elsewhere = crate::test_support::scratch().unwrap();
+    let draft = elsewhere.path().canonicalize().unwrap().join("second.bib");
+    fs::write(&draft, "").unwrap();
+    let text = p.read();
+    let steps = vec![
+        bib::step(&list, &text, &format!("{text}\n@book{{elm,title={{Elm}}}}\n")).unwrap(),
+        bib::step(&draft, "", TREE).unwrap(),
+    ];
+    let files = p.store.lock().unwrap();
+    let mut change = plan(steps);
+    // Any other document stands in for a manuscript here: only its path counts.
+    let away = draft.with_file_name("draft.md");
+    change.steps[1].document = Document::Bib { path: away.clone() };
+    let other = p.book.begin(change).unwrap();
+    let known = p.book.documents_with(&Document::Bib { path: list });
+    assert_eq!(known, [away]);
+    drop((files, other));
+    let cited = needed::Cited::around(&p.store, &p.path.canonicalize().unwrap(), ["cedar".into()]);
+    assert!(
+        cited.need("cedar").is_some(),
+        "a draft that is away counts as one that doesn't cite"
+    );
+    let _ = id;
+});
+
+probe!(a_merge_forgets_a_draft_it_read_outside_the_folder, p, {
+    use crate::{request::BibRequest, write::bibtools::BibResult};
+    let id = p.add(&["cedar"]);
+    let other = p.path.with_file_name("more.bib");
+    let elsewhere = crate::test_support::scratch().unwrap();
+    let draft = elsewhere.path().join("draft.md");
+    fs::write(&other, "@book{elm,title={New trees}}\n").unwrap();
+    fs::write(&draft, "See [@cedar].").unwrap();
+    let engine = p.engine();
+    let cancel = Cancellation::default();
+    assert!(
+        engine
+            .manuscript_citations(&draft, &cancel)
+            .unwrap()
+            .places
+            .iter()
+            .any(|(key, _)| key == "cedar")
+    );
+    let merge = |apply| {
+        engine
+            .bib(
+                &BibRequest::Merge {
+                    path: p.path.clone(),
+                    other: other.clone(),
+                    documents: vec![draft.clone()],
+                    change_text: false,
+                    take: vec![],
+                    leave: vec![],
+                    revision: None,
+                    apply,
+                },
+                &cancel,
+            )
+            .unwrap()
+    };
+    let BibResult::Preview(preview) = merge(None) else {
+        panic!("no review")
+    };
+    assert!(matches!(merge(Some(preview.changes.confirm)), BibResult::Applied(_)));
+    p.keep_cedar(&id);
+});
+
+probe!(ordinary_citations_and_cyclic_inputs_keep_only_the_keys_they_use, p, {
+    let id = p.add(&["cedar", "pine", "oak", "birch", "elm", "ash", "fir", "yew"]);
+    fs::create_dir(p.path.with_file_name("parts")).unwrap();
+    p.draft("book.tex", r"\input{parts/one}");
+    p.draft(
+        "parts/one.tex",
+        r"\input{book}\citep[see][p. 5]{cedar,pine} % \cite{yew}",
+    );
+    p.draft("paper.typ", "@oak and #cite(<birch>) // @yew");
+    p.draft("chapter.Rmd", "See [-@elm] and @{ash}.");
+    p.draft("more.qmd", "See [@fir].");
+    let answer = p.undo(&id).unwrap();
+    for claim in &answer.claims {
+        let expected = if claim.spot == "yew" {
+            Became::TakenBack
+        } else {
+            Became::Used
+        };
+        assert_eq!(claim.is, expected, "{claim:?}");
+    }
+    assert_eq!(answer.claims.len(), 8);
+});
+
+probe!(a_huge_include_leaves_the_entry_until_it_can_be_read, p, {
+    let id = p.add(&["cedar"]);
+    fs::create_dir(p.path.with_file_name("parts")).unwrap();
+    p.draft("paper.tex", r"\input{parts/one}");
+    let part = p.path.with_file_name("parts/one.tex");
+    fs::File::create(&part)
+        .unwrap()
+        .set_len(ibis_core::contract::MAX_TEXT_BYTES as u64 + 1)
+        .unwrap();
+    assert_eq!(p.undo(&id).unwrap().claims[0].is, Became::CantTell);
+    fs::write(part, "% clear").unwrap();
+    assert_eq!(p.undo(&id).unwrap().claims[0].is, Became::TakenBack);
+});
+
+#[cfg(unix)]
+probe!(a_linked_include_is_not_a_clean_negative, p, {
+    let id = p.add(&["cedar"]);
+    fs::create_dir(p.path.with_file_name("parts")).unwrap();
+    p.draft("paper.tex", r"\input{parts/one}");
+    p.draft("parts/real.tex", r"\cite{cedar}");
+    std::os::unix::fs::symlink("real.tex", p.path.with_file_name("parts/one.tex")).unwrap();
+    p.keep_cedar(&id);
+});
+
+#[path = "../../../ibis-sources/tests/support/office.rs"]
+mod office;
+
+probe!(a_neighbouring_office_draft_that_ibis_can_read, p, {
+    for (file, bytes) in [
+        ("draft.docx", office::docx("<w:p><w:r><w:t>[@cedar]</w:t></w:r></w:p>")),
+        ("draft.odt", office::odt("<text:p>[@cedar]</text:p>")),
+    ] {
+        let paper = Paper::new();
+        let id = paper.add(&["cedar"]);
+        paper.draft(file, bytes);
+        let found = p
+            .engine()
+            .manuscript_citations(&paper.path.with_file_name(file), &Cancellation::default())
+            .unwrap();
+        assert!(found.places.iter().any(|(key, _)| key == "cedar"));
+        paper.keep_cedar(&id);
+    }
+});
+
+probe!(a_draft_outside_the_search_needs_a_scope_notice, p, {
+    let id = p.add(&["cedar"]);
+    let elsewhere = crate::test_support::scratch().unwrap();
+    fs::write(elsewhere.path().join("draft.md"), "See [@cedar].").unwrap();
+    let result = p.undo(&id).unwrap();
+    let words = crate::catalogue::left(Some(Language::English), &[], &result.claims).unwrap();
+    if !p.read().contains("cedar") {
+        let plain = words.replace(['\u{2068}', '\u{2069}'], "");
+        assert_ne!(plain, "Took back cedar.", "no indication of which drafts were checked");
+    }
+});
+
+probe!(a_duplicate_after_append_spares_the_other_independent_undo, p, {
+    for key in ["cedar", "Cedar"] {
+        let id = p.add(&["cedar", "elm"]);
+        let second = format!("@book{{{key},title={{Other work}}}}\n");
+        p.save(&(p.read() + &second));
+        p.undo(&id).unwrap();
+        let now = p.read();
+        assert!(
+            now.contains(&second) && now.matches("@book{").count() == 2 && !now.contains("elm"),
+            "{now}"
+        );
+        p.save("");
+    }
+});
+
+probe!(a_second_definition_of_a_string_does_not_block_an_independent_edit, p, {
+    let first = "@string{press={Cove}}\n";
+    let after = format!("{first}\n{TREE}");
+    let step = bib::step(&p.path.canonicalize().unwrap(), "", &after).unwrap();
+    let id = p
+        .book
+        .make(&p.store.lock().unwrap(), plan(vec![step]), &|| Ok(()))
+        .unwrap();
+    let second = "@string{PRESS={Valley}}\n";
+    p.save(&(p.read() + second));
+    p.undo(&id).unwrap();
+    let now = p.read();
+    assert!(
+        now.contains(first.trim()) && now.contains(second.trim()) && !now.contains("cedar"),
+        "{now}"
+    );
+});
+
+#[cfg(target_os = "linux")]
+probe!(replacement_preserves_the_posix_access_list, p, {
+    // The ACL mask is the group mode bits. The owning group itself has no access.
+    let Ok(set) = Command::new("setfacl")
+        .args(["-m", "g::---,m::r--"])
+        .arg(&p.path)
+        .output()
+    else {
+        return;
+    };
+    if !set.status.success() {
+        return;
+    }
+    let acl = || Command::new("getfacl").arg("-c").arg(&p.path).output().unwrap().stdout;
+    let original = acl();
+    p.add(&["cedar"]);
+    assert_eq!(acl(), original);
+});
+
+probe!(two_temporary_refusals_do_not_hide_an_undo_forever, p, {
+    let id = p.add(&["cedar"]);
+    let engine = p.engine();
+    let settings = p.path.with_file_name("settings.json");
+    p.draft("draft.tex", r"\input{missing}");
+    for _ in 0..2 {
+        let result = engine
+            .undo_named(&settings, Some(&id), &Cancellation::default())
+            .unwrap();
+        assert_eq!(result.claims[0].is, Became::CantTell);
+    }
+    p.draft("missing.tex", "% Located again");
+    let offered = change::offer(&p.store, &id).is_some();
+    p.undo(&id).unwrap();
+    assert!(offered && p.read().is_empty());
+});
+
+probe!(a_child_added_while_undo_reads_the_drafts, p, {
+    let id = p.add(&["cedar"]);
+    fn child(path: &Path) {
+        let text = fs::read_to_string(path).unwrap();
+        fs::write(path, text + "@inbook{leaf,crossref={cedar}}\n").unwrap();
+    }
+    laws::when(&p.path.canonicalize().unwrap(), "asked", child);
+    p.keep_cedar(&id);
+    assert!(p.read().contains("@inbook{leaf"));
+});
+
+probe!(a_draft_named_like_a_mac_file_counts, p, {
+    let id = p.add(&["cedar"]);
+    p.draft("._draft.md", "[@cedar]");
+    p.keep_cedar(&id);
+});

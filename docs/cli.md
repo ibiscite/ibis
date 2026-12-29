@@ -408,6 +408,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `dead-link-check` | `dead_link_check` |
 | `archive-link` | `archive_link` |
 | `new-works` | — |
+| `carry` | — |
 | `grant-report` | — |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
@@ -557,6 +558,14 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--since DATE` | The first day of publication to include, as YYYY-MM-DD. |
 | `--label NAME` | Your name for this draft in the result. The file's name without one. Never sent. |
 
+**`ibis carry`**: Bring along the papers a paragraph copied from another text cites, and settle keys that mean two papers
+
+| Option | Does |
+| --- | --- |
+| `DOCUMENT` | The LaTeX, Markdown or Typst text the paragraph was pasted into |
+| `--from FILE` | The text it was copied from |
+| `--confirm TOKEN` | Write exactly what the preview with this token showed. |
+
 **`ibis grant-report`**: Papers that name a grant and are missing from a report on it
 
 | Option | Does |
@@ -564,14 +573,12 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `REPORT` | The report in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
 | `--grant NUMBER` | The award number, with ` funder:10.13039/ID` after it to require that funder. |
 
-**`ibis project`**: Check keys, append missing references or undo an append in one project's own `.bib`
+**`ibis project`**: Check keys against one project's own `.bib`
 
 | Option | Does |
 | --- | --- |
 | `BIB_FILE` | The project's own .bib file |
 | `KEY…` | Citation keys, exactly as the document uses them |
-| `--append` | Append entries for missing keys from the open libraries |
-| `--undo TOKEN` | Undo the most recent append if the bibliography is unchanged |
 
 **`ibis bib`**: Check or change a .bib file, with every change shown first and one exact undo
 
@@ -593,6 +600,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--sort` | Sort entries by key |
 | `--rename-files` | Rename attached files in the .bib file's folder after their references, such as Lee 2026 - Title.pdf |
 | `--free-pdfs` | Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online) |
+| `--missing-keys` | Give entries without a citation key one in the file's own pattern; until then no library has them |
 | `--dois` | Tidy DOIs, and add ones Crossref finds by exact title and year (online) |
 | `--names` | Write authors' full given names where ORCID has them (online) |
 | `--yes` | Write the change without asking |
@@ -1857,28 +1865,40 @@ them are not in Zotero. Add the printed `--confirm TOKEN` to make it. The
 `--undo TOKEN` printed then moves the collection to Zotero’s trash; its items
 stay. A collection someone has renamed or added to since is left alone.
 
+### Entries without a citation key
+
+An entry such as `@article{, title={…}}` is left out of a library, because
+nothing can cite it. `ibis bib check refs.bib` names its line, and
+`ibis bib fix refs.bib --missing-keys` shows a key for each in the file's own
+pattern, never one another reference has, and writes them once you agree. In
+the window, **Check Library** names each such entry with **Give It a Key…**.
+
+### A copied paragraph
+
+`ibis carry chapter2.md --from chapter1.md` looks for lines with citations that
+stand in both texts, in LaTeX, Markdown or Typst. A paper those lines cite that
+the second text's own `.bib` lacks is added to it, with the entry as the first
+`.bib` writes it. A key that names another paper there gets a new one, changed
+in the copied lines alone; a paper that is there under another key is cited by
+that key. Nothing is written until you add the printed `--confirm TOKEN`, and
+`ibis bib undo FILE.bib TOKEN` takes both files back at once. In the
+window, choose **Bring Citations from Another Text…** after checking the text.
+The second text has to name exactly one `.bib`.
+
 ### A project's own bibliography
 
 ```sh
 ibis project thesis.bib vale2024lanterns fen2023clouds --file library.bib
-ibis project thesis.bib vale2024lanterns --file library.bib --append
-ibis project thesis.bib --undo TOKEN
 ibis entry vale2024lanterns --file library.bib
 ```
 
-By default `project` checks exact keys in the project's bibliography. It
+`project` checks exact keys in the project's bibliography. It
 reports in-file, missing, repeated, doubtful or
 uncheckable keys. Exit 0 means every key is present; 1 means findings. JSON
 includes status and lines. In-file is not proof of matching fields or a
 compiling document. A changing/damaged file cannot establish missing keys;
 case variants, aliases and data-only entries are not exact matches. A named
 source library also enables metadata comparison.
-
-With `--append`, Ibis adds all missing entries in one write. It preserves
-the keys, existing bytes and entry style. If the file uses classic BibTeX,
-the new entries use the field names BibDesk reads. A successful append
-returns an Undo token. `--undo` uses it while the file still matches that
-append. The bibliography must already exist.
 
 `entry` prints the original BibTeX entry and required strings/dependencies.
 It refuses unavailable originals, changed files, repeated keys and missing or
@@ -2720,7 +2740,7 @@ Settings backup/restore instructions live in
 ### Adding references and proposing edits
 
 Apps can propose references by default. Turn this off per app in
-**Settings › AI Apps**. Every new reference and project append waits for
+**Settings › AI Apps**. Every new reference and every change to a project waits for
 you to choose **Add** in Ibis, even when Online actions finds a catalogue
 match. Open **Settings › AI Apps › Review** to compare waiting requests and
 their destinations. Decide in any order. **Don’t Add** declines just that
@@ -2732,9 +2752,11 @@ for you to try again.
 | Tool | Input and result |
 | --- | --- |
 | `add_reference` | `identifier` (DOI, arXiv, ISBN or PubMed), optional CSL-JSON `fields` and the `library` id from `libraries` when several can be added to. Returns an addition ID and status. |
-| `project_append` | An existing `ref` and one of the `projects` from `libraries`. Returns an addition ID and status. |
 | `additions` | No input; what became of the connected app’s recent additions. |
 | `propose_edit` | The complete `ref` from search, a `field` of `title` or `year`, and the new plain-text `value`. Returns a request ID. |
+
+An ability that is open to apps has a tool of its own too, named after it.
+It takes one of the `projects` from `libraries`, or existing `refs`, as it needs.
 
 For a connected app, turn on **Propose edits to this library** in its
 **AI Apps** settings. The permission applies to the selected BibTeX library.
