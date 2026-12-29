@@ -223,6 +223,9 @@ impl Picker {
                 .copy(&grant.text, grant.html.as_deref(), grant.rtf.as_deref(), before)
                 .await
             {
+                if !grant.reopen && current() {
+                    self.step_aside(window);
+                }
                 DeliveryEffect::Copied { reason: None }
             } else {
                 DeliveryEffect::WriteFailed {}

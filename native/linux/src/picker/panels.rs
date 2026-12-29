@@ -71,7 +71,10 @@ impl Picker {
                     && let (Some(sample), Some(citation)) = (&preview.sample, &preview.citation)
                 {
                     if let Some(mark) = &sample.note_mark {
-                        lines.push(format!("{}{mark}{}\n{mark} {}", sample.before, sample.after, citation.text));
+                        lines.push(format!(
+                            "{}{mark}{}\n{mark} {}",
+                            sample.before, sample.after, citation.text
+                        ));
                     } else {
                         lines.push(format!("{} {}{}", sample.before, citation.text, sample.after));
                     }
@@ -376,6 +379,16 @@ impl Picker {
         on: PickerSpot,
     ) {
         let pop = self.menu(scene, groups, on);
+        // Rows are not focusable. Restore the typing position after using their menu.
+        let weak = Rc::downgrade(self);
+        pop.connect_closed(move |_| {
+            if let Some(picker) = weak.upgrade()
+                && picker.list.is_mapped()
+                && !picker.composing.get()
+            {
+                picker.search.grab_focus_without_selecting();
+            }
+        });
         let show = Rc::new(glib::clone!(
             #[weak]
             row,

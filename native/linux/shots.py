@@ -15,7 +15,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import uuid
 from contextlib import ExitStack
 from pathlib import Path
 from queue import Empty, Queue
@@ -117,7 +116,8 @@ def choose_home_document(frame, document):
 
 
 def picture(window, out, appearance, state):
-    settle()
+    # The state is already on the accessibility bus. Allow GTK to paint it.
+    time.sleep(0.3)
     path = out / appearance / f"{state}.png"
     path.parent.mkdir(parents=True, exist_ok=True)
     check.output("import", "-window", window, str(path))
@@ -168,32 +168,6 @@ def capture_welcome(desktop, pid, out, appearance, opened):
     check.click(welcome, check.say("onboarding-next"))
     check.wait(lambda: check.named(welcome, check.say("welcome-ready-title")), "Ready did not appear")
     capture("welcome-4")
-
-
-def open_format_chooser(frame, query, citation):
-    check.output("xdotool", "mousemove", "0", "0")
-    check.open_format_control(check.wait(lambda: next((node for node in check.walk(frame)
-        if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and check.plain(node.name).startswith(
-            check.say("picker-native-format-value", format=""))), None), "no Format control"))
-    entry = check.focus_format_search(frame)
-    check.type_text(query)
-
-    def searched():
-        text = entry.queryText()
-        return text.getText(0, text.characterCount) == query
-
-    check.wait(searched, f"the header did not show the format query {query!r}")
-    check.wait(lambda: check.named(frame, check.say("picker-format-options")), "the format footer was absent")
-    check.wait(lambda: check.named(frame, check.say("picker-format-remember-app"), pyatspi.ROLE_PUSH_BUTTON),
-               "the format footer did not offer to remember for the invented editor")
-    choice = check.say("output-name-chicago-author-date")
-    check.wait(lambda: check.format_choice(frame, choice), f"the chooser did not show {choice}")
-    # The preview sets the citation inside an invented sentence.
-    citation = " ".join(check.plain(citation).split())
-    check.wait(lambda: any(node.getRole() == pyatspi.ROLE_LABEL
-                           and citation in check.plain(node.name)
-                           and node.getState().contains(pyatspi.STATE_SHOWING) for node in check.walk(frame)),
-               f"{choice} did not show the citation preview {citation!r}")
 
 
 def seed_document_editor(document):
@@ -297,30 +271,43 @@ def seed_cited(cli, environment, library, app="org.example.WritingDesk", name="W
             engine.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body)
             engine.stdin.flush()
 
+        def receive():
+            try:
+                frame = replies.get(timeout=10)
+            except Empty:
+                raise AssertionError("timed out preparing citation history") from None
+            assert frame, "the picker connection ended"
+            return frame
+
         def call(turn, method, **params):
             write(dict(jsonrpc="2.0", id=turn, method=method, params=params))
-            try:
-                reply = replies.get(timeout=10)
-            except Empty:
-                raise AssertionError(f"the cited fixture timed out in {method}") from None
-            assert reply and reply.get("id") == turn and "result" in reply, f"the cited fixture was refused in {method}"
-            result = reply["result"]
-            if method == "library/open" and result["libraries"][0]["condition"] == "loading":
-                change = replies.get(timeout=10)
-                assert change["params"]["opening"]["revision"] == result["revision"]
-                return change["params"]
-            return result
+            reply = receive()
+            while reply.get("method") == "ibis/changed":
+                reply = receive()
+            assert reply.get("id") == turn and "result" in reply, f"the cited fixture was refused in {method}"
+            return reply["result"]
+
+        def change(kind):
+            while True:
+                event = receive()["params"]
+                if event["kind"] == kind:
+                    return event[kind]
 
         try:
-            call(1, "library/open", app=app, file=str(library), language="en-US", presentation={"target_name": name})
-            call(2, "picker/act", intent="use-format", id="apa")
-            state = call(3, "picker/act", intent="type", query="lantern gardens")
-            preview = state["screen"].get("preview")
-            assert preview and "Lindqvist" in preview["text"], "the cited fixture did not find Lantern Gardens"
-            call(4, "picker/deliver", ticket=preview["ticket"], content_hash=preview["content_hash"],
-                 intent={"action": "copy"}, delivery=uuid.uuid4().hex)
-            write("written")
-            call(5, "settings/read", operation="read")
+            call(1, "changes/subscribe")
+            opened = call(2, "library/open", app=app, file=str(library), language="en-US", presentation={"target_name": name})
+            opening = opened["revision"]
+            call(3, "picker/typed", opening=opening, number=1, text="lantern gardens")
+            while True:
+                scene = change("scene")
+                if scene["field"]["typed"] == 1 and not scene.get("searching") and scene.get("main"):
+                    break
+            assert scene["citation"]["references"][0]["label"] == CITED_TITLE
+            call(4, "picker/press", opening=opening, scene=scene["number"], what={"touch": "button", "id": "copy"})
+            task = change("task")
+            delivery = task["task"]["delivery"]
+            assert delivery["action"] == "copy" and "Lindqvist" in delivery["text"], "unexpected citation"
+            call(5, "picker/done", id=task["id"], outcome={"outcome": "delivered", "effect": {"outcome": "copied"}})
             engine.stdin.close()
             assert engine.wait(timeout=10) == 0, "the cited fixture could not save the delivery"
         finally:
@@ -667,7 +654,7 @@ def check_tidy(window, frame, desktop, library, out, appearance):
     check.wait(lambda: any(check.plain(node.name).startswith("No changes to suggest") for node in check.walk(frame)),
                "Check Library did not finish")
     check.click(frame, menu)
-    check.wait(lambda: check.named(frame, check.say("home-library-checked-today")), "the menu did not say it was checked")
+    check.wait(lambda: check.named(frame, check.say_variant("home-library-checked-today", "other")), "the menu did not say it was checked")
     picture(window, out, appearance, "library")
     check.click(frame, check.say("home-tidy-file"), item=True)
     review = check.say("home-review-changes")
@@ -708,7 +695,12 @@ def capture(binary, scenario, appearance, out):
             _, opened = check.invented_zotero(profile)
         if scenario == PREVIEW_LINK:
             folder = check.ROOT / "fixtures/native-macos"
-            params = {"operation": "choose-file", "file": str(folder / "Tidal Notebook.bib")}
+            # The reader automatically recognises an attached file. Give it a record without the attachment.
+            unlinked = Path(profile) / "Unlinked.bib"
+            record = (folder / "Tidal Notebook.bib").read_text()
+            unlinked.write_text("".join(line for line in record.splitlines(keepends=True)
+                                        if not line.lstrip().startswith("file =")))
+            params = {"operation": "choose-file", "file": str(unlinked)}
             body = json.dumps(dict(jsonrpc="2.0", id=1, method="settings/change", params=params)).encode()
             result = subprocess.run([binary.with_name("ibis"), "__picker_stdio"], env=environment,
                                     input=f"Content-Length: {len(body)}\r\n\r\n".encode() + body,
@@ -744,7 +736,8 @@ def capture(binary, scenario, appearance, out):
             # The invented references have no citation keys, which an unlisted app's Pandoc would need.
             settings = next(Path(environment["IBIS_CONFIG_DIR"]).rglob("settings.json"))
             saved = json.loads(settings.read_text())
-            saved["app_outputs"] = [{"app": {"system": "linux", "id": "org.example.writingdesk"}, "output": "apa"}]
+            saved["app_outputs"] = [{"app": {"system": "linux", "id": app}, "output": "apa"}
+                                    for app in ("org.example.writingdesk", "org.example.notepad")]
             settings.write_text(json.dumps(saved))
             seed_cited(binary.with_name("ibis"), environment, library[0])
         if scenario == SETTINGS_BACKUP:
@@ -753,15 +746,6 @@ def capture(binary, scenario, appearance, out):
             seed_obsidian(profile)
         if scenario == SETTINGS_LIBREOFFICE:
             handed = seed_libreoffice(profile, environment)
-        if "formatQuery" in scenario:
-            # Give the app-specific Format action a named X11 client on the empty desktop.
-            writer = processes.enter_context(subprocess.Popen(
-                ["xmessage", "-title", "Invented editor", "Invented writing app"], env=environment))
-            processes.callback(writer.terminate)
-            writer_window = check.wait(lambda: check.output(
-                "xdotool", "search", "--onlyvisible", "--pid", str(writer.pid), "--name", "^Invented editor$"),
-                "the invented editor was absent").splitlines()[0]
-            check.output("xdotool", "windowactivate", "--sync", writer_window)
         with subprocess.Popen([binary, *library], env=environment) as app:
             try:
                 window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid)),
@@ -810,47 +794,33 @@ def capture(binary, scenario, appearance, out):
                     show_list(frame, "Writing Desk" if scenario == HOME_CITED else check.say("home-cited"))
                 elif scenario.get("library") == "ready":
                     frame = check.wait(lambda: check.named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker was absent")
-                    check.wait(lambda: (search := check.named(frame, check.say("picker-search-label")))
-                               and search.getState().contains(pyatspi.STATE_FOCUSED), "Search did not take focus")
-                    for term in scenario.get("add", []):
+                    check.wait(lambda: check.search_field(frame), "Search did not take focus")
+                    for count, term in enumerate(scenario.get("add", []), 1):
                         replace_query(term)
-                        settle()
+                        check.wait(lambda: any(node.getRole() == pyatspi.ROLE_LIST_ITEM
+                                               and node.getState().contains(pyatspi.STATE_SELECTED)
+                                               for node in check.walk(frame)), f"no selection for {term}")
                         check.key("shift+Return")
-                    if "add" in scenario:
-                        replace_query("")
-                    for query in scenario.get("queries", [scenario.get("query", "")]):
-                        replace_query(query)
-                        settle()
+                        check.wait(lambda: check.query(frame) == "" and sum(
+                            node.getRole() == pyatspi.ROLE_TOGGLE_BUTTON for node in check.walk(frame)) == count,
+                            f"did not add {term} to the citation")
+                    for text in scenario.get("queries", [scenario.get("query", "")]):
+                        if text:
+                            replace_query(text)
+                            check.wait(lambda: check.query(frame) == text, "Search lost the query")
+                            settle()
                     if scenario.get("openCitation"):
-                        # The shelf is the one expandable button: opened, it rises under Search with its list.
-                        shelf = check.wait(lambda: next((node for node in check.walk(frame)
-                                                         if node.getRole() == pyatspi.ROLE_PUSH_BUTTON
-                                                         and node.getState().contains(pyatspi.STATE_EXPANDABLE)), None),
-                                           "the citation shelf was absent")
-                        assert shelf.queryAction().doAction(0)
-                        check.wait(lambda: any(node.getState().contains(pyatspi.STATE_EXPANDED)
-                                               for node in check.walk(frame)), "the citation did not open")
-                        settle()
+                        check.command(frame, check.say("picker-citation-details"))
+                        check.wait(lambda: check.focused_field(frame, "locator-page"), "Citation Details did not open")
                     if "formatQuery" in scenario:
-                        records = json.loads(library[0].read_text(encoding="utf-8"))
-                        record = next(record for record in records if record["id"] == "okafor2019")
-                        citation = check.output(binary.with_name("ibis"), "cite", "--records", "--style", "chicago-author-date",
-                                                input=json.dumps([record]), env=environment)
-                        open_format_chooser(frame, scenario["formatQuery"], citation)
-                        picture(window, out, appearance, scenario["id"])
-                        return
+                        check.choose_format(frame, scenario["formatQuery"], check.say("output-name-chicago-author-date"))
                     if "actionQuery" in scenario:
-                        # Commands open on their key over the highlighted reference, as people browse them.
                         check.key("ctrl+k")
-                        settle()
+                        check.wait(lambda: check.focused_field(frame, "picker-commands"), "Commands did not open")
                         if scenario["actionQuery"]:
                             check.type_text(scenario["actionQuery"])
-                            settle()
                     if scenario["id"] == "peek":
-                        check.output("xdotool", "mousemove", "0", "0")
-                        check.click(frame, check.say("picker-peek-named", name="Shorelines in motion: sediment, memory and the invented coast"))
-                        check.wait(lambda: check.named(frame, check.say("picker-peek-entry")),
-                                   "Peek did not render the bibliography")
+                        check.peek(frame, "Shorelines in motion: sediment, memory and the invented coast", "Journal of Imaginary Coasts")
                 if scenario["id"].startswith("settings"):
                     check.output("gapplication", "action", check.output(binary, "--application-id"), "settings",
                                  env=environment)

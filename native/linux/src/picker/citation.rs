@@ -190,13 +190,24 @@ fn draw_preview(picker: &Rc<Picker>, card: &gtk::Box, scene: &PickerScene, citat
     {
         // A link keeps the page in the exact place and style of the formatted
         // runs. Handle it locally so GTK never hands it to a browser.
-        preview.set_markup(&format!(
-            r##"{}<a href="#" title="{}">{}</a>{}"##,
-            runs_markup(page.before.iter()),
+        let link = format!(
+            r##"<a href="#" title="{}">{}</a>"##,
             glib::markup_escape_text(&page.description),
             glib::markup_escape_text(&page.label),
-            runs_markup(page.after.iter())
-        ));
+        );
+        // Adding a page can change the syntax of a key format. Keep the
+        // literal citation if inserting the link would swallow any words.
+        let words = |c: &char| c.is_alphanumeric();
+        let with_link = page.before.iter().chain(&page.after).flat_map(|r| r.text.chars());
+        if with_link.filter(words).eq(text.chars().filter(words)) {
+            preview.set_markup(&format!(
+                "{}{link}{}",
+                runs_markup(page.before.iter()),
+                runs_markup(page.after.iter())
+            ));
+        } else {
+            preview.set_markup(&format!("{}  {link}", glib::markup_escape_text(text)));
+        }
         let down = picker.pointer_scene(&preview);
         let weak = Rc::downgrade(picker);
         let id = page.button.clone();

@@ -54,6 +54,17 @@ impl Picker {
         if self.picker_size.replace(scene.size) != scene.size {
             self.fit_frame();
         }
+        // A replacement engine has no record of the search still in GtkEntry.
+        // Send it once unless this opening supplies its own text or the person
+        // has already typed into the new opening.
+        if old.is_none()
+            && scene.field.set.is_none()
+            && self.typed.get() == 0
+            && !self.search.text().is_empty()
+            && !self.composing.get()
+        {
+            self.send_text();
+        }
         self.assign_field();
         self.set_status("");
         if old.is_none() {
@@ -80,6 +91,15 @@ impl Picker {
                 )
         }) {
             self.draw_above(&scene);
+        }
+        if !self.search.is_mapped() {
+            for message in &scene.says {
+                if let Some(text) = &message.outside
+                    && !old.is_some_and(|s| s.says.iter().any(|m| m.id == message.id))
+                {
+                    crate::notify("picker-delivery", text);
+                }
+            }
         }
         self.draw_rows(&scene, old);
         self.draw_citation(&scene, old);
