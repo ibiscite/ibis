@@ -625,16 +625,28 @@ pub struct Device {
 /// The most libraries `attachment_text` may name.
 const MAX_ATTACHMENT_TEXT: usize = 64;
 
+// A dedicated stdio picker can follow a vault's explicit --zotero
+// selection. Keep it out of the saved settings and the shared daemon.
+// Workers checking that a selection still stands see the same choice.
+static PRIVATE_LIBRARY: std::sync::OnceLock<LibrarySetting> = std::sync::OnceLock::new();
+
+/// For a private process started with --zotero, before it opens any engine.
+pub fn use_personal_zotero() {
+    PRIVATE_LIBRARY.get_or_init(|| LibrarySetting::Zotero(ZoteroLibrary::User.into()));
+}
+
 impl Settings {
     pub(crate) fn first_run(&self) -> bool {
         self.portable.library.is_none() && self.device.picker_notices.welcome_practiced.is_none()
     }
 
     pub fn chosen(&self) -> Option<&LibrarySetting> {
-        self.portable
-            .library
-            .as_ref()
-            .filter(|_| self.portable.search_library())
+        PRIVATE_LIBRARY.get().or_else(|| {
+            self.portable
+                .library
+                .as_ref()
+                .filter(|_| self.portable.search_library())
+        })
     }
 
     /// Whether the person let AI apps read `library`'s attachment text.

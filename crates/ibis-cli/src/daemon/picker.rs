@@ -149,7 +149,7 @@ pub(super) fn warm(
     })
 }
 
-pub(super) fn private(host: &crate::headless::Host, profile: &str, paste: bool) -> io::Result<()> {
+pub(super) fn private(host: &crate::headless::Host, files: &[&std::path::Path]) -> io::Result<()> {
     let (sender, events) = mpsc::sync_channel(2);
     let pipes = Pipes::start(BufReader::new(io::stdin()), io::stdout(), sender.clone());
     serve(
@@ -158,15 +158,15 @@ pub(super) fn private(host: &crate::headless::Host, profile: &str, paste: bool) 
         events,
         host,
         &AtomicBool::new(false),
-        Access::Private { paste },
-        profile,
+        Access::Private { files },
+        PRIVATE_PROFILE,
     )
 }
 
 /// Who answers a picker connection, and whether its delivery may paste.
 pub(crate) enum Access<'a> {
     /// The shell's own engine on its standard streams.
-    Private { paste: bool },
+    Private { files: &'a [&'a std::path::Path] },
     Warm {
         turn: &'a Mutex<()>,
         paste: Option<&'a Endpoint>,
@@ -188,7 +188,17 @@ fn serve(
     access: Access<'_>,
     profile: &str,
 ) -> io::Result<()> {
-    let engine = || host.cli_engine();
+    let files = match &access {
+        Access::Private { files } => *files,
+        Access::Warm { .. } => &[],
+    };
+    let engine = || {
+        let engine = host.cli_engine()?;
+        for path in files {
+            engine.open_file_id(path, &ibis_engine::Cancellation::default())?;
+        }
+        Ok(engine)
+    };
     let settings = |path| host.settings_for(path);
     let wake = sender.clone();
     let services = Services {
@@ -218,7 +228,7 @@ fn serve(
     };
     let lock = lock_at.map(|at| move || at.lock("delivery"));
     let access = match access {
-        Access::Private { paste } => connection::Access::Private { paste },
+        Access::Private { .. } => connection::Access::Private { paste: true },
         Access::Warm { turn, .. } => connection::Access::Warm {
             turn,
             draining,

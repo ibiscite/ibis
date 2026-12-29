@@ -259,14 +259,27 @@ fn serve(
 
 /// A picker engine of the shell's own over its standard streams, for when the
 /// daemon cannot be reached: the same turns and files, without the socket.
-pub fn picker_stdio() -> io::Result<()> {
-    private_picker(picker::PRIVATE_PROFILE, true)
-}
-
-fn private_picker(profile: &str, paste: bool) -> io::Result<()> {
+pub fn picker_stdio(args: &[std::ffi::OsString]) -> io::Result<()> {
+    // library/open names one primary source. A private process can also
+    // open a vault's other files. No shared daemon or browser can set them.
+    let zotero = args.first().is_some_and(|arg| arg == "--zotero");
+    let mut files = Vec::new();
+    for pair in args[usize::from(zotero)..].chunks(2) {
+        let [flag, path] = pair else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        let file = std::path::Path::new(path);
+        if flag != "--file" || !file.is_absolute() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        files.push(file);
+    }
+    if zotero {
+        ibis_engine::settings::use_personal_zotero();
+    }
     ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
     let host = crate::headless::Host::new().map_err(|_| io::Error::other("engine unavailable"))?;
-    picker::private(&host, profile, paste)
+    picker::private(&host, &files)
 }
 
 fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connections) -> io::Result<()> {
