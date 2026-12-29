@@ -21,7 +21,7 @@ writeFileSync(join(folder, "LICENSE"), licence);
 const readme = readFileSync(join(plugin, "README.md"), "utf8");
 const source =
   "\n## Source\n\nThis repository is published from [plugins/obsidian](https://github.com/ibiscite/ibis/tree/main/plugins/obsidian)\n" +
-  "in the Ibis repository. Please open issues and pull requests there.\n";
+  "in the Ibis repository. See [how to report issues and how we give credit](https://github.com/ibiscite/ibis/blob/main/CONTRIBUTING.md).\n";
 writeFileSync(join(folder, "README.md"), readme + source);
 
 // Obsidian picks the newest release an older app can run from versions.json.

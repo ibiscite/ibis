@@ -1,5 +1,9 @@
 # Release Ibis
 
+Check [credits and notices](../CONTRIBUTING.md#giving-credit) in the files people receive,
+including the website, Obsidian mirror and Homebrew tap. Link the source release or
+commit when publishing from another repository.
+
 Build and check a local Nightly with `IBIS_TEST_PACKAGE=1 scripts/dev.sh package` in
 Bash. It opens test profiles only. A distributor sets `IBIS_PACKAGER=NAME` instead.
 It uses the workspace version, the UTC time and the current commit. Packages
