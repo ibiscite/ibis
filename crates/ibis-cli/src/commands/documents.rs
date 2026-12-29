@@ -25,6 +25,40 @@ pub(super) fn declare_project(_: Method, subcommand: Command) -> Command {
         )
 }
 
+pub(super) fn declare_carry(method: Method, subcommand: Command) -> Command {
+    let flag = flags(method);
+    let text = |id, name, help| {
+        Arg::new(id)
+            .value_name(name)
+            .required(true)
+            .value_parser(clap::value_parser!(PathBuf))
+            .help(help)
+    };
+    subcommand
+        .after_help(
+            "Lines that cite something and read the same in both texts were copied. The papers they cite are\n\
+             added to the .bib the document names, and a key that names another paper there is changed in the\n\
+             copied lines alone. Without --confirm nothing is written.\n\n\
+             Example:\n  ibis carry chapter2.md --from chapter1.md",
+        )
+        .arg(text(
+            "document",
+            "DOCUMENT",
+            "The LaTeX, Markdown or Typst text the paragraph was pasted into",
+        ))
+        .arg(text("from", "FILE", "The text it was copied from").long("from"))
+        .arg(flag("confirm", "TOKEN"))
+}
+
+pub(super) fn carry<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
+    let Run { args, .. } = run;
+    Ok(Step::Ask(json!({
+        "document": chosen(args, "document")?,
+        "from": chosen(args, "from")?,
+        "confirm": args.get_one::<String>("confirm"),
+    })))
+}
+
 pub(super) fn project<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run {
         engine,

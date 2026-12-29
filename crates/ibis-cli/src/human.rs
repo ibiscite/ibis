@@ -297,6 +297,7 @@ fn summary_reply(
         | Reply::Choices(_)
         | Reply::NewWorks(_)
         | Reply::GrantReport(_)
+        | Reply::Carry(_)
         | Reply::OpenAccess(_)
         | Reply::Changes(_) => None,
     }

@@ -3,6 +3,7 @@
 mod batch;
 pub(crate) mod bib;
 pub mod bibtools;
+pub(crate) mod carry;
 pub(crate) mod change;
 mod citation_keys;
 mod edit;

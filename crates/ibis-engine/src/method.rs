@@ -600,6 +600,17 @@ rows! {
             palette: [],
             facts: [ReadsApp],
         }
+        /// Bring along the papers a paragraph copied from another text cites, and settle keys that mean two papers.
+        Carry "carry": crate::write::carry::CarryRequest => crate::write::carry::CarryResult {
+            action: Carry,
+            deadline: Change,
+            answer: crate::write::carry::answer,
+            reply: Reply::Carry,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+            facts: [],
+        }
         /// Papers that name a grant and are missing from a report on it.
         GrantReport "grant-report": GrantReportRequest => GrantReportResult {
             action: GrantReport,
