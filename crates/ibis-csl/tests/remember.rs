@@ -64,7 +64,7 @@ fn citation(rng: &mut Rng, works: usize) -> Vec<Value> {
 
 fn write(formatter: &Formatter, library: &Snapshot, style: &str, document: &[Vec<Value>]) -> (String, Duration) {
     let output = ResolvedOutput::new(style, None).unwrap();
-    let notes = Formatter::style_writes_notes(style).unwrap();
+    let notes = output.writes_notes();
     write_as(formatter, library, &output, notes, document)
 }
 

@@ -41,43 +41,6 @@ pub(super) fn declare_outline(_: Method, subcommand: Command) -> Command {
         .args(reference_args())
 }
 
-pub(super) fn outline<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
-    let Run {
-        engine,
-        matches,
-        args,
-        names,
-        out,
-        cancel,
-        method,
-        ..
-    } = run;
-    let (mut params, key) = match args.get_one::<String>("id") {
-        Some(id) => (
-            json!({"item":{"by":"id","value":explain(parse_json(id.as_bytes()), |_| cli("cli-id-help", &[]))?}}),
-            None,
-        ),
-        None => {
-            let key = args.get_one::<String>("key").cloned().unwrap_or_default();
-            (json!({"item":{"by":"key","value":key}}), Some(key))
-        }
-    };
-    if method == Method::Highlights {
-        params["style"] = json!(args.get_one::<String>("style"));
-        params["from"] = json!(args.get_one::<u32>("from"));
-    }
-    let result = dispatch(engine, method, &params, cancel).map_err(|error| match &key {
-        Some(key) => key_failure(engine, matches, key, error, libraries_open(engine)),
-        None if error.code == ErrorCode::NotFound => Failure::explained(error, cli("cli-id-not-found", &[])),
-        None if error.code == ErrorCode::BadInput => Failure::explained(error, cli("cli-id-help", &[])),
-        None => Failure::from(error),
-    })?;
-    Ok(Step::Done(Box::new(Execution::Result(
-        human::with_summary(result, matches.get_flag("json"), holdings(engine), names, out),
-        None,
-    ))))
-}
-
 pub(super) fn declare_highlights(method: Method, subcommand: Command) -> Command {
     let flag = flags(method);
     subcommand

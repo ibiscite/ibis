@@ -12,18 +12,25 @@ Rules:
 - **One quirk per record** where possible, with a comment saying what it exercises.
 - **Snapshots are the expected result.** `crates/ibis-sources/tests/fixtures.rs` loads each file and compares against `crates/ibis-sources/tests/snapshots/`. Review snapshot changes like code.
 
-After reviewing an intentional engine contract change, regenerate the schemas
-(`engine-contract.schema.json`, `mcp-tools.json`) with every other derived file;
-CI runs `--check`. `ibis schema` prints the command line's own:
+After reviewing an intentional engine contract change, regenerate
+`engine-contract.schema.json` with every other derived file.
+CI runs `--check`. `ibis schema` prints the command line’s schema.
 
 ```sh
 node scripts/gen.mjs
 ```
 
+Review the command, reply and AI tool changes printed by `command_record`.
+To accept them on Linux with `pdftoppm`, update only `crates/ibis-cli/tests/commands.json`.
+
+```sh
+IBIS_BLESS=1 scripts/dev.sh check tests -E 'test(=proposals::commands::command_record)'
+```
+
 | Folder | Contents |
 | --- | --- |
 | `bibtex/` | `.bib` files: real-world quirks, damaged files, empty file |
-| `matrix/` | Invented Word and search fixtures: BibTeX with `@string`, crossref and missing fields, a BibDesk save, and CSL-JSON sharing a DOI with the BibTeX |
+| `matrix/` | Invented Word and search fixtures: BibTeX with `@string`, crossref and missing fields, and a BibDesk save |
 | `ris/`, `csv/` | RIS exports and the CSV template: a good file, damaged records with known lines, an empty file, a header missing `title` |
 | `zotero/quick-copy/` | Zotero's own Quick Copy output for every invented mapping item in each curated style, and each style's listed differences from Ibis; see its README |
 | `latex/` | What LaTeX, biblatex and Biber say about Ibis's BibTeX for every invented mapping item, in two styles; see its README |

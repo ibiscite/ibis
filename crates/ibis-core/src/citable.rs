@@ -15,6 +15,22 @@ use std::collections::BTreeMap;
 pub(crate) mod text;
 mod values;
 use text::Projection;
+
+/// English month names in calendar order.
+pub const MONTHS: [&str; 12] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
 pub use text::TextPart;
 pub use values::{DoiLink, ExportName, PublicUrl, Verbatim, is_global_address};
 
@@ -430,40 +446,10 @@ pub fn literal_date(value: &str) -> bool {
         // date parser; explicitly literal dates have already made that choice.
         !suffix.is_empty()
             && !matches!(
-                suffix.to_ascii_lowercase().as_str(),
-                "ad" | "bc"
-                    | "bce"
-                    | "ce"
-                    | "jan"
-                    | "january"
-                    | "feb"
-                    | "february"
-                    | "mar"
-                    | "march"
-                    | "apr"
-                    | "april"
-                    | "may"
-                    | "jun"
-                    | "june"
-                    | "jul"
-                    | "july"
-                    | "aug"
-                    | "august"
-                    | "sep"
-                    | "sept"
-                    | "september"
-                    | "oct"
-                    | "october"
-                    | "nov"
-                    | "november"
-                    | "dec"
-                    | "december"
-                    | "spring"
-                    | "summer"
-                    | "autumn"
-                    | "fall"
-                    | "winter"
+                suffix,
+                "ad" | "bc" | "bce" | "ce" | "sept" | "spring" | "summer" | "autumn" | "fall" | "winter"
             )
+            && !MONTHS.iter().any(|month| suffix == *month || suffix == &month[..3])
     });
     let mut previous = "";
     suffix

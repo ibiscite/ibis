@@ -40,9 +40,6 @@ struct Remembered {
     /// Only unlisted apps need a location binding to offer Paste in Settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     identity: Option<String>,
-    /// Read from older files, which marked a one-time plugin note; never written.
-    #[serde(default, skip_serializing)]
-    noted: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -178,7 +175,6 @@ impl Grants {
                     name: name.map(str::to_owned),
                     paste: None,
                     identity: identity.map(str::to_owned),
-                    noted: false,
                 });
             }
             Ok(())

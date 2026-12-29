@@ -22,8 +22,6 @@ ibis-engine = { path = "../ibis-engine" }
 # The built-in EndNote source adapter, served as `ibis __source endnote`.
 ibis-sources = { path = "../ibis-sources", features = ["documents", "endnote", "pdf-reader"] }
 serde_json = "1.0.154"
-# The digest of the skill it serves.
-sha2 = "0.11.1"
 serde = { version = "1.0.229", features = ["derive"] }
 jiff = "1.0.3"
 console = { version = "0.16.6", default-features = false, features = ["std"] }
@@ -54,6 +52,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 windows = { version = "0.62.2", default-features = false, features = ["std", "Data_Pdf", "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "System"] }
 
 [dev-dependencies]
+sha2 = "0.11.1"
 # Generates the invented preview documents in tests/preview.
 lopdf = { version = "0.47.0", default-features = false }
 rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }
@@ -61,7 +60,6 @@ ibis-engine = { path = "../ibis-engine", features = ["test-support"] }
 proptest = "1.12.0"
 # Holds Zotero's port closed in the matrices, so no real Zotero can answer.
 socket2 = "0.6.5"
-tempfile = "3.27.0"
 # Builds and reads invented office documents in the format tests.
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }
 # Word certificate tests also run on Linux.

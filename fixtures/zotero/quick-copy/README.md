@@ -10,7 +10,7 @@ own `quickCopy.js`, `style.js` and `cite.js`, unmodified and pinned in
 Ibis bundles (`crates/ibis-csl/vendor`). For each item it asks for what Zotero
 copies with Shift held (a citation) and without (a bibliography), as text and as
 HTML. Each item enters as the CSL that Zotero's own `retrieveItem` gave for it,
-recorded in the mapping corpus. Zotero's settings come from its code: uppercase
+generated from the mapping corpus. Identical answers for a style share one line listing every case name. Zotero's settings come from its code: uppercase
 subtitles for APA, linked URLs and DOIs, no name parsing, a style's own default
 locale, one cached engine per style. When Zotero fails, the case records its
 error. Regenerate or verify from the repository root:

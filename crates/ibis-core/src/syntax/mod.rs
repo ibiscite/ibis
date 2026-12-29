@@ -174,72 +174,57 @@ const BASE: SyntaxCapabilities = SyntaxCapabilities {
     escaping: Escaping::Default,
 };
 
+const PANDOC: SyntaxCapabilities = SyntaxCapabilities {
+    id: "pandoc",
+    name: "Pandoc",
+    example: Some("[@key]"),
+    syntax: "pandoc",
+    forms: &[Normal, Narrative, YearOnly],
+    single_item_forms: &[Narrative],
+    locator: Native,
+    prefix: &[(Normal, Native), (Narrative, Flattened), (YearOnly, Native)],
+    suffix: Native,
+    rich_text: Native,
+    author_suppression: Native,
+    escaping: Escaping::Pandoc,
+    ..BASE
+};
+
+const AUTOCITE: SyntaxCapabilities = SyntaxCapabilities {
+    id: "autocite",
+    name: "BibLaTeX \\autocite",
+    example: Some("\\autocite{key}"),
+    syntax: "biblatex",
+    command: Some("autocite"),
+    narrative: Some("textcite"),
+    forms: &[Normal, YearOnly],
+    single_item_forms: &[YearOnly],
+    locator: Native,
+    prefix: &[(Normal, Native), (YearOnly, Native)],
+    suffix: Native,
+    rich_text: Native,
+    author_suppression: SingleItem,
+    escaping: Escaping::Latex,
+    ..BASE
+};
+
 pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
-    SyntaxCapabilities {
-        id: "pandoc",
-        name: "Pandoc",
-        example: Some("[@key]"),
-        syntax: "pandoc",
-        forms: &[Normal, Narrative, YearOnly],
-        single_item_forms: &[Narrative],
-        locator: Native,
-        prefix: &[(Normal, Native), (Narrative, Flattened), (YearOnly, Native)],
-        suffix: Native,
-        rich_text: Native,
-        author_suppression: Native,
-        escaping: Escaping::Pandoc,
-        ..BASE
-    },
+    PANDOC,
     // Better BibTeX's `format=pandoc`: no brackets when nothing needs them.
     SyntaxCapabilities {
         id: "pandoc-bare",
         name: "Pandoc without brackets",
         example: Some("@key"),
-        syntax: "pandoc",
         command: Some("bare"),
-        forms: &[Normal, Narrative, YearOnly],
-        single_item_forms: &[Narrative],
-        locator: Native,
-        prefix: &[(Normal, Native), (Narrative, Flattened), (YearOnly, Native)],
-        suffix: Native,
-        rich_text: Native,
-        author_suppression: Native,
-        escaping: Escaping::Pandoc,
-        ..BASE
+        ..PANDOC
     },
-    SyntaxCapabilities {
-        id: "autocite",
-        name: "BibLaTeX \\autocite",
-        example: Some("\\autocite{key}"),
-        syntax: "biblatex",
-        command: Some("autocite"),
-        narrative: Some("textcite"),
-        forms: &[Normal, YearOnly],
-        single_item_forms: &[YearOnly],
-        locator: Native,
-        prefix: &[(Normal, Native), (YearOnly, Native)],
-        suffix: Native,
-        rich_text: Native,
-        author_suppression: SingleItem,
-        escaping: Escaping::Latex,
-        ..BASE
-    },
+    AUTOCITE,
     SyntaxCapabilities {
         id: "parencite",
         name: "BibLaTeX \\parencite",
         example: Some("\\parencite{key}"),
-        syntax: "biblatex",
         command: Some("parencite"),
-        narrative: Some("textcite"),
-        forms: &[Normal, YearOnly],
-        single_item_forms: &[YearOnly],
-        locator: Native,
-        prefix: &[(Normal, Native), (YearOnly, Native)],
-        suffix: Native,
-        rich_text: Native,
-        author_suppression: SingleItem,
-        escaping: Escaping::Latex,
-        ..BASE
+        ..AUTOCITE
     },
     SyntaxCapabilities {
         id: "textcite",

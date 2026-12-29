@@ -65,16 +65,11 @@ impl Problem {
 /// Returning a static name also keeps repeated warnings allocation-free.
 fn diagnostic_field(name: &str) -> Option<&'static str> {
     const FIELDS: &[&str] = &[
-        "abstract",
-        "address",
         "afterword",
         "annotator",
         "archiveprefix",
         "author",
         "bookauthor",
-        "booksubtitle",
-        "booktitle",
-        "booktitleaddon",
         "chapter",
         "commentator",
         "crossref",
@@ -98,35 +93,23 @@ fn diagnostic_field(name: &str) -> Option<&'static str> {
         "eventdate",
         "eventday",
         "eventmonth",
-        "eventtitle",
         "eventyear",
         "file",
         "foreword",
         "howpublished",
         "hyphenation",
-        "institution",
         "introduction",
         "isbn",
         "issn",
         "issue",
-        "journal",
-        "journalsubtitle",
-        "journaltitle",
         "journalabbreviation",
         "shortjournal",
-        "journaltitleaddon",
         "keywords",
         "langid",
         "language",
         "librarycatalog",
-        "location",
-        "mainsubtitle",
-        "maintitle",
-        "maintitleaddon",
         "month",
-        "note",
         "number",
-        "organization",
         "origdate",
         "origday",
         "origmonth",
@@ -135,15 +118,7 @@ fn diagnostic_field(name: &str) -> Option<&'static str> {
         "pagetotal",
         "pmcid",
         "pmid",
-        "publisher",
-        "school",
-        "series",
-        "shorttitle",
-        "subtitle",
-        "title",
-        "titleaddon",
         "translator",
-        "type",
         "url",
         "urldate",
         "urlday",
@@ -156,7 +131,11 @@ fn diagnostic_field(name: &str) -> Option<&'static str> {
         "xref",
         "year",
     ];
-    FIELDS.iter().copied().find(|field| name.eq_ignore_ascii_case(field))
+    FIELDS
+        .iter()
+        .chain(resolve::TEXT_FIELDS)
+        .copied()
+        .find(|field| name.eq_ignore_ascii_case(field))
 }
 
 /// Recognize entries with the loader's scanner, including parenthesized and
