@@ -15,10 +15,9 @@ use crate::service::{
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest,
     PlacementResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply,
-    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, UploadResult, ZoteroLinkResult, answers,
-    parameters,
+    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, answers, parameters,
 };
-use ibis_core::contract::ability::ShownRows;
+use ibis_core::contract::ability::AbilityAnswer;
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::events::{Subscribe, Subscribed};
 use ibis_core::contract::home::*;
@@ -659,7 +658,7 @@ rows! {
             palette: [],
             facts: [Repeatable, WordPane],
         }
-        /// Check keys, append missing references or undo an append in one project's own `.bib`.
+        /// Check keys against one project's own `.bib`.
         Project "project": ProjectRequest => Checked<ProjectResult> {
             action: Project,
             deadline: Change,
@@ -867,7 +866,7 @@ rows! {
             facts: [ReadsApp, Repeatable, WordPane],
         }
         /// Run one of Ibis's abilities by its name. Each is also a command of its own.
-        Ability "ability": AbilityRequest => Checked<ShownRows> {
+        Ability "ability": AbilityRequest => Checked<AbilityAnswer> {
             action: Ability,
             deadline: Inventory,
             answer: answers::ability,
@@ -900,17 +899,6 @@ rows! {
             network: Offline,
             palette: [Reference, References],
             facts: [ReadsApp],
-        }
-        /// Preview a pack as Zenodo or GitHub would receive it. It sends nothing: `ibis upload` asks a person at a terminal first.
-        Upload "upload": UploadRequest => Checked<UploadResult> {
-            deadline: Document,
-            answer: answers::upload,
-            reply: |result| Reply::Upload(Box::new(result)),
-            needs: Records,
-            network: Offline,
-            palette: [],
-            facts: [ReadsApp],
-            rests: Uploads,
         }
         /// One `.bib` kept in step with chosen references, for Overleaf's Git or Dropbox sync: sorted by key, the same bytes every run, replaced atomically only when it changes.
         ExportBib "export-bib": ExportBibRequest => Checked<ExportBibResult> {

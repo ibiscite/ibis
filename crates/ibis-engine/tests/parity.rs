@@ -477,6 +477,9 @@ fn unused_messages() -> Vec<String> {
     }
     let built = |id: &str| {
         BUILT_IDS.iter().any(|start| id.starts_with(start))
+            || ibis_engine::abilities::ALL
+                .iter()
+                .any(|ability| id == format!("{}-title", ability.id))
             || ibis_engine::catalogue::GROUPS
                 .iter()
                 .any(|group| id.starts_with(&format!("{group}-")))

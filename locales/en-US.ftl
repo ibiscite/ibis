@@ -436,7 +436,6 @@ refusal-not-written = The file couldn’t be written; nothing was changed.
     .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-files-replaced = Ibis couldn’t check that these files still match the originals. The library is unchanged. Check { $files } before trying again.
     .app = Make sure you can open the original files in the same folder.
-refusal-other-save = This file was saved twice while Ibis was writing. Ibis changed nothing. The second version is in the same folder, with “other save” in its name.
 refusal-no-safe-rename = This drive can’t rename a file without the risk of replacing another one, so nothing was changed.
     .app = Rename the PDFs yourself, or keep them on another drive.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
@@ -444,6 +443,10 @@ refusal-not-put-back = The library file wasn’t changed, but these PDFs no long
 refusal-merge-halfway = A merge stopped halfway, and Ibis couldn’t put it right yet because of these files: { $files }
     .app = Reconnect the drive if needed and close any app that has them open. If someone changed them, check that their citations match your list. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
     .cli = Reconnect the drive if needed. If that can’t be done, use ibis bib undo FILE --keep-files
+refusal-hard-link = This file has more than one name on disk. Choose a separate copy to edit, or remove the extra hard links first.
+refusal-other-save = This file was saved twice while Ibis was writing. Ibis changed nothing. The second version is in the same folder, with “other save” in its name.
+refusal-busy = Another change to this file hasn’t ended yet. Nothing was changed. Try again in a moment.
+refusal-newer-ibis = Another version of Ibis on this computer keeps the record of changes. Update Ibis, then try again. Nothing was changed.
 attachments-written = The entries are in { $file }.
 attachments-unwritten = The entries weren’t added to { $file }. Try adding them again.
 attachments-interrupted = Ibis stopped while adding PDFs to { $file }. Open the library and check the entries before trying again.
@@ -458,6 +461,8 @@ recovered-undo-ready = Undo stopped before changing { $file }. You can try again
 recovered-undo-changed = The library changed after Undo started. Check the entry in { $file }. Ibis won’t retry Undo.
 recovered-rename = Ibis checked the attachment names in { $file } after a rename stopped.
 recovered-other-save = Someone saved { $file } while Ibis was writing. Their version is in { $kept }. Check whether { $file } needs something from it.
+recovered-unknown = Ibis stopped while it changed { $keys } in { $file }, and can’t tell whether that change is in the file. Look there. Ibis won’t add or remove anything.
+recovered-no-logbook = Ibis’s record of its changes is gone. It can’t say or undo what it changed before.
 recovered-damaged = Ibis couldn’t read a recovery note. Check your latest changes and attachments. Ibis kept the note at { $file }.
 failed-pdfs-stay = { $files ->
         [none] The new PDF stays in the folder with its PDFs.
@@ -1633,7 +1638,6 @@ key-remove-from-citation = Remove from Citation
 row-et-al = et al.
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = Undo Bibliography Append for { $project }
-picker-project-undone = Restored the bibliography for { $project }.
 # A citation reached the document. Its references then join the project's .bib;
 # these say when they did not. $count is the number of further references.
 picker-project-missing =
@@ -2593,6 +2597,49 @@ picker-online-saved-zotero = Reference saved to Zotero.
 picker-online-saved-pdf = Reference and PDF saved to Zotero.
 picker-online-pdf-failed = Reference saved to Zotero. Zotero didn’t attach the PDF.
 picker-online-undone = Addition undone.
+# What became of parts of a change. $spots are citation keys, $by the file or key that uses them.
+claim-whole-file = the whole file
+claim-done =
+    { $count ->
+        [one] { $spots } is in the document.
+       *[other] These are in the document: { $spots }.
+    }
+claim-not-done =
+    { $count ->
+        [one] { $spots } wasn’t written.
+       *[other] These weren’t written: { $spots }.
+    }
+claim-taken-back = Took back { $spots }.
+claim-folder-asked =
+    { $count ->
+        [one] No text in the file’s folder cites it.
+       *[other] No text in the file’s folder cites them.
+    }
+claim-changed =
+    { $count ->
+        [one] { $spots } stays, because it was changed since.
+       *[other] These stay, because they were changed since: { $spots }.
+    }
+claim-used =
+    { $count ->
+        [one] { $spots } stays, because { $by } still uses it.
+       *[other] These stay, because { $by } still uses them: { $spots }.
+    }
+claim-cant-tell =
+    { $count ->
+        [one] { $spots } stays, because Ibis can’t tell whether something still uses it.
+       *[other] These stay, because Ibis can’t tell whether something still uses them: { $spots }.
+    }
+claim-gone =
+    { $count ->
+        [one] { $spots } was already gone.
+       *[other] These were already gone: { $spots }.
+    }
+claim-unknown =
+    { $count ->
+        [one] Ibis can’t tell what became of { $spots }. Look at it yourself.
+       *[other] Ibis can’t tell what became of these. Look at them yourself: { $spots }.
+    }
 undone-pdfs-stay =
     { $count ->
         [one] The PDF stays at { $file }.
@@ -2661,7 +2708,6 @@ mcp-strict-help = Refuse losses, refusals or source problems.
 mcp-citation-hidden = This citation contains hidden characters and can’t be returned unchanged. Ask the user to fix the source or choose another output.
 mcp-add-instructions = Use add_reference to propose a new reference. Every addition needs the user's confirmation in Ibis.
 mcp-add-description = Propose a new reference by DOI, arXiv ID, ISBN, PubMed ID or CSL-JSON fields. Even a catalog match waits for confirmation in Ibis. Existing references never change.
-mcp-append-description = Propose a reference for a saved project's .bib file, unless its owner turned additions off. Use the exact project name and a ref from search. The user confirms in Ibis.
 mcp-duplicate-id = Duplicate request id
 mcp-cite-description = Cite refs from search, in order, with optional locators. Use the returned text unchanged and tell the user about notices, losses and warnings.
 
@@ -2881,6 +2927,11 @@ cli-add-undo = To undo: ibis undo { $addition }
 cli-add-group = only group libraries are open, and their members would see it. Name one with --library: { $ids }
 cli-add-choose = several works fit these words. Add the one you mean by its identifier:
     { $works }
+cli-change-ask = Make this change? [y/N]
+cli-change-say-yes = Nothing has changed yet. Add --yes to make this change.
+cli-change-not-made = Nothing was changed.
+cli-change-made = Done. To take it back: ibis undo { $undo }
+cli-change-nothing = There is nothing to change.
 cli-undo-ask = Remove “{ $title }” from { $name }? [y/N]
 cli-undo-say-yes = this would remove “{ $title }” from { $name }. Add --yes to remove it.
 cli-grant-sends = Crossref gets the award number. The report stays on this computer.
@@ -3109,7 +3160,6 @@ cli-search-partial = No reference matches every word. Closest matches:
 cli-styles-showing = Showing { $shown } of { $total } styles; narrow it with: ibis styles WORDS
 cli-project-unreadable = Couldn’t read { $name }: { $reason }.
 cli-project-appended = Added { $count } entries to { $name }. Undo token: { $undo }
-cli-project-undone = Restored { $name } to its state before the append.
 cli-project-damaged = Couldn’t read all of { $name }: check line { $lines }.
 cli-warning-text-kept = { $subject } couldn’t be fully converted; Ibis uses the text as written
 cli-warning-date = { $subject } couldn’t be fully converted; Ibis kept the reference; check the date before citing
@@ -3600,10 +3650,10 @@ cli-accounts-none = { $account }: no token. Make one at { $page }
 cli-accounts-saved = Saved the { $account } token in this computer’s password store.
 cli-accounts-stdin = Send the token on stdin, such as: ibis accounts save { $account } < token.txt
 cli-accounts-type = Paste the { $account } token and press Return. It stays hidden:
-cli-upload-ask = Upload this? [y/N]
-cli-upload-kept = Nothing was uploaded.
-cli-upload-size = { $size } in all
-cli-upload-terminal = Nothing was uploaded. Run this in a terminal to be asked.
+cli-send-ask = Send this? [y/N]
+cli-send-kept = Nothing was sent.
+cli-send-size = { $size } in all
+cli-send-terminal = Nothing was sent. Run this in a terminal to be asked.
 account-courts-help = Use your free CourtListener token to check the cases you cite. Ibis sends only the volume, reporter and page.
 account-manage = Manage tokens
 settings-zotero-web-key-placeholder = Paste your key
@@ -4020,6 +4070,14 @@ ai-add-remove = Remove
 ai-add-keep-all = Keep All Verified
 ai-add-review-previous = Previous
 ai-add-review-next = Next
+ai-change-title = { $app } asks to change a document
+ai-change-message = { $title }. Nothing has changed yet.
+    { $change }
+ai-change-mcp-nothing = There is nothing to add. Tell the user that the project has it already.
+ai-change-mcp-unknown = Ibis can’t tell whether this change is in the document. Ask the user to look there.
+ai-change-no = Don’t Change
+home-change-made = Done: { $change }.
+ai-change-yes = Make This Change
 ai-add-confirm-title = { $app } wants to add a reference
 ai-add-confirm-message = This request hasn’t changed { $library }.
     Choosing Add creates a new entry for “{ $reference }”.

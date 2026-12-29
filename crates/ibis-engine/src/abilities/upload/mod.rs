@@ -3,7 +3,7 @@ mod gist;
 mod zenodo;
 
 use super::sending::{Sends, Service};
-use super::{Ability, Reads, Run};
+use super::{Ability, Reads, Run, Takes};
 use crate::service::accounts::ServiceAccount;
 use ibis_os::secrets::Account;
 
@@ -12,6 +12,8 @@ pub(super) static ABILITY: Ability = Ability {
     docs: "Upload a pack of references to Zenodo, as a draft only you can publish, or to a secret GitHub Gist.",
     help: include_str!("help.md"),
     reads: Reads::AnyLibrary,
+    takes: &[Takes::Pack],
+    for_apps: None,
     run: Run::Send(&SENDS),
 };
 

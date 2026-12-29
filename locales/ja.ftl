@@ -1119,7 +1119,6 @@ key-remove-from-citation = 引用から削除
 row-et-al = ほか
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = 「{ $project }」の文献リストへの追加を取り消す
-picker-project-undone = 「{ $project }」の文献リストを復元しました。
 picker-project-missing =
     { $count ->
         [0] 「{ $title }」はまだ「{ $project }」の文献リストにありません。
@@ -3189,7 +3188,6 @@ mcp-strict-help = 欠落、拒否、出典の問題があれば処理を拒否�
 mcp-citation-hidden = 引用に非表示文字があり、そのまま返せません。出典の修正または別の出力の選択をユーザーに依頼してください。
 mcp-add-instructions = 新しい参考文献の提案には add_reference を使います。追加するたびに、ユーザーが Ibis で確認する必要があります。
 mcp-add-description = DOI、arXiv ID、ISBN、PubMed ID または CSL-JSON のフィールドを使って、新しい参考文献を提案します。カタログと一致しても、Ibis での確認を待ちます。既存の参考文献は変更されません。
-mcp-append-description = 保存済みプロジェクトの .bib ファイルに追加する文献を提案します。所有者が追加をオフにしたプロジェクトには使えません。正確なプロジェクト名と検索結果の ref を使ってください。ユーザーが Ibis で確認します。
 mcp-duplicate-id = リクエスト ID が重複しています
 mcp-cite-description = 検索結果のrefを順に引用します。位置指定は任意です。返されたテキストを変更せずに使い、通知、欠落、警告をユーザーに伝えてください。
 mcp-error-arguments = argumentsにはオブジェクトが必要です。
@@ -3410,7 +3408,6 @@ cli-key-empty = 引用キーを空にはできません。
 cli-styles-showing = スタイル { $total } 件中 { $shown } 件を表示。絞り込み：ibis styles WORDS
 cli-project-unreadable = { $name } を読み取れません：{ $reason }。
 cli-project-appended = { $name } に { $count } 件追加しました。取り消しトークン：{ $undo }
-cli-project-undone = { $name } を追加前の状態に戻しました。
 cli-project-damaged = { $name } 全体を読み取れません。{ $lines } 行目を確認してください。
 cli-warning-text-kept = { $subject } を完全には変換できず、原文を使用します
 cli-warning-date = { $subject } を完全には変換できず、文献を保持しました。引用前に日付を確認してください

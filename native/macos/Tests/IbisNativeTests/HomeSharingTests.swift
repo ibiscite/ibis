@@ -209,29 +209,29 @@ final class HomeSharingTests: XCTestCase {
     }
 
     @MainActor
-    func testUploadRequiresTheReviewedOfferAndSendsOnlyItsConfirmation() async throws {
+    func testSendingRequiresTheReviewedOfferAndSendsOnlyItsConfirmation() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let home = try await store(in: fixture)
         try await eventually { !home.busy }
         let ready = try XCTUnwrap(home.sharing?.ready)
-        let offer = HomeUploadOffer(confirmation: "invented-confirmation", destination: "Zenodo",
-                                    label: "Upload", review: "Invented draft")
-        XCTAssertFalse(ready.uploads.contains(offer))
-        home.upload(offer)
+        let offer = HomeSendOffer(confirmation: "invented-confirmation", destination: "Invented service",
+                                  label: "Send", review: "Invented draft", unknown: "No answer")
+        XCTAssertFalse(ready.sends.contains(offer))
+        home.send(offer)
         XCTAssertFalse(home.busy)
-        // Nothing but its own end frees the sheet from an upload.
-        home.sharing?.uploading = true
+        // Nothing but its own end frees the sheet from sending.
+        home.sharing?.sending = true
         home.shareFailed(home.sharing?.id)
         home.chooseShare { $0.way = .links }
         home.copyShare()
-        XCTAssertEqual(home.sharing?.uploading, true)
+        XCTAssertEqual(home.sharing?.sending, true)
         XCTAssertNotEqual(home.sharing?.way, .links)
-        home.uploadEnded(nil, problem: "Invented")
-        XCTAssertEqual(home.sharing?.uploading, false)
-        let data = try JSONEncoder().encode(HomeWork.upload(confirmation: "invented-confirmation"))
+        home.sendEnded(nil, problem: "Invented")
+        XCTAssertEqual(home.sharing?.sending, false)
+        let data = try JSONEncoder().encode(HomeWork.send(confirmation: "invented-confirmation"))
         let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
-        XCTAssertEqual(request, ["action": "upload", "confirmation": "invented-confirmation"])
+        XCTAssertEqual(request, ["action": "send", "confirmation": "invented-confirmation"])
     }
 
     @MainActor

@@ -1,18 +1,18 @@
-//! Link handoff to a local sync provider, and explicit one-shot uploads.
+//! Link handoff to a local sync provider, and sending a pack once a person says yes.
 use super::{Work, document::report};
-use crate::service::{UploadPlan, accounts};
+use crate::abilities::{self, sending::SendPlan};
+use crate::service::accounts;
 use ibis_core::contract::ErrorCode;
-use ibis_core::contract::home::{CloudService, HomeCloudFolder, HomeResult, HomeUploadOffer};
+use ibis_core::contract::home::{CloudService, HomeCloudFolder, HomeResult, HomeSendOffer};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 impl Work {
-    pub(super) fn upload_offers(&self, mut plan: UploadPlan) -> Result<Vec<HomeUploadOffer>, String> {
-        if !crate::resting::offered(crate::resting::Resting::Uploads) {
-            return Ok(Vec::new());
-        }
+    pub(super) fn send_offers(&self, mut plan: SendPlan) -> Result<Vec<HomeSendOffer>, String> {
+        let sends: Vec<_> = abilities::sends().collect();
         let offers = plan
             .review(
+                &sends,
                 self.engine.online_actions_enabled(),
                 self.words,
                 &self.cancel,
@@ -20,14 +20,14 @@ impl Work {
             )
             .map_err(|error| self.words.error(error))?;
         if offers.iter().any(|offer| offer.confirmation.is_some()) {
-            self.progress.update(|job, _| job.upload = Some(plan));
+            self.progress.update(|job, _| job.sending = Some(plan));
         }
         Ok(offers)
     }
 
-    pub(super) fn upload(&self, plan: Option<UploadPlan>, confirmation: &str) -> Result<HomeResult, String> {
-        let changed = || self.words.get("home-upload-changed");
-        let upload = plan
+    pub(super) fn send(&self, plan: Option<SendPlan>, confirmation: &str) -> Result<HomeResult, String> {
+        let changed = || self.words.get("send-changed");
+        let sent = plan
             .ok_or_else(changed)?
             .send(&self.engine, confirmation, self.words, &self.cancel, accounts::read)
             .map_err(|error| {
@@ -37,10 +37,10 @@ impl Work {
                     self.words.error(error)
                 }
             })?;
-        let mut result = report(upload.message, Vec::new(), None);
+        let mut result = report(sent.message, Vec::new(), None);
         if let HomeResult::Report { report } = &mut result {
-            report.files = upload.files;
-            report.link = Some(upload.link);
+            report.files = sent.files;
+            report.link = Some(sent.link);
         }
         Ok(result)
     }

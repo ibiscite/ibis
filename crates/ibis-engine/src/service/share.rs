@@ -23,6 +23,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
 
+pub use ibis_core::contract::ability::PackFile;
+
 /// The HTML reading list's place in the pack.
 pub const READING_LIST: &str = "Reading list.html";
 const MARKDOWN_LIST: &str = "Reading list.md";
@@ -269,12 +271,6 @@ impl ShareResult {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct PackFile {
-    pub path: String,
-    pub bytes: u64,
-}
-
 pub(crate) enum Content {
     Bytes(Vec<u8>),
     Pdf(PackPdf),
@@ -291,8 +287,8 @@ pub(crate) enum Reach {
     Open,
 }
 
-pub(super) struct PackPdf {
-    pub(super) path: PathBuf,
+pub(crate) struct PackPdf {
+    pub(crate) path: PathBuf,
     stamp: PdfStamp,
     reviewed: Option<Arc<ReviewedFile>>,
     /// The file's own extension, cleaned.

@@ -4,14 +4,14 @@
 //! attachment handles, never a shell-supplied path or credential.
 use crate::health;
 use crate::home::Words;
+use crate::request::AbilityRequest;
 use crate::service::accounts::{self, ServiceAccount};
-use crate::service::share::{Content, PackFile, pack_word, sizes, write_content, written};
+use crate::service::share::{Content, PackReview, pack_word, sizes, write_content, written};
 use crate::{Cancellation, Engine};
+use ibis_core::contract::ability::{PackFile, ShownSend};
 use ibis_core::contract::home::HomeSendOffer;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, FingerprintWriter};
 use ibis_os::secrets::Account;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{Seek, Write};
 
@@ -25,6 +25,9 @@ pub struct Sends {
     pub to: &'static [Service],
 }
 
+/// The names and the very bytes that were shown.
+pub(crate) type Files = Vec<(String, File)>;
+
 /// One service, and the account it is sent to.
 pub struct Service {
     pub(crate) account: ServiceAccount,
@@ -36,7 +39,7 @@ pub struct Service {
     pub attachments: bool,
     pub most_files: usize,
     pub most_text: usize,
-    pub(crate) send: fn(&Sending, Vec<(String, File)>) -> Result<Sent, EngineError>,
+    pub(crate) send: fn(&Sending, Files) -> Result<Sent, EngineError>,
 }
 
 /// What the person agreed to, except its files.
@@ -117,16 +120,6 @@ struct Offer {
     token: Fingerprint,
 }
 
-/// What would be sent. Reading this sends nothing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SendPreview {
-    /// Who would receive which files, or why nothing can be sent.
-    pub message: String,
-    /// An account is ready to receive them. Only a person can then say yes, in the app or at a terminal.
-    pub ready: bool,
-    pub files: Vec<PackFile>,
-}
-
 /// How it ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendState {
@@ -150,9 +143,16 @@ pub struct SendDone {
 /// A pack prepared for one account and shown to a person. Their yes is
 /// [`SendReview::send`], which uses it up.
 pub struct SendReview {
-    pub preview: SendPreview,
+    pub preview: ShownSend,
     pub source_health: health::SourceHealth,
     held: Option<(SendPlan, String)>,
+}
+
+impl Sends {
+    /// The names of the accounts a pack can go to.
+    pub fn names(&self) -> impl Iterator<Item = &'static str> {
+        self.to.iter().map(|service| service.account.name)
+    }
 }
 
 impl SendReview {
@@ -262,10 +262,7 @@ impl SendPlan {
                         "account-identity",
                         &[("name", &row.destination), ("id", &accounts::key_id(&token))],
                     );
-                    let audience = words.with(
-                        service.audience,
-                        &[("account", &who)],
-                    );
+                    let audience = words.with(service.audience, &[("account", &who)]);
                     let mut review = format!("{}\n{audience}", pack_word("app-share-page-title"));
                     for (_, name, content) in self.selected(service) {
                         review.push('\n');
@@ -367,6 +364,61 @@ impl SendPlan {
             message: words.with(message, &[("files", &files.len().to_string())]),
             link,
             files,
+        })
+    }
+}
+
+impl Engine {
+    /// Prepare a pack for a person to look at. No request a program can send reaches the yes.
+    pub fn review_send(&self, request: &AbilityRequest, cancel: &Cancellation) -> Result<SendReview, EngineError> {
+        self.review_send_with(request, cancel, accounts::read)
+    }
+
+    pub(crate) fn review_send_with(
+        &self,
+        request: &AbilityRequest,
+        cancel: &Cancellation,
+        read: impl Fn(Account) -> Result<Option<String>, EngineError>,
+    ) -> Result<SendReview, EngineError> {
+        let bad = || EngineError::new(ErrorCode::BadInput);
+        let sends = super::find(&request.id)
+            .and_then(super::Ability::sends)
+            .ok_or_else(bad)?;
+        let asked = request.send.as_deref().ok_or_else(bad)?;
+        let named = |service: &&Service| service.account.name == asked.to;
+        let service = sends.to.iter().find(named).ok_or_else(bad)?;
+        if asked.pack.destination.is_some()
+            || request.yes.is_some()
+            || request.project.is_some()
+            || !request.items.is_empty()
+        {
+            return Err(bad());
+        }
+        let words = Words(ibis_core::contract::Language::default());
+        let mut review = PackReview::default();
+        let source_health = self
+            .share_with_review(&asked.pack, cancel, Some(&mut review))?
+            .source_health;
+        let mut plan = review.sending;
+        let only = |account: Account| {
+            if account == service.account.store {
+                read(account)
+            } else {
+                Ok(None)
+            }
+        };
+        let offer = plan
+            .review(&[sends], self.online_actions_enabled(), words, cancel, only)?
+            .pop()
+            .ok_or(ErrorCode::Internal)?;
+        Ok(SendReview {
+            preview: ShownSend {
+                message: offer.review,
+                ready: offer.confirmation.is_some(),
+                files: plan.files_for(service),
+            },
+            source_health,
+            held: offer.confirmation.map(|confirmation| (plan, confirmation)),
         })
     }
 }

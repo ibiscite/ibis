@@ -66,12 +66,61 @@ pub enum WriteProblem {
     FilesReplaced,
     /// The disk can't rename a file without a risk to another one.
     NoSafeRename,
-    /// Two others saved the file while Ibis wrote. Both versions are there.
-    OtherSave,
     /// The library was not changed, and files renamed for it could not be named back.
     NotPutBack,
     /// A merge changed some of its files, and they could not be put back yet.
     MergeHalfway,
+    /// Another change to the file hasn't ended yet.
+    Busy,
+    /// The record of changes is another version's, and this one can't follow it.
+    NewerIbis,
+    /// Two others saved the file while Ibis wrote. Both versions are there.
+    OtherSave,
+    /// Replacing one hard link would leave the other names behind.
+    HardLink,
+}
+
+/// What became of one part of a change. Everything a person is told of a change
+/// is made from these.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Claim {
+    /// A citation key, `@string{name}`, or empty for the whole file.
+    pub spot: String,
+    pub is: Became,
+    /// For [`Became::Used`], the document or entry that uses it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// Ibis read the texts in the file's folder first, and none of them cites it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folder_asked: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Became {
+    /// Ibis wrote it, and it stands there.
+    Done,
+    NotDone,
+    /// Ibis took it back.
+    TakenBack,
+    /// It stays: someone changed it since.
+    Changed,
+    /// It stays: something still uses it.
+    Used,
+    /// It stays: Ibis can't tell whether something uses it.
+    CantTell,
+    /// Someone else took it out before.
+    Gone,
+    /// Nobody can tell what became of it.
+    Unknown,
+}
+
+impl Claim {
+    /// Whether an Undo with these claims took nothing back. Without any claim it
+    /// took all back.
+    pub fn none_back(claims: &[Self]) -> bool {
+        !claims.is_empty() && claims.iter().all(|claim| claim.is != Became::TakenBack)
+    }
 }
 
 impl WriteProblem {
@@ -81,6 +130,7 @@ impl WriteProblem {
         matches!(
             self,
             Self::StoreUnreadable
+                | Self::Busy
                 | Self::NotSaved
                 | Self::Unreadable
                 | Self::BackupFailed
@@ -148,7 +198,13 @@ impl WriteProblem {
             | Self::MergeHalfway
             | Self::ZoteroWrite
             | Self::LookupUnavailable => R::Retry,
-            Self::Decided | Self::Cancelled | Self::FilesReplaced | Self::NoSafeRename | Self::OtherSave => R::Close,
+            Self::Decided
+            | Self::Cancelled
+            | Self::FilesReplaced
+            | Self::NoSafeRename
+            | Self::NewerIbis
+            | Self::Busy
+            | Self::OtherSave => R::Close,
             Self::TooLarge | Self::Invalid | Self::LookupNotFound => R::EditInput,
             Self::LookupOff | Self::EditsDisabled => R::ReviewSettings,
             Self::NoTarget
@@ -157,6 +213,7 @@ impl WriteProblem {
             | Self::NotOpen
             | Self::ZoteroReadOnly
             | Self::LinkMoved
+            | Self::HardLink
             | Self::KeptByBetterBibtex => R::ChooseLibrary,
             Self::UnknownReference | Self::AlreadyInLibrary => R::SearchReferences,
             Self::Damaged
@@ -203,6 +260,7 @@ impl WriteProblem {
             | Self::LibraryKind
             | Self::AlreadyInLibrary
             | Self::LinkMoved
+            | Self::HardLink
             | Self::NoSafeRename
             | Self::KeptByBetterBibtex => ErrorCode::BadInput,
             _ => ErrorCode::SourceUnavailable,

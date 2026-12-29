@@ -48,7 +48,7 @@ write is a record the user actually has.
 - Every addition needs the user's confirmation in Ibis, including catalogue
   matches and project appends. Report `pending` as awaiting review. After
   approval, use `search` to get the new reference's `ref` before citing it.
-- Use `project_append` with a `ref` and one of the `projects` that `libraries`
+- A tool that takes a `project` wants one of the `projects` that `libraries`
   names. `additions` says what became of what you asked to add. Ask the user to make any changes
   to existing items in their reference manager.
 

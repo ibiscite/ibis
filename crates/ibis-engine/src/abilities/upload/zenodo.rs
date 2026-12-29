@@ -3,12 +3,11 @@
 //! the person publishes it, on Zenodo, so nothing goes public from here. The
 //! token needs only Zenodo's `deposit:write` scope, which cannot publish.
 
-use crate::abilities::sending::{Sending, Sent};
+use crate::abilities::sending::{Files, Sending, Sent};
 use crate::online::http::json;
 use crate::service::share::READING_LIST;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use serde_json::{Value, json};
-use std::fs::File;
 use std::io::{Read, Seek};
 use url::Url;
 
@@ -19,7 +18,7 @@ pub(super) const MAX_FILES: usize = 100;
 
 /// Create a draft at `api` and upload `files` to it. The reading list is also
 /// the draft's description.
-pub(super) fn draft(sending: &Sending, api: &str, mut files: Vec<(String, File)>) -> Result<Sent, EngineError> {
+pub(super) fn draft(sending: &Sending, api: &str, mut files: Files) -> Result<Sent, EngineError> {
     let &Sending {
         engine,
         token,

@@ -3,6 +3,7 @@
 use super::*;
 use crate::chosen::{Chosen, NamedByApp};
 use crate::write::{self, Proposals, WriteError, WriteProblem};
+use ibis_core::contract::write::Claim;
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
 
@@ -72,10 +73,18 @@ pub struct ProjectResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum ProjectMutation {
-    Appended { keys: Vec<String>, undo: Fingerprint },
+    Appended {
+        keys: Vec<String>,
+        undo: Fingerprint,
+    },
     Unchanged,
-    Undone,
-    Refused { problem: ibis_core::contract::Problem },
+    Undone {
+        /// What became of each entry.
+        claims: Vec<Claim>,
+    },
+    Refused {
+        problem: ibis_core::contract::Problem,
+    },
 }
 
 impl From<Option<write::project::Appended>> for ProjectMutation {
@@ -96,7 +105,8 @@ impl ProjectMutation {
         let (status, undo) = match self {
             Self::Appended { undo, .. } => (WriteStatus::Committed, Some(undo.as_str().to_owned())),
             Self::Unchanged => return None,
-            Self::Undone => (WriteStatus::Undone, None),
+            Self::Undone { claims } if Claim::none_back(claims) => (WriteStatus::Refused, None),
+            Self::Undone { .. } => (WriteStatus::Undone, None),
             Self::Refused { .. } => (WriteStatus::Refused, None),
         };
         Some(WriteOutcome {
@@ -113,7 +123,11 @@ impl ProjectResult {
     /// Every key is in the file, as far as a check can say.
     pub fn settled(&self) -> bool {
         if let Some(mutation) = &self.mutation {
-            return !matches!(mutation, ProjectMutation::Refused { .. });
+            return match mutation {
+                ProjectMutation::Refused { .. } => false,
+                ProjectMutation::Undone { claims } => !Claim::none_back(claims),
+                _ => true,
+            };
         }
         self.problem.is_none() && self.keys.iter().all(|key| matches!(key.check, KeyCheck::In { .. }))
     }
@@ -325,56 +339,14 @@ impl Engine {
         request: &ProjectRequest,
         cancel: &Cancellation,
     ) -> Result<super::health::Checked<ProjectResult>, EngineError> {
-        if request.keys.len() > MAX_KEYS
-            || request.undo.is_some() && (request.append || !request.keys.is_empty())
-            || request.append && request.keys.is_empty()
-        {
+        if request.keys.is_empty() || request.keys.len() > MAX_KEYS {
             return Err(error(ErrorCode::BadInput));
         }
         cancel.check()?;
         let path = std::path::absolute(&request.path).map_err(|_| error(ErrorCode::BadInput))?;
-        let mutation = if let Some(undo) = &request.undo {
-            Some(
-                self.project_store()
-                    .and_then(|store| write::change::undo(&store, &path, undo, cancel))
-                    .map(|_| ProjectMutation::Undone),
-            )
-        } else if request.append {
-            let state = self.state()?;
-            let mut records = Vec::new();
-            for key in &request.keys {
-                let pick = select(
-                    state.index.snapshot(),
-                    &state.libraries,
-                    &ItemSelector::Key(key.clone()),
-                )?;
-                let LibraryObject::Record(record) = &pick.object else {
-                    return Err(error(ErrorCode::NotFound));
-                };
-                records.push(record);
-            }
-            Some(
-                self.project_store()
-                    .and_then(|store| {
-                        write::project::append(&store, &write::project::fresh(&path, None)?, &records, &|| true, cancel)
-                    })
-                    .map(ProjectMutation::from),
-            )
-        } else {
-            None
-        };
         let read = write::project::keys(&path, None);
-        // Cancellation cannot turn a committed mutation into a missing receipt.
-        if mutation.is_none() {
-            cancel.check()?;
-        }
-        let mut answer = self.project_checks_checked(&read, &project_name(&path), &request.keys)?;
-        answer.value.mutation = mutation.map(|mutation| {
-            mutation.unwrap_or_else(|failure| ProjectMutation::Refused {
-                problem: failure.into(),
-            })
-        });
-        Ok(answer)
+        cancel.check()?;
+        self.project_checks_checked(&read, &project_name(&path), &request.keys)
     }
 
     /// Check exact keys across all loaded libraries and report their health.
@@ -412,6 +384,15 @@ impl Engine {
                 mutation: None,
             },
         })
+    }
+
+    /// The one reference that `item` names.
+    pub(crate) fn record_of(&self, item: &ItemSelector) -> Result<ibis_core::contract::Record, EngineError> {
+        let state = self.state()?;
+        match &select(state.index.snapshot(), &state.libraries, item)?.object {
+            LibraryObject::Record(record) => Ok(record.clone()),
+            _ => Err(error(ErrorCode::NotFound)),
+        }
     }
 
     pub(super) fn entry_checked(

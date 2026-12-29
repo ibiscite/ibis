@@ -396,7 +396,6 @@ picker-format-label = تنسيق الاستشهاد
 picker-group-library = المجموعة { $id }
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = تراجع عن إلحاق قائمة المراجع لـ { $project }
-picker-project-undone = استُعيدت قائمة المراجع لـ { $project }.
 picker-project-missing =
     { $count ->
         [zero] لم يُضف «{ $title }» بعد إلى قائمة المراجع لـ { $project }.
@@ -3390,7 +3389,6 @@ mcp-strict-help = ارفض عند فقدان بيانات أو وجود حالا
 mcp-citation-hidden = يحتوي الاستشهاد على أحرف مخفية ولا يمكن إرجاعه كما هو. اطلب من المستخدم إصلاح المصدر أو اختيار ناتج آخر.
 mcp-add-instructions = استخدم add_reference لاقتراح مرجع جديد. تتطلب كل إضافة تأكيد المستخدم في Ibis.
 mcp-add-description = اقترح مرجعًا جديدًا باستخدام DOI أو معرّف arXiv أو ISBN أو معرّف PubMed أو حقول CSL-JSON. حتى عند وجود تطابق في الفهرس، تنتظر الإضافة تأكيد المستخدم في Ibis. لا تتغير المراجع الموجودة.
-mcp-append-description = اقترح مرجعًا لملف .bib لمشروع محفوظ، ما لم يوقف صاحبه الإضافات. استخدم اسم المشروع الدقيق وقيمة ref من نتائج البحث. يؤكد المستخدم الإضافة في Ibis.
 mcp-duplicate-id = معرّف الطلب مكرّر
 mcp-cite-description = استشهد بقيم ref من البحث بالترتيب، مع محددات موضع اختيارية. استخدم النص كما أُعيد وأبلغ المستخدم بالتنبيهات والفقد والتحذيرات.
 mcp-error-arguments = يجب أن تكون arguments كائنًا.
@@ -3611,7 +3609,6 @@ cli-key-empty = لا يمكن ترك مفتاح الاستشهاد فارغًا.
 cli-styles-showing = المعروض { $shown } من { $total } نمط. للتضييق: ibis styles WORDS
 cli-project-unreadable = تعذّرت قراءة { $name }: { $reason }.
 cli-project-appended = أُضيفت مدخلات إلى { $name } عددها { $count }. رمز التراجع: { $undo }
-cli-project-undone = استُعيد { $name } إلى حالته قبل الإضافة.
 cli-project-damaged = تعذّرت قراءة { $name } بالكامل. تحقق من السطر { $lines }.
 cli-warning-text-kept = تعذّر تحويل { $subject } بالكامل. يستخدم Ibis النص الأصلي
 cli-warning-date = تعذّر تحويل { $subject } بالكامل. حُفظ المرجع، فتحقق من التاريخ قبل الاستشهاد
