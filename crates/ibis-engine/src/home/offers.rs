@@ -82,9 +82,11 @@ pub(crate) enum Target {
         unresolved: usize,
         shown: bool,
     },
-    /// Ask for a grant's number, or compare the document with that grant's papers.
+    /// Ask for a grant's number, and once that form was `shown`, compare the
+    /// document with that grant's papers.
     GrantReport {
         path: String,
+        shown: bool,
     },
     Rename(Rename),
     /// Choose the reference a `[cite: …]` mark stands for.

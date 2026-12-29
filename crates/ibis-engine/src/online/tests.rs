@@ -188,6 +188,10 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         send_reply(socket, "200 OK", "", &" ".repeat(http::MAX_BODY as usize + 1));
         return request;
     }
+    if path == "/works" && target.contains("award.number%3ALOST-1&") {
+        send_reply(socket, "404 Not Found", "", "{}");
+        return request;
+    }
     if let Some(reply) = catalogues::reply(path, target) {
         send_reply(socket, "200 OK", "", reply);
         return request;

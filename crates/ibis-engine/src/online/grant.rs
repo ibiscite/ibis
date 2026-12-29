@@ -12,6 +12,8 @@ pub(super) struct Grant {
 
 impl Grant {
     pub(super) fn parse(text: &str) -> Result<Self, EngineError> {
+        let text = text.trim();
+        let text = text.strip_prefix("grant:").unwrap_or(text);
         let (number, funder) = match text.trim().split_once(" funder:") {
             Some((number, id)) => (number.trim(), Some(funder_doi(id).ok_or_else(input)?)),
             None => (text.trim(), None),

@@ -73,7 +73,7 @@ fn every_reply_keeps_its_kind_and_contents() {
         ArchiveLink => Archive {"status":"no-snapshot"}
         NewWorks => NewWorks {"label":"chapter", "since":"2026-01-31", "works":[], "found":0, "compared":0,
             "unknown":[], "not_checked":0, "unresolved_citations":0, "complete":true}
-        GrantReport => GrantReport {"grant":"AB-42", "listed":0, "missing":[], "unresolved_citations":0, "complete":true}
+        GrantReport => GrantReport {"grant":"AB-42", "listed":0, "missing":[], "unresolved_citations":0, "unmatched":0, "references_read":true, "complete":true}
         OpenAccess => OpenAccess {"checks":[], "not_checked":0, "unresolved_citations":0}
         CheckIdentifiers => Changes {"changes":[], "issues":[], "diff":"", "online":false, "not_checked":0, "held_back":0}
     }

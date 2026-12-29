@@ -16,6 +16,8 @@ fn a_paper_is_in_a_report_by_its_doi_or_its_title_and_not_by_words_that_only_loo
         ("https://doi.org/10.5555/TIDE.", true),
         ("doi = {10.5555/tide},", true),
         ("10.5555/tide-pools and 10.5555/tide.2", false),
+        ("10.5555/tide:2 and 10.5555/tide(2)", false),
+        ("(10.5555/tide): clocks", true),
         ("Tide clocks of an\ninvented harbour.", true),
         ("title = {{T}ide Clocks of an {I}nvented Harbour}", true),
         ("Tide clocks of an old harbour", false),
@@ -55,6 +57,9 @@ fn a_paper_left_out_of_a_grant_report_is_named() {
     assert_eq!(found["missing"][0]["title"], "Tide readings");
     assert_eq!(found["unresolved_citations"], 1);
     assert_eq!(found["complete"], true);
+    assert_eq!(found["references_read"], true);
+    // "ab-42" and a paper without a number came back too, and are not passed over.
+    assert_eq!(found["unmatched"], 2);
     assert_eq!(std::fs::read_to_string(&document).unwrap(), text);
 
     let all = ask(&format!("{text}3. https://doi.org/10.5555/unnamed\n"), "grant:AB-42");
@@ -63,11 +68,57 @@ fn a_paper_left_out_of_a_grant_report_is_named() {
     assert_eq!(funder["missing"].as_array().unwrap().len(), 1);
     assert_eq!(funder["missing"][0]["grants"][0]["funder"], "Mist Fund");
     // A number no paper names is an answer, not a failure.
-    assert_eq!(ask(text, "AB-042")["listed"], 0);
+    let none = ask(text, "NONE-1");
+    assert_eq!((&none["listed"], &none["unmatched"]), (&json!(0), &json!(0)));
+    let other = ask(text, "AB-042");
+    assert_eq!((&other["listed"], &other["unmatched"]), (&json!(0), &json!(6)));
 
     for request in server.requests.lock().unwrap().iter() {
         let sent = format!("{}{}", request.line, request.headers).to_lowercase();
         assert!(sent.contains("award.number") && !sent.contains("private"), "{sent}");
         assert!(request.body.is_empty());
     }
+}
+
+#[test]
+fn a_grant_report_never_takes_a_failed_answer_for_no_paper() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let document = folder.path().canonicalize().unwrap().join("report.md");
+    std::fs::write(&document, "Nothing yet.\n").unwrap();
+    // A 404, an empty body, and an answer that doesn't say how many there are.
+    for grant in ["LOST-1", "BLANK-1", "UNCOUNTED-1"] {
+        let params = json!({"document":document,"grant":grant});
+        let error = engine
+            .dispatch(Method::GrantReport, &params, &Cancellation::default())
+            .unwrap_err();
+        assert_ne!(error.code, ErrorCode::NotFound, "{grant}");
+    }
+}
+
+#[test]
+fn a_grant_report_says_what_it_could_not_compare() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let document = folder.path().canonicalize().unwrap().join("report.tex");
+    let ask = |text: &str| {
+        std::fs::write(&document, text).unwrap();
+        let params = json!({"document":document,"grant":"AB-42"});
+        engine
+            .dispatch(Method::GrantReport, &params, &Cancellation::default())
+            .unwrap()
+    };
+    let unread = ask("\\input{chapter-that-is-gone}\nNothing yet.\n");
+    assert_eq!(unread.data["references_read"], false);
+    let text = unread.text.unwrap();
+    assert!(text.contains("couldn’t read all references"), "{text}");
+
+    let all = ask("10.5555/quay 10.5555/tide 10.5555/mist 10.5555/unnamed\n");
+    assert_eq!(all.data["missing"], json!([]));
+    let text = crate::catalogue::unmarked(&all.text.unwrap());
+    assert!(text.contains("4 papers Ibis could match"), "{text}");
+    assert!(text.contains("2 more papers"), "{text}");
+    assert_eq!(all.exit_code, ibis_core::contract::ExitCode::Findings);
 }

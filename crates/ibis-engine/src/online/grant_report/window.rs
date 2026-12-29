@@ -14,7 +14,10 @@ impl Work {
         self.engine
             .check_online_service(OnlineService::Crossref, &self.cancel)
             .ok()
-            .map(|()| Target::GrantReport { path: path.to_owned() })
+            .map(|()| Target::GrantReport {
+                path: path.to_owned(),
+                shown: false,
+            })
     }
 
     /// Ask for the number, and say what goes where before anything is sent.
@@ -34,7 +37,10 @@ impl Work {
             }],
             submit: self.words.get("home-grant-compare"),
             help: self.words.get("home-grant-compare-help"),
-            offer: self.offer(Target::GrantReport { path: path.clone() }),
+            offer: self.offer(Target::GrantReport {
+                path: path.clone(),
+                shown: true,
+            }),
         }));
         report.actions.push(self.action(Target::BackToCheck { path }));
         Ok(HomeResult::Report { report })
@@ -64,9 +70,10 @@ impl Work {
         let HomeResult::Report { mut report } = report(message.join(" "), findings, None) else {
             unreachable!()
         };
-        report
-            .actions
-            .push(self.action(Target::GrantReport { path: path.clone() }));
+        report.actions.push(self.action(Target::GrantReport {
+            path: path.clone(),
+            shown: false,
+        }));
         report.actions.push(self.action(Target::BackToCheck { path }));
         Ok(HomeResult::Report { report })
     }

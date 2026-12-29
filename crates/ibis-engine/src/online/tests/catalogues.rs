@@ -6,6 +6,9 @@ const SERVICES: &str = r#"{"online_actions":true,"online_services":["clinical-tr
 
 pub(super) fn reply(path: &str, target: &str) -> Option<&'static str> {
     Some(match path {
+        "/works" if target.contains("award.number%3ANONE-1&") => r#"{"message":{"total-results":0,"items":[]}}"#,
+        "/works" if target.contains("award.number%3ABLANK-1&") => "",
+        "/works" if target.contains("award.number%3AUNCOUNTED-1&") => r#"{"message":{"items":[]}}"#,
         "/works" if target.contains("filter=award.number%3A") => {
             // Deliberately return the near matches even with a funder filter.
             r#"{"message":{"total-results":6,"items":[
