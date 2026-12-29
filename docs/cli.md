@@ -841,6 +841,14 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--params JSON` | The method's parameters as one JSON object |
 | `--stdin` | Read method parameters from stdin |
 
+**`ibis add-to-project`**: Add references from the open libraries to a project's .bib file, each under its own citation key. Shows the entries first; one Undo takes them out.
+
+| Option | Does |
+| --- | --- |
+| `PROJECT` | A project saved in Ibis, or its .bib file |
+| `KEY…` | Citation keys from the open libraries |
+| `--yes` | Make the change without asking |
+
 **`ibis reading-week`**: Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark.
 
 **`ibis upload`**: Upload a pack of references to Zenodo, as a draft only you can publish, or to a secret GitHub Gist.
@@ -1127,6 +1135,21 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | Option | Does |
 | --- | --- |
 | `COMMAND` | The command to explain, such as cite |
+
+#### About `ibis add-to-project`
+
+Add references to a project's own `.bib` file. Name a project you saved in Ibis, or the
+file itself, and the citation keys:
+
+```sh
+ibis add-to-project thesis.bib vale2024lanterns fen2023clouds
+```
+
+Ibis shows the new entries first and asks. `--yes` adds them without asking. A reference that
+is already there, also with the same DOI under another key, stays as it is. Nothing else in the
+file changes.
+`ibis undo` with the token it prints takes the new entries out again, as long as nobody
+changed or cited them.
 
 #### About `ibis reading-week`
 
