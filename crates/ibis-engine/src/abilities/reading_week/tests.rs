@@ -34,7 +34,11 @@ fn add(week: &mut Newest, library: Library, parent: &str, key: &str, added: Opti
 fn open(server: &Server) -> Engine {
     let engine = Engine::with_zotero_port(server.port).unwrap();
     engine
-        .dispatch(Method::Libraries, &json!({"action":"open-zotero"}), &Cancellation::default())
+        .dispatch(
+            Method::Libraries,
+            &json!({"action":"open-zotero"}),
+            &Cancellation::default(),
+        )
         .unwrap();
     engine
 }
