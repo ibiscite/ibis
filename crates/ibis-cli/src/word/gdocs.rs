@@ -8,7 +8,7 @@
 use super::*;
 mod addon;
 use ibis_core::contract::picker::{PickerPickRequest, PickerPickResult};
-use ibis_engine::google_docs;
+use ibis_engine::{FieldsRequest, FieldsResult, google_docs};
 
 const HTTP_PORT: u16 = 37478;
 
@@ -136,38 +136,68 @@ fn denied() -> Refusal {
 /// already carries. The answer is made first, so the notice names the works in
 /// it, and it goes out only after a yes.
 fn fields(
-    call: &Value,
+    request: &FieldsRequest,
     pairing: &Pairing,
     show: impl FnOnce(&google_docs::PairingNotice) -> bool,
-    answer: impl Fn(&Value) -> Result<Value, Refusal>,
-) -> Result<Value, Refusal> {
-    let request: ibis_engine::FieldsRequest =
-        serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+    answer: impl Fn(&FieldsRequest) -> Result<FieldsResult, Problem>,
+) -> Result<FieldsResult, Refusal> {
+    let answer = |request: &_| answer(request).map_err(|_| refuse(BAD, "engine-request"));
     if !request.needs_library() {
-        return answer(call);
+        return answer(request);
     }
     if !request.current_library || request.fields.iter().any(|field| field.set.is_some()) {
         return Err(refuse(FORBIDDEN, "library-method"));
     }
-    let sent = answer(call)?;
-    let works = match serde_json::from_value(sent.clone()) {
-        Ok(ibis_engine::FieldsResult::Refreshed(refreshed)) => refreshed.from_library,
-        Ok(ibis_engine::FieldsResult::Refused(_)) => {
+    let sent = answer(request)?;
+    let works = match &sent {
+        FieldsResult::Refreshed(refreshed) => refreshed.from_library.clone(),
+        FieldsResult::Refused(_) => {
             // The document alone can be the reason. Then it says nothing of the library.
-            let mut alone = call.clone();
-            alone["params"]["current_library"] = json!(false);
+            let alone = FieldsRequest {
+                current_library: false,
+                ..request.clone()
+            };
             if answer(&alone)? == sent {
                 return Ok(sent);
             }
             Vec::new()
         }
-        Err(_) => return Err(refuse("500 Internal Server Error", "reply")),
     };
     pairing.update(&works, show).map_err(|error| match error {
         google_docs::ConsentError::Pending => refuse("409 Conflict", "pending"),
         _ => refuse("409 Conflict", "refused"),
     })?;
     Ok(sent)
+}
+
+/// The next step of a change. The engine asks the library only through
+/// [`fields`], so a script gets nothing here that it can't get there.
+fn edit(
+    call: &Value,
+    pairing: &Pairing,
+    show: impl Fn(&google_docs::PairingNotice) -> bool,
+    libraries: &Libraries<'_>,
+) -> Result<Value, Refusal> {
+    let message: document::Message =
+        serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+    if matches!(&message, document::Message::Start(start) if start.app != ibis_engine::FieldsApp::GoogleDocs) {
+        return Err(refuse(FORBIDDEN, "rpc-method"));
+    }
+    let mut refused = None;
+    let answer = libraries.exchanges.turn(message, &mut |request, options| {
+        fields(request, pairing, &show, |request| {
+            libraries.fields(request, options, &mut |_, _| ())
+        })
+        .map_err(|why| {
+            refused = Some(why);
+            Problem::Engine
+        })
+    });
+    if let Some(why) = refused {
+        return Err(why);
+    }
+    let answer = answer.ok_or_else(|| refuse(BAD, "engine-request"))?;
+    serde_json::to_value(answer).map_err(|_| refuse(BAD, "reply"))
 }
 
 enum Reply {
@@ -343,8 +373,14 @@ fn handle(
                 }
                 Some("field-review" | "styles" | "placement") => {}
                 Some("fields") if call["params"]["app"] == "google-docs" => {
-                    return fields(&call, pairing, show, |call| pane_call(libraries, call)).map(Reply::Data);
+                    let request =
+                        serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+                    let answer = fields(&request, pairing, show, |request| {
+                        libraries.fields(request, None, &mut |_, _| ())
+                    })?;
+                    return Ok(Reply::Data(json!(answer)));
                 }
+                Some("edit") => return edit(&call, pairing, show, libraries).map(Reply::Data),
                 _ => return Err(refuse(FORBIDDEN, "rpc-method")),
             }
             pane_call(libraries, &call).map(Reply::Data)
@@ -628,12 +664,37 @@ mod tests {
                 "fields":[{"id":"1","set":set}]}});
             assert!(send(call).is_err());
         }
+        // Nor through a change that is taken step by step.
+        let start = |app: &str| {
+            json!({"method":"edit","params":{"start":{"app":app,"look":{"style":"apa"},
+                "command":{"insert":[{"item":{"by":"key","value":"invented"}}]}}}})
+        };
+        let engine = Engine::new().unwrap().without_file_watches();
+        let libraries = Libraries::local(&engine);
+        let step = |call: Value| edit(&call, &pairing, |_| panic!("asked"), &libraries).map_err(|why| why.kind);
+        assert_eq!(step(start("word")), Err("rpc-method"));
+        let read = json!({"did":{"prefs":null,"notes":0,"tracked":false,"fields":[]}});
+        let mut turn = step(start("google-docs")).unwrap();
+        for _ in 0..5 {
+            let said = if turn["step"]["do"] == "read" {
+                read.clone()
+            } else {
+                json!({"did":null})
+            };
+            match step(json!({"params":{"said":[turn["turn"], said]}})) {
+                Ok(next) => turn = next,
+                Err(why) => return assert_eq!(why, "library-method"),
+            }
+        }
+        panic!("the library was asked: {turn}");
     }
 
     #[test]
     fn current_details_need_a_yes_in_ibis_each_time() {
         let (_folder, pairing) = fresh();
-        let call = json!({"params":{"app":"google-docs","style":"apa","current_library":true,"fields":[{"id":"1"}]}});
+        let request = |call| serde_json::from_value::<FieldsRequest>(call).unwrap();
+        let result = |answer| serde_json::from_value::<FieldsResult>(answer).unwrap();
+        let call = request(json!({"app":"google-docs","style":"apa","current_library":true,"fields":[{"id":"1"}]}));
         let answer = json!({"outcome":"refreshed","prefs":"","notes":false,"bibliography_heading":"",
             "edits":[],"kept":[],"from_library":["Tides 1","Tides 2","Tides 3","Tides 4","Tides 5","Tides 6","Tides 7"]});
         for allow in [false, true, false] {
@@ -647,16 +708,17 @@ mod tests {
                 });
                 true
             };
-            let sent = fields(&call, &pairing, asked, |_| Ok(answer.clone()));
-            assert_eq!(sent.ok(), allow.then(|| answer.clone()));
+            let sent = fields(&call, &pairing, asked, |_| Ok(result(answer.clone())));
+            assert_eq!(sent.ok(), allow.then(|| result(answer.clone())));
         }
-        let plain = json!({"params":{"app":"google-docs","style":"apa","fields":[{"id":"1"}]}});
-        assert!(fields(&plain, &pairing, |_| panic!("asked"), |_| Ok(Value::Null)).is_ok());
+        let plain = request(json!({"app":"google-docs","style":"apa","fields":[{"id":"1"}]}));
+        assert!(fields(&plain, &pairing, |_| panic!("asked"), |_| Ok(result(answer.clone()))).is_ok());
         // Neither an answer without works nor a refusal the library caused
         // tells the script anything before a yes.
         let mut none = answer.clone();
         none.as_object_mut().unwrap().remove("from_library");
-        let refused = |field: &str| json!({"outcome":"refused","reason":"unreadable-field","detail":field});
+        let none = result(none);
+        let refused = |field: &str| result(json!({"outcome":"refused","reason":"unreadable-field","detail":field}));
         let no = |notice: &google_docs::PairingNotice| {
             pairing.answer(google_docs::Answer {
                 id: notice.id.clone(),
@@ -665,8 +727,8 @@ mod tests {
             true
         };
         assert!(fields(&call, &pairing, no, |_| Ok(none.clone())).is_err());
-        let differs = |call: &Value| {
-            Ok(if call["params"]["current_library"] == true {
+        let differs = |call: &FieldsRequest| {
+            Ok(if call.current_library {
                 refused("1")
             } else {
                 none.clone()

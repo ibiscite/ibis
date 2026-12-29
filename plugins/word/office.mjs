@@ -231,7 +231,8 @@ async function locate(context, selection, writing = false) {
 
 /** The document's Zotero fields and preferences, as `client.mjs` reads them. */
 export async function read(context) {
-  return snapshot(await locate(context));
+  const found = await locate(context);
+  return { ...snapshot(found), tracked: found.tracking !== "Off" };
 }
 
 function snapshot(found) {
@@ -513,10 +514,11 @@ function reloadFields(fields) {
   }
 }
 
-export async function apply(context, original, answer) {
+export async function apply(context, original, answer, beginWrite) {
+  // The last read before the write, revisions included.
   const found = await locate(context, null, true);
   checkUnchanged(snapshot(found), original);
-  return writeAll(context, found, original, answer, []);
+  return writeAll(context, found, original, answer, [], beginWrite);
 }
 
 /**
@@ -545,7 +547,6 @@ async function writeAll(context, found, snapshot, answer, replacements, beginWri
   beginWrite?.();
   await untracked(context, found.tracking,
     (track) => writeEdits(context, found, answer, byId, newById, decided, track));
-  return { written: answer.edits.length, kept: answer.kept, ...(answer.warning ? { warning: answer.warning } : {}), ...(tracked ? { tracked } : {}) };
 }
 
 function writeEdits(context, found, answer, byId, newById, decided, track) {
@@ -788,26 +789,30 @@ function placeSteps(range, paragraph, steps, font) {
 }
 
 // Treat the caret as a zero-width clue. This uses the same document order
-// and footnote numbering as Cite All without placing a temporary field.
-async function insertCitation(context, placement, target, original, notes, format, beginWrite) {
+// and footnote numbering as Cite All. Nothing is placed until the citation is
+// written, so Word sees one change with the result and any renumbering.
+async function pendingCitation(context, target, original, insert) {
   const found = await locate(context);
   checkUnchanged(snapshot(found), original);
   const { range } = target;
   const position = locateCaret(found, range);
   const [font] = await ownFonts(context, [range], true);
   const caret = position();
-  const ordered = plan(found, [caret], [{ index: 0 }], notes);
-  const [replacement] = ordered.replacements;
-  const answer = await format(ordered, replacement.id);
-  const edit = answer.edits.find((edit) => edit.id === replacement.id && edit.expect === PLACEHOLDER);
+  const ordered = plan(found, [caret], [{ index: 0 }], insert.footnote);
+  return { ...ordered, insert, target, caret, font, notes: found.notes.length, tracked: original.tracked, before: original };
+}
+
+async function insertCitation(context, placement, pending, answer, beginWrite) {
+  const { insert, target, caret, font, before, replacements } = pending;
+  const [replacement] = replacements;
+  const edit = answer.edits.find(({ id, expect }) => id === replacement.id && expect === PLACEHOLDER);
   if (!edit) throw new WordActionError("actionFieldMissing");
-  const { found: current, range: currentRange, paragraph, steps, caret: currentCaret } = await readyToInsert(context, placement, target, original,
-    { kind: "citation", code: edit.code, footnote: notes, raised: Boolean(answer.raised) });
-  if (caret.footnotes !== currentCaret.footnotes || caret.key.some((part, at) => part !== currentCaret.key[at])) {
+  const now = await readyToInsert(context, placement, target, before, { ...insert, code: edit.code });
+  if (caret.footnotes !== now.caret.footnotes || caret.key.some((part, at) => part !== now.caret.key[at])) {
     throw new WordActionError("actionDocumentChanged");
   }
-  Object.assign(replacement, { range: currentRange, paragraph, steps, font: notes ? undefined : font });
-  return writeAll(context, current, original, answer, ordered.replacements, beginWrite);
+  Object.assign(replacement, { range: now.range, paragraph: now.paragraph, steps: now.steps, font: insert.footnote ? undefined : font });
+  await writeAll(context, now.found, before, answer, replacements, beginWrite);
 }
 
 /** Put the bibliography's placeholder at the verified selection. */
@@ -1126,12 +1131,12 @@ async function convert(context, steps, measured, original) {
 /** The document side for `client.mjs`, inside one `Word.run`. */
 export function document(context, placement) {
   const placed = new Map();
-  let measured;
+  let measured, target, pending;
   return {
     app: "word",
     halfway: "actionHalfway",
     read: async ({ selection } = {}) => {
-      if (!selection) return read(context);
+      if (!selection) return pending ?? read(context);
       // The list and its headings refer to the same fields. Load the paragraph
       // styles with the survey instead of locating all the fields again.
       const paragraphs = context.document.body.paragraphs;
@@ -1139,11 +1144,17 @@ export function document(context, placement) {
       const found = await locate(context, context.document.getSelection());
       return { ...snapshot(found), caret: found.caret, sections: await sections(context, found, paragraphs) };
     },
-    captureInsertion: (bibliography) => captureInsertion(context, bibliography),
-    insertCitation: (...args) => insertCitation(context, placement, ...args),
-    async apply(original, answer) {
+    async capture(bibliography) {
+      target = await captureInsertion(context, bibliography);
+    },
+    async apply(original, answer, beginWrite) {
+      if (pending) {
+        await insertCitation(context, placement, pending, answer, beginWrite);
+        pending = undefined;
+        return;
+      }
       const made = [...placed].find(([id]) => answer.edits.some((edit) => edit.id === id));
-      if (!made) return apply(context, original, answer);
+      if (!made) return apply(context, original, answer, beginWrite);
       const [id, { field, code }] = made;
       const found = await locate(context);
       const entry = found.fields.find((entry) => entry.id === id);
@@ -1202,18 +1213,26 @@ export function document(context, placement) {
       ready.replacements.forEach((replacement, at) => Object.assign(replacement, { font: fonts[at] }));
       let started = false;
       try {
-        return await writeAll(context, now.found, snapshot(now.found), answer, ready.replacements, () => { started = true; });
+        await writeAll(context, now.found, snapshot(now.found), answer, ready.replacements, () => { started = true; });
+        return { written: answer.edits.length };
       } catch (error) {
         if (error?.word === "actionTracking" || !scan.citations || !started) throw error;
         return { partial: true };
       }
     },
-    async placeholder(insert, target, original, beginWrite) {
+    async placeholder(insert, original, beginWrite) {
+      if (insert.kind === "citation") {
+        pending = await pendingCitation(context, target, original, insert);
+        return pending.replacements[0].id;
+      }
       const { id, made } = await placeholder(context, placement, insert, target, original, beginWrite);
       placed.set(id, made);
       return id;
     },
-    remove: (id) => (placed.has(id) ? remove(context, placed.get(id)) : undefined),
+    remove(id) {
+      pending = undefined;
+      return placed.has(id) ? remove(context, placed.get(id)) : undefined;
+    },
     // Citations and bibliographies become their text, and the document
     // forgets its citation preferences, as Zotero's Unlink Citations does.
     async unlink(original) {
@@ -1225,23 +1244,12 @@ export function document(context, placement) {
       });
       return found.fields.length;
     },
-    async places(notes, ids, original, kept) {
-      const items = await measure(context, notes, new Set(ids.filter((id) => !kept.has(id))), original);
+    async places(notes, ids, original) {
+      const items = await measure(context, notes, new Set(ids), original);
       measured = { notes, byId: new Map(items.map((item) => [item.entries[0].id, item])) };
       return items.map(({ place }) => place);
     },
     convert: (steps, original) => convert(context, steps, measured, original),
-    // No engine call or Word sync between following the moved fields and
-    // writing them. Use the final read for both, including revision checks.
-    async applyMoved(follow) {
-      const found = await locate(context, null, true);
-      const moved = snapshot(found);
-      const followed = follow(moved);
-      const held = new Set(found.fields.filter((entry) => entry.held).map((entry) => entry.id));
-      if (followed.edits.some((edit) => !edit.code_only && held.has(edit.id))) throw new WordActionError("actionDocumentChanged");
-      const result = await writeAll(context, found, moved, followed, []);
-      return { moved, followed, result };
-    },
     async tracking() {
       context.document.load("changeTrackingMode");
       await context.sync();
@@ -1358,7 +1366,6 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
       pending.length = 0;
       settings.set(LEDGER, ledger);
       await call(unsaved, settings.saveAsync.bind(settings));
-      return { written: answer.edits.length, kept: answer.kept };
     },
     // A quotation goes in with its citation, in one piece.
     async quote(text) {
