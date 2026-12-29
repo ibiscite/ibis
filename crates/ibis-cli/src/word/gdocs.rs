@@ -88,7 +88,7 @@ pub(crate) fn run(
     }
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, HTTP_PORT)).map_err(|_| fail())?;
     let libraries = Libraries::new(engine, matches, defaults);
-    let picks = picker::Picks::new(std::env::current_exe().unwrap_or_default());
+    let picks = picker::Picks::new();
     let output = Mutex::new(output);
     std::thread::scope(|scope| {
         // Keep the engine warm only while a sidebar is using it.
@@ -465,7 +465,7 @@ mod tests {
             pairing,
             output,
             &Libraries::local(&engine),
-            &picker::Picks::new(PathBuf::new()),
+            &picker::Picks::new(),
         )
         .map(|reply| match reply {
             Reply::Data(data) => data,

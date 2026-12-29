@@ -902,7 +902,7 @@ impl<'a> Libraries<'a> {
             matches: None,
             defaults: Defaults::None,
             open: Mutex::new(None),
-            shells: picker::Shells::new(PathBuf::new()),
+            shells: picker::Shells::new(None),
             exchanges: document::Exchanges::default(),
         }
     }
@@ -913,7 +913,7 @@ impl<'a> Libraries<'a> {
             matches: Some(matches),
             defaults,
             open: Mutex::new(None),
-            shells: picker::Shells::new(std::env::current_exe().unwrap_or_default()),
+            shells: picker::Shells::new(None),
             exchanges: document::Exchanges::default(),
         }
     }

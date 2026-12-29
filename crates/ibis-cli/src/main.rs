@@ -102,7 +102,7 @@ fn main() -> std::process::ExitCode {
     // A daemon panic leaves a small local report the app offers to copy; nothing is sent.
     if matches!(
         arguments.get(1).and_then(|argument| argument.to_str()),
-        Some("__picker_daemon" | "daemon")
+        Some("__picker_daemon" | "daemon" | "__app_engine" | "__private_engine")
     ) {
         crash::install();
     }
@@ -114,8 +114,8 @@ fn main() -> std::process::ExitCode {
     }
     let picker = match arguments.as_slice() {
         [_, mode] if mode == "__picker_stdio" => Some(ibis::daemon::picker_stdio()),
-        [_, mode, arg] if mode == "__picker_daemon" && arg == "--app" => Some(ibis::daemon::picker_app()),
-        [_, mode] if mode == "__picker_daemon" => Some(ibis::daemon::picker_daemon()),
+        [_, mode, arg] if mode == "__picker_daemon" && arg == "--app" => Some(ibis::daemon::picker_daemon(true)),
+        [_, mode] if mode == "__picker_daemon" => Some(ibis::daemon::picker_daemon(false)),
         _ => None,
     };
     if let Some(result) = picker {
@@ -132,7 +132,12 @@ fn main() -> std::process::ExitCode {
         stdin: io::stdin().is_terminal(),
     };
     let status = guarded(stdout, ibis::json_before_options_end(&arguments), |output| {
-        if arguments.len() == 2 && arguments[1] == "daemon" {
+        if arguments.len() == 2
+            && matches!(
+                arguments[1].to_str(),
+                Some("daemon" | "__app_engine" | "__private_engine")
+            )
+        {
             return ibis::run_daemon();
         }
         if ibis::server::uses_framed_stdio(&arguments) {

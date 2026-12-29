@@ -1134,6 +1134,7 @@ dependencies = [
  "httparse",
  "ibis-core",
  "ibis-engine",
+ "ibis-link",
  "ibis-os",
  "ibis-sources",
  "icu_properties",
@@ -1148,13 +1149,11 @@ dependencies = [
  "proptest",
  "rcgen",
  "rustls",
- "semver",
  "serde",
  "serde_json",
  "sha2",
  "socket2",
  "tempfile",
- "tokio",
  "unicode-segmentation",
  "url",
  "windows",
@@ -1214,6 +1213,7 @@ dependencies = [
  "ibis-core",
  "ibis-csl",
  "ibis-engine",
+ "ibis-link",
  "ibis-os",
  "ibis-sources",
  "indexmap",
@@ -1260,6 +1260,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ibis-link"
+version = "0.3.13"
+dependencies = [
+ "ibis-core",
+ "ibis-os",
+ "nix 0.32.0",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "ibis-native"
 version = "0.3.13"
 dependencies = [
@@ -1290,6 +1306,7 @@ dependencies = [
  "block2",
  "dispatch2",
  "ibis-core",
+ "ibis-link",
  "ibis-native",
  "ibis-os",
  "objc2",

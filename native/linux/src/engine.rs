@@ -1,8 +1,8 @@
-//! The shell's side of the picker connection: typed turns over the engine's
-//! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
-mod relay;
+//! Typed requests on one ordered Ibis link.
+mod changes;
 mod requests;
 
+pub use changes::{Completion, shutdown};
 use ibis_core::contract::ErrorCode;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::Subscribe;
@@ -21,19 +21,17 @@ use ibis_core::contract::system_actions::{
 };
 use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, shell_methods};
-pub use relay::{Completion, shutdown};
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::io;
 use std::sync::Arc;
-use std::time::Instant;
 
 /// Independent system actions must not block the picker's input and delivery queue.
 pub async fn system_call<T: Send + 'static>(
     run: impl FnOnce(&mut Stream) -> io::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     match gtk::gio::spawn_blocking(move || {
-        let (_relay, mut stream) = Process::start()?;
+        let (_session, mut stream) = Process::start()?;
         run(&mut stream)
     })
     .await
@@ -44,8 +42,8 @@ pub async fn system_call<T: Send + 'static>(
     }
 }
 
-/// The owner of a logical session on the app's relay.
-pub struct Process(Arc<relay::Channel>);
+/// The owner of one session.
+pub struct Process(Arc<changes::Session>);
 
 impl Process {
     pub fn start() -> io::Result<(Self, Stream)> {
@@ -57,8 +55,9 @@ impl Process {
     }
 
     fn open(picker: bool) -> io::Result<(Self, Stream)> {
-        let process = Self(relay::Channel::open()?);
-        let mut stream = Stream {
+        let process = Self(changes::Session::new());
+        let stream = Stream {
+            greeted: false,
             channel: process.0.clone(),
             changes: picker.then(|| process.0.changes()).transpose()?,
             saved: None,
@@ -70,16 +69,11 @@ impl Process {
             previous_zotero: false,
             app: None,
         };
-        if catalogue::language() != ibis_core::contract::Language::default() {
-            stream.request_picker_hello(&ibis_core::contract::picker::PickerHelloRequest {
-                language: catalogue::language(),
-            })?;
-        }
         Ok((process, stream))
     }
 
     pub fn id(&self) -> u64 {
-        self.0.id()
+        self.0.id
     }
 }
 
@@ -90,9 +84,10 @@ impl Drop for Process {
 }
 
 pub struct Stream {
-    channel: Arc<relay::Channel>,
+    greeted: bool,
+    channel: Arc<changes::Session>,
     subscribed: bool,
-    pub changes: Option<relay::Changes>,
+    pub changes: Option<changes::Changes>,
     /// Taken once by the window that listens.
     pub saved: Option<tokio::sync::broadcast::Receiver<String>>,
     id: u64,
@@ -421,10 +416,9 @@ impl Stream {
     }
 
     pub(crate) fn call<M: ShellRow>(&mut self, params: &M::Params) -> io::Result<M::Result> {
-        let until = Instant::now() + M::METHOD.deadline().duration();
         self.id += 1;
         let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": M::METHOD.as_str(), "params": params });
-        self.exchange(request, until)
+        self.exchange(request)
     }
 
     pub fn subscribe_desktop(&mut self) -> io::Result<()> {
@@ -440,12 +434,8 @@ impl Stream {
         // Register before writing so even a cached result cannot outrun us.
         let replies = self.channel.completions()?;
         debug_assert!(method.starts_with("preview/"));
-        let until = Instant::now() + std::time::Duration::from_secs(5);
         self.id += 1;
-        let reply = self.exchange(
-            json!({ "jsonrpc": "2.0", "id": self.id, "method": method, "params": params }),
-            until,
-        )?;
+        let reply = self.exchange(json!({ "jsonrpc": "2.0", "id": self.id, "method": method, "params": params }))?;
         Ok((reply, replies))
     }
 
@@ -455,12 +445,26 @@ impl Stream {
         Ok(())
     }
 
-    fn exchange<T: serde::de::DeserializeOwned>(&mut self, frame: Value, until: Instant) -> io::Result<T> {
+    fn exchange<T: serde::de::DeserializeOwned>(&mut self, frame: Value) -> io::Result<T> {
+        if !self.greeted {
+            self.greeted = true;
+            if catalogue::language() != ibis_core::contract::Language::default() {
+                self.request_picker_hello(&ibis_core::contract::picker::PickerHelloRequest {
+                    language: catalogue::language(),
+                })?;
+            }
+        }
         let result = self
             .channel
-            .turn(Some(self.id), frame, until)
+            .link()
+            .and_then(|link| link.send(&serde_json::to_vec(&frame)?))
             .map_err(transport_error)
-            .and_then(|reply| decode(reply, self.id));
+            .and_then(|reply| {
+                decode(
+                    serde_json::from_slice(&reply)?,
+                    frame["id"].as_u64().ok_or(io::ErrorKind::InvalidInput)?,
+                )
+            });
         if result
             .as_ref()
             .is_err_and(|error| error.kind() != io::ErrorKind::InvalidInput)

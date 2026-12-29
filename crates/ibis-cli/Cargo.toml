@@ -10,8 +10,8 @@ publish = false
 autotests = false
 
 [dependencies]
+ibis-link = { path = "../ibis-link" }
 base64 = "=0.23.1"
-semver = "1.0.28"
 # Dynamic binding only in the isolated __render child.
 pdfium-render = { version = "=0.9.7", default-features = false, features = ["thread_safe", "pdfium_8179"] }
 clap = { version = "4.6.7", features = ["string"] }
@@ -49,8 +49,6 @@ objc2-core-services = { version = "0.3.2", default-features = false, features = 
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSAppleEventDescriptor", "objc2-core-services", "libc", "NSData", "NSArray", "NSURL"] }
 
 [target.'cfg(windows)'.dependencies]
-# The daemon uses Tokio's overlapped named pipes with an explicit SID DACL.
-tokio = { version = "1.54.1", features = ["net", "rt-multi-thread", "sync", "time"] }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading"] }
 # IbisOCR draws and reads PDF pages with Windows' own PDF and OCR.
 windows = { version = "0.62.2", default-features = false, features = ["std", "Data_Pdf", "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "System"] }
@@ -69,7 +67,6 @@ zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2
 # Word certificate tests also run on Linux.
 x509-parser = { version = "=0.18.1", default-features = false }
 
-# Win32 calls stay in daemon/windows.rs.
 [lints.rust]
 unsafe_code = "deny"
 

@@ -1,4 +1,4 @@
-//! One ordered transport to the relay. GTK posts immediately. Only library,
+//! One ordered transport to the engine. GTK posts immediately. Only library,
 //! settings and reader requests have replies that affect their windows.
 use super::*;
 use futures_util::future::{Either, select};
@@ -59,7 +59,7 @@ impl Request {
     }
 }
 
-// The relay has one outstanding RPC per stream. Never wait for a scene to
+// The link has one outstanding RPC per stream. Never wait for a scene to
 // send the next message, and never reconstruct a press from the latest news.
 async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: UnboundedSender<Incoming>) {
     let Some(mut news) = stream.changes.take() else { return };
