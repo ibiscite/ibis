@@ -70,54 +70,116 @@ impl Picker {
         .is_ok()
     }
 
-    pub(super) fn paper(&self, section: &gtk::Box, peek: &PickerPeek) {
-        section.append(&heading(&peek.heading));
-        for text in &peek.publication {
-            section.append(&line(text, &["dim-label"]));
-        }
-        let passage = column();
-        section.append(&passage);
-        if peek.pending {
-            section.append(&gtk::Spinner::builder().spinning(true).build());
-        }
-        let head = |label: &str| {
-            section.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-            section.append(
-                &gtk::Label::builder()
-                    .label(label)
-                    .xalign(0.0)
-                    .css_classes(["caption-heading", "dim-label"])
-                    .build(),
-            );
+    pub(super) fn draw_paper(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
+        let Some(PickerPanel::Paper {
+            item,
+            paper: peek,
+            close,
+        }) = &scene.panel
+        else {
+            return;
         };
-        if let Some(sentence) = &peek.sentence {
-            while let Some(child) = passage.first_child() {
-                passage.remove(&child);
+        let previous = match old.and_then(|s| s.panel.as_ref()) {
+            Some(PickerPanel::Paper { item: prior, paper, .. }) if prior == item => Some(paper.as_ref()),
+            _ => None,
+        };
+        let card = if previous.is_some() {
+            panels::contents(&self.paper).unwrap()
+        } else {
+            let card = panels::panel_box();
+            self.paper.set_child(Some(&card));
+            card
+        };
+        // Each part can arrive separately. In particular a late citation
+        // should leave the selection in the bibliography and vice versa.
+        let mut next = card.first_child();
+        let mut part = |same: bool| {
+            let section = next.take().and_downcast::<gtk::Box>().unwrap_or_else(|| {
+                let section = column();
+                card.append(&section);
+                section
+            });
+            next = section.next_sibling();
+            if same {
+                None
+            } else {
+                clear(&section);
+                Some(section)
             }
-            passage.append(&line(&sentence.place, &["dim-label"]));
-            passage.append(&preview_window::sentence(&sentence.words));
-            passage.set_visible(true);
-        }
-        for shown in [peek.citation.as_ref(), peek.entry.as_ref()].into_iter().flatten() {
-            head(&shown.label);
-            let text = line("", &[]);
-            text.set_selectable(true);
-            match display_markup(&shown.display, &shown.text) {
-                Some(markup) => text.set_markup(&markup),
-                None => text.set_text(&shown.text),
-            }
-            section.append(&text);
-        }
-        if let Some(note) = &peek.note {
-            section.append(&line(note, &["caption", "dim-label"]));
-        }
-        if let Some(places) = peek.history.as_ref().filter(|places| !places.is_empty()) {
-            head(&word("reader-recently-cited"));
-            for place in places {
-                section.append(&line(place, &[]));
+        };
+        if let Some(section) =
+            part(previous.is_some_and(|p| p.heading == peek.heading && p.publication == peek.publication))
+        {
+            section.append(&heading(&peek.heading));
+            for text in &peek.publication {
+                section.append(&line(text, &["dim-label"]));
             }
         }
+        if let Some(section) = part(previous.is_some_and(|p| p.sentence == peek.sentence)) {
+            section.set_visible(peek.sentence.is_some());
+            if let Some(sentence) = &peek.sentence {
+                section.append(&line(&sentence.place, &["dim-label"]));
+                section.append(&preview_window::sentence(&sentence.words));
+            }
+        }
+        if let Some(section) = part(previous.is_some_and(|p| p.pending == peek.pending)) {
+            section.set_visible(peek.pending);
+            if peek.pending {
+                section.append(&gtk::Spinner::builder().spinning(true).build());
+            }
+        }
+        for (shown, prior) in [
+            (peek.citation.as_ref(), previous.and_then(|p| p.citation.as_ref())),
+            (peek.entry.as_ref(), previous.and_then(|p| p.entry.as_ref())),
+        ] {
+            let same = previous.is_some()
+                && match (shown, prior) {
+                    (Some(a), Some(b)) => a.label == b.label && a.text == b.text && a.display == b.display,
+                    (None, None) => true,
+                    _ => false,
+                };
+            if let Some(section) = part(same) {
+                section.set_visible(shown.is_some());
+                if let Some(shown) = shown {
+                    head(&section, &shown.label);
+                    let text = line(&shown.text, &[]);
+                    text.set_selectable(true);
+                    if let Some(markup) = display_markup(&shown.display, &shown.text) {
+                        text.set_markup(&markup);
+                    }
+                    section.append(&text);
+                }
+            }
+        }
+        if let Some(section) = part(previous.is_some_and(|p| p.note == peek.note)) {
+            section.set_visible(peek.note.is_some());
+            if let Some(note) = &peek.note {
+                section.append(&line(note, &["caption", "dim-label"]));
+            }
+        }
+        if let Some(section) = part(previous.is_some_and(|p| p.history == peek.history)) {
+            let history = peek.history.as_ref().filter(|places| !places.is_empty());
+            section.set_visible(history.is_some());
+            if let Some(places) = history {
+                head(&section, &word("reader-recently-cited"));
+                for place in places {
+                    section.append(&line(place, &[]));
+                }
+            }
+        }
+        self.close_button(&card, scene, close, old);
     }
+}
+
+fn head(section: &gtk::Box, text: &str) {
+    section.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    section.append(
+        &gtk::Label::builder()
+            .label(text)
+            .xalign(0.)
+            .css_classes(["caption-heading", "dim-label"])
+            .build(),
+    );
 }
 
 fn line(text: &str, classes: &[&str]) -> gtk::Label {

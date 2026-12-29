@@ -53,11 +53,48 @@ impl Picker {
         }
         self.assign_field();
         self.set_status("");
-        self.draw_above(&scene);
-        self.draw_rows(&scene);
-        self.draw_citation(&scene);
-        self.draw_footer(&scene);
-        self.draw_panel(&scene, old.as_deref());
+        let old = old.as_deref().filter(|s| s.opening == scene.opening);
+        if !old.is_some_and(|s| {
+            s.filters == scene.filters
+                && s.clue == scene.clue
+                && inline_info(s) == inline_info(&scene)
+                && same_buttons(
+                    s,
+                    &scene,
+                    scene
+                        .filters
+                        .iter()
+                        .map(|c| &c.button)
+                        .chain(scene.clue.iter().flat_map(|c| &c.buttons)),
+                )
+        }) {
+            self.draw_above(&scene);
+        }
+        self.draw_rows(&scene, old);
+        self.draw_citation(&scene, old);
+        if !old.is_some_and(|s| {
+            s.says.first() == scene.says.first()
+                && same_buttons(
+                    s,
+                    &scene,
+                    scene
+                        .says
+                        .first()
+                        .into_iter()
+                        .flat_map(|say| say.buttons.iter().chain(&say.close)),
+                )
+        }) {
+            self.draw_notice(&scene);
+        }
+        if !old.is_some_and(|s| {
+            s.format == scene.format
+                && s.main == scene.main
+                && s.footer == scene.footer
+                && same_buttons(s, &scene, scene.footer.iter().chain(&scene.main))
+        }) {
+            self.draw_footer(&scene, old);
+        }
+        self.draw_panel(&scene, old);
         if let Some(change) = scene.announcement.as_ref() {
             self.announce_change(&self.search.text(), change);
         }
@@ -89,12 +126,48 @@ impl Picker {
             self.actions(scene, &line, &clue.buttons);
             self.above.append(&line);
         }
+        if inline_info(scene).is_some() {
+            let line = bar();
+            heading_info(&line, scene);
+            self.above.append(&line);
+        }
+        let gap = if self.above.first_child().is_some() {
+            design::GAP_RELATED
+        } else {
+            0
+        };
+        self.above.set_margin_top(gap);
+        self.above.set_margin_bottom(gap);
     }
 
-    fn draw_rows(self: &Rc<Self>, scene: &PickerScene) {
-        let at = Drawn::from(scene);
-        self.results.remove_all();
-        let mut index = 0;
+    pub(super) fn bind_results(self: &Rc<Self>) {
+        // A press belongs to the list. Even the row under it can change
+        // before release. Save the hit and its scene together on pointer down.
+        let tap = gtk::GestureClick::new();
+        tap.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let hit = Rc::new(Cell::new(None));
+        let down = hit.clone();
+        let weak = Rc::downgrade(self);
+        tap.connect_pressed(move |_, _, _, y| {
+            down.set(
+                weak.upgrade()
+                    .filter(|p| !p.row_menu_open.get())
+                    .and_then(|p| Some((p.drawn()?, p.results.row_at_y(y as i32)?.index() as usize))),
+            );
+        });
+        let cancel = hit.clone();
+        tap.connect_cancel(move |_, _| cancel.set(None));
+        let weak = Rc::downgrade(self);
+        tap.connect_released(move |tap, _, _, _| {
+            if let Some((at, row)) = hit.take()
+                && let Some(picker) = weak.upgrade()
+            {
+                tap.set_state(gtk::EventSequenceState::Claimed);
+                picker.press(at, PickerTouch::Row { row });
+            }
+        });
+        self.results.add_controller(tap);
+
         // GTK parents and measures section widgets inside its header callback.
         let weak = Rc::downgrade(self);
         self.results.set_header_func(move |row, _| {
@@ -105,59 +178,68 @@ impl Picker {
                 .and_then(|scene| row_header(scene, row.index() as usize));
             row.set_header(header.as_ref());
         });
-        for section in &scene.sections {
-            for row in &section.rows {
-                let menu = scene.row_menus.iter().find(|menu| menu.rows.contains(&index));
-                let view = if row.command.is_some() {
-                    command_row(row)
-                } else {
-                    let mark = scene
-                        .citation
-                        .iter()
-                        .flat_map(|line| &line.references)
-                        .find(|item| item.added && item.item == row.id);
-                    let icon = self
-                        .show_item_type
-                        .get()
-                        .then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
-                    let (view, trailing) =
-                        reference_row(row, mark.and_then(|item| item.note.as_deref()), icon, mark.is_some());
-                    if mark.is_some() {
-                        let check = gtk::Image::from_icon_name("object-select-symbolic");
-                        check.add_css_class("accent");
-                        check.set_tooltip_text(Some(&word("picker-native-cited")));
-                        trailing.append(&check);
-                    }
-                    view
-                };
-                view.set_focusable(false);
-                view.set_activatable(false);
-                let tap = gtk::GestureClick::new();
-                tap.set_propagation_phase(gtk::PropagationPhase::Capture);
-                let weak = Rc::downgrade(self);
-                let row = index;
-                tap.connect_released(move |tap, _, _, _| {
-                    tap.set_state(gtk::EventSequenceState::Claimed);
-                    if let Some(picker) = weak.upgrade() {
-                        picker.press(at, PickerTouch::Row { row });
-                    }
-                });
-                view.add_controller(tap);
-                if let Some(menu) = menu {
-                    self.row_menu(scene, &view, &menu.groups, PickerSpot::Row { row });
+    }
+
+    pub(super) fn item_icons(self: &Rc<Self>, show: bool) {
+        if self.show_item_type.replace(show) != show
+            && let Some(scene) = self.scene.borrow().as_deref()
+        {
+            self.draw_rows(scene, None);
+        }
+    }
+
+    fn draw_rows(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
+        let mut previous = old.into_iter().flat_map(|s| &s.sections).flat_map(|s| &s.rows);
+        let mut index = 0;
+        for row in scene.sections.iter().flat_map(|s| &s.rows) {
+            let place = index;
+            index += 1;
+            let mark = cited(scene, row);
+            let menu = row_groups(scene, place);
+            if previous.next() == Some(row)
+                && old.is_some_and(|old| {
+                    cited(old, row) == mark && row_groups(old, place) == menu && same_menu(old, scene, menu)
+                })
+            {
+                continue;
+            }
+            if let Some(view) = self.results.row_at_index(place as i32) {
+                self.results.remove(&view);
+            }
+            let view = if row.command.is_some() {
+                command_row(row)
+            } else {
+                let icon = self
+                    .show_item_type
+                    .get()
+                    .then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
+                let (view, trailing) = reference_row(row, mark, icon, mark.is_some());
+                if mark.is_some() {
+                    let check = gtk::Image::from_icon_name("object-select-symbolic");
+                    check.add_css_class("accent");
+                    check.set_tooltip_text(Some(&word("picker-native-cited")));
+                    trailing.append(&check);
                 }
-                self.results.append(&view);
-                index += 1;
+                view
+            };
+            view.set_focusable(false);
+            view.set_activatable(false);
+            if !menu.is_empty() {
+                self.row_menu(scene, &view, menu, PickerSpot::Row { row: place });
             }
+            self.results.insert(&view, place as i32);
         }
-        if !scene.sections.iter().any(|s| s.heading && !s.rows.is_empty()) {
-            let line = bar();
-            heading_info(&line, scene);
-            if line.first_child().is_some() {
-                self.above.append(&line);
-            }
+        while let Some(extra) = self.results.row_at_index(index as i32) {
+            self.results.remove(&extra);
         }
-        if let Some(row) = scene.marked.and_then(|i| self.results.row_at_index(i as i32)) {
+        if !old.is_some_and(|s| headers(s).eq(headers(scene)) && info(s) == info(scene)) {
+            self.results.invalidate_headers();
+        }
+        let selected = scene.marked.and_then(|i| self.results.row_at_index(i as i32));
+        if self.results.selected_row() == selected && old.is_some_and(|s| s.marked == scene.marked) {
+            return;
+        }
+        if let Some(row) = selected {
             self.results.select_row(Some(&row));
             self.search
                 .update_relation(&[gtk::accessible::Relation::ActiveDescendant(row.upcast_ref())]);
@@ -168,18 +250,21 @@ impl Picker {
                 #[upgrade_or]
                 glib::ControlFlow::Break,
                 move |_, _| {
-                    if let Some(row) = weak.upgrade() {
+                    if let Some(row) = weak.upgrade()
+                        && row.is_selected()
+                    {
                         picker.reveal_row(&row);
                     }
                     glib::ControlFlow::Break
                 }
             ));
         } else {
+            self.results.unselect_all();
             self.search.reset_relation(gtk::AccessibleRelation::ActiveDescendant);
         }
     }
 
-    fn draw_footer(self: &Rc<Self>, scene: &PickerScene) {
+    fn draw_notice(self: &Rc<Self>, scene: &PickerScene) {
         clear(&self.notice);
         if let Some(say) = scene.says.first() {
             let line = bar();
@@ -197,30 +282,80 @@ impl Picker {
             }
             self.notice.append(&line);
         }
-        clear(&self.footer);
-        let format = label(&scene.format);
-        format.set_hexpand(true);
-        format.set_wrap(false);
-        format.set_ellipsize(pango::EllipsizeMode::End);
-        self.footer.append(&format);
+    }
+
+    fn draw_footer(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
+        let format = self
+            .footer
+            .first_child()
+            .and_downcast::<gtk::Label>()
+            .unwrap_or_else(|| {
+                let format = label("");
+                format.set_hexpand(true);
+                format.add_css_class("dim-label");
+                format.add_css_class("ibis-format-mark");
+                format.set_wrap(false);
+                format.set_ellipsize(pango::EllipsizeMode::End);
+                self.footer.prepend(&format);
+                format
+            });
+        if format.text() != scene.format {
+            format.set_text(&scene.format);
+        }
+        let mut last: gtk::Widget = format.upcast();
         for id in scene.footer.iter().chain(&scene.main) {
-            if let Some(button) = self.button(scene, id, None) {
+            if let Some(button) = self.place_button(&self.footer, Some(&last), scene, id, None, old) {
                 if scene.main.as_ref() == Some(id) {
-                    button.add_css_class("suggested-action")
+                    button.add_css_class("suggested-action");
+                } else {
+                    button.remove_css_class("suggested-action");
                 }
-                self.footer.append(&button);
+                last = button.upcast();
             }
+        }
+        while let Some(extra) = last.next_sibling() {
+            self.footer.remove(&extra);
         }
     }
 
     pub(super) fn actions(self: &Rc<Self>, scene: &PickerScene, line: &gtk::Box, ids: &[String]) {
-        for (index, id) in ids.iter().enumerate() {
+        for id in ids {
             if let Some(button) = self.button(scene, id, None) {
-                if index == 0 {
-                    button.add_css_class("suggested-action")
-                }
                 line.append(&button);
             }
+        }
+    }
+
+    // Reorder existing widgets in place so focus and pointer grabs stay native.
+    pub(super) fn place_button(
+        self: &Rc<Self>,
+        line: &gtk::Box,
+        after: Option<&gtk::Widget>,
+        scene: &PickerScene,
+        id: &String,
+        on: Option<PickerSpot>,
+        old: Option<&PickerScene>,
+    ) -> Option<gtk::Button> {
+        let data = scene.buttons.iter().find(|b| &b.id == id)?;
+        let next = match after {
+            Some(w) => w.next_sibling(),
+            None => line.first_child(),
+        };
+        let existing = std::iter::successors(next.clone(), gtk::Widget::next_sibling)
+            .filter_map(|w| w.downcast::<gtk::Button>().ok())
+            .find(|b| b.widget_name() == *id);
+        if let Some(button) = existing {
+            if old.is_none_or(|o| !same_buttons(o, scene, std::iter::once(id))) {
+                paint_button(&button, scene, data);
+            }
+            if Some(button.upcast_ref()) != next.as_ref() {
+                line.reorder_child_after(&button, after);
+            }
+            Some(button)
+        } else {
+            let button = self.button(scene, id, on)?;
+            line.insert_child_after(&button, after);
+            Some(button)
         }
     }
 
@@ -232,43 +367,37 @@ impl Picker {
     ) -> Option<gtk::Button> {
         let data = scene.buttons.iter().find(|b| b.id == id)?;
         let button = gtk::Button::new();
+        button.set_hexpand(false);
         button.set_focus_on_click(false);
-        let line = bar();
-        if data.checked == Some(true) {
-            line.append(&gtk::Image::from_icon_name("object-select-symbolic"));
-        } else if let Some(icon) = &data.symbol {
-            line.append(&gtk::Image::from_icon_name(icon));
-        }
-        let narrow = scene.footer.contains(&data.id) || scene.main.as_ref() == Some(&data.id);
-        let title = label(if narrow {
-            data.short.as_deref().unwrap_or(&data.label)
-        } else {
-            &data.label
+        button.set_widget_name(id);
+        paint_button(&button, scene, data);
+        // Keyboard and accessibility activation have no pointer sequence.
+        let down = Rc::new(Cell::new(None));
+        let tap = gtk::GestureClick::new();
+        tap.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(self);
+        let start = down.clone();
+        tap.connect_pressed(move |_, _, _, _| start.set(weak.upgrade().and_then(|p| p.drawn())));
+        let cancel = down.clone();
+        tap.connect_cancel(move |_, _| cancel.set(None));
+        let end = down.clone();
+        tap.connect_released(move |_, _, _, _| {
+            let end = end.clone();
+            glib::idle_add_local_once(move || end.set(None));
         });
-        title.set_hexpand(true);
-        line.append(&title);
-        if let Some(key) = data.keys.first() {
-            let key = label(&keys::shown(key));
-            key.add_css_class("caption");
-            line.append(&key);
-        }
-        button.set_child(Some(&line));
-        button.update_property(&[gtk::accessible::Property::Label(&data.label)]);
-        button.set_tooltip_text(
-            data.off
-                .as_deref()
-                .or(data.description.as_deref())
-                .or(Some(&data.label)),
-        );
-        if data.off.is_some() {
-            button.add_css_class("dim-label");
-        }
-        let at = Drawn::from(scene);
-        let id = data.id.clone();
+        button.add_controller(tap);
         let weak = Rc::downgrade(self);
         button.connect_clicked(move |button| {
-            if let Some(picker) = weak.upgrade() {
-                picker.press(at, PickerTouch::Button { id: id.clone(), on });
+            if let Some(picker) = weak.upgrade()
+                && let Some(at) = down.take().or_else(|| picker.drawn())
+            {
+                picker.press(
+                    at,
+                    PickerTouch::Button {
+                        id: button.widget_name().into(),
+                        on,
+                    },
+                );
             }
             if let Some(pop) = button
                 .ancestor(gtk::Popover::static_type())
@@ -278,6 +407,43 @@ impl Picker {
             }
         });
         Some(button)
+    }
+}
+
+fn paint_button(button: &gtk::Button, scene: &PickerScene, data: &PickerButton) {
+    let line = bar();
+    if data.checked == Some(true) {
+        line.append(&gtk::Image::from_icon_name("object-select-symbolic"));
+    } else if let Some(icon) = &data.symbol {
+        line.append(&gtk::Image::from_icon_name(icon));
+    }
+    let narrow = in_footer(scene, &data.id);
+    let title = label(if narrow {
+        data.short.as_deref().unwrap_or(&data.label)
+    } else {
+        &data.label
+    });
+    title.set_hexpand(true);
+    line.append(&title);
+    if let Some(key) = data.keys.first() {
+        let key = gtk::Label::new(Some(&keys::shown(key)));
+        if !narrow {
+            key.add_css_class("dim-label");
+        }
+        key.add_css_class("caption");
+        line.append(&key);
+    }
+    button.set_child(Some(&line));
+    button.update_property(&[gtk::accessible::Property::Label(&data.label)]);
+    button.set_tooltip_text(
+        data.off
+            .as_deref()
+            .or(data.description.as_deref())
+            .or(Some(&data.label)),
+    );
+    button.remove_css_class("dim-label");
+    if data.off.is_some() {
+        button.add_css_class("dim-label");
     }
 }
 
@@ -307,11 +473,65 @@ pub(super) fn heading(text: &str) -> gtk::Label {
     title
 }
 
+fn in_footer(scene: &PickerScene, id: &String) -> bool {
+    scene.footer.contains(id) || scene.main.as_ref() == Some(id)
+}
+
+pub(super) fn same_buttons<'a>(
+    old: &PickerScene,
+    scene: &PickerScene,
+    mut ids: impl Iterator<Item = &'a String>,
+) -> bool {
+    ids.all(|id| {
+        in_footer(old, id) == in_footer(scene, id)
+            && old.buttons.iter().find(|b| &b.id == id) == scene.buttons.iter().find(|b| &b.id == id)
+    })
+}
+
+pub(super) fn same_menu(old: &PickerScene, scene: &PickerScene, groups: &[PickerButtonGroup]) -> bool {
+    same_buttons(old, scene, groups.iter().flat_map(|g| &g.buttons))
+}
+
+fn row_groups(scene: &PickerScene, index: usize) -> &[PickerButtonGroup] {
+    scene
+        .row_menus
+        .iter()
+        .find(|menu| menu.rows.contains(&index))
+        .map_or(&[], |menu| &menu.groups)
+}
+
+fn cited<'a>(scene: &'a PickerScene, row: &Row) -> Option<&'a str> {
+    scene
+        .citation
+        .as_ref()?
+        .references
+        .iter()
+        .find(|item| item.added && item.item == row.id)
+        .map(|item| item.note.as_deref().unwrap_or_default())
+}
+
+fn headers(scene: &PickerScene) -> impl Iterator<Item = impl PartialEq + '_> {
+    scene
+        .sections
+        .iter()
+        .map(|s| (s.rows.len(), s.heading, s.kind, &s.title, &s.word, &s.more))
+}
+
+fn info(scene: &PickerScene) -> (Option<&str>, Option<&str>, bool) {
+    (scene.hint.as_deref(), scene.count.as_deref(), scene.searching)
+}
+
+fn inline_info(scene: &PickerScene) -> Option<(Option<&str>, Option<&str>, bool)> {
+    (!scene.sections.iter().any(|s| s.heading && !s.rows.is_empty()) && info(scene) != (None, None, false))
+        .then(|| info(scene))
+}
+
 fn row_header(scene: &PickerScene, mut index: usize) -> Option<gtk::Box> {
     let mut first = true;
     for section in scene.sections.iter().filter(|s| !s.rows.is_empty()) {
         if index == 0 && section.heading {
             let line = bar();
+            line.set_margin_end(design::GAP_GROUP);
             let title = section_header(section.kind, section.title.as_deref().or(section.word.as_deref()));
             title.set_hexpand(true);
             title.set_ellipsize(pango::EllipsizeMode::End);
@@ -332,7 +552,10 @@ fn row_header(scene: &PickerScene, mut index: usize) -> Option<gtk::Box> {
 
 fn heading_info(line: &gtk::Box, scene: &PickerScene) {
     for text in scene.hint.iter().chain(&scene.count) {
-        line.append(&label(text));
+        let caption = label(text);
+        caption.add_css_class("caption");
+        caption.add_css_class("dim-label");
+        line.append(&caption);
     }
     if scene.searching {
         line.append(&gtk::Spinner::builder().spinning(true).build());

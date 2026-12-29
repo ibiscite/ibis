@@ -1,6 +1,7 @@
 use super::*;
 use crate::preview_options;
 use ibis_core::contract::citation::{DisplayNode, DisplayRun};
+use ibis_core::contract::picker::PickerPeek;
 #[test]
 fn the_launcher_keeps_close_on_the_side_the_desktop_chose() {
     assert_eq!(only_close("close,minimize,maximize:appmenu"), "close:");
@@ -189,6 +190,13 @@ fn scene(number: u64, count: usize) -> PickerScene {
     }
 }
 
+fn settle() {
+    let wait = glib::MainLoop::new(None, false);
+    let done = wait.clone();
+    glib::timeout_add_local_once(Duration::from_millis(150), move || done.quit());
+    wait.run();
+}
+
 fn window() -> PickerWindow {
     adw::init().unwrap();
     let app = adw::Application::builder()
@@ -208,13 +216,65 @@ fn a_click_finishing_after_a_redraw_names_its_own_scene() {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     picker.sender.replace(Some(tx));
     picker.draw(Arc::new(scene(1, 1)));
-    let original = picker.footer.last_child().and_downcast::<gtk::Button>().unwrap();
-    picker.draw(Arc::new(scene(2, 2)));
+    window.present();
+    settle();
+    let tap = |widget: &gtk::Widget| {
+        widget
+            .observe_controllers()
+            .iter::<glib::Object>()
+            .filter_map(|c| c.ok()?.downcast::<gtk::GestureClick>().ok())
+            .find(|c| c.propagation_phase() == gtk::PropagationPhase::Capture)
+            .unwrap()
+    };
+    let original = picker.results.row_at_index(0).unwrap();
+    let button = picker.footer.last_child().and_downcast::<gtk::Button>().unwrap();
+    let pointer = tap(picker.results.upcast_ref());
+    let y = f64::from(original.compute_bounds(&picker.results).unwrap().y()) + 5.;
+    let count = picker.clipboard_changes.get();
+    pointer.emit_by_name::<()>("pressed", &[&1, &5., &y]);
+    tap(button.upcast_ref()).emit_by_name::<()>("pressed", &[&1, &5., &5.]);
+    picker.search.clipboard().emit_by_name::<()>("changed", &[]);
+    let mut next = scene(2, 2);
+    next.marked = Some(0);
+    picker.draw(Arc::new(next));
     picker.draw(Arc::new(scene(1, 1)));
-    original.emit_clicked();
+    settle();
+    assert_eq!(picker.results.row_at_index(0).unwrap(), original);
+    pointer.emit_by_name::<()>("released", &[&1, &5., &y]);
     assert!(
-        matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:1,what:PickerTouch::Button{id,on:None}})) if id=="Send")
+        matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:1,what:PickerTouch::Row{row:0}},n)) if n==count)
     );
+    button.emit_clicked();
+    assert!(
+        matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:1,what:PickerTouch::Button{id,on:None}},n)) if id=="Send" && n==count)
+    );
+    pointer.emit_by_name::<()>("pressed", &[&1, &5., &y]);
+    pointer.emit_by_name::<()>("released", &[&1, &5., &y]);
+    let Ok(Message::Press(press, later)) = rx.try_recv() else {
+        panic!("missing second click")
+    };
+    assert_eq!(press.scene, 2);
+    assert_eq!(press.what, PickerTouch::Row { row: 0 });
+    assert!(later > count);
+    // The earlier click's work can wait behind the newer press. The
+    // clipboard changed between them, so the earlier copy must fail.
+    let copy = PickerTaskNews {
+        opening: 8,
+        id: DeliveryId::try_from("b".repeat(32)).unwrap(),
+        task: PickerTask::Copy {
+            text: "Lanterns".into(),
+            html: None,
+            rtf: None,
+        },
+    };
+    glib::MainContext::default().block_on(picker.task(&copy, Some(count)));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Done(PickerDone {
+            outcome: PickerOutcome::Failed {},
+            ..
+        }))
+    ));
     let plain = gdk::ModifierType::empty();
     for (code, mods, id) in [
         (36, plain, "Send"),
@@ -225,7 +285,7 @@ fn a_click_finishing_after_a_redraw_names_its_own_scene() {
             let _ = picker.key(gdk::Key::Return, code, mods);
         }
         assert!(
-            matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:2,what:PickerTouch::Button{id:pressed,on:None}})) if pressed==id)
+            matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:2,what:PickerTouch::Button{id:pressed,on:None}},_)) if pressed==id)
         );
         assert!(rx.try_recv().is_err());
     }
@@ -326,10 +386,7 @@ fn the_list_scrolls_inside_the_same_frame_as_results_change() {
     window.present();
     let layout = || {
         picker.fit_frame();
-        let wait = glib::MainLoop::new(None, false);
-        let done = wait.clone();
-        glib::timeout_add_local_once(Duration::from_millis(150), move || done.quit());
-        wait.run();
+        settle();
         let footer = picker.footer.compute_bounds(&window).unwrap();
         (window.width(), window.height(), footer.y(), footer.height())
     };
@@ -408,7 +465,7 @@ fn a_message_comes_and_goes_without_moving_the_search_or_the_citation() {
 fn return_variants_use_the_drawn_buttons_once_even_if_marked_repeatable() {
     use key_presses::{Shortcut, shortcut};
     let first = scene(7, 2);
-    let at = Drawn::from(&first);
+    let at = Drawn::new(&first, 0);
     for (mods, id) in [
         (gdk::ModifierType::empty(), "Send"),
         (gdk::ModifierType::SHIFT_MASK, "Keep"),
@@ -449,11 +506,11 @@ fn a_repeated_task_closes_only_once_and_answers_once() {
         task: PickerTask::Close {},
     };
     window.present();
-    glib::MainContext::default().block_on(picker.task(&task));
+    glib::MainContext::default().block_on(picker.task(&task, None));
     assert!(!window.is_visible());
     assert!(matches!(rx.try_recv(),Ok(Message::Done(PickerDone{id,outcome:PickerOutcome::Done{}})) if id==task.id));
     window.present();
-    glib::MainContext::default().block_on(picker.task(&task));
+    glib::MainContext::default().block_on(picker.task(&task, None));
     assert!(window.is_visible());
     assert!(rx.try_recv().is_err());
     window.destroy();
@@ -501,11 +558,91 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
         .ancestor(adw::EntryRow::static_type())
         .and_downcast::<adw::EntryRow>()
         .unwrap();
+    entry.set_text("14");
+    entry.set_position(1);
+    let _ = rx.try_recv().unwrap();
     draw(2, 1, vec![occurrence("b"), occurrence("a")]);
+    assert_eq!(entry.text(), "14");
+    assert_eq!(entry.position(), 1);
     assert_eq!(focus(), field);
-    entry.set_text("41");
+    entry.insert_text("1", &mut 1);
     assert!(matches!(rx.try_recv(),Ok(Message::Press(PickerPress{
         opening:8,scene:2,what:PickerTouch::Details{reference:1,details}
-    })) if details.locator.as_ref().is_some_and(|l|l.value=="41")));
+    },_)) if details.locator.as_ref().is_some_and(|l|l.value=="114")));
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn a_menu_and_a_paper_keep_focus_and_scroll_when_news_arrives() {
+    let PickerWindow { window, picker } = window();
+    window.present();
+    let animations = window.settings().is_gtk_enable_animations();
+    window.settings().set_gtk_enable_animations(false);
+    for (start, scroll) in [(1, &picker.panel), (3, &picker.paper)] {
+        let show = |number| {
+            let mut next = scene(number, 2);
+            next.searching = number == start;
+            next.panel = Some(if start == 1 {
+                let mut buttons = Vec::new();
+                for i in 0..24 {
+                    let mut button = next.buttons[1].clone();
+                    button.id = format!("choice{i}");
+                    button.label = format!("Lantern {i}");
+                    buttons.push(button.id.clone());
+                    next.buttons.push(button);
+                }
+                if number > start {
+                    buttons.remove(1);
+                }
+                PickerPanel::Menu {
+                    title: "Lanterns".into(),
+                    about: None,
+                    groups: vec![PickerButtonGroup { label: None, buttons }],
+                    marked: None,
+                }
+            } else {
+                PickerPanel::Paper {
+                    item: next.sections[0].rows[0].id.clone(),
+                    close: "Keep".into(),
+                    paper: Box::new(PickerPeek {
+                        sentence: None,
+                        menu: vec![],
+                        publication: vec!["Lanterns".into(); 30],
+                        pending: number == start,
+                        heading: "Gardens".into(),
+                        citation: None,
+                        entry: None,
+                        note: None,
+                        file_uri: None,
+                        history: None,
+                    }),
+                }
+            });
+            picker.draw(Arc::new(next));
+            settle();
+        };
+        show(start);
+        let body = panels::contents(scroll).unwrap();
+        let mut button = body.last_child().unwrap();
+        if start == 1 {
+            button = button.last_child().unwrap();
+        }
+        assert!(button.grab_focus());
+        settle();
+        let adjustment = scroll.vadjustment();
+        adjustment.set_value(adjustment.upper() - adjustment.page_size());
+        let position = adjustment.value();
+        assert!(position > 0.);
+        show(start + 1);
+        assert!(button.has_focus());
+        // The bottom can move when a menu loses a choice or a spinner disappears.
+        let adjustment = scroll.vadjustment();
+        assert_eq!(
+            adjustment.value(),
+            position.min(adjustment.upper() - adjustment.page_size())
+        );
+    }
+    window.settings().set_gtk_enable_animations(animations);
     window.destroy();
 }

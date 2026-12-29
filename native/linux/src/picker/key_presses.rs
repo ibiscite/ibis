@@ -79,7 +79,7 @@ impl Picker {
         } else {
             return Proceed;
         };
-        self.press(scene.into(), what);
+        self.press(Drawn::new(scene, self.clipboard_changes.get()), what);
         Stop
     }
 

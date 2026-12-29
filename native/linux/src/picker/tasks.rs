@@ -3,7 +3,7 @@
 use super::*;
 
 impl Picker {
-    pub(super) async fn task(self: &Rc<Self>, news: &PickerTaskNews) {
+    pub(super) async fn task(self: &Rc<Self>, news: &PickerTaskNews, count: Option<u64>) {
         if !self.tasks.borrow_mut().insert(news.id.clone()) {
             return;
         }
@@ -14,7 +14,7 @@ impl Picker {
                 _ => PickerOutcome::Failed {},
             }
         } else {
-            self.perform(&news.task).await
+            self.perform(&news.task, count).await
         };
         // A chooser may outlive the transport that requested it.
         if connection != self.process.borrow().as_ref().map(Process::id) {
@@ -26,7 +26,7 @@ impl Picker {
         }));
     }
 
-    async fn perform(self: &Rc<Self>, task: &PickerTask) -> PickerOutcome {
+    async fn perform(self: &Rc<Self>, task: &PickerTask, count: Option<u64>) -> PickerOutcome {
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return PickerOutcome::Failed {};
         };
@@ -36,10 +36,17 @@ impl Picker {
                 true
             }
             PickerTask::Copy { text, html, rtf } => {
-                self.copy(text, html.as_deref(), rtf.as_deref(), self.clipboard_at_press.get())
-                    .await
+                let Some(count) = count else {
+                    return PickerOutcome::Failed {};
+                };
+                self.copy(text, html.as_deref(), rtf.as_deref(), count).await
             }
-            PickerTask::Deliver { delivery } => return delivered(self.deliver(&window, delivery).await),
+            PickerTask::Deliver { delivery } => {
+                let Some(count) = count else {
+                    return delivered(DeliveryEffect::Stopped {});
+                };
+                return delivered(self.deliver(&window, delivery, count).await);
+            }
             PickerTask::Open { uri, page } => open_link(uri, *page),
             PickerTask::Reveal { uri } => gtk::FileLauncher::new(Some(&gio::File::for_uri(uri)))
                 .open_containing_folder_future(Some(&window))
@@ -137,8 +144,7 @@ impl Picker {
         self.clipboard_changes.get() == published && self.search.clipboard().content() == Some(content)
     }
 
-    async fn deliver(self: &Rc<Self>, window: &gtk::Window, grant: &PickerHandOver) -> DeliveryEffect {
-        let before = self.clipboard_at_press.get();
+    async fn deliver(self: &Rc<Self>, window: &gtk::Window, grant: &PickerHandOver, before: u64) -> DeliveryEffect {
         let opening = self.opening.get();
         let current = || !self.closed.get() && self.opening.get() == opening && window.is_visible();
         let can_copy = || current() && self.clipboard_changes.get() == before;

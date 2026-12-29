@@ -11,35 +11,96 @@ impl Picker {
         self.list.set_visible(!replacing);
         self.panel.set_visible(replacing);
         self.paper.set_visible(beside);
-        self.paper.set_child(gtk::Widget::NONE);
-        let body = column();
-        body.set_margin_start(layout_tokens::PICKER_INSET as i32);
-        body.set_margin_end(layout_tokens::PICKER_INSET as i32);
+        let previous = old.and_then(|s| s.panel.as_ref());
+        if beside {
+            self.draw_paper(scene, old);
+        } else if self.paper.child().is_some() {
+            self.paper.set_child(gtk::Widget::NONE);
+        }
+        if matches!(previous, Some(PickerPanel::Details { .. }))
+            && !matches!(panel, Some(PickerPanel::Details { .. }))
+            && !self.composing.get()
+        {
+            self.search.grab_focus_without_selecting();
+        }
+        if !replacing {
+            if self.panel.child().is_some() {
+                self.panel.set_child(gtk::Widget::NONE);
+            }
+            return;
+        }
         if (panel.is_none() || beside)
-            && empty
             && let Some(nothing) = &scene.empty
         {
+            if let Some(old) = old
+                && matches!(previous, None | Some(PickerPanel::Paper { .. }))
+                && old.sections.iter().all(|s| s.rows.is_empty())
+                && old.empty == scene.empty
+                && reply::same_buttons(old, scene, nothing.buttons.iter())
+            {
+                return;
+            }
+            let body = panel_box();
+            body.add_css_class("card");
+            body.add_css_class("ibis-state-card");
+            body.set_valign(gtk::Align::Start);
             body.append(&heading(&nothing.title));
             if let Some(detail) = &nothing.detail {
                 body.append(&label(detail));
             }
             let line = bar();
             self.actions(scene, &line, &nothing.buttons);
-            body.append(&line);
+            if line.first_child().is_some() {
+                body.append(&line);
+            }
+            self.panel.set_child(Some(&body));
+            return;
         }
-        match panel {
+        let body = match panel {
             Some(PickerPanel::Menu {
                 title,
                 about,
                 groups,
                 marked,
             }) => {
-                body.append(&heading(title));
-                if let Some(text) = about {
-                    body.append(&label(text));
+                if let Some(old) = old
+                    && let Some(PickerPanel::Menu {
+                        title: old_title,
+                        about: old_about,
+                        groups: old_groups,
+                        marked: old_marked,
+                    }) = previous
+                    && let Some(body) = contents(&self.panel)
+                {
+                    if title != old_title {
+                        body.first_child().and_downcast::<gtk::Label>().unwrap().set_text(title);
+                    }
+                    if about != old_about {
+                        let detail = body
+                            .first_child()
+                            .unwrap()
+                            .next_sibling()
+                            .and_downcast::<gtk::Label>()
+                            .unwrap();
+                        detail.set_text(about.as_deref().unwrap_or_default());
+                        detail.set_visible(about.is_some());
+                    }
+                    if old_groups != groups || marked != old_marked || !reply::same_menu(old, scene, groups) {
+                        let menu = body.last_child().and_downcast::<gtk::Box>().unwrap();
+                        self.groups(&menu, scene, groups, None, marked.as_deref(), Some(old));
+                    }
+                    return;
                 }
-                let menu = self.groups(scene, groups, None, marked.as_deref());
+                let body = panel_box();
+                body.append(&heading(title));
+                let detail = label(about.as_deref().unwrap_or_default());
+                detail.add_css_class("dim-label");
+                detail.set_visible(about.is_some());
+                body.append(&detail);
+                let menu = column();
+                self.groups(&menu, scene, groups, None, marked.as_deref(), None);
                 body.append(&menu);
+                body
             }
             Some(PickerPanel::Details {
                 reference,
@@ -49,51 +110,46 @@ impl Picker {
                 if let Some(item) = scene.citation.as_ref().and_then(|c| c.references.get(*reference)) {
                     // Keep the IM context, selection and caret in the native editor on echoes.
                     if let Some(old) = old
-                        && old.opening == scene.opening
                         && let Some(PickerPanel::Details {
                             reference: i,
                             forms: previous,
                             ..
                         }) = &old.panel
-                        && previous == forms
                         && old
                             .citation
                             .as_ref()
                             .and_then(|c| c.references.get(*i))
                             .is_some_and(|r| r.id == item.id)
-                        && let Some(editor) = self
-                            .panel
-                            .child()
-                            .and_downcast::<gtk::Viewport>()
-                            .and_then(|v| v.child())
-                            .and_downcast::<gtk::Box>()
+                        && let Some(editor) = contents(&self.panel)
                     {
-                        if let Some(button) = editor.last_child().and_downcast::<gtk::Button>() {
-                            editor.remove(&button);
+                        let title = editor.first_child().and_downcast::<gtk::Label>().unwrap();
+                        if title.text() != item.label {
+                            title.set_text(&item.label);
                         }
-                        if let Some(button) = self.button(scene, close, None) {
-                            editor.append(&button);
+                        if previous != forms
+                            && let Some(form) = title
+                                .next_sibling()
+                                .and_downcast::<gtk::ListBox>()
+                                .and_then(|rows| rows.last_child())
+                                .and_downcast::<adw::ComboRow>()
+                        {
+                            self.assigning.set(true);
+                            self.set_forms(&form, item, forms);
+                            self.assigning.set(false);
                         }
+                        self.close_button(&editor, scene, close, Some(old));
                         return;
                     }
+                    let body = panel_box();
                     let locator = self.details(&body, item, forms);
-                    if let Some(button) = self.button(scene, close, None) {
-                        body.append(&button);
-                    }
+                    self.close_button(&body, scene, close, None);
                     self.panel.set_child(Some(&body));
                     if !self.composing.get() {
                         locator.grab_focus();
                     }
                     return;
                 }
-            }
-            Some(PickerPanel::Paper { paper, close, .. }) => {
-                let card = column();
-                if let Some(button) = self.button(scene, close, None) {
-                    card.append(&button);
-                }
-                self.paper(&card, paper);
-                self.paper.set_child(Some(&card));
+                panel_box()
             }
             Some(PickerPanel::Ask {
                 title,
@@ -102,6 +158,28 @@ impl Picker {
                 changes,
                 buttons,
             }) => {
+                if let Some(old) = old
+                    && let Some(PickerPanel::Ask {
+                        title: old_title,
+                        text: old_text,
+                        sends: old_sends,
+                        changes: old_changes,
+                        buttons: old_buttons,
+                    }) = previous
+                    && title == old_title
+                    && text == old_text
+                    && sends == old_sends
+                    && changes == old_changes
+                    && buttons == old_buttons
+                    && reply::same_buttons(old, scene, buttons.iter())
+                {
+                    return;
+                }
+                let body = panel_box();
+                body.add_css_class("card");
+                body.add_css_class("ibis-state-card");
+                body.set_valign(gtk::Align::Start);
+                body.set_spacing(design::GAP_GROUP);
                 body.append(&heading(title));
                 for paragraph in text {
                     body.append(&label(paragraph));
@@ -132,52 +210,99 @@ impl Picker {
                 let line = bar();
                 self.actions(scene, &line, buttons);
                 body.append(&line);
+                body
             }
-            None => {}
-        }
+            None | Some(PickerPanel::Paper { .. }) => return,
+        };
         self.panel.set_child(Some(&body));
-        if old.is_some_and(|old| matches!(old.panel, Some(PickerPanel::Details { .. }))) && !self.composing.get() {
-            self.search.grab_focus_without_selecting();
+    }
+
+    pub(super) fn close_button(
+        self: &Rc<Self>,
+        body: &gtk::Box,
+        scene: &PickerScene,
+        id: &String,
+        old: Option<&PickerScene>,
+    ) {
+        let Some(last) = body.last_child() else { return };
+        let after = if last.is::<gtk::Button>() {
+            last.prev_sibling()
+        } else {
+            Some(last)
+        };
+        let button = self.place_button(body, after.as_ref(), scene, id, None, old);
+        if let Some(button) = &button {
+            button.set_halign(gtk::Align::End);
+        }
+        let tail = button.map(|b| b.upcast()).or(after);
+        if let Some(extra) = tail.and_then(|w| w.next_sibling()) {
+            body.remove(&extra);
         }
     }
 
     fn groups(
         self: &Rc<Self>,
+        menu: &gtk::Box,
         scene: &PickerScene,
         groups: &[PickerButtonGroup],
         on: Option<PickerSpot>,
         marked: Option<&str>,
-    ) -> gtk::Box {
-        let menu = column();
+        old: Option<&PickerScene>,
+    ) {
+        menu.set_spacing(0);
+        // Keep focused buttons parented even when a menu is filtered or reordered.
+        let mut next = menu.first_child();
+        let mut last: Option<gtk::Widget> = None;
         for group in groups {
             if let Some(text) = &group.label {
-                menu.append(&heading(text));
+                let title = next.clone().and_downcast::<gtk::Label>().unwrap_or_else(|| {
+                    let title = heading(text);
+                    title.set_css_classes(&["caption-heading", "dim-label", "ibis-menu-heading"]);
+                    menu.insert_child_after(&title, last.as_ref());
+                    title
+                });
+                if title.text() != *text {
+                    title.set_text(text);
+                }
+                next = title.next_sibling();
+                last = Some(title.upcast());
             }
             for id in &group.buttons {
-                if let Some(button) = self.button(scene, id, on) {
-                    button.add_css_class("flat");
-                    button.add_css_class("ibis-menu-item");
-                    if Some(id.as_str()) == marked {
+                let Some(button) = self.place_button(menu, last.as_ref(), scene, id, on, old) else {
+                    continue;
+                };
+                button.add_css_class("flat");
+                button.add_css_class("ibis-menu-item");
+                if Some(id.as_str()) == marked {
+                    if !button.has_css_class("accent") {
                         button.add_css_class("accent");
                         button.update_state(&[gtk::accessible::State::Selected(Some(true))]);
-                        button.connect_map(|button| {
+                        button.add_tick_callback(|button, _| {
                             if let Some(scroll) = button
                                 .ancestor(gtk::ScrolledWindow::static_type())
                                 .and_downcast::<gtk::ScrolledWindow>()
+                                && let Some(bounds) = button.compute_bounds(&scroll)
+                                && button.has_css_class("accent")
                             {
                                 let adjustment = scroll.vadjustment();
-                                if let Some(bounds) = button.compute_bounds(&scroll) {
-                                    let top = adjustment.value() + f64::from(bounds.y());
-                                    adjustment.clamp_page(top, top + f64::from(bounds.height()));
-                                }
+                                let top = adjustment.value() + f64::from(bounds.y());
+                                adjustment.clamp_page(top, top + f64::from(bounds.height()));
                             }
+                            glib::ControlFlow::Break
                         });
                     }
-                    menu.append(&button);
+                } else if button.has_css_class("accent") {
+                    button.remove_css_class("accent");
+                    button.update_state(&[gtk::accessible::State::Selected(Some(false))]);
                 }
+                next = button.next_sibling();
+                last = Some(button.upcast());
             }
         }
-        menu
+        while let Some(extra) = next {
+            next = extra.next_sibling();
+            menu.remove(&extra);
+        }
     }
 
     pub(super) fn menu(
@@ -186,7 +311,8 @@ impl Picker {
         groups: &[PickerButtonGroup],
         on: PickerSpot,
     ) -> gtk::Popover {
-        let menu = self.groups(scene, groups, Some(on), None);
+        let menu = column();
+        self.groups(&menu, scene, groups, Some(on), None, None);
         let scroll = gtk::ScrolledWindow::builder()
             .child(&menu)
             .propagate_natural_height(true)
@@ -248,13 +374,22 @@ impl Picker {
         row.add_controller(hold);
     }
 
-    fn details(self: &Rc<Self>, fields: &gtk::Box, entry: &PickerReference, choices: &[CitationForm]) -> adw::EntryRow {
-        let locators = self.locators.borrow();
+    fn set_forms(&self, form: &adw::ComboRow, entry: &PickerReference, choices: &[CitationForm]) {
         let names = self.forms.borrow();
         let forms: Vec<_> = choices
             .iter()
             .filter_map(|choice| names.iter().find(|f| f.form == *choice))
             .collect();
+        let names: Vec<_> = forms.iter().map(|option| option.name.as_str()).collect();
+        form.set_model(Some(&gtk::StringList::new(&names)));
+        let current = entry.details.form.unwrap_or_default();
+        form.set_selected(forms.iter().position(|option| option.form == current).unwrap_or(0) as u32);
+        // Always in the list: the other fields read it, so without it their changes would be lost.
+        form.set_visible(names.len() > 1);
+    }
+
+    fn details(self: &Rc<Self>, fields: &gtk::Box, entry: &PickerReference, choices: &[CitationForm]) -> adw::EntryRow {
+        let locators = self.locators.borrow();
         fields.append(&heading(&entry.label));
         let rows = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
@@ -286,15 +421,8 @@ impl Picker {
             .tooltip_text(word("picker-native-after-example"))
             .build();
         rows.append(&after);
-        let names: Vec<_> = forms.iter().map(|option| option.name.as_str()).collect();
-        let form = adw::ComboRow::builder()
-            .title(word("citation-details-form"))
-            .model(&gtk::StringList::new(&names))
-            .build();
-        let current = entry.details.form.unwrap_or_default();
-        form.set_selected(forms.iter().position(|option| option.form == current).unwrap_or(0) as u32);
-        // Always in the list: the other fields read it, so without it their changes would be lost.
-        form.set_visible(names.len() > 1);
+        let form = adw::ComboRow::builder().title(word("citation-details-form")).build();
+        self.set_forms(&form, entry, choices);
         rows.append(&form);
         fields.append(&rows);
 
@@ -312,7 +440,7 @@ impl Picker {
             form,
             move || {
                 let Some(picker) = weak.upgrade() else { return };
-                if picker.composing.get() || locator.root().is_none() {
+                if picker.composing.get() || picker.assigning.get() || locator.root().is_none() {
                     return;
                 }
                 let drawn = picker.scene.borrow();
@@ -341,7 +469,7 @@ impl Picker {
                     details.form = (*choice != CitationForm::Normal).then_some(*choice);
                 }
                 picker.press(
-                    scene.into(),
+                    Drawn::new(scene, picker.clipboard_changes.get()),
                     PickerTouch::Details {
                         reference: *reference,
                         details,
@@ -359,4 +487,17 @@ impl Picker {
         form.connect_selected_notify(move |_| changed());
         locator
     }
+}
+
+pub(super) fn panel_box() -> gtk::Box {
+    let body = column();
+    body.set_margin_start(layout_tokens::PICKER_INSET as i32);
+    body.set_margin_end(layout_tokens::PICKER_INSET as i32);
+    body.set_margin_top(design::GAP_GROUP);
+    body.set_margin_bottom(design::GAP_GROUP);
+    body
+}
+
+pub(super) fn contents(scroll: &gtk::ScrolledWindow) -> Option<gtk::Box> {
+    scroll.child().and_downcast::<gtk::Viewport>()?.child().and_downcast()
 }

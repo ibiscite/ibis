@@ -49,6 +49,7 @@ impl Picker {
         let results_page = bar();
         results_page.set_vexpand(true);
         scrolled.set_hexpand(true);
+        scrolled.set_vexpand(true);
         results_page.append(&scrolled);
         results_page.append(&panel);
         results_page.append(&paper);
@@ -140,7 +141,6 @@ impl Picker {
             outside: Cell::default(),
             delivery: delivery::Delivery::default(),
             clipboard_changes: Rc::default(),
-            clipboard_at_press: Cell::default(),
             tasks: RefCell::default(),
             process: RefCell::default(),
             sender: RefCell::default(),
@@ -176,6 +176,7 @@ impl Picker {
         ));
 
         picker.bind_field();
+        picker.bind_results();
         picker.install_keys(&window);
         picker.accept_drop(&window);
         let changes = picker.clipboard_changes.clone();
@@ -259,8 +260,10 @@ impl Picker {
             return;
         }
         let prompt = &scene.field.prompt;
-        self.search.set_placeholder_text(Some(prompt));
-        self.search.update_property(&[gtk::accessible::Property::Label(prompt)]);
+        if self.search.placeholder_text().as_deref() != Some(prompt) {
+            self.search.set_placeholder_text(Some(prompt));
+            self.search.update_property(&[gtk::accessible::Property::Label(prompt)]);
+        }
         if let Some(set) = &scene.field.set
             && set.after == self.typed.get()
             && self.assigned.borrow_mut().insert(set.id)

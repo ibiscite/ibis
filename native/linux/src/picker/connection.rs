@@ -9,9 +9,9 @@ pub(super) enum Message {
         number: u64,
         text: String,
     },
-    Press(PickerPress),
+    Press(PickerPress, u64),
     Done(PickerDone),
-    Native(Turn),
+    Native(Turn, u64),
     Preview(
         &'static str,
         serde_json::Value,
@@ -21,6 +21,7 @@ pub(super) enum Message {
 
 enum Incoming {
     News(Event),
+    Task(Arc<PickerTaskNews>, Option<u64>),
     Native(io::Result<Reply>, Request),
     Failed(String),
 }
@@ -33,6 +34,7 @@ enum Request {
     Email,
     History,
     Preference,
+    Recent(u64),
     Other,
 }
 
@@ -59,11 +61,25 @@ impl Request {
 async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: UnboundedSender<Incoming>) {
     let Some(mut news) = stream.changes.take() else { return };
     let mut opening = None;
+    // Drain news before dispatching the next press. Bind its clipboard
+    // guard here, before the news or the task can wait behind GTK work.
+    // Task news has no press id. Only the opening and stream order link it
+    // to a press, so a task deferred past a later RPC remains ambiguous.
+    let mut origin: Option<(u64, u64)> = None;
     loop {
         let message = match select(Box::pin(news.recv()), Box::pin(rx.recv())).await {
             Either::Left((Some(events), _)) => {
                 for event in events {
-                    if tx.send(Incoming::News(event)).is_err() {
+                    let item = match event {
+                        Event::Task { task } => {
+                            let count = origin
+                                .filter(|(opening, _)| *opening == task.opening)
+                                .map(|(_, count)| count);
+                            Incoming::Task(task, count)
+                        }
+                        event => Incoming::News(event),
+                    };
+                    if tx.send(item).is_err() {
                         return;
                     }
                 }
@@ -77,13 +93,24 @@ async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: U
                 let Some(opening) = opening else { continue };
                 stream.request_picker_typed(&PickerTyped { opening, number, text })
             }
-            Message::Press(press) => stream.request_picker_press(&press),
+            Message::Press(press, count) => {
+                let heard = stream.request_picker_press(&press);
+                if heard.is_ok() && !matches!(press.what, PickerTouch::Leave {}) {
+                    origin = Some((press.opening, count));
+                }
+                heard
+            }
             Message::Done(done) => stream.request_picker_done(&done),
-            Message::Native(turn) => {
-                let kind = Request::of(&turn);
+            Message::Native(turn, count) => {
+                let kind = if matches!(turn, Turn::CopyRecent(..)) {
+                    Request::Recent(count)
+                } else {
+                    Request::of(&turn)
+                };
                 let result = stream.turn(turn);
                 if let Ok(Reply::Opened(opened, _)) = &result {
                     opening = Some(opened.revision);
+                    origin = None;
                 }
                 if tx.send(Incoming::Native(result, kind)).is_err() {
                     return;
@@ -118,14 +145,14 @@ impl Picker {
                 runtime.block_on(transport(stream, rx, tx));
             }
         });
-        let (tasks, mut work) = mpsc::unbounded_channel::<Arc<PickerTaskNews>>();
+        let (tasks, mut work) = mpsc::unbounded_channel::<(Arc<PickerTaskNews>, Option<u64>)>();
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            while let Some(task) = work.recv().await {
+            while let Some((task, count)) = work.recv().await {
                 let Some(picker) = weak.upgrade().filter(|p| p.connected(id)) else {
                     return;
                 };
-                picker.task(&task).await;
+                picker.task(&task, count).await;
             }
         });
         let weak = Rc::downgrade(self);
@@ -136,8 +163,8 @@ impl Picker {
                 };
                 match item {
                     Incoming::News(Event::Scene { scene }) => picker.draw(scene),
-                    Incoming::News(Event::Task { task }) => {
-                        let _ = tasks.send(task);
+                    Incoming::Task(task, count) => {
+                        let _ = tasks.send((task, count));
                     }
                     Incoming::News(Event::Settings { .. }) => picker.native(Turn::ReadSettings),
                     Incoming::News(Event::Opened { opening }) if Some(opening.revision) == picker.opening.get() => {
@@ -182,10 +209,7 @@ impl Picker {
     }
 
     pub(super) fn press(&self, at: Drawn, what: PickerTouch) {
-        if !matches!(what, PickerTouch::Leave {}) {
-            self.clipboard_at_press.set(self.clipboard_changes.get());
-        }
-        self.send(Message::Press(at.press(what)));
+        self.send(Message::Press(at.press(what), at.clipboard));
     }
 
     pub(super) fn summoned(self: &Rc<Self>) {
@@ -210,7 +234,6 @@ impl Picker {
     }
 
     pub(super) fn copy_recent(&self, action: RecentAction) {
-        self.clipboard_at_press.set(self.clipboard_changes.get());
         self.native(Turn::CopyRecent(action, self.open_library()));
     }
 
@@ -221,7 +244,7 @@ impl Picker {
             self.typed.set(0);
             self.assigned.borrow_mut().clear();
         }
-        self.send(Message::Native(turn));
+        self.send(Message::Native(turn, self.clipboard_changes.get()));
     }
 
     fn reply(self: &Rc<Self>, result: io::Result<Reply>, kind: Request) {
@@ -261,7 +284,9 @@ impl Picker {
                 }
             }
             Ok(Reply::Recent(citation)) => {
-                let count = self.clipboard_at_press.get();
+                let Request::Recent(count) = kind else {
+                    return self.failed();
+                };
                 glib::spawn_future_local(glib::clone!(
                     #[weak(rename_to=picker)]
                     self,
@@ -318,7 +343,7 @@ impl Picker {
         self.placement.preference.set(Some(opened.picker_placement));
         self.apply_picker_preferences(opened.picker_size, opened.search_icon);
         self.apply_look(opened.appearance, opened.accent, opened.density, opened.text_size);
-        self.show_item_type.set(opened.show_item_type);
+        self.item_icons(opened.show_item_type);
         if !opened
             .libraries
             .first()

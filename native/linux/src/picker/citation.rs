@@ -2,55 +2,72 @@
 use super::*;
 
 impl Picker {
-    pub(super) fn draw_citation(self: &Rc<Self>, scene: &PickerScene) {
-        clear(&self.shelf_home);
-        let Some(citation) = &scene.citation else { return };
-        let card = column();
-        card.add_css_class("card");
-        card.add_css_class("ibis-shelf");
-        card.add_css_class("ibis-state-card");
-        card.set_margin_top(design::GAP_TIGHT);
-        card.set_margin_bottom(design::GAP_TIGHT);
-        if let Some(text) = &citation.replaces {
-            card.append(&label(text));
-        }
-        let line = bar();
-        let quote = gtk::Image::from_icon_name("ibis-quote-symbolic");
-        quote.set_pixel_size(design::ICON_LEAD);
-        quote.add_css_class("ibis-quote");
-        line.append(&quote);
-        let text = citation.text.as_deref().unwrap_or_default();
-        let preview = label(text);
-        preview.set_hexpand(true);
-        preview.set_lines(2);
-        preview.set_ellipsize(pango::EllipsizeMode::End);
-        if let Some(page) = &citation.add_page {
-            preview.set_markup(&format!(
-                "{}{}{}",
-                runs_markup(page.before.iter()),
-                glib::markup_escape_text(&page.label),
-                runs_markup(page.after.iter())
-            ));
-            preview.set_tooltip_text(Some(&page.description));
-        } else if let Some(markup) = citation.display.as_ref().and_then(|tree| display_markup(tree, text)) {
-            preview.set_markup(&markup);
-        }
-        line.append(&preview);
-        if citation.writing {
-            line.append(&gtk::Spinner::builder().spinning(true).build());
-        }
-        if let Some(count) = &citation.count {
-            let badge = label(count);
-            badge.add_css_class("ibis-count");
-            line.append(&badge);
-        }
-        card.append(&line);
-        if let Some(text) = &citation.left_out {
-            card.append(&label(text));
+    pub(super) fn draw_citation(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
+        let Some(citation) = &scene.citation else {
+            clear(&self.shelf_home);
+            return;
+        };
+        let previous = old.and_then(|s| s.citation.as_ref());
+        let card = self
+            .shelf_home
+            .first_child()
+            .and_downcast::<gtk::Box>()
+            .unwrap_or_else(|| {
+                let card = column();
+                card.add_css_class("card");
+                card.add_css_class("ibis-shelf");
+                card.set_margin_top(design::GAP_TIGHT);
+                card.set_margin_bottom(design::GAP_TIGHT);
+                card.append(&column());
+                let strip = bar();
+                self.bind_strip(&strip);
+                card.append(
+                    &gtk::ScrolledWindow::builder()
+                        .child(&strip)
+                        .vscrollbar_policy(gtk::PolicyType::Never)
+                        .propagate_natural_height(true)
+                        .build(),
+                );
+                self.shelf_home.append(&card);
+                card
+            });
+        if !previous.is_some_and(|c| same_preview(c, citation)) {
+            let preview = card.first_child().and_downcast::<gtk::Box>().unwrap();
+            clear(&preview);
+            draw_preview(&preview, citation);
+            for problem in citation.references.iter().filter_map(|r| r.problem.as_deref()) {
+                let issue = label(problem);
+                issue.add_css_class("error");
+                preview.append(&issue);
+            }
         }
 
-        let refs = bar();
+        // A newly formatted preview must not dismiss an occurrence menu or
+        // reset the horizontal position of a long strip of references.
+        let scroll = card.last_child().and_downcast::<gtk::ScrolledWindow>().unwrap();
+        scroll.set_visible(!citation.references.is_empty());
+        let refs = panels::contents(&scroll).unwrap();
+        let mut next = refs.first_child();
+        let mut last = None;
         for (reference, item) in citation.references.iter().enumerate() {
+            if let Some(old) = old
+                && let Some(before) = previous.and_then(|c| c.references.get(reference))
+                && before.id == item.id
+                && before.label == item.label
+                && before.note == item.note
+                && before.added == item.added
+                && before.problem == item.problem
+                && before.menu == item.menu
+                && reply::same_menu(old, scene, &item.menu)
+            {
+                last = next;
+                next = last.as_ref().and_then(gtk::Widget::next_sibling);
+                continue;
+            }
+            if let Some(replaced) = next {
+                next = replaced.next_sibling();
+                refs.remove(&replaced);
+            }
             let text = joined([&item.label, item.note.as_deref().unwrap_or_default()], " ");
             let name = label(&text);
             name.set_wrap(false);
@@ -67,65 +84,127 @@ impl Picker {
                 options.upcast()
             };
             chip.set_tooltip_text(Some(&text));
-            if let Some(problem) = &item.problem {
+            if item.problem.is_some() {
                 chip.add_css_class("error");
-                let issue = label(problem);
-                issue.add_css_class("error");
-                card.append(&issue);
             }
-            refs.append(&chip);
-            if citation.references.len() > 1 {
-                // Drag only within this strip. Never offer reference data to a different app.
-                let drag = gtk::GestureDrag::new();
-                drag.set_propagation_phase(gtk::PropagationPhase::Capture);
-                let at = Drawn::from(scene);
-                let weak = Rc::downgrade(self);
-                drag.connect_drag_end(glib::clone!(
-                    #[weak]
-                    refs,
-                    #[weak]
-                    chip,
-                    move |drag, x, y| {
-                        let Some((start, _)) = drag.start_point() else { return };
-                        let Some(bounds) = chip.compute_bounds(&refs) else {
-                            return;
-                        };
-                        let end = bounds.x() + (start + x) as f32;
-                        if y.abs() > 2. * f64::from(bounds.height()) {
-                            return;
-                        }
-                        let target =
-                            std::iter::successors(refs.first_child(), gtk::Widget::next_sibling).position(|child| {
-                                child
-                                    .compute_bounds(&refs)
-                                    .is_some_and(|r| end >= r.x() && end < r.x() + r.width())
-                            });
-                        if let Some(target) = target
-                            && target != reference
-                            && let Some(picker) = weak.upgrade()
-                        {
-                            picker.press(
-                                at,
-                                PickerTouch::Reorder {
-                                    reference,
-                                    steps: target as i32 - reference as i32,
-                                },
-                            );
-                        }
-                    }
-                ));
-                chip.add_controller(drag);
+            refs.insert_child_after(&chip, last.as_ref());
+            last = Some(chip);
+        }
+        while let Some(extra) = next {
+            next = extra.next_sibling();
+            refs.remove(&extra);
+        }
+    }
+
+    fn bind_strip(self: &Rc<Self>, strip: &gtk::Box) {
+        // Drag only within this strip. Never offer reference data to a different app.
+        let drag = gtk::GestureDrag::new();
+        drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let start = Rc::new(Cell::new(None));
+        let down = start.clone();
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_begin(glib::clone!(
+            #[weak]
+            strip,
+            move |_, x, _| {
+                down.set(
+                    weak.upgrade()
+                        .and_then(|p| Some((p.drawn()?, occurrence_at(&strip, x)?))),
+                );
             }
-        }
-        if refs.first_child().is_some() {
-            card.append(
-                &gtk::ScrolledWindow::builder()
-                    .child(&refs)
-                    .vscrollbar_policy(gtk::PolicyType::Never)
-                    .propagate_natural_height(true)
-                    .build(),
-            );
-        }
-        self.shelf_home.append(&card);
+        ));
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_end(glib::clone!(
+            #[weak]
+            strip,
+            move |drag, x, y| {
+                if let Some((at, reference)) = start.take()
+                    && let Some((from, _)) = drag.start_point()
+                    && y.abs() <= 2. * f64::from(strip.height())
+                    && let Some(target) = occurrence_at(&strip, from + x)
+                    && target != reference
+                    && let Some(picker) = weak.upgrade()
+                {
+                    picker.press(
+                        at,
+                        PickerTouch::Reorder {
+                            reference,
+                            steps: target as i32 - reference as i32,
+                        },
+                    );
+                }
+            }
+        ));
+        strip.add_controller(drag);
+    }
+}
+
+fn occurrence_at(strip: &gtk::Box, x: f64) -> Option<usize> {
+    std::iter::successors(strip.first_child(), gtk::Widget::next_sibling).position(|child| {
+        child
+            .compute_bounds(strip)
+            .is_some_and(|r| (r.x()..r.x() + r.width()).contains(&(x as f32)))
+    })
+}
+
+fn same_preview(a: &PickerCitationLine, b: &PickerCitationLine) -> bool {
+    fn page(p: &PickerCitationLine) -> impl PartialEq + '_ {
+        p.add_page
+            .as_ref()
+            .map(|p| (&p.before, &p.label, &p.after, &p.description))
+    }
+    a.text == b.text
+        && a.display == b.display
+        && a.writing == b.writing
+        && a.count == b.count
+        && a.replaces == b.replaces
+        && a.left_out == b.left_out
+        && page(a) == page(b)
+        && a.references
+            .iter()
+            .filter_map(|r| r.problem.as_ref())
+            .eq(b.references.iter().filter_map(|r| r.problem.as_ref()))
+}
+
+fn draw_preview(card: &gtk::Box, citation: &PickerCitationLine) {
+    if let Some(text) = &citation.replaces {
+        card.append(&label(text));
+    }
+    let line = bar();
+    line.set_spacing(design::GAP_GROUP);
+    let quote = gtk::Image::from_icon_name("ibis-quote-symbolic");
+    quote.set_pixel_size(design::ICON_LEAD);
+    quote.add_css_class("ibis-quote");
+    line.append(&quote);
+    let text = citation.text.as_deref().unwrap_or_default();
+    let preview = label(text);
+    preview.set_hexpand(true);
+    preview.set_lines(2);
+    preview.set_ellipsize(pango::EllipsizeMode::End);
+    if let Some(page) = &citation.add_page {
+        preview.set_markup(&format!(
+            "{}{}{}",
+            runs_markup(page.before.iter()),
+            glib::markup_escape_text(&page.label),
+            runs_markup(page.after.iter())
+        ));
+        preview.set_tooltip_text(Some(&page.description));
+    } else if let Some(markup) = citation.display.as_ref().and_then(|tree| display_markup(tree, text)) {
+        preview.set_markup(&markup);
+    }
+    line.append(&preview);
+    if citation.writing {
+        line.append(&gtk::Spinner::builder().spinning(true).build());
+    }
+    if let Some(count) = &citation.count {
+        let badge = label(count);
+        badge.add_css_class("ibis-count");
+        badge.add_css_class("caption");
+        badge.set_valign(gtk::Align::Center);
+        line.append(&badge);
+    }
+    card.append(&line);
+    if let Some(text) = &citation.left_out {
+        card.append(&label(text));
     }
 }

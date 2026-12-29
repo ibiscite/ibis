@@ -35,7 +35,7 @@ use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryId, PasteUncertainty, PickerAnnouncement, PickerForm,
-    PickerLibraryCondition, PickerLocator, PickerOpenResult, PickerPeek, PickerResultAnnouncement, PickerSectionKind,
+    PickerLibraryCondition, PickerLocator, PickerOpenResult, PickerResultAnnouncement, PickerSectionKind,
     TrayLibraryCommand,
 };
 use ibis_core::contract::picking::*;
@@ -103,18 +103,18 @@ impl Drop for Outside {
 struct Drawn {
     opening: u64,
     scene: u64,
-}
-
-impl From<&PickerScene> for Drawn {
-    fn from(scene: &PickerScene) -> Self {
-        Self {
-            opening: scene.opening,
-            scene: scene.number,
-        }
-    }
+    clipboard: u64,
 }
 
 impl Drawn {
+    fn new(scene: &PickerScene, clipboard: u64) -> Self {
+        Self {
+            opening: scene.opening,
+            scene: scene.number,
+            clipboard,
+        }
+    }
+
     fn press(self, what: PickerTouch) -> PickerPress {
         PickerPress {
             opening: self.opening,
@@ -163,7 +163,6 @@ struct Picker {
     outside: Cell<u32>,
     delivery: delivery::Delivery,
     clipboard_changes: Rc<Cell<u64>>,
-    clipboard_at_press: Cell<u64>,
     tasks: RefCell<HashSet<DeliveryId>>,
     process: RefCell<Option<Process>>,
     sender: RefCell<Option<tokio::sync::mpsc::UnboundedSender<Message>>>,
@@ -197,7 +196,10 @@ fn only_close(layout: &str) -> &'static str {
 
 impl Picker {
     fn drawn(&self) -> Option<Drawn> {
-        self.scene.borrow().as_deref().map(Drawn::from)
+        self.scene
+            .borrow()
+            .as_deref()
+            .map(|scene| Drawn::new(scene, self.clipboard_changes.get()))
     }
 
     fn close(&self) {
