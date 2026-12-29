@@ -71,7 +71,7 @@ impl PickerSession {
                 w("picker-why-suggested-label", &[]),
                 w("picker-why-suggestion", &[("kind", &kind), ("format", &base_name)]),
             ),
-            FormatFrom::Editor => return Err(ErrorCode::Usage.into()),
+            FormatFrom::Editor | FormatFrom::GoogleDocs => return Err(ErrorCode::Usage.into()),
         };
         if self.opening.document_format.is_some() && self.held.is_none() {
             reason = w("picker-why-manuscript", &[("format", &name(current))]);

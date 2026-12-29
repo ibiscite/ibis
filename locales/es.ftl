@@ -1196,6 +1196,7 @@ picker-matched-in =
         [year] Coincidencia en el año
        *[other] Coincidencia en { $field }
     }
+picker-matched-collection = Coincidencia en la colección { $name }
 picker-matched-highlight =
     { $found ->
         [no-page] Coincidencia en un subrayado
@@ -2283,22 +2284,17 @@ settings-google-docs = Google Docs
 settings-google-docs-line = Inserta y actualiza citas desde la barra lateral de Ibis en Google Docs.
 settings-google-docs-add = Añadir a Google Docs
 settings-google-docs-connected = Conectado.
-settings-google-docs-off = Sin conexión.
-google-docs-pair = Google Docs quiere usar tu biblioteca. ¿Conceder acceso?
 google-docs-allow = Permitir
 google-docs-connect = Conectar con Ibis
 google-docs-import-word = Cargar datos de citas de Word
 google-docs-return-word = Guardar datos de citas para Word
-google-docs-pairing = Permite el acceso en Ibis para usar tu biblioteca aquí.
 google-docs-caret = Coloca el cursor en un párrafo fuera de una cita.
 google-docs-storage = Este documento tiene demasiados datos de citas. Prueba con un documento más corto.
 google-docs-missing = Faltan los datos de una cita. Comprueba el documento original.
 google-docs-bibl = Esta pestaña ya tiene una bibliografía. Actualízala para poner al día las entradas.
 google-docs-kept = Se conservaron las modificaciones
-google-docs-origin-help = Origen HTTPS exacto de la barra lateral o del puente implementados
 google-docs-language-help = Etiqueta de idioma de la interfaz de la barra lateral
 google-docs-service = Servir la barra lateral de Google Docs en este equipo
-google-docs-start-failed = Ibis no pudo iniciar la conexión con Google Docs. Comprueba el origen de la barra lateral y el puerto 37478.
 settings-libreoffice = LibreOffice
 settings-libreoffice-line = En Writer, usa el menú de Ibis para actualizar las citas y añadir una bibliografía.
 settings-accent = Color de resaltado
@@ -2933,6 +2929,7 @@ libreoffice-addon-kept-edited = Cambiaste a mano una cita o la bibliografía, as
 libreoffice-addon-restore-edited = Cambiaste a mano una cita o la bibliografía, así que Ibis la dejó como está. ¿Quieres reemplazar tus cambios por lo que escribe Ibis?
 libreoffice-addon-kept-held = Ibis dejó una cita o la bibliografía como está, porque su texto contiene un cambio por aceptar o rechazar, una nota o una imagen. Resuélvelo primero y después elige Actualizar citas.
 libreoffice-addon-copied = Hay texto que parece una cita pero no es actualizable, así que Ibis lo dejó como está. LibreOffice pega una cita copiada como texto sin formato. Donde quieras una actualizable, vuelve a citar la referencia.
+libreoffice-addon-typed-protected = Esta cita está en una parte protegida del documento, así que se queda como texto.
 libreoffice-addon-file-kept = Ibis no pudo activar en Writer las citas de este archivo. Elige Actualizar citas antes de guardarlo en otro formato.
 libreoffice-addon-word-plain = Las citas del archivo de Word son texto sin formato, porque Ibis no pudo mantenerlas activas. Vuelve a guardar el documento antes de cerrarlo. Si no funciona, guárdalo como .odt, que las mantiene activas.
 libreoffice-addon-word-beside = El archivo anterior a este guardado aún tiene las citas actualizables. Ibis lo conservó junto a este:
@@ -4010,7 +4007,7 @@ intake-skipped = Ibis omitió los archivos o carpetas que no pudo leer en este d
 search-unread-still-reading = { $count } PDF (lectura en curso)
 search-unread-too-large = { $count } PDF (tamaño excesivo)
 search-unread-could-not-open = { $count } PDF (error al abrir)
-search-unread-outside-library = { $count } PDF (fuera de la carpeta de la biblioteca)
+search-unread-outside-library = { $count } PDF (fuera de la carpeta de la biblioteca; permite el acceso en Ajustes › Bibliotecas)
 search-unread-switched-off = { $count } PDF (lectura desactivada)
 search-unread-line = Ibis no ha buscado en { $reasons }.
 search-no-matches-reading = Aún no hay coincidencias. { $coverage }

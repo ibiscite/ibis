@@ -457,6 +457,7 @@ picker-matched-in =
         [year] تطابق في السنة
        *[other] تطابق في { $field }
     }
+picker-matched-collection = تطابق في المجموعة { $name }
 picker-matched-highlight =
     { $found ->
         [no-page] تطابق في تمييز
@@ -1401,22 +1402,17 @@ settings-google-docs = مستندات Google
 settings-google-docs-line = أدرج الاستشهادات وحدّثها من شريط Ibis الجانبي في مستندات Google.
 settings-google-docs-add = أضف إلى مستندات Google
 settings-google-docs-connected = متصل.
-settings-google-docs-off = غير متصل.
-google-docs-pair = تطلب مستندات Google استخدام مكتبتك. هل تسمح؟
 google-docs-allow = اسمح
 google-docs-connect = اتصل بـ Ibis
 google-docs-import-word = تحميل بيانات الاستشهادات من Word
 google-docs-return-word = حفظ بيانات الاستشهادات لاستخدامها في Word
-google-docs-pairing = اسمح بالوصول في Ibis لاستخدام مكتبتك هنا.
 google-docs-caret = ضع المؤشر في فقرة خارج أي استشهاد.
 google-docs-storage = يحتوي هذا المستند على بيانات استشهاد كثيرة جدًا. جرّب مستندًا أقصر.
 google-docs-missing = بيانات أحد الاستشهادات مفقودة. تحقق من المستند الأصلي.
 google-docs-bibl = توجد قائمة مراجع في علامة التبويب هذه. حدّثها لتحديث مدخلاتها.
 google-docs-kept = أُبقي كما عُدّل
-google-docs-origin-help = أصل HTTPS الدقيق للشريط الجانبي أو الجسر المنشور
 google-docs-language-help = وسم لغة الواجهة للشريط الجانبي
 google-docs-service = شغّل خدمة شريط مستندات Google الجانبي على هذا الحاسوب
-google-docs-start-failed = تعذّر على Ibis بدء الاتصال بمستندات Google. تحقق من أصل الشريط الجانبي والمنفذ 37478.
 settings-libreoffice = LibreOffice
 settings-libreoffice-line = في Writer، استخدم قائمة Ibis لتحديث الاستشهادات وإضافة قائمة مراجع.
 settings-accent = لون التمييز
@@ -2986,6 +2982,7 @@ libreoffice-addon-kept-edited = غيّرت استشهادًا أو قائمة ا
 libreoffice-addon-restore-edited = غيّرت استشهادًا أو قائمة المراجع يدويًا، لذا تركها Ibis كما هي. هل تريد استبدال تغييراتك بما يكتبه Ibis؟
 libreoffice-addon-kept-held = ترك Ibis استشهادًا أو قائمة المراجع كما هي لأن نصها يحتوي على تغيير ينتظر القبول أو الرفض أو على حاشية أو صورة. عالِج ذلك أولًا، ثم اختر «حدّث الاستشهادات».
 libreoffice-addon-copied = يوجد نص يشبه استشهادًا لكنه غير قابل للتحديث، لذا تركه Ibis كما هو. يلصق LibreOffice الاستشهاد المنسوخ نصًا عاديًا. حيث تريده قابلًا للتحديث، استشهد بالمرجع من جديد.
+libreoffice-addon-typed-protected = هذا الاستشهاد في جزء محمي من المستند، لذلك يبقى نصًا.
 libreoffice-addon-file-kept = لم يتمكن Ibis من جعل الاستشهادات في هذا الملف قابلة للتحديث في Writer. اختر «حدّث الاستشهادات» قبل حفظه بتنسيق آخر.
 libreoffice-addon-word-plain = الاستشهادات في ملف Word نص عادي لأن Ibis لم يتمكن من إبقائها قابلة للتحديث. احفظ المستند مجددًا قبل إغلاقه. إذا لم يُجدِ ذلك، فاحفظه بتنسيق ‎.odt الذي يبقيها قابلة للتحديث.
 libreoffice-addon-word-beside = الملف السابق لهذا الحفظ ما زالت استشهاداته قابلة للتحديث. احتفظ به Ibis بجانب هذا الملف:
@@ -4114,7 +4111,7 @@ intake-skipped = تخطّى إيبيس الملفات أو المجلدات ال
 search-unread-still-reading = { $count } من ملفات PDF (القراءة جارية)
 search-unread-too-large = { $count } من ملفات PDF (الحجم كبير جدًا)
 search-unread-could-not-open = { $count } من ملفات PDF (تعذّر فتحها)
-search-unread-outside-library = { $count } من ملفات PDF (خارج مجلد المكتبة)
+search-unread-outside-library = { $count } من ملفات PDF (خارج مجلد المكتبة، اسمح به في الإعدادات › المكتبات)
 search-unread-switched-off = { $count } من ملفات PDF (القراءة متوقفة)
 search-unread-line = لم يبحث Ibis في { $reasons }.
 search-no-matches-reading = لا نتائج حتى الآن. { $coverage }

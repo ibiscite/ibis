@@ -9,7 +9,7 @@ use super::share::written;
 use super::*;
 use crate::request::ItemSelector;
 use ibis_core::syntax::BibDialect;
-use ibis_os::atomic_file::{AtomicFile, FileLock, open_private};
+use ibis_os::atomic_file::AtomicFile;
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
@@ -586,7 +586,10 @@ impl Destination {
         let staged = AtomicFile::export(&self.path, bytes)
             .and_then(AtomicFile::stored)
             .map_err(failed)?;
-        let _lock = settings.map(lock).transpose().map_err(failed)?;
+        let lock = settings.map(lock).transpose()?.flatten();
+        if let Some(lock) = &lock {
+            crate::write::change::may_write(lock, &self.path)?;
+        }
         if !stands() {
             return Err(ErrorCode::Cancelled.into());
         }
@@ -608,14 +611,15 @@ impl Destination {
     }
 }
 
-/// Held by the one Ibis process that replaces a kept file.
-fn lock(settings: &Path) -> std::io::Result<Option<FileLock>> {
-    let lock = match open_private(&settings.with_file_name("kept-bib.lock")) {
-        // No data folder yet, so no other Ibis keeps a file.
-        Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        lock => lock?,
-    };
-    FileLock::acquire(lock, std::time::Duration::from_secs(2)).map(Some)
+/// The one lock for every change to a `.bib`, so a save elsewhere in Ibis never
+/// comes between the last look at a kept file and its replacement.
+fn lock(settings: &Path) -> Result<Option<crate::write::Locked>, EngineError> {
+    // No data folder yet, so no other Ibis writes a file.
+    if !settings.parent().is_some_and(Path::is_dir) {
+        return Ok(None);
+    }
+    let lock = crate::write::Proposals::beside(settings).lock();
+    lock.map(Some).map_err(|_| refused(ErrorReason::DestinationUnwritable))
 }
 
 fn refused(reason: ErrorReason) -> EngineError {

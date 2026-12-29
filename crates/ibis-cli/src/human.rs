@@ -566,7 +566,7 @@ fn bib_notes(change: &BibChange) -> Vec<String> {
             let mark = if text.taken { "[x]" } else { "[ ]" };
             notes.push(format!("{mark} {}  --change-text", field(&text.label)));
         }
-        if change.undo.is_none() && change.undos.is_empty() {
+        if change.undo.is_none() {
             if !review.lines.is_empty() {
                 notes.push(cli("cli-merge-choose", &[]));
             }
@@ -675,16 +675,12 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
                     &[("name", &field(&change.changes.file)), ("undo", undo.as_str())],
                 ));
             }
-            for undo in &change.undos {
-                lines.push(cli(
-                    "cli-bib-applied",
-                    &[
-                        ("name", &quoted(&super::terminal_display(&undo.file.to_string_lossy()))),
-                        ("undo", undo.token.as_str()),
-                    ],
-                ));
-            }
             lines.join("\n")
+        }
+        BibResult::Kept { files } if files.is_empty() => cli("cli-bib-nothing-halfway", &[]),
+        BibResult::Kept { files } => {
+            let files: Vec<_> = files.iter().map(|file| field(file)).collect();
+            cli("cli-bib-halfway-kept", &[("files", &files.join(", "))])
         }
         BibResult::Undone { pdfs } => {
             let said = [Some(cli("cli-bib-undone", &[])), catalogue::pdfs_stay(None, pdfs)];

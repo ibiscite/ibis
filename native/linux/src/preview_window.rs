@@ -11,7 +11,7 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::preview::{
     PreviewAnchor, PreviewCommand as Command, PreviewCommandNeeds as Needs, PreviewEffect as Effect, PreviewHit as Hit,
-    PreviewPageReply as PageMeta, PreviewPlace, PreviewRecovery, PreviewRect, PreviewReply as Reply,
+    PreviewNext, PreviewPageReply as PageMeta, PreviewPlace, PreviewRecovery, PreviewRect, PreviewReply as Reply,
     PreviewSelection as Selection, PreviewShortcut as Shortcut,
 };
 use ibis_engine::preview::PageInfo;
@@ -154,6 +154,8 @@ struct Reader {
     find_bar: gtk::Box,
     find: gtk::SearchEntry,
     find_count: gtk::Label,
+    /// Reads the scanned pages and searches their words too.
+    find_scans: gtk::Button,
     searching: gtk::Spinner,
     matches: gtk::Box,
     current_hit: Cell<Option<usize>>,
@@ -177,7 +179,7 @@ struct Reader {
     manual_width: Cell<Option<i32>>,
     selection: RefCell<Passage>,
     history: RefCell<(Vec<PreviewPlace>, Vec<PreviewPlace>)>,
-    picker_updated: Box<dyn Fn()>,
+    picker_updated: Box<dyn Fn(PreviewNext)>,
     identity: RefCell<Option<ibis_core::contract::Fingerprint>>,
     follow_generation: Cell<u64>,
     pages_field: cite::Pages,
@@ -228,7 +230,7 @@ pub fn peek(
     library: Option<String>,
     revision: u64,
     expand: Rc<dyn Fn(Location)>,
-    updated: Rc<dyn Fn()>,
+    updated: Rc<dyn Fn(PreviewNext)>,
 ) {
     let slot = slot.downgrade();
     glib::spawn_future_local(async move {
@@ -561,7 +563,7 @@ pub fn choose_file(app: &adw::Application) {
                 },
                 None,
                 Location::default(),
-                || {},
+                |_| {},
             );
         }
     });
@@ -628,7 +630,7 @@ pub fn open(
     target: PreviewTargetRequest,
     library_file: Option<String>,
     location: Location,
-    picker_updated: impl Fn() + 'static,
+    picker_updated: impl Fn(PreviewNext) + 'static,
 ) {
     let resolve_before_presenting = find_reader(|_| true).is_some();
     let window = adw::ApplicationWindow::builder()
@@ -748,6 +750,7 @@ pub fn open(
         .build();
     find.update_property(&[gtk::accessible::Property::Label(&word("preview-find-hint"))]);
     let find_count = gtk::Label::builder().wrap(true).build();
+    let find_scans = gtk::Button::builder().visible(false).build();
     let searching = gtk::Spinner::new();
     let close_find = button("window-close-symbolic", "reader-close-find");
     let previous = button("go-up-symbolic", "preview-previous-match");
@@ -756,6 +759,7 @@ pub fn open(
         find.clone().upcast::<gtk::Widget>(),
         searching.clone().upcast(),
         find_count.clone().upcast(),
+        find_scans.clone().upcast(),
         previous.clone().upcast(),
         next.clone().upcast(),
         close_find.clone().upcast(),
@@ -867,6 +871,7 @@ pub fn open(
         find_bar,
         find,
         find_count,
+        find_scans,
         searching,
         matches,
         current_hit: Cell::new(None),
@@ -982,6 +987,9 @@ pub fn open(
     reader.connect(previous, |reader| reader.step_match(-1));
     reader.connect(next, |reader| reader.step_match(1));
     reader.connect(close_find, |reader| reader.close_find());
+    reader.connect(reader.find_scans.clone(), |reader| {
+        reader.find_matches(reader.find.text().into(), true);
+    });
     reader.connect(previous_page, |reader| reader.step_page(-1));
     reader.connect(next_page, |reader| reader.step_page(1));
     for (key, action) in [
@@ -1034,7 +1042,7 @@ pub fn open(
     let weak = Rc::downgrade(&reader);
     reader.find.connect_search_changed(move |entry| {
         if let Some(reader) = weak.upgrade() {
-            reader.find_matches(entry.text().into());
+            reader.find_matches(entry.text().into(), false);
         }
     });
     let weak = Rc::downgrade(&reader);
@@ -1345,7 +1353,7 @@ impl Reader {
     fn start_query(self: &Rc<Self>, query: &str) {
         self.show_find();
         if self.find.text() == query {
-            self.find_matches(query.to_owned());
+            self.find_matches(query.to_owned(), false);
         } else {
             self.find.set_text(query);
         }
@@ -1566,6 +1574,16 @@ impl Reader {
                 Some("cite-page") if reader.scroll.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) => {
                     if !repeated {
                         reader.act(Action::Cite)
+                    }
+                }
+                // Without a picker, or in Find, the key does what it does there.
+                Some("add-page")
+                    if (reader.editing_page()
+                        || reader.scroll.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN))
+                        && reader.page_meta().is_some_and(|page| page.adds) =>
+                {
+                    if !repeated {
+                        reader.act(Action::Add)
                     }
                 }
                 Some("cite-through-page") if reader.can_cite.get() => {
@@ -2234,11 +2252,12 @@ impl Reader {
     fn close_find(self: &Rc<Self>) {
         self.find_bar.set_visible(false);
         self.find.set_text("");
-        self.find_matches(String::new());
+        self.find_matches(String::new(), false);
         self.scroll.grab_focus();
     }
 
-    fn find_matches(self: &Rc<Self>, query: String) {
+    /// `recognize` reads scanned pages on the way, which takes seconds for each.
+    fn find_matches(self: &Rc<Self>, query: String, recognize: bool) {
         let Some(doc) = self.doc.get() else { return };
         let move_to_first =
             (self.anchored_query.take().as_deref() != Some(query.as_str())).then(|| self.follow_generation.get());
@@ -2249,6 +2268,11 @@ impl Reader {
         self.current_hit.set(None);
         self.draw_marks();
         self.find_count.set_text("");
+        // The keyboard must not be left on a button that is gone.
+        if self.find_scans.has_focus() {
+            self.find.grab_focus();
+        }
+        self.find_scans.set_visible(false);
         self.match_page.set_visible(!query.trim().is_empty());
         self.searching.set_spinning(!query.trim().is_empty());
         while let Some(child) = self.matches.first_child() {
@@ -2269,7 +2293,7 @@ impl Reader {
                             doc,
                             query: query.clone(),
                             from: Some(from),
-                            recognize: false,
+                            recognize,
                         },
                         current,
                     )
@@ -2293,6 +2317,10 @@ impl Reader {
                 }
                 if let Some(notice) = found.notice.or(found.incomplete) {
                     reader.incomplete.replace(Some(notice));
+                }
+                if let Some(scans) = &found.scans {
+                    reader.find_scans.set_label(scans);
+                    reader.find_scans.set_visible(true);
                 }
                 for hit in found.hits {
                     let index = reader.hits.borrow().len();
@@ -2327,6 +2355,12 @@ impl Reader {
                 // None yet is not none: the rest of the paper is still searched.
                 if done || !reader.hits.borrow().is_empty() {
                     reader.match_count();
+                }
+                if let Some(reading) = found.reading.filter(|_| !done) {
+                    reader.find_count.set_text(&reading);
+                    reader
+                        .find_count
+                        .announce(&reading, gtk::AccessibleAnnouncementPriority::Low);
                 }
                 if done {
                     break;
@@ -2563,7 +2597,15 @@ impl Reader {
             } else {
                 reader
                     .client
-                    .reader_action(&params, current, reader.picker_updated.as_ref())
+                    .reader_action(&params, current, &|next| {
+                        // The picker delivers this citation, so nothing is left to do here.
+                        if next == PreviewNext::Deliver
+                            && let Some(window) = reader.window.upgrade()
+                        {
+                            window.close();
+                        }
+                        (reader.picker_updated)(next);
+                    })
                     .await
             };
             if submitting && reader.pages_field.submitting.get() == Some(context) {

@@ -13,7 +13,7 @@ use ibis_engine::{
 use serde::Serialize;
 
 /// The code of a citation field before the engine fills it in.
-pub(super) const PLACEHOLDER: &str = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
+pub(crate) const PLACEHOLDER: &str = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
 pub(super) const BIBLIOGRAPHY: &str =
     " ADDIN ZOTERO_BIBL {\"uncited\":[],\"omitted\":[],\"custom\":[]} CSL_BIBLIOGRAPHY ";
 pub(super) const PREF: &str = "ZOTERO_PREF_";
@@ -80,7 +80,7 @@ impl Snapshot {
         }
     }
 
-    fn fields(&self) -> impl Iterator<Item = Field> + '_ {
+    pub(crate) fn fields(&self) -> impl Iterator<Item = Field> + '_ {
         self.fields.iter().map(|field| Field {
             id: field.id.clone(),
             code: field.code.clone(),
@@ -619,7 +619,7 @@ fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
-fn answered(result: FieldsResult) -> Result<FieldsAnswer, Problem> {
+pub(crate) fn answered(result: FieldsResult) -> Result<FieldsAnswer, Problem> {
     match result {
         FieldsResult::Refreshed(answer) => Ok(*answer),
         FieldsResult::Refused(ibis_engine::FieldsRefusal::UnknownStyle(style)) => Err(Problem::MissingStyle(style)),
@@ -958,7 +958,7 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
 
 /// Writes the answer into the document read as `snapshot`, and only if it
 /// still holds exactly that.
-fn store(
+pub(crate) fn store(
     document: &mut dyn Document,
     snapshot: &Snapshot,
     answer: &FieldsAnswer,

@@ -8,13 +8,16 @@ namespace IbisPicker;
 internal static class GoogleDocs
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
-    private sealed record Notice(string Id, string Title, string Origin, string Allow, string Cancel);
+    private sealed record Notice(string Id, string Title, string Detail, string Allow, string Cancel);
 
-    // Until there is a published deployment, only a pinned test origin starts the listener.
+    private static bool running;
+
+    // The listener ends by itself where Google Docs is turned off.
     internal static async Task ServeAsync()
     {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("IBIS_GOOGLE_DOCS_ORIGIN")))
+        if (running || WindowsLoginItem.TestProfile)
             return;
+        running = true;
         var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "ibis.exe"))
         {
             UseShellExecute = false,
@@ -43,7 +46,7 @@ internal static class GoogleDocs
                     XamlRoot = panel.XamlRoot,
                     FlowDirection = SettingsDeclaration.Flow,
                     Title = prompt.Title,
-                    Content = prompt.Origin,
+                    Content = prompt.Detail,
                     PrimaryButtonText = prompt.Allow,
                     CloseButtonText = prompt.Cancel,
                     DefaultButton = ContentDialogButton.Close,
@@ -61,5 +64,6 @@ internal static class GoogleDocs
         {
             // A stopped server or closed dialog gives no permission.
         }
+        finally { running = false; }
     }
 }

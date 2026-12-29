@@ -23,7 +23,7 @@ internal sealed partial class NotificationArea : IDisposable
     }
 
     internal sealed record RecentPreview(WinPreviewTarget Target, string Title, string? LibraryFile);
-    internal sealed record Selection(Command Command, ProjectAppendUndo? Append = null,
+    internal sealed record Selection(Command Command, UndoOffer? Append = null,
         RecentAction? Copy = null, TrayLibrary? Library = null, HelpItem? Help = null, RecentPreview? Preview = null,
         ProjectDecideRequest? Decide = null, DesktopQuotes.Choice? Quote = null);
 
@@ -48,7 +48,7 @@ internal sealed partial class NotificationArea : IDisposable
     internal bool AiPaused { get; set; }
     internal SystemActionResultAiStatus? AiStatus { get; set; }
     internal string? PendingAdditions { get; set; }
-    internal ProjectAppendUndo? ProjectAppend { get; set; }
+    internal UndoOffer? ProjectAppend { get; set; }
     /// <summary>Cited references that are not in their project's bibliography.</summary>
     internal ProjectOpenReference[] ProjectReferences { get; set; } = [];
     internal RecentCopy[] Recent { get; set; } = [];
@@ -284,7 +284,7 @@ internal sealed partial class NotificationArea : IDisposable
                     Item(Command.ReviewAiAdditions, Text("reviewAdditions"));
                     break;
                 case StatusCommand.UndoProjectAppend:
-                    Item(Command.UndoProjectAppend, ProjectAppend!.Title);
+                    Item(Command.UndoProjectAppend, ProjectAppend!.Label);
                     break;
                 case StatusCommand.OpenProjectReferences:
                     foreach (var reference in ProjectReferences)

@@ -174,8 +174,7 @@ impl Work {
             .filter(|_| same)
             .ok_or_else(changed)?;
         let path = Path::new(&document.path);
-        let token = self
-            .engine
+        self.engine
             .project_store()
             .and_then(|store| {
                 let fill = crate::write::manuscript::Fill {
@@ -187,10 +186,6 @@ impl Work {
                 crate::write::manuscript::fill(&store, path, &fill, &mark.original, &self.cancel)
             })
             .map_err(|error| self.words.error(error.into()))?;
-        let key = keys.join(", ");
-        self.written(document, token, |name| {
-            self.words
-                .with("home-fix-renamed", &[("document", name), ("key", &key)])
-        })
+        self.written(document)
     }
 }

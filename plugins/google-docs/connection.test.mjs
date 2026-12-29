@@ -11,7 +11,70 @@ import test from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 import { FakeDoc, mountSidebar } from "./fake.mjs";
 
-test("a paired sidebar searches an isolated library and delivers a real field through loopback", { timeout: 60000 }, async t => {
+/** The part of the desktop app that shows the picker when a document asks. */
+async function openDesktop(ibis, env) {
+  const child = spawn(ibis, ["__picker_daemon"], { env, stdio: ["pipe", "pipe", "inherit"] });
+  const waiting = [], frames = [];
+  let bytes = Buffer.alloc(0);
+  child.stdout.on("data", chunk => {
+    bytes = Buffer.concat([bytes, chunk]);
+    for (let head; (head = bytes.indexOf("\r\n\r\n")) >= 0;) {
+      const from = head + 4, to = from + Number(/Content-Length: (\d+)/i.exec(bytes.subarray(0, head))[1]);
+      if (bytes.length < to) break;
+      frames.push(JSON.parse(bytes.subarray(from, to)));
+      bytes = bytes.subarray(to);
+    }
+    for (const look of [...waiting]) look();
+  });
+  const next = wanted => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error(`no such frame: ${wanted} in ${JSON.stringify(frames.map(f => [f.id, f.method, f.params?.event]))}`.slice(0, 900))), 20000);
+    const look = () => {
+      const at = frames.findIndex(wanted);
+      if (at < 0) return;
+      clearTimeout(timer);
+      waiting.splice(waiting.indexOf(look), 1);
+      resolve(frames.splice(at, 1)[0]);
+    };
+    waiting.push(look);
+    look();
+  });
+  let last = 0;
+  const send = value => {
+    const body = JSON.stringify(value);
+    child.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+  };
+  const call = async (method, params) => {
+    const id = ++last;
+    send({ jsonrpc: "2.0", id, method, params });
+    const reply = await next(frame => frame.id === id);
+    assert.ok(reply.result, JSON.stringify(reply));
+    return reply.result;
+  };
+  await call("changes/subscribe", { desktop: true });
+  return {
+    async pick(query) {
+      const { params } = await next(({ params }) => params?.event?.kind === "editor" && params.event.request);
+      const opened = await call("library/open", { language: "en-US", editor: params.event.request });
+      if (query === null) { await call("picker/act", { intent: "dismiss" }); return; }
+      if (opened.libraries?.[0]?.condition === "loading") await next(frame => frame.params?.event?.kind === "opened");
+      const { screen } = await call("picker/act", { intent: "type", query });
+      assert.ok(screen.preview, JSON.stringify(screen).slice(0, 600));
+      const grant = await call("picker/deliver", {
+        ticket: screen.preview.ticket, content_hash: screen.preview.content_hash,
+        intent: { action: "return", shown: "send-to-editor" }, delivery: crypto.randomUUID().replaceAll("-", ""),
+      });
+      assert.equal(grant.word, null, "the records go to the document only");
+      const id = last;
+      send("written");
+      const done = await next(frame => frame.id === id);
+      assert.equal(done.result, true, JSON.stringify(done));
+      return grant.plan;
+    },
+    close() { child.stdin.end(); },
+  };
+}
+
+test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothing else", { timeout: 60000 }, async t => {
   const root = mkdtempSync(join(tmpdir(), "ibis-docs-session-"));
   const profile = join(root, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
   writeFileSync(join(root, ".ibis-test-profile"), "", { flag: "wx" });
@@ -19,8 +82,8 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   const bib = join(root, "invented.bib");
   writeFileSync(bib, "@book{vale2024, author={Vale, Avery}, title={Lanterns of the North}, year={2024}}");
   // The Word-only preference must not turn Google Docs fields into plain text.
-  writeFileSync(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: bib }, word_fields: false }));
-  const origin = "https://invented-ibis-" + crypto.randomUUID().slice(0, 8) + ".googleusercontent.com";
+  writeFileSync(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: bib }, word_fields: false, google_docs: {} }));
+  const origin = "https://n-invented" + crypto.randomUUID().slice(0, 8) + "-0lu-script.googleusercontent.com";
   const env = { ...process.env, IBIS_CONFIG_DIR: root, IBIS_TEST_PROFILE: "1", USERPROFILE: root, LOCALAPPDATA: root, XDG_RUNTIME_DIR: root };
   const ibis = process.env.IBIS;
   assert.ok(ibis, "Run cargo test --locked -p ibis --test all -- --exact plugins::google_docs");
@@ -29,7 +92,7 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   const daemon = spawn(ibis, ["daemon"], { env, stdio: "ignore" });
   let child, lines;
   const serve = () => {
-    child = spawn(ibis, ["gdocs", "serve", "--origin", origin], { env, stdio: ["pipe", "pipe", "inherit"] });
+    child = spawn(ibis, ["gdocs", "serve"], { env, stdio: ["pipe", "pipe", "inherit"] });
     lines = createInterface({ input: child.stdout });
   };
   const stop = async () => {
@@ -54,9 +117,10 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   const listening = async () => {
     for (let attempt = 0; ; attempt++) {
       try {
-        const reply = await http("/ping", { headers: { Origin: origin } });
-        assert.equal(reply.headers.get("Access-Control-Allow-Origin"), origin);
-        assert.equal((await reply.json()).data, "pong");
+        const page = await http("/bridge");
+        assert.match(page.headers.get("Content-Security-Policy"), /frame-ancestors 'none'/);
+        assert.equal(page.headers.get("Access-Control-Allow-Origin"), null);
+        assert.match(await page.text(), /Keep this window open/);
         return;
       } catch (error) {
         if (child.exitCode != null || attempt > 60 || error.name !== "TypeError") throw error;
@@ -68,42 +132,40 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   const headers = { Origin: origin, "Content-Type": "application/json" };
   const preflight = await http("/rpc", { method: "OPTIONS", headers: { Origin: origin, "Access-Control-Request-Method": "POST" } });
   assert.equal(preflight.status, 200);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), origin);
   assert.match(preflight.headers.get("Access-Control-Allow-Headers"), /Authorization/);
   const post = (path, body) => http(path, { method: "POST", headers, body: JSON.stringify(body) });
   assert.equal((await post("/rpc", {})).status, 401);
   const wrongOrigin = await http("/pair", {
-    method: "POST", headers: { ...headers, Origin: "https://other.googleusercontent.com" }, body: "{}",
+    method: "POST", headers: { ...headers, Origin: "https://other.googleusercontent.com" }, body: '{"code":"4821"}',
   });
   assert.equal(wrongOrigin.status, 403);
-  assert.notEqual(wrongOrigin.headers.get("Access-Control-Allow-Origin"), "https://other.googleusercontent.com");
+  assert.equal(wrongOrigin.headers.get("Access-Control-Allow-Origin"), null);
   // Run the bundled event handlers. Chrome supplies Origin, Apps Script
   // serializes arguments/results, and the app answers on its own pipe.
   const output = join(root, "addon");
-  execFileSync(process.execPath, [join(import.meta.dirname, "build.mjs"), "en-US", output], { env, stdio: "inherit" });
+  execFileSync(ibis, ["gdocs", "files", output, "--language", "en-US"], { env });
   const html = readFileSync(join(output, "sidebar.html"), "utf8");
   assert.doesNotMatch(html, /import\("node:/);
-  const doc = new FakeDoc("", 0, readFileSync(join(output, "Code.js"), "utf8"));
+  const doc = new FakeDoc("", 0, readFileSync(join(output, "Code.gs"), "utf8"));
   let authorization;
-  const events = [], sessions = new Set(), traffic = [];
+  const events = [], traffic = [];
   const kept = new Map();
   const mount = () => mountSidebar(html, doc, events, (url, options) => {
     assert.ok(url.startsWith(base + "/"));
     const { method, params } = JSON.parse(options.body);
     authorization = options.headers.Authorization;
-    traffic.push(params?.frame?.params?.intent ?? params?.frame?.method ?? method);
-    if (params?.acknowledge) events.push(params.acknowledge);
-    if (params?.frame?.method === "picker/delivery-receipt") events.push(params.frame.params.effect.outcome);
-    // Count attached sessions. An opening refused with 401 never attaches.
-    if (method === "changes") sessions.add(params.session);
+    traffic.push(params?.ask?.ask ?? method);
     return http(url.slice(base.length), { ...options, headers: { ...options.headers, Origin: origin } });
   }, kept);
   const { elements, main, document } = await mount();
-  const { connect, query, results, insert, status, citations, bibliography, refresh, style } = elements;
+  const { connect, cite, status, citations, bibliography, refresh, style } = elements;
   async function answerPairing(start, allow) {
     const prompt = once(lines, "line", { signal: AbortSignal.timeout(10000) });
     const paired = start();
     const notice = JSON.parse((await prompt)[0]);
-    assert.equal(notice.origin, origin);
+    const [number] = /\d{4}/.exec(notice.detail);
+    if (start === elements.connect.onclick) assert.ok(elements.status.textContent.includes(number));
     child.stdin.write(JSON.stringify({ id: notice.id, allow }) + "\n");
     return paired;
   }
@@ -114,61 +176,36 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   await answerPairing(connect.onclick, true);
   assert.equal(main.hidden, false, status.textContent);
   assert.equal(style.value, "apa");
-  assert.equal(sessions.size, 1);
-  assert.equal(traffic.filter(method => method === "changes").length, 1);
-  assert.equal(document.activeElement, query);
+  assert.equal(document.activeElement, cite);
   assert.ok(!events.includes("savePairing") && !events.includes("pairingToken"));
   const paired = { ...headers, Authorization: authorization };
+  // Someone who changed the document's script gets no further than this.
   for (const call of [
     { method: "changes", params: { session: "unrelated-session-001" } },
-    { method: "picker", params: { frame: { method: "changes/subscribe", params: { desktop: true } } } },
-    { method: "settings/change" }, { method: "read" }, { method: "desktop-citation" },
+    { method: "picker", params: { session: "unrelated-session-001", frame: { method: "library/open", params: { presentation: { word_pane: true } } } } },
+    { method: "picker", params: { session: "unrelated-session-001", frame: { method: "picker/act", params: { intent: "type", query: "Lanterns" } } } },
+    { method: "settings/change" }, { method: "read" }, { method: "search" }, { method: "desktop-citation" },
     { method: "fields", params: { app: "word" } },
-    { method: "picker", params: { frame: { method: "library/open", params: {
-      presentation: { word_pane: true }, file: bib,
-    } } } },
-    { method: "picker", params: { frame: { method: "picker/act", params: { intent: "save-pdf-copy" } } } },
   ]) {
     const denied = await http("/rpc", { method: "POST", headers: paired, body: JSON.stringify(call) });
     assert.equal(denied.status, 403);
   }
-  const count = traffic.length;
-  query.oncompositionstart();
-  query.value = "灯";
-  await query.oninput({ isComposing: true });
-  for (const key of ["ArrowUp", "ArrowDown", "Enter", "Escape"]) {
-    await query.onkeydown({ key, preventDefault: assert.fail });
-  }
-  assert.equal(traffic.length, count);
-  assert.equal(query.value, "灯");
-  query.value = "Lanterns";
-  await query.oncompositionend();
-  await query.oninput();
-  assert.equal(traffic.slice(count).filter(turn => turn === "type").length, 1);
-  // The initial library can finish loading after the first keystroke.
-  const found = () => results.children.some(row => row.textContent === "Lanterns of the North");
-  for (let i = 0; i < 100 && !found(); i++) await pause(50);
-  assert.ok(found(), status.textContent);
+  // With no window of Ibis to pick in, nothing waits.
+  await cite.onclick();
+  assert.match(status.textContent, /Open Ibis/);
   const quiet = traffic.length;
   await pause(325);
   assert.equal(traffic.length, quiet, "idle sidebar sends no refresh requests");
-  const add = { key: "Enter", shiftKey: true, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} };
-  await query.onkeydown(add);
-  assert.equal(elements.basket.childElementCount, 1, status.textContent);
-  assert.equal(query.value, "");
-  await query.onkeydown(add);
-  assert.equal(elements.basket.childElementCount, 1, "Shift+Enter never removes");
-  let swallowed = 0;
-  for (const held of [{ ctrlKey: true }, { metaKey: true }]) {
-    await query.onkeydown({ ...add, shiftKey: false, ...held, preventDefault() { swallowed += 1; } });
-  }
-  assert.equal(swallowed, 2, "Google Docs never sees the key");
-  assert.equal(elements.basket.childElementCount, 1, status.textContent);
+  const desktop = await openDesktop(ibis, env);
+  t.after(() => desktop.close());
   assert.equal(doc.line.value, "");
   events.length = 0;
-  await insert.onclick();
+  const citing = cite.onclick();
+  const plan = await desktop.pick("Lanterns");
+  await citing;
+  assert.equal(plan.title, "Insert in Google Docs");
   assert.equal(doc.line.value, "(Vale, 2024)", status.textContent);
-  assert.deepEqual(events, ["held", "readDocument", "applyEdits", "word-inserted", "readDocument"]);
+  assert.deepEqual(events, ["readDocument", "applyEdits", "readDocument", "findPlain"]);
   const [page, save] = citations.children.find(el => el.className === "page").children;
   page.value = "7";
   await save.onclick();
@@ -182,55 +219,46 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   style.value = "chicago-author-date";
   await style.onchange();
   assert.equal(doc.line.value, "(Vale 2024, 7)", status.textContent);
-  // A refused selection keeps the draft. A lost reply after commit must
-  // never be described as a definite failure or automatically replayed.
-  query.value = "Lanterns";
-  await query.oninput();
-  doc.offset = null;
-  events.length = 0;
-  await insert.onclick();
-  assert.deepEqual(events, ["held", "readDocument", "write-failed"]);
-  assert.equal(query.value, "Lanterns");
-  doc.offset = doc.line.value.length;
-  doc.loseReply = true;
-  events.length = 0;
-  await insert.onclick();
-  assert.deepEqual(events, ["held", "readDocument", "applyEdits", "unknown"]);
-  assert.match(status.textContent, /Check your document/);
-  assert.equal(query.value, "Lanterns");
-  doc.loseReply = false;
-  // A second grant revokes this sidebar's token. Its next connection must
-  // open a fresh picker even when the old session still exists.
-  const other = await answerPairing(() => post("/pair", {}), true);
+  // The library's current details need a yes in Ibis each time.
+  const { "refresh-library": update } = elements;
+  const asked = once(lines, "line", { signal: AbortSignal.timeout(10000) });
+  const updating = update.onclick();
+  child.stdin.write(JSON.stringify({ id: JSON.parse((await asked)[0]).id, allow: false }) + "\n");
+  await updating;
+  assert.match(status.textContent, /wasn’t allowed/);
+  // Closing the picker leaves the document as it is.
+  const before = doc.line.value, leaving = cite.onclick();
+  await desktop.pick(null);
+  await leaving;
+  assert.equal(doc.line.value, before);
+  // A second grant revokes this sidebar's token, at its next request.
+  const other = await answerPairing(() => post("/pair", { code: "4821" }), true);
   assert.equal(other.status, 200);
   await other.json();
-  for (let i = 0; i < 100 && !main.hidden; i++) await pause(25);
+  await cite.onclick();
   assert.equal(main.hidden, true);
   assert.equal(document.activeElement, connect);
-  assert.equal(results.childElementCount, 0);
   assert.equal(connect.hidden, false);
   assert.equal(doc.context.pairingToken, undefined);
-  assert.equal(query.value, "");
   await answerPairing(connect.onclick, true);
   assert.equal(main.hidden, false, status.textContent);
   assert.equal(style.value, "chicago-author-date");
-  assert.equal(sessions.size, 2);
   const current = { ...headers, Authorization: authorization };
   // Someone else asking and being refused leaves this sidebar connected.
-  assert.equal((await answerPairing(() => post("/pair", {}), false)).status, 403);
+  assert.equal((await answerPairing(() => post("/pair", { code: "4821" }), false)).status, 403);
   assert.equal((await http("/rpc", { method: "POST", headers: current, body: '{"method":"styles"}' })).status, 200);
   // Closing Ibis and the sidebar keeps the connection: neither asks again.
   await stop();
   const away = await mount();
   for (let i = 0; i < 200 && !away.elements.status.textContent; i++) await pause(25);
   assert.equal(away.main.hidden, true);
-  assert.equal(kept.size, 1);
+  assert.ok(kept.has("ibis-connection"));
   serve();
   await listening();
   lines.once("line", () => assert.fail("asked again"));
   await away.elements.connect.onclick();
   assert.equal(away.main.hidden, false, away.elements.status.textContent);
-  assert.ok(!readFileSync(join(profile, "settings.json"), "utf8").includes(kept.values().next().value));
+  assert.ok(!readFileSync(join(profile, "settings.json"), "utf8").includes(kept.get("ibis-connection")));
   await away.elements.disconnect.onclick();
   assert.equal(away.main.hidden, true);
   assert.equal(away.elements.connect.hidden, false);

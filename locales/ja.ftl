@@ -1167,6 +1167,7 @@ picker-matched-in =
         [year] 年で一致
        *[other] { $field }で一致
     }
+picker-matched-collection = コレクション「{ $name }」で一致
 picker-matched-highlight =
     { $found ->
         [no-page] ハイライトで一致
@@ -2210,22 +2211,17 @@ settings-google-docs = Google Docs
 settings-google-docs-line = Google DocsのIbisサイドバーから引用を挿入、更新できます。
 settings-google-docs-add = Google Docsに追加
 settings-google-docs-connected = 接続済み。
-settings-google-docs-off = 未接続。
-google-docs-pair = Google Docsがライブラリの使用を求めています。許可しますか？
 google-docs-allow = 許可
 google-docs-connect = Ibisに接続
 google-docs-import-word = Word から引用データを読み込む
 google-docs-return-word = Word 用に引用データを保存する
-google-docs-pairing = ここでライブラリを使うには、Ibisでアクセスを許可してください。
 google-docs-caret = 引用の外の段落にカーソルを置いてください。
 google-docs-storage = この書類には引用データが多すぎます。短い書類でお試しください。
 google-docs-missing = データのない引用があります。元の書類を確認してください。
 google-docs-bibl = このタブにはすでに文献リストがあります。更新すると項目が最新になります。
 google-docs-kept = 編集内容を保持
-google-docs-origin-help = デプロイ済みのサイドバーまたはブリッジの正確なHTTPSオリジン
 google-docs-language-help = サイドバーの表示言語タグ
 google-docs-service = このコンピュータでGoogle Docsのサイドバーを提供
-google-docs-start-failed = IbisはGoogle Docsとの接続を開始できませんでした。サイドバーのオリジンとポート37478を確認してください。
 settings-libreoffice = LibreOffice
 settings-libreoffice-line = WriterのIbisメニューから引用を更新したり、参考文献一覧を追加したりできます。
 settings-accent = アクセントカラー
@@ -2835,6 +2831,7 @@ libreoffice-addon-kept-edited = 引用または文献リストが手作業で変
 libreoffice-addon-restore-edited = 引用または文献リストが手作業で変更されているため、Ibisはそのまま残しました。変更をIbisの内容に置き換えますか？
 libreoffice-addon-kept-held = 引用または文献リストのテキストに、承認待ちの変更、注、画像のいずれかが含まれているため、Ibisはそのまま残しました。先にそれを処理してから、「引用を更新」を選んでください。
 libreoffice-addon-copied = 引用のように見えて更新できないテキストがあるため、Ibisはそのまま残しました。LibreOfficeはコピーした引用を通常のテキストとして貼り付けます。更新可能な引用にしたい場所では、文献をもう一度引用してください。
+libreoffice-addon-typed-protected = この引用は文書の保護された部分にあるため、テキストのまま残します。
 libreoffice-addon-file-kept = このファイル内の引用をWriterで更新可能にできませんでした。別の形式で保存する前に「引用を更新」を選んでください。
 libreoffice-addon-word-plain = Ibisが引用を更新可能なまま保存できなかったため、Wordファイル内の引用は通常のテキストになっています。書類を閉じる前に、もう一度保存してください。それでも直らない場合は、引用を更新可能なまま残せる.odtで保存してください。
 libreoffice-addon-word-beside = 保存前のファイルには、更新可能な引用が残っています。Ibisはこのファイルと同じ場所に残しました:
@@ -3878,7 +3875,7 @@ intake-skipped = このデバイスで読み込めないファイルやフォル
 search-unread-still-reading = PDF { $count } 件（読み込み中）
 search-unread-too-large = PDF { $count } 件（サイズ超過）
 search-unread-could-not-open = PDF { $count } 件（開けませんでした）
-search-unread-outside-library = PDF { $count } 件（ライブラリフォルダの外）
+search-unread-outside-library = PDF { $count } 件（ライブラリフォルダの外。「設定」›「ライブラリ」で許可できます）
 search-unread-switched-off = PDF { $count } 件（読み込みがオフ）
 search-unread-line = 検索対象外のファイルは { $reasons } です。
 search-no-matches-reading = まだ一致する結果はありません。 { $coverage }
