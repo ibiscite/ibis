@@ -23,7 +23,9 @@ the way becomes its own change.
    waits for [one round of tries](../../../docs/decisions.md#the-first-release).
 6. **Get the review** AGENTS.md asks for, if it asks for one. Fix what loses work, cites wrongly or
    stops a person; the rest becomes an issue or nothing.
-7. **Push once**, mark the pull request ready and turn on squash auto-merge.
+7. **Check [credit](../../../CONTRIBUTING.md#giving-credit)** against the original work. Keep source links,
+   notices and agreed credits in the right place through squash and publication.
+   **Push once**, mark the pull request ready and turn on squash auto-merge.
    Let pull request events wake you instead of asking for the status in a loop.
    If a check fails, read its one line first, and the log when that doesn't name the cause:
    `gh api repos/ibiscite/ibis/commits/SHA/check-runs --jq '.check_runs[] | select(.conclusion == "failure") | .id'`,

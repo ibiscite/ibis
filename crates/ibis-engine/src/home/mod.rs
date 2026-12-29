@@ -8,8 +8,6 @@ mod carry;
 mod checked_documents;
 mod cloud;
 pub(crate) mod document;
-#[path = "../online/grant_report/window.rs"]
-mod grant_report;
 mod library;
 mod live;
 mod marks;
@@ -31,6 +29,7 @@ pub(crate) use offers::{Mark, Rename, Target};
 
 pub(crate) use references::clear_old_packs;
 
+use crate::abilities::Reads;
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::recents::SessionReferences;
@@ -467,8 +466,7 @@ impl Session {
             Answered { .. } => matches!(
                 target,
                 Some(
-                    Target::NewWorks { shown: true, .. }
-                        | Target::GrantReport { shown: true, .. }
+                    Target::Ability { shown: Some(_), .. }
                         | Target::Carry { .. }
                         | Target::FreeQuote { confirm: Some(_), .. }
                         | Target::ChooseMark(_)
@@ -763,7 +761,7 @@ impl Work {
         }
     }
 
-    fn phase(&self, id: &'static str) -> Result<(), String> {
+    fn phase(&self, id: &str) -> Result<(), String> {
         self.cancel.check().map_err(|error| self.words.error(error))?;
         self.progress.phase(|job| job.status = self.words.get(id));
         Ok(())
@@ -881,10 +879,9 @@ impl Work {
             }
         }
         if !matches!(work, ChooseDocument { .. } | CompareReply { .. })
-            && !matches!(
-                target,
-                Some(Target::Archive { .. } | Target::NewWorks { .. } | Target::FreeQuote { .. })
-            )
+            && !matches!(target, Some(Target::Archive { .. } | Target::FreeQuote { .. }))
+            && !matches!(&target, Some(Target::Ability { request, .. })
+                if crate::abilities::find(&request.id).is_some_and(|ability| ability.reads == Reads::Nothing))
         {
             self.phase("home-loading-library")?;
             let profile = saved.device.zotero_profile.as_deref();
@@ -904,19 +901,21 @@ impl Work {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
                 } => names_own(path),
-                Offered { .. } | Answered { .. } | SaveCorrections { .. } => matches!(
-                    &target,
-                    Some(
-                        Target::CompareSet { path, .. }
-                            | Target::BackToCheck { path }
-                            | Target::PageReview { path }
-                            | Target::PageCorrections { path }
-                            | Target::GrantReport { path, .. }
-                            | Target::Carry { path, .. }
-                            | Target::ChooseMark(Mark { path, .. })
-                            | Target::FillMark(Mark { path, .. }, _)
-                    ) if names_own(path)
-                ),
+                Offered { .. } | Answered { .. } | SaveCorrections { .. } => {
+                    matches!(
+                        &target,
+                        Some(
+                            Target::CompareSet { path, .. }
+                                | Target::BackToCheck { path }
+                                | Target::PageReview { path }
+                                | Target::PageCorrections { path }
+                                | Target::Carry { path, .. }
+                                | Target::ChooseMark(Mark { path, .. })
+                                | Target::FillMark(Mark { path, .. }, _)
+                        ) if names_own(path)
+                    ) || matches!(&target, Some(Target::Ability { request, .. })
+                    if request.document.as_deref().and_then(Path::to_str).is_some_and(names_own))
+                }
                 UndoRename { .. } => true,
                 _ => false,
             };
@@ -968,10 +967,7 @@ impl Work {
                 }) => self.free_quote(path, doi, quote, None),
                 Some(Target::BackToCheck { path }) => self.check(self.standing(&path)?, false),
                 Some(Target::Archive { url }) => self.archive(url),
-                Some(Target::NewWorks {
-                    path, dois, unresolved, ..
-                }) => self.ask_new_works(path, dois, unresolved, None),
-                Some(Target::GrantReport { path, .. }) => self.ask_grant(path, None),
+                Some(Target::Ability { request, .. }) => self.run_on_document(request, None),
                 Some(Target::Carry { path, from, confirm }) => self.carry(path, from, confirm),
                 _ => Err(self.words.get("home-report-changed")),
             },
@@ -982,13 +978,10 @@ impl Work {
                     quote,
                     confirm: Some(confirm),
                 }) if values.is_empty() => self.free_quote(path, doi, quote, Some(confirm)),
-                Some(Target::NewWorks {
-                    path,
-                    dois,
-                    unresolved,
-                    shown: true,
-                }) => self.new_works(path, dois, unresolved, &values),
-                Some(Target::GrantReport { path, shown: true }) => self.compare_grant(path, &values),
+                Some(Target::Ability {
+                    request,
+                    shown: Some(shown),
+                }) => self.answer_form(request, shown, values),
                 Some(Target::Carry { path, .. }) => self.carry_from(path, &values),
                 Some(Target::ChooseMark(mark)) => self.search_mark(mark, &values),
                 _ => Err(self.words.get("home-report-changed")),
@@ -1120,4 +1113,4 @@ impl Words {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

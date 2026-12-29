@@ -1,6 +1,6 @@
 //! An ability's change on a card, drawn from nothing but what it would write.
 use super::*;
-use crate::abilities::{self, Ability, Takes};
+use crate::abilities::{self, Ability, Answer, Form, Online, Origin, Report, Takes};
 use crate::home::card::Held;
 use ibis_core::contract::ability::{AbilityOffer, ShownChange, ShownEdit};
 use ibis_core::contract::write::Claim;
@@ -29,6 +29,122 @@ pub(super) fn for_works(words: Words, saved: &settings::Settings, zotero: bool) 
 }
 
 impl Work {
+    /// What a checked document offers, while every service it needs is on.
+    pub(super) fn for_document(
+        &self,
+        path: &str,
+        links: Option<&crate::OnlineDocument>,
+    ) -> Result<Vec<Target>, String> {
+        let mut offered = Vec::new();
+        for ability in abilities::ALL {
+            if !ability.takes.contains(&Takes::Document)
+                || (ability.online != Online::Never && self.engine.online_for(ability.online, &self.cancel).is_err())
+            {
+                continue;
+            }
+            if let Some(offer) = ability.offer_if {
+                let Some(links) = links else { continue };
+                if !offer(links, &self.cancel).map_err(|error| self.words.error(error))? {
+                    continue;
+                }
+            }
+            let mut request = AbilityRequest::of(ability.id);
+            request.document = Some(path.into());
+            offered.push(Target::Ability { request, shown: None });
+        }
+        Ok(offered)
+    }
+
+    /// Only the lines the form showed are kept.
+    pub(super) fn answer_form(
+        &self,
+        mut request: AbilityRequest,
+        shown: Fingerprint,
+        values: Vec<RecordValue>,
+    ) -> Result<HomeResult, String> {
+        request.answers = values.into_iter().map(|value| (value.id, value.value)).collect();
+        self.run_on_document(request, Some(shown))
+    }
+
+    pub(super) fn run_on_document(
+        &self,
+        request: AbilityRequest,
+        shown: Option<Fingerprint>,
+    ) -> Result<HomeResult, String> {
+        if !request.answers.is_empty() {
+            self.phase(&format!("{}-running", request.id))?;
+        }
+        let ran = self
+            .engine
+            .run_ability(&request, self.words.0, Origin::Window(shown), &self.cancel);
+        match ran.map_err(|error| self.words.error(error))?.value {
+            Answer::Ask { wrong, form, .. } => self.form(request, wrong, form),
+            Answer::Report(found) => self.found(request, found),
+            Answer::Rows(_) | Answer::Change(_) => Err(self.words.get("home-report-changed")),
+        }
+    }
+
+    /// Ask what the ability has to know, and say what goes where before anything is sent.
+    fn form(&self, mut request: AbilityRequest, wrong: Option<&str>, form: Form) -> Result<HomeResult, String> {
+        let ability = abilities::find(&request.id).ok_or_else(|| self.words.get("home-report-changed"))?;
+        let said = |name: &str| self.words.get(&format!("{}-{name}", ability.id));
+        let answers = std::mem::take(&mut request.answers);
+        let mut report = document::plain_report(form.message.unwrap_or_else(|| said("ask")), Vec::new());
+        let shown = Some(abilities::fingerprint(&form.citations).map_err(|error| self.words.error(error))?);
+        report.citations = form
+            .citations
+            .into_iter()
+            .map(|text| HomeCitation {
+                text,
+                revisions: Vec::new(),
+                place: String::new(),
+                items: Vec::new(),
+                works: Vec::new(),
+            })
+            .collect();
+        let fields = ability.asks.iter().map(|asked| RecordField {
+            id: asked.name.to_owned(),
+            label: said(asked.name),
+            value: answers
+                .get(asked.name)
+                .or_else(|| form.defaults.get(asked.name))
+                .cloned()
+                .unwrap_or_default(),
+            control: asked.control,
+            visible: true,
+            problem: (Some(asked.name) == wrong && !answers.is_empty()).then(|| said(&format!("bad-{}", asked.name))),
+        });
+        let path = document_path(&request);
+        report.form = Some(Box::new(HomeForm {
+            fields: fields.collect(),
+            submit: said("send"),
+            help: said("send-help"),
+            offer: self.offer(Target::Ability { request, shown }),
+        }));
+        report.actions.push(self.action(Target::BackToCheck { path }));
+        Ok(HomeResult::Report { report })
+    }
+
+    fn found(&self, mut request: AbilityRequest, found: Report) -> Result<HomeResult, String> {
+        let findings = found.findings.into_iter().map(|finding| HomeFinding {
+            kind: finding.kind,
+            text: finding.text,
+            place: None,
+            location: None,
+            action: finding.opens.map(|url| self.action(Target::OpenLink { url })),
+        });
+        // With the message, so every window shows what was left out.
+        let message: Vec<_> = std::iter::once(found.summary).chain(found.notes).collect();
+        let mut report = document::plain_report(message.join(" "), findings.collect());
+        let path = document_path(&request);
+        request.answers.clear();
+        report
+            .actions
+            .push(self.action(Target::Ability { request, shown: None }));
+        report.actions.push(self.action(Target::BackToCheck { path }));
+        Ok(HomeResult::Report { report })
+    }
+
     pub(super) fn run_ability(&self, id: String, items: Vec<ItemRef>) -> Result<HomeResult, String> {
         let mut request = AbilityRequest::of(&id);
         request.items = items.into_iter().map(ItemSelector::Id).collect();
@@ -74,6 +190,7 @@ impl Work {
             AbilityAnswer::Change(change) => change,
             // The Share sheet offers those, with a pack.
             AbilityAnswer::Send(_) => return Err(self.card_ended()),
+            AbilityAnswer::Report(_) => return Err(self.words.get("home-report-changed")),
         };
         if agreed {
             *self.card.recover_lock() = None;
@@ -137,6 +254,11 @@ impl Work {
             buttons,
         }
     }
+}
+
+fn document_path(request: &AbilityRequest) -> String {
+    let path = request.document.as_deref().unwrap_or(Path::new(""));
+    path.to_string_lossy().into_owned()
 }
 
 /// What is new stands alone. What replaces something shows both.

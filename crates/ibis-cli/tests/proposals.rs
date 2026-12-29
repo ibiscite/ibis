@@ -302,30 +302,7 @@ fn with_search_off_an_online_check_takes_only_a_value_the_app_sends() {
     }
 }
 
-/// A check that would only say its service is off is not offered.
-#[test]
-fn an_online_check_is_offered_only_while_its_service_is_on() {
-    let home = Home::new();
-    let settings = home.home.config_dir().join(ibis_engine::settings::PROFILE);
-    std::fs::create_dir_all(&settings).unwrap();
-    for (services, offered) in [
-        (json!([]), vec!["check_identifiers"]),
-        (json!(["crossref"]), vec!["check_identifiers", "retraction_check"]),
-        (json!(["orcid"]), vec!["check_identifiers", "suggest_names"]),
-        (json!(["unpaywall"]), vec!["check_identifiers", "open_access"]),
-    ] {
-        let saved = json!({"schema_version":2, "online_actions":true, "online_services":services,
-            "unpaywall_email":"reader@example.org"});
-        std::fs::write(settings.join("settings.json"), saved.to_string()).unwrap();
-        let listed = names(&home.mcp(&["mcp", "--file", "refs.bib"], &[list(1)])[1]);
-        let mut checks: Vec<_> = ["check_identifiers", "open_access", "retraction_check", "suggest_names"]
-            .into_iter()
-            .filter(|name| listed.iter().any(|listed| listed == name))
-            .collect();
-        checks.sort_unstable();
-        assert_eq!(checks, offered, "{services}");
-    }
-}
+mod commands;
 
 /// A tool that works without search takes only text and one value. A new kind
 /// of argument belongs here once it can't name something of the person's.

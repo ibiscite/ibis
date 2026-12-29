@@ -5,16 +5,13 @@ pub mod catalogue_search;
 mod download;
 pub(crate) mod find;
 mod free_copy;
-mod grant;
-pub(crate) mod grant_report;
+pub(crate) mod grant;
 pub(crate) mod http;
 mod integrate;
 mod later_citations;
 pub(crate) mod legal;
 pub(crate) mod lookup_input;
 mod medical;
-mod new_works;
-pub(crate) use new_works::today;
 mod place;
 mod providers;
 mod review;
@@ -47,19 +44,17 @@ use url::Url;
 pub(crate) use download::pdf as download_pdf;
 pub use free_copy::{FreeCopyCheck, FreeCopyOutcome, MAX_FREE_QUOTE_CHARS};
 pub use grant::GrantMatch;
-pub use grant_report::{GrantPaper, GrantReportRequest, GrantReportResult};
 use http::{Http, location};
 pub use ibis_core::contract::picker::CopyLink;
 pub use integrate::{AddRequest, Added, AdditionPreview, Destination, UndoRequest, Undone};
 pub(crate) use integrate::{add, add_checked, undo, zotero_item};
 pub use later_citations::LaterCitation;
 pub(crate) use legal::identity as legal_identity;
-pub(crate) use lookup_input::local_pdf_reference;
 pub(crate) use lookup_input::{Disclosure, accepts_text, outgoing, say_sent, shows_first};
-pub(crate) use lookup_input::{pdf_draft, pdf_identifier};
+pub(crate) use lookup_input::{local_pdf_reference, pdf_draft, pdf_identifier};
+#[allow(unused_imports, reason = "abilities stand on it, and any of them can go")]
+pub(crate) use lookup_openalex::overlap;
 pub(crate) use lookup_wayback::archive;
-pub use new_works::{NewWork, NewWorksRequest, NewWorksResult, SharedReference, baseline};
-pub(crate) use new_works::{asked, document_dois, months_ago, new_works, new_works_label, search as search_new_works};
 pub(crate) use place::may_leave;
 pub(crate) use providers::person;
 pub(crate) use providers::search_works;
@@ -69,6 +64,13 @@ pub use review::{
 };
 pub(crate) use review::{identifiers, initials_of, names, open_access, open_access_checks, unpaywall_ready};
 pub use university::CopyOptions;
+
+/// Today where the person is.
+pub(crate) fn today() -> jiff::civil::Date {
+    jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .date()
+}
 
 /// The filename supplies the stable ID. Named software is requested
 /// explicitly. Every other catalogue has its own Settings switch.
@@ -588,7 +590,7 @@ pub(crate) fn lookup_record(
     Ok(record)
 }
 
-fn doi_path(url: &mut Url, doi: &str) -> Result<(), EngineError> {
+pub(crate) fn doi_path(url: &mut Url, doi: &str) -> Result<(), EngineError> {
     // Keep the registry/suffix separator, while encoding URL syntax inside the DOI.
     let mut path = url.path_segments_mut().map_err(|_| input())?;
     path.pop_if_empty().extend(doi.split('/'));
@@ -982,7 +984,7 @@ fn remember_links(settings: &std::path::Path, checks: &[LinkCheck]) {
 }
 
 #[derive(Clone, Copy)]
-enum Kind {
+pub(crate) enum Kind {
     Doi,
     Url,
 }
@@ -1177,7 +1179,7 @@ fn case_checks(
     Ok((checks, false))
 }
 
-fn manuscript_inputs(
+pub(crate) fn manuscript_inputs(
     document: &crate::OnlineDocument,
     kind: Kind,
     cancel: &Cancellation,

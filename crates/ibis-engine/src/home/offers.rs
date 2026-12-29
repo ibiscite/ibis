@@ -4,7 +4,7 @@
 
 use super::Words;
 use crate::Engine;
-use crate::request::{BibRequest, CitedAs};
+use crate::request::{AbilityRequest, BibRequest, CitedAs};
 use crate::write::bibtools::BibResult;
 use ibis_core::contract::change::EntryFields;
 use ibis_core::contract::home::*;
@@ -75,18 +75,10 @@ pub(crate) enum Target {
     Archive {
         url: String,
     },
-    /// Until every DOI has been `shown`, only show them, with a form for the label and the date.
-    NewWorks {
-        path: String,
-        dois: Vec<String>,
-        unresolved: usize,
-        shown: bool,
-    },
-    /// Ask for a grant's number, and once that form was `shown`, compare the
-    /// document with that grant's papers.
-    GrantReport {
-        path: String,
-        shown: bool,
+    /// Run an ability on the document a report is about. Its form can be answered once it was `shown`.
+    Ability {
+        request: AbilityRequest,
+        shown: Option<Fingerprint>,
     },
     /// Ask which document a paragraph was copied from, show what its citations
     /// need here, or do what was shown.
@@ -187,8 +179,7 @@ impl Target {
             | Self::FreeQuote { .. }
             | Self::BackToCheck { .. }
             | Self::Archive { .. }
-            | Self::NewWorks { .. }
-            | Self::GrantReport { .. }
+            | Self::Ability { .. }
             | Self::Carry { .. }
             | Self::ChooseMark(_)
             | Self::FillMark(..)

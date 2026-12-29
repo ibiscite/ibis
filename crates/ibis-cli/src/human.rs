@@ -223,6 +223,7 @@ fn summary_reply(
                 AbilityAnswer::Rows(shown) => shown,
                 AbilityAnswer::Send(shown) => return Some(send_preview(shown)),
                 AbilityAnswer::Change(shown) => return Some(change_summary(shown)),
+                AbilityAnswer::Report(_) => return None,
             };
             let row = |row: &ibis_core::contract::ability::ShownRow| {
                 let optional = |text: &Option<String>| field(text.as_deref().unwrap_or_default());
@@ -295,8 +296,6 @@ fn summary_reply(
         | Reply::ImportPreflight(_)
         | Reply::IndexStatus(_)
         | Reply::Choices(_)
-        | Reply::NewWorks(_)
-        | Reply::GrantReport(_)
         | Reply::Carry(_)
         | Reply::OpenAccess(_)
         | Reply::Changes(_) => None,

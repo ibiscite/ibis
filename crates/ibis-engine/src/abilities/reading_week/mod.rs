@@ -1,5 +1,5 @@
 //! The PDF highlights and underlines of the last seven days, newest first.
-use super::{Ability, Answer, Known, Reads, Run};
+use super::{Ability, Answer, Known, Online, Reads, Run};
 use crate::health::Checked;
 use crate::service::reading::Marked;
 use ibis_core::contract::ability::{ShownFact, ShownRow, ShownRows};
@@ -13,8 +13,12 @@ pub(super) static ABILITY: Ability = Ability {
     id: "reading-week",
     docs: "Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark.",
     help: include_str!("help.md"),
+    after_help: None,
     reads: Reads::LocalZotero,
     takes: &[],
+    asks: &[],
+    offer_if: None,
+    online: Online::Never,
     for_apps: None,
     run: Run::Plan(|known| Ok(week(known, jiff::Timestamp::now().as_second())?.map(Answer::Rows))),
 };

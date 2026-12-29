@@ -107,7 +107,8 @@ class Selection(unittest.TestCase):
 
     def test_live_writer_groups_follow_the_addon_and_its_harness(self):
         names = ["plugins::writer_leaves_what_a_person_wrote_alone",
-                 "plugins::writer_leaves_what_a_person_wrote_alone_second_group"]
+                 "plugins::writer_leaves_what_a_person_wrote_alone_second_group",
+                 "plugins::writer_leaves_what_a_person_wrote_alone_third_group"]
 
         def groups(part):
             patterns = re.findall(r"test\(/([^/]+)/\)", part)
@@ -355,6 +356,26 @@ class Push(unittest.TestCase):
             # What is public already is not refused again.
             git("update-ref", "refs/remotes/origin/a", private)
             self.assertEqual(push(project, last).returncode, 0)
+
+            def check_credit(message, mail="someone@users.noreply.github.com"):
+                git("commit", "-q", "--allow-empty", "-m", message, mail=mail)
+                result = push(project, git("rev-parse", "HEAD"))
+                git("update-ref", "refs/remotes/origin/a", "HEAD")
+                return result
+
+            credit = "Adapt a patch\n\nBased-on-patch-by: River <123+river@users.noreply.github.com>"
+            self.assertEqual(check_credit(credit).returncode, 0)
+            self.assertEqual(check_credit("Report\n\nReported-by: River <river@users.noreply.github.com>").returncode, 0)
+            self.assertEqual(check_credit("Help\n\nAssisted-by: Example tool").returncode, 0)
+            for trailer in ("Co-Authored-By", "Based-on-patch-by", "Reported-by", "Signed-off-by"):
+                refused = check_credit(f"Work\n\n{trailer}: River <river@example.com>")
+                self.assertEqual(refused.returncode, 1, trailer)
+                self.assertNotIn("example.com", refused.stderr)
+            self.assertEqual(check_credit("Work\n\nCo-authored-by: Codex <noreply@openai.com>").returncode, 0)
+            wrong = "123+diyanko@users.noreply.github.com"
+            self.assertEqual(check_credit("Work", mail=wrong).returncode, 1)
+            self.assertEqual(check_credit(f"Work\n\nCo-authored-by: Example <{wrong}>").returncode, 1)
+            self.assertEqual(check_credit("Work", mail="24795436+diyanko@users.noreply.github.com").returncode, 0)
 
 
 if __name__ == "__main__":

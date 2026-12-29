@@ -1,5 +1,15 @@
 use super::*;
-use crate::online::grant_report::Report;
+use crate::online::tests::Server;
+use crate::request::AbilityRequest;
+use ibis_core::contract::ErrorCode;
+use serde_json::json;
+
+fn ran(engine: &Engine, document: &Path, grant: &str) -> Result<crate::DispatchResult, EngineError> {
+    let mut request = AbilityRequest::of(ABILITY.id);
+    request.document = Some(document.to_owned());
+    request.answers.insert("grant".into(), grant.into());
+    engine.dispatch(crate::Method::Ability, &json!(request), &Cancellation::default())
+}
 
 fn report(text: &str) -> Report {
     Report::of(&text.lines().map(str::to_owned).collect::<Vec<_>>())
@@ -43,10 +53,21 @@ fn a_paper_left_out_of_a_grant_report_is_named() {
     std::fs::write(&library, quay).unwrap();
     engine.open_file(&library, &Cancellation::default()).unwrap();
     let document = folder.path().canonicalize().unwrap().join("private-report.md");
+    // A yes from a change is never an instruction to contact Crossref.
+    std::fs::write(&document, "Private results").unwrap();
+    let mut invalid = AbilityRequest::of(ABILITY.id);
+    invalid.document = Some(document.clone());
+    invalid.answers.insert("grant".into(), "AB-42".into());
+    invalid.yes = Some(ibis_core::contract::Fingerprint::of_bytes(b"change"));
+    let error = engine
+        .dispatch(crate::Method::Ability, &json!(invalid), &Cancellation::default())
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::BadInput);
+    assert!(server.requests.lock().unwrap().is_empty());
+
     let ask = |text: &str, grant: &str| {
         std::fs::write(&document, text).unwrap();
-        let params = json!({"document":document,"grant":grant});
-        dispatch(&engine, Method::GrantReport, params)
+        ran(&engine, &document, grant).unwrap().data
     };
     let text =
         "Private results [@quay] and [@unknown].\n\n1. Moss A. An invented\n   tide. 2025.\n2. doi:10.5555/mist\n";
@@ -89,10 +110,7 @@ fn a_grant_report_never_takes_a_failed_answer_for_no_paper() {
     std::fs::write(&document, "Nothing yet.\n").unwrap();
     // A 404, an empty body, and an answer that doesn't say how many there are.
     for grant in ["LOST-1", "BLANK-1", "UNCOUNTED-1"] {
-        let params = json!({"document":document,"grant":grant});
-        let error = engine
-            .dispatch(Method::GrantReport, &params, &Cancellation::default())
-            .unwrap_err();
+        let error = ran(&engine, &document, grant).unwrap_err();
         assert_ne!(error.code, ErrorCode::NotFound, "{grant}");
     }
 }
@@ -105,10 +123,7 @@ fn a_grant_report_says_what_it_could_not_compare() {
     let document = folder.path().canonicalize().unwrap().join("report.tex");
     let ask = |text: &str| {
         std::fs::write(&document, text).unwrap();
-        let params = json!({"document":document,"grant":"AB-42"});
-        engine
-            .dispatch(Method::GrantReport, &params, &Cancellation::default())
-            .unwrap()
+        ran(&engine, &document, "AB-42").unwrap()
     };
     let unread = ask("\\input{chapter-that-is-gone}\nNothing yet.\n");
     assert_eq!(unread.data["references_read"], false);
@@ -161,11 +176,7 @@ fn a_paper_named_only_in_a_footnote_or_a_text_box_is_in_the_report() {
         archive.write_all(xml.as_bytes()).unwrap();
     }
     archive.finish().unwrap();
-    let found = dispatch(
-        &engine,
-        Method::GrantReport,
-        json!({"document":document,"grant":"AB-42"}),
-    );
+    let found = ran(&engine, &document, "AB-42").unwrap().data;
     let missing: Vec<_> = (found["missing"].as_array().unwrap().iter())
         .map(|paper| paper["doi"].as_str().unwrap())
         .collect();

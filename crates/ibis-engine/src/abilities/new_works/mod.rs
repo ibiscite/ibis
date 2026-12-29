@@ -1,16 +1,55 @@
 //! Works published since a day that cite what a draft cites. OpenAlex gets the
 //! public DOIs of the draft's references, its own work IDs and the dates. The
 //! draft, its label and its path stay here, where the overlap is counted too.
-use super::http::Http;
-use super::{Answer, Kind, answer, doi_path, input, lookup_openalex, manuscript_inputs};
-use crate::{Cancellation, Engine};
+use super::{Ability, Answer, Finding, Form, Known, Online, Origin, Question, Reads, Report, Run, Takes, past_date};
+use crate::health::Checked;
+use crate::online::http::Http;
+use crate::online::{Kind, doi_path, input, manuscript_inputs, overlap, today};
+use crate::{Cancellation, CheckResult};
+use ibis_core::contract::home::{HomeFindingKind, RecordControl};
 use ibis_core::contract::settings::OnlineService;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use jiff::civil::Date;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use overlap::SharedReference;
+use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+pub(super) static ABILITY: Ability = Ability {
+    id: "new-works",
+    docs: "Works published since a date that share references with a draft, the largest overlap first.",
+    help: include_str!("help.md"),
+    after_help: Some(
+        "Works that cite at least one of the draft's references, the most shared first. OpenAlex gets\n\
+         the DOIs of up to 100 references and the date, never the draft, its path or its label.\n\n\
+         Example:\n  ibis new-works chapter.docx --since 2026-01-31 --label \"Chapter 2\"",
+    ),
+    reads: Reads::AnyLibrary,
+    takes: &[Takes::Document],
+    asks: &[
+        Question {
+            name: "label",
+            value: "NAME",
+            control: RecordControl::Line,
+            required: false,
+            help: "Your name for this draft in the result. The file's name without one. Never sent.",
+        },
+        Question {
+            name: "since",
+            value: "DATE",
+            control: RecordControl::Date,
+            required: true,
+            help: "The first day of publication to include, as YYYY-MM-DD.",
+        },
+    ],
+    offer_if: Some(|document, cancel| {
+        let dois = manuscript_inputs(document, Kind::Doi, cancel)?;
+        Ok(!asked(&dois).is_empty())
+    }),
+    online: Online::Asks(&[OnlineService::Openalex]),
+    for_apps: None,
+    run: Run::Plan(run),
+};
 
 /// References compared in one search, and works of OpenAlex they may stand for.
 /// With [`BATCH`] and [`PAGES`] this is at most six requests; OpenAlex allows
@@ -25,160 +64,126 @@ const MAX_LABEL: usize = 200;
 /// A longer DOI would make the address of a whole batch too long.
 const MAX_DOI: usize = 100;
 
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct NewWorksRequest {
-    /// The draft, as an absolute path. It is read on this computer and never sent.
-    pub document: PathBuf,
-    /// The first day of publication to include, as YYYY-MM-DD.
-    pub since: String,
-    /// Your name for this draft in the result. The file's name without one. Never sent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-}
-
-/// A reference of the draft that a newer work cites too.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-pub struct SharedReference {
-    pub doi: String,
-    /// The title OpenAlex lists.
-    pub title: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct NewWork {
+#[derive(Serialize)]
+struct NewWork {
     /// The work's OpenAlex link.
-    pub id: String,
-    pub doi: Option<String>,
-    pub title: String,
+    id: String,
+    doi: Option<String>,
+    title: String,
     /// The journal or other place it appeared in.
-    pub container: Option<String>,
+    container: Option<String>,
     /// The day of publication OpenAlex lists, as YYYY-MM-DD.
-    pub published: String,
+    published: String,
     /// Why it is listed: the draft's references it cites, at least one.
-    pub shared: Vec<SharedReference>,
+    shared: Vec<SharedReference>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct NewWorksResult {
-    pub label: String,
-    pub since: String,
+#[derive(Serialize)]
+struct Compared {
+    label: String,
+    since: String,
     /// The most shared references first, then the newest. No more than 25.
-    pub works: Vec<NewWork>,
+    works: Vec<NewWork>,
     /// How many works were found, listed or not.
-    pub found: usize,
+    found: usize,
     /// The draft's references that were compared.
-    pub compared: usize,
+    compared: usize,
     /// DOIs OpenAlex has no work for.
-    pub unknown: Vec<String>,
+    unknown: Vec<String>,
     /// DOIs not compared: past the limit, or OpenAlex gave no answer.
-    pub not_checked: usize,
+    not_checked: usize,
     /// Citations in the draft that no open library explains.
-    pub unresolved_citations: usize,
+    unresolved_citations: usize,
     /// False when OpenAlex had more works than Ibis read, or stopped answering,
     /// so some may be missing.
-    pub complete: bool,
+    complete: bool,
 }
 
 /// What one search found, before a draft's name is put on it.
-pub(crate) struct Found {
-    pub(super) works: Vec<NewWork>,
-    pub(super) compared: usize,
+struct Found {
+    works: Vec<NewWork>,
+    compared: usize,
     unknown: Vec<String>,
-    pub(super) not_checked: usize,
-    pub(super) complete: bool,
-}
-
-/// Today where the person is.
-pub(crate) fn today() -> Date {
-    jiff::Timestamp::now()
-        .to_zoned_datetime(jiff::tz::TimeZone::system())
-        .date()
-}
-
-/// A day to look from, as YYYY-MM-DD. `None` for no date or one still to come.
-pub fn baseline(text: &str) -> Option<String> {
-    since(text).map(|date| date.to_string())
-}
-
-fn since(text: &str) -> Option<Date> {
-    let date: Date = text.trim().parse().ok()?;
-    (date.year() > 0 && date <= today()).then_some(date)
-}
-
-/// The day this many months ago.
-pub(crate) fn months_ago(months: i32) -> Option<String> {
-    let date = today().checked_sub(jiff::Span::new().months(months)).ok()?;
-    Some(date.to_string())
+    not_checked: usize,
+    complete: bool,
 }
 
 /// The name for a draft in the result: the person's own, or else the file's.
-pub(crate) fn new_works_label(document: &Path, label: Option<&str>) -> String {
-    label.map(str::trim).filter(|label| !label.is_empty()).map_or_else(
-        || {
-            let name = document.file_name().unwrap_or_default();
-            name.to_string_lossy().into_owned()
-        },
-        |label| label.chars().take(MAX_LABEL).collect(),
-    )
-}
-
-/// The public DOIs a draft cites or names itself.
-pub(crate) fn document_dois(
-    document: &crate::OnlineDocument,
-    cancel: &Cancellation,
-) -> Result<Vec<String>, EngineError> {
-    manuscript_inputs(document, Kind::Doi, cancel)
-}
-
-pub(crate) fn new_works(engine: &Engine, request: NewWorksRequest, cancel: &Cancellation) -> Answer<NewWorksResult> {
-    engine.online_http(cancel)?.require(OnlineService::Openalex)?;
-    if !request.document.is_absolute() || since(&request.since).is_none() {
-        return Err(EngineError::new(ErrorCode::BadInput));
+fn label(document: &Path, label: &str) -> String {
+    if label.is_empty() {
+        document.file_name().unwrap_or_default().to_string_lossy().into_owned()
+    } else {
+        label.chars().take(MAX_LABEL).collect()
     }
-    let label = new_works_label(&request.document, request.label.as_deref());
-    let document = engine.online_manuscript(&request.document, cancel)?;
-    let dois = document_dois(&document, cancel)?;
-    let result = search(engine, label, &dois, document.unresolved, &request.since, cancel)?;
-    let lines: Vec<_> = std::iter::once(result.summary())
-        .chain(
-            result
-                .works
-                .iter()
-                .enumerate()
-                .map(|(at, work)| format!("{}. {}", at + 1, work.line().replace('\n', "\n   "))),
-        )
-        .chain(result.notes())
-        .collect();
-    let findings = !result.complete || result.not_checked > 0 || result.unresolved_citations > 0;
-    answer(result, lines.join("\n"), findings)
 }
 
-/// Search for `dois`, which the person has seen or asked for, and name the result `label`.
-pub(crate) fn search(
-    engine: &Engine,
-    label: String,
-    dois: &[String],
-    unresolved_citations: usize,
-    from: &str,
-    cancel: &Cancellation,
-) -> Result<NewWorksResult, EngineError> {
-    let from = since(from).ok_or_else(input)?;
-    let found = find(&engine.online_http(cancel)?, dois, from, cancel)?;
+fn run(known: &Known) -> Result<Checked<Answer>, EngineError> {
+    let path = known.document()?;
+    let date = past_date(known.answer("since"));
+    let document = match known.origin {
+        Origin::Window(_) => {
+            // Resolve the document's own bibliography just as the window did at check time.
+            let check = known.engine.check_with_links(path, known.cancel)?;
+            if !matches!(check.result, CheckResult::Checked(checked) if checked.read.complete) {
+                return Err(EngineError::because(
+                    ErrorCode::BadInput,
+                    ErrorReason::DocumentCitations,
+                ));
+            }
+            check.online.ok_or_else(input)?
+        }
+        Origin::Command => {
+            known.online()?;
+            if date.is_none() {
+                return Err(input());
+            }
+            known.engine.online_manuscript(path, known.cancel)?
+        }
+        Origin::App => return Err(input()),
+    };
+    let dois = manuscript_inputs(&document, Kind::Doi, known.cancel)?;
+    let outgoing = asked(&dois);
+    if let Origin::Window(shown) = &known.origin {
+        let changed = shown.as_ref() != Some(&super::fingerprint(&outgoing)?);
+        if date.is_none() || changed {
+            let name = label(path, "");
+            let since = today()
+                .checked_sub(jiff::Span::new().months(3))
+                .map(|date| date.to_string())
+                .unwrap_or_default();
+            let mut message = known.counted("new-works-ask", &[("label", &name)], outgoing.len());
+            if changed && shown.is_some() {
+                message = format!("{} {message}", known.word("new-works-changed"));
+            }
+            return known.checked(Answer::Ask {
+                wrong: date.is_none().then_some("since"),
+                error: input(),
+                form: Form {
+                    message: Some(message),
+                    defaults: [("label", name), ("since", since)].into(),
+                    citations: outgoing.into_iter().map(str::to_owned).collect(),
+                },
+            });
+        }
+    }
+    // No file is read again. Search only the list checked against the form.
+    let from = date.ok_or_else(input)?;
+    let found = find(&known.online()?, &dois, &outgoing, from, known.cancel)?;
     let mut works = found.works;
     let count = works.len();
     works.truncate(MAX_WORKS);
-    Ok(NewWorksResult {
-        label,
+    let compared = Compared {
+        label: label(path, known.answer("label")),
         since: from.to_string(),
         works,
         found: count,
         compared: found.compared,
         unknown: found.unknown,
         not_checked: found.not_checked,
-        unresolved_citations,
+        unresolved_citations: document.unresolved,
         complete: found.complete,
-    })
+    };
+    known.checked(Answer::Report(compared.shown(known)))
 }
 
 /// Whether a DOI can stand in a filter: these characters are the filter's own.
@@ -188,7 +193,7 @@ fn filters(doi: &str) -> bool {
 }
 
 /// The DOIs a search asks about, in the draft's order.
-pub(crate) fn asked(dois: &[String]) -> Vec<&str> {
+fn asked(dois: &[String]) -> Vec<&str> {
     let dois = dois.iter().map(String::as_str);
     dois.filter(|doi| filters(doi)).take(MAX_REFERENCES).collect()
 }
@@ -203,16 +208,21 @@ fn ends(error: &EngineError) -> bool {
         )
 }
 
-pub(super) fn find(http: &Http, dois: &[String], since: Date, cancel: &Cancellation) -> Result<Found, EngineError> {
+fn find(
+    http: &Http,
+    dois: &[String],
+    outgoing: &[&str],
+    since: Date,
+    cancel: &Cancellation,
+) -> Result<Found, EngineError> {
     http.require(OnlineService::Openalex)?;
-    let asked = asked(dois);
     let mut failure = None;
     let mut known = BTreeMap::new();
     let mut answered = BTreeSet::new();
     let mut whole = true;
-    for batch in asked.chunks(BATCH) {
+    for batch in outgoing.chunks(BATCH) {
         cancel.check()?;
-        match lookup_openalex::by_dois(http, batch) {
+        match overlap::by_dois(http, batch) {
             Ok((works, more)) => {
                 // With works left out, a DOI without one here may still have one.
                 let seen: BTreeSet<_> = works.iter().map(|(_, shared)| shared.doi.as_str()).collect();
@@ -262,7 +272,7 @@ pub(super) fn find(http: &Http, dois: &[String], since: Date, cancel: &Cancellat
     'asking: for batch in digits.chunks(BATCH) {
         for page in 1..=PAGES {
             cancel.check()?;
-            match lookup_openalex::citing(http, batch, (since, until), page) {
+            match overlap::citing(http, batch, (since, until), page) {
                 Ok((citing, more)) => {
                     read = true;
                     works.extend(citing.into_iter().map(|work| (work.digits.clone(), work)));
@@ -319,13 +329,9 @@ pub(super) fn find(http: &Http, dois: &[String], since: Date, cancel: &Cancellat
     Ok(found)
 }
 
-fn words(id: &str, args: &[(&str, &str)], count: usize) -> String {
-    crate::catalogue::counted(id, args, &[("count", count)]).unwrap_or_else(|| id.to_owned())
-}
-
 impl NewWork {
     /// Where to read about it.
-    pub(crate) fn link(&self) -> String {
+    fn link(&self) -> String {
         let page = self.doi.as_ref().and_then(|doi| {
             let mut page = url::Url::parse("https://doi.org/").ok()?;
             doi_path(&mut page, doi).ok()?;
@@ -335,7 +341,7 @@ impl NewWork {
     }
 
     /// The work on one line, and on the next the references it shares.
-    pub(crate) fn line(&self) -> String {
+    fn line(&self, known: &Known) -> String {
         let about: Vec<_> = [Some(self.title.as_str()), self.container.as_deref()]
             .into_iter()
             .flatten()
@@ -350,13 +356,31 @@ impl NewWork {
         if self.shared.len() > NAMED {
             named.push("…");
         }
-        let shares = words("new-works-shares", &[("works", &named.join("; "))], self.shared.len());
+        let shares = known.counted("new-works-shares", &[("works", &named.join("; "))], self.shared.len());
         format!("{}\n{shares}", about.join(" · "))
     }
 }
 
-impl NewWorksResult {
-    pub(crate) fn summary(&self) -> String {
+impl Compared {
+    fn shown(&self, known: &Known) -> Report {
+        Report {
+            summary: self.summary(known),
+            findings: self
+                .works
+                .iter()
+                .map(|work| Finding {
+                    kind: HomeFindingKind::NewWork,
+                    text: work.line(known),
+                    opens: Some(work.link()),
+                })
+                .collect(),
+            notes: self.notes(known),
+            data: super::named(self),
+            found: !self.complete || self.not_checked > 0 || self.unresolved_citations > 0,
+        }
+    }
+
+    fn summary(&self, known: &Known) -> String {
         let args = [("label", self.label.as_str()), ("since", self.since.as_str())];
         let id = if self.compared == 0 {
             "new-works-nothing-compared"
@@ -365,15 +389,15 @@ impl NewWorksResult {
         } else {
             "new-works-found"
         };
-        words(id, &args, self.found)
+        known.counted(id, &args, self.found)
     }
 
     /// What was left out, one sentence each.
-    pub(crate) fn notes(&self) -> Vec<String> {
+    fn notes(&self, known: &Known) -> Vec<String> {
         let mut notes = Vec::new();
         let mut note = |id, count| {
             if count > 0 {
-                notes.push(words(id, &[], count));
+                notes.push(known.counted(id, &[], count));
             }
         };
         note(
@@ -391,3 +415,6 @@ impl NewWorksResult {
         notes
     }
 }
+
+#[cfg(test)]
+mod tests;

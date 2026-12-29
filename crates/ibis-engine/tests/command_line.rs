@@ -43,10 +43,7 @@ const COMMANDS: &[(&str, &str)] = &[
          document:check-document-local document:recheck-document document:check-document-for-shortcut document:compare-reply check-library document:check-library home/overview",
     ),
     ("verify", "verify-citations check-copied-citation"),
-    ("new-works", "document:answered"),
-    // Answers its question in the window too, as `new-works` does.
-    ("grant-report", ""),
-    ("carry", ""),
+    ("carry", "document:answered"),
     ("format", "document:finish-document"),
     ("correct-pages", "document:save-corrections"),
     ("reference-set", "document:save-revision"),

@@ -94,10 +94,6 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
         ActionId::RetractionCheck => online_off(public(doi)),
         ActionId::DeadLinkCheck => online_off(public(json!({"target": {"scope": "one", "value": url}}))),
         ActionId::ArchiveLink => online_off(public(json!({"url": url, "save": true}))),
-        ActionId::NewWorks => {
-            let document = dir.join("invented-draft.md");
-            online_off(public(json!({"document": document, "since": "2026-01-31"})));
-        }
         ActionId::Carry => {
             let list = "---\nbibliography: carried.bib\n---\n";
             let line = "Lanterns stood along the invented harbour [@carried2026].\n";
@@ -108,10 +104,6 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             std::fs::write(dir.join("carried.bib"), "@book{carried2026,title={Lanterns}}\n").unwrap();
             let found = public(json!({"document": texts[1], "from": texts[0]})).unwrap();
             assert!(serde_json::to_string(&found.data).unwrap().contains("\"copied\":1"));
-        }
-        ActionId::GrantReport => {
-            let document = dir.join("invented-report.md");
-            online_off(public(json!({"document": document, "grant": "AB-42"})));
         }
         ActionId::OpenAccess => online_off(public(doi)),
         ActionId::CheckIdentifiers => {
@@ -268,7 +260,7 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             assert!(id.spec().agent.is_none());
             for ability in crate::abilities::ALL {
                 let alone = public(json!({"id": ability.id}));
-                if ability.takes.is_empty() {
+                if ability.takes.is_empty() && ability.asks.is_empty() {
                     assert_eq!(answer(alone).data["rows"], json!([]), "{}", ability.id);
                 } else {
                     assert_eq!(alone.unwrap_err().code, ErrorCode::BadInput, "{}", ability.id);

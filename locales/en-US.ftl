@@ -2266,35 +2266,6 @@ later-citation = { $doi }, published { $published }, cites { $cited }. Retractio
 # $finding is the sentence above.
 later-citation-direct = { $finding } Your document also cites { $cited } itself.
 later-citation-indirect = { $finding } Ibis found no citation of { $cited } in your document.
-# Lines of `ibis new-works` and its report in the window. $label is the person's name for the draft, $since a date
-# such as 2026-01-31, and $works titles separated by semicolons.
-new-works-found = { $count ->
-    [one] One work published since { $since } shares references with “{ $label }”.
-   *[other] { $count } works published since { $since } share references with “{ $label }”.
-}
-new-works-none = OpenAlex listed no work published since { $since } that shares a reference with “{ $label }”.
-new-works-nothing-compared = No reference of “{ $label }” could be compared. Ibis compares references that have a DOI OpenAlex knows.
-new-works-shares = { $count ->
-    [one] Shares one reference: { $works }
-   *[other] Shares { $count } references: { $works }
-}
-new-works-shown = { $count ->
-    [one] Only the work with the most shared references is listed.
-   *[other] Only the { $count } works with the most shared references are listed.
-}
-new-works-incomplete = Some newer works may be missing: OpenAlex stopped answering or had more than Ibis reads.
-new-works-not-checked = { $count ->
-    [one] One DOI wasn’t compared.
-   *[other] { $count } DOIs weren’t compared.
-}
-new-works-unknown = { $count ->
-    [one] OpenAlex doesn’t know one DOI.
-   *[other] OpenAlex doesn’t know { $count } DOIs.
-}
-new-works-unresolved = { $count ->
-    [one] One citation isn’t in the library, so it wasn’t compared.
-   *[other] { $count } citations aren’t in the library, so they weren’t compared.
-}
 home-check-free-copy = Check Against Free Copy…
 home-check-free-copy-help = Review what goes to Unpaywall before checking this quotation.
 home-free-copy-submit = Send DOI and Email
@@ -2309,19 +2280,6 @@ free-copy-multiple = The quotation appears on several pages in the free copy. Ch
 free-copy-unknown-page = Ibis found the quotation in the free copy but couldn’t verify the printed page. Check the version you cite.
 free-copy-found = Ibis found the quotation in the free copy (p. { $pages }). Check the page numbers in the version you cite.
 cli-free-copy-confirm = To agree, repeat the command with the same quotation and add --confirm-free-copy { $token }
-home-new-works = Find New Related Works…
-home-new-works-help = Choose a date and a label, and see what goes to OpenAlex before anything is sent.
-home-new-works-search = Send DOIs and Find Works
-home-new-works-search-help = Ask OpenAlex for works published since this date that cite your references.
-# The person's own name for the draft, shown with the results.
-home-new-works-label = Label (stays on this computer)
-home-new-works-date = Published since (YYYY-MM-DD)
-home-new-works-bad-date = Enter today or an earlier date, like 2026-01-31.
-home-new-works-ask = { $count ->
-    [one] Find newer works that cite the same reference as “{ $label }”? OpenAlex gets the DOI below and the dates to search, never the document, its name or your label.
-   *[other] Find newer works that cite the same references as “{ $label }”? OpenAlex gets the { $count } DOIs below and the dates to search, never the document, its name or your label.
-}
-home-new-works-searching = Looking for new related works…
 # Citations that came along with a copied paragraph. $file is a .bib file, $title and $here are titles, $key and $now citation keys.
 carry-none = No line with a citation stands in both documents. Copy the paragraph first, and leave it as it was.
 carry-right = { $count ->
@@ -2364,43 +2322,6 @@ home-carry-do = Bring Citations Along
 home-carry-do-help = Write both files as shown. One Undo takes everything back.
 home-carry-done = The copied lines in { $document } cite the right papers.
 home-carry-line = Line { $line }: { $after }
-# A report on a grant, compared with the papers Crossref lists for the award number.
-home-grant-report = Compare with a Grant…
-home-grant-report-help = See which papers that name a grant are missing from this document.
-home-grant-ask = Find papers that name a grant and are missing from this document? Crossref gets the award number, and the funder’s DOI if you add it, never the document or its name.
-home-grant-number = Award number
-home-grant-bad-number = Enter one award number as the funder writes it, such as AB-42.
-home-grant-compare = Send Number and Compare
-home-grant-compare-help = Ask Crossref for papers that name this award and look for each in the document.
-home-grant-comparing = Looking for papers that name this grant…
-# Lines of `ibis grant-report` and its report in the window. $grant is the award number.
-grant-report-none = Crossref lists no paper for award { $grant }. Check how the funder writes the number.
-# Crossref sent papers, or has more, that Ibis couldn't match to the award.
-grant-report-unsure = Ibis found no paper that shows award { $grant } exactly, but can’t say that there is none.
-grant-report-compared = { $count ->
-    [one] The one paper Ibis could match to award { $grant } is in this report.
-   *[other] The { $count } papers Ibis could match to award { $grant } are in this report.
-}
-grant-report-all = { $count ->
-    [one] The one paper Crossref lists for award { $grant } is in this report.
-   *[other] All { $count } papers Crossref lists for award { $grant } are in this report.
-}
-# $listed is how many papers Crossref lists in all.
-grant-report-missing = { $count ->
-    [one] { $count } of { $listed } papers Crossref lists for award { $grant } is missing from this report.
-   *[other] { $count } of { $listed } papers Crossref lists for award { $grant } are missing from this report.
-}
-grant-report-limits = Crossref knows only the awards that publishers sent it, so its list can lack papers. Different funders can use the same number.
-grant-report-incomplete = Crossref lists more papers than Ibis read. Add the funder’s DOI after the number to narrow the list, as in AB-42 funder:10.13039/501100001659.
-grant-report-unmatched = { $count ->
-    [one] Crossref sent { $count } more paper that Ibis couldn’t match: its award number or funder is written differently, or its record is incomplete.
-   *[other] Crossref sent { $count } more papers that Ibis couldn’t match: the award number or funder is written differently, or the record is incomplete.
-}
-grant-report-unread = Ibis couldn’t read all references of this report, so a paper it cites may be listed as missing.
-grant-report-unresolved = { $count ->
-    [one] { $count } citation in the report isn’t in your library, so its paper may be listed as missing.
-   *[other] { $count } citations in the report aren’t in your library, so their papers may be listed as missing.
-}
 # Lines of `ibis open-access`. $version is Unpaywall's word for the copy, such as acceptedVersion.
 online-oa-free = { $doi } — A free copy ({ $version }): { $url } Check that the full text is the version you cite.
 online-oa-closed = { $doi } — Unpaywall knows this work but found no free copy.
@@ -2872,8 +2793,6 @@ cli-change-partly = { $became } To take back what was done: ibis undo { $undo }
 cli-change-nothing = There is nothing to change.
 cli-undo-ask = Undo the change to “{ $title }” in { $name }? [y/N]
 cli-undo-say-yes = this would undo the change to “{ $title }” in { $name }. Add --yes to undo it.
-cli-grant-sends = Crossref gets the award number. The report stays on this computer.
-cli-grant-sends-funder = Crossref gets the award number and the funder’s DOI. The report stays on this computer.
 cli-undo-kept = Nothing was undone.
 cli-no-attachment = '{ $key }' has no attachments.
 cli-several-attachments = '{ $key }' has several attachments. List them and use the id of one: ibis attachments { $key }{ $libraries }

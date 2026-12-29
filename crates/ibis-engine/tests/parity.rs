@@ -416,7 +416,7 @@ fn unused_messages() -> Vec<String> {
         BUILT_IDS.iter().any(|start| id.starts_with(start))
             || ibis_engine::abilities::ALL
                 .iter()
-                .any(|ability| id == format!("{}-title", ability.id))
+                .any(|ability| ability.words().iter().any(|word| word == id))
             || ibis_engine::catalogue::GROUPS
                 .iter()
                 .any(|group| id.starts_with(&format!("{group}-")))

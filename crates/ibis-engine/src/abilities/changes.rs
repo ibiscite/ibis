@@ -148,7 +148,7 @@ impl Engine {
         if !allowed {
             return Err(WriteProblem::AddingDisabled.into());
         }
-        let answer = self.run_ability(request, crate::catalogue::language(), Some(&source.app), cancel)?;
+        let answer = self.run_ability(request, crate::catalogue::language(), super::Origin::App, cancel)?;
         // What an ability reads never goes to an app this way.
         let Answer::Change(plan) = answer.value else {
             return Err(ErrorCode::BadInput.into());

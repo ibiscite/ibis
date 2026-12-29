@@ -564,7 +564,7 @@ fn default_styles_limit() -> usize {
 #[serde(deny_unknown_fields)]
 pub struct OutputsRequest {}
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AbilityRequest {
     /// The ability's name, such as its command.
@@ -575,6 +575,12 @@ pub struct AbilityRequest {
     /// The references, for an ability that takes them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<ItemSelector>,
+    /// The document's absolute path, for an ability that reads one. It is never sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<PathBuf>,
+    /// What the ability asks for, by name, such as `grant` for `grant-report`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub answers: std::collections::BTreeMap<String, String>,
     /// The `yes` of the change that was shown. Without it, a change is only shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yes: Option<ibis_core::contract::Fingerprint>,
@@ -589,6 +595,8 @@ impl AbilityRequest {
             id: id.to_owned(),
             project: None,
             items: Vec::new(),
+            document: None,
+            answers: Default::default(),
             yes: None,
             send: None,
         }
