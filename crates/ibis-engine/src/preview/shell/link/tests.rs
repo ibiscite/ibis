@@ -496,6 +496,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
         Action::CiteThrough,
         Action::CiteSelection,
         Action::CopyWithCitation,
+        Action::StartComparison,
     ] {
         let mut view = f.view();
         Fixture::select(&mut view);
@@ -552,6 +553,12 @@ fn cite_joins_restore_and_gets_its_own_reply() {
             reply = shell.finish(cite, &mut f.context()).unwrap();
         }
         let text = copied(reply);
+        if action == Action::StartComparison {
+            // A note names its source by key, whatever this person cites with.
+            assert!(text.starts_with("- “East wind") && text.contains("[@"), "{text}");
+            assert!(text.ends_with("p. xiv]\n"), "{text}");
+            continue;
+        }
         assert!(text.contains("xiv") && text.contains("Vale"), "{text}");
         assert_eq!(text.contains("xiii"), matches!(action, Action::CiteThrough), "{text}");
         assert_eq!(text.contains("East wind"), matches!(action, Action::CopyWithCitation));

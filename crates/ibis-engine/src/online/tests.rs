@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex, Weak};
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, Transport};
 
 mod catalogues;
+#[path = "grant_report/tests.rs"]
+mod grant_report;
 mod later_citations;
 mod new_works;
 mod shared_bib;
@@ -184,6 +186,10 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
     };
     if path == "/works" && target.contains("filter=award.number%3AAB-420&rows=100&") {
         send_reply(socket, "200 OK", "", &" ".repeat(http::MAX_BODY as usize + 1));
+        return request;
+    }
+    if path == "/works" && target.contains("award.number%3ALOST-1&") {
+        send_reply(socket, "404 Not Found", "", "{}");
         return request;
     }
     if let Some(reply) = catalogues::reply(path, target) {

@@ -195,6 +195,33 @@ fn a_reference_set_locks_the_cited_records_for_co_authors() {
 }
 
 #[test]
+fn a_manuscript_with_no_library_named_is_checked_against_its_own_bib() {
+    let project = Project::new();
+    project.write("more.bib", "@book{lantern, title={Invented Lanterns}, year={2022}}\n");
+    project.write(
+        "draft.tex",
+        "See \\cite{atlas2026} and \\cite{ghost}. Also \\cite{lantern}.\n[cite: Vale maps]\n\\bibliography{refs,more}\n",
+    );
+    let output = project
+        .home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .current_dir(project.home.path())
+        .args(["check", "draft.tex"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(
+        stdout.starts_with("1:26\tghost\tNo open library has this reference\n2:1\t"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("\tCitation to fill in: “Vale maps”\n"), "{stdout}");
+    assert!(!stdout.contains("atlas2026"), "{stdout}");
+    assert!(stdout.ends_with("No PDF: lantern\n"), "{stdout}");
+}
+
+#[test]
 fn a_pack_of_a_manuscript_goes_by_the_bib_it_names() {
     let project = Project::new();
     let pack = |to: &str| {
