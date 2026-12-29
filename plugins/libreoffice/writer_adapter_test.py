@@ -34,6 +34,10 @@ class WriterOpeningTest(unittest.TestCase):
         self.file.touch()
         self.document = Mock(RuntimeUID="first")
         self.document.getLocation.return_value = self.file.as_uri()
+        self.style = {"ZOTERO_PREF_1": "<data"}
+        properties = self.document.getDocumentProperties().getUserDefinedProperties()
+        properties.getPropertySetInfo().getProperties.return_value = [SimpleNamespace(Name=name) for name in self.style]
+        properties.getPropertyValue.side_effect = self.style.get
         self.context = Mock()
         self.context.getDocument.return_value = self.document
         self.controller = self.context.getDesktop().getActiveFrame().getController()
@@ -56,6 +60,7 @@ class WriterOpeningTest(unittest.TestCase):
         payload = json.loads(command.kwargs["input"])
         self.assertEqual(payload["document"], {
             "identity": hashlib.sha256(str(self.file).encode()).hexdigest(), "name": self.file.name})
+        self.assertEqual(payload["properties"], [["ZOTERO_PREF_1", "<data"]])
         self.assertNotIn(str(self.file.parent), repr(command))
         token = payload["token"]
 

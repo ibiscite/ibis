@@ -355,8 +355,8 @@ impl PickerSession {
         self.local_picker() && self.revision > self.closed_at
     }
 
-    pub(in crate::picker) fn document_format(&self) -> Option<&'static str> {
-        self.opening.document_format
+    pub(in crate::picker) fn document_format(&self) -> Option<String> {
+        self.opening.document_format.clone()
     }
 
     pub(in crate::picker) fn can_offer_document(&self) -> bool {

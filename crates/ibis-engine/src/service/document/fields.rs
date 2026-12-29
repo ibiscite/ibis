@@ -1943,6 +1943,15 @@ fn read_locator(entry: &Map<String, Value>) -> Option<Option<Locator>> {
 }
 
 impl Field {
+    /// The preferences text a document keeps in numbered properties.
+    pub fn joined_preferences(mut pieces: Vec<(String, String)>) -> Option<String> {
+        const PREF: &str = "ZOTERO_PREF_";
+        pieces.retain(|(name, _)| name.starts_with(PREF));
+        pieces.sort_by_key(|(name, _)| name[PREF.len()..].parse::<u32>().unwrap_or(u32::MAX));
+        let prefs: String = pieces.into_iter().map(|(_, value)| value).collect();
+        (!prefs.is_empty()).then_some(prefs)
+    }
+
     /// The CSL style a document is written in.
     pub fn document_style<'a>(
         app: FieldsApp,
