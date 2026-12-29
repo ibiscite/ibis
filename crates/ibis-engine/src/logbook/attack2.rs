@@ -461,3 +461,20 @@ probe!(two_temporary_refusals_do_not_hide_an_undo_forever, p, {
     p.undo(&id).unwrap();
     assert!(offered && p.read().is_empty());
 });
+
+probe!(a_child_added_while_undo_reads_the_drafts, p, {
+    let id = p.add(&["cedar"]);
+    fn child(path: &Path) {
+        let text = fs::read_to_string(path).unwrap();
+        fs::write(path, text + "@inbook{leaf,crossref={cedar}}\n").unwrap();
+    }
+    laws::when(&p.path.canonicalize().unwrap(), "asked", child);
+    p.keep_cedar(&id);
+    assert!(p.read().contains("@inbook{leaf"));
+});
+
+probe!(a_draft_named_like_a_mac_file_counts, p, {
+    let id = p.add(&["cedar"]);
+    p.draft("._draft.md", "[@cedar]");
+    p.keep_cedar(&id);
+});
