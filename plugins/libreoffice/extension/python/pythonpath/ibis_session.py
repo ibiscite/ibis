@@ -6,6 +6,7 @@ to read the document, place an empty field, write fields or take one out.
 Everything one command changes is one step in Edit › Undo."""
 
 from contextlib import nullcontext, suppress
+from hashlib import sha256
 from itertools import chain
 import json
 import os
@@ -18,8 +19,8 @@ import time
 import unohelper
 from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK, BUTTONS_YES_NO, DEFAULT_BUTTON_NO
 from com.sun.star.awt.MessageBoxType import INFOBOX, QUERYBOX
-from com.sun.star.document import XDocumentEventListener, XUndoManagerListener
-from ibis_writer import Writer, WriterError, seen
+from com.sun.star.document import XDocumentEventListener, XUndoAction, XUndoManagerListener
+from ibis_writer import BIBLIOGRAPHY, CITATION, NUMBERED, Writer, WriterError, remember, seen
 # Ibis writes this module when it builds the add-on: the words shown in Writer,
 # in the person's Ibis language (the rest come from `ibis`), and the `ibis`
 # that built it, the one program this add-on runs.
@@ -28,6 +29,10 @@ from ibis_build import IBIS, WORDS, MAX_FRAME
 # Ibis says something within this many seconds, or the command stops. While it
 # writes many citations it says how far it is.
 DEADLINE = 120
+# How long a save waits for Ibis to begin, and to finish. A list can wait for the
+# next save. A missed conversion leaves plain text in a Word file, so that one
+# gives a cold start and a long paper their time. A missing Ibis fails at once.
+SAVE_WAIT = {"save": (0.15, 1.25), "to-word": (5, 30)}
 
 
 # The Ibis that built this add-on, or a fixed install location if it moved.
@@ -67,6 +72,150 @@ def message_box(context, document, text, question=False):
 told = set()  # What each document's person was told, which once is enough for.
 
 
+# Only fingerprints, never a reference to the document or a copy of its text.
+listed = {}
+known_marks = {}  # Unlike the current list, this document's history survives Undo and Redo.
+
+
+def inventory(document):
+    lists = [name for name in document.getTextSections().getElementNames() if name.startswith(BIBLIOGRAPHY)]
+    if len(lists) != 1 or '"ibisText":' not in lists[0]:
+        return None
+    contents = document.getReferenceMarks()
+    marks = [name for name in contents.getElementNames() if name.startswith("ZOTERO_ITEM ")]
+    if any(not name.startswith(CITATION) or '"ibisStyle":' not in name for name in marks):
+        return None
+    held = ((name, contents.getByName(name)) for name in dict.fromkeys(marks))
+    places = tuple((sha256(code.encode()).digest(), story, note)
+                   for _, story, note, _, _, _, code in Writer(document).locations(held))
+    return sha256(lists[0].encode()).digest(), places
+
+
+class UndoList(unohelper.Base, XUndoAction):
+    """The next save must compare with the list Undo or Redo brought back."""
+
+    Title = ""
+
+    def __init__(self, uid, before, after):
+        self.uid, self.before, self.after = uid, before, after
+
+    def undo(self):
+        listed[self.uid] = self.before
+
+    def redo(self):
+        listed[self.uid] = self.after
+
+
+def remember_list(document, step=None):
+    """Take a baseline on opening and after a successful Ibis edit, never on typing."""
+    with suppress(Exception):
+        uid = document.RuntimeUID
+        before = listed.pop(uid, None)
+        current = inventory(document)
+        if step and current != before:
+            step.manager.addUndoAction(UndoList(uid, before, current))
+        if current:
+            known_marks.setdefault(uid, set()).update(mark for mark, _, _ in current[1])
+            if not step:
+                # The last save may have missed an update. Trust the codes on open,
+                # but verify the list on the first save. A removed number may now
+                # appear only in the list and a plain-text copy.
+                texts = remember(document)
+                sections = document.getTextSections()
+                name = next(name for name in sections.getElementNames() if name.startswith(BIBLIOGRAPHY))
+                for line in sections.getByName(name).getAnchor().String.splitlines():
+                    label = line.partition("\t")[0]
+                    if NUMBERED.fullmatch(label):
+                        texts.add(label)
+                current = (current[0], None)
+            listed[uid] = current
+            return True
+    return False
+
+
+def save_plan(snapshot, command):
+    """Only data crosses the thread boundary. A late answer can never change Writer."""
+    ready = threading.Event()
+    plan = None
+
+    def read():
+        ready.set()
+        return snapshot
+
+    def prepare():
+        nonlocal plan
+        writes = []
+        done, failed = run(None, command, read=read, write=lambda **edit: writes.append(edit))
+        if command == "save" and failed == "delayed":
+            plan = []
+        elif done and not failed and len(writes) <= 1:
+            plan = writes
+
+    worker = threading.Thread(target=prepare, daemon=True)
+    worker.start()
+    begin, finish = SAVE_WAIT[command]
+    worker.join(begin)
+    if ready.is_set():
+        worker.join(finish - begin)
+    if not worker.is_alive():
+        return plan
+
+
+def list_action(writer, before, current):
+    """Refresh, do nothing, or explain why the list must wait."""
+    if not current or current[0] != before[0]:
+        return "save-stale"
+    known = known_marks[writer.document.RuntimeUID]
+    if any(mark not in known for mark, _, _ in current[1]):
+        return "save-stale"
+    survey = writer.look_over()
+    if survey.concealed:
+        return "save-hidden"
+    if survey.copied:
+        return "copied"
+    if survey.word or writer.document.RecordChanges:
+        return "save-stale" if current != before else None
+    return "refresh" if current != before else None
+
+
+def update_list(document):
+    uid = document.RuntimeUID
+    before = listed.get(uid)
+    if not before or document.isReadonly():
+        return None
+    writer = Writer(document, live=True)
+    with writer.still():
+        current = inventory(document)
+        action = list_action(writer, before, current)
+        if action != "refresh":
+            return action
+        if save_fields(writer, "save", WORDS["step-refresh"]):
+            return "save-stale"
+        # An already correct list needs no write or Undo to confirm it.
+        if listed.get(uid) == before:
+            listed[uid] = current
+    return None
+
+
+def save_fields(writer, command, title):
+    """A save can ask for one write. Only apply it here, after a complete reply."""
+    plan = save_plan(writer.read(), command)
+    if plan is None:
+        return "failed"
+    if not plan:
+        return None
+    step = Step(writer.document, title)
+    if not step.alone:
+        return step.end("failed")
+    try:
+        writer.apply(**plan[0])
+        if command == "save":
+            remember_list(writer.document, step)
+    except Exception:
+        return step.end("failed")
+    return step.end(None)
+
+
 def once(document, key):
     """Whether this is the first time to say it about the document."""
     first = (document.RuntimeUID, key) not in told
@@ -98,6 +247,8 @@ class Front(unohelper.Base, XDocumentEventListener):
             self.opening = None
         if event.EventName == "OnUnload":
             seen.pop(document, None)
+            listed.pop(document, None)
+            known_marks.pop(document, None)
             told.difference_update({entry for entry in told if entry[0] == document})
 
     def disposing(self, _):
@@ -244,7 +395,8 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
     """The outcome, or the key or message that says what stopped the command.
     `moved` hears how much is written, out of how much; `asked` answers the
     questions a command from the menu may have."""
-    actions = {
+    planning = writer is None
+    actions = asked if planning else {
         "read": writer.read,
         "selected": writer.selected,
         "places": writer.places,
@@ -280,7 +432,7 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
         return None, "no-ibis"
 
     def wait():
-        timer = threading.Timer(DEADLINE, process.kill)
+        timer = threading.Timer(SAVE_WAIT[command][1] if planning else DEADLINE, process.kill)
         timer.daemon = True
         timer.start()
         return timer
@@ -306,14 +458,17 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
             retried = True
             messages = begin()
         for message in messages:
-            watchdog.cancel()  # The person may take their time with a question.
+            if not planning:
+                watchdog.cancel()  # The person may take their time with a question.
             if "moved" in message:
                 if moved is not None:
                     moved(*message["moved"])
             elif "action" in message:
-                if step is None and message["action"] in ("placeholder", "convert", "mark", "write"):
+                editing = message.pop("corrected", False)
+                if (not planning and step is None
+                        and message["action"] in ("placeholder", "convert", "mark", "write")):
                     # A late insert gets no actions and leaves Undo alone.
-                    step = Step(writer.document, title)
+                    step = Step(writer.document, WORDS["step-change"] if editing else title)
                     if command == "typed" and not step.alone:
                         failed = "failed"
                         break
@@ -327,7 +482,7 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
                 except Exception as error:
                     # UNO errors can quote the document; only their kind goes back.
                     reply = {"error": type(error).__name__}
-                if name in asked:
+                if not planning and name in asked:
                     writer.survey = None  # The document may be another by now.
                 send(process, reply)
             elif "failed" in message:
@@ -339,7 +494,8 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
             elif "done" in message:
                 done = {**message["done"], "corrected": message.get("corrected"), "told": message.get("told")}
                 break
-            watchdog = wait()
+            if not planning:
+                watchdog = wait()
         else:
             failed = "failed"
     except Exception:
@@ -349,6 +505,8 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
     finally:
         watchdog.cancel()
         if step:
+            if not failed:
+                remember_list(writer.document, step)
             failed = step.end(failed)
         if done and command == "insert":
             # Only now is the citation there to stay, and the picker may say so.
@@ -376,7 +534,7 @@ class Lent:
             if document.getUndoManager().isLocked():  # Undo is what puts the document back.
                 self.failed = "unfinished"
                 return
-            self.failed = run(self.writer, "to-word", title=self.writer.lending)[1]
+            self.failed = save_fields(self.writer, "to-word", self.writer.lending)
             if self.failed:
                 self.writer.give_back()  # Plain text in the file, and no half of it.
         except Exception:

@@ -3,10 +3,51 @@ use super::*;
 use crate::write::{self, WriteProblem, change};
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::write::Became;
+use ibis_os::atomic_file::AtomicFile;
+
+// The logbook names the project file. Only this window knows the source
+// libraries. Keep one fingerprint so reopening them can offer the same Undo.
+const PROJECT_UNDO: &str = "library-project-undo";
+
+fn receipt(engine: &crate::Engine, change: &Fingerprint) -> Option<Fingerprint> {
+    let libraries = engine.libraries().ok()?.libraries;
+    if libraries.is_empty() {
+        return None;
+    }
+    let ids: Vec<_> = libraries.into_iter().map(|info| info.id).collect();
+    Some(Fingerprint::of_bytes(&serde_json::to_vec(&(ids, change)).ok()?))
+}
 
 /// What Undo takes back, and the words for it, as the open library shows it.
 pub(super) fn offered(settings: &Path, engine: Option<&crate::Engine>, words: Words) -> Option<UndoOffer> {
+    let offer = newest(settings, engine)?;
+    Some(UndoOffer {
+        change: offer.change.clone(),
+        label: label(words, engine, &offer),
+    })
+}
+
+fn newest(settings: &Path, engine: Option<&crate::Engine>) -> Option<change::Offer> {
     let store = write::Proposals::beside(settings);
+    let mut offers = change::offers(&store);
+    // Only the last change may reach outside the open library. An ordinary
+    // addition to a library that doubles as a project never qualifies.
+    if let Some(last) = offers.last()
+        && matches!(last.step, change::Step::Named { .. })
+        && let Some(expected) = engine.and_then(|engine| receipt(engine, &last.change))
+        && crate::settings::read_regular_bytes(&settings.with_file_name(PROJECT_UNDO))
+            .is_ok_and(|saved| saved == expected.as_str().as_bytes())
+        && store.logbook().record(&last.change)?.change.action == "add-to-project"
+        && crate::settings::load(settings).cites().is_ok_and(|saved| {
+            saved
+                .device
+                .writings
+                .iter()
+                .any(|writing| writing.appends() && writing.bibliography.as_ref() == Some(&last.file))
+        })
+    {
+        return offers.pop();
+    }
     let open = engine.and_then(crate::Engine::add_library);
     let belongs = |offer: &change::Offer| match &offer.step {
         change::Step::Repair { .. } | change::Step::Carry { .. } => true,
@@ -15,11 +56,7 @@ pub(super) fn offered(settings: &Path, engine: Option<&crate::Engine>, words: Wo
         change::Step::Zotero { library, .. } => Some(library) == open.as_ref(),
         _ => Some(ibis_sources::library_id(&offer.file)) == open,
     };
-    let offer = change::offers(&store).into_iter().rfind(belongs)?;
-    Some(UndoOffer {
-        change: offer.change.clone(),
-        label: label(words, engine, &offer),
-    })
+    offers.into_iter().rfind(belongs)
 }
 
 fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) -> String {
@@ -163,6 +200,13 @@ impl Work {
         })
     }
 
+    pub(in crate::home) fn remember_project(&self, change: &Fingerprint) {
+        if let Some(mark) = receipt(&self.engine, change) {
+            let path = self.settings.with_file_name(PROJECT_UNDO);
+            let _ = AtomicFile::new(&path, mark.as_str().as_bytes()).and_then(AtomicFile::replace);
+        }
+    }
+
     /// The Undo of the change just made.
     pub(in crate::home) fn undoable(&self, change: &Fingerprint) -> Option<UndoOffer> {
         let offer = change::offer(&write::Proposals::beside(&self.settings), change)?;
@@ -173,19 +217,9 @@ impl Work {
     }
 
     fn take_back(&self, change: &Fingerprint) -> Result<HomeResult, String> {
-        // Only the newest: an older one may stand on what a newer one wrote.
-        let store = write::Proposals::beside(&self.settings);
-        let newest = offered(&self.settings, Some(&self.engine), self.words);
-        // A project's file is not the open library, so its own newest counts.
-        let project = |offer: &change::Offer| {
-            matches!(offer.step, change::Step::Add | change::Step::Named { .. })
-                && change::offers(&store)
-                    .into_iter()
-                    .rfind(|other| other.file == offer.file)
-                    .is_some_and(|newest| newest.change == offer.change)
-        };
-        let offer = change::offer(&store, change)
-            .filter(|offer| newest.is_some_and(|newest| newest.change == *change) || project(offer))
+        // Recheck the same offer a fresh Library view would show.
+        let offer = newest(&self.settings, Some(&self.engine))
+            .filter(|offer| offer.change == *change)
             .ok_or_else(|| self.words.error(stale()))?;
         let left = self
             .engine

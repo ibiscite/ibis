@@ -55,6 +55,8 @@ export default {
   "reply": "Writer automation ended without a reply.",
   "restore-edited": "You changed a citation or the bibliography by hand, so Ibis left it as it is. Replace your changes with what Ibis writes?",
   "save-for-word": "Save a Copy for Word…",
+  "save-hidden": "A citation is hidden or marked for deletion. Ibis left the citations and bibliography unchanged. Show the hidden text or accept or reject the deletion, then choose Update Citations.",
+  "save-stale": "Ibis couldn’t update the citations and bibliography when you saved. The numbers may be out of date. Choose Update Citations to check them.",
   "selection": "Put the cursor in the main text or a footnote, then try again.",
   "start": "The private LibreOffice instance didn’t start.",
   "step-bibliography": "Add Bibliography",

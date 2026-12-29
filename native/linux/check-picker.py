@@ -1361,7 +1361,10 @@ class LibraryPage:
         tab_until(field, name)
         key("ctrl+a")
         type_text(text) if text else key("BackSpace")
-        wait(lambda: field.queryText().getText(0, -1) == text, f"{name} did not take the typed text")
+        try:
+            wait(lambda: field.queryText().getText(0, -1) == text, "")
+        except AssertionError:
+            raise AssertionError(f"{name} did not take the typed text: it holds {field.queryText().getText(0, -1)!r}") from None
 
     def pick(self, file, title=say("home-local-import")):
         if title == say("home-attach-pdf"):
@@ -1524,6 +1527,10 @@ class LibraryPage:
 
     def library_again(self):
         output("xdotool", "windowactivate", "--sync", self.xid)
+        # The old library stays, with its search, until the engine has opened the new one. That
+        # clears Search, and words typed before then with it.
+        wait(lambda: self.field(say("picker-search-label")).queryText().getText(0, -1) == "",
+             "the Library did not follow the picker to its new library")
 
     def command(self, words):
         key("ctrl+k")

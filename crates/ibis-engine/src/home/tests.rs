@@ -223,6 +223,9 @@ fn a_change_waits_on_a_card_for_the_project_and_the_yes_and_can_be_undone() {
     assert_eq!(words(&fixture)[0].id, ability.id);
 
     let item = fixture.rows().rows[0].item.clone();
+    let mut reopened = Fixture::new();
+    reopened.settings = fixture.settings.clone();
+    reopened.library = fixture.library.clone();
     let mut run = |work| {
         let settings = fixture.settings.clone();
         let engine = move || Ok(Fixture::engine()?.with_online_settings(settings));
@@ -277,9 +280,61 @@ fn a_change_waits_on_a_card_for_the_project_and_the_yes_and_can_be_undone() {
     assert!(fs::read_to_string(&files[1]).unwrap().contains(&shown.details[0]));
     assert_eq!(fs::read_to_string(&files[0]).unwrap(), "% Invented\n");
     assert!(run(answer(&second, press())).is_err(), "one yes made two changes");
+    // The Library refresh and a new window both get Undo from the browse reply.
+    assert_eq!(reopened.rows().undo, Some(undo.clone()));
+    let mut other = Fixture::new();
+    other.settings = reopened.settings.clone();
+    assert!(other.rows().undo.is_none(), "another library with the same works");
     let change = HomeLibraryChange::Undo { change: undo.change };
+    assert!(
+        other
+            .run(HomeWork::LibraryChange { change: change.clone() })
+            .result
+            .is_none()
+    );
+    let mut disabled = saved.clone();
+    disabled["writings"][2]["append_to_bibliography"] = false.into();
+    fs::write(&reopened.settings, disabled.to_string()).unwrap();
+    assert!(reopened.rows().undo.is_none());
+    assert!(run(HomeWork::LibraryChange { change: change.clone() }).is_err());
+    fs::write(&reopened.settings, saved.to_string()).unwrap();
     assert!(run(HomeWork::LibraryChange { change }).is_ok());
+    assert!(reopened.rows().undo.is_none());
     assert_eq!(fs::read_to_string(&files[1]).unwrap(), "% Invented\n");
+}
+
+#[test]
+fn library_undo_does_not_pick_up_a_project_addition_from_the_command_line() {
+    let mut fixture = Fixture::new();
+    let project = fixture.path("draft.bib");
+    fs::write(&project, "% Invented\n").unwrap();
+    let saved = serde_json::json!({
+        "schema_version": 2, "online_actions": false,
+        "writings": [{"name":"Thesis","format":"pandoc","bibliography":project}]
+    });
+    fs::write(&fixture.settings, saved.to_string()).unwrap();
+    let engine = Fixture::engine()
+        .unwrap()
+        .with_online_settings(fixture.settings.clone());
+    let cancel = Cancellation::default();
+    engine.open_file(&fixture.library, &cancel).unwrap();
+    let add = |yes| {
+        let request = AbilityRequest {
+            project: Some("Thesis".into()),
+            items: vec![ItemSelector::Key("lantern2026".into())],
+            yes,
+            ..AbilityRequest::of("add-to-project")
+        };
+        let AbilityAnswer::Change(change) = engine.ability(&request, Language::English, &cancel).unwrap().value else {
+            panic!("no proposal");
+        };
+        change
+    };
+    let made = add(add(None).yes).made.unwrap();
+    assert!(fixture.rows().undo.is_none());
+    let change = HomeLibraryChange::Undo { change: made };
+    assert!(fixture.run(HomeWork::LibraryChange { change }).result.is_none());
+    assert!(fs::read_to_string(project).unwrap().contains("lantern2026"));
 }
 
 #[test]
@@ -2185,7 +2240,7 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
 
     let mut fixture = Fixture::new();
     let refs = fixture.path("refs.bib");
-    fs::write(&refs, "").unwrap();
+    fs::write(&refs, "@inbook{leaf,title={Leaves},crossref={fen2024bridges}}\n").unwrap();
     fs::write(
         &fixture.library,
         format!("{LIBRARY}@book{{bridges2024, author={{Fen, Tavi}}, title={{Invented Bridges}}, year={{2024}}}}\n"),
@@ -2197,6 +2252,10 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
         "\\cite{vale2026lantern,fen2024bridges}, \\cite{vale2026lantern}.\n\\bibliography{refs}\n",
     )
     .unwrap();
+    // A missing parent leaves only one safe addition.
+    let linked = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    assert!(linked.batch.is_none());
+    fs::write(&refs, "").unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path });
     let batch = report.batch.unwrap();
     let Target::Add { entries, .. } = fixture.target(&batch) else {

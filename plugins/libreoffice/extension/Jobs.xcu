@@ -20,6 +20,9 @@
     <node oor:name="OnSaveFailed" oor:op="fuse">
       <node oor:name="JobList"><node oor:name="org.ibiscite.ibis" oor:op="replace"/></node>
     </node>
+    <node oor:name="OnSaveAs" oor:op="fuse">
+      <node oor:name="JobList"><node oor:name="org.ibiscite.ibis" oor:op="replace"/></node>
+    </node>
     <node oor:name="OnSaveAsDone" oor:op="fuse">
       <node oor:name="JobList"><node oor:name="org.ibiscite.ibis" oor:op="replace"/></node>
     </node>
