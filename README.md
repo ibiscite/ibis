@@ -138,6 +138,13 @@ adding permission in the same settings pane. For setup details, follow the
 Set up Ibis for me: https://ibiscite.org/setup
 ```
 
+## Citing Ibis
+
+If you used Ibis in your research, choose **Cite this repository** on
+[GitHub](https://github.com/ibiscite/ibis) or use [CITATION.cff](CITATION.cff).
+Credit **Ibis contributors** and include the version you used. For a Nightly
+build, link to its commit so readers can find the code after the download changes.
+
 ## Help and feedback
 
 Bug reports and feature requests are welcome through the [GitHub issue forms](https://github.com/ibiscite/ibis/issues/new/choose).
