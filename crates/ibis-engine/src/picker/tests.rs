@@ -5087,14 +5087,75 @@ fn add_behind_a_search_stages_only_the_new_match() {
     }
     let shown = picker.state(&engine).revision;
     act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
-    let drawn = act(&mut picker, &engine, json!({"intent":"add","shown":shown}));
-    assert!(!drawn.citation[0].added, "nobody had seen the match");
-    let added = act(&mut picker, &engine, json!({"intent":"add","shown":drawn.revision}));
+    let added = act(&mut picker, &engine, json!({"intent":"add","shown":shown}));
     assert_eq!(added.citation.len(), 1);
     assert!(added.citation[0].added);
     assert_eq!(added.citation[0].row.id, ids(&engine).1);
     let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
     assert!(palette.screen.add_key.is_none());
+}
+
+#[test]
+fn shift_return_ahead_of_the_screen_adds_the_one_clear_match_or_says_so() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"garden","title":"Lantern gardens","author":[{"family":"Vale"}],"type":"book"}),
+        json!({"id":"maps","title":"Maps of islands","author":[{"family":"Vale"}],"type":"book"}),
+        json!({"id":"clouds","title":"Clockwork clouds","type":"book"}),
+    ]);
+    let said = |state: &PickerState| {
+        let text = state
+            .screen
+            .notice
+            .as_ref()
+            .map(|notice| crate::catalogue::unmarked(&notice.text));
+        text.filter(|text| text.starts_with("Not added"))
+    };
+    let missed = Some("Not added because not shown yet: Vale".to_owned());
+    for loading in [false, true] {
+        let mut picker = PickerSession::default();
+        let mut opening = ready_library();
+        if loading {
+            opening.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
+        }
+        let empty = picker.open(&engine, opening, scope("apa"), vec![], Language::English, None);
+        // Every key names the empty screen. The first words find two, and Down meant neither.
+        typed(&mut picker, &engine, "Vale");
+        act(
+            &mut picker,
+            &engine,
+            json!({"intent":"move","step":1,"shown":empty.revision}),
+        );
+        act(&mut picker, &engine, json!({"intent":"add","shown":empty.revision}));
+        typed(&mut picker, &engine, "Clockwork clouds");
+        let mut state = act(&mut picker, &engine, json!({"intent":"add","shown":empty.revision}));
+        if loading {
+            assert!(state.citation.iter().all(|entry| !entry.added));
+            state = picker.complete_library(&engine, ready_library(), None);
+        }
+        assert!(state.query.is_empty());
+        assert_eq!(state.citation.len(), 1);
+        assert_eq!(
+            (state.citation[0].added, &*state.citation[0].row.title),
+            (true, "Clockwork clouds")
+        );
+        assert_eq!(said(&state), missed);
+        // Return waits for the screen with the citation on it.
+        let early = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"enter","shown":empty.revision,"run_action":false}),
+        );
+        assert!(early.deliver.is_none());
+        // It leaves the line once either paper it could mean is there.
+        let vale = typed(&mut picker, &engine, "Vale");
+        assert_eq!(said(&vale), missed);
+        let done = act(&mut picker, &engine, json!({"intent":"add","shown":vale.revision}));
+        assert_eq!((done.citation.len(), said(&done)), (2, None));
+        // An up-to-date screen that found nothing needs no such words.
+        let none = typed(&mut picker, &engine, "zzz");
+        let none = act(&mut picker, &engine, json!({"intent":"add","shown":none.revision}));
+        assert_eq!(said(&none), None);
+    }
 }
 
 #[test]
