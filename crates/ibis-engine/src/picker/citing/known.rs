@@ -964,7 +964,7 @@ pub(in crate::picker) fn clue(engine: &Engine, fact: &Fact, language: Language, 
             crate::picker::row(snapshot.get(&pdf.existing?.id)?, language, Default::default())
         }
         Fact::Online(id, value, _) => {
-            return Some(report(engine, *id, value, cancel).unwrap_or_else(|error| {
+            return Some(report(engine, *id, value, language, cancel).unwrap_or_else(|error| {
                 Hint::Message(crate::catalogue::error(&error, crate::catalogue::Audience::App))
             }));
         }
@@ -987,7 +987,13 @@ pub(in crate::picker) fn clue(engine: &Engine, fact: &Fact, language: Language, 
     Some(Hint::Found(Box::new(row)))
 }
 
-fn report(engine: &Engine, id: PickerActionId, value: &str, cancel: &Cancellation) -> Result<Hint, EngineError> {
+fn report(
+    engine: &Engine,
+    id: PickerActionId,
+    value: &str,
+    language: Language,
+    cancel: &Cancellation,
+) -> Result<Hint, EngineError> {
     use crate::online;
     use PickerActionId::*;
     let request = online::CheckOnlineRequest {
@@ -1022,15 +1028,16 @@ fn report(engine: &Engine, id: PickerActionId, value: &str, cancel: &Cancellatio
             (result.text, link)
         }
         ArchiveLink | SaveArchiveLink => {
-            let result = online::archive(
-                engine,
-                online::ArchiveRequest {
-                    url: value.into(),
-                    save: id == SaveArchiveLink,
-                },
-                cancel,
-            )?;
-            (result.text, result.data.snapshot_url)
+            use crate::abilities::{self, Answer, Origin};
+            let ability = abilities::for_link().ok_or_else(online::input)?;
+            let mut link = crate::request::AbilityRequest::link(ability, value.into());
+            // Only Press::Publish on this exact URL becomes the save command.
+            link.publish = id == SaveArchiveLink;
+            let Answer::Open { text, uri, .. } = engine.run_ability(&link, language, Origin::Command, cancel)?.value
+            else {
+                return Err(online::input());
+            };
+            (Some(text), uri)
         }
         _ => return Err(online::input()),
     };
