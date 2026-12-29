@@ -83,7 +83,7 @@ function insertThree(writer, style, page) {
   writer("insert", "--at", "3", "--key", "vale2024", "--page", page);
 }
 
-const clean = { written: 0, changed: [], kept: [] };
+const clean = { written: 0, kept: [] };
 
 for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", true]]) {
   test(`headless Writer round trip with ${style}`, { skip: !office && "LibreOffice with Python UNO is absent" }, async (t) => {

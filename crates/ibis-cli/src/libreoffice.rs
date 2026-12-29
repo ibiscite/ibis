@@ -6,14 +6,12 @@
 //! open document, answering bounded engine frames on this command's
 //! standard input. The `setup` command hands the
 //! file to LibreOffice, which asks the person.
-use crate::word::{
-    Libraries,
-    document::{self, Command as Edit, Document, Problem, Snapshot},
-};
+use crate::word::Libraries;
 use crate::{Defaults, Failure};
 use clap::{ArgMatches, Command};
 use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
 use ibis_engine::libreoffice::{State, Status, status};
+use ibis_engine::word::{self as document, Command as Edit, Document, Look, Problem, Snapshot};
 use ibis_engine::{
     Cancellation, CitationPlace, DocumentOptions, Engine, FieldsApp, MoveStep, WordInsertion, citation_spaces,
     libreoffice, protocol,
@@ -162,14 +160,14 @@ fn change(
         return writer.restyle(engine, &mut moved);
     }
     let libraries = Libraries::new(engine, matches, defaults);
-    let mut fields = |request: &ibis_engine::FieldsRequest| {
+    let mut fields = |request: &ibis_engine::FieldsRequest, options| {
         let mut request = request.clone();
         if name == "restore" {
             for field in &mut request.fields {
                 field.set = field.corrected().then_some(ibis_engine::FieldSet::Restore);
             }
         }
-        libraries.fields(&request, &mut moved).map_err(|_| Problem::Engine)
+        libraries.fields(&request, options, &mut moved)
     };
     let mut style = None;
     let command = match name {
@@ -217,14 +215,8 @@ fn change(
         "refresh" | "restore" => Edit::Refresh,
         _ => return Err(Problem::Word(None)),
     };
-    document::run_in(
-        writer,
-        FieldsApp::Libreoffice,
-        command,
-        style.as_deref(),
-        false,
-        &mut fields,
-    )
+    let look = Look::new(style.as_deref(), false);
+    document::run(writer, FieldsApp::Libreoffice, command, &look, &mut fields)
 }
 
 /// Whether the add-on closed the Undo step with the citation in it, if it says.
@@ -331,14 +323,19 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
         }))?;
         let chosen: Selection = serde_json::from_value(answer).map_err(|_| Problem::Word(None))?;
         if chosen == shown && !new {
-            return Ok(document::Outcome::nothing());
+            return Ok(document::Outcome::default());
         }
         let (_, style) = styles.get(chosen.style).ok_or(Problem::Word(None))?;
         let (_, language) = languages.get(chosen.language).ok_or(Problem::Word(None))?;
-        let options = DocumentOptions {
-            include_url: chosen.include_url,
-            journal_abbreviations: chosen.journal_abbreviations,
-            delay_updates: chosen.delay_updates,
+        let look = Look {
+            style: Some(style.clone()),
+            restyle: true,
+            locale: (chosen.language != shown.language).then(|| language.clone()),
+            options: Some(document::Options {
+                include_url: Some(chosen.include_url),
+                journal_abbreviations: Some(chosen.journal_abbreviations),
+                delay_updates: Some(chosen.delay_updates),
+            }),
         };
         // Wait until Apply to turn fields pasted from Word into Writer marks.
         let pasted = snapshot
@@ -349,11 +346,9 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
         if pasted {
             document::carry(self, app)?;
         }
-        document::run_in(self, app, Edit::Refresh, Some(style), true, &mut |request| {
-            let mut request = request.clone();
-            request.locale = (chosen.language != shown.language).then(|| language.clone());
+        document::run(self, app, Edit::Refresh, &look, &mut |request, options| {
             engine
-                .document_fields_with_options(&request, Some(options), &Cancellation::default(), moved)
+                .document_fields_with_options(request, options, &Cancellation::default(), moved)
                 .map_err(|_| Problem::Engine)
         })
     }
@@ -368,7 +363,7 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
             ErrorCode::BadInput => Problem::Refused("unreadable-field".into()),
             _ => Problem::Engine,
         })?;
-        Ok(document::Outcome::nothing())
+        Ok(document::Outcome::default())
     }
 
     fn ask(&mut self, request: Value) -> Result<Value, Problem> {
