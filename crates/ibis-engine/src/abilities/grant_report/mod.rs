@@ -19,6 +19,12 @@ pub(super) static ABILITY: Ability = Ability {
     id: "grant-report",
     docs: "Papers that name a grant and are missing from a report on it.",
     help: include_str!("help.md"),
+    after_help: Some(
+        "Crossref lists the papers that name the award number. Ibis looks for each in the report by DOI,\n\
+         by title and among the references it cites, on this computer. Crossref gets the\n\
+         number, and the funder’s DOI if you add it.\n\n\
+         Example:\n  ibis grant-report report.docx --grant \"AB-42 funder:10.13039/501100001659\"",
+    ),
     reads: Reads::AnyLibrary,
     takes: &[Takes::Document],
     asks: &[Question {

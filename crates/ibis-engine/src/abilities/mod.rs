@@ -34,6 +34,8 @@ pub struct Ability {
     pub docs: &'static str,
     /// Its section in the command line's guide, as Markdown.
     pub help: &'static str,
+    /// Extra instructions and an example after the command's options.
+    pub after_help: Option<&'static str>,
     pub reads: Reads,
     pub takes: &'static [Takes],
     /// What else it has to be told: an option of the command, a line of the window's form.
@@ -387,7 +389,11 @@ impl Engine {
         let takes = |what| ability.takes.contains(&what);
         if takes(Takes::Project) != request.project.is_some()
             || takes(Takes::Works) == request.items.is_empty()
-            || takes(Takes::Document) != request.document.as_ref().is_some_and(|path| path.is_absolute())
+            || takes(Takes::Document) != request.document.is_some()
+            || request
+                .document
+                .as_ref()
+                .is_some_and(|path| !path.is_absolute() || request.yes.is_some() || app.is_some())
             || !request
                 .answers
                 .keys()

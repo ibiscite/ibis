@@ -1926,6 +1926,16 @@ fn run_method<R: BufRead>(
             code => human::code_sentence(code),
         },
     )?;
+    // A report command's JSON is the report itself, without the ability protocol's tag and metadata.
+    if matches.get_flag("json")
+        && let Response::Engine(Reply::Ability(answer)) = result.data
+    {
+        let data = match answer.value {
+            ability::AbilityAnswer::Report(report) => Response::Local(Value::Object(report)),
+            _ => Response::Engine(Reply::Ability(answer)),
+        };
+        return Ok(Execution::Result(DispatchResult { data, ..result }, None));
+    }
     if method == Method::Styles && args.get_flag("locales") && !matches.get_flag("json") {
         return Ok(Execution::Result(human::locale_list(result), None));
     }
