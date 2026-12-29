@@ -389,6 +389,7 @@ impl Work {
             }
             _ => None,
         };
+        let cites_more = links.as_ref().is_some_and(|links| links.cites_more);
         let mut caveat = (!read.complete).then(|| self.words.get("home-incomplete-check"));
         if read.complete
             && let Some(links) = links
@@ -512,6 +513,9 @@ impl Work {
         if let Some(set) = set {
             let file = set.file_name().unwrap_or_default().to_string_lossy();
             notes.push(self.words.with("home-compared-set", &[("file", &file)]));
+        }
+        if cites_more {
+            notes.push(self.words.get("check-nocite-left"));
         }
         if let Some(caveat) = caveat {
             notes.push(caveat);

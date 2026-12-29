@@ -261,6 +261,6 @@ impl Picker {
     }
 
     pub(super) fn paste_ready(&self) -> bool {
-        self.delivery.available() && self.delivery.focus.captured()
+        crate::demo_window::current().is_some() || self.delivery.available() && self.delivery.focus.captured()
     }
 }

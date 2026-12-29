@@ -833,6 +833,7 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
             &["path"]
         }
         Method::Share | Method::ExportBib => &["destination", "document"],
+        Method::Upload => return absolute_fields(&mut params["pack"], &["document"]),
         Method::RetractionCheck | Method::DeadLinkCheck | Method::OpenAccess
             if params["target"]["scope"] == "manuscript" =>
         {

@@ -1479,7 +1479,7 @@ pub struct HelpItem {
 pub enum HelpCommand {
     /// The Welcome window, to learn the basics again.
     Welcome,
-    /// The Demo window (Mac).
+    /// The Demo window, to show Ibis to others.
     Demo,
     /// Every key: GNOME's shortcuts window (Ctrl+?), Settings > Shortcuts on
     /// the Mac and Windows, where each key can also be changed.
@@ -1507,10 +1507,10 @@ pub fn help(platform: Platform) -> Vec<HelpItem> {
         label,
         group_start,
     };
-    let mut items = vec![item(Welcome, "onboarding-title", false)];
-    if matches!(platform, Platform::MacOS) {
-        items.push(item(Demo, crate::demo::demo(system).title, false));
-    }
+    let mut items = vec![
+        item(Welcome, "onboarding-title", false),
+        item(Demo, crate::demo::demo(system).title, false),
+    ];
     items.extend([
         item(KeyboardShortcuts, "app-tray-shortcuts", false),
         item(
