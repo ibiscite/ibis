@@ -283,7 +283,7 @@ fn writes(work: &HomeWork) -> bool {
         | PrepareShare { .. }
         | AcknowledgeShare { .. }
         | Answered { .. }
-        | ReadingWeek {}
+        | Ability { .. }
         | CheckLibrary {} => false,
     }
 }
@@ -844,8 +844,14 @@ impl Work {
             return self.check(self.document(path)?, false);
         }
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
-        // A library switch must never turn a local highlights request into an online read.
-        if matches!(work, ReadingWeek {}) && !matches!(source, Some(settings::LibrarySetting::Zotero(_))) {
+        // A library switch must never turn a request for the local Zotero into an online read.
+        if let Ability { id } = &work
+            && !crate::abilities::find(id).is_some_and(|ability| {
+                ability
+                    .reads
+                    .allows(matches!(source, Some(settings::LibrarySetting::Zotero(_))))
+            })
+        {
             return Err(self.words.get("home-report-changed"));
         }
         // Save must protect the library used for this preview even if Settings changes.
@@ -928,7 +934,11 @@ impl Work {
             *items = self.listed()?;
         }
         match work {
-            ReadingWeek {} => self.reading_week(),
+            Ability { id } => {
+                let shown = self.engine.ability(&id, self.words.0, &self.cancel);
+                let rows = shown.map_err(|error| self.words.error(error))?.value;
+                Ok(HomeResult::Rows { rows })
+            }
             LibraryChange { change } => self.change_library(change),
             Card { revision, act, typed } => self.answer_card(revision, act, &typed),
             ChooseDocument { path } => Ok(HomeResult::Document {

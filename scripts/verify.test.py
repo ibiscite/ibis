@@ -115,7 +115,7 @@ class Selection(unittest.TestCase):
 
         for path in ("plugins/libreoffice/writer_live.test.mjs", "plugins/libreoffice/writer_live_test.py",
                      "plugins/libreoffice/extension/python/ibis.py", "crates/ibis-cli/tests/plugins.rs",
-                     "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-cli/src/word/document.rs",
+                     "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-engine/src/word/steps.rs",
                      "crates/ibis-engine/src/libreoffice.rs", "crates/ibis-engine/src/service/document/fields.rs",
                      "crates/ibis-engine/src/protocol.rs", "crates/ibis-csl/src/lib.rs",
                      "crates/ibis-core/src/citable.rs", "crates/ibis-core/src/citable/text.rs",

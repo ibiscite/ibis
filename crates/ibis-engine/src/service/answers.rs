@@ -4,13 +4,14 @@ use super::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest,
-    PlacementResult, ProjectResult, QuoteResult, ReadResult, ReadingWeekResult, ReferenceSetRequest,
-    ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, UploadResult,
-    ZoteroLinkResult, error, health, plain_title, plan_placement,
+    PlacementResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply,
+    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, UploadResult, ZoteroLinkResult, error,
+    health, plain_title, plan_placement,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
 use crate::request::*;
+use ibis_core::contract::ability::ShownRows;
 use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, ExitCode};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -272,14 +273,9 @@ pub(crate) fn outline(engine: &Engine, request: OutlineRequest, cancel: &Cancell
     checked(engine.outline(&request, cancel)?, ExitCode::Ok)
 }
 
-pub(crate) fn reading_week(engine: &Engine, _: OutputsRequest, cancel: &Cancellation) -> Checked<ReadingWeekResult> {
-    // A daemon may still have the papers it opened for an earlier command.
-    // Check Zotero's revision even when the reference list itself is unchanged.
-    if engine.state()?.libraries.values().any(|info| info.zotero.is_some()) {
-        let prepared = engine.prepare_zotero_reload(false, None, None, cancel)?;
-        engine.accept_zotero_reload(prepared)?;
-    }
-    checked(engine.reading_week(cancel)?, ExitCode::Ok)
+pub(crate) fn ability(engine: &Engine, request: AbilityRequest, cancel: &Cancellation) -> Checked<ShownRows> {
+    let shown = engine.ability(&request.id, crate::catalogue::language(), cancel)?;
+    checked(shown, ExitCode::Ok)
 }
 
 pub(crate) fn highlights(

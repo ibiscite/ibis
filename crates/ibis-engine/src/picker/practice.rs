@@ -52,7 +52,6 @@ impl PickerPractice {
                     shown: None,
                     variant: DeliveryVariant::Primary,
                     copy: false,
-                    seen: None,
                     clicked: Some(item),
                     page: None,
                     run_action: true,

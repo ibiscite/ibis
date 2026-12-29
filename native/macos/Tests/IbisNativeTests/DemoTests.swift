@@ -99,7 +99,7 @@ final class DemoTests: XCTestCase {
         }
         XCTAssertEqual(visited, document.stops)
         XCTAssertEqual(visited.count, demo.talk.count)
-        XCTAssertEqual(visited[1], .live(.latex), "The talk opens on a sentence finished live")
+        XCTAssertEqual(visited[1], .live(.markdown), "The talk opens on a sentence finished live")
         XCTAssertEqual(visited[2], .slide(.explainer(0)), "then how it worked")
         XCTAssertTrue(visited.contains(.slide(.outro)))
         while document.canGoBack { document.back() }

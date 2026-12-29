@@ -45,6 +45,8 @@ pub(super) struct Run<'a, R> {
     pub out: out::Out,
     pub cancel: &'a Cancellation,
     pub method: Method,
+    /// The command's own name, which names an ability.
+    pub command: &'a str,
 }
 
 /// What a command does next.
@@ -64,6 +66,7 @@ pub(super) fn declare(method: Method, subcommand: Command) -> Option<Command> {
         | Method::Clues
         | Method::Typed
         | Method::Choices
+        | Method::Ability
         | Method::ExportBib
         | Method::RetractionCheck
         | Method::DeadLinkCheck
@@ -88,7 +91,7 @@ pub(super) fn declare(method: Method, subcommand: Command) -> Option<Command> {
         Method::ReferenceSet => documents::declare_reference_set(subcommand),
         Method::Entry => reading::declare_entry(subcommand),
         Method::Outline | Method::IndexPdfs => reading::declare_outline(subcommand),
-        Method::IndexStatus | Method::ReadingWeek => subcommand,
+        Method::IndexStatus => subcommand,
         Method::Highlights => reading::declare_highlights(method, subcommand),
         Method::Read => reading::declare_read(method, subcommand),
         Method::FindIn => reading::declare_find_in(subcommand),
@@ -149,7 +152,8 @@ pub(super) fn run<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         Method::AddLookup => online::add_lookup(run),
         Method::UndoLookup => online::undo_lookup(run),
         Method::Styles => styles::styles(run),
-        Method::Outputs | Method::IndexStatus | Method::ReadingWeek => Ok(Step::Ask(json!({}))),
+        Method::Outputs | Method::IndexStatus => Ok(Step::Ask(json!({}))),
+        Method::Ability => Ok(Step::Ask(json!({"id": run.command}))),
         Method::Schema => developer::schema(run),
         Method::Call => developer::call(run),
     }

@@ -431,7 +431,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `index-status` | — |
 | `quote` | `quote` |
 | `highlights` | `highlights` |
-| `reading-week` | — |
+| `ability` | — |
 | `page-image` | `page_image` |
 | `pack` | — |
 | `export-bib` | — |
@@ -783,8 +783,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--style STYLE` | The CSL style for each highlight's citation. Omitted uses APA. |
 | `--from N` | Where to start, as `next` in an earlier answer gave it. Omitted, the first. |
 
-**`ibis reading-week`**: Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark
-
 **`ibis page-image`**: One page of a PDF attachment `attachments` listed, drawn as a PNG in base64
 
 | Option | Does |
@@ -850,6 +848,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `METHOD` | The public action to run, as listed by ibis doctor --json |
 | `--params JSON` | The method's parameters as one JSON object |
 | `--stdin` | Read method parameters from stdin |
+
+**`ibis reading-week`**: Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark.
 
 **`ibis serve`**: Serve JSON-RPC to other programs over stdio
 
@@ -1119,6 +1119,20 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | Option | Does |
 | --- | --- |
 | `COMMAND` | The command to explain, such as cite |
+
+#### About `ibis reading-week`
+
+`ibis reading-week --zotero` lists PDF highlights and underlines created in
+the past seven days across the selected local Zotero libraries. Leave out
+`--zotero` to use the app's library selection. Each line gives the paper with
+its printed page, library and UTC time, then the marked words, the comment and a
+link to that annotation in Zotero. Group libraries can include other readers' marks.
+
+The same list opens from the Library menu. It uses the local highlight
+inventory, skips missing or invalid creation times and ignores later edits
+when dating a mark. It shows the newest 100 entries that fit. In `--json`,
+`notice` says that marks were left out, `item` identifies the library and paper,
+and `facts` holds the kind, page and UTC time.
 <!-- End of generated options. -->
 
 ## Output for scripts and agents
@@ -2225,20 +2239,6 @@ In `--json`, `zotero_uri` opens the attachment in Zotero at the highlight, and
 `highlights` tool, only once "Read your highlights and comments" is on for the
 app in Settings. It is off by default and needed as well as the library's
 Read files permission.
-
-### A week of reading
-
-`ibis reading-week --zotero` lists PDF highlights and underlines created in
-the past seven days across the selected local Zotero libraries. Leave out
-`--zotero` to use the app's library selection. Each line gives the UTC time,
-paper, printed page when known, marked words, comment and a link to that
-annotation in Zotero. Group libraries can include other readers' marks.
-
-The same list opens from the Library menu. It uses the local highlight
-inventory, skips missing or invalid creation times and ignores later edits
-when dating a mark. It shows the newest 100 entries that fit. In `--json`,
-`truncated` signals omitted marks and each `item` identifies its library and
-paper. There is no corresponding AI tool.
 
 ### A pack of references
 

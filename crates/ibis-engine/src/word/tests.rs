@@ -1,9 +1,14 @@
 #![allow(clippy::unwrap_used)]
 
+use super::snapshot::*;
+use super::steps::{answered, store};
 use super::*;
-use ibis_core::contract::{Locator, LocatorTerm};
-use ibis_engine::request::ItemSelector;
-use ibis_engine::{Cancellation, Engine};
+use crate::request::ItemSelector;
+use crate::{
+    Cancellation, CitationPlace, DocumentOptions, Engine, Field, FieldCite, FieldEdit, FieldIndent, FieldSet,
+    FieldsAnswer, FieldsApp, FieldsRequest, FieldsResult, MoveStep, WordInsertion as Insertion,
+};
+use ibis_core::contract::{DisplayRun, Locator, LocatorTerm, Script};
 use std::path::Path;
 
 /// A stand-in for Word: fields written in place, each in the text or alone in
@@ -296,10 +301,20 @@ fn engine() -> Engine {
     engine
 }
 
-fn ask(engine: &Engine) -> impl FnMut(&FieldsRequest) -> Result<FieldsResult, Problem> + '_ {
-    |request| {
+fn run(
+    document: &mut dyn Document,
+    command: Command,
+    style: Option<&str>,
+    restyle: bool,
+    fields: &mut Fields<'_>,
+) -> Result<Outcome, Problem> {
+    super::run(document, FieldsApp::Word, command, &Look::new(style, restyle), fields)
+}
+
+fn ask(engine: &Engine) -> impl FnMut(&FieldsRequest, Option<DocumentOptions>) -> Result<FieldsResult, Problem> + '_ {
+    |request, options| {
         engine
-            .document_fields(request, &Cancellation::default())
+            .document_fields_with_options(request, options, &Cancellation::default(), &mut |_, _| ())
             .map_err(|_| Problem::Engine)
     }
 }
@@ -332,12 +347,11 @@ fn writer_checks_the_document_again_after_zotero_confirmation() {
         .replace("urn:ibis:", "http://zotero.org/groups/12/items/");
     let original = paper.fields[0].clone();
     let refresh = |paper: &mut Paper| {
-        run_in(
+        super::run(
             paper,
             FieldsApp::Libreoffice,
             Command::Refresh,
-            None,
-            false,
+            &Look::default(),
             &mut ask(&engine),
         )
     };
@@ -411,18 +425,9 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
     .unwrap();
     assert_eq!(
         outcome,
-        Outcome::Written {
+        Outcome {
             written: 1,
-            kept: 0,
-            style_back: None,
-            unprinted: false,
-            edited: 0,
-            held: 0,
-            stale: None,
-            warning: None,
-            unresolved: None,
-            outdated: false,
-            tracked: false,
+            ..Outcome::default()
         }
     );
     assert_eq!(paper.fields.len(), 2);
@@ -456,9 +461,9 @@ fn the_citation_the_picker_opened_on_is_replaced_where_it_stands_or_nothing_is()
         "identity": item["id"], "item_data": item.to_string()
     }))
     .unwrap();
-    let change = ibis_engine::Corrected {
+    let change = crate::Corrected {
         asked,
-        cites: vec![ibis_engine::CorrectedCite::New(marsh)],
+        cites: vec![crate::CorrectedCite::New(marsh)],
         unsorted: false,
     };
     let before = paper.clone();
@@ -472,8 +477,8 @@ fn the_citation_the_picker_opened_on_is_replaced_where_it_stands_or_nothing_is()
         Err(problem) => problem.insertion(),
         Ok(_) => panic!("another citation was replaced"),
     };
-    let changed = WordInsertion::Refused {
-        reason: WordRefusal::Changed,
+    let changed = ibis_core::contract::picker::WordInsertion::Refused {
+        reason: ibis_core::contract::picker::WordRefusal::Changed,
     };
     assert_eq!(refused(&mut paper), changed);
     assert_eq!(paper.fields, written);
@@ -484,8 +489,8 @@ fn the_citation_the_picker_opened_on_is_replaced_where_it_stands_or_nothing_is()
     let mut reworded = before;
     reworded.fields[0].1 = "(VALE, 2024)".into();
     let whole = reworded.fields.clone();
-    let edited = WordInsertion::Refused {
-        reason: WordRefusal::Edited,
+    let edited = ibis_core::contract::picker::WordInsertion::Refused {
+        reason: ibis_core::contract::picker::WordRefusal::Edited,
     };
     assert_eq!(refused(&mut reworded), edited);
     assert_eq!(reworded.fields, whole);
@@ -503,13 +508,13 @@ fn of_two_equal_citations_only_the_one_that_was_shown_is_replaced() {
     paper.held.push(false);
     let snapshot = paper.read().unwrap();
     let asked = |place: usize| snapshot.citation_at(snapshot.fields[place].at).unwrap();
-    let change = |asked: ibis_engine::Asked| {
+    let change = |asked: crate::Asked| {
         let item = serde_json::json!({"id": "urn:ibis:marsh", "type": "book", "title": "Invented Patterns",
             "author": [{"family": "Marsh"}], "issued": {"date-parts": [[2017]]}});
         let marsh = serde_json::json!({"identity": item["id"], "item_data": item.to_string()});
-        Command::Correct(ibis_engine::Corrected {
+        Command::Correct(crate::Corrected {
             asked,
-            cites: vec![ibis_engine::CorrectedCite::New(serde_json::from_value(marsh).unwrap())],
+            cites: vec![crate::CorrectedCite::New(serde_json::from_value(marsh).unwrap())],
             unsorted: false,
         })
     };
@@ -620,7 +625,7 @@ fn a_correction_in_the_library_reaches_the_document_only_when_asked() {
     assert!(
         matches!(
             kept,
-            Outcome::Written {
+            Outcome {
                 unresolved: Some(_),
                 ..
             }
@@ -644,18 +649,9 @@ fn a_bibliography_lists_what_the_document_cites() {
     let again = run(&mut paper, Command::Refresh, None, false, &mut ask(&engine)).unwrap();
     assert_eq!(
         again,
-        Outcome::Written {
+        Outcome {
             written: 0,
-            kept: 0,
-            style_back: None,
-            unprinted: false,
-            edited: 0,
-            held: 0,
-            stale: None,
-            warning: None,
-            unresolved: None,
-            outdated: false,
-            tracked: false,
+            ..Outcome::default()
         }
     );
 }
@@ -720,7 +716,7 @@ fn a_restyle_moves_citations_between_the_text_and_footnotes() {
     assert_eq!(paper.noted.iter().filter(|noted| **noted).count(), 2);
     paper.prose.insert("n2.1".into(), " See , for contrast.".into());
     let outcome = run(&mut paper, Command::Refresh, Some("apa"), true, &mut ask(&engine)).unwrap();
-    assert!(matches!(outcome, Outcome::Written { warning: Some(ref message), .. } if message.contains("1 stayed")));
+    assert!(matches!(outcome, Outcome { warning: Some(ref message), .. } if message.contains("1 stayed")));
     // The second note says something of its own, so its citation stays there.
     assert_eq!(paper.noted, [false, false, true]);
     assert!(
@@ -769,14 +765,14 @@ fn restore_style_reformats_the_live_body_citations_once_more() {
     let mut requests = 0;
     offer
         .unwrap()
-        .apply(&mut paper, &mut |request| {
+        .apply(&mut paper, &mut |request, _| {
             requests += 1;
             assert_eq!(request.style.as_deref(), Some("apa"));
             assert_eq!(request.confirmed_word_style().as_deref(), Some("ieee"));
             assert!(!request.current_library && !request.adopt_zotero);
             assert!(request.fields.iter().all(|field| field.set.is_none()));
             assert_eq!(request.fields[0].text, changed[0].1);
-            ask(&engine)(request)
+            ask(&engine)(request, None)
         })
         .unwrap();
     assert_eq!(requests, 1);
@@ -864,11 +860,11 @@ fn restore_style_rechecks_the_window_fields_and_protections_before_writing() {
             _ => {}
         }
         let before = paper.clone();
-        let result = offer.unwrap().apply(&mut paper, &mut |request| {
+        let result = offer.unwrap().apply(&mut paper, &mut |request, _| {
             if risk == "formatter" {
                 Err(Problem::Engine)
             } else {
-                ask(&engine)(request)
+                ask(&engine)(request, None)
             }
         });
         assert!(result.is_err(), "{risk}");
@@ -903,8 +899,8 @@ fn restore_style_refuses_formatted_plans_both_at_the_offer_and_the_click() {
         for indent in [false, true] {
             let mut paper = body_citations(&engine);
             let mut returns = 0;
-            let mut format = |request: &FieldsRequest| {
-                let mut result = ask(&engine)(request)?;
+            let mut format = |request: &FieldsRequest, _: Option<DocumentOptions>| {
+                let mut result = ask(&engine)(request, None)?;
                 if request.style.as_deref() == Some("apa")
                     && let FieldsResult::Refreshed(answer) = &mut result
                 {
@@ -975,7 +971,7 @@ fn a_citation_first_held_on_the_final_read_stops_the_write() {
 
     // On retry the engine knows to leave this result alone and can restyle the other one.
     let result = restyle(&mut paper).unwrap();
-    assert!(matches!(result, Outcome::Written { held: 1, .. }));
+    assert!(matches!(result, Outcome { held: 1, .. }));
     assert_eq!(paper.fields[0].1, before[0].1);
     assert_ne!(paper.fields[1].1, before[1].1);
 }
@@ -990,12 +986,12 @@ fn a_restyle_that_loses_the_engine_leaves_the_document_as_it_was() {
         let before = paper.read().unwrap();
         let mut left = answered;
         let mut working = ask(&engine);
-        let result = run(&mut paper, Command::Refresh, NOTES, true, &mut |request| {
+        let result = run(&mut paper, Command::Refresh, NOTES, true, &mut |request, _| {
             if left == 0 {
                 return Err(Problem::Engine);
             }
             left -= 1;
-            working(request)
+            working(request, None)
         });
         if result.is_ok() {
             assert_eq!(paper.noted, [true, true, false]);
@@ -1195,7 +1191,7 @@ fn a_link_that_only_names_zotero_does_not_stop_a_refresh() {
     paper.fields.insert(0, link.clone());
     paper.noted.insert(0, false);
     let done = run(&mut paper, Command::Refresh, None, false, &mut ask(&engine)).unwrap();
-    assert!(matches!(done, Outcome::Written { unresolved: None, .. }), "{done:?}");
+    assert!(matches!(done, Outcome { unresolved: None, .. }), "{done:?}");
     assert_eq!(paper.fields[0], link);
     assert_eq!(paper.fields.len(), citations + 1);
 }
@@ -1207,12 +1203,12 @@ fn inserting_when_projection_cannot_be_reused_formats_twice() {
         let mut asks = 0;
         let mut set_asks = 0;
         let mut working = ask(&engine);
-        let result = run(paper, Command::Insert(cites), style, false, &mut |request| {
+        let result = run(paper, Command::Insert(cites), style, false, &mut |request, _| {
             asks += 1;
             if request.fields.iter().any(|field| field.set.is_some()) {
                 set_asks += 1;
             }
-            working(request)
+            working(request, None)
         });
         (result, asks, set_asks)
     };
@@ -1265,7 +1261,7 @@ fn inserting_when_projection_cannot_be_reused_formats_twice() {
     .unwrap();
     held.new_held = true;
     let (result, asks, _) = count_insert(&mut held, cite("muller2019"), Some("apa"));
-    assert!(matches!(result, Ok(Outcome::Written { held: 1, .. })), "{result:?}");
+    assert!(matches!(result, Ok(Outcome { held: 1, .. })), "{result:?}");
     assert_eq!(asks, 2);
 
     // After a refusal: fallback `ask(&snapshot)` must not be reused for `next`.
@@ -1336,7 +1332,7 @@ fn starting_paper(engine: &Engine, app: FieldsApp, style: &str, keys: &[usize], 
             })
             .collect(),
     };
-    let answer = match answered(ask(engine)(&request).unwrap()) {
+    let answer = match answered(ask(engine)(&request, None).unwrap()) {
         Ok(answer) => answer,
         Err(Problem::Refused(reason))
             if style != "apa" && matches!(reason.as_str(), "citation" | "style-cannot-write") =>
@@ -1371,16 +1367,15 @@ fn insert_trial(
     paper.track_after_insert = twice;
     let mut calls = 0;
     let mut elapsed = std::time::Duration::ZERO;
-    run_in(
+    super::run(
         &mut paper,
         app,
         Command::Insert(cite("book100")),
-        Some(style),
-        false,
-        &mut |request| {
+        &Look::new(Some(style), false),
+        &mut |request, _| {
             calls += 1;
             let start = std::time::Instant::now();
-            let result = ask(engine)(request);
+            let result = ask(engine)(request, None);
             elapsed += start.elapsed();
             result
         },
@@ -1417,7 +1412,7 @@ fn compare_styles(all: bool) {
 fn compare_part(all: bool, part: usize, parts: usize) -> [usize; 4] {
     let (_dir, engine) = invented();
     let catalog = engine
-        .styles(&ibis_engine::request::StylesRequest {
+        .styles(&crate::request::StylesRequest {
             limit: 20000,
             ..Default::default()
         })
@@ -1560,4 +1555,99 @@ fn only_field_numbers_and_the_new_placeholder_can_change() {
         change(&mut next);
         assert!(reuse(&next).is_none(), "{next:?}");
     }
+}
+
+/// Carries the steps out for an app that can only ask.
+fn by_steps(paper: &mut Paper, start: serde_json::Value, engine: &Engine) -> (serde_json::Value, usize) {
+    use serde_json::{Value, json};
+    let exchanges = Exchanges::default();
+    let mut message = json!({ "start": start });
+    for steps in 0.. {
+        let answer = exchanges
+            .turn(serde_json::from_value(message).unwrap(), &mut ask(engine))
+            .unwrap();
+        let mut answer = serde_json::to_value(answer).unwrap();
+        let Some(step) = answer.get_mut("step").map(Value::take) else {
+            return (answer, steps);
+        };
+        let list = |key: &str| serde_json::from_value::<Vec<String>>(step[key].clone()).unwrap();
+        let did = match step["do"].as_str().unwrap() {
+            "read" => paper.read().map(
+                |now| json!({ "prefs": now.prefs, "fields": now.fields, "notes": now.notes, "tracked": now.tracked }),
+            ),
+            "placeholder" => paper
+                .placeholder(serde_json::from_value(step["insert"].clone()).unwrap())
+                .map(Value::from),
+            "write" => {
+                let prefs = step["prefs"].as_str().map(pref_pieces);
+                let now = paper.clone().read().unwrap();
+                let edits: Vec<FieldEdit> = serde_json::from_value(step["edits"].clone()).unwrap();
+                let old = |id: &str| now.fields.iter().find(|field| field.id == id).unwrap();
+                let edits: Vec<_> = edits.iter().map(|edit| Edit::new(edit, &old(&edit.id).text)).collect();
+                paper.write(prefs.as_deref(), &edits).map(Value::from)
+            }
+            "places" => paper
+                .places(step["notes"] == true, &list("ids"))
+                .map(|places| json!(places)),
+            "convert" => paper
+                .convert(&serde_json::from_value::<Vec<MoveStep>>(step["steps"].clone()).unwrap())
+                .map(Value::from),
+            "remove" => paper.remove(step["id"].as_str().unwrap(), PLACEHOLDER).map(Value::from),
+            step => panic!("{step}"),
+        };
+        let said = match did {
+            Ok(value) => json!({ "did": value }),
+            Err(Problem::Changed) => json!({ "failed": "changed" }),
+            Err(_) => json!({ "failed": "failed" }),
+        };
+        message = json!({ "said": [answer["turn"], said] });
+    }
+    unreachable!()
+}
+
+#[test]
+fn an_app_that_can_only_ask_writes_what_word_itself_writes() {
+    use serde_json::json;
+    let engine = engine();
+    let mut paper = Paper::new();
+    let reference = serde_json::to_value(cite("vale2024")).unwrap();
+    let start = json!({ "app": "word", "command": { "insert": reference }, "look": { "style": "apa" } });
+    let (done, _) = by_steps(&mut paper, start.clone(), &engine);
+    assert_eq!(done["done"]["written"], 1, "{done}");
+    by_steps(&mut paper, start, &engine);
+    by_steps(&mut paper, json!({ "app": "word", "command": "bibliography" }), &engine);
+
+    // A style with notes moves both citations, and the answer to that is one plan.
+    let mut direct = paper.clone();
+    run(&mut direct, Command::Refresh, NOTES, true, &mut ask(&engine)).unwrap();
+    let notes = json!({ "app": "word", "command": "refresh", "look": { "style": NOTES, "restyle": true } });
+    let (done, steps) = by_steps(&mut paper, notes, &engine);
+    assert_eq!(steps, 5, "read, places, convert, read, write: {done}");
+    assert_eq!(paper.fields, direct.fields);
+    assert_eq!(paper.noted, [true, true, false]);
+
+    let (list, _) = by_steps(&mut paper, json!({ "app": "word" }), &engine);
+    assert_eq!(list["entries"]["entries"].as_array().unwrap().len(), 1, "{list}");
+}
+
+#[test]
+fn an_app_hears_why_nothing_or_only_a_part_was_written() {
+    use serde_json::json;
+    let engine = engine();
+    let mut paper = cited(&engine);
+    let missing = json!({ "app": "word", "command": { "insert": cite("nobody1900") } });
+    let before = paper.fields.clone();
+    let (stopped, _) = by_steps(&mut paper, missing, &engine);
+    assert_eq!(stopped["stopped"]["why"], "refused", "{stopped}");
+    assert_eq!(stopped["stopped"]["reason"], "reference", "{stopped}");
+    assert_eq!(paper.fields, before);
+
+    let notes = json!({ "app": "word", "command": "refresh", "look": { "style": NOTES, "restyle": true } });
+    paper.stops_after = Some(1);
+    let (stopped, _) = by_steps(&mut paper, notes, &engine);
+    assert_eq!(stopped["stopped"]["why"], "halfway", "{stopped}");
+
+    // An answer to a question nobody asked, as after a restart, is no answer.
+    let stray = serde_json::from_value(json!({ "said": [7, { "did": null }] })).unwrap();
+    assert!(Exchanges::default().turn(stray, &mut ask(&engine)).is_none());
 }
