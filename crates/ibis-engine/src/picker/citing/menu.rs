@@ -30,21 +30,38 @@ fn command_match(id: Id, label: &str, query: &str, language: Language, menu: boo
         Id::SortRelevance | Id::SortYear | Id::SortDateAdded => "picker-sort",
         _ => "",
     };
-    let synonyms = if words.is_empty() {String::new()} else {normalize(&crate::catalogue::say(language, words, &[]))};
-    let matches = |text: &str, term: &str| {
-        if menu || !term.is_ascii() {text.contains(term)}
-        else {text.split_whitespace().any(|part| part.starts_with(term))}
+    let synonyms = if words.is_empty() {
+        String::new()
+    } else {
+        normalize(&crate::catalogue::say(language, words, &[]))
     };
-    if label == query { Some(0) }
-    else if label.starts_with(&query) { Some(1) }
-    else if query.split_whitespace().all(|term| matches(&label, term)) { Some(2) }
-    else if query.split_whitespace().all(|term| matches(&label, term) || matches(&synonyms, term)) { Some(3) }
-    else {None}
+    let matches = |text: &str, term: &str| {
+        if menu || !term.is_ascii() {
+            text.contains(term)
+        } else {
+            text.split_whitespace().any(|part| part.starts_with(term))
+        }
+    };
+    if label == query {
+        Some(0)
+    } else if label.starts_with(&query) {
+        Some(1)
+    } else if query.split_whitespace().all(|term| matches(&label, term)) {
+        Some(2)
+    } else if query
+        .split_whitespace()
+        .all(|term| matches(&label, term) || matches(&synonyms, term))
+    {
+        Some(3)
+    } else {
+        None
+    }
 }
 
 fn page_input(input: &str) -> (&str, Option<std::num::NonZeroU32>) {
     if let Some((title, number)) = input.trim().rsplit_once(char::is_whitespace)
-        && let Ok(page) = number.parse::<std::num::NonZeroU32>() {
+        && let Ok(page) = number.parse::<std::num::NonZeroU32>()
+    {
         return (title.trim_end(), Some(page));
     }
     (input, None)
@@ -275,8 +292,13 @@ impl Session {
         let filter = menu.map_or("", Menu::filter).trim();
         let (page_filter, page_number) = page_input(filter);
         let search = self.person.field.text().trim();
-        let suggest = menu.is_none() && !pane && !screen.searching && self.lookup.is_none()
-            && self.controls.commands_in_search && scene.filters.is_empty() && !search.contains(';')
+        let suggest = menu.is_none()
+            && !pane
+            && !screen.searching
+            && self.lookup.is_none()
+            && self.controls.commands_in_search
+            && scene.filters.is_empty()
+            && !search.contains(';')
             && ibis_core::search::normalize(search).len() >= 3;
         let mut ids = crate::picker::commands::COMMANDS.to_vec();
         ids.extend([CheckLibrary, LeavePlaceholder]);
@@ -307,6 +329,8 @@ impl Session {
                         say.close.as_ref()
                     };
                     let Some(key) = target else { continue };
+                    // A generic notice key is never consent to an assistant's proposal.
+                    if key == "assistant-review" { continue; }
                     if let Some(button) = scene.buttons.iter_mut().find(|b| b.id == *key && b.keys.is_empty()) {
                         button.keys = self.controls.keys.get(&id).map_or_else(
                             || crate::keys::default_chords(id, crate::SYSTEM),
@@ -361,12 +385,13 @@ impl Session {
                         continue;
                     };
                     let page = if id == OpenAtPage {
-                        let Some(page) = page_number.or_else(|| focused
-                            .or_else(|| screen.citation.iter().find(|c| c.row.id == row.id))
-                            .and_then(|c| c.details.locator.as_ref())
-                            .filter(|l| l.term == ibis_core::contract::LocatorTerm::Page)
-                            .and_then(|l| l.value.parse().ok()))
-                        else {
+                        let Some(page) = page_number.or_else(|| {
+                            focused
+                                .or_else(|| screen.citation.iter().find(|c| c.row.id == row.id))
+                                .and_then(|c| c.details.locator.as_ref())
+                                .filter(|l| l.term == ibis_core::contract::LocatorTerm::Page)
+                                .and_then(|l| l.value.parse().ok())
+                        }) else {
                             continue;
                         };
                         Some(page)
@@ -444,7 +469,9 @@ impl Session {
             } else {
                 spec.label
             });
-            if id == OpenAtPage && let Some(page) = page_number {
+            if id == OpenAtPage
+                && let Some(page) = page_number
+            {
                 label.push_str(&format!(" {page}"));
             }
             if let Some(Press::Word(WordRestyle, Some(style), _)) = &press
@@ -527,12 +554,34 @@ impl Session {
             if id == Actions {
                 scene.footer.push(key.clone());
             }
-            if suggest && enabled
-                && matches!(id, Settings | OpenIbisWindow | ChooseLibrary | KeyboardHelp | Format | SortRelevance | SortYear | SortDateAdded | CitedSinceOpening | CheckLibrary)
-                && let Some(rank) = command_match(id, &label, search, self.language, false) {
+            if suggest
+                && enabled
+                && matches!(
+                    id,
+                    Settings
+                        | OpenIbisWindow
+                        | ChooseLibrary
+                        | KeyboardHelp
+                        | Format
+                        | SortRelevance
+                        | SortYear
+                        | SortDateAdded
+                        | CitedSinceOpening
+                        | CheckLibrary
+                )
+                && let Some(rank) = command_match(id, &label, search, self.language, false)
+            {
                 ranked.push((false, rank, key));
-            } else if matches!(menu,Some(Menu::Commands(..))) && id != Actions && id != Deliver
-                && let Some(rank) = command_match(id, &label, if id == OpenAtPage {page_filter} else {filter}, self.language, true)
+            } else if matches!(menu, Some(Menu::Commands(..)))
+                && id != Actions
+                && id != Deliver
+                && let Some(rank) = command_match(
+                    id,
+                    &label,
+                    if id == OpenAtPage { page_filter } else { filter },
+                    self.language,
+                    true,
+                )
             {
                 if !filter.is_empty() {
                     ranked.push((!enabled, rank, key));
@@ -563,11 +612,27 @@ impl Session {
         let title = match menu {
             Menu::Commands(_, selection) => {
                 if found.peek().is_some() {
-                    groups.push(PickerButtonGroup {label:None, buttons:found.collect()});
+                    groups.push(PickerButtonGroup {
+                        label: None,
+                        buttons: found.collect(),
+                    });
                 } else if groups.is_empty() {
-                    about = Some(say(if !page_filter.is_empty() && command_match(OpenAtPage, &say("palette-open-at-page"), page_filter, self.language, true).is_some() {
-                        "palette-page-example"
-                    } else {"palette-no-actions"}));
+                    about = Some(say(
+                        if !page_filter.is_empty()
+                            && command_match(
+                                OpenAtPage,
+                                &say("palette-open-at-page"),
+                                page_filter,
+                                self.language,
+                                true,
+                            )
+                            .is_some()
+                        {
+                            "palette-page-example"
+                        } else {
+                            "palette-no-actions"
+                        },
+                    ));
                 }
                 marked = selection
                     .clone()

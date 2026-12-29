@@ -150,6 +150,7 @@ class Survey:
         self.concealed = False
         # The marks a tracked insertion or deletion holds whole.
         self.tracked = set()
+        self.bold = {}
         # The marks and bibliographies with a note, a picture or a field in them,
         # and with those the ones where only a part is a tracked change.
         self.more = set()
@@ -223,6 +224,12 @@ class Survey:
                     if inside and ("Delete" in changes.values() or portion.CharHidden or hidden_section(section)):
                         self.concealed = True
                     for name, parts in inside.items():
+                        # Writer replays the replacement on Redo without the deletion.
+                        # A hyperlink is also more than the citation code can restore.
+                        if "Delete" in changes.values() or kind == "Text" and portion.HyperLinkURL:
+                            self.held.add(name)
+                        elif kind == "Text" and portion.CharWeight and portion.CharWeight > 100:
+                            self.bold.setdefault(name, []).append((sizes[name], text, portion.CharWeight))
                         parts.add(frozenset(changes))
                         sizes[name] += length(text)
                     if listed and changes:
@@ -416,6 +423,20 @@ def part(text, start, skip, size):
         while count > 0 and cursor.goRight(min(count, 30000), select):
             count -= 30000
     return cursor
+
+
+def restore_weight(cursor, original, bold):
+    """Keep the weight on unchanged words, never on a replacement name."""
+    from difflib import SequenceMatcher
+    current = cursor.String
+    for old, new, count in SequenceMatcher(None, original, current, autojunk=False).get_matching_blocks():
+        start = length(original[:old])
+        end = start + length(original[old:old + count])
+        for offset, text, weight in bold:
+            low, high = max(start, offset), min(end, offset + length(text))
+            if low < high:
+                span = part(cursor.getText(), cursor.getStart(), length(current[:new]) + low - start, high - low)
+                span.CharWeight = weight
 
 
 def renamed(name):
@@ -836,6 +857,8 @@ class Writer:
         return self.snapshot
 
     def check(self):
+        # A link or a deletion can change without changing a single character.
+        self.survey = None
         fields = self.fields()
         if self.snapshot != self.state(fields):
             raise WriterError("field-changed")
@@ -1477,7 +1500,11 @@ class Writer:
         else:
             change = self.tracked(self.changes(), cursor) if edit["expect"] in self.survey.tracked else None
             held = comments.lift(cursor) if edit["expect"] in self.survey.commented else ()
+            bold = self.survey.bold.get(edit["expect"], ())
+            original = cursor.String if bold else ""
             self.write_text(cursor, edit["paragraphs"])
+            if bold:
+                restore_weight(cursor, original, bold)
             if change:
                 cursor.makeRedline(*change)
             for comment in held:

@@ -127,7 +127,8 @@ final class SceneDriver: ObservableObject {
         if !reload, choose == nil, editor == nil, practice == nil, NSApp.isActive,
            let reader = (NSApp.keyWindow as? PreviewNativeWindow)?.reader,
            let page = reader.pageInfo[reader.current.page]?.reader, reader.document?.reference == page.item {
-            capture = .page(page: page)
+            capture = .page(page: PickerReaderPage(attachment: page.attachment, item: page.item, page: page.page,
+                                                   printed: page.printed, snapshot: page.snapshot, typed: reader.typedPage))
         }
         for value in drags.values { value.finish() }
         drags.removeAll()

@@ -929,8 +929,15 @@ impl Session {
         } else if let Some(known::Hint::NewPdf(pdf)) = hint {
             let mut actions = vec![];
             if self.save_entry {
-                if self.online && let Some((_,sends))=&pdf.sends {
-                    actions.push(button("lookup-pdf",sends.clone(),vec![],None,Press::CheckPdf(Box::new(pdf.clone()))));
+                if let Some((_, sends)) = &pdf.sends
+                {
+                    actions.push(button(
+                        "lookup-pdf",
+                        sends.clone(),
+                        vec![],
+                        None,
+                        Press::CheckPdf(Box::new(pdf.clone())),
+                    ));
                 }
                 actions.push(button(
                     "review-pdf",
@@ -1004,11 +1011,13 @@ impl Session {
             let (label, detail) = match fact {
                 known::Fact::Page(page) => (
                     say("picker-native-cite-highlight"),
-                    page.printed.clone().unwrap_or_else(|| page.page.to_string()),
+                    page.typed.clone().or_else(|| page.printed.clone()).unwrap_or_else(|| page.page.to_string()),
                 ),
-                known::Fact::CheckPdf(_) | known::Fact::Online(..) | known::Fact::Check(_) | known::Fact::Pdf(_) | known::Fact::Browser(_) => {
-                    (say("picker-details-add"), String::new())
-                }
+                known::Fact::CheckPdf(_)
+                | known::Fact::Online(..)
+                | known::Fact::Check(_)
+                | known::Fact::Pdf(_)
+                | known::Fact::Browser(_) => (say("picker-details-add"), String::new()),
             };
             let add = button(
                 "use-page",
@@ -1028,7 +1037,13 @@ impl Session {
             Some(PickerClue {
                 title: crate::catalogue::say(language, "palette-running", &[("action", &action)]),
                 detail: String::new(),
-                buttons: vec![button("dismiss-clue",say("picker-dismiss"),vec![],None,Press::DismissClue)],
+                buttons: vec![button(
+                    "dismiss-clue",
+                    say("picker-dismiss"),
+                    vec![],
+                    None,
+                    Press::DismissClue,
+                )],
             })
         } else if let Some((label, url)) = self.links(&screen.shown).and_then(|l| l.flagged.as_ref())
             && let Some(flag) = screen
@@ -1101,7 +1116,10 @@ impl Session {
         } else {
             None
         };
-        if (clue.is_none() || clue.as_ref().is_some_and(|c| c.buttons.iter().any(|b| b == "send-list")))
+        if (clue.is_none()
+            || clue
+                .as_ref()
+                .is_some_and(|c| c.buttons.iter().any(|b| b == "send-list")))
             && let Some(asked) = self.repeat_question()
         {
             let written = self.known.repeated(&asked);
@@ -1115,7 +1133,13 @@ impl Session {
                     Some(text) => format!("{text} · {label}"),
                     None => label.clone(),
                 };
-                place.buttons.push(button(&format!("cited-{at}"),name,vec![],None,Press::Reopen(draft.clone())));
+                place.buttons.push(button(
+                    &format!("cited-{at}"),
+                    name,
+                    vec![],
+                    None,
+                    Press::Reopen(draft.clone()),
+                ));
             }
         }
         let mut filters = vec![];
@@ -1358,10 +1382,23 @@ impl Session {
                 close: escape.clone(),
             });
         }
-        if let Some((query,token,question))=&self.enable && let Some((_,disclosure))=self.known.rows_now(&self.person).and_then(|r|r.disclosure.as_ref()) {
-            let enable=button("enable-online",say("picker-online-enable-lookup"),vec![],None,Press::Enable(query.clone(),token.clone(),*question));
-            panel=Some(PickerPanel::Ask{ title:say("settings-online-actions"),text:vec![say("picker-online-confirm-lookup")],
-                sends:Some(disclosure.say(language,"picker-online-confirm-sends",&[])),changes:None,buttons:vec![enable,escape.clone()]});
+        if let Some((request, question)) = &self.enable
+            && let Some(disclosure) = self.disclosure(request)
+        {
+            let enable = button(
+                "enable-online",
+                say("picker-online-enable-lookup"),
+                vec![],
+                None,
+                Press::Enable(*question),
+            );
+            panel = Some(PickerPanel::Ask {
+                title: say("settings-online-actions"),
+                text: vec![say("picker-online-confirm-lookup")],
+                sends: Some(disclosure),
+                changes: None,
+                buttons: vec![enable, escape.clone()],
+            });
         }
         if let Some((url, question)) = &self.publish {
             let save = button(
@@ -1383,7 +1420,7 @@ impl Session {
                 buttons: vec![save, escape.clone()],
             });
         }
-        if let Some(Review{preview,file,..}) = &self.review {
+        if let Some(Review { preview, file, .. }) = &self.review {
             let confirm = button(
                 "confirm-save",
                 say(if self.zotero && file.is_none() {
@@ -1396,8 +1433,15 @@ impl Session {
                 Press::Confirm(preview.changes.confirm.clone()),
             );
             let mut actions = vec![confirm];
-            actions.push(button("choose-bib",say("picker-online-choose-bibtex"),vec![],None,Press::ChooseBib(preview.changes.confirm.clone())));
-            if file.is_none() && self.lookup.is_some()
+            actions.push(button(
+                "choose-bib",
+                say("picker-online-choose-bibtex"),
+                vec![],
+                None,
+                Press::ChooseBib(preview.changes.confirm.clone()),
+            ));
+            if file.is_none()
+                && self.lookup.is_some()
                 && self.person.draft.is_empty()
                 && self.sent().is_none()
                 && let Some(format) = self.current_style()
@@ -1424,7 +1468,7 @@ impl Session {
                     "picker-online-bibtex"
                 }),
                 text: std::iter::once(preview.contents.clone())
-                    .chain(file.iter().map(|p|p.display().to_string()))
+                    .chain(file.iter().map(|p| p.display().to_string()))
                     .chain(preview.attachment.clone())
                     .collect(),
                 changes: Some(preview.changes.clone()),
@@ -1518,24 +1562,37 @@ impl Session {
         if self.panel.is_none() && self.review.is_none() && self.paper.is_none() {
             self.commands(&screen, &mut scene, &mut bindings);
         }
-        if self.enable.is_some() || self.publish.is_some()
+        if self.enable.is_some()
+            || self.publish.is_some()
             || self.paper.is_some()
             || self.review.is_some()
             || matches!(scene.panel, Some(PickerPanel::Details { .. }))
         {
-            scene.main = Some(escape.clone());
+            // A question has no default answer. Only a press on its own
+            // button can allow a write or disclose the displayed text.
+            scene.main = if matches!(scene.panel, Some(PickerPanel::Ask { .. })) { None } else { Some(escape.clone()) };
             scene.buttons.retain(|button| {
                 button.id == escape
                     || matches!(
                         button.id.as_str(),
-                        "enable-online" | "publish-url" | "choose-bib" | "save-cite" | "confirm-save" | "finish-details"
+                        "enable-online"
+                            | "publish-url"
+                            | "choose-bib"
+                            | "save-cite"
+                            | "confirm-save"
+                            | "finish-details"
                     )
             });
             bindings.retain(|binding| {
                 binding.0 == escape
                     || matches!(
                         binding.0.as_str(),
-                        "enable-online" | "publish-url" | "choose-bib" | "save-cite" | "confirm-save" | "finish-details"
+                        "enable-online"
+                            | "publish-url"
+                            | "choose-bib"
+                            | "save-cite"
+                            | "confirm-save"
+                            | "finish-details"
                     )
             });
             scene.footer.clear();

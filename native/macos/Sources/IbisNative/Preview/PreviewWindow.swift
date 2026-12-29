@@ -77,6 +77,7 @@ final class PreviewReader: ObservableObject {
     private var announcedCitation: String?
     private var fillingPages = false
     private var editedPages = false
+    var typedPage: String? { editedPages ? pages : nil }
     /// Nil until the page has loaded.
     private var filledPages: String?
     private var pageTurn = 0

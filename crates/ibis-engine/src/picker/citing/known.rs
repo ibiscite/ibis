@@ -34,7 +34,7 @@ pub(in crate::picker) enum Fact {
 }
 #[derive(Clone, PartialEq)]
 pub(in crate::picker) struct Dropped {
-    pub sends:Option<(String,String)>,
+    pub sends: Option<(String, String)>,
     pub path: String,
     pub hash: ibis_core::contract::Fingerprint,
     pub record: Entry,
@@ -46,7 +46,13 @@ pub(in crate::picker) enum Hint {
     Report(String, Option<String>),
 }
 
-pub(in crate::picker) type Repeats = (Vec<Arc<crate::picker::draft::PickerDraft>>, String, Option<String>, Language, Library);
+pub(in crate::picker) type Repeats = (
+    Vec<Arc<crate::picker::draft::PickerDraft>>,
+    String,
+    Option<String>,
+    Language,
+    Library,
+);
 type Clue = (Fact, Library, Language);
 type Forms = (String, String, usize);
 pub(in crate::picker) struct Hit {
@@ -485,7 +491,7 @@ impl Known {
 
     pub fn take(&mut self, job: u64, answer: Answer) -> bool {
         match answer {
-            Answer::Repeats(result) => self.repeated.take(job,result),
+            Answer::Repeats(result) => self.repeated.take(job, result),
             Answer::Clue(result) => self.clue.take(job, result),
             Answer::Sample(result) => self.sample.take(job, result),
             Answer::Examples(result) => self.examples.take(job, result),
@@ -608,17 +614,28 @@ pub(in crate::picker) fn answer(
             Answer::Passages(closest(engine, request, *generation, asked.language, cancel).unwrap_or_default())
         }
         Question::Repeats((drafts, style, locale, language, _)) => Answer::Repeats(
-            drafts.iter().map(|draft| {
-                let rows = draft.items.iter().map(|kept| kept.row(engine, *language, Default::default()))
-                    .collect::<Option<Vec<_>>>()?;
-                let mut citation = crate::picker::citation_draft(
-                    rows.iter().zip(&draft.items).map(|(row, kept)| (row, &kept.details)),
-                    style, draft.keep_order);
-                citation.output_locale.clone_from(locale);
-                let request = crate::citations::draft_request(citation).ok()?;
-                let result = engine.prepare_picker_citation(&request, None, cancel).ok()?.into_result();
-                (!result.text.is_empty()).then_some(result.text)
-            }).collect()
+            drafts
+                .iter()
+                .map(|draft| {
+                    let rows = draft
+                        .items
+                        .iter()
+                        .map(|kept| kept.row(engine, *language, Default::default()))
+                        .collect::<Option<Vec<_>>>()?;
+                    let mut citation = crate::picker::citation_draft(
+                        rows.iter().zip(&draft.items).map(|(row, kept)| (row, &kept.details)),
+                        style,
+                        draft.keep_order,
+                    );
+                    citation.output_locale.clone_from(locale);
+                    let request = crate::citations::draft_request(citation).ok()?;
+                    let result = engine
+                        .prepare_picker_citation(&request, None, cancel)
+                        .ok()?
+                        .into_result();
+                    (!result.text.is_empty()).then_some(result.text)
+                })
+                .collect(),
         ),
         Question::Clue((fact, _, language)) => Answer::Clue(clue(engine, fact, *language, cancel)),
         Question::Examples((ticket, hash, item)) => Answer::Examples(
@@ -839,9 +856,22 @@ pub(in crate::picker) fn answer(
     }
 }
 
+pub(in crate::picker) fn reader_locator(page: &ibis_core::contract::picker::PickerReaderPage) -> Result<Option<Locator>, ()> {
+    use ibis_core::contract::LocatorTerm;
+    match &page.typed {
+        Some(typed) => ibis_core::locator::read_field(LocatorTerm::Page, typed).ok()
+            .filter(|locator| locator.term == LocatorTerm::Page).map(Some).ok_or(()),
+        None => Ok(page.printed.as_deref().and_then(ibis_sources::pdf::citable_label)
+            .as_deref().and_then(crate::picker::page_locator)),
+    }
+}
+
 pub(in crate::picker) fn clue(engine: &Engine, fact: &Fact, language: Language, cancel: &Cancellation) -> Option<Hint> {
     let row = match fact {
         Fact::Page(page) => {
+            if reader_locator(page).is_err() {
+                return Some(Hint::Message(crate::catalogue::say(language,"preview-page-not-citable",&[])));
+            }
             if !engine.matches_reader_page(page, cancel) {
                 return None;
             }
@@ -851,19 +881,30 @@ pub(in crate::picker) fn clue(engine: &Engine, fact: &Fact, language: Language, 
         Fact::CheckPdf(shown) => {
             let file = std::path::Path::new(&shown.path);
             let stop = cancel.clone();
-            let bytes = ibis_sources::pdf::PdfReader::attachment_bytes(file,Arc::new(move||stop.is_cancelled())).ok()?;
-            if ibis_core::contract::Fingerprint::of_bytes(&bytes)!=shown.hash {return None;}
-            let checked = crate::online::local_pdf_reference(engine,file,cancel).and_then(|pdf|{
-                let lookup=pdf.lookup.ok_or_else(crate::online::input)?;
-                let disclosure=crate::online::Disclosure::identifier(&lookup.id);
-                if !shown.sends.as_ref().is_some_and(|(token,_)|*token==disclosure.token()) {
+            let bytes =
+                ibis_sources::pdf::PdfReader::attachment_bytes(file, Arc::new(move || stop.is_cancelled())).ok()?;
+            if ibis_core::contract::Fingerprint::of_bytes(&bytes) != shown.hash {
+                return None;
+            }
+            let checked = crate::online::local_pdf_reference(engine, file, cancel).and_then(|pdf| {
+                let lookup = pdf.lookup.ok_or_else(crate::online::input)?;
+                let disclosure = crate::online::Disclosure::identifier(&lookup.id);
+                if !shown
+                    .sends
+                    .as_ref()
+                    .is_some_and(|(token, _)| *token == disclosure.token())
+                {
                     return Err(crate::online::input());
                 }
-                lookup.read(engine,cancel)
+                lookup.read(engine, cancel)
             });
             return Some(match checked {
-                Ok(record)=>Hint::NewPdf(Dropped {sends:None,record:Arc::new(record),..(**shown).clone()}),
-                Err(e)=>Hint::Message(crate::catalogue::error(&e,crate::catalogue::Audience::App)),
+                Ok(record) => Hint::NewPdf(Dropped {
+                    sends: None,
+                    record: Arc::new(record),
+                    ..(**shown).clone()
+                }),
+                Err(e) => Hint::Message(crate::catalogue::error(&e, crate::catalogue::Audience::App)),
             });
         }
         Fact::Pdf(path) => {
@@ -891,9 +932,9 @@ pub(in crate::picker) fn clue(engine: &Engine, fact: &Fact, language: Language, 
                     )));
                 }
                 return Some(Hint::NewPdf(Dropped {
-                    sends:pdf.lookup.as_ref().map(|lookup|{
-                        let d=crate::online::Disclosure::identifier(&lookup.id);
-                        (d.token(),d.say(language,"picker-online-confirm-pdf",&[]))
+                    sends: pdf.lookup.as_ref().map(|lookup| {
+                        let d = crate::online::Disclosure::identifier(&lookup.id);
+                        (d.token(), d.say(language, "picker-online-confirm-pdf", &[]))
                     }),
                     path: path.clone(),
                     hash: hash?,
@@ -1193,11 +1234,13 @@ fn closest(
 }
 
 #[cfg(test)]
-impl Known {
-    pub(super) fn offer_lookup(&mut self, query: (String, String), record: Entry) {
+impl super::Session {
+    pub(in crate::picker) fn offer_lookup(&mut self, record: Entry) {
+        let query = (self.person.field.text().to_owned(), "shown".to_owned());
+        self.lookup = Some(query.clone());
         let snapshot = crate::online::lookup_snapshot(&record).unwrap();
         let row = crate::picker::row(&snapshot.objects()[0], Language::English, Default::default()).unwrap();
-        self.lookup.have = Some((
+        self.known.lookup.have = Some((
             query,
             Ok(vec![Hit {
                 record,

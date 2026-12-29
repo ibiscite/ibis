@@ -167,6 +167,7 @@ struct Picker {
     clipboard_changes: Rc<Cell<u64>>,
     tasks: RefCell<HashSet<DeliveryId>>,
     pending_drag: RefCell<Option<(String, gtk::GestureDrag)>>,
+    active_drag: glib::WeakRef<gdk::Drag>,
     reader_page: RefCell<Option<Box<PickerReaderPage>>>,
     process: RefCell<Option<Process>>,
     sender: RefCell<Option<tokio::sync::mpsc::UnboundedSender<Message>>>,
@@ -214,7 +215,7 @@ impl Picker {
     }
 
     fn hide(&self) {
-        self.pending_drag.take();
+        self.cancel_drag();
         self.reader_page.take();
         self.placement.cancel();
         self.cancel_speech();

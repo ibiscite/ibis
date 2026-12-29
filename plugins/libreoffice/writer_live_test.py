@@ -394,8 +394,14 @@ class WriterLiveTest(unittest.TestCase):
         self.document.RecordChanges = True
         self.body.createTextCursorByRange(self.mark()).setString("")
         self.assertEqual(self.shown(), "Claim. [(Vale, 2024)] as shown.")
-        self.assertEqual(self.restyle("MLA"), [])
-        self.assertEqual(self.shown(), "Claim. [(Vale)] as shown.")
+        self.assertEqual(self.restyle("MLA"), [self.words["kept-held"]])
+        self.assertEqual(self.shown(), "Claim. [(Vale, 2024)] as shown.")
+        manager = self.document.getUndoManager()
+        manager.undo()
+        manager.redo()
+        self.assertEqual(self.shown(), "Claim. [(Vale, 2024)] as shown.")
+        self.dispatch(".uno:AcceptAllTrackedChanges")
+        self.assertEqual(self.document.getReferenceMarks().Count, 0)
 
     def test_a_comment_on_a_citation_stays(self):
         self.type("Claim.")
@@ -1475,6 +1481,22 @@ class WriterLiveTest(unittest.TestCase):
         change = {"kept": {"index": 0, "was": {}, "now": {"prefix": "see "}}}
         self.assertEqual(self.correct(asked, change), [self.words["kept-edited"]])
         self.assertEqual(self.everything(), before)
+
+    def test_weight_follows_the_unchanged_author_and_a_link_holds_the_citation(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        change = {"kept": {"index": 0, "was": {}, "now": {"prefix": "see "}}}
+        asked = self.ask_to_edit()
+        self.within(self.mark(), 1, 4).CharWeight = 150.0
+        self.assertEqual(self.correct(asked, change), [])
+        self.assertEqual(self.within(self.mark(), 5, 4).CharWeight, 150.0)
+        asked = self.ask_to_edit()
+        link = "https://example.org/author"
+        self.within(self.mark(), 5, 4).HyperLinkURL = link
+        before = self.everything()
+        self.correct(asked, {"kept": {"index": 0, "was": {"prefix": "see "}, "now": {}}})
+        self.assertEqual(self.everything(), before)
+        self.assertEqual(self.within(self.mark(), 5, 4).HyperLinkURL, link)
 
     def test_an_edit_of_a_deleted_citation_changes_nothing(self):
         change = {"kept": {"index": 0, "was": {}, "now": {"prefix": "see "}}}

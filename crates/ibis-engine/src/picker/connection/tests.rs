@@ -1476,11 +1476,13 @@ fn reading_a_pdf_stages_the_reviewed_page_once_and_never_delivers_on_its_own() {
 fn a_reader_clue_only_carries_a_printed_label_and_must_still_name_the_opened_file() {
     use crate::preview::PreviewTarget;
     use crate::request::ItemSelector;
-    for (printed, expected, changed) in [
-        (Some("ix"), Some("ix"), false),
-        (None, None, false),
-        (Some("bad label"), None, false),
-        (Some("ix"), None, true),
+    for (printed, typed, expected, changed) in [
+        (Some("ix"), None, Some("ix"), false),
+        (None, None, None, false),
+        (Some("bad label"), None, None, false),
+        (Some("ix"), Some("611"), None, true),
+        (Some("141"), Some("611"), Some("611"), false),
+        (None, Some("58"), Some("58"), false),
     ] {
         let rig = Switching::new();
         let mut p = rig.picker();
@@ -1500,7 +1502,8 @@ fn a_reader_clue_only_carries_a_printed_label_and_must_still_name_the_opened_fil
             .engine
             .preview_snapshot(target, &crate::Cancellation::default())
             .unwrap();
-        let page = source.reader_page(&revision, 17, printed).unwrap();
+        let mut page = source.reader_page(&revision, 17, printed).unwrap();
+        page.typed = typed.map(str::to_owned);
         p.press(&first, json!({"touch":"page","page":page}), 1);
         let clue = p.scene();
         assert!(clue.clue.is_some());
@@ -2034,7 +2037,10 @@ fn only_this_document_can_stage_a_whole_previous_citation_with_its_pages() {
             json!(offered.clue)
         );
         let label = &offered.buttons.iter().find(|b| b.id == "cited-0").unwrap().label;
-        assert!(label.starts_with(both.citation.as_ref().unwrap().text.as_deref().unwrap()), "{label}");
+        assert!(
+            label.starts_with(both.citation.as_ref().unwrap().text.as_deref().unwrap()),
+            "{label}"
+        );
         p.press(&offered, button("cited-0"), 0);
         let staged = p.scene();
         let refs = &staged.citation.as_ref().unwrap().references;
@@ -2501,22 +2507,29 @@ fn removing_one_filter_keeps_the_other_and_never_changes_later_typing() {
 
 #[test]
 fn choosing_another_bib_requires_review_of_that_file() {
-    let rig=Switching::new();
-    let mut p=books(&rig);
-    let path=rig.file("other.bib","@book{x,title={Existing work}}");
-    let opening=p.open(false);
-    p.type_in(opening,1,"@book{newbook,title={Northern Caves},author={Vale, Jo},year={2017}}");
-    let entry=p.scene();
-    p.press(&entry,button("save-entry"),1);
-    let first=p.scene();
-    p.press(&first,button("choose-bib"),1);
-    let (_,tasks)=p.settle();
-    assert!(matches!(tasks[0].task,PickerTask::ChooseFile{..}));
-    p.call(ShellMethod::Done,json!({"id":tasks[0].id,"outcome":{"outcome":"chosen","path":path}}));
-    let other=p.scene();
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let path = rig.file("other.bib", "@book{x,title={Existing work}}");
+    let opening = p.open(false);
+    p.type_in(
+        opening,
+        1,
+        "@book{newbook,title={Northern Caves},author={Vale, Jo},year={2017}}",
+    );
+    let entry = p.scene();
+    p.press(&entry, button("save-entry"), 1);
+    let first = p.scene();
+    p.press(&first, button("choose-bib"), 1);
+    let (_, tasks) = p.settle();
+    assert!(matches!(tasks[0].task, PickerTask::ChooseFile { .. }));
+    p.call(
+        ShellMethod::Done,
+        json!({"id":tasks[0].id,"outcome":{"outcome":"chosen","path":path}}),
+    );
+    let other = p.scene();
     assert!(json!(other.panel).to_string().contains("other.bib"));
-    p.press(&first,button("confirm-save"),1);
-    let _=p.scene();
+    p.press(&first, button("confirm-save"), 1);
+    let _ = p.scene();
     assert!(!std::fs::read_to_string(path).unwrap().contains("Northern Caves"));
 }
 
@@ -2524,7 +2537,10 @@ fn choosing_another_bib_requires_review_of_that_file() {
 fn a_paper_named_like_a_command_keeps_return_and_commands_match_synonyms() {
     let rig = Switching::new();
     let mut p = rig.picker();
-    p.choose(&rig.file("actions.bib","@book{settings,title={Settings},author={Vale, Tim},year={2021}}"));
+    p.choose(&rig.file(
+        "actions.bib",
+        "@book{settings,title={Settings},author={Vale, Tim},year={2021}}",
+    ));
     let opening = p.open(false);
     p.type_in(opening, 1, "settings");
     let results = p.scene();
@@ -2532,6 +2548,123 @@ fn a_paper_named_like_a_command_keeps_return_and_commands_match_synonyms() {
     assert!(results.footer.iter().any(|id| id == "cmd-Settings"));
     p.press(&results, button("cmd-Actions"), 0);
     let menu = p.scene();
-    p.press(&menu, json!({"touch":"filter","text":"preferences"}),0);
-    assert_eq!(p.scene().main.as_deref(),Some("cmd-Settings"));
+    p.press(&menu, json!({"touch":"filter","text":"preferences"}), 0);
+    assert_eq!(p.scene().main.as_deref(), Some("cmd-Settings"));
+}
+
+#[test]
+fn return_does_not_accept_an_online_question_or_a_later_query() {
+    let rig = Switching::new();
+    let file = rig.file("books.bib", "@book{tide,title={Tide Tables},author={Vale, Tim},year={2023}}");
+    std::fs::write(&rig.settings,json!({"library":{"bibtex":file},"online_actions":false}).to_string()).unwrap();
+    let mut p = rig.picker();
+    let opening = p.open(false);
+    p.type_in(opening, 1, "10.1234/imaginary");
+    let miss = p.scene();
+    assert!(miss.buttons.iter().any(|b| b.id == "lookup" && b.keys.is_empty()));
+    p.press(&miss, button("lookup"), 0);
+    let question = p.scene();
+    assert!(matches!(question.panel, Some(ibis_core::contract::picking::PickerPanel::Ask {..})));
+    assert!(question.main.is_none());
+    assert!(question.buttons.iter().all(|b| b.keys.iter().all(|k| k.key != "Return")));
+    p.press(&question, button("cite"), 0);
+    let _ = p.scene();
+    p.type_in(opening, 2, "tide");
+    p.press(&question, button("enable-online"), 0);
+    let now = p.scene();
+    assert_eq!(now.main.as_deref(), Some("cite"));
+    assert!(!crate::settings::load(&rig.settings).cites().unwrap().portable.online_actions());
+}
+
+#[test]
+fn a_proposal_needs_its_own_press_and_a_stale_save_panel_cannot_export() {
+    use ibis_core::contract::picker::PickerOutputKind;
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    p.open(false);
+    let _ = p.scene();
+    let item = p.picker.engine.snapshot().unwrap().unique_key_owner("atlas").unwrap().clone();
+    crate::picker::assistant::propose(&p.picker.engine,&rig.settings,"codex",PickerOutputKind::Export,vec![item]).unwrap();
+    let opening = p.open(false);
+    let shown = p.scene();
+    assert!(shown.buttons.iter().any(|b| b.id=="assistant-review" && b.keys.is_empty()));
+    assert!(shown.main.is_none());
+    p.press(&shown,button("cite"),0);
+    let again = p.scene();
+    p.press(&again,button("assistant-review"),0);
+    let (_,tasks) = p.settle();
+    assert!(matches!(&tasks[0].task, PickerTask::SaveFile { replace:false,.. }));
+    p.type_in(opening, 1, "atlas");
+    p.type_in(opening, 2, "");
+    let path = rig.home.path().join("not-approved.zip");
+    p.call(ShellMethod::Done,json!({"id":tasks[0].id,"outcome":{"outcome":"chosen","path":path}}));
+    let _ = p.scene();
+    assert!(!path.exists());
+    assert!(crate::picker::assistant::next(&p.picker.engine,&rig.settings).is_some());
+}
+
+#[test]
+fn a_failed_project_append_names_the_work_and_retries_only_once() {
+    let rig = Switching::new();
+    let app = ibis_core::destination::AppId::named("com.invented.writer", crate::SYSTEM);
+    let project = rig.file("project.bib", "% Original\n");
+    let source = rig.file("source.bib", "@book{atlas,title={Island Atlas},year={2020}}");
+    let settings = json!({"schema_version":2,
+        "writings":[{"name":"Paper","format":"pandoc","bibliography":project}],
+        "writing_apps":{(crate::app_context::app_key(&app)):"Paper"}});
+    std::fs::write(&rig.settings, settings.to_string()).unwrap();
+    let mut p = rig.picker();
+    let opening = p.open_with(json!({"language":"en-US","file":source,"app":app.id}));
+    p.type_in(opening, 1, "atlas");
+    let shown = p.scene();
+    p.press(&shown, button("cite"), 1);
+    let (_, tasks) = p.settle();
+    std::fs::remove_file(&project).unwrap();
+    p.call(ShellMethod::Done,json!({"id":tasks[0].id,"outcome":{"outcome":"delivered","effect":DeliveryEffect::Copied{reason:None}}}));
+    let until = Instant::now() + Duration::from_secs(10);
+    let problem = loop {
+        if let Some(scene) = p.picker.drain_changes().into_iter().find_map(|event| match event {
+            Event::Scene {scene} if scene.says.iter().any(|s| s.text.contains("Island Atlas") && s.text.contains("project.bib")) => Some(scene),
+            _ => None,
+        }) {
+            break scene;
+        }
+        assert!(Instant::now() < until, "no project warning");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    std::fs::write(&project,"% Back\n").unwrap();
+    p.press(&problem,button("project-0"),1);
+    let until = Instant::now() + Duration::from_secs(10);
+    while !std::fs::read_to_string(&project).unwrap().contains("@book{atlas,") {
+        assert!(Instant::now() < until, "no retry");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    p.press(&problem,button("project-0"),1);
+    let _ = p.scene();
+    assert_eq!(std::fs::read_to_string(&project).unwrap().matches("@book{atlas,").count(),1);
+}
+
+#[test]
+fn saving_and_sending_a_lookup_requires_the_explicit_combined_button() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening,1,"a distant moon");
+    let _ = p.scene();
+    let r = p.picker.runner.as_mut().unwrap();
+    r.session.offer_lookup(Arc::new(json!({"id":"moon","type":"book","title":"A distant moon",
+        "author":[{"family":"Shore","given":"June"}],"issued":{"date-parts":[[2021]]}})));
+    r.draw();
+    let hits = p.scene();
+    p.press(&hits,button("review-0"),1);
+    let review = p.scene();
+    assert!(review.main.is_none());
+    assert!(review.buttons.iter().any(|b| b.id=="save-cite" && b.keys.is_empty()));
+    p.press(&review,button("save-cite"),2);
+    let (saved, tasks) = p.settle();
+    assert!(std::fs::read_to_string(rig.home.path().join("atlas.bib")).unwrap().contains("A distant moon"));
+    assert_eq!(tasks.len(),1,"{}",json!(saved.says));
+    let PickerTask::Deliver {delivery} = &tasks[0].task else {panic!()};
+    assert!(delivery.text.contains("Shore"),"{}",delivery.text);
+    assert_eq!(tasks[0].clipboard_guard,Some(2));
 }

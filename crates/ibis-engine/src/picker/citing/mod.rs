@@ -58,8 +58,8 @@ const SCREENS: usize = 64;
 pub(in crate::picker) struct Review {
     pub record: known::Entry,
     pub preview: crate::online::AdditionPreview,
-    pub pdf:Option<known::Dropped>,
-    pub file:Option<std::path::PathBuf>,
+    pub pdf: Option<known::Dropped>,
+    pub file: Option<std::path::PathBuf>,
 }
 
 pub(crate) struct Session {
@@ -76,7 +76,7 @@ pub(crate) struct Session {
     pub(in crate::picker) can_use_library: bool,
     pub(in crate::picker) fact: Option<known::Fact>,
     unsaved_hit: Option<known::Entry>,
-    enable: Option<(String,String,u64)>,
+    enable: Option<(Press, u64)>,
     publish: Option<(String, u64)>,
     selection: Option<String>,
     pub(in crate::picker) zotero: bool,
@@ -224,7 +224,7 @@ pub(super) enum Press {
     Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
     DismissClue,
     DismissNotice,
-    Enable(String,String,u64),
+    Enable(u64),
     Lookup(String, String),
     CheckPdf(Box<known::Dropped>),
     ReviewPdf(known::Dropped),
@@ -302,7 +302,7 @@ pub(super) enum Out {
     Inspect(Manuscript),
     Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
     Recover(Recovery),
-    Enable(String,String),
+    Enable(Box<Press>),
     SaveKeys(Vec<crate::write::SuggestedKey>),
     SaveEntry(
         known::Entry,
@@ -618,13 +618,26 @@ impl Session {
     }
 
     fn repeat_question(&self) -> Option<known::Repeats> {
-        if self.repeats.is_empty() || !self.person.field.is_empty() || !self.person.draft.is_empty()
-            || self.correction.is_some() || self.refused.is_some() || self.menu.is_some() || self.sent().is_some()
-            || self.unknown().is_some() || self.review.is_some() || self.paper.is_some() {
+        if self.repeats.is_empty()
+            || !self.person.field.is_empty()
+            || !self.person.draft.is_empty()
+            || self.correction.is_some()
+            || self.refused.is_some()
+            || self.menu.is_some()
+            || self.sent().is_some()
+            || self.unknown().is_some()
+            || self.review.is_some()
+            || self.paper.is_some()
+        {
             return None;
         }
-        Some((self.repeats.iter().map(|(_, draft)| draft.clone()).collect(),
-            self.current_style()?.to_owned(), self.known.front.locale.clone(), self.language, self.known.library?))
+        Some((
+            self.repeats.iter().map(|(_, draft)| draft.clone()).collect(),
+            self.current_style()?.to_owned(),
+            self.known.front.locale.clone(),
+            self.language,
+            self.known.library?,
+        ))
     }
 
     fn can_send_list(&self) -> bool {
@@ -839,9 +852,13 @@ impl Session {
         })
     }
 
-    pub(in crate::picker) fn enabled(&mut self,query:String,token:String,out:&mut Vec<Out>) {
-        self.online=true;
-        self.lookup=Some((query,token));
+    pub(in crate::picker) fn enabled(&mut self, request: Press, out: &mut Vec<Out>) {
+        self.online = true;
+        match request {
+            Press::Lookup(query, token) => self.lookup = Some((query, token)),
+            Press::CheckPdf(pdf) => self.fact = Some(known::Fact::CheckPdf(pdf)),
+            _ => return,
+        }
         self.ask(out);
     }
 
@@ -873,6 +890,20 @@ impl Session {
         Some(crate::write::key_offer(&self.known.keys))
     }
 
+    fn disclosure(&self, request: &Press) -> Option<String> {
+        match request {
+            Press::Lookup(query, token) => {
+                let (q, d) = self.known.rows_now(&self.person)?.disclosure.as_ref()?;
+                (q == query && d.token() == *token).then(||d.say(self.language, "picker-online-confirm-sends", &[]))
+            }
+            Press::CheckPdf(pdf) if self.person.field.is_empty() => {
+                let known::Hint::NewPdf(current) = self.known.hint(self.fact.as_ref()?, self.language)? else { return None };
+                (current == pdf.as_ref()).then(||current.sends.as_ref().map(|(_,s)|s.clone())).flatten()
+            }
+            _ => None,
+        }
+    }
+
     fn press(&mut self, screen: &Shown, press: Press, out: &mut Vec<Out>) {
         if matches!(press, Press::Cancel) {
             return;
@@ -883,12 +914,10 @@ impl Session {
         if !matches!(press, Press::Cite(_) | Press::Again(_) | Press::Focus(_)) {
             self.excerpt = None;
         }
-        if let Some((query,token,question)) = self.enable.take() {
-            if screen.typing == self.person.field.number() && self.save_entry && !self.online &&
-                press == Press::Enable(query.clone(),token.clone(),question) &&
-                self.known.rows_now(&self.person).and_then(|r|r.disclosure.as_ref()).is_some_and(|(q,d)|q==&query && d.token()==token)
-            {
-                out.push(Out::Enable(query,token));
+        if let Some((request, question)) = self.enable.take() {
+            if screen.typing == self.person.field.number() && self.save_entry && !self.online
+                && press == Press::Enable(question) && self.disclosure(&request).is_some() {
+                out.push(Out::Enable(Box::new(request)));
             }
             return;
         }
@@ -908,16 +937,26 @@ impl Session {
         if self.paper.take().is_some() {
             return;
         }
-        if let Press::ChooseBib(token)=&press {
-            if self.review.as_ref().is_some_and(|review|review.preview.changes.confirm==*token) {
+        if let Press::ChooseBib(token) = &press {
+            if self
+                .review
+                .as_ref()
+                .is_some_and(|review| review.preview.changes.confirm == *token)
+            {
                 out.push(Out::Task(ibis_core::contract::picking::PickerTask::ChooseFile {
-                    title:crate::catalogue::say(self.language,"picker-online-choose-bibtex",&[]),
-                    extensions:vec!["bib".into()]
+                    title: crate::catalogue::say(self.language, "picker-online-choose-bibtex", &[]),
+                    extensions: vec!["bib".into()],
                 }));
             }
             return;
         }
-        if let Some(Review{record,preview,pdf,file}) = self.review.take() {
+        if let Some(Review {
+            record,
+            preview,
+            pdf,
+            file,
+        }) = self.review.take()
+        {
             let (token, send) = match press {
                 Press::Confirm(token) => (token, false),
                 Press::SaveAndCite(token, front, format)
@@ -936,7 +975,7 @@ impl Session {
                 if pdf.is_some() {
                     self.fact = None;
                 }
-                out.push(Out::SaveEntry(record, Some(token), pdf, send,file));
+                out.push(Out::SaveEntry(record, Some(token), pdf, send, file));
             }
             return;
         }
@@ -1124,25 +1163,14 @@ impl Session {
                 self.fact = None;
             }
             Press::Enable(..) => (),
-            Press::CheckPdf(pdf) => {
-                if self.online && self.person.field.is_empty() && screen.typing == self.person.field.number()
-                    && self.fact.as_ref().and_then(|f|self.known.hint(f,self.language)).is_some_and(|h|matches!(h,known::Hint::NewPdf(p) if p==pdf.as_ref()))
-                {
-                    self.fact = Some(known::Fact::CheckPdf(pdf));
-                }
-            }
-            Press::Lookup(query, token) => {
-                if self.save_entry
-                    && self.lookup.is_none()
-                    && screen.typing == self.person.field.number()
-                    && self
-                        .known
-                        .rows_now(&self.person)
-                        .and_then(|r| r.disclosure.as_ref())
-                        .is_some_and(|(q, d)| q == &query && d.token() == token)
-                {
-                    if self.online { self.lookup = Some((query,token)); }
-                    else { self.enable = Some((query,token,screen.number)); }
+            Press::CheckPdf(_) | Press::Lookup(..) => {
+                if self.save_entry && self.lookup.is_none() && screen.typing == self.person.field.number()
+                    && self.disclosure(&press).is_some() {
+                    if self.online {
+                        self.enabled(press, out);
+                    } else {
+                        self.enable = Some((press, screen.number));
+                    }
                 }
             }
             Press::SaveKeys(token) => {
@@ -1157,7 +1185,7 @@ impl Session {
                     && let Some(fact) = &self.fact
                     && matches!(self.known.hint(fact,self.language),Some(known::Hint::NewPdf(now)) if *now==pdf)
                 {
-                    out.push(Out::SaveEntry(pdf.record.clone(), None, Some(pdf), false,None));
+                    out.push(Out::SaveEntry(pdf.record.clone(), None, Some(pdf), false, None));
                 }
             }
             Press::UseHit(record) => {
@@ -1271,7 +1299,7 @@ impl Session {
                                     .is_ok_and(|v| v.iter().any(|h| h.held.is_none() && h.record == record))
                             }))
                 {
-                    out.push(Out::SaveEntry(record, None, None, false,None));
+                    out.push(Out::SaveEntry(record, None, None, false, None));
                 }
             }
             Press::Confirm(_) | Press::ChooseBib(_) | Press::SaveAndCite(..) => (),

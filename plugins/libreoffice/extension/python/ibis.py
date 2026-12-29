@@ -368,15 +368,15 @@ def working(document, title):
         bar.end()
 
 
-def edit(command, *args, document=None, correcting=False):
+def edit(command, *args, document=None, correcting=False, approved=None):
     """Whether the command went through."""
     try:
-        return edit_document(command, *args, document=document, correcting=correcting)
+        return edit_document(command, *args, document=document, correcting=correcting, approved=approved)
     except DisposedException:
         return False
 
 
-def edit_document(command, *args, document=None, correcting=False):
+def edit_document(command, *args, document=None, correcting=False, approved=None):
     if document is None:
         document = writer_document()
     ibis = ibis_command()
@@ -400,7 +400,8 @@ def edit_document(command, *args, document=None, correcting=False):
         pasted = command not in ("restyle", "typed") and from_word(document, survey.word)
         answer = lambda: run(  # noqa: E731
             writer, command, *args, title=title, moved=moved, dialog=dialog, entries=entries_dialog, typed=typed_dialog,
-            confirm_zotero=lambda: ask(WORDS["adopt-zotero"]))
+            confirm_zotero=lambda: (approved is not None and approved == writer.snapshot)
+            if command == "insert" else ask(WORDS["adopt-zotero"]))
         # Edit Citation changes nothing before the picker answers, unless the cursor is in one of these.
         done, failed = answer() if command == "change" else (None, None)
         if command != "change" or pasted and failed == "not-in-citation":
@@ -485,9 +486,10 @@ def insert(*args, opening=None):
     document = writer_document()
     if not active_model(document) or not front.opening:
         return
-    expected, model, saved, correcting = front.opening
+    expected, model, saved, correcting, approved = front.opening
     if opening == expected and document.RuntimeUID == model and saved_document(document) == saved:
-        edit("insert", token, document=document, correcting=correcting)
+        consent = {"approved": approved} if approved is not None else {}
+        edit("insert", token, document=document, correcting=correcting, **consent)
 
 
 def add_bibliography(*_):
@@ -641,7 +643,27 @@ def launch(document, correction=None):
     saved = saved_document(document)
     token = secrets.token_hex(16)
     front.document = document.RuntimeUID
-    front.opening = (token, front.document, saved, correction is not None)
+    approved = None
+    if has_marks(document):
+        # The picker has no delivery deadline yet. Ask in Writer, and keep
+        # the answer here, with this opening and the exact fields it covered.
+        writer = Writer(document, live=True)
+
+        def confirm():
+            nonlocal approved
+            if not ask(WORDS["adopt-zotero"]):
+                return False
+            approved = writer.snapshot
+            return True
+
+        _, failed = run(writer, "adoption", confirm_zotero=confirm)
+        if failed:
+            if failed != "cancelled":
+                say(WORDS.get(failed, WORDS["failed"]) if isinstance(failed, str) else failed["message"])
+            return
+        if not active_model(document) or saved_document(document) != saved or front.opening:
+            return
+    front.opening = (token, front.document, saved, correction is not None, approved)
     properties = read_prefs(document.getDocumentProperties().getUserDefinedProperties())
     opening = {"token": token, "document": saved, "properties": properties}
     if correction:

@@ -41,7 +41,7 @@ pub(super) struct Runner {
     extra_copy: Option<DeliveryId>,
     actions: VecDeque<DeliveryId>,
     exporting: Option<(DeliveryId, ibis_core::contract::Fingerprint)>,
-    choosing: Option<(DeliveryId,u64,Option<Fingerprint>)>,
+    choosing: Option<(DeliveryId, u64, Option<Fingerprint>)>,
     capture: Option<(DeliveryId, u64, PickerCapture)>,
     sent: Option<Sent>,
     double_click: bool,
@@ -211,6 +211,11 @@ impl Runner {
         if matches!(input, Input::Press { .. } | Input::Typed { .. }) {
             self.active_at = Instant::now();
         }
+        // A file picker can outlive the proposal. Even clearing newly typed
+        // words must not revive a save that belonged to an earlier screen.
+        if matches!(input, Input::Typed { .. } | Input::Library(_) | Input::Front(_) | Input::Press { what: Press::Escape, .. }) {
+            self.exporting = None;
+        }
         let out = self.session.step(input);
         self.run(cx, out);
     }
@@ -375,8 +380,15 @@ impl Runner {
                     {
                         self.task(id, PickerTask::Open { uri, page });
                     } else {
-                        self.session.notice =
-                            Some(crate::catalogue::say(cx.language, if page.is_some() {"palette-page-example"} else {"picker-native-no-citation"}, &[]));
+                        self.session.notice = Some(crate::catalogue::say(
+                            cx.language,
+                            if page.is_some() {
+                                "palette-page-example"
+                            } else {
+                                "picker-native-no-citation"
+                            },
+                            &[],
+                        ));
                     }
                 }
                 Out::Task(task) => {
@@ -385,7 +397,11 @@ impl Runner {
                             self.capture = Some((id.clone(), self.session.person.field.number(), *source));
                         }
                         if matches!(task, PickerTask::ChooseFile { .. }) {
-                            self.choosing = Some((id.clone(),self.session.person.field.number(),self.session.review.as_ref().map(|r|r.preview.changes.confirm.clone())));
+                            self.choosing = Some((
+                                id.clone(),
+                                self.session.person.field.number(),
+                                self.session.review.as_ref().map(|r| r.preview.changes.confirm.clone()),
+                            ));
                         }
                         self.task(id, task);
                     }
@@ -439,12 +455,10 @@ impl Runner {
                 }
                 Out::Stage(fact, item, cite) => {
                     let locator = match &fact {
-                        known::Fact::Page(page) => page
-                            .printed
-                            .as_deref()
-                            .and_then(ibis_sources::pdf::citable_label)
-                            .as_deref()
-                            .and_then(crate::picker::page_locator),
+                        known::Fact::Page(page) => match known::reader_locator(page) {
+                            Ok(locator) => locator,
+                            Err(()) => continue,
+                        },
                         _ => None,
                     };
                     if known::clue(&cx.engine, &fact, cx.language, &Cancellation::default())
@@ -457,17 +471,27 @@ impl Runner {
                             Some(crate::catalogue::say(cx.language, "picker-native-no-citation", &[]));
                     }
                 }
-                Out::Enable(query,token) => {
-                    if crate::online::Disclosure::new(&cx.engine,&query).is_some_and(|d|d.token()==token)
-                        && cx.owner().change(|saved|{
-                            saved.portable.set_online_actions(true);
-                            Ok::<_,settings::SettingsError>(())
-                        }).is_ok() {
-                        let mut effects=vec![];
-                        self.session.enabled(query,token,&mut effects);
-                        self.run(cx,effects);
+                Out::Enable(request) => {
+                    let current = match request.as_ref() {
+                        Press::Lookup(query, token) => crate::online::Disclosure::new(&cx.engine, query).is_some_and(|d| d.token() == *token),
+                        // CheckPdf reads the file again and checks both hash and disclosure before sending.
+                        Press::CheckPdf(_) => true,
+                        _ => false,
+                    };
+                    if current
+                        && cx
+                            .owner()
+                            .change(|saved| {
+                                saved.portable.set_online_actions(true);
+                                Ok::<_, settings::SettingsError>(())
+                            })
+                            .is_ok()
+                    {
+                        let mut effects = vec![];
+                        self.session.enabled(*request, &mut effects);
+                        self.run(cx, effects);
                     } else {
-                        self.session.notice=Some(crate::catalogue::say(cx.language,"picker-delivery-stopped",&[]));
+                        self.session.notice = Some(crate::catalogue::say(cx.language, "picker-delivery-stopped", &[]));
                     }
                 }
                 Out::SaveKeys(keys) => {
@@ -489,16 +513,20 @@ impl Runner {
                         })),
                     );
                 }
-                Out::SaveEntry(record, confirm, pdf, send,file) => {
+                Out::SaveEntry(record, confirm, pdf, send, file) => {
                     use crate::online::{AddRequest, Added, Destination, add_checked};
-                    let destination = if let Some(path)=&file { Destination::Bibtex {path:path.clone()} } else {match cx.source() {
-                        Some(settings::LibrarySetting::Bibtex(path)) => Destination::Bibtex { path: path.clone() },
-                        Some(settings::LibrarySetting::Zotero(_)) if self.session.zotero => {
-                            Destination::Library { library: None }
+                    let destination = if let Some(path) = &file {
+                        Destination::Bibtex { path: path.clone() }
+                    } else {
+                        match cx.source() {
+                            Some(settings::LibrarySetting::Bibtex(path)) => Destination::Bibtex { path: path.clone() },
+                            Some(settings::LibrarySetting::Zotero(_)) if self.session.zotero => {
+                                Destination::Library { library: None }
+                            }
+                            _ => continue,
                         }
-                        _ => continue,
-                    }};
-                    let zotero=matches!(destination,Destination::Library{..});
+                    };
+                    let zotero = matches!(destination, Destination::Library { .. });
                     let request = AddRequest {
                         record: (*record).clone(),
                         confirm,
@@ -513,7 +541,14 @@ impl Runner {
                     )
                     .map(|r| r.data)
                     {
-                        Ok(Added::Preview { preview }) => self.session.review = Some(citing::Review{record,preview,pdf,file}),
+                        Ok(Added::Preview { preview }) => {
+                            self.session.review = Some(citing::Review {
+                                record,
+                                preview,
+                                pdf,
+                                file,
+                            })
+                        }
                         Ok(result) => {
                             self.session.entry_undo = match &result {
                                 Added::Bibtex { undo, .. } | Added::Zotero { undo, .. } => Some(undo.clone()),
@@ -1702,7 +1737,7 @@ impl Connection<'_> {
                     }
                 }
             }
-            return Ok(PickerHeard {});
+            return Ok(PickerHeard::default());
         }
         // Observations about the shell are not input from the person.
         if matches!(
@@ -1900,12 +1935,22 @@ impl Connection<'_> {
                     r.draw();
                 }
             } else if let Some((_, typed, review)) = r.choosing.take_if(|(id, ..)| id == &done.id) {
-                if let Some(token)=review {
-                    if let PickerOutcome::Chosen{path:Some(path)}=done.outcome
-                        && typed == r.session.person.field.number() && r.session.save_entry
-                        && let Some(review)=r.session.review.take_if(|r|r.preview.changes.confirm==token)
+                if let Some(token) = review {
+                    if let PickerOutcome::Chosen { path: Some(path) } = done.outcome
+                        && typed == r.session.person.field.number()
+                        && r.session.save_entry
+                        && let Some(review) = r.session.review.take_if(|r| r.preview.changes.confirm == token)
                     {
-                        r.run(self,vec![Out::SaveEntry(review.record,None,review.pdf,false,Some(PathBuf::from(path)))]);
+                        r.run(
+                            self,
+                            vec![Out::SaveEntry(
+                                review.record,
+                                None,
+                                review.pdf,
+                                false,
+                                Some(PathBuf::from(path)),
+                            )],
+                        );
                     }
                     r.draw();
                 } else if let PickerOutcome::Chosen { path: Some(path) } = done.outcome

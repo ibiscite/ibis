@@ -47,11 +47,32 @@ class WriterOpeningTest(unittest.TestCase):
         self.edit = Mock(return_value=True)
         self.on_citation = Mock(return_value=False)
         self.menu["add_citation"].__globals__.update(
-            XSCRIPTCONTEXT=self.context, ibis_command=lambda: "ibis", watch_front=lambda *_: self.front, edit=self.edit,
+            XSCRIPTCONTEXT=self.context, has_marks=lambda _: False, ibis_command=lambda: "ibis", watch_front=lambda *_: self.front, edit=self.edit,
             Writer=lambda *_, **__: SimpleNamespace(on_citation=self.on_citation))
         command = patch("subprocess.run", return_value=SimpleNamespace(returncode=0))
         self.launch = command.start()
         self.addCleanup(command.stop)
+
+    def test_adoption_is_decided_before_the_picker_and_only_for_the_checked_snapshot(self):
+        launch = self.menu["add_citation"]
+        shown = {"fields": ["invented"]}
+        answers = iter([False, True])
+
+        def preflight(writer, command, confirm_zotero):
+            self.assertEqual(command, "adoption")
+            self.launch.assert_not_called()
+            writer.snapshot = shown
+            return None, None if confirm_zotero() else "cancelled"
+
+        launch.__globals__.update(has_marks=lambda _: True, run=preflight, ask=lambda _: next(answers),
+                                  WORDS={"adopt-zotero": "Adopt?"})
+        launch()
+        self.launch.assert_not_called()
+        launch()
+        opening = self.front.opening[0]
+        self.assertNotIn("invented", repr(self.launch.call_args))
+        self.menu["insert_for"]("a" * 32, "2", "1", opening)
+        self.assertEqual(self.edit.call_args.kwargs["approved"], shown)
 
     def test_saved_file_is_private_and_only_the_same_opening_can_insert(self):
         self.menu["add_citation"]()

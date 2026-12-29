@@ -247,8 +247,11 @@ pub(crate) struct Disclosure {
 }
 
 impl Disclosure {
-    pub(crate) fn identifier(id:&Identifier)->Self {
-        Self{query:id.value.clone(),to:asks(id)}
+    pub(crate) fn identifier(id: &Identifier) -> Self {
+        Self {
+            query: id.value.clone(),
+            to: asks(id),
+        }
     }
     pub(crate) fn new(engine: &Engine, text: &str) -> Option<Self> {
         let (query, mut to) = leaves(text)?;

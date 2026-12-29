@@ -513,9 +513,7 @@ fn a_lookup_can_be_cited_without_becoming_a_saved_reference() {
     desk.search("a distant moon");
     let record = Arc::new(serde_json::json!({"id":"moon","type":"book","title":"A distant moon",
         "author":[{"family":"Shore"}],"issued":{"date-parts":[[2021]]}}));
-    let key = ("a distant moon".to_owned(), "shown".to_owned());
-    desk.session.known.offer_lookup(key.clone(), record.clone());
-    desk.session.lookup = Some(key);
+    desk.session.offer_lookup(record.clone());
     desk.press(Press::UseHit(record));
     desk.press(Press::Add);
     assert!(desk.session.person.draft.is_empty());

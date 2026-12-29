@@ -70,13 +70,17 @@ fn place(plain: &str, marked: &str) -> Option<Place> {
     }
     let same = |(a, b): &(char, char)| a == b;
     // Some formats wrap a bare key in brackets only once it has a page.
-    let prefix = marked[..mark].strip_prefix('[').filter(|body| body.starts_with(plain)).map_or(0, |_| 1);
-    let before: usize = prefix + plain
-        .chars()
-        .zip(marked[prefix..mark].chars())
-        .take_while(same)
-        .map(|(c, _)| c.len_utf8())
-        .sum::<usize>();
+    let prefix = marked[..mark]
+        .strip_prefix('[')
+        .filter(|body| body.starts_with(plain))
+        .map_or(0, |_| 1);
+    let before: usize = prefix
+        + plain
+            .chars()
+            .zip(marked[prefix..mark].chars())
+            .take_while(same)
+            .map(|(c, _)| c.len_utf8())
+            .sum::<usize>();
     let rest: usize = plain[before - prefix..]
         .chars()
         .rev()

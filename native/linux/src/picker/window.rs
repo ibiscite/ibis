@@ -151,6 +151,7 @@ impl Picker {
             clipboard_changes: Rc::default(),
             tasks: RefCell::default(),
             pending_drag: RefCell::default(),
+            active_drag: glib::WeakRef::new(),
             reader_page: RefCell::default(),
             process: RefCell::default(),
             sender: RefCell::default(),
@@ -285,6 +286,7 @@ impl Picker {
 
     pub(super) fn send_text(&self) {
         self.field_tools();
+        self.cancel_drag();
         let number = self.typed.get() + 1;
         self.typed.set(number);
         self.send(Message::Typed {

@@ -318,7 +318,6 @@ fn dragging_from_the_list_and_citation_uses_the_drawing_at_pointer_down() {
     let row = picker.results.row_at_index(1).unwrap();
     let y = f64::from(row.compute_bounds(&picker.results).unwrap().y()) + 5.;
     list.emit_by_name::<()>("drag-begin", &[&5., &y]);
-    picker.draw(Arc::new(scene(2, 1)));
     list.emit_by_name::<()>("drag-update", &[&1., &1.]);
     assert!(rx.try_recv().is_err());
     list.emit_by_name::<()>("drag-update", &[&90., &0.]);
@@ -334,6 +333,9 @@ fn dragging_from_the_list_and_citation_uses_the_drawing_at_pointer_down() {
     else {
         panic!("a drag must name the row that was there at the start")
     };
+    assert!(picker.pending_drag.borrow().is_some());
+    picker.draw(Arc::new(scene(2, 1)));
+    assert!(picker.pending_drag.borrow().is_none());
     list.emit_by_name::<()>("drag-end", &[&110., &0.]);
     let line = drag(&picker.shelf_home.first_child().unwrap().first_child().unwrap());
     line.emit_by_name::<()>("drag-begin", &[&5., &5.]);
@@ -346,6 +348,9 @@ fn dragging_from_the_list_and_citation_uses_the_drawing_at_pointer_down() {
             ..
         })) if provider != first
     ));
+    picker.enter_text("harbor");
+    assert!(picker.pending_drag.borrow().is_none());
+    assert!(matches!(rx.try_recv(), Ok(Message::Typed { .. })));
     line.emit_by_name::<()>("drag-end", &[&90., &0.]);
     assert!(rx.try_recv().is_err());
     window.destroy();
@@ -365,6 +370,7 @@ fn a_reader_page_goes_once_to_the_first_ready_drawing_of_its_own_opening() {
         attachment: ibis_core::contract::Fingerprint::of_bytes(b"lantern.pdf"),
         page: 17,
         printed: Some("xii".into()),
+        typed: Some("611".into()),
         snapshot: ibis_core::contract::Fingerprint::of_bytes(b"lantern library"),
     };
     picker.open_with_page(true, false, Some(page.clone()));

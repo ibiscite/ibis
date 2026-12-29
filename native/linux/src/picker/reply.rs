@@ -47,6 +47,9 @@ impl Picker {
             return;
         }
         let old = self.scene.replace(Some(scene.clone()));
+        if old.as_ref().is_some_and(|old| !drag::same_source(old, &scene)) {
+            self.cancel_drag();
+        }
         preview_window::picker_changed();
         if let Some(demo) = crate::demo_window::current() {
             demo.observe(old.as_deref(), &scene);

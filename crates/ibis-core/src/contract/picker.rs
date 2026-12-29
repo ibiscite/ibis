@@ -1255,6 +1255,9 @@ pub struct PickerReaderPage {
     pub page: u32,
     pub printed: Option<String>,
     pub snapshot: Fingerprint,
+    /// The reader's edit is separate from the PDF's bound page label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<String>,
 }
 
 /// Changes to speak in order. Immediate feedback flushes any waiting results

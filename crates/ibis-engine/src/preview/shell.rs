@@ -1488,10 +1488,8 @@ impl Engine {
         };
         self.preview_snapshot(target, &cancel.within(Duration::from_secs(3)))
             .is_ok_and(|(source, revision, _)| {
-                source
-                    .reader_page(&revision, reader.page, reader.printed.as_deref())
-                    .as_ref()
-                    == Some(reader)
+                source.reader_page(&revision, reader.page, reader.printed.as_deref())
+                    .is_some_and(|bound| bound.item == reader.item && bound.attachment == reader.attachment && bound.snapshot == reader.snapshot)
             })
     }
 }
@@ -1513,6 +1511,7 @@ impl PreviewSource {
             page,
             printed: printed.map(str::to_owned),
             snapshot: Fingerprint::of_bytes(&binding),
+            typed: None,
         })
     }
 
