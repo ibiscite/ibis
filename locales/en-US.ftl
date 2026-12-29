@@ -387,6 +387,7 @@ refusal-unknown-reference = The reference isn’t in an open library; search aga
 refusal-library-kind = Choose a BibTeX or Zotero library to add references.
     .app = Choose a BibTeX or Zotero library for the new reference.
     .agent = { -proposal-choose-library }
+refusal-collection-needs-zotero = Collections need a Zotero library.
 refusal-already-in-library = { reason-addition-duplicate }
     .agent = Search the library for the existing reference.
 refusal-not-open = The library isn’t open in Ibis.
@@ -4223,6 +4224,7 @@ cli-bib-clean = No problems found.
 cli-bib-finding = { $code ->
     [not-utf8] has characters that aren’t UTF-8 text
     [malformed] can’t be read: a comma, brace or quote is missing or left over
+    [missing-key] { cause-no-key }
     [duplicate-key] has a key that another entry also has
     [duplicate-doi] has the same DOI as { $with }
     [duplicate-title] has the same title and year as { $with }
