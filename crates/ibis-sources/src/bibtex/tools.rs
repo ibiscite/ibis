@@ -526,11 +526,6 @@ fn parents(file: &BibFile<'_>) -> BTreeSet<String> {
 }
 
 /// Entries by key, those another entry inherits from last as BibTeX needs.
-fn order<'f>(file: &'f BibFile<'_>, entries: impl Iterator<Item = (usize, &'f Entry<'f>)>) -> Vec<usize> {
-    let parents = parents(file);
-    order_with_parents(&parents, entries)
-}
-
 fn order_with_parents<'f>(
     parents: &BTreeSet<String>,
     entries: impl Iterator<Item = (usize, &'f Entry<'f>)>,
@@ -712,10 +707,12 @@ pub fn rekey(file: &BibFile<'_>, renames: &[(String, String)]) -> (String, Vec<S
     )
 }
 
+mod extract;
+pub use extract::extract;
 mod merge;
 pub use merge::{
-    Difference, Label, LinkEffect, MergeProblem, Merged, NewReference, RenameReason, Renamed, file_is_inherited,
-    invalid_day, merge, missing_link,
+    Difference, Label, LinkEffect, MergeProblem, Merged, NewReference, RenameReason, Renamed, file_is_shared,
+    first_file_hides, invalid_day, merge, missing_link,
 };
 
 /// What each entry of a file says of its work, by its lowercase key, with
@@ -733,53 +730,6 @@ fn works(text: &str) -> BTreeMap<String, Description> {
             ))
         })
         .collect()
-}
-
-/// A file of only the entries `keys` names, with the `@string` and
-/// `@preamble` blocks they may use and the entries they inherit from, sorted
-/// by key so the same keys always give the same bytes. Returns the text and
-/// the keys no entry has.
-pub fn extract(file: &BibFile<'_>, keys: &[String]) -> (String, Vec<String>) {
-    let entries = file.entries();
-    let find = |key: &str| {
-        entries
-            .iter()
-            .position(|entry| entry.key == key)
-            .or_else(|| entries.iter().position(|entry| entry.key.eq_ignore_ascii_case(key)))
-    };
-    let mut missing = Vec::new();
-    let mut wanted = Vec::new();
-    for key in keys {
-        match find(key) {
-            Some(index) => wanted.push(index),
-            None => missing.push(key.clone()),
-        }
-    }
-    let mut chosen = BTreeSet::new();
-    while let Some(index) = wanted.pop() {
-        if !chosen.insert(index) {
-            continue;
-        }
-        for (name, written) in entries[index].fields() {
-            if LINKS.contains(&name) {
-                let value = inner(written).unwrap_or(written);
-                wanted.extend(value.split(',').filter_map(|key| find(key.trim())));
-            }
-        }
-    }
-    let order = order(file, chosen.iter().map(|&index| (index, &entries[index])));
-    let mut blocks: Vec<&str> = split_blocks(file.text())
-        .0
-        .into_iter()
-        .filter(|block| matches!(block.kind.as_str(), "preamble" | "string"))
-        .map(|block| block.text)
-        .collect();
-    blocks.extend(order.into_iter().map(|index| entries[index].text()));
-    let mut text = blocks.join("\n\n");
-    if !text.is_empty() {
-        text.push('\n');
-    }
-    (text, missing)
 }
 
 #[cfg(test)]
@@ -1075,14 +1025,87 @@ mod tests {
     fn extract_is_sorted_with_its_strings_and_parents() {
         let text = "@string{pr = {Invented Press}}\n@inproceedings{zed, crossref = {proc}, title = {Z}}\n\
             @proceedings{proc, title = {P}, publisher = pr}\n@misc{alpha, title = {A}}\n@misc{unused, title = {U}}\n";
-        let (extracted, missing) = extract(&read(text), &["zed".into(), "alpha".into(), "absent".into()]);
+        let (extracted, missing) = extract(&read(text), &["zed".into(), "alpha".into(), "absent".into()]).unwrap();
         assert_eq!(missing, ["absent"]);
         assert_eq!(
             extracted,
             "@string{pr = {Invented Press}}\n\n@misc{alpha, title = {A}}\n\n\
              @inproceedings{zed, crossref = {proc}, title = {Z}}\n\n@proceedings{proc, title = {P}, publisher = pr}\n"
         );
-        assert_eq!(extract(&read(text), &["alpha".into(), "zed".into()]).0, extracted);
+        assert_eq!(
+            extract(&read(text), &["alpha".into(), "zed".into()]).unwrap().0,
+            extracted
+        );
+    }
+
+    #[test]
+    fn extracted_entries_keep_the_meaning_a_string_had_for_them() {
+        let text = "@string{jil = {Journal of Invented Light}}\n\n@string{long = jil # { and Lamps}}\n\n\
+            @book{volume, title = {Lamps}, series = long, note = jil}\n\n\
+            @string{jil = {Journal of Other Light}}\n\n@string{long = {Unrelated}}\n\n\
+            @inbook{chapter, title = {Wicks}, note = jil, crossref = {volume}}\n\n@misc{after, title = {A}}\n";
+        let of = |keys: &[&str]| {
+            let keys: Vec<_> = keys.iter().map(|key| (*key).to_owned()).collect();
+            extract(&read(text), &keys).unwrap().0
+        };
+        let extracted = of(&["chapter", "after"]);
+        // BibTeX finds a parent only after its children.
+        let at = |entry: &str| extracted.find(entry).unwrap();
+        assert!(at("@misc{after") < at("@inbook{chapter") && at("@inbook{chapter") < at("@book{volume"));
+        let described = |text: &str| {
+            crate::bibtex::load_str(&LibraryId::digest(b"extracted"), text)
+                .records
+                .into_iter()
+                .map(|record| (record.citation_key().unwrap().map(str::to_owned), record.csl.to_map()))
+                .collect::<Vec<_>>()
+        };
+        let all = described(text);
+        for one in described(&extracted) {
+            assert!(all.contains(&one), "{one:?}\n{extracted}");
+        }
+        // Where no entry uses the name, nothing is written twice.
+        assert_eq!(of(&["after"]).matches("@string").count(), 4);
+    }
+
+    #[test]
+    fn extract_keeps_names_that_rest_on_other_names_or_refuses() {
+        let text = "@string{a = {Zero}}\n@string{b = a # { B}}\n@string{a = {One}}\n@string{d = a # b}\n\
+            @book{fen, title = {T}, publisher = a, series = b}\n@book{both, title = {U}, publisher = d, series = b}\n\
+            @string{b = {Later}}\n@string{d = {Later}}\n";
+        for keys in [vec!["fen"], vec!["both"], vec!["fen", "both"]] {
+            let keys: Vec<_> = keys.into_iter().map(str::to_owned).collect();
+            let (extracted, _) = extract(&read(text), &keys).unwrap();
+            let described = |text: &str| {
+                crate::bibtex::load_str(&LibraryId::digest(b"names"), text)
+                    .records
+                    .into_iter()
+                    .map(|record| (record.citation_key().unwrap().map(str::to_owned), record.csl.to_map()))
+                    .collect::<Vec<_>>()
+            };
+            let (all, found) = (described(text), described(&extracted));
+            assert_eq!(found.len(), keys.len());
+            for one in found {
+                assert!(all.contains(&one), "{one:?}\n{extracted}");
+            }
+        }
+        // A name used above its first definition has no meaning there, but would get one.
+        let early = "@book{fen, title = {T}, publisher = late}\n@string{late = {Press}}\n";
+        assert_eq!(
+            extract(&read(early), &["fen".into()]),
+            Err(crate::bibtex_edit::EditProblem::Altered)
+        );
+    }
+
+    #[test]
+    fn extract_takes_a_parent_named_by_a_string_and_no_key_that_fits_two() {
+        let text = "@string{parent = {volume}}\n@book{volume, title = {Lamps}}\n\
+            @inbook{chapter, title = {Wicks}, crossref = parent}\n@misc{Fen, title = {A}}\n@misc{fen, title = {B}}\n";
+        let (extracted, missing) = extract(&read(text), &["CHAPTER".into(), "FEN".into()]).unwrap();
+        assert_eq!(missing, ["FEN"]);
+        assert!(
+            extracted.ends_with("crossref = parent}\n\n@book{volume, title = {Lamps}}\n"),
+            "{extracted}"
+        );
     }
 
     #[test]
@@ -1155,7 +1178,7 @@ mod tests {
             @book{two, title = {B}}\n@inbook{part, xref = {two}, title = {C}}\n";
         let (rekeyed, _) = rekey(&read(text), &[("two".into(), "new2024".into())]);
         assert_eq!(rekeyed, text.replace("two", "new2024"));
-        let (extracted, _) = extract(&read(text), &["both".into()]);
+        let (extracted, _) = extract(&read(text), &["both".into()]).unwrap();
         assert!(extracted.contains("@book{two,"), "{extracted}");
     }
 

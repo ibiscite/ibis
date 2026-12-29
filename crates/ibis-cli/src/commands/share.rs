@@ -9,7 +9,8 @@ pub(super) fn declare_share(subcommand: Command) -> Command {
          Upload References.ris or References.csv to a course reading list or library reserves system.\n\
          Add --pdfs to include an Attachments folder with each reference's files, and --numbered\n\
          to number the reading list and start each file's name with its number.\n\
-         The metadata omits library notes, annotations and private links. Without --to, preview the pack.\n\n\
+         The metadata omits library notes, annotations and links to files on this computer; web links\n\
+         go along as they are. Without --to, preview the pack.\n\n\
          Examples:\n  \
          ibis pack vale2024lanterns fen2023clouds --pdfs\n  \
          ibis pack vale2024lanterns fen2023clouds --pdfs --numbered --to \"Reading pack.zip\"\n  \

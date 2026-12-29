@@ -45,9 +45,10 @@ if [[ -e $checkout/.git ]]; then git -C "$checkout" checkout --quiet --force --d
 else git worktree add --quiet --detach "$checkout" "$commit"; fi || could_not_run "$checkout is not usable."
 cd "$checkout"
 unset CARGO_TARGET_DIR
-if bash scripts/dev.sh check native >"$log" 2>&1 &&
-   bash scripts/dev.sh build >>"$log" 2>&1 &&
-   bash scripts/dev.sh check tests -E 'not rdeps(=ibis)' >>"$log" 2>&1; then
+# One turn for all three, so no other build comes between them.
+if bash scripts/serial.sh bash -c '
+  bash scripts/dev.sh check native && bash scripts/dev.sh build &&
+  bash scripts/dev.sh check tests -E "not rdeps(=ibis)"' >"$log" 2>&1; then
   result=success code=0 text="Passed on the maintainer's Mac"
 else
   # A test or a compiler names what is wrong. Anything else, such as a full disk

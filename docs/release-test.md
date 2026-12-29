@@ -73,6 +73,7 @@ clipboard.
 | LaTeX editor (TeXShop or VS Code with a .tex file) | | | |
 | Word (live field, see section 3) | | | n/a |
 | LibreOffice Writer | | | |
+| Google Docs sidebar, by its [try list](../plugins/google-docs/README.md#try-it-in-a-real-document) | | | |
 | Obsidian (test vault, Ibis plugin on) | | | |
 | LyX with its server pipe on (real citation inset) | | | |
 | Browser text box (Google Docs or an issue form) | | | |

@@ -75,7 +75,7 @@ const FIELDS: &[(&str, &str, RecordControl, &[&str])] = &[
     (KEY, "local-key", Line, &[]),
 ];
 
-fn type_label(words: Words, id: &str) -> String {
+pub(super) fn type_label(words: Words, id: &str) -> String {
     match id {
         DEFAULT_TYPE => words.get("record-journal"),
         "paper-conference" => words.get("record-conference"),

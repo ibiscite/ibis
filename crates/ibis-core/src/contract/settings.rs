@@ -1003,6 +1003,7 @@ pub enum SettingsEntryPurpose {
     ZenodoToken,
     ZenodoSandboxToken,
     GistToken,
+    CourtListenerToken,
     /// The web address of a shared `.bib`: fetched once, then saved in the
     /// settings file as the chosen library.
     SharedBib,

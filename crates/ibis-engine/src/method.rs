@@ -1070,6 +1070,8 @@ rows! {
         Forms "picker/forms": PickerFormsRequest => FormDetails { action: Forms, turn: Read, deadline: Read }
         /// Copy or paste the previewed citation; held open until the shell's native write ends.
         Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { action: Deliver, turn: Held, deadline: Delivery }
+        /// Ask the open app's picker for one citation for a Google document.
+        Pick "picker/pick": PickerPickRequest => PickerPickResult { turn: Change, deadline: Read }
         /// Reconcile one operation after a lost reply, without repeating it.
         WriteLookup "write/lookup": ibis_core::contract::write::WriteLookup => ibis_core::contract::write::WriteResolution { turn: Read, deadline: Read }
         /// The receipt for the native effect, in the picker's words.

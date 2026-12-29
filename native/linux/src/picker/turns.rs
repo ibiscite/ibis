@@ -513,6 +513,10 @@ impl Picker {
                     self.copy_online_result();
                     continue;
                 }
+                Input::Return => {
+                    self.submit(None, DeliveryVariant::Primary);
+                    continue;
+                }
                 Input::Press(press, _) if !self.presses.current(press, None) => continue,
                 Input::Press(..) if self.practice.get() => {
                     if !self.practice_can_complete.get() {

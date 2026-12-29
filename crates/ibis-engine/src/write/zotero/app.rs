@@ -6,7 +6,7 @@
 use super::tests::real;
 use super::*;
 use crate::service::sources::zotero_fixture::app::{Exchange, recorded};
-use crate::write::{BatchUndo, Destination, NewWork};
+use crate::write::{Destination, NewWork};
 use crate::{Engine, Method};
 use discovery::{Discovery, DiscoveryRoots, Platform, discover};
 use ibis_sources::zotero_source::{LocalZotero, ZoteroMode, ZoteroSource, discovery};
@@ -422,15 +422,9 @@ fn journey(engine: &Engine, settings: &Path, root: &str, indexed: impl Fn(&str))
     let second = engine
         .add_works(settings, &destination, |_| Ok(vec![second]), &cancel)
         .unwrap();
-    engine
-        .undo_works(settings, second.undo, &cancel)
-        .map_err(|(error, _)| error)
-        .unwrap();
-    let BatchUndo::Each(first) = saved.undo else {
-        panic!("Zotero undoes each")
-    };
+    engine.undo_named(settings, second.undo.as_ref(), &cancel).unwrap();
     assert!(
-        engine.undo_works(settings, BatchUndo::Each(first), &cancel).is_err(),
+        engine.undo_named(settings, saved.undo.as_ref(), &cancel).is_err(),
         "it is in a collection since"
     );
 }

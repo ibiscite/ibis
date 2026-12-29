@@ -490,7 +490,7 @@ public sealed partial class IbisWindow
         Command("LibraryRefresh", loaded.Words.Refresh, Symbol.Refresh, () => RunAsync(ReadLibraryAsync), "F5");
 
         AppBarButton Command(string id, string label, Symbol symbol, Func<Task> action, string keys = "", bool list = false,
-            HomeLibraryUndo? receipt = null)
+            UndoOffer? receipt = null)
         {
             var button = new AppBarButton { Label = label, Icon = new SymbolIcon(symbol), KeyboardAcceleratorTextOverride = keys };
             AutomationProperties.SetAutomationId(button, id);

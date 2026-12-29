@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::{Duration, Instant};
 
-use ibis_core::contract::picker::DeliveryAck;
+use ibis_core::contract::picker::{DeliveryAck, PickerPickRequest, PickerPickResult};
 use ibis_engine::{ShellMethod, protocol::PipeClient};
 use serde_json::{Value, json};
 
@@ -353,6 +353,60 @@ fn launch_pdf(path: PathBuf) -> bool {
 }
 
 /// A pane's own random id: letters, digits and dashes, 16 to 64 of them.
+/// The citation a Google document asks for. The person picks it in Ibis's own
+/// window, so the document's script never sees a search or its results.
+pub(super) struct Picks {
+    command: Box<dyn Fn() -> Command + Send + Sync>,
+    open: Mutex<Option<(String, Shell)>>,
+}
+
+/// A sidebar that is gone gives up its request this long after its last turn.
+const ABANDONED: Duration = Duration::from_secs(10);
+
+impl Picks {
+    pub(super) fn new(program: PathBuf) -> Self {
+        Self {
+            command: Box::new(move || Command::new(&program)),
+            open: Mutex::default(),
+        }
+    }
+
+    /// One turn of the request `session` names. None says that Ibis is gone.
+    pub(super) fn turn(&self, session: &str, ask: &PickerPickRequest) -> Option<PickerPickResult> {
+        let mut open = self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let own = open.as_ref().is_some_and(|(owner, _)| owner == session);
+        if matches!(ask, PickerPickRequest::Begin { .. }) {
+            if !own && open.as_ref().is_some_and(|(_, shell)| shell.used.elapsed() < ABANDONED) {
+                return Some(PickerPickResult::Busy {});
+            }
+            // The one before ends first, or it would be in the way.
+            *open = None;
+            *open = Some((session.to_owned(), Shell::start((self.command)()).ok()?));
+        } else if !own {
+            return Some(PickerPickResult::Ended {});
+        }
+        let frame = json!({"jsonrpc":"2.0", "id":1, "method":ShellMethod::Pick.as_str(), "params":ask});
+        let result = open.as_mut().and_then(|(_, shell)| {
+            let mut reply = shell.turn(frame, true)?;
+            serde_json::from_value(reply["result"].take()).ok()
+        });
+        if result != Some(PickerPickResult::Waiting {}) {
+            *open = None;
+        }
+        result
+    }
+
+    pub(super) fn revoke(&self) {
+        *self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+
+    pub(super) fn release_abandoned(&self) {
+        if let Ok(mut open) = self.open.try_lock() {
+            open.take_if(|(_, shell)| shell.used.elapsed() >= ABANDONED);
+        }
+    }
+}
+
 fn valid(id: &str) -> bool {
     (16..=64).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }

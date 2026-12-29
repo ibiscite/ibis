@@ -1,16 +1,54 @@
 // SPDX-License-Identifier: MIT
-// Apps Script V8. The build supplies ibisWords_ from the Ibis catalogue.
+// Apps Script V8. `ibis gdocs files` puts ibisWords_, from the Ibis catalogue, before this.
 function onInstall(e) { onOpen(e); }
 function onOpen() {
-  DocumentApp.getUi().createAddonMenu().addItem(ibisWords_.app, "showSidebar").addToUi();
+  DocumentApp.getUi().createMenu(ibisWords_.app).addItem(ibisWords_.app, "showSidebar").addToUi();
 }
 function showSidebar() {
   DocumentApp.getUi().showSidebar(HtmlService.createHtmlOutputFromFile("sidebar").setTitle(ibisWords_.app));
 }
 
+// One text with its own positions: the tab's body, or one footnote. `plain`
+// has a character for each of Docs' positions, U+FFFC where none is text and
+// a line break right before each paragraph.
+function story_(content) {
+  const story = { lines: [], refs: [], suggested: [], raised: [], plain: "" };
+  (function walk(blocks, inside) {
+    for (const block of blocks) {
+      for (const row of block.table?.tableRows || []) for (const cell of row.tableCells) walk(cell.content, true);
+      if (!block.paragraph) continue;
+      // Docs leaves out a position of 0, where each footnote starts.
+      block.startIndex ??= 0;
+      block.inside = inside;
+      block.text = block.paragraph.elements.map(e => {
+        e.startIndex ??= 0;
+        if (e.footnoteReference) story.refs.push(e);
+        if (e.textRun?.textStyle?.baselineOffset === "SUPERSCRIPT") story.raised.push(e);
+        if (e.textRun?.suggestedInsertionIds?.length || e.textRun?.suggestedDeletionIds?.length) story.suggested.push(e);
+        return e.textRun?.content ?? "\ufffc".repeat(e.endIndex - e.startIndex);
+      }).join("");
+      const { plain } = story;
+      story.plain = (plain.length < block.startIndex ? plain.padEnd(block.startIndex - 1, "\ufffc") + "\n" : plain) + block.text;
+      story.lines.push(block);
+    }
+  })(content, false);
+  return story;
+}
+
+// The last characters before a place in its paragraph. U+0002 is a note's mark.
+function lead_({ plain, refs }, index) {
+  const line = plain.lastIndexOf("\n", index - 1) + 1;
+  const chars = Array.from(plain.slice(line, index)).slice(-2);
+  if (refs.some(r => r.endIndex === index)) chars[chars.length - 1] = "\u0002";
+  return chars.join("");
+}
+
+const same_ = text => text.replace(/[\r\v]/g, "\n");
+
 // Apps Script supplies the caret. Docs v1 supplies the revision, absolute
-// UTF-16 offsets and the footnote segments used by batchUpdate.
-function cursor_(doc, lines, refs) {
+// UTF-16 offsets and the footnote segments used by batchUpdate. Both have to
+// show the same text up to the caret, or nobody knows where it stands.
+function cursor_(doc, ctx) {
   const caret = doc.getCursor();
   if (!caret) return null;
   const type = DocumentApp.ElementType;
@@ -18,16 +56,46 @@ function cursor_(doc, lines, refs) {
   const text = child.getType() === type.TEXT;
   const p = text ? child.getParent() : child;
   const list = p.getType() === type.LIST_ITEM;
-  if ((p.getType() !== type.PARAGRAPH && !list) || p.getParent().getType() !== type.BODY_SECTION) return null;
-  const block = p.getParent().getChildIndex(p);
-  const line = lines[block];
+  if (p.getType() !== type.PARAGRAPH && !list) return null;
+  const path = [];
+  let section = p, kind;
+  do {
+    const up = section.getParent();
+    if (!up) return null;
+    path.unshift(up.getChildIndex(section));
+    section = up;
+    kind = up.getType();
+  } while ([type.TABLE_CELL, type.TABLE_ROW, type.TABLE].includes(kind));
+  let segment = null, content = ctx.body.body.content;
+  if (kind === type.FOOTNOTE_SECTION) {
+    // Apps Script doesn't name the note. Two notes that say the same can't be told apart.
+    // It also leaves out what is no text, such as an equation.
+    const words = text => same_(text).replaceAll("\ufffc", "").trim();
+    const said = words(section.getText());
+    const notes = Object.keys(ctx.notes).filter(id => words(ctx.notes[id].plain) === said);
+    if (notes.length !== 1) return null;
+    [segment] = notes;
+    content = ctx.body.footnotes[segment].content;
+  } else if (kind !== type.BODY_SECTION) return null;
+  const blocks = content.filter(l => !l.sectionBreak);
+  const [block, ...rest] = path;
+  let line = blocks[block];
+  while (rest.length) {
+    const [row, cell, inner] = rest.splice(0, 3);
+    line = line?.table?.tableRows[row]?.tableCells[cell]?.content[inner];
+  }
   if (!line?.paragraph) return null;
+  const story = segment ? ctx.notes[segment] : ctx.main;
   let index = line.startIndex;
+  const stands = said => same_(story.plain.slice(index, index + said.length)) === same_(said);
   const stop = text ? p.getChildIndex(child) : caret.getOffset();
   for (let i = 0; i < stop; i++) {
     const el = p.getChild(i);
-    if (el.getType() === type.TEXT) index += el.asText().getText().length;
-    else {
+    if (el.getType() === type.TEXT) {
+      const said = el.asText().getText();
+      if (!stands(said)) return null;
+      index += said.length;
+    } else {
       // A footnote, image, equation or date is one child here, and as long
       // as Docs v1 says it is.
       const other = line.paragraph.elements.find(e => e.startIndex === index && !e.textRun);
@@ -35,20 +103,35 @@ function cursor_(doc, lines, refs) {
       index = other.endIndex;
     }
   }
-  if (text) index += caret.getOffset();
+  if (text) {
+    if (!stands(child.asText().getText())) return null;
+    index += caret.getOffset();
+  }
   if (index < line.startIndex || index >= line.endIndex) return null;
   const paragraph = l => {
     const outline_level = Number(l.paragraph.paragraphStyle?.namedStyleType?.match(/^HEADING_([1-6])$/)?.[1]) || null;
     // Only heading names and the character before the caret inform placement.
     return { text: outline_level ? l.text.trim() : l.text.trim() ? "x" : "", outline_level };
   };
-  return { index, before: refs.filter(r => r.startIndex < index).length,
+  const top = !segment && !line.inside;
+  const previous = top && blocks[block - 1];
+  const mark = segment && ctx.main.refs.findIndex(r => r.footnoteReference.footnoteId === segment);
+  const { plain } = story;
+  const digest = text => Utilities.base64EncodeWebSafe(
+    Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8));
+  const lead = plain.slice(Math.max(plain.lastIndexOf("\n", index - 1) + 1, index - 40), index);
+  const tail = plain.slice(index, Math.min(plain.indexOf("\n", index), index + 40));
+  return { index, segment, before: segment ? mark : ctx.main.refs.filter(r => r.startIndex < index).length,
+    at: segment ? ctx.main.refs[mark].startIndex : index,
     // A bibliography between list items would become some.
-    boundary: !list && (index === line.startIndex || index === line.endIndex - 1),
+    boundary: top && !list && (index === line.startIndex || index === line.endIndex - 1),
     facts: { selection: "caret", paragraph: paragraph(line),
-      previous: lines[block - 1]?.paragraph ? paragraph(lines[block - 1]) : null,
-      outline: lines.filter(l => l.paragraph).map(paragraph).filter(p => p.outline_level),
-      preceding: Array.from(line.text.slice(0, index - line.startIndex)).at(-1) || "" } };
+      previous: previous?.paragraph ? paragraph(previous) : null,
+      outline: ctx.main.lines.map(paragraph).filter(p => p.outline_level),
+      preceding: Array.from(lead_(story, index)).at(-1) || "",
+      following: story.refs.some(r => r.startIndex === index) ? "\u0002" : "" },
+    lead: digest(lead), tail, twice: plain.indexOf(lead) !== plain.lastIndexOf(lead),
+    above: digest(plain.slice(0, index)), below: digest(plain.slice(index)) };
 }
 
 function context_(tab = DocumentApp.getActiveDocument().getActiveTab().getId()) {
@@ -57,98 +140,95 @@ function context_(tab = DocumentApp.getActiveDocument().getActiveTab().getId()) 
   const data = Docs.Documents.get(id, { includeTabsContent: true });
   const tabs = [...data.tabs];
   for (const t of tabs) tabs.push(...(t.childTabs || []));
-  const body = tabs.find(t => t.tabId === tab)?.documentTab;
+  const body = tabs.find(t => t.tabProperties.tabId === tab)?.documentTab;
   if (!body || data.documentId !== id) throw Error("actionDocumentChanged");
-  const lines = body.body.content.filter(l => !l.sectionBreak);
-  const refs = [];
-  let plain = "";
-  for (const l of lines) {
-    if (!l.paragraph) continue;
-    l.text = l.paragraph.elements.map(e => {
-      if (e.footnoteReference) refs.push(e);
-      return e.textRun?.content ?? "\ufffc".repeat(e.endIndex - e.startIndex);
-    }).join("");
-    plain = plain.padEnd(l.startIndex, "\ufffc") + l.text;
-  }
-  const cursor = cursor_(doc, lines, refs);
-  if (cursor) {
-    const digest = text => Utilities.base64EncodeWebSafe(
-      Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8));
-    const { index } = cursor;
-    const lead = plain.slice(Math.max(plain.lastIndexOf("\n", index - 1) + 1, index - 40), index);
-    Object.assign(cursor, { lead: digest(lead), twice: plain.indexOf(lead) !== plain.lastIndexOf(lead),
-      above: digest(plain.slice(0, index)), below: digest(plain.slice(index)) });
-  }
-  return { id, tab, revision: data.revisionId, body, plain, refs, cursor, names: [] };
+  const main = story_(body.body.content);
+  const notes = Object.fromEntries(main.refs.map(({ footnoteReference: { footnoteId } }) =>
+    [footnoteId, story_(body.footnotes[footnoteId].content)]));
+  const ctx = { id, tab, revision: data.revisionId, body, main, notes, refs: main.refs, names: new Map() };
+  ctx.cursor = cursor_(doc, ctx);
+  return ctx;
 }
 
-// Each range carries its own code and preferences. A copy may have a new
-// document, tab, range and footnote ID. Never use any of those as storage keys.
+// Each range carries its own code and preferences, and marks only the citation
+// itself, in the text or in its note. A copy may have a new document, tab,
+// range and footnote ID. Never use any of those as storage keys.
+// A citation Ibis can't write again is `held`: it stays, and so does the rest.
 function snapshot_(ctx) {
-  const { id, tab, revision, cursor, refs, plain, body } = ctx;
+  const { id, tab, revision, cursor, body, main, notes, names } = ctx;
   const grouped = new Map();
   for (const group of Object.values(body.namedRanges || {})) {
     for (const named of group.namedRanges) {
-      if (!named.name.startsWith("ibis_")) continue;
       const m = /^ibis_([\w-]+)\.(\d+)\.(\d+)\.(.+)$/.exec(named.name);
-      const [range] = named.ranges;
-      if (!m || named.ranges.length !== 1 || range.segmentId || range.startIndex >= range.endIndex) throw Error("missing");
+      if (!m) continue;
       const [, key, n, count, chunk] = m;
-      const entry = grouped.get(key) || { from: range.startIndex, to: range.endIndex, count: +count, parts: new Map() };
-      if (entry.from !== range.startIndex || entry.to !== range.endIndex || +count !== entry.count ||
-          +n >= entry.count || entry.parts.has(+n)) throw Error("missing");
+      if (!names.has(key)) names.set(key, []);
+      names.get(key).push(named.namedRangeId);
+      const [first] = named.ranges, last = named.ranges.at(-1);
+      const segment = first.segmentId || null;
+      const from = first.startIndex ?? 0, to = last.endIndex;
+      const entry = grouped.get(key) || { from, to, segment, count: +count, parts: new Map(), held: false };
+      // Docs can split a range when somebody edits inside it.
+      entry.held ||= named.ranges.length !== 1 || entry.from !== from || entry.to !== to || entry.segment !== segment;
       entry.parts.set(+n, chunk);
       grouped.set(key, entry);
-      ctx.names.push(named.namedRangeId);
     }
   }
   const fields = [];
   let prefs = null, source = null;
-  for (const [key, { from, to, count, parts }] of grouped) {
-    if (parts.size !== count) throw Error("missing");
-    let data;
+  for (const [key, { from, to, segment, count, parts, held }] of grouped) {
+    let data = null;
     try {
       const encoded = Array.from({ length: count }, (_, i) => parts.get(i)).join("");
       data = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(encoded)).getDataAsString());
-    } catch { throw Error("missing"); }
-    if (!data?.prefs || (prefs && (prefs !== data.prefs || source !== data.source))) throw Error("missing");
-    ({ prefs, source } = data);
-    if (key === "prefs") continue;
-    const before = refs.filter(r => r.startIndex < from).length;
-    const ref = refs[before];
-    let text = plain.slice(from, to), segment = null;
-    if (data.note) {
-      if (ref?.startIndex !== from || ref.endIndex !== to || key === "bibl") throw Error("missing");
-      segment = ref.footnoteReference.footnoteId;
-      const content = body.footnotes[segment].content;
-      if (content.length !== 1 || !content[0].paragraph?.elements.every(e => e.textRun)) throw Error("missing");
-      text = content[0].paragraph.elements.map(e => e.textRun.content).join("");
-      if (!text.startsWith(" ") || !text.endsWith("\n")) throw Error("missing");
-      text = text.slice(1, -1);
-    } else if (text.includes("\ufffc") || text.length !== to - from ||
-               (key === "bibl" ? (from > 1 && plain[from - 1] !== "\n") || plain[to] !== "\n" : text.includes("\n"))) {
-      throw Error("missing");
+    } catch { /* The engine names the citation that lost its data. */ }
+    if (data) {
+      if (!data.prefs || (prefs && (prefs !== data.prefs || source !== data.source))) throw Error("missing");
+      ({ prefs, source } = data);
     }
-    // The end of the text before it in its paragraph, for the engine to space a move.
-    const line = plain.lastIndexOf("\n", from - 1) + 1;
-    const lead = Array.from(plain.slice(Math.max(line, 1), from)).slice(-2).join("");
-    fields.push({ id: key, from, to, before, note: segment ? before + 1 : 0, segment,
-      lead, wrote: data.wrote || "", code: data.code, text: text.replaceAll("\n", "\r") });
+    if (key === "prefs") continue;
+    const story = segment ? notes[segment] : main;
+    const mark = segment && main.refs.findIndex(r => r.footnoteReference.footnoteId === segment);
+    if (!story || !(from < to)) continue;
+    const text = story.plain.slice(from, to);
+    const bibl = key === "bibl";
+    fields.push({ id: key, from, to, segment, note: !!segment,
+      at: segment ? main.refs[mark].startIndex : from,
+      before: segment ? mark : main.refs.filter(r => r.startIndex < from).length,
+      lead: lead_(story, from),
+      code: data?.code || (bibl ? " ADDIN ZOTERO_BIBL {" : " ADDIN ZOTERO_ITEM CSL_CITATION {"),
+      broken: !data?.code,
+      held: held || text.includes("\ufffc") || (!bibl && text.includes("\n")) ||
+        story.suggested.some(e => e.startIndex < to && from < e.endIndex),
+      text: text.replaceAll("\n", "\r"),
+      around: [story.plain.slice(Math.max(0, from - 24), from), story.plain.slice(to, to + 24)] });
   }
-  fields.sort((a, b) => a.from - b.from);
-  if (fields.some((f, i) => !f.code || f.from < 1 || f.from < fields[i - 1]?.to)) throw Error("missing");
-  return { id, tab, revision, fields, cursor, prefs, source };
+  sort_(fields);
+  fields.forEach((f, i) => {
+    const last = fields[i - 1];
+    if (last && last.segment === f.segment && f.from < last.to) f.held = last.held = true;
+  });
+  // What a note says decides whether its citations can leave it.
+  const said = Object.fromEntries(main.refs.map(r => {
+    const { footnoteId } = r.footnoteReference;
+    return [footnoteId, { lead: lead_(main, r.startIndex), text: notes[footnoteId].plain }];
+  }).filter(([id]) => fields.some(f => f.segment === id)));
+  return { id, tab, revision, fields, cursor, prefs, source, notes: said };
 }
+
+function sort_(fields) { return fields.sort((a, b) => a.at - b.at || a.from - b.from); }
 
 function readDocument() { return snapshot_(context_()); }
 
-function anchor_(requests, tabId, field, prefs, source) {
-  const encoded = Utilities.base64EncodeWebSafe(JSON.stringify({ code: field.code, note: !!field.note, wrote: field.wrote, prefs, source }), Utilities.Charset.UTF_8);
-  const parts = encoded.match(/.{1,180}/g);
+function anchor_(requests, target, field, prefs, source) {
+  // Every write is told apart from the last, for when only its reply is lost.
+  const turn = Math.random().toString(36).slice(2, 8);
+  const encoded = Utilities.base64EncodeWebSafe(JSON.stringify({ code: field.code, prefs, source, turn }), Utilities.Charset.UTF_8);
+  const parts = encoded.match(/.{1,190}/g);
   parts.forEach((part, i) => {
     const name = 'ibis_' + field.id + '.' + i + '.' + parts.length + '.' + part;
     if (name.length > 256) throw Error("storage");
-    requests.push({ createNamedRange: { name, range: { tabId, startIndex: field.from, endIndex: field.to } } });
+    requests.push({ createNamedRange: { name, range: { ...target, startIndex: field.from, endIndex: field.to } } });
   });
 }
 
@@ -178,95 +258,112 @@ function paragraph_(out, tabId, startIndex, endIndex, level, indent) {
 
 // The formatting a person's own wording keeps when its citation moves.
 function runs_(ctx, f) {
-  const elements = f.segment ? ctx.body.footnotes[f.segment].content[0].paragraph.elements
-    : ctx.body.body.content.flatMap(l => l.paragraph?.elements || []);
-  // The generated space and final newline stand outside a note's citation.
-  let at = f.segment ? -1 : null;
-  return elements.flatMap(e => {
+  return (f.segment ? ctx.notes[f.segment] : ctx.main).lines.flatMap(l => l.paragraph.elements).flatMap(e => {
     const { content, textStyle: s = {} } = e.textRun || {};
-    if (!content) return [];
-    const start = at ?? e.startIndex - f.from;
-    if (at !== null) at += content.length;
-    const text = content.slice(Math.max(0, -start), Math.max(0, f.text.length - start));
+    const text = content?.slice(Math.max(0, f.from - e.startIndex), Math.max(0, f.to - e.startIndex));
     return text ? [{ text, bold: s.bold, italic: s.italic, underline: s.underline, small_caps: s.smallCaps, link: s.link,
       script: s.baselineOffset?.toLowerCase() }] : [];
   });
 }
 
-// All ranges use the same coordinate space. Re-anchor them only after the
-// text edits, so inserting exactly on a boundary never grows its neighbour.
+// Docs leaves these out of what it inserts, and every place after them is then
+// counted wrong. The engine filters what it writes; nothing else goes in either.
+const stripped_ = /[\u0000-\u0008\u000c-\u001f\ue000-\uf8ff]/;
+
+// Changes go from the end of the document to its start, so a change never
+// moves a place that is still to come. Docs moves the ranges of all others
+// itself, and text put right beside a range never joins it.
 // `moves` holds the engine's steps by field: a note's citation comes out after
 // the text `before`, one in the text goes into a note without the text `remove`.
-function plan_(ctx, fields, pending, prefs, edits, moves, source) {
+function plan_(ctx, fields, pending, prefs, edits, moves, source, renew) {
   const tabId = ctx.tab;
-  const requests = ctx.names.map(namedRangeId => ({ deleteNamedRange: { namedRangeId, tabsCriteria: { tabIds: [tabId] } } }));
-  const create = [], anchors = [];
   const byId = new Map(edits.map(e => [e.id, e]));
-  if (byId.size !== edits.length || edits.some(e => !fields.some(f => f.id === e.id && f.code === e.expect))) throw Error("actionDocumentChanged");
-  let shift = 0;
-  for (const f of fields) {
+  if (byId.size !== edits.length || edits.some(e => !fields.some(f => f.id === e.id && f.code === e.expect)) ||
+      Object.keys(moves).some(id => !fields.some(f => f.id === id && !f.held))) throw Error("actionDocumentChanged");
+  // A new note's mark goes in first, in a batch of its own.
+  const enters = f => f.id === pending?.id ? pending.note && !f.segment : moves[f.id]?.remove != null;
+  const entry = f => f.from - (moves[f.id]?.remove?.length || 0);
+  const marks = fields.filter(enters).map(entry);
+  const shifted = index => index + marks.filter(m => m <= index).length;
+  const create = [], changes = [], stale = [], left = new Set();
+  let anchored = 0;
+  for (const f of [...fields].reverse()) {
     const fresh = f.id === pending?.id, bibl = f.id === "bibl";
-    const edit = byId.get(f.id);
-    const move = moves[f.id];
-    const note = move ? move.remove != null : !!f.note;
-    const moving = !!move || fresh;
-    // The space before a citation goes with it into a note.
-    const from = f.from - (move?.remove?.length || 0);
-    const start = from + shift;
-    // `wrote` is what Ibis put in a note, to know it from what a person did.
-    const anchor = { id: f.id, code: edit?.code ?? f.code, note, wrote: note ? f.wrote : undefined, from: start, to: f.to + shift };
-    if (fresh && (!edit || edit.code_only)) throw Error("actionDocumentChanged");
-    if (move || edit && !edit.code_only) {
-      const paragraphs = edit && !edit.code_only ? edit.paragraphs : [runs_(ctx, f)];
-      const value = paragraphs.map(runs => runs.map(r => r.text).join("")).join("\n");
-      if (!value && (fresh || !bibl)) throw Error("nothingCited");
-      const removing = !value;
-      const width = f.to - from;
-      let prefix = move?.before || "", suffix = "";
-      const heads = [];
-      for (const step of fresh ? pending.steps : []) {
-        if (step.step === "paragraph-after" && ctx.plain[f.from] === "\n") prefix += "\n";
-        if (step.step === "insert-text") prefix += step.text;
+    const edit = byId.get(f.id), move = moves[f.id];
+    const written = edit && !edit.code_only;
+    if (fresh && !written || written && f.held) throw Error("actionDocumentChanged");
+    if (!written && !move) {
+      const same = !edit && !renew && !f.adopt;
+      if (!f.broken) anchored++;
+      if (same || f.broken) continue;
+      stale.push(f.id);
+      const at = f.segment ? f.from : shifted(f.from);
+      anchor_(changes, { tabId, ...(f.segment && { segmentId: f.segment }) },
+        { id: f.id, code: edit?.code ?? f.code, from: at, to: at + f.to - f.from }, prefs, source);
+      continue;
+    }
+    stale.push(f.id);
+    const paragraphs = written ? edit.paragraphs : [runs_(ctx, f)];
+    const value = paragraphs.map(runs => runs.map(r => r.text).join("")).join("\n");
+    if (!value && (fresh || !bibl)) throw Error("nothingCited");
+    const width = f.to - f.from;
+    let target = { tabId, ...(f.segment && { segmentId: f.segment }) };
+    let start = f.segment ? f.from : shifted(f.from);
+    let prefix = "", suffix = "", gone = width;
+    const heads = [];
+    if (enters(f)) {
+      const index = entry(f);
+      create.push({ createFootnote: { location: { tabId, index } } });
+      const length = f.to - index, startIndex = shifted(index);
+      if (length) changes.push({ deleteContentRange: { range: { tabId, startIndex, endIndex: startIndex + length } } });
+      // The new segment starts with a space and its mandatory final newline.
+      target = { tabId, segmentId: { slot: create.length - 1 } };
+      start = 1;
+      gone = 0;
+    } else if (move) {
+      target = { tabId };
+      start = shifted(f.at);
+      prefix = move.before;
+      gone = 0;
+      // The note goes with its mark.
+      if (!left.has(f.segment)) changes.push({ deleteContentRange: { range: { tabId, startIndex: start, endIndex: start + 1 } } });
+      left.add(f.segment);
+    } else if (fresh) {
+      let placed = false;
+      const inline = !f.segment && ctx.main.plain[f.from];
+      for (const step of pending.steps) {
+        if (step.step === "paragraph-after" && inline === "\n") prefix += "\n";
+        if (step.step === "insert-text") placed ? suffix += step.text : prefix += step.text;
+        if (step.step === "insert-field") placed = true;
         if (step.step === "paragraph-before") {
           heads.push([start + prefix.length, step]);
           prefix += step.text + "\n";
         }
       }
-      if (fresh && bibl && ctx.plain[f.from] !== "\n") suffix = "\n";
-      if (note && !f.segment) {
-        create.push({ createFootnote: { location: { tabId, index: from } } });
-      }
-      if (width && (!note || moving)) {
-        const startIndex = start + Number(note);
-        requests.push({ deleteContentRange: { range: { tabId, startIndex, endIndex: startIndex + width } } });
-      }
-      if (note) {
-        anchor.wrote = value;
-        // The new segment starts with a space and its mandatory final newline.
-        const target = { tabId, segmentId: f.segment || { slot: create.length - 1 } };
-        if (f.text && f.segment) requests.push({ deleteContentRange: {
-          range: { ...target, startIndex: 1, endIndex: 1 + f.text.length } } });
-        requests.push({ insertText: { location: { ...target, index: 1 }, text: value } });
-        styleRuns_(requests, target, 1, paragraphs);
-        anchor.to = start + 1;
-        shift += 1 - width;
-      } else {
-        const text = prefix + value + suffix;
-        if (text) requests.push({ insertText: { location: { tabId, index: start }, text } });
-        anchor.from += prefix.length;
-        anchor.to = anchor.from + value.length;
-        for (const [index, step] of heads) paragraph_(requests, tabId, index, index + step.text.length + 1, -1 - step.style);
-        if (bibl && value) paragraph_(requests, tabId, anchor.from, anchor.to, 0, edit.indent);
-        if (prefix && !bibl) styleRuns_(requests, { tabId }, start, [[{ text: prefix }]]);
-        styleRuns_(requests, { tabId }, anchor.from, paragraphs);
-        shift += text.length - width;
-      }
-      if (removing) continue;
+      if (bibl && inline !== "\n") suffix = "\n";
     }
-    anchors.push(anchor);
+    const text = prefix + value + suffix;
+    if (stripped_.test(text)) throw Error("stripped");
+    const from = start + prefix.length, to = from + value.length;
+    if (text) changes.push({ insertText: { location: { ...target, index: start }, text } });
+    if (gone) changes.push({ deleteContentRange: { range: { ...target, startIndex: start + text.length, endIndex: start + text.length + gone } } });
+    for (const [index, step] of heads) paragraph_(changes, tabId, index, index + step.text.length + 1, -1 - step.style);
+    if (!value) continue;
+    if (bibl) paragraph_(changes, tabId, from, to, 0, edit.indent);
+    if (prefix && !bibl) styleRuns_(changes, target, start, [[{ text: prefix }]]);
+    styleRuns_(changes, target, from, paragraphs);
+    if (suffix && !bibl) styleRuns_(changes, target, to, [[{ text: suffix }]]);
+    anchor_(changes, target, { id: f.id, code: edit?.code ?? f.code, from, to }, prefs, source);
+    anchored++;
   }
-  if (!anchors.length && prefs) anchors.push({ id: "prefs", from: 1, to: 2 });
-  for (const a of anchors) anchor_(requests, tabId, a, prefs, source);
+  // The preferences outlive the last citation, on the tab's first character.
+  if (anchored) stale.push("prefs");
+  else if (prefs && (renew || !ctx.names.has("prefs"))) {
+    stale.push("prefs");
+    anchor_(changes, { tabId }, { id: "prefs", from: 1, to: 2 }, prefs, source);
+  }
+  const requests = stale.flatMap(id => ctx.names.get(id) || []).map(namedRangeId =>
+    ({ deleteNamedRange: { namedRangeId, tabsCriteria: { tabIds: [tabId] } } })).concat(changes);
   return { requests, create };
 }
 
@@ -277,28 +374,31 @@ function commit_(ctx, { create, requests }) {
   }
   let revision = ctx.revision, ids = null;
   try {
-    // Docs allocates segment IDs. Stage only blank references in descending
-    // order. No field data is touched until the single guarded content batch.
+    // Docs allocates segment IDs. Stage only blank references, the last one
+    // first. No field data is touched until the single guarded content batch.
     if (create.length) {
-      const result = batch(create.reverse(), revision);
+      const result = batch(create, revision);
       revision = result.writeControl.requiredRevisionId;
-      ids = result.replies.reverse().map(r => r.createFootnote.footnoteId);
+      ids = result.replies.map(r => r.createFootnote.footnoteId);
       for (const request of requests) {
-        const op = request.insertText || request.updateTextStyle;
+        const op = request.insertText || request.updateTextStyle || request.createNamedRange;
         const target = op?.location || op?.range;
         if (target?.segmentId?.slot != null) target.segmentId = ids[target.segmentId.slot];
       }
     }
     batch(requests, revision);
   } catch (failure) {
-    if (!settled_(ctx, create, requests, ids, batch)) throw failure;
+    // The document says that nothing of it is in.
+    if (!settled_(ctx, create, requests, ids, batch)) throw Error(failure.message + " (unwritten)");
   }
   return true;
 }
 
 // After a failure the document itself says how far the change came, even when a
 // reply was lost or somebody wrote in it meanwhile: all of it is in, or only
-// the blank footnotes staged for it, which go.
+// the blank footnotes staged for it. Docs' own reply names those, and they go.
+// Without it nobody can tell them from somebody else's: they stay, and the
+// person hears of them.
 function settled_(ctx, create, requests, ids, batch) {
   const now = context_(ctx.tab);
   const names = ({ body }) => new Set(Object.values(body.namedRanges || {}).flatMap(g => g.namedRanges.map(n => n.name)));
@@ -308,23 +408,22 @@ function settled_(ctx, create, requests, ids, batch) {
   const idOf = ref => ref.footnoteReference.footnoteId;
   const blank = ref => now.body.footnotes[idOf(ref)].content.every(l =>
     l.paragraph?.elements.every(e => e.textRun && !e.textRun.content.trim()));
-  // Without the reply that named them, new notes are the staged ones only if
-  // they stand exactly where those went. Somebody else's is never touched.
-  const fresh = now.refs.filter(ref => ids ? ids.includes(idOf(ref)) : !ctx.body.footnotes?.[idOf(ref)]);
-  const put = create.map(r => r.createFootnote.location.index).sort((a, b) => a - b).map((at, i) => at + i);
-  const staged = fresh.filter(blank);
-  if (staged.length && (ids || String(fresh.map(ref => ref.startIndex)) === String(put))) {
+  const staged = now.refs.filter(ref =>
+    (ids ? ids.includes(idOf(ref)) : create.length && !ctx.body.footnotes?.[idOf(ref)]) && blank(ref));
+  if (!staged.length) return false;
+  if (!ids) throw Error("blankNotes");
+  try {
     batch(staged.reverse().map(({ startIndex, endIndex }) =>
       ({ deleteContentRange: { range: { tabId: ctx.tab, startIndex, endIndex } } })), now.revision);
-  }
+  } catch { throw Error("blankNotes"); }
   return false;
 }
 
 // Another person may type meanwhile. What Ibis read has to stand, wherever it
 // is now: every citation, its note's number and the text before it. The write itself is refused if anything moves after this.
 function stands_(now, before) {
-  const seen = ({ prefs, source, fields }) => JSON.stringify([prefs, source,
-    fields.map(({ id, code, text, note, before, lead, wrote }) => [id, code, text, note, before, lead, wrote])]);
+  const seen = ({ prefs, source, fields, notes }) => JSON.stringify([prefs, source, notes,
+    fields.map(({ id, code, text, segment, before, lead, held }) => [id, code, text, segment, before, lead, held])]);
   return seen(now) === seen(before);
 }
 
@@ -333,53 +432,130 @@ function stands_(now, before) {
 // else: the person may have typed them again.
 function stays_(now, before) {
   if (!now || !before) return false;
-  const facts = c => JSON.stringify([c.before, c.boundary, c.facts]);
+  const facts = c => JSON.stringify([c.segment, c.before, c.boundary, c.facts]);
   return facts(now) === facts(before) &&
-    (now.above === before.above || now.below === before.below && now.lead === before.lead && !now.twice);
+    // Another paragraph can begin alike, once the one before it is gone.
+    (now.above === before.above && (now.below === before.below || !!before.tail && now.tail.startsWith(before.tail)) || now.below === before.below && now.lead === before.lead && !now.twice);
 }
 
-function applyEdits(before, pending, prefs, edits, moves) {
+function applyEdits(before, pending, prefs, edits, moves, adopted = []) {
   const ctx = context_();
   if (ctx.id !== before.id || ctx.tab !== before.tab) return false;
   const now = snapshot_(ctx);
   if (!stands_(now, before)) return false;
-  const { fields, cursor, source } = now;
-  if (pending) {
-    if (!stays_(cursor, before.cursor) || fields.some(f => f.id === pending.id) ||
-        fields.some(f => f.from < cursor.index && cursor.index < f.to) ||
-        pending.at !== fields.filter(f => f.to <= cursor.index).length) return false;
-    fields.splice(pending.at, 0, { ...pending, from: cursor.index, to: cursor.index });
+  const { fields, source } = now;
+  // The citation goes where the caret stood when the person asked for it, also
+  // if they clicked elsewhere since. Only a document that changed has to show
+  // where that is now.
+  const cursor = ctx.revision === before.revision ? before.cursor : stays_(now.cursor, before.cursor) ? now.cursor : null;
+  if (adopted.length) {
+    // Text that becomes a citation has to stand exactly where the person saw it.
+    if (ctx.revision !== before.revision) return false;
+    for (const f of adopted) {
+      if (fields.some(o => o.id === f.id || o.segment === f.segment && o.from < f.to && f.from < o.to)) return false;
+      fields.push({ ...f, adopt: true });
+    }
+    sort_(fields);
   }
-  return commit_(ctx, plan_(ctx, fields, pending, prefs, edits, moves, source));
+  if (pending) {
+    if (!cursor || fields.some(f => f.id === pending.id) ||
+        fields.some(f => f.segment === cursor.segment && f.from < cursor.index && cursor.index < f.to) ||
+        pending.place !== place_(fields, cursor)) return false;
+    fields.splice(pending.place, 0, { ...pending, segment: cursor.segment, at: cursor.at, from: cursor.index, to: cursor.index });
+  }
+  const { requests, create } = plan_(ctx, fields, pending, prefs, edits, moves, source, prefs !== now.prefs);
+  return !requests.length || commit_(ctx, { requests, create });
 }
 
-// Explicit Word import is the only time we bind fields to unmarked text.
-// Require one exact match per result, in order, in the same story.
-function attachWord(before, fields, prefs, edits, source) {
+// How many fields stand before the caret.
+function place_(fields, cursor) {
+  return fields.filter(f => f.segment === cursor.segment ? f.to <= cursor.index : f.at < cursor.at).length;
+}
+
+function unlinkAll(before) {
+  const ctx = context_();
+  if (ctx.id !== before.id || ctx.tab !== before.tab) return false;
+  const now = snapshot_(ctx);
+  if (!stands_(now, before)) return false;
+  const requests = [...ctx.names.values()].flat().map(namedRangeId =>
+    ({ deleteNamedRange: { namedRangeId, tabsCriteria: { tabIds: [ctx.tab] } } }));
+  return !requests.length || commit_(ctx, { requests, create: [] });
+}
+
+// Where a story says a text by itself: a 1 isn't in 1980. A raised one is by
+// itself right after a word too, as long as the raised text is no longer.
+function said_({ plain, raised }, text) {
+  const up = at => raised.some(e => e.startIndex <= at && at < e.endIndex);
+  const word = ch => /[\p{L}\p{N}]/u.test(ch || "");
+  const joined = (own, other) => word(plain[own]) && word(plain[other]) && up(own) === up(other);
+  const found = [];
+  for (let from = plain.indexOf(text), seen = 0; text && from >= 0 && seen < 50; from = plain.indexOf(text, from + 1), seen++) {
+    const end = from + text.length;
+    if (!joined(from, from - 1) && !joined(end - 1, end)) found.push(from);
+  }
+  return found;
+}
+
+// Where the tab says one of `texts` without a citation there. A paragraph cut
+// or copied in Google Docs leaves its citations' ranges behind.
+function findPlain(before, texts) {
+  const ctx = context_();
+  if (ctx.id !== before.id || ctx.tab !== before.tab || ctx.revision !== before.revision) return null;
+  const { fields } = snapshot_(ctx);
+  const spots = [];
+  const look = (story, segment, at, note) => {
+    for (const text of texts) {
+      for (const from of said_(story, text)) {
+        const to = from + text.length;
+        if (fields.some(f => f.segment === segment && f.from < to && from < f.to) ||
+            story.suggested.some(e => e.startIndex < to && from < e.endIndex)) continue;
+        spots.push({ text, from, to, segment, note: !!segment, at: at ?? from,
+          before: note ?? ctx.main.refs.filter(r => r.startIndex < from).length, lead: lead_(story, from),
+          around: [story.plain.slice(Math.max(0, from - 24), from), story.plain.slice(to, to + 24)] });
+      }
+    }
+  };
+  look(ctx.main, null);
+  ctx.main.refs.forEach((r, i) => look(ctx.notes[r.footnoteReference.footnoteId], r.footnoteReference.footnoteId, r.startIndex, i));
+  return sort_(spots);
+}
+
+// Explicit Word import is the only time we bind fields to unmarked text
+// without showing each one. Require one exact match per result, in order, in
+// the same story. Somebody may have added notes since, so a note's number is no
+// proof: every note that says the same has to be one of these citations, and
+// one without letters has to be all its note says. In the text such a one could
+// be any number, so it is raised or in brackets, and the person sees each in its
+// place before anything is written: `sure` is their yes.
+function attachWord(before, fields, prefs, edits, source, sure) {
   const ctx = context_();
   if (ctx.id !== before.id || ctx.tab !== before.tab || ctx.revision !== before.revision ||
       snapshot_(ctx).prefs || !fields.length || fields.length !== edits.length) return false;
-  let end = 1;
+  let last = { at: 0, to: 0, segment: null };
+  const unsure = [];
   for (const f of fields) {
-    if (!f.text) return false;
-    if (f.note) {
-      const ref = ctx.refs[f.note - 1];
-      if (!ref || f.id === "bibl") return false;
-      const segment = ref.footnoteReference.footnoteId;
-      const lines = ctx.body.footnotes[segment].content;
-      if (lines.length !== 1 || !lines[0].paragraph?.elements.every(e => e.textRun) ||
-          lines[0].paragraph.elements.map(e => e.textRun.content).join("") !== " " + f.text + "\n") return false;
-      Object.assign(f, { segment, wrote: f.text, from: ref.startIndex, to: ref.endIndex });
-    } else {
-      const text = f.text.replaceAll("\r", "\n");
-      const from = ctx.plain.indexOf(text, 1);
-      if (from < 1 || from !== ctx.plain.lastIndexOf(text) || text.includes("\ufffc")) return false;
-      const to = from + text.length;
-      if (f.id === "bibl" ? (from > 1 && ctx.plain[from - 1] !== "\n") || ctx.plain[to] !== "\n" : text.includes("\n")) return false;
-      Object.assign(f, { from, to });
+    const text = f.text.replaceAll("\r", "\n");
+    const ref = f.note ? ctx.refs[f.note - 1] : null;
+    if (!text || text.includes("\ufffc") || f.note && (!ref || f.id === "bibl")) return false;
+    const segment = ref?.footnoteReference.footnoteId ?? null;
+    const story = segment ? ctx.notes[segment] : ctx.main, { plain, lines } = story;
+    const [from, again] = said_(story, text);
+    if (from == null || again != null) return false;
+    const to = from + text.length;
+    if (!/\p{L}/u.test(text)) {
+      const bare = said => said.replace(/[\s.]+$/, "").trim();
+      const up = story.raised.some(e => e.startIndex <= from && from < e.endIndex);
+      if (segment ? bare(plain) !== bare(text) : !up && !/^[[(].*[\])]$/.test(text)) return false;
+      if (!segment) unsure.push([plain.slice(Math.max(0, from - 24), from), text, plain.slice(to, to + 24)].join("").trim());
     }
-    if (f.from < end) return false;
-    end = f.to;
+    const owns = i => fields.some(o => o.note === i + 1 && o.text === f.text);
+    if (segment && ctx.refs.some((r, i) => said_(ctx.notes[r.footnoteReference.footnoteId], text).length && !owns(i))) return false;
+    if (f.id === "bibl" ? !lines.some(l => l.startIndex === from) || plain[to] !== "\n" : text.includes("\n")) return false;
+    Object.assign(f, { segment, from, to, at: ref?.startIndex ?? from });
+    if (f.at < last.at || f.at === last.at && (f.segment !== last.segment || from < last.to) ||
+        !segment && !last.segment && from < last.to) return false;
+    last = f;
   }
-  return commit_(ctx, plan_(ctx, fields, null, prefs, edits, {}, source));
+  if (unsure.length && !sure) return { unsure };
+  return commit_(ctx, plan_(ctx, fields, null, prefs, edits, {}, source, true));
 }
