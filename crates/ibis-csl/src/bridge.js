@@ -518,21 +518,18 @@
   // functions read every citation first, work out all positions once, and then
   // write each citation once.
   const noteNumbers = ["first-reference-note-number", "first-container-reference-note-number"];
+  // In notes the processor moves the locator between cases of one title as
+  // it writes them, which the next note's position then depends on.
+  const movesLocators = (engine, citations) => engine.opt.xclass === "note" && citations.some(({ citationItems }) => {
+    const cases = citationItems.map(({ id }) => activeItems.get(id)).filter((item) => item?.type === "legal_case");
+    return new Set(cases.map((item) => item.title)).size < cases.length;
+  });
   const wholeDocument = (engine, citations, mode) => {
-    // In notes the processor moves the locator between cases of one title as
-    // it writes them, which the next note's position then depends on.
-    if (engine.opt.xclass === "note" && citations.some(({ citationItems }) => {
-      const cases = citationItems.map(({ id }) => activeItems.get(id)).filter((item) => item?.type === "legal_case");
-      return new Set(cases.map((item) => item.title)).size < cases.length;
-    })) {
-      remember.end();
-      return engine.rebuildProcessorState(citations, mode, []).map(([, , text]) => text);
-    }
     const registry = engine.registry.citationreg;
     const previous = engine.opt.mode;
     const texts = [];
     const read = (citation, before) => engine.processCitationCluster(citation, before, [], CSL.ASSUME_ALL_ITEMS_REGISTERED);
-    engine.updateItems([...new Set(citations.flatMap((citation) => citation.citationItems.map((cite) => cite.id)))]);
+    remember.fill(engine, () => engine.updateItems([...new Set(citations.flatMap((citation) => citation.citationItems.map((cite) => cite.id)))]));
     engine.setOutputFormat(mode);
     engine.process_CitationCluster = () => "";
     engine.disambiguate.run = () => {};
@@ -631,11 +628,16 @@
       let done = 0;
       step = (written) => globalThis.__ibisMoved?.(done = Math.min(done + written, total), total);
       const write = (list) => {
-        const engine = newEngine(request, source);
-        remember.begin(engine, [request.locale, request.sentence_titles, literalLessThan], source, activeItems.values());
+        const create = () => newEngine(request, source);
+        let engine = remember.begin(create, [request.locale, request.sentence_titles, literalLessThan], source, activeItems.values());
+        const fromNothing = movesLocators(engine, list);
+        if (fromNothing) {
+          remember.end();
+          engine = create();
+        }
         const texts = owners = new Map(located.map(({ citationID }) => [citationID, null]));
         try {
-          const written = wholeDocument(engine, list, "html");
+          const written = fromNothing ? engine.rebuildProcessorState(list, "html", []).map(([, , text]) => text) : wholeDocument(engine, list, "html");
           if (engine.tmp.citation_errors.length) throw unverified;
           return { engine, written, texts };
         } finally { owners = null; }
