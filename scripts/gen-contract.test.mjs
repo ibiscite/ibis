@@ -59,6 +59,12 @@ const tagged = (kind, field) => ({
   type: "object", properties: { kind: { const: kind }, [field]: { type: "string" } },
 });
 
+test("an app can read the news it subscribes to", () => {
+  const news = { title: "News", oneOf: [tagged("job", "state"), tagged("search", "text")] };
+  const code = swiftBindings([{ ...method("sample/subscribe"), news }], {}, [], []);
+  assert.match(code, /enum News: Codable/);
+});
+
 for (const [language, emit] of [
   ["Swift", (rows, ids) => swiftBindings(rows, {}, [], ids)],
   ["C#", (rows, ids) => csharpBindings(rows, [], ids)],
