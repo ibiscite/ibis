@@ -590,12 +590,12 @@ def row_menu_keys(frame, _citation, _reopen, process):
 
 
 def delayed_adds(frame, _citation, _reopen, app):
+    # Down points at a row nobody has seen, so that one is named. The other has one clear match.
     first = "Lantern gardens and the rhythm of imaginary cities"
     second = "Maps of islands that drift"
     search = named(frame, say("picker-search-label"))
     type_text("Vale")
     wait(lambda: selected(frame, first) or selected(frame, second), "the Vale results did not open")
-    expected_year = "2025" if selected(frame, first) else "2024"
     key("ctrl+a", "BackSpace")
     wait(lambda: not selected(frame, first) and not selected(frame, second), "Search did not reset")
     # Hold only the picker relay so neither Add has a reply while typing.
@@ -612,9 +612,9 @@ def delayed_adds(frame, _citation, _reopen, app):
     finally:
         os.kill(int(relay), signal.SIGCONT)
     wait(lambda: search.queryText().getText(0, -1) == "" and any(
-        node.getRole() == pyatspi.ROLE_PUSH_BUTTON and expected_year in plain(node.name)
-        and "2023" in plain(node.name) for node in walk(frame)),
-        "delayed replies lost the Down selection or the second addition")
+        node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "2023" in plain(node.name) for node in walk(frame)),
+        "delayed replies lost the second addition")
+    wait(lambda: showing(frame, say("picker-not-added", words="Vale")), "the first press vanished without a word")
 
 
 def move_then_copy(frame, citation, _reopen, _app):

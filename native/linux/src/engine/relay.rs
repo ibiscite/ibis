@@ -87,6 +87,7 @@ struct Notices {
     ready: Option<wake::Sender<()>>,
     pending: VecDeque<Event>,
     completions: Option<broadcast::Sender<Completion>>,
+    saved: Option<broadcast::Sender<String>>,
 }
 
 impl Changes {
@@ -103,6 +104,7 @@ impl Route {
             ready: Some(sender),
             pending: VecDeque::new(),
             completions: None,
+            saved: None,
         }));
         self.notices = Some(notices.clone());
         Changes { ready, notices }
@@ -134,6 +136,7 @@ impl Drop for Route {
             let mut notices = lock(notices);
             notices.ready.take();
             notices.completions.take();
+            notices.saved.take();
             notices.pending.clear();
         }
     }
@@ -145,6 +148,12 @@ impl Notices {
         if let Event::Preview { job, reply } = event {
             if let Some(done) = &self.completions {
                 let _ = done.send(Some((job, reply)));
+            }
+            return;
+        }
+        if let Event::Document { path } = event {
+            if let Some(saved) = &self.saved {
+                let _ = saved.send(path);
             }
             return;
         }
@@ -358,6 +367,14 @@ impl Channel {
             .subscribe())
     }
 
+    /// The checked document, each time it or a bibliography behind it was saved again.
+    pub fn saved_documents(&self) -> io::Result<broadcast::Receiver<String>> {
+        let router = lock(&self.relay.router);
+        let route = router.channels.get(&self.number).ok_or_else(broken)?;
+        let mut notices = lock(route.notices.as_ref().ok_or_else(broken)?);
+        Ok(notices.saved.get_or_insert_with(|| broadcast::channel(4).0).subscribe())
+    }
+
     pub fn turn(&self, id: Option<u64>, frame: Value, until: Instant) -> io::Result<Value> {
         let (answer, response) = mpsc::sync_channel(1);
         let (done, written) = mpsc::sync_channel(1);
@@ -499,6 +516,16 @@ mod tests {
         let read = pending(router.channels.get_mut(&1).unwrap(), 3);
         router.receive(1, Some(json!({"jsonrpc":"2.0","id":2,"result":false})));
         assert_eq!(read.try_recv().unwrap().unwrap_err().kind(), io::ErrorKind::InvalidData);
+
+        // A saved document goes to the window that shows it, not to what a job waits for.
+        let mut saved = {
+            let mut notices = lock(router.channels[&1].notices.as_ref().unwrap());
+            notices.saved.get_or_insert_with(|| broadcast::channel(4).0).subscribe()
+        };
+        let news = json!({"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"document","path":"/invented/draft.md"}});
+        router.receive(1, Some(news));
+        assert_eq!(saved.try_recv().unwrap(), "/invented/draft.md");
+        assert!(waiting(&changes).is_empty());
 
         // What waits about a closed channel is gone with it.
         router.receive(1, Some(offer(Some("last"))));

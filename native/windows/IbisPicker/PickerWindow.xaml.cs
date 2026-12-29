@@ -380,6 +380,10 @@ public sealed partial class PickerWindow : Window
 
         if (captured == capture)
         {
+            if (summoned && reference is null && editor is null && opened is not null && openedChoice is not null &&
+                captured is { Window: var word and not 0, Target: { Refusal: null } from } &&
+                from.App.Equals("winword.exe", StringComparison.OrdinalIgnoreCase))
+                _ = OfferCitationHere(client, word, openedDocument?.Identity, opened.Revision, captured);
             // Typed since then is newer than what was selected.
             if (summoned && screenFailure is null && pendingScreenLines is null && input == inputRevision && editor is null &&
                 openedChoice?.Enabled == true && captured?.Selection is { Length: > 0 } selected && Search.IsEnabled)
@@ -711,6 +715,23 @@ public sealed partial class PickerWindow : Window
     private bool WaitingForWord(DeliveryPresses.Press attempt, NativeCapture target, long source) =>
         Wanted(attempt) && source == libraryRevision && !closing.IsCancellationRequested &&
         capture == target && !captureSuperseded && !AppWindow.IsVisible;
+
+    /// Opens on the citation the cursor in Word is in. The engine drops it once the person did anything else.
+    private async Task OfferCitationHere(PickerEngine client, nint word, string? document, ulong opening, NativeCapture captured)
+    {
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+            deadline.CancelAfter(PublicDeadlines.Fields);
+            if (await WordPane.CitationHereAsync(word, document, deadline.Token) is { } citation &&
+                captured == capture && captured == openedFor && AppWindow.IsVisible && ReferenceEquals(engine, client))
+                Enqueue(engine => Act(engine, new PickerIntentCitationHere(citation, opening), libraryRevision, inputRevision));
+        }
+        catch (OperationCanceledException)
+        {
+            // Word took too long, or Ibis is closing: the picker stays as it opened.
+        }
+    }
 
     private void SubmitAct(PickerIntent intent, bool clearSearch = false)
     {
