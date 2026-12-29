@@ -64,6 +64,9 @@ impl View {
         glib::spawn_future_local(async move {
             let result = integration(action).await;
             let Some(view) = view.upgrade() else { return };
+            if result.docs_server {
+                crate::google_docs::start();
+            }
             view.busy.set(false);
             view.button.set_sensitive(true);
             let mut lines = vec![view.help.clone(), result.status];

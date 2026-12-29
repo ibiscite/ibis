@@ -338,7 +338,7 @@ impl Work {
             for object in links.snapshot.objects() {
                 self.cancel.check().map_err(|error| self.words.error(error))?;
                 if let LibraryObject::Record(record) = &object.object
-                    && links.items.as_ref().is_none_or(|items| items.contains(&record.id))
+                    && links.items.contains(&record.id)
                     && record
                         .csl
                         .get("DOI")
@@ -393,11 +393,43 @@ impl Work {
         {
             if allow_online && self.engine.online_actions_enabled() {
                 self.phase("home-checking-online")?;
+                // Where the document first cites a work.
+                let place_of = |is: &dyn Fn(&ItemRef) -> bool| {
+                    cited
+                        .iter()
+                        .find(|citation| citation.items.iter().any(is))
+                        .map(|citation| citation.place)
+                };
+                let links_to = |item: &ItemRef, url: &str| {
+                    links
+                        .snapshot
+                        .get(item)
+                        .and_then(|found| found.object.as_record())
+                        .and_then(|record| online::public_link(record.csl.get("URL")?.as_str()?))
+                        .is_some_and(|link| link == url)
+                };
                 match online::check_document_links(&self.engine, &links, &self.cancel) {
-                    Ok(online::DocumentChecks { urls, dois, later }) => {
+                    Ok(online::DocumentChecks {
+                        cases,
+                        needs_court_token,
+                        urls,
+                        dois,
+                        later,
+                    }) => {
+                        if needs_court_token {
+                            caveat = Some(self.words.get("home-check-case-token"));
+                        }
+                        findings.extend(cases.into_iter().filter_map(|check| {
+                            let (text, link) = self.words.case(&check)?;
+                            let place = place_of(&|item| *item == check.item);
+                            let mut finding = self.finding(&document, text, place, HomeFindingKind::Identifier);
+                            finding.action = link.map(|url| self.action(Target::OpenLink { url }));
+                            Some(finding)
+                        }));
                         findings.extend(urls.into_iter().filter_map(|check| {
                             let text = self.words.link(&check)?;
-                            let mut finding = self.finding(&document, text, None, HomeFindingKind::Link);
+                            let place = place_of(&|item| links_to(item, &check.url));
+                            let mut finding = self.finding(&document, text, place, HomeFindingKind::Link);
                             if check.status == online::LinkStatus::Dead && crate::actions::home::web_link(&check.url) {
                                 finding.action = Some(self.action(Target::Archive { url: check.url }));
                             }
@@ -422,10 +454,7 @@ impl Work {
                                     .and_then(record_doi)
                                     .is_some_and(|doi| doi.eq_ignore_ascii_case(&later.doi))
                             };
-                            let place = cited
-                                .iter()
-                                .find(|citation| citation.items.iter().any(cites))
-                                .map(|citation| citation.place);
+                            let place = place_of(&cites);
                             let text = later.message(|id, args| self.words.with(id, args));
                             self.finding(&document, text, place, HomeFindingKind::Retraction)
                         }));
@@ -618,6 +647,7 @@ impl Work {
                 entries,
             })));
         }
+        report.undo = self.undo_offer(Path::new(&document.path));
         self.checked_path.set(Some(document.path));
         Ok(HomeResult::Report { report })
     }
@@ -669,8 +699,7 @@ impl Work {
         {
             return Err(changed());
         }
-        let token = self
-            .engine
+        self.engine
             .project_store()
             .and_then(|store| {
                 crate::write::manuscript::rename_key(
@@ -684,36 +713,51 @@ impl Work {
                 )
             })
             .map_err(|error| self.words.error(error.into()))?;
-        super::library::changed_file(&self.last, self.words, Path::new(&document.path), &token, true);
-        let text = self
-            .words
-            .with("home-fix-renamed", &[("document", &document.name), ("key", &rename.to)]);
         // A failed or cancelled recheck must not lose the receipt for a completed write.
         let mut result = self.check(document.clone(), false).unwrap_or_else(|message| {
             self.targets.take();
             report(message, Vec::new(), None)
         });
         if let HomeResult::Report { report } = &mut result {
-            report.undo = Some(Box::new(HomeUndo {
-                path: document.path,
-                token,
-                text,
-            }));
+            report.undo = self.undo_offer(Path::new(&document.path));
         }
         Ok(result)
     }
 
-    pub(super) fn undo_rename(
-        &self,
-        path: String,
-        token: &ibis_core::contract::Fingerprint,
-    ) -> Result<HomeResult, String> {
-        let document = self.known(Chosen::saved(Path::new(&path)))?;
-        self.engine
+    /// The repair of a key in this document that Undo can still take back,
+    /// whichever window made it.
+    fn undo_offer(&self, document: &Path) -> Option<Box<UndoOffer>> {
+        use crate::write::change;
+        let store = self.engine.project_store().ok()?;
+        let real = std::fs::canonicalize(document).ok()?;
+        let (change, key) = change::offers(&store)
+            .into_iter()
+            .rev()
+            .find_map(|offer| match &offer.step {
+                change::Step::Repair { key } if offer.file == real => Some((offer.change, key.clone())),
+                _ => None,
+            })?;
+        change::can_undo(&store, document, &change).then(|| {
+            let name = document.file_name().unwrap_or_default().to_string_lossy();
+            let label = self
+                .words
+                .with("home-fix-renamed", &[("document", &name), ("key", &key)]);
+            Box::new(UndoOffer { change, label })
+        })
+    }
+
+    pub(super) fn undo_rename(&self, change: &ibis_core::contract::Fingerprint) -> Result<HomeResult, String> {
+        use crate::write::{WriteProblem, change};
+        let undo = |store: crate::write::Proposals| {
+            let offer = change::offer(&store, change).ok_or(WriteProblem::Changed)?;
+            change::undo(&store, &offer.file, change, &self.cancel).map(|_| offer.file)
+        };
+        let path = self
+            .engine
             .project_store()
-            .and_then(|store| crate::write::manuscript::undo(&store, Path::new(&document.path), token, &self.cancel))
+            .and_then(undo)
             .map_err(|error| self.words.error(error.into()))?;
-        super::library::taken_back(&self.last, token);
+        let document = self.known(Chosen::saved(&ibis_sources::plain_path(&path)))?;
         // The undo is written, whatever stops the new check.
         Ok(self
             .check(document, false)
@@ -1621,6 +1665,56 @@ impl Words {
             InvalidUrl => "home-check-link-refused",
         };
         Some(self.with(id, &[("url", &check.url)]))
+    }
+
+    /// What to look at in a cited case, and the page that shows it.
+    fn case(self, check: &online::CaseCheck) -> Option<(String, Option<String>)> {
+        use online::cases::{Holds::*, Parties};
+        let citation = check.case.citation.as_str();
+        let decided = |year: &i32| {
+            self.with(
+                "home-check-case-year",
+                &[("citation", citation), ("year", &year.to_string())],
+            )
+        };
+        Some(match &check.holds {
+            Case { decided: None }
+            | Several {
+                parties: Parties::Cited,
+                decided: None,
+                ..
+            } => return None,
+            Case { decided: Some(year) }
+            | Several {
+                parties: Parties::Cited,
+                decided: Some(year),
+                ..
+            } => (decided(year), None),
+            Unclear { name, link, .. } => (
+                self.with("home-check-case-unsure", &[("citation", citation), ("name", name)]),
+                link.clone(),
+            ),
+            Another { name, link, .. } => (
+                self.with("home-check-case-another", &[("citation", citation), ("name", name)]),
+                link.clone(),
+            ),
+            Several { links, parties, .. } => (
+                self.with(
+                    if *parties == Parties::Unknown {
+                        "home-check-case-unclear"
+                    } else {
+                        "home-check-case-several"
+                    },
+                    &[("citation", citation)],
+                ),
+                links.first().cloned(),
+            ),
+            Nothing => (self.with("home-check-case-missing", &[("citation", citation)]), None),
+            Unanswered => (
+                self.with("home-check-case-unavailable", &[("citation", citation)]),
+                None,
+            ),
+        })
     }
 
     fn doi(self, check: &online::RetractionCheck) -> Option<String> {

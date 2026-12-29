@@ -270,15 +270,19 @@ pub(crate) fn case_link(text: &str) -> Option<String> {
 }
 
 pub(crate) fn record_case_link(csl: &Csl) -> Option<String> {
+    opinion_search(&record_case(csl)?)
+}
+
+/// The volume, reporter and page a library's case is printed at.
+pub(super) fn record_case(csl: &Csl) -> Option<String> {
     if csl["type"] != "legal_case" {
         return None;
     }
-    let citation = reporter_id(
+    reporter_id(
         &number(&csl["volume"])?,
         csl["container-title"].as_str()?,
         &number(&csl["page"])?,
-    )?;
-    opinion_search(&citation)
+    )
 }
 
 fn opinion_search(citation: &str) -> Option<String> {
@@ -304,23 +308,4 @@ pub(crate) fn matches_reporter(id: Option<&str>, volume: &Value, series: &Value,
         return false;
     };
     id.is_some_and(|id| id == format!("{volume} {series} {page}"))
-}
-
-pub(crate) fn court_listener(
-    http: &super::Http,
-    citations: &str,
-    cancel: &crate::Cancellation,
-) -> Result<Option<Value>, EngineError> {
-    #[cfg(test)]
-    let token = String::from("invented");
-    #[cfg(not(test))]
-    let Some(token) = std::env::var("COURTLISTENER_API_TOKEN")
-        .ok()
-        .filter(|t| !t.trim().is_empty())
-    else {
-        return Ok(None);
-    };
-    let response = http.court_listener(citations, &token, cancel)?;
-    cancel.check()?;
-    super::metadata_response(response).map(Some)
 }

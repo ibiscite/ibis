@@ -746,8 +746,26 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
             command: PickerActionId::UndoLookup,
             sends: None,
         };
+        // The paper leaves the library, and no earlier step puts it back in the citation.
+        let words = PickerIntent::Type {
+            query: "fen 2025".into(),
+        };
+        session.act(&engine, words).unwrap();
+        let add = PickerIntent::Add {
+            shown: None,
+            details: None,
+        };
+        let staged = session.act(&engine, add).unwrap();
+        assert!(staged.citation[0].added);
+        let remove = PickerIntent::Remove {
+            item: staged.citation[0].row.id.clone(),
+            occurrence: None,
+        };
+        assert!(session.act(&engine, remove).unwrap().can_undo);
         session.act(&engine, undo).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        let state = session.act(&engine, PickerIntent::Undo).unwrap();
+        assert!(state.citation.iter().all(|entry| !entry.added));
     }
 }
 
@@ -1799,7 +1817,7 @@ fn a_dropped_pdf_gets_a_name_of_its_own_and_undo_leaves_it() {
 /// Another save may name the PDF by the time this one fails, so it stays, and
 /// the yes in the preview is for the PDF shown there.
 #[test]
-fn a_failed_save_leaves_the_pdf_and_another_pdf_is_asked_about_again() {
+fn a_save_without_a_backup_leaves_nothing_and_another_pdf_is_asked_about_again() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), false);
@@ -1819,19 +1837,18 @@ fn a_failed_save_leaves_the_pdf_and_another_pdf_is_asked_about_again() {
     assert_eq!(asked["destination"], "preview");
     assert!(!folder.path().join("PDFs").exists());
 
-    // No backup can be written, which only shows once the PDF is in place.
+    // No backup can be written, which shows before anything is saved.
     add["confirm"] = asked["preview"]["changes"]["confirm"].clone();
     std::fs::write(folder.path().join("library-backups"), "").unwrap();
     let refused = save(&add).unwrap_err();
     assert_eq!(refused.refusal, Some(crate::write::WriteProblem::BackupFailed));
-    assert!(refused.detail.unwrap().pdfs_stay);
+    assert!(refused.detail.is_none());
     let said = crate::catalogue::message(&refused.recovery_info().message, crate::catalogue::Audience::App);
-    assert!(said.contains("backup") && said.contains("The new PDF stays"), "{said}");
+    assert!(said.contains("backup"), "{said}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
     let files = || std::fs::read_dir(folder.path().join("PDFs")).unwrap().count();
-    assert_eq!(files(), 1);
+    assert!(!folder.path().join("PDFs").exists());
 
-    // The next try names the PDF that stayed.
     std::fs::remove_file(folder.path().join("library-backups")).unwrap();
     assert_eq!(save(&add).unwrap().data["attachment_saved"], true);
     assert_eq!(files(), 1);
@@ -3418,6 +3435,45 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
     assert!(files.keys().all(|n| !n.ends_with(".pdf")));
 }
 
+/// `\nocite{*}` means the bibliography the document names, never the rest of
+/// what happens to be open.
+#[test]
+fn citing_everything_sends_only_the_documents_own_bibliography() {
+    let server = Server::new();
+    let folder = crate::test_support::scratch().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let open = |name: &str, key: &str| {
+        let path = folder.path().join(name);
+        std::fs::write(
+            &path,
+            format!(
+                "@misc{{{key}, title={{Invented {key}}}, url={{https://{key}.example.org/}}}}\n\
+                 @misc{{{key}too, title={{Invented {key} too}}, url={{https://{key}too.example.org/}}}}"
+            ),
+        )
+        .unwrap();
+        dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":path}));
+    };
+    open("private.bib", "private");
+    open("paper.bib", "paper");
+    let cited = |text: &str| {
+        let draft = folder.path().join("draft.tex");
+        std::fs::write(&draft, text).unwrap();
+        let document = engine.online_manuscript(&draft, &Cancellation::default()).unwrap();
+        let mut keys: Vec<_> = document.items.iter().map(|item| item.key.clone()).collect();
+        keys.sort();
+        (keys, document.cites_more)
+    };
+    assert_eq!(
+        cited(r"\cite{private}\nocite{*}"),
+        (vec!["record:private".to_owned()], true)
+    );
+    assert_eq!(
+        cited(r"\cite{paper}\nocite{*}\bibliography{paper}"),
+        (vec!["record:paper".to_owned(), "record:papertoo".to_owned()], false)
+    );
+}
+
 #[test]
 fn gist_never_confirms_a_public_or_credential_bearing_reply() {
     let server = Server::new();
@@ -3445,7 +3501,9 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     let engine = server.engine(folder.path(), true);
     let bib = "@article{lee2026,\n  title = {Lantern Use},\n  author = {Lee, Ana},\n  year = 2026,\n  doi = {10.5555/lanterns},\n}\n\n\
         @article{fen2023,\n  title = {Gated},\n  author = {Fen, Tavi},\n  year = 2023,\n  doi = {10.5555/gated},\n}\n\n\
-        @article{kai2021,\n  title = {Kept},\n  author = {Kai, Rho},\n  year = 2021,\n  doi = {10.5555/kept},\n  file = {papers/kai.pdf},\n}\n";
+        @article{kai2021,\n  title = {Kept},\n  author = {Kai, Rho},\n  year = 2021,\n  doi = {10.5555/kept},\n  file = {papers/kai.pdf},\n}\n\n\
+        @article{own2020,\n  title = {Lantern Use},\n  author = {Lee, Ana},\n  year = 2026,\n  doi = {10.5555/lanterns},\n  bdsk-file-1 = {aW52ZW50ZWQ=},\n}\n\n\
+        @article{part2020,\n  title = {Lantern Use},\n  author = {Lee, Ana},\n  year = 2026,\n  doi = {10.5555/lanterns},\n  crossref = {kai2021},\n}\n";
     let path = folder.path().canonicalize().unwrap().join("refs.bib");
     std::fs::write(&path, bib).unwrap();
     std::fs::create_dir(folder.path().join("papers")).unwrap();

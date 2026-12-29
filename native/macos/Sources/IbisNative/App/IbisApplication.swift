@@ -445,7 +445,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         if ReviewState.requested == nil {
             updates.start(engine: engine)
-            IntegrationPane.start(engine: engine.separateConnection())
+            IntegrationPane.start(engine: engine.separateConnection(), binary: engineBinary)
             WordPane.shared.start(binary: engineBinary)
             GoogleDocs.start(binary: engineBinary)
             store.offerCrashReport(CrashReports.latest())
@@ -932,7 +932,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     /// A citation's references joined a project's bibliography, or could not.
-    private func projectChanged(undo: ProjectAppendUndo?, open: [ProjectOpenReference], notice: ProjectNotice?) {
+    private func projectChanged(undo: UndoOffer?, open: [ProjectOpenReference], notice: ProjectNotice?) {
         statusMenu.projectAppend = undo
         statusMenu.projectReferences = open
         guard let notice, notice.id > projectNotice else { return }
@@ -1014,7 +1014,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         case let .undoProjectAppend(append):
             Task {
                 do {
-                    let result = try await engine.requestPickerProjectUndo(.init(append: append, language: PickerWords.language))
+                    let result = try await engine.requestPickerProjectUndo(.init(language: PickerWords.language, undo: append.change))
                     NoticeHUD.shared.show(result.message)
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }

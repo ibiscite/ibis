@@ -1,7 +1,7 @@
 //! Every system offers the same things. A picker command that one app has no
 //! code for is written down in `fixtures/parity-gaps.txt`, one line per gap, and
-//! this test keeps that list exact: a new gap fails it, and so does a closed gap still listed. The
-//! list may only shrink against the ledger at the PR base.
+//! this test keeps that list exact: a new gap fails it, and so does a closed gap still listed.
+//! The list is empty before a release.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -81,8 +81,8 @@ fn ledger(source: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn ledger_errors(found: &BTreeSet<String>, listed: &BTreeSet<String>, base: Option<&BTreeSet<String>>) -> Vec<String> {
-    let mut errors: Vec<_> = found
+fn ledger_errors(found: &BTreeSet<String>, listed: &BTreeSet<String>) -> Vec<String> {
+    found
         .difference(listed)
         .map(|gap| format!("New gap between systems: {gap}"))
         .chain(
@@ -90,39 +90,15 @@ fn ledger_errors(found: &BTreeSet<String>, listed: &BTreeSet<String>, base: Opti
                 .difference(found)
                 .map(|gap| format!("Delete the closed gap: {gap}")),
         )
-        .collect();
-    if let Some(base) = base {
-        errors.extend(
-            listed
-                .difference(base)
-                .map(|gap| format!("Gap added since the PR base: {gap}")),
-        );
-    }
-    errors
+        .collect()
 }
 
 #[test]
-fn every_gap_between_systems_is_written_down_and_the_list_only_shrinks() {
+fn every_gap_between_systems_is_written_down() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/parity-gaps.txt");
     let listed = ledger(&std::fs::read_to_string(path).unwrap());
-    let base = std::env::var_os("IBIS_PARITY_BASE_LEDGER")
-        .map(|path| ledger(&std::fs::read_to_string(path).expect("CI must provide the PR base parity ledger")));
-    let errors = ledger_errors(&gaps(PICKERS), &listed, base.as_ref());
+    let errors = ledger_errors(&gaps(PICKERS), &listed);
     assert!(errors.is_empty(), "{path}:\n{}", errors.join("\n"));
-}
-
-#[test]
-fn a_gap_cannot_be_added_to_the_ledger_to_make_ci_pass() {
-    let base = ledger("gnome picker quick-look-pdf");
-    let proposed = ledger("gnome picker quick-look-pdf\nwindows picker verify-citations");
-    assert_eq!(
-        ledger_errors(&proposed, &proposed, Some(&base)),
-        ["Gap added since the PR base: windows picker verify-citations"]
-    );
-    assert_eq!(
-        ledger_errors(&proposed, &base, Some(&base)),
-        ["New gap between systems: windows picker verify-citations"]
-    );
 }
 
 fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

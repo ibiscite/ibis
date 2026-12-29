@@ -1,11 +1,15 @@
 //! Draw pairing notices from the bundled Google Docs listener.
+//! It ends by itself where Google Docs is turned off.
 use adw::prelude::*;
 use gtk::{gio, glib};
+use std::cell::Cell;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
+thread_local!(static RUNNING: Cell<bool> = const { Cell::new(false) });
+
 pub fn start() {
-    if !std::env::var("IBIS_GOOGLE_DOCS_ORIGIN").is_ok_and(|origin| ibis_engine::google_docs::deployment(&origin)) {
+    if RUNNING.get() {
         return;
     }
     let Ok(binary) = std::env::current_exe() else { return };
@@ -20,6 +24,7 @@ pub fn start() {
     let (Some(mut input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
         return;
     };
+    RUNNING.set(true);
     glib::spawn_future_local(async move {
         let mut lines = BufReader::new(output).lines();
         while let Ok((next, Some(Ok(line)))) = gio::spawn_blocking(move || {
@@ -32,7 +37,7 @@ pub fn start() {
             let Ok(notice) = serde_json::from_str::<ibis_engine::google_docs::PairingNotice>(&line) else {
                 break;
             };
-            let dialog = adw::AlertDialog::new(Some(&notice.title), Some(&notice.origin));
+            let dialog = adw::AlertDialog::new(Some(&notice.title), Some(&notice.detail));
             dialog.add_responses(&[("cancel", &notice.cancel), ("allow", &notice.allow)]);
             dialog.set_close_response("cancel");
             dialog.set_default_response(Some("cancel"));
@@ -48,5 +53,6 @@ pub fn start() {
         }
         drop(input);
         let _ = gio::spawn_blocking(move || child.wait()).await;
+        RUNNING.set(false);
     });
 }

@@ -46,6 +46,8 @@ enum Status {
     Edited,
     Ambiguous,
     Missing,
+    /// A quotation mark that starts no quotation this check can read.
+    Unread,
 }
 
 #[derive(Debug, Serialize)]
@@ -105,6 +107,7 @@ impl Finding {
             Status::Edited => "reply-edited",
             Status::Ambiguous => "reply-ambiguous",
             Status::Missing => "reply-missing",
+            Status::Unread => "reply-unread",
         };
         let mut row = text(language, "reply-location", &[("line", &self.reply_line.to_string())]);
         row.push_str(&format!(" · {}\n“{}”", text(language, status, &[]), self.quote));
@@ -289,12 +292,51 @@ fn prose(text: &str) -> Result<String, EngineError> {
             .map_err(|_| ErrorCode::Internal)?;
     let quotes = Regex::new(r"(?m)^[ \t]*>[ \t]?").map_err(|_| ErrorCode::Internal)?;
     let text = quotes.replace_all(text, "");
-    Ok(emphasis.replace_all(&text, "$1$2$3").replace(['‘', '’'], "'"))
+    Ok(emphasis.replace_all(&text, "$1$2$3").into_owned())
+}
+
+fn straight(text: &str) -> String {
+    text.replace(['‘', '’'], "'")
+}
+
+/// Each line with a quotation mark outside the quotations found: one left open, around
+/// nothing, single, or another language's. Nothing was compared there, so nobody may think it was.
+fn unread(letter: &str, quotes: &Regex) -> Result<Vec<Finding>, EngineError> {
+    const MARKS: [char; 13] = ['"', '“', '”', '„', '«', '»', '「', '『', '《', '‘', '‚', '‹', '›'];
+    // Straight ones only as a pair around words, since they are apostrophes too.
+    let single =
+        Regex::new(r"(?:^|[\s(\[])'[^\s'](?:.*[^\s'])?'(?:$|[\s.,;:!?)\]])").map_err(|_| ErrorCode::Internal)?;
+    let mut outside = letter.as_bytes().to_vec();
+    let empty = |words: &str| words.chars().all(|c| c.is_whitespace() || MARKS.contains(&c));
+    for found in quotes.find_iter(letter).filter(|found| !empty(found.as_str())) {
+        for byte in &mut outside[found.range()] {
+            if *byte != b'\n' {
+                *byte = b' ';
+            }
+        }
+    }
+    Ok(String::from_utf8_lossy(&outside)
+        .split('\n')
+        .zip(letter.split('\n'))
+        .enumerate()
+        .filter(|(_, (outside, _))| outside.contains(MARKS) || single.is_match(outside))
+        .map(|(index, (_, line))| Finding {
+            reply_line: index + 1,
+            quote: line.trim().chars().take(MAX_QUOTE_CHARS).collect(),
+            cited: None,
+            status: Status::Unread,
+            current: None,
+            stale_lines: None,
+            replacement: None,
+        })
+        .take(128)
+        .collect())
 }
 
 fn check(paper: &str, letter: &str, language: Language, cancel: &Cancellation) -> Result<Report, EngineError> {
-    let (body, starts) = manuscript(&prose(paper)?);
-    let letter = prose(letter)?;
+    let (body, starts) = manuscript(&straight(&prose(paper)?));
+    let marked = prose(letter)?;
+    let letter = straight(&marked);
     let line_at = |at: usize| starts.partition_point(|start| *start <= at);
     // A sentence may wrap across physical lines of the reply, but not across paragraphs.
     let quotes = Regex::new(r#""([^"\r\n]+(?:\r?\n[^"\r\n]+)*)"|“([^“”\r\n]+(?:\r?\n[^“”\r\n]+)*)”"#)
@@ -307,7 +349,7 @@ fn check(paper: &str, letter: &str, language: Language, cancel: &Cancellation) -
         r"|([0-9]+)(?:\s*[-–—]\s*([0-9]+))?\s*行目)"
     ))
     .map_err(|_| ErrorCode::Internal)?;
-    let mut findings = Vec::new();
+    let mut findings = unread(&marked, &quotes)?;
     let mut number = 1;
     let mut counted = 0;
     let mut quoted = quotes.captures_iter(&letter).peekable();
@@ -381,6 +423,7 @@ fn check(paper: &str, letter: &str, language: Language, cancel: &Cancellation) -
         });
     }
     cancel.check()?;
+    findings.sort_by_key(|row| row.reply_line);
     Ok(Report { findings })
 }
 
@@ -408,6 +451,46 @@ mod tests {
         let checked = rows(paper, found[0].replacement.as_deref().unwrap());
         assert_eq!(checked[0].status, Status::Current);
         assert_eq!(checked[0].stale_lines, Some(false));
+    }
+
+    #[test]
+    fn a_quotation_that_was_not_compared_is_never_called_checked() {
+        let paper = "The brass lanterns lit the quay.";
+        let good = "Line 1: “The brass lanterns lit the quay.”\n\n";
+        for bad in [
+            "Line 9: “A sentence that went.\n\nMore.",
+            "«Otra frase.»",
+            "„Ein Satz.“",
+            "第9行「別の文」",
+            "Line 9: ‘Another sentence.’",
+            "Line 9: 'Another sentence.'",
+            "Line 9: “   ”",
+        ] {
+            let report = check(
+                paper,
+                &format!("{good}{bad}"),
+                Language::English,
+                &Cancellation::default(),
+            )
+            .unwrap();
+            assert_eq!(report.findings[0].status, Status::Current);
+            assert_eq!(
+                (report.findings[1].reply_line, report.findings[1].status),
+                (3, Status::Unread),
+                "{bad}"
+            );
+            assert!(!report.settled());
+        }
+    }
+
+    #[test]
+    fn an_apostrophe_or_a_quotation_within_one_starts_none() {
+        let paper = "The keeper’s ‘brass’ lanterns lit the quay.";
+        let reply = "The authors' view and the reviewers’ notes, as in the '90s.\nLine 1: “The keeper’s ‘brass’ lanterns lit the quay.”";
+        assert_eq!(
+            rows(paper, reply).iter().map(|row| row.status).collect::<Vec<_>>(),
+            [Status::Current]
+        );
     }
 
     #[test]

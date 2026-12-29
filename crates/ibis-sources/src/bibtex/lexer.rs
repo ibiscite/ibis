@@ -51,6 +51,27 @@ pub(crate) struct RawEntry<'s> {
     pub macro_epoch: usize,
 }
 
+impl RawEntry<'_> {
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.fields.iter().any(|field| field.name == name)
+    }
+
+    /// Whether another entry may give this one fields.
+    pub(crate) fn links(&self) -> bool {
+        self.has("crossref") || self.has("xdata")
+    }
+}
+
+impl Part<'_> {
+    /// The abbreviation this part stands for.
+    pub(crate) fn name(&self) -> Option<&str> {
+        match self {
+            Part::Macro(name) => Some(name),
+            _ => None,
+        }
+    }
+}
+
 /// Whether `src` holds an entry header outside directives. An unfinished
 /// directive leaves the answer unknown until the loader recovers its blocks.
 pub(crate) fn has_entry(src: &str) -> Option<bool> {

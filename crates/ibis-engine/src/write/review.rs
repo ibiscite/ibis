@@ -6,6 +6,8 @@ use ibis_core::contract::Language;
 use ibis_core::contract::system_actions::{
     AiAddition, AiAdditionConfirmation, AiAdditionDecision, AiAdditionReceipt, AiAdditionState, AiReviewChoice,
 };
+use ibis_core::summary::full_date_text;
+use std::collections::BTreeMap;
 
 impl Proposals {
     pub fn reject(&self, id: &str, cancel: &Cancellation) -> Result<Proposal, WriteError> {
@@ -17,33 +19,42 @@ impl Proposals {
         self.decide(id, Status::Rejected)
     }
 
-    pub(super) fn recover_undo(&self, proposal: &mut Proposal) -> Result<(), WriteError> {
-        use super::store::Recovered;
-        let (Destination::Bibtex { file, .. }, Some(undo)) = (&proposal.target, &proposal.undoing) else {
+    /// Bring a request in line with its change to the library's file, whose own
+    /// record is settled first and says whether that stands.
+    pub(super) fn follow_change(
+        &self,
+        proposal: &mut Proposal,
+        known: &BTreeMap<Fingerprint, bool>,
+    ) -> Result<(), WriteError> {
+        let Destination::Bibtex { file, .. } = &proposal.target else {
             return Ok(());
         };
-        let Ok(text) = bib::read(&file.path) else { return Ok(()) };
-        let result = match undo.completed(file, &text) {
-            Ok(false) => Recovered::UndoReady,
-            Ok(true) => {
-                proposal.status = Status::Undone;
-                Recovered::UndoDone
+        let whole = proposal.change().and_then(|named| known.get(named));
+        match proposal.status {
+            Status::Writing if whole == Some(&true) => {
+                // An edit of what someone changed since is the person's by now.
+                let theirs = proposal.edit.is_some()
+                    && !(proposal.change()).is_some_and(|named| change::still_undoes(self, &file.path, named));
+                proposal.status = if theirs { Status::Kept } else { proposal.written() };
             }
-            Err(error) if error.kind() == WriteProblem::Changed => {
-                // Even an identical entry may have been pasted back since Undo.
-                let gone = proposal
-                    .receipt
-                    .as_ref()
-                    .and_then(Receipt::bibtex_key)
-                    .is_some_and(|key| BibFile::for_adding(&text).is_ok_and(|bib| !bib.key_taken(key)));
-                proposal.status = if gone { Status::Undone } else { Status::Kept };
-                proposal.receipt = None;
-                Recovered::UndoChanged
+            Status::Writing if whole.is_none() => proposal.unwritten(),
+            Status::Applied | Status::Kept if proposal.change().is_some() && whole.is_none() => {
+                // Its Undo is over: done, or something else came in between.
+                let Ok(text) = bib::read(&file.path) else { return Ok(()) };
+                let Ok(bib) = BibFile::for_adding(&text) else {
+                    return Ok(());
+                };
+                let there = proposal.edit_stands(&bib).unwrap_or_else(|| {
+                    let key = proposal.receipt.as_ref().and_then(Receipt::bibtex_key);
+                    key.is_some_and(|key| bib.key_taken(key))
+                });
+                proposal.status = if there { Status::Kept } else { Status::Undone };
+                if let Some(Receipt::Bibtex { change, .. }) = &mut proposal.receipt {
+                    *change = None;
+                }
             }
-            Err(_) => return Ok(()),
-        };
-        self.report(result, &file.resolved)?;
-        proposal.undoing = None;
+            _ => return Ok(()),
+        }
         self.save(proposal)
     }
 
@@ -55,70 +66,39 @@ impl Proposals {
         settings: &Path,
         zotero_root: &str,
     ) -> Result<Vec<Proposal>, WriteError> {
+        let known = change::known(self);
         for proposal in &mut entries {
             if proposal.status == Status::Pending && proposal.source.is_none() {
                 proposal.status = Status::Rejected;
                 self.save(proposal)?;
                 continue;
             }
-            if proposal.undo_broke_off() {
-                self.recover_undo(proposal)?;
+            if matches!(proposal.target, Destination::Bibtex { .. }) {
+                self.follow_change(proposal, &known)?;
                 continue;
             }
-            if proposal.status != Status::Writing && !proposal.broke_off() {
+            let (Destination::Zotero { route, zotero, .. }, Some(Receipt::Zotero { key, version, .. })) =
+                (&proposal.target, &proposal.receipt)
+            else {
+                continue;
+            };
+            if !proposal.broke_off() {
                 continue;
             }
-            if proposal.edit.is_some() {
-                proposal.recover_edit(self)?;
-                continue;
-            }
-            let published = match (&proposal.target, proposal.receipt.as_ref()) {
-                (Destination::Bibtex { file, .. }, Some(Receipt::Bibtex { key, entry, .. })) => bib::read(&file.path)
-                    .and_then(|text| {
-                        let file = BibFile::for_adding(&text).map_err(bib::problem)?;
-                        Ok(file
-                            .entry(key)
-                            .is_ok_and(|current| Fingerprint::of_bytes(current.text().as_bytes()) == *entry))
-                    }),
-                (Destination::Zotero { route, zotero, .. }, Some(Receipt::Zotero { key, version, .. })) => {
-                    match zotero::existing(settings, zotero_root, route, *zotero, key) {
-                        Ok(Some(seen)) if seen == *version => Ok(true),
-                        // Absence cannot disprove a delayed commit, so the next
-                        // try takes the same key. An AI app's request waits for
-                        // the person again.
-                        Ok(None) if proposal.source.is_some() && proposal.status == Status::Writing => {
-                            proposal.status = Status::Pending;
-                            self.save(proposal)?;
-                            continue;
-                        }
-                        // A later edit must never become our version for Undo.
-                        // What an AI app added is the person's by then.
-                        Ok(Some(_)) if proposal.source.is_some() => {
-                            proposal.status = Status::Kept;
-                            self.save(proposal)?;
-                            continue;
-                        }
-                        // It came, and is in the bin.
-                        Err(error) if error.kind() == WriteProblem::Changed => {
-                            proposal.status = Status::Undone;
-                            self.save(proposal)?;
-                            continue;
-                        }
-                        _ => continue,
-                    }
-                }
+            let asked = proposal.source.is_some();
+            proposal.status = match zotero::existing(settings, zotero_root, route, *zotero, key) {
+                Ok(Some(seen)) if seen == *version => proposal.written(),
+                // Absence cannot disprove a delayed commit, so the next
+                // try takes the same key. An AI app's request waits for
+                // the person again.
+                Ok(None) if asked && proposal.status == Status::Writing => Status::Pending,
+                // A later edit must never become our version for Undo.
+                // What an AI app added is the person's by then.
+                Ok(Some(_)) if asked => Status::Kept,
+                // It came, and is in the bin.
+                Err(error) if error.kind() == WriteProblem::Changed => Status::Undone,
                 _ => continue,
             };
-            let Ok(published) = published else { continue };
-            if published {
-                proposal.status = if proposal.source.is_some() {
-                    Status::Applied
-                } else {
-                    Status::Kept
-                };
-            } else {
-                proposal.unwritten();
-            }
             self.save(proposal)?;
         }
         Ok(entries)
@@ -163,11 +143,7 @@ impl Proposals {
     /// How many requests have their own review row outside the library records.
     pub(crate) fn to_confirm(&self) -> usize {
         let entries = self.list().unwrap_or_default();
-        let waiting = |entry: &&Proposal| {
-            entry.source.is_some()
-                && (entry.status == Status::Pending || entry.edit.is_some() && entry.status == Status::Applied)
-        };
-        entries.iter().filter(waiting).count()
+        entries.iter().filter(|entry| entry.awaits_confirmation()).count()
     }
 }
 
@@ -176,16 +152,10 @@ impl Proposal {
         self.edit.is_none() && self.status == Status::Applied && self.source.is_some()
     }
 
-    pub(crate) fn awaits_confirmation(&self, saved: Option<&settings::Settings>) -> bool {
-        // A revoked request can still be declined, an applied edit undone.
-        if self.edit.is_some() {
-            return self.source.is_some() && matches!(self.status, Status::Pending | Status::Applied);
-        }
-        self.status == Status::Pending
-            && self
-                .source
-                .as_ref()
-                .is_some_and(|source| permission(saved, &source.app).is_ok())
+    /// The request of an app that may no longer ask can still be declined, an applied edit undone.
+    pub(crate) fn awaits_confirmation(&self) -> bool {
+        self.source.is_some()
+            && (self.status == Status::Pending || self.edit.is_some() && self.status == Status::Applied)
     }
 }
 
@@ -226,6 +196,54 @@ fn evidence(proposal: &Proposal) -> String {
         .join(" ")
 }
 
+/// What else an addition would write, which its title line does not say.
+fn other_fields(proposal: &Proposal) -> String {
+    let text = |value: &Value| match value {
+        Value::String(text) => Some(clean_label(text)),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Object(_) => full_date_text(Some(value)),
+        _ => None,
+    };
+    let person = |name: &Value| {
+        let part = |key| name.get(key).and_then(text);
+        let whole = [
+            part("given"),
+            part("dropping-particle"),
+            part("non-dropping-particle"),
+            part("family"),
+            part("suffix"),
+            part("literal"),
+        ];
+        whole.into_iter().flatten().collect::<Vec<_>>().join(" ")
+    };
+    let mut fields = proposal.fields.clone();
+    if proposal.source.is_some() {
+        // In Zotero the mark is the only tag.
+        if matches!(proposal.target, Destination::Zotero { .. }) {
+            fields.remove("keyword");
+        }
+        mark(&mut fields);
+    }
+    fields
+        .iter()
+        .filter(|(name, _)| !matches!(name.as_str(), "id" | "title" | "wikidata"))
+        .filter_map(|(name, value)| {
+            let value = match value {
+                Value::Array(people) => people
+                    .iter()
+                    .map(|name| match name {
+                        Value::Object(_) => person(name),
+                        name => text(name).unwrap_or_default(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                value => text(value)?,
+            };
+            (!value.is_empty()).then(|| format!("\n{name}: {value}"))
+        })
+        .collect()
+}
+
 pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> Result<AiAdditionState, WriteError> {
     state_with_pending(settings_path, language, offset).map(|(state, _)| state)
 }
@@ -245,15 +263,16 @@ fn review_page(
     authorized: impl FnOnce() -> bool,
 ) -> Result<(AiAdditionState, usize), WriteError> {
     let store = Proposals::beside(settings_path);
-    super::files::settle_all(&store);
+    store.settle();
     let entries = store.list()?;
+    let known = change::known(&store);
     let entries = if entries.iter().any(|proposal| {
         proposal.status == Status::Writing
             || proposal.broke_off()
-            || proposal.undo_broke_off()
+            || proposal.change().is_some_and(|named| !known.contains_key(named))
             || proposal.status == Status::Pending && proposal.source.is_none()
     }) {
-        let _lock = store.lock()?;
+        let store = store.lock()?;
         store.recover(
             store.list()?,
             settings_path,
@@ -300,7 +319,7 @@ fn review_page(
     let confirmations: Vec<_> = entries
         .iter()
         .rev()
-        .filter(|proposal| proposal.awaits_confirmation(saved))
+        .filter(|proposal| proposal.awaits_confirmation())
         .filter_map(|proposal| {
             let source = proposal.source.as_ref()?;
             let id = proposal.id.clone();
@@ -356,12 +375,16 @@ fn review_page(
                 .filter(|text| !text.is_empty())
                 .collect::<Vec<_>>()
                 .join(" · ");
+            let mut choices = vec![choice(
+                "ai-add-confirm-no",
+                AiAdditionDecision::DontAdd { id: id.clone() },
+            )];
+            if permission(saved, &source.app).is_ok() {
+                choices.push(choice("ai-add-confirm-yes", AiAdditionDecision::Add { id }));
+            }
             Some(AiAdditionConfirmation {
                 id: proposal.id.clone(),
-                choices: vec![
-                    choice("ai-add-confirm-no", AiAdditionDecision::DontAdd { id: id.clone() }),
-                    choice("ai-add-confirm-yes", AiAdditionDecision::Add { id }),
-                ],
+                choices,
                 title: word("ai-add-confirm-title", &[("app", &source.name)]),
                 explanation: word(
                     "ai-add-confirm-message",
@@ -370,7 +393,7 @@ fn review_page(
                         ("library", &proposal.target.place()),
                         ("reason", &reason),
                     ],
-                ),
+                ) + &other_fields(proposal),
             })
         })
         .collect();
@@ -442,7 +465,7 @@ impl Engine {
             store.reject(id, cancel)?;
             return Ok(());
         }
-        let _lock = store.lock()?;
+        let store = store.lock()?;
         match decision {
             ApplyEdit { id, confirm } => self.decide_edit(&store, settings, &id, Some(confirm), cancel),
             UndoEdit { id } => self.decide_edit(&store, settings, &id, None, cancel),
@@ -530,7 +553,7 @@ impl Engine {
     ) -> Result<Proposal, WriteError> {
         let store = Proposals::beside(settings);
         cancelled(cancel)?;
-        let _lock = store.lock()?;
+        let store = store.lock()?;
         self.remove_addition(settings, &store, id, cancel)
     }
 
@@ -539,7 +562,7 @@ impl Engine {
     fn remove_addition(
         &self,
         settings: &Path,
-        store: &Proposals,
+        store: &Locked,
         id: &str,
         cancel: &Cancellation,
     ) -> Result<Proposal, WriteError> {
@@ -552,44 +575,32 @@ impl Engine {
     pub(super) fn take_out(
         &self,
         settings: &Path,
-        store: &Proposals,
+        store: &Locked,
         id: &str,
         cancel: &Cancellation,
     ) -> Result<Proposal, WriteError> {
         let mut proposal = store.get(id)?;
+        store.follow_change(&mut proposal, &change::known(store))?;
         if proposal.edit.is_some()
             || !matches!(proposal.status, Status::Applied | Status::Kept)
             || proposal.receipt.is_none()
+            || !proposal.can_undo()
         {
             return Err(WriteProblem::Decided.into());
         }
         match (&proposal.target, proposal.receipt.as_ref()) {
-            (Destination::Bibtex { file, .. }, Some(receipt @ Receipt::Bibtex { .. })) => {
-                let begin = |whole| {
-                    let mut begun = proposal.clone();
-                    begun.undoing = Some(whole);
-                    store.save(&begun)
-                };
-                let removed = bib::remove_appended(store, file, receipt, proposal.undoing.as_ref(), begin, cancel);
-                if let Err(error) = removed {
-                    // A try that failed on a file it left alone holds up no later one.
-                    if let Ok(begun) = store.get(id)
-                        && let Ok(text) = bib::read(&file.path)
-                        && let Some(undo) = begun.undoing
-                        && undo.completed(file, &text) == Ok(false)
-                    {
-                        proposal.undoing = None;
-                        let _ = store.save(&proposal);
-                    }
-                    return Err(error);
-                }
-                // It is out, also where that can't be noted now: `recover` finds it gone.
-                if let Ok(undone) = store.decide(id, Status::Undone) {
-                    return Ok(undone);
-                }
-                proposal.status = Status::Undone;
-                proposal.undoing = None;
-                return Ok(proposal);
+            (
+                Destination::Bibtex { file, .. },
+                Some(Receipt::Bibtex {
+                    change: Some(named), ..
+                }),
+            ) => {
+                change::undo_locked(store, &file.path, named, cancel)?;
+                // It is out, also where that can't be noted now: its record is gone.
+                return Ok(store.decide(id, Status::Undone).unwrap_or(Proposal {
+                    status: Status::Undone,
+                    ..proposal
+                }));
             }
             (
                 Destination::Zotero { zotero, route, .. },
@@ -608,6 +619,9 @@ impl Engine {
                 )?;
             }
             _ => return Err(WriteProblem::Invalid.into()),
+        }
+        if let Some(named) = change::of_zotero(store, id) {
+            change::forget(store, &named);
         }
         store.decide(id, Status::Undone)
     }

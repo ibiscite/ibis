@@ -39,7 +39,7 @@ final class EditorRequests {
 
     func start(additions: @escaping @MainActor (AiAdditionState?) -> Void = { _ in },
                quote: @escaping @MainActor (String?, String) -> Void = { _, _ in },
-               project: @escaping @MainActor (ProjectAppendUndo?, [ProjectOpenReference], ProjectNotice?) -> Void = { _, _, _ in }) {
+               project: @escaping @MainActor (UndoOffer?, [ProjectOpenReference], ProjectNotice?) -> Void = { _, _, _ in }) {
         guard task == nil else { return }
         task = Task { [engine, open, ended] in
             var shown: String?
