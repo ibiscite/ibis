@@ -215,7 +215,7 @@ impl QuoteDesktop {
         use ibis_os::sync::MutexExt;
         use std::sync::Arc;
         let owner = Arc::new(crate::settings::Owner::open(path));
-        let listener = Arc::new(owner.subscribe(None, Arc::new(|| {}))?);
+        let listener = Arc::new(owner.subscribe(Arc::new(|| {}))?);
         owner.quotes.recover_lock().attach(&listener);
         Ok(Self { owner, listener })
     }

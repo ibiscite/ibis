@@ -113,7 +113,7 @@ final class PickerAppearanceTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("Invented Writer", IbisCopyOnly)
+        store.pinnedDestination = ("Invented Writer", .copied(reason: .copyOnly))
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -196,7 +196,7 @@ final class PickerAppearanceTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
-        store.pinnedDestination = ("TextEdit", IbisPasted)
+        store.pinnedDestination = ("TextEdit", .pasteSent)
         panel.summon()
         defer { panel.dismiss(forDelivery: true) }
         try await eventually { store.settled && store.libraryReady }

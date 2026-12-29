@@ -15,7 +15,7 @@ fn only_one_of_many_racing_claims_may_paste() -> io::Result<()> {
     let claims: Vec<_> = (0..8)
         .map(|_| {
             let deliveries = deliveries_in(&directory);
-            std::thread::spawn(move || deliveries.claim(&id('c'), WriteTarget::Clipboard, None))
+            std::thread::spawn(move || deliveries.claim(&id('c'), WriteTarget::Clipboard))
         })
         .collect();
     let mut first = 0;
@@ -32,14 +32,14 @@ fn only_one_of_many_racing_claims_may_paste() -> io::Result<()> {
 fn an_unreadable_file_lets_nothing_paste_until_it_is_replaced() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let deliveries = deliveries_in(&directory);
-    assert!(deliveries.claim(&id('a'), WriteTarget::Clipboard, None)?);
+    assert!(deliveries.claim(&id('a'), WriteTarget::Clipboard)?);
     fs::write(directory.path().join("deliveries.json"), "not json\n")?;
-    assert!(deliveries.claim(&id('a'), WriteTarget::Clipboard, None).is_err());
-    assert!(deliveries.claim(&id('d'), WriteTarget::Clipboard, None).is_err());
+    assert!(deliveries.claim(&id('a'), WriteTarget::Clipboard).is_err());
+    assert!(deliveries.claim(&id('d'), WriteTarget::Clipboard).is_err());
     // A file that cannot be written refuses the claim, so nothing pastes.
     let blocked = Deliveries::open(directory.path().join("blocked.json"));
     fs::create_dir(directory.path().join("blocked.json"))?;
-    assert!(blocked.claim(&id('e'), WriteTarget::Clipboard, None).is_err());
+    assert!(blocked.claim(&id('e'), WriteTarget::Clipboard).is_err());
     Ok(())
 }
 
@@ -50,8 +50,8 @@ fn a_file_a_power_cut_damaged_does_not_stop_later_deliveries() -> io::Result<()>
         let deliveries = deliveries_in(&directory);
         fs::write(directory.path().join("deliveries.json"), cut)?;
         assert!(!deliveries.contains(&id('a')));
-        assert!(deliveries.claim(&id('a'), WriteTarget::Clipboard, None)?);
-        assert!(!deliveries.claim(&id('a'), WriteTarget::Clipboard, None)?);
+        assert!(deliveries.claim(&id('a'), WriteTarget::Clipboard)?);
+        assert!(!deliveries.claim(&id('a'), WriteTarget::Clipboard)?);
     }
     Ok(())
 }
@@ -62,7 +62,7 @@ fn the_file_keeps_only_recent_ids() -> io::Result<()> {
     let deliveries = deliveries_in(&directory);
     for n in 0..=MAX_KEPT {
         let id = DeliveryId::try_from(format!("{n:032x}")).map_err(io::Error::other)?;
-        assert!(deliveries.claim(&id, WriteTarget::Clipboard, None)?);
+        assert!(deliveries.claim(&id, WriteTarget::Clipboard)?);
     }
     let text = fs::read_to_string(directory.path().join("deliveries.json"))?;
     let file: serde_json::Value = serde_json::from_str(&text)?;
@@ -72,8 +72,8 @@ fn the_file_keeps_only_recent_ids() -> io::Result<()> {
     let mut old = file;
     old["entries"][0]["at_ms"] = 1.into();
     fs::write(directory.path().join("deliveries.json"), format!("{old}\n"))?;
-    assert!(deliveries.claim(&id('b'), WriteTarget::Clipboard, None)?);
-    assert!(deliveries.claim(&format!("{:032x}", 1).try_into().unwrap(), WriteTarget::Clipboard, None)?);
+    assert!(deliveries.claim(&id('b'), WriteTarget::Clipboard)?);
+    assert!(deliveries.claim(&format!("{:032x}", 1).try_into().unwrap(), WriteTarget::Clipboard)?);
     Ok(())
 }
 
@@ -90,7 +90,7 @@ fn a_second_completion_cannot_rewrite_the_first_receipt() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let store = deliveries_in(&directory);
     let id = id('a');
-    assert!(store.claim(&id, WriteTarget::Document, None)?);
+    assert!(store.claim(&id, WriteTarget::Document)?);
     store.finish(&id, DeliveryEffect::WordInserted {})?;
     assert!(
         deliveries_in(&directory)
@@ -101,22 +101,19 @@ fn a_second_completion_cannot_rewrite_the_first_receipt() -> io::Result<()> {
 }
 
 #[test]
-fn an_uncertain_paste_stays_spent_and_answers_only_its_owner() -> io::Result<()> {
+fn an_uncertain_paste_stays_spent_and_answers_only_who_knows_it() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let store = deliveries_in(&directory);
     let delivery = id('c');
-    let mut lookup = WriteLookup {
+    let lookup = WriteLookup {
         operation: delivery.clone().into(),
-        session: Some("invented-session".into()),
     };
-    assert!(store.claim(&delivery, WriteTarget::Document, lookup.session.as_deref())?);
+    assert!(store.claim(&delivery, WriteTarget::Document)?);
     let outcome = store.finish(&delivery, DeliveryEffect::PasteSent {})?;
     assert_eq!(outcome.status, WriteStatus::Unknown);
     let restart = deliveries_in(&directory);
     assert_eq!(restart.lookup(&lookup)?, Some(outcome));
-    lookup.session = None;
-    assert_eq!(restart.lookup(&lookup)?, None);
-    assert!(!restart.claim(&delivery, WriteTarget::Document, None)?);
+    assert!(!restart.claim(&delivery, WriteTarget::Document)?);
     Ok(())
 }
 
@@ -127,7 +124,7 @@ fn only_a_citation_that_may_be_in_a_document_is_held_back() -> io::Result<()> {
     let before = SystemTime::now() - Duration::from_secs(1);
     let mark = |seed: char| Fingerprint::of_bytes(&[seed as u8]);
     let held = |seed| deliveries.may_be_in_a_document(&mark(seed), before);
-    assert!(deliveries.claim(&id('d'), WriteTarget::Document, None)?);
+    assert!(deliveries.claim(&id('d'), WriteTarget::Document)?);
     assert!(!held('d'));
     deliveries.send(&id('d'), Some(mark('d')))?;
     assert!(held('d'));
@@ -149,7 +146,7 @@ fn only_a_citation_that_may_be_in_a_document_is_held_back() -> io::Result<()> {
         ('f', DeliveryEffect::Copied { reason: None }, false),
         ('a', DeliveryEffect::PasteSent {}, true),
     ] {
-        assert!(deliveries.claim(&id(seed), WriteTarget::Document, None)?);
+        assert!(deliveries.claim(&id(seed), WriteTarget::Document)?);
         deliveries.hand_over(&id(seed), Some(mark(seed)))?;
         deliveries.finish(&id(seed), effect)?;
         assert_eq!(held(seed), expected, "{effect:?}");

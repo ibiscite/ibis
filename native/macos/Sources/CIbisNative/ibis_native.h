@@ -10,24 +10,6 @@ typedef struct {
     size_t len;
 } IbisUtf8;
 
-typedef enum {
-    IbisPasted = 0,
-    IbisCopied = 1,
-    IbisPasteOff = 2,
-    IbisNoTarget = 3,
-    IbisCopyOnly = 4,
-    IbisTargetChanged = 5,
-    IbisSecureField = 6,
-    IbisSecureInput = 7,
-    IbisPasteUnavailable = 8,
-    IbisNoPermission = 9,
-    IbisAccessibilityRequired = 10,
-    IbisSelectionNotShown = 11,
-    IbisClipboardChanged = 12,
-    IbisPasteExpired = 17,
-    IbisCitationNotSelected = 18,
-} IbisDelivery;
-
 // The diagnostics report when no engine answers, from ShellFacts as JSON,
 // copied into out as UTF-8. Returns its length, or 0 when unread or too long.
 size_t ibis_native_diagnostics_unreachable(IbisUtf8 facts, uint8_t *out, size_t capacity);
@@ -87,9 +69,10 @@ uint32_t ibis_native_write(uint32_t request, IbisUtf8 text, IbisUtf8 html, IbisU
                            bool give_back);
 // Main thread: the clipboard still holds this citation.
 bool ibis_native_copy_current(uint32_t receipt);
-// IbisPasted means a paste can be offered. Other values explain Copy.
+// What Return would do now, as DeliveryEffect JSON copied into out: paste-sent
+// means a paste can be offered, anything else explains Copy. Returns its length.
 // This passive decision does not grant permission to post a key event.
-IbisDelivery ibis_native_paste_decision(int32_t expected_pid, bool enabled);
+size_t ibis_native_paste_decision(int32_t expected_pid, bool enabled, uint8_t *out, size_t capacity);
 bool ibis_native_secure_input_enabled(void);
 // Main thread, passive. Both Accessibility and PostEvent must be granted.
 // Unscoped status for updates and the menu. Neither check authorizes delivery.
@@ -102,6 +85,7 @@ void ibis_native_request_paste_access(void);
 // Call it for every nonzero receipt of a paste write, with a NULL callback when
 // the engine is gone: a paste that becomes a copy loses its transient marker,
 // and a landed paste gives back the clipboard it saved a second later.
-IbisDelivery ibis_native_paste(uint32_t token, void *peer, bool (*peer_open)(void *));
+// What happened is copied into out as DeliveryEffect JSON. Returns its length.
+size_t ibis_native_paste(uint32_t token, void *peer, bool (*peer_open)(void *), uint8_t *out, size_t capacity);
 
 #endif

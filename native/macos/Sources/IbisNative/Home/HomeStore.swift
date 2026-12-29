@@ -291,42 +291,47 @@ final class HomeStore: ObservableObject {
     func press(_ event: NSEvent, typing: Bool) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let character = event.shortcutCharacter?.lowercased()
-        for shortcut in shortcuts {
-            guard let index = shortcut.keys.firstIndex(where: {
-                PickerActionKey($0)?.matches(character, modifiers: modifiers) == true
-            }) else { continue }
-            let library = section == .library && !busy
-            switch shortcut.command {
-            case .findReferences:
-                guard section == .library, let librarySearch else { return false }
-                librarySearch.focus()
-                return librarySearch.hasFocus
-            case .newReference:
-                openAddReference()
-                return true
-            case .showDetails:
-                guard library, librarySelection != nil || libraryPane != nil else { return false }
-                toggleReferencePane()
-                return true
-            case .refreshLibrary:
-                guard library else { return false }
-                refresh()
-                return true
-            case .selectAll:
-                guard library, !typing else { return false }
-                if self.library?.canSelectAll == true { selectAllLibraryItems() }
-                return true
-            case .undoChange:
-                guard library, !typing, self.library?.undo != nil else { return false }
-                libraryUndo()
-                return true
-            case .pasteReferences:
-                return !typing && pasteIntake()
-            case .showPage:
-                return select(index: index)
+        func pressed(_ character: String?) -> (HomeCommand, Int)? {
+            for shortcut in shortcuts {
+                if let index = shortcut.keys.firstIndex(where: {
+                    PickerActionKey($0)?.matches(character, modifiers: modifiers) == true
+                }) { return (shortcut.command, index) }
             }
+            return nil
         }
-        return false
+        guard let (command, index) = pressed(character) ?? event.numberKey.flatMap({ pressed(String($0)) }) else { return false }
+        return run(command, at: index, typing: typing)
+    }
+
+    /// `index` says which page a page key shows.
+    @discardableResult
+    func run(_ command: HomeCommand, at index: Int = 0, typing: Bool = false) -> Bool {
+        let library = section == .library && !busy
+        switch command {
+        case .findReferences:
+            guard section == .library, let librarySearch else { return false }
+            librarySearch.focus()
+            return librarySearch.hasFocus
+        case .newReference:
+            openAddReference()
+        case .showDetails:
+            guard library, librarySelection != nil || libraryPane != nil else { return false }
+            toggleReferencePane()
+        case .refreshLibrary:
+            guard library else { return false }
+            refresh()
+        case .selectAll:
+            guard library, !typing else { return false }
+            if self.library?.canSelectAll == true { selectAllLibraryItems() }
+        case .undoChange:
+            guard library, !typing, self.library?.undo != nil else { return false }
+            libraryUndo()
+        case .pasteReferences:
+            return !typing && pasteIntake()
+        case .showPage:
+            return select(index: index)
+        }
+        return true
     }
 
     func select(index: Int) -> Bool {

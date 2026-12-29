@@ -313,6 +313,9 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="Replaces" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}"
+                                                   TextWrapping="Wrap" Visibility="Collapsed" />
                                         <TextBlock x:Name="Preview" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                                    MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />

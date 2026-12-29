@@ -235,37 +235,3 @@ final class EngineChannel: EngineLink, @unchecked Sendable {
 
     var peerIsOpen: Bool { relay.peerIsOpen(id) }
 }
-
-struct EngineChangeCursor {
-    let epoch: UInt64
-    let session: String?
-    private var sequence: UInt64
-
-    init(_ snapshot: ChangeSnapshot) {
-        epoch = snapshot.epoch
-        session = snapshot.session
-        sequence = snapshot.sequence
-    }
-
-    private func matches(_ change: Change) -> Bool {
-        guard change.epoch == epoch else { return false }
-        switch change.event {
-        case .opened, .delivery, .job, .editor, .quoteOffer, .aiAdditions, .projectAdditions, .update,
-             .wordSuggestion, .preview, .peek, .suggestion, .picker, .document:
-            return session != nil && change.session == session
-        case .settings, .library:
-            return change.session == nil
-        case .resync:
-            // The server can replace a pending private or public change with resync.
-            return change.session == nil || change.session == session
-        }
-    }
-
-    func contains(_ change: Change) -> Bool { matches(change) && change.sequence <= sequence }
-
-    mutating func accept(_ change: Change) -> Bool {
-        guard matches(change), change.sequence > sequence else { return false }
-        sequence = change.sequence
-        return true
-    }
-}
