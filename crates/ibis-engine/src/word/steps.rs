@@ -440,14 +440,8 @@ impl Steps<'_, '_> {
     fn insert(mut self, snapshot: &Snapshot, code: &str, set: &FieldSet) -> Result<Outcome, Problem> {
         let bibliography = matches!(set, FieldSet::Bibliography);
         self.document.capture_placement(bibliography)?;
-        if !bibliography
-            && let Some(id) = self.document.selected_citation(snapshot)?
-        {
-            let field = snapshot
-                .fields
-                .iter()
-                .find(|f| f.id == id)
-                .ok_or(Problem::Changed)?;
+        if !bibliography && let Some(id) = self.document.selected_citation(snapshot)? {
+            let field = snapshot.fields.iter().find(|f| f.id == id).ok_or(Problem::Changed)?;
             if field.held {
                 return Err(Problem::Refused("kept-held".into()));
             }
@@ -516,7 +510,10 @@ impl Steps<'_, '_> {
         {
             let prefs = (Some(&answer.prefs) != snapshot.prefs.as_ref()).then(|| pref_pieces(&answer.prefs));
             let edit = Edit::new(only, "");
-            if self.document.insert_prepared(snapshot, &edit, answer.raised, prefs.as_deref())? {
+            if self
+                .document
+                .insert_prepared(snapshot, &edit, answer.raised, prefs.as_deref())?
+            {
                 return Ok(outcome(snapshot, answer, &[edit]));
             }
         }

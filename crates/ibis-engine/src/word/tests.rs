@@ -608,7 +608,14 @@ fn the_selected_field_is_the_only_one_replaced_and_a_stale_preview_writes_nothin
     let engine = engine();
     let mut paper = Paper::new();
     for _ in 0..2 {
-        run(&mut paper, Command::Insert(cite("vale2024")), Some("apa"), false, &mut ask(&engine)).unwrap();
+        run(
+            &mut paper,
+            Command::Insert(cite("vale2024")),
+            Some("apa"),
+            false,
+            &mut ask(&engine),
+        )
+        .unwrap();
     }
     let before = paper.fields.clone();
     paper.selected = Some("b2".into());
