@@ -383,9 +383,8 @@ public sealed partial class PickerWindow
     private async Task<PickerOutcomeDelivered> Deliver(PickerEngine client, PickerHandOver delivery, PickerGuard guard)
     {
         var outcome = await HandOver(client, delivery, guard);
-        if (outcome.Effect is DeliveryEffectCopied { Reason: CopyReason.ClipboardChanged })
-            return new(new DeliveryEffectStopped());
-        if (outcome.Effect is DeliveryEffectPasteSent or DeliveryEffectWordInserted or DeliveryEffectCopied)
+        if (outcome.Effect is DeliveryEffectPasteSent or DeliveryEffectWordInserted
+            or DeliveryEffectCopied { Reason: not CopyReason.ClipboardChanged })
         {
             if (client == engine && guard.Current(Interlocked.Read(ref deliveryTurn)) &&
                 outcome.Effect is DeliveryEffectCopied { Reason: null } && !delivery.Reopen && AppWindow.IsVisible)

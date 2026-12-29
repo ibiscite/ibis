@@ -15,7 +15,6 @@ use std::time::{Duration, Instant};
 #[cfg(test)]
 use ibis_core::destination::PastePermission;
 use ibis_core::destination::{AppPaste, CopyReason, PASTE_DEADLINE_MS, System};
-use serde::{Deserialize, Serialize};
 
 /// How old a clipboard write may be when its paste is posted.
 const LATE: Duration = Duration::from_millis(PASTE_DEADLINE_MS);
@@ -58,10 +57,8 @@ pub use capture::Captured;
 use capture::Front;
 #[cfg(any(target_os = "macos", test))]
 use capture::Selection;
-#[cfg(target_os = "windows")]
-use delivery::key_release_failed;
 use delivery::{DeliveryRequest, Desk, deliver};
-pub use destination::{delivery_decision, intended_paste, policy_decision};
+pub use destination::{delivery_decision, policy_decision};
 
 #[cfg(any(target_os = "macos", test))]
 use input_fence::{InputPress, PendingPost, PostDesk, PostRequest, check_input_since, checked_post};
@@ -526,43 +523,12 @@ impl LastTarget {
     }
 }
 
-/// What happened to a copied citation, for the notice to word.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "outcome", rename_all = "kebab-case")]
+/// The native result. The bridge adds platform details to the receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Delivered {
-    Pasted {
-        /// The app's own name; `None` when it has none.
-        app: Option<String>,
-    },
-    Copied {
-        /// Why Ibis did not paste. Every copy says why (docs/design/delivery.md).
-        reason: CopiedReason,
-    },
-}
-
-/// Why a citation was copied: the engine's decision before pasting, or a
-/// paste that failed once it began.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum CopiedReason {
-    Decided(CopyReason),
-    Delivery(DeliveryFailure),
-}
-
-/// A paste that began and could not finish.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum DeliveryFailure {
-    /// The paste keys went down but could not be released.
+    Pasted,
+    Copied(CopyReason),
     KeyReleaseFailed,
-}
-
-impl Delivered {
-    pub fn copied(reason: CopyReason) -> Self {
-        Self::Copied {
-            reason: CopiedReason::Decided(reason),
-        }
-    }
 }
 
 /// The window a Windows ticket returns to. macOS proves its window inside
@@ -652,13 +618,6 @@ pub fn deliver_copy(host: &impl macos::Host, setting: impl Fn() -> Option<bool>,
     let outcome = deliver(&desk, ticket.as_ref(), setting);
     desk.complete(&outcome);
     outcome
-}
-
-#[cfg(test)]
-fn copied(reason: &str) -> Delivered {
-    Delivered::Copied {
-        reason: serde_json::from_value(serde_json::json!(reason)).unwrap_or_else(|_| panic!("no copy reason {reason}")),
-    }
 }
 
 /// The paste setting as a test's owner would answer it, every time.

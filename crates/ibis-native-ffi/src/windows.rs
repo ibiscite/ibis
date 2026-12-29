@@ -15,7 +15,7 @@ use ibis_core::contract::{
 };
 use ibis_core::destination::{AppPaste, CopyReason, System, lookup};
 use ibis_native::paste::windows::{self, GiveBack, Host};
-use ibis_native::paste::{Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture};
+use ibis_native::paste::{Captured, CopyAttempt, Delivered, LastTarget, capture};
 use ibis_native::site::{self, CapturedWindow, Front};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -386,7 +386,7 @@ fn paste_receipt(receipt: u32, peer_open: Option<IbisPeerOpen>, context: usize) 
         peer: peer_open.map(|open| (open, context)),
     };
     match windows::deliver_copy(&picker, || picker.delivery_active().then_some(true), ticket) {
-        Delivered::Pasted { .. } => {
+        Delivered::Pasted => {
             BACK.landed(receipt, PICKER.load(Ordering::Acquire));
             match windows::keys_pending() {
                 (false, false) => DeliveryEffect::PasteSent {},
@@ -395,12 +395,8 @@ fn paste_receipt(receipt: u32, peer_open: Option<IbisPeerOpen>, context: usize) 
                 (true, true) => unknown(PasteUncertainty::CtrlAndVHeld),
             }
         }
-        Delivered::Copied {
-            reason: CopiedReason::Decided(reason),
-        } => DeliveryEffect::Copied { reason: Some(reason) },
-        Delivered::Copied {
-            reason: CopiedReason::Delivery(_),
-        } => unknown(PasteUncertainty::PartialInput),
+        Delivered::Copied(reason) => DeliveryEffect::Copied { reason: Some(reason) },
+        Delivered::KeyReleaseFailed => unknown(PasteUncertainty::PartialInput),
     }
 }
 
