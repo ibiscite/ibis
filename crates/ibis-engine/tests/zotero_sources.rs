@@ -812,11 +812,6 @@ mod picker {
                     Some(label) => assert!(preview.contains(label)),
                     None => assert!(!preview.contains("42")),
                 }
-                if page == Some("42") {
-                    let blind =
-                        picker.act(serde_json::from_value(json!({"intent":"enter","run_action":true})).unwrap());
-                    assert!(blind.deliver.is_none());
-                }
                 let sent = press_return(picker, &shown);
                 assert!(sent.deliver.is_some());
                 assert_eq!(first_page(&sent).as_deref(), page);

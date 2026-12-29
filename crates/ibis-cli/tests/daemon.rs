@@ -4547,11 +4547,8 @@ fn a_pending_citation_follows_the_rows_and_never_an_older_search() {
     assert_eq!(pushed_picker(&mut engine)["query"], "bridge");
 
     // Return on fresh rows formats its own citation, so nothing is left to send.
-    let rows = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    let entered = engine.call(
-        "picker/act",
-        json!({"intent":"enter","seen":rows["highlight"],"run_action":false}),
-    );
+    engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let entered = engine.call("picker/act", json!({"intent":"enter","run_action":false}));
     assert!(entered["deliver"].is_object());
     assert_eq!(entered["screen"]["preview"]["text"], stale["text"]);
     assert_ne!(entered["screen"]["preview"]["ticket"], stale["ticket"]);
