@@ -82,7 +82,7 @@ pub(in crate::picker) struct Sent {
     /// The references that went, which a success takes out. Others were added since.
     added: Vec<u64>,
     typing: u64,
-    way: Way,
+    pub(super) way: Way,
     pub(super) offer: Offer,
 }
 

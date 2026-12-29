@@ -53,7 +53,14 @@ pub(crate) struct Command {
     pub keys: Keys,
     pub repeat: bool,
     pub web: Option<KeyList>,
+    pub web_icon: Option<&'static str>,
 }
+const REVEAL_PDF_LABEL: &str = match crate::SYSTEM {
+    System::Macos => "picker-row-reveal-pdf",
+    System::Windows => "picker-row-reveal-pdf-windows",
+    _ => "picker-row-reveal-pdf-linux",
+};
+
 const fn symbol(mac: &'static str, windows: &'static str, linux: &'static str) -> &'static str {
     match crate::SYSTEM {
         System::Macos => mac,
@@ -111,6 +118,7 @@ const fn row(id: PickerActionId, label: &'static str, symbol: &'static str, grou
         keys: NONE,
         repeat: false,
         web: None,
+        web_icon: None,
     }
 }
 ibis_core::picker_commands!(commands);

@@ -252,6 +252,8 @@ pub struct PickerScene {
     /// Stay visible while another window has the focus.
     pub stays: bool,
     pub size: super::settings::PickerSize,
+    pub text_size: super::settings::TextSize,
+    pub library: Option<String>,
     pub tour_step: Option<String>,
     /// For a screen reader. Speak it once.
     pub announcement: Option<PickerAnnouncement>,

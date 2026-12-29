@@ -267,15 +267,8 @@ impl Session {
                 message(say("picker-document-unavailable"), vec![]);
             }
         }
-        if let Some(docs) = self.known.front.editor {
-            let id = if docs {
-                "picker-docs-waiting"
-            } else {
-                "picker-editor-waiting"
-            };
-            message(crate::catalogue::say(language, id, &[("format", format)]), vec![]);
-        }
         if let Delivery::Out(sent) = &self.delivery
+            && sent.way != Way::Copy
             && let Some(app) = sent.offer.front.label.as_deref()
             && sent
                 .offer
@@ -311,6 +304,7 @@ impl Session {
                 Press::Again(false),
             )];
             if let Delivery::Unknown(sent) = &self.delivery
+                && sent.offer.front.editor.is_none()
                 && sent.matches(s)
             {
                 choices.push(button(
@@ -323,53 +317,24 @@ impl Session {
             }
             message(say("picker-delivery-no-answer"), choices);
         }
-        if self.panel.is_none()
+        let unobstructed = self.panel.is_none()
             && self.menu.is_none()
             && self.paper.is_none()
             && self.reading.is_none()
-            && self.review.is_none()
-        {
-            if let Some(token) = self.library_undo {
-                message(
-                    say("settings-library-switched"),
-                    vec![button(
-                        "undo-library",
-                        say("picker-undo"),
-                        vec![],
-                        None,
-                        Press::Recover(Recovery::Library(token)),
-                    )],
-                );
-            }
-            if let Some(problem) = &self.project_problem {
-                let choices = problem
-                    .actions
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, a)| {
-                        a.decision != ibis_core::contract::picker::ProjectReferenceDecision::OpenReference
-                            || self.person.field.is_empty()
-                    })
-                    .map(|(i, a)| {
-                        button(
-                            &format!("project-{i}"),
-                            a.label.clone(),
-                            vec![],
-                            None,
-                            Press::Recover(Recovery::Project(problem.id.clone(), a.decision)),
-                        )
-                    })
-                    .collect();
-                message(problem.text.clone(), choices);
-            }
+            && self.review.is_none();
+        if unobstructed && let Some(token) = self.library_undo {
+            message(
+                say("settings-library-switched"),
+                vec![button(
+                    "undo-library",
+                    say("picker-undo"),
+                    vec![],
+                    None,
+                    Press::Recover(Recovery::Library(token)),
+                )],
+            );
         }
-        if self.unsaved
-            && self.panel.is_none()
-            && self.menu.is_none()
-            && self.review.is_none()
-            && self.paper.is_none()
-            && self.reading.is_none()
-        {
+        if unobstructed && self.unsaved {
             message(
                 say("picker-draft-unsaved"),
                 vec![button(
@@ -381,7 +346,23 @@ impl Session {
                 )],
             );
         }
+        let pane = self.known.front.pane;
+        let no_source = pane && self.source.is_none() && status.is_empty();
+        if no_source {
+            message(say("word-pane-no-library"), vec!["cmd-Reload".into()]);
+        }
         for status in screen.status.iter().chain(status) {
+            use PickerProblemKind::*;
+            if pane
+                && matches!(
+                    status.cause,
+                    SettingsUnreadable | NoLibrary | LibraryMissing | LibraryUnreadable | LibraryRefreshFailed
+                )
+            {
+                let guidance = format!("{} {}", status.text, say("picker-pane-library-help"));
+                message(guidance, vec!["cmd-Reload".into()]);
+                continue;
+            }
             if status.cause == PickerProblemKind::NoCitationKey
                 && let Some(token) = self.key_offer()
             {
@@ -412,9 +393,9 @@ impl Session {
                         DeliverAgain if s.offer.as_ref()?.arrives.is_some() && self.unknown().is_none() => {
                             Press::Cite(Way::Main)
                         }
-                        AllowPaste => Press::Permission(PickerPermission::Paste),
-                        AllowAutomation => Press::Permission(PickerPermission::Automation),
-                        AllowFileAccess => Press::Permission(PickerPermission::Files),
+                        AllowPaste if !pane => Press::Permission(PickerPermission::Paste),
+                        AllowAutomation if !pane => Press::Permission(PickerPermission::Automation),
+                        AllowFileAccess if !pane => Press::Permission(PickerPermission::Files),
                         ReloadLibrary => Press::Command(ibis_core::contract::picker::PickerActionId::Reload),
                         OpenZotero => Press::Command(Id::OpenSource),
                         LocateLibrary => Press::Command(Id::LocateLibrary),
@@ -434,7 +415,6 @@ impl Session {
                 });
                 let mut actions: Vec<_> = action.into_iter().collect();
                 if self.can_use_library {
-                    use PickerProblemKind::*;
                     let repair = match status.cause {
                         SettingsUnreadable => Some(("app-tray-settings", Id::Settings)),
                         LibraryMissing => Some(("picker-native-settings-replace-library", Id::ChooseLibrary)),
@@ -453,6 +433,31 @@ impl Session {
                 }
                 message(status.text.clone(), actions);
             }
+        }
+        // The previous citation's project notice must not pre-empt this press's key check.
+        if unobstructed
+            && !matches!(self.delivery, Delivery::Out(_))
+            && let Some(problem) = &self.project_problem
+        {
+            let choices = problem
+                .actions
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| {
+                    a.decision != ibis_core::contract::picker::ProjectReferenceDecision::OpenReference
+                        || self.person.field.is_empty()
+                })
+                .map(|(i, a)| {
+                    button(
+                        &format!("project-{i}"),
+                        a.label.clone(),
+                        vec![],
+                        None,
+                        Press::Recover(Recovery::Project(problem.id.clone(), a.decision)),
+                    )
+                })
+                .collect();
+            message(problem.text.clone(), choices);
         }
         let unavailable = self
             .person
@@ -601,7 +606,7 @@ impl Session {
                     Press::Reopen(last.clone()),
                 ));
             }
-            if self.receipt_fix == Some(ibis_core::contract::picker::PickerFix::AllowPaste) {
+            if !pane && self.receipt_fix == Some(ibis_core::contract::picker::PickerFix::AllowPaste) {
                 actions.push(button(
                     "allow-paste",
                     say("picker-allow-paste"),
@@ -616,6 +621,24 @@ impl Session {
                 text: text.clone(),
                 buttons: actions,
                 kind: PickerSayKind::Done,
+                close: None,
+            });
+        }
+        if says.is_empty()
+            && let Some(docs) = self.known.front.editor
+        {
+            let id = if docs {
+                "picker-docs-waiting"
+            } else {
+                "picker-editor-waiting"
+            };
+            let text = crate::catalogue::say(language, id, &[("format", format)]);
+            says.push(PickerSay {
+                id: notice_id(&text),
+                text,
+                outside: None,
+                buttons: vec![],
+                kind: PickerSayKind::Problem,
                 close: None,
             });
         }
@@ -1505,7 +1528,7 @@ impl Session {
                 Press::OpenIdentifier(link),
             ));
         }
-        if self.can_use_library
+        if (self.can_use_library || pane)
             && self.person.field.is_empty()
             && screen.sections.is_empty()
             && self.person.draft.is_empty()
@@ -1513,7 +1536,7 @@ impl Session {
             use ibis_core::contract::picker::PickerLibraryCondition::*;
             let named = |id: &str, name: &str| crate::catalogue::say(language, id, &[("name", name)]);
             let info = match self.source.as_ref() {
-                None if status.is_empty() => Some((
+                None if !pane && status.is_empty() => Some((
                     say("picker-native-choose-to-search"),
                     None,
                     Some(("picker-choose-library-menu", Id::ChooseLibrary)),
@@ -1526,7 +1549,7 @@ impl Session {
                 Some(lib) if lib.condition == Ready && self.references == Some(0) => Some((
                     named("library-empty-title", &lib.name),
                     Some(say("setup-empty-line")),
-                    Some(("picker-add-reference", Id::AddReference)),
+                    (!pane).then_some(("picker-add-reference", Id::AddReference)),
                 )),
                 _ => None,
             };
@@ -1810,6 +1833,7 @@ impl Session {
             count: screen.count_label.clone(),
             // A missing library blocks offers, but there is no search to wait for.
             searching: screen.searching
+                && !no_source
                 && (self.known.library.is_some()
                     || !status.iter().any(|s| {
                         matches!(
@@ -1818,6 +1842,7 @@ impl Session {
                                 | PickerProblemKind::LibraryUnreadable
                                 | PickerProblemKind::LibraryRefreshFailed
                                 | PickerProblemKind::NoLibrary
+                                | PickerProblemKind::SettingsUnreadable
                         )
                     })),
             empty,
@@ -1840,6 +1865,11 @@ impl Session {
             footer,
             stays: self.stays,
             size: self.controls.picker_size,
+            text_size: self.controls.text_size,
+            library: self
+                .source
+                .as_ref()
+                .map(|s| crate::picker::library_display_name(s.kind, &s.name)),
             tour_step: None,
             announcement: None,
         };
@@ -1877,6 +1907,18 @@ impl Session {
                 &bindings,
                 ready.is_some_and(|a| a.action == ibis_core::contract::picker::DeliveryAction::Paste),
             );
+        }
+        // Only the demo records tour progress. Citation steps require an actual insertion.
+        if self.shown_format.as_ref() != Some(&scene.format) {
+            if self.shown_format.replace(scene.format.clone()).is_some() {
+                scene.tour_step = Some("format".into());
+            }
+        } else {
+            scene.tour_step = match (&scene.panel, &self.menu) {
+                (Some(PickerPanel::Menu { .. }), Some(Menu::Commands(..))) => Some("commands".into()),
+                (Some(PickerPanel::Paper { .. }), _) => Some("peek".into()),
+                _ => None,
+            };
         }
         let before = self.screens.iter().rev().nth(1);
         let changed = before.is_none_or(|old| old.words != s.words || old.rows != s.rows || old.panel != s.panel);
