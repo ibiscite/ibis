@@ -128,6 +128,7 @@ pub(crate) struct Job {
 #[derive(Default)]
 struct State {
     queue: VecDeque<Job>,
+    warm: Option<(String, Option<String>)>,
     outstanding: usize,
     active: Option<Active>,
 }
@@ -147,6 +148,20 @@ pub(crate) struct Service {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
 }
+impl crate::Formatter {
+    /// Prepare a bundled style when the worker is idle. This hint consumes
+    /// no request slot and is superseded by a real citation.
+    pub fn warm(&self, style: &str, locale: Option<&str>) {
+        let shared = &self.service.shared;
+        if let Ok(mut state) = shared.state.lock()
+            && state.outstanding == 0
+        {
+            state.warm = Some((style.to_owned(), locale.map(str::to_owned)));
+            shared.wake.notify_one();
+        }
+    }
+}
+
 impl Service {
     pub(crate) fn new() -> Result<Self, FormatError> {
         let mut service = Self {
@@ -200,6 +215,7 @@ impl Service {
         };
         let (reply, receiver) = mpsc::channel();
         let progress = Arc::<Progress>::default();
+        state.warm = None;
         state.queue.push_back(Job {
             prepared,
             cancellation: cancellation.clone(),
@@ -255,7 +271,7 @@ impl Control {
 }
 fn worker(shared: &Shared) {
     let mut session = None;
-    loop {
+    'work: loop {
         let job = {
             let Ok(mut state) = shared.state.lock() else { return };
             loop {
@@ -268,6 +284,21 @@ fn worker(shared: &Shared) {
                         reply: job.reply.clone(),
                     });
                     break job;
+                }
+                if let Some((style, locale)) = state.warm.take() {
+                    drop(state);
+                    let control = Control {
+                        cancel: Arc::default(),
+                        stopping: shared.stopping.clone(),
+                        progress: Arc::default(),
+                        patience: crate::TIMEOUT,
+                    };
+                    if let Ok(output) = crate::ResolvedOutput::new(&style, locale.as_deref())
+                        && Session::warm(&mut session, &output, &control).is_err()
+                    {
+                        session = None;
+                    }
+                    continue 'work;
                 }
                 state = match shared.wake.wait(state) {
                     Ok(state) => state,

@@ -43,29 +43,16 @@ final class ScreenTextTests: XCTestCase {
         _ = NSApplication.shared
         let title = "Invented lanterns of North Quay"
         let image = try recognizedScreenshot(title)
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
-        panel.pinned = ("com.example.writer", "Writer", NSScreen.main)
-        panel.summon()
-        defer { panel.dismiss() }
-        try await eventually { store.settled && store.libraryReady }
-        store.keepOpen = true
-        XCTAssertTrue(store.run(.actions))
-        try await eventually { store.settled && store.inPalette }
-
-        store.canCaptureScreen = { true }
-        store.captureScreen = { _ in image }
-        let presenter = StatusItemMenu(snapshot: {
-            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: nil, paste: nil, pasteGranted: true)
-        }, perform: { action in
-            if action == .searchFromScreen { panel.searchFromScreen() }
-        })
-        presenter.menuWillOpen(presenter.menu)
-        let item = try XCTUnwrap(presenter.menu.item(withTitle: PickerWords.text(.searchFromScreen)))
-        presenter.menu.performActionForItem(at: presenter.menu.index(of: item))
-        try await eventually(observed: store.clientProblem) { store.settled && !store.isSearchingScreen && !store.inPalette }
-        XCTAssertEqual(store.rows.first?.title, title)
+        let (fixture, panel) = try await pickerWindow()
+        defer { panel.dismiss(); withExtendedLifetime(fixture) {} }
+        let store = panel.store
+        store.pressButton("cmd-Actions")
+        try await eventually { store.scene?.panel != nil }
+        let words = try await ScreenText.read(image)
+        XCTAssertTrue(words.joined(separator: " ").contains(title))
+        store.pressButton("escape")
+        try await eventually { store.scene?.panel == nil }
+        store.type(words.joined(separator: " "))
+        try await eventually { store.settled && store.references.first?.title == title }
     }
 }

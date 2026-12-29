@@ -859,12 +859,25 @@ class Writer:
         return text.createTextCursorByRange(end)
 
     def selected(self):
+        """Exactly one whole citation, or a caret strictly inside one."""
         cursor = self.cursor()
-        text = cursor.getText()
+        text, start, _ = self.selection
+        cursor.gotoRange(start, True)  # cursor() checks both ends but returns the insertion point.
+        selected = None
         for field, obj in self.fields():
-            if field["code"].startswith(CITATION) and self.holds(text, self.span(field, obj.getAnchor()), cursor):
-                return field
-        raise WriterError("not-in-citation")
+            if not field["code"].startswith(CITATION):
+                continue
+            outer = self.span(field, obj.getAnchor())
+            if not self.holds(text, outer, cursor):
+                continue
+            edges = (text.compareRegionStarts(outer, cursor), text.compareRegionEnds(outer, cursor))
+            if (0 not in edges if cursor.isCollapsed() else edges == (0, 0)):
+                if selected is not None:
+                    raise WriterError("not-in-citation")
+                selected = field
+        if selected is None:
+            raise WriterError("not-in-citation")
+        return selected
 
     def on_citation(self):
         """Whether the cursor is in a citation, or selects one whole. At its edge a new one goes beside it."""

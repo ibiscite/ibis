@@ -123,7 +123,8 @@ impl People {
             );
         }
         window.call("changes/subscribe", json!({}));
-        let picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+        let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+        picker.call("changes/subscribe", json!({}));
         let mut agent = Process(spawn_copy(
             home.command()
                 .args(["mcp", "--app-libraries"])
@@ -225,20 +226,16 @@ impl People {
     }
 
     fn picker(&mut self) -> Shown {
-        self.picker.call("library/open", json!({"language":"en-US"}));
-        let typed = self
-            .picker
-            .call("picker/act", json!({"intent":"type","query":"invented"}));
-        let references = Value::Array(picker_references(&typed).cloned().collect());
-        let rows = works(&references, ("/title", "/year"));
-        let actions = typed["screen"]["actions"].as_array().unwrap();
-        let gone = actions
-            .iter()
-            .any(|action| action["refusal"]["cause"] == "library-missing");
-        // What was read before the file went can still be cited, but only beside the message that it is gone.
-        let told = typed["status"].as_array().unwrap().iter();
-        let gone = gone || told.into_iter().any(|status| status["cause"] == "library-missing");
-        (!gone).then_some(rows)
+        let opened = self.picker.call("library/open", json!({"language":"en-US"}));
+        if opened["libraries"][0]["condition"] != "ready" {
+            return None;
+        }
+        let opening = &opened["revision"];
+        self.picker
+            .call("picker/typed", json!({"opening":opening,"number":1,"text":"invented"}));
+        let scene = self.picker.drawing(opening, 1, false);
+        let references = Value::Array(picker_references(&scene).cloned().collect());
+        Some(works(&references, ("/title", "/year")))
     }
 
     fn launcher(&mut self) -> Shown {

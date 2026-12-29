@@ -94,9 +94,13 @@ fn site_for<'a>(app: Option<&AppId>, site: Option<&'a AppId>) -> Option<&'a AppI
 /// unlisted app uses the document style just like a copy with no destination.
 /// Keep the actual app for its project and remembered format.
 fn kind_owner<'a>(settings: &Settings, app: Option<&'a AppId>, site: Option<&'a AppId>) -> Option<&'a AppId> {
+    // An unlisted destination has no known kind. Prefer a chosen document
+    // style to guessing keys there, but keep an explicit key default.
+    let documents = settings.device.documents_for_unlisted_apps
+        || settings.portable.key_output.is_none() && settings.portable.output.is_some();
     site_for(app, site)
         .filter(|site| lookup(site).is_some())
-        .or_else(|| app.filter(|app| !settings.device.documents_for_unlisted_apps || lookup(app).is_some()))
+        .or_else(|| app.filter(|app| !documents || lookup(app).is_some()))
 }
 
 /// As [`choose`], for `app` with the website in front in it, if any: the

@@ -5,7 +5,7 @@ use crate::{Cancellation, Engine, health, outputs, recents, settings};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings as settings_contract;
 use ibis_core::contract::*;
-use ibis_core::destination::{AppId, CopyReason};
+use ibis_core::destination::AppId;
 use ibis_core::model::strip_markup;
 use ibis_core::same_paper::Description;
 use ibis_core::summary::{Author, full_date_text, website_host};
@@ -20,14 +20,18 @@ fn next_offer() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-mod actions;
 mod add_page;
-mod announcements;
+pub(crate) mod details;
+pub(crate) mod links;
+
 pub mod assistant;
+
+pub(crate) mod citing;
 pub(crate) mod commands;
 pub mod connection;
 pub(crate) mod correction;
 pub(crate) mod delivery;
+mod written;
 pub use delivery::{DocumentEnd, disconnected_receipt};
 pub mod design;
 mod draft;
@@ -39,18 +43,27 @@ mod near;
 pub(crate) mod pdf_places;
 mod practice;
 mod reference_list;
-mod screen_text;
-pub(crate) mod session;
+
 pub(crate) mod watches;
 mod words;
-mod written;
-pub(crate) use actions::library_display_name;
-pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, KeptItem, PickerDraft, PickerResume};
+
+pub(crate) fn library_display_name(kind: LibraryKind, name: &str) -> String {
+    if !matches!(kind, LibraryKind::File | LibraryKind::Endnote) {
+        return name.to_owned();
+    }
+    let path = std::path::Path::new(name);
+    match path.file_stem() {
+        Some(stem) if crate::names_a_library(path) => stem.to_string_lossy().into_owned(),
+        _ => name.to_owned(),
+    }
+}
+
+pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, KeptItem, PickerDraft};
 pub use format_scope::{change_format, read_format, scope_is_current};
 pub(crate) use format_scope::{is_picker_format, set_format_pin};
 pub use pdf_places::PdfPlaces;
-pub use practice::PickerPractice;
-pub use session::{NoticeMemory, PickerSession};
+
+pub use details::NoticeMemory;
 pub use words::{
     PluginWord, WordPaneWords, google_docs_words, obsidian_words, shell_words, system_words, word_pane_words,
 };
@@ -150,7 +163,7 @@ fn open_result(
     source: Option<&settings::LibrarySetting>,
     read: LibraryRead,
     language: Language,
-    session: impl FnOnce(&PickerFormatScope, PickerOpening) -> PickerState,
+    revision: u64,
 ) -> PickerOpenResult {
     let (error, loading) = match read {
         LibraryRead::Read(error) => (error, false),
@@ -269,65 +282,16 @@ fn open_result(
                 language,
                 cause,
                 message,
-                Some(("name", &actions::library_display_name(library.kind, &library.name))),
+                Some(("name", &library_display_name(library.kind, &library.name))),
                 Some(fix),
                 None,
             ))
         })
     });
-    let problem_detail = error.zip(source).and_then(|(error, source)| {
-        if library.as_ref()?.condition != PickerLibraryCondition::Unreadable {
-            return None;
-        }
-        if error.reason == Some(ErrorReason::ZoteroUpdateNeeded) {
-            return None;
-        }
-        // Zotero runs without sharing: name the one setting that lets Ibis read it.
-        if matches!(source, LibrarySetting::Zotero(_)) && error.reason == Some(ErrorReason::ZoteroSharingOff) {
-            return Some(crate::catalogue::say(language, "picker-native-zotero-sharing-off", &[]));
-        }
-        let load = match source {
-            LibrarySetting::Bibtex(_) => crate::library::LoadError::File(error),
-            LibrarySetting::Zotero(_) => crate::library::LoadError::Zotero(error),
-            LibrarySetting::ZoteroWeb(_) => crate::library::LoadError::ZoteroWeb(error),
-            LibrarySetting::SharedBib(_) => crate::library::LoadError::SharedBib(error),
-        };
-        let reason = crate::catalogue::say(language, load.message_id(), &[]);
-        let mut chars = reason.chars();
-        let first = chars.next()?;
-        let sentence = format!("{}{}", first.to_uppercase(), chars.as_str());
-        Some(crate::catalogue::say(
-            language,
-            "picker-native-library-unreadable-detail",
-            &[("reason", sentence.trim_end_matches('.'))],
-        ))
-    });
-    let (format_scope, app, editor_form) = match destination {
-        Destination::App { app, site } => (format_scope::for_destination(settings, app, site), app, None),
-        Destination::Editor(request) => (format_scope::for_editor(request), None, Some(request.form)),
+    let format_scope = match destination {
+        Destination::App { app, site } => format_scope::for_destination(settings, app, site),
+        Destination::Editor(request) => format_scope::for_editor(request),
     };
-    let state = session(
-        &format_scope,
-        PickerOpening {
-            editor_form,
-            document_format: None,
-            explicit_library: false,
-            library: library.clone(),
-            problem: problem.clone(),
-            problem_detail,
-            target_app: app.cloned(),
-            reference_list: None,
-            history_document: None,
-            cited: Vec::new(),
-            cited_in: None,
-            history_epoch: Default::default(),
-            paste_refusal: None,
-            writer_ready: false,
-            writer_binding: WriterBinding::Ordinary,
-            corrects: false,
-            presentation: PickerPresentation::default(),
-        },
-    );
     PickerOpenResult {
         tray_library: settings::declaration::tray_library(
             language,
@@ -340,12 +304,11 @@ fn open_result(
             .cites()
             .ok()
             .map(|saved| settings::declaration::tray_paste(language, saved.portable.paste())),
-        revision: state.revision,
+        revision,
         first_run: source.is_none() && loaded.cites().is_ok_and(|saved| saved.first_run()),
         libraries: library.into_iter().collect(),
         status: problem.into_iter().collect(),
         format_scope,
-        state,
         formats: picker_formats(language),
         details_tab_order: vec![
             PickerDetailControl::LocatorKind,
@@ -372,7 +335,8 @@ fn open_result(
                 short_name: crate::catalogue::say(language, &catalogue::id("locator-short", term), &[]),
             })
             .collect(),
-        paste_enabled: editor_form.is_none() && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
+        paste_enabled: matches!(destination, Destination::App { .. })
+            && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
         manuscript_extensions: TextKind::ALL
             .into_iter()
             .flat_map(TextKind::extensions)
@@ -438,12 +402,11 @@ fn native_message(language: Language, message: &Message) -> Option<String> {
 }
 
 pub(crate) struct PickerSearchResult {
-    sample: Option<near::Work>,
+    passages: Option<(crate::service::PassageRequest, u64)>,
+    sample: Option<near::Sample>,
     /// No complete match. The person must choose before citing a suggestion.
     pub near: bool,
-    pub(crate) generation: Option<u64>,
     pub sections: Vec<PickerSection>,
-    passage_query: Option<crate::service::PassageRequest>,
     /// The count of all matches. Absent for an empty search.
     pub count_label: Option<String>,
     pub status: Vec<PickerStatus>,
@@ -453,22 +416,9 @@ pub(crate) struct PickerSearchResult {
     /// What found these rows: the search without the prefix and locator read around it.
     pub words: String,
     evidence: Evidence,
-    /// With no match for the search as typed: what its filters hide.
-    pub hidden: Option<filters::Hidden>,
 }
 
 impl PickerSearchResult {
-    fn same_screen(&self, next: &Self) -> bool {
-        self.same_rows(&next.sections, &next.evidence)
-            && self.count_label == next.count_label
-            && self.segments == next.segments
-            && self.status == next.status
-            && self.empty_search == next.empty_search
-            && self.hint == next.hint
-            && self.hidden == next.hidden
-            && self.near == next.near
-    }
-
     fn same_rows(&self, sections: &[PickerSection], evidence: &Evidence) -> bool {
         self.sections == sections && self.evidence.pages == evidence.pages && self.evidence.quoted == evidence.quoted
     }
@@ -508,42 +458,19 @@ enum WriterBinding {
     #[default]
     Ordinary,
     Unverified,
-    Verified(String),
+    Verified {
+        token: String,
+        correction: Option<Box<crate::Asked>>,
+    },
 }
 
 impl WriterBinding {
     fn token(&self) -> Option<&str> {
         match self {
-            Self::Verified(token) => Some(token),
+            Self::Verified { token, .. } => Some(token),
             _ => None,
         }
     }
-}
-
-/// Facts captured when opening a library. The session keeps them for later replies.
-#[derive(Default)]
-pub struct PickerOpening {
-    pub library: Option<PickerLibrary>,
-    pub problem: Option<PickerStatus>,
-    pub problem_detail: Option<String>,
-    pub target_app: Option<AppId>,
-    pub(crate) reference_list: Option<reference_list::AppReferenceList>,
-    pub(crate) history_document: Option<PickerHistoryDocument>,
-    /// What was cited before in that document, newest first.
-    pub(crate) cited: Vec<crate::recents::Cited>,
-    /// Where `cited` was cited. None when the app or its document is unknown.
-    pub(crate) cited_in: Option<crate::recents::DocumentScope>,
-    pub(crate) history_epoch: std::sync::Arc<u64>,
-    pub(crate) paste_refusal: Option<CopyReason>,
-    /// Writer is in front and its Ibis add-on can insert without a paste.
-    pub(crate) writer_ready: bool,
-    writer_binding: WriterBinding,
-    /// It opens on a citation of the document, which is never the ordinary draft.
-    pub(crate) corrects: bool,
-    pub(crate) presentation: PickerPresentation,
-    editor_form: Option<CitationForm>,
-    document_format: Option<String>,
-    explicit_library: bool,
 }
 
 /// What settings choose for the picker, read at each opening and after each
@@ -615,25 +542,6 @@ impl Default for RowDetails {
     }
 }
 
-impl PickerOpening {
-    fn searchable(&self) -> bool {
-        self.ready() || self.loading()
-    }
-
-    fn loading(&self) -> bool {
-        self.library
-            .as_ref()
-            .is_some_and(|library| library.condition == PickerLibraryCondition::Loading)
-    }
-
-    pub fn ready(&self) -> bool {
-        self.library
-            .as_ref()
-            .is_some_and(|library| library.condition == PickerLibraryCondition::Ready)
-    }
-}
-
-/// Keep the last read citable and offer the recovery for this source.
 fn refresh_failed(language: Language, reason: Option<ErrorReason>) -> PickerStatus {
     let (cause, message, fix) = match reason {
         Some(ErrorReason::MissingFile) => (
@@ -1351,12 +1259,9 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
 
 #[derive(Default)]
 pub(crate) struct SearchPresentation<'a> {
-    wake: Option<Arc<dyn Fn() + Send + Sync>>,
     details: RowDetails,
     sort: PickerSort,
     context: recents::learning::Context<'a>,
-    /// The search's references, with the rows the person moved to.
-    typed: &'a [session::Typed],
 }
 
 impl From<RowDetails> for SearchPresentation<'_> {
@@ -1443,13 +1348,7 @@ pub(crate) fn search(
     presentation: SearchPresentation<'_>,
     cancel: &Cancellation,
 ) -> Result<PickerSearchResult, EngineError> {
-    let SearchPresentation {
-        wake,
-        details,
-        sort,
-        context,
-        typed: chosen,
-    } = presentation;
+    let SearchPresentation { details, sort, context } = presentation;
     if typed.len() > 64 * 1024 {
         return Err(ErrorCode::BadInput.into());
     }
@@ -1562,50 +1461,20 @@ pub(crate) fn search(
         }
         status
     };
-    for (index, piece) in pieces.into_iter().map(str::trim).enumerate() {
+    for piece in pieces.into_iter().map(str::trim) {
         if piece.is_empty() {
             continue;
         }
         let (found, _) = search_one(piece, PickerSort::Relevance)?;
-        let mut finished = segment(true, &found);
-        // A row the person moved to is what they cite, not the best match for its words.
-        // A pasted list cites every reference it names.
-        if finished.list.is_none()
-            && let Some(picked) = chosen.get(index).and_then(session::Typed::selected_item)
-        {
-            let among = |hits: &[crate::service::SearchHit]| {
-                let hit = hits.iter().find(|hit| hit.item.object.id() == picked)?;
-                Some((row(&hit.item, language, details)?, highlight_page(hit)))
-            };
-            // A list sorted another way can offer a row far down this one.
-            let row = match among(&found.hits) {
-                None if found.hits.len() == 50 => among(&search(piece, PickerSort::Relevance, Some(picked))?.0.hits),
-                row => row,
-            };
-            // One that left the library is asked for again: no other match may take its place unseen.
-            let gone = row.is_none() && engine.snapshot()?.get(picked).is_none();
-            if row.is_some() || gone {
-                finished.unresolved = row.is_none();
-                let (selected, page) = row.unzip();
-                finished.row = selected;
-                finished.proposed = page.flatten();
-            }
-        }
-        if let Some(typing) = chosen.get(index)
-            && finished.row.as_ref().is_some_and(|row| !typing.accepts_row(row))
-        {
-            finished.row = None;
-            finished.unresolved = true;
-        }
+        let finished = segment(true, &found);
         if finished.unresolved && status.is_empty() {
             status.push(blocking(&unmatched(piece, &found), &found));
         }
         segments.push(finished);
     }
-    let mut generation = None;
+    let mut passages = None;
     let mut empty_search = None;
     let mut hint = None;
-    let mut passage_query = None;
     let mut words = query.to_owned();
     let mut evidence = Evidence::default();
     let mut hidden = None;
@@ -1637,7 +1506,6 @@ pub(crate) fn search(
         (sections, None, health::SourceHealth::of(&libraries))
     } else {
         let (mut result, mut total) = search_one(query, sort)?;
-        generation = Some(result.text_generation);
         if result.list.is_none() && result.hits.first().is_none_or(|hit| hit.partial) {
             let start = query.as_ptr() as usize - typed.as_ptr() as usize;
             hidden = filters::hidden(engine, language, typed, start, query, |words| {
@@ -1651,12 +1519,11 @@ pub(crate) fn search(
                 total = 0;
             }
         }
-        // What a filter hides is likelier meant than a passage that sounds alike.
-        if segments.is_empty() && hidden.is_none() {
-            passage_query = result.passage_query(query);
-        }
         if let Some(read) = &result.shorthand {
             words.clone_from(&read.search);
+        }
+        if hidden.is_none() && result.text_generation != 0 {
+            passages = result.passage_query(query).map(|q| (q, result.text_generation));
         }
         if result.hits.is_empty() {
             empty_search = crate::no_matches_unread(&result.unread, language);
@@ -1711,7 +1578,7 @@ pub(crate) fn search(
             && result.hits.iter().all(|hit| hit.partial || hit.typo);
         // A paper with two of the words is likelier meant than one with either alone.
         let together = near && result.hits.first().is_some_and(near::together);
-        let picked = chosen.last().and_then(|typed| typed.picked.as_ref());
+        let picked = None;
         if near && !together && result.hits.first().is_none_or(|hit| hit.partial) {
             sample = near::request(&words, &result, picked);
         }
@@ -1748,11 +1615,10 @@ pub(crate) fn search(
     };
     status.extend(source_status(health, language));
     let mut found = PickerSearchResult {
+        passages,
         sample: None,
         near,
-        generation,
         sections,
-        passage_query,
         empty_search,
         hint,
         count_label: total.and_then(|count| catalogue::count_in(language, "picker-result-count", count)),
@@ -1760,13 +1626,13 @@ pub(crate) fn search(
         segments,
         words,
         evidence,
-        hidden,
     };
     if let Some(request) = sample {
-        if let Some(wake) = wake {
-            found.sample = near::Work::start(engine.clone(), request, language, details, sort, wake);
+        let sample = request.read(engine, language, details, sort, cancel)?;
+        if found.passages.is_some() && found.sections.iter().all(|s| s.rows.is_empty()) {
+            found.sample = Some(sample);
         } else {
-            request.read(engine, language, details, sort, cancel)?.apply(&mut found);
+            sample.apply(&mut found);
         }
     }
     Ok(found)
@@ -1831,10 +1697,6 @@ type EntryKey = (
 
 impl Entries {
     const KEPT: usize = 64;
-
-    pub(crate) fn clear(&mut self) {
-        self.0.clear();
-    }
 }
 
 /// Render the citation the person would deliver, as one ticket.

@@ -126,14 +126,15 @@ class WriterLiveTest(unittest.TestCase):
         self.body.insertString(self.body.getEnd(), text, False)
         self.view().gotoRange(self.body.getEnd(), False)
 
-    def cite(self, *references, style="apa", pressed=None, windows=0, corrected=None):
+    def cite(self, *references, style="apa", pressed=None, windows=0, corrected=None, opening=None):
         type(self).serial += 1
         token = str(self.serial).zfill(32)
         request = self.requests / f"{token}.json"
         request.touch(mode=0o600)
         request.write_text(json.dumps({"token": token, "until_ms": int(time.time() * 1000) + 4900, "citation": {
             "style": style, "references": references}, **({"corrected": corrected} if corrected else {})}))
-        said = self.command("insert", token, str(pressed or self.session.now()), str(windows))
+        args = token, str(pressed or self.session.now()), str(windows)
+        said = self.command("insert_for", *args, opening) if opening else self.command("insert", *args)
         # Unclaimed, the request is still there and the picker takes it back. Claimed, Writer's answer lies in its place,
         # a moment after the add-on has closed the Undo step.
         until = time.time() + 5
@@ -1280,17 +1281,19 @@ class WriterLiveTest(unittest.TestCase):
 
     def ask_to_edit(self, index=0):
         """Edit Citation on one of the citations: what the picker opens on."""
-        self.view().gotoRange(self.within(self.mark(index), 3), False)
+        mark = self.mark(index)
+        # A single superscript has no interior caret position. Select it whole.
+        self.view().gotoRange(mark if len(mark.String) < 2 else self.within(mark, 1), False)
         opened = []
-        keep, self.menu.open_picker = self.menu.open_picker, lambda: opened.append(True)
+        keep, self.menu.open_picker = self.menu.open_picker, opened.append
         try:
             self.assertEqual(self.command("change_citation"), [])
         finally:
             self.menu.open_picker = keep
-        self.assertEqual(opened, [True])
-        question = self.requests / "correct.json"
-        self.addCleanup(question.unlink, missing_ok=True)
-        return json.loads(question.read_text())["asked"]
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(opened[0]["correction"]["document"], self.document.RuntimeUID)
+        self.opening = opened[0]["token"]
+        return opened[0]["correction"]
 
     def correct(self, asked, *cites, unsorted=False):
         """The picker's answer to it."""
@@ -1322,6 +1325,31 @@ class WriterLiveTest(unittest.TestCase):
         self.assertTrue(on(self.within(mark, 3)))
         self.assertTrue(on(mark))
         self.assertFalse(on(mark.getStart()) or on(mark.getEnd()) or on(self.body.getStart()))
+
+    def test_edit_selection_must_be_one_whole_citation(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" Another.")
+        self.cite(VALE)
+        first, second = self.mark(), self.mark(1)
+        before = self.everything()
+        with patch.object(self.menu, "open_picker") as opened:
+            for start, end in [(first.getStart(), second.getStart()), (self.within(first, 1), self.within(first, 4))]:
+                self.view().gotoRange(start, False)
+                self.view().gotoRange(end, True)
+                self.assertEqual(self.command("change_citation"), [self.words["not-in-citation"]])
+                opened.assert_not_called()
+                self.assertEqual(self.everything(), before)
+            self.view().gotoRange(first, False)
+            self.assertEqual(self.command("change_citation"), [])
+            opened.assert_called_once()
+            asked = opened.call_args.args[0]["correction"]
+        change = {"kept": {"index": 0, "was": {}, "now": {"locator": {"term": "page", "value": "48"}}}}
+        self.assertEqual(self.correct(asked, change), [])
+        self.assertEqual(self.mark().getString(), "(Vale, 2024, p. 48)")
+        self.assertEqual(self.mark(1).getString(), "(Vale, 2024)")
+        self.assertIn(asked["code"], before[1])
+        self.assertEqual(set(before[1]) - set(self.everything()[1]), {asked["code"]})
 
     def test_an_edited_citation_goes_back_with_every_change(self):
         self.type("Claim.")
@@ -1406,6 +1434,19 @@ class WriterLiveTest(unittest.TestCase):
         name = self.document.getReferenceMarks().getByIndex(index).Name
         return json.loads(name[name.index("{"):name.rindex("}") + 1])["citationItems"]
 
+    def test_a_correction_is_one_undo_step(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        before = self.everything()
+        asked = self.ask_to_edit()
+        kept = {"kept": {"index": 0, "was": {}, "now": {"locator": {"term": "page", "value": "41"}}}}
+        corrected = {"asked": asked, "cites": [kept, {"new": FEN}], "unsorted": False}
+        self.assertEqual(self.cite(corrected=corrected, opening=self.opening), [])
+        self.assertEqual(self.mark().getString(), "(Fen, 2023; Vale, 2024, p. 41)")
+        self.assertEqual(self.document.getUndoManager().CurrentUndoActionTitle, self.words["step-change"])
+        self.document.getUndoManager().undo()
+        self.assertEqual(self.everything(), before)
+
     def test_an_edit_goes_back_only_to_the_citation_it_came_from(self):
         change = {"kept": {"index": 0, "was": {}, "now": {"locator": {"term": "page", "value": "41"}}}}
         self.type("Claim.")
@@ -1423,6 +1464,16 @@ class WriterLiveTest(unittest.TestCase):
         # The same answer once more finds the citation changed.
         before = self.everything()
         self.assertEqual(self.correct(asked, change), [self.words["citation-changed"]])
+        self.assertEqual(self.everything(), before)
+
+    def test_text_changed_while_the_picker_is_open_stops_the_replacement(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        asked = self.ask_to_edit()
+        self.within(self.mark(), 1, 4).setString("VALE")
+        before = self.everything()
+        change = {"kept": {"index": 0, "was": {}, "now": {"prefix": "see "}}}
+        self.assertEqual(self.correct(asked, change), [self.words["kept-edited"]])
         self.assertEqual(self.everything(), before)
 
     def test_an_edit_of_a_deleted_citation_changes_nothing(self):
@@ -1460,11 +1511,11 @@ class WriterLiveTest(unittest.TestCase):
         self.cite(VALE)
         self.within(self.mark(), 1, 4).setString("VALE")
         self.command("refresh")
-        asked = self.ask_to_edit()
+        asked, before = self.ask_to_edit(), self.everything()
+        # The citation is not changed under words that would no longer fit it.
         said = self.correct(asked, {"kept": {"index": 0, "was": {}, "now": {"prefix": "see "}}})
-        self.assertEqual(len(said), 1)
-        self.assertIn("see Vale", said[0])
-        self.assertTrue(said[0].endswith(self.words["kept-edited"]), said)
+        self.assertEqual(said, [self.words["kept-edited"]])
+        self.assertEqual(self.everything(), before)
         self.assertIn("VALE", self.mark().getString())
 
     def test_editing_away_from_a_citation_does_not_ask_for_the_main_text(self):

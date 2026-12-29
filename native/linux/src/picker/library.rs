@@ -27,13 +27,11 @@ impl Picker {
             return;
         }
         if !self.closed.get() {
-            self.leave_practice();
-            self.choose_library.set_sensitive(false);
-            self.enqueue(match choice {
-                settings::LibraryChoice::File(path) => Input::Ask(Turn::ChooseLibrary(path)),
-                settings::LibraryChoice::New(path) => Input::Ask(Turn::StartLibrary(path)),
-                settings::LibraryChoice::Zotero => Input::Ask(Turn::ChooseZotero),
-                settings::LibraryChoice::PreviousZotero => Input::Ask(Turn::RestoreNightly),
+            self.native(match choice {
+                settings::LibraryChoice::File(path) => Turn::ChooseLibrary(path),
+                settings::LibraryChoice::New(path) => Turn::StartLibrary(path),
+                settings::LibraryChoice::Zotero => Turn::ChooseZotero,
+                settings::LibraryChoice::PreviousZotero => Turn::RestoreNightly,
                 settings::LibraryChoice::ZoteroWeb => return,
             });
         }
@@ -72,8 +70,7 @@ impl Picker {
             dialog.present(Some(&window));
             return;
         }
-        self.choose_library.set_sensitive(true);
-        self.choose_library.grab_focus();
+        self.search.grab_focus_without_selecting();
         self.set_status(text);
     }
 
@@ -82,7 +79,7 @@ impl Picker {
         if !locate {
             // Ask what is here now, then offer the engine's choices; the reply opens the sheet.
             self.offering_sources.set(true);
-            self.enqueue(Input::Ask(Turn::Discover));
+            self.native(Turn::Discover);
             return;
         }
         self.open_file_chooser(self.library_file.borrow().as_deref());
@@ -115,68 +112,6 @@ impl Picker {
                     LibraryWay::Source(Id::ZoteroWeb) => picker.choose_library_source(LibraryChoice::ZoteroWeb),
                 }
             ),
-        );
-    }
-
-    pub(crate) fn accept_files(self: &Rc<Self>, window: &adw::ApplicationWindow) {
-        use ibis_core::contract::system_actions::{DropPlace, DroppedFiles};
-        let (place, used) = (Rc::downgrade(self), Rc::downgrade(self));
-        drops::accept(
-            window,
-            move || {
-                let picker = place.upgrade()?;
-                (!picker.practice.get() && !picker.editor_delivering.get())
-                    .then(|| (DropPlace::Picker, picker.presentation.get()))
-            },
-            move |opening, answer| {
-                // Escape while the engine reads the files leaves them alone, also
-                // once the picker is open again.
-                let Some(picker) =
-                    (used.upgrade()).filter(|picker| picker.search.is_mapped() && picker.presentation.get() == opening)
-                else {
-                    return;
-                };
-                match answer {
-                    Ok(DroppedFiles::OpenLibrary { path }) => picker.choose_source(path),
-                    Ok(DroppedFiles::LookUpPdf { path }) => {
-                        picker.enqueue(Input::Edit(PickerIntent::LookupPdf { path }));
-                    }
-                    Ok(DroppedFiles::OpenDocument { path }) => {
-                        let _ = picker
-                            .search
-                            .activate_action("app.open-document", Some(&path.to_variant()));
-                    }
-                    Ok(DroppedFiles::Refused { text }) => picker.set_status(&text),
-                    Ok(DroppedFiles::Import { .. }) | Err(_) => {
-                        picker.set_status(&word("picker-native-request-failed"));
-                    }
-                }
-            },
-        );
-    }
-
-    pub(super) fn choose_manuscript(self: &Rc<Self>) {
-        let Some(window) = self.chooser_window() else { return };
-        let outside = Outside::new(self);
-        let picker = Rc::downgrade(self);
-        settings::choose_named_file(
-            &window,
-            "picker-choose-manuscript",
-            &self.manuscript_extensions.borrow(),
-            None,
-            move |choice| {
-                drop(outside);
-                let Some(picker) = picker.upgrade().filter(|picker| !picker.closed.get()) else {
-                    return;
-                };
-                match choice {
-                    settings::FileChoice::Selected(path) => {
-                        picker.enqueue(Input::Edit(PickerIntent::SuggestDocument { path }))
-                    }
-                    settings::FileChoice::Unavailable => picker.set_status(&word("picker-native-request-failed")),
-                    settings::FileChoice::Dismissed => {}
-                }
-            },
         );
     }
 
@@ -217,7 +152,7 @@ impl Picker {
                         picker.show_library_problem(&word("picker-native-request-failed"))
                     }
                     settings::FileChoice::Dismissed => {
-                        picker.choose_library.grab_focus();
+                        picker.search.grab_focus_without_selecting();
                     }
                 }
             }

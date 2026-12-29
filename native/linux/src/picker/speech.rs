@@ -9,12 +9,20 @@ impl Picker {
         Some((pending.query, pending.results))
     }
 
-    pub(super) fn announce_change(self: &Rc<Self>, query: &str, change: PickerAnnouncement) {
+    pub(super) fn announce_change(self: &Rc<Self>, query: &str, change: &PickerAnnouncement) {
         let pending = self
             .cancel_speech()
             .filter(|(old, _)| old == query)
             .map(|(_, results)| results);
-        let results = match (change.results, pending) {
+        let results = match (
+            change.results.as_ref().map(|r| PickerResultAnnouncement {
+                count: r.count.clone(),
+                selection: r.selection.clone(),
+                keep_count: r.keep_count,
+                delay_ms: r.delay_ms,
+            }),
+            pending,
+        ) {
             (Some(mut next), Some(old)) if next.keep_count && old.count.is_some() => {
                 next.count = old.count;
                 next.delay_ms = old.delay_ms;
@@ -22,11 +30,10 @@ impl Picker {
             }
             (next, old) => next.or(old),
         };
-        let mut parts = change.citation;
-        parts.extend(change.notice);
-        parts.extend(change.hint);
-        let results =
-            results.filter(|r| (r.count.is_some() || r.selection.is_some()) && self.format.reference_query() == query);
+        let mut parts = change.citation.clone();
+        parts.extend(change.notice.clone());
+        parts.extend(change.hint.clone());
+        let results = results.filter(|r| (r.count.is_some() || r.selection.is_some()) && self.search.text() == query);
         if !parts.is_empty() {
             self.speak(parts, results);
         } else if let Some(results) = results {
@@ -34,7 +41,7 @@ impl Picker {
             let timer = glib::timeout_add_local_once(Duration::from_millis(results.delay_ms.into()), move || {
                 if let Some(picker) = picker.upgrade()
                     && let Some(pending) = picker.pending_speech.take()
-                    && pending.query == picker.format.reference_query()
+                    && pending.query == picker.search.text()
                 {
                     picker.speak(Vec::new(), Some(pending.results));
                 }
@@ -52,7 +59,10 @@ impl Picker {
             parts.extend(results.count);
             parts.extend(results.selection);
         }
+        // GTK 4.22 falls back to its test backend when there is no
+        // accessibility bus. Its realized context has no announce callback.
         if self.search.is_mapped()
+            && glib::Type::from_name("GtkTestATContext").is_none()
             && !self.row_menu_open.get()
             && self
                 .search
@@ -63,27 +73,5 @@ impl Picker {
             self.search
                 .announce(&parts.join("\n"), gtk::AccessibleAnnouncementPriority::Medium);
         }
-    }
-
-    /// The app takes the citation itself and is slow to: say what the picker waits for.
-    pub(super) fn say_waiting(self: &Rc<Self>, words: String) {
-        let picker = Rc::downgrade(self);
-        let (presentation, input) = (self.presentation.get(), self.input_revision.get());
-        glib::timeout_add_local_once(Duration::from_millis(500), move || {
-            if let Some(picker) = picker.upgrade()
-                && picker
-                    .stream
-                    .take()
-                    .map(|stream| picker.stream.set(Some(stream)))
-                    .is_none()
-                && picker.presentation.get() == presentation
-                && picker.input_revision.get() == input
-            {
-                picker.set_status(&words);
-                picker
-                    .search
-                    .announce(&words, gtk::AccessibleAnnouncementPriority::Medium);
-            }
-        });
     }
 }

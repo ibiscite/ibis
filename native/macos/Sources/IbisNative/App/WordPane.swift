@@ -70,15 +70,14 @@ final class WordPane {
 
     /// The picker passes the captured Word destination to the native helper.
     /// One that already reads the document only waits for the citation.
-    nonisolated static func insert(_ citation: PickerWordCitation, binary: URL, configuration: URL?,
+    nonisolated static func insert(_ citation: PickerWordCitation,
                                    destination: AccessibilityWindow.WordDestination.Binding,
                                    until deadline: ContinuousClock.Instant,
                                    authorize: @escaping @MainActor @Sendable () -> Bool = { true }) -> WordInsertion? {
         guard ContinuousClock.now < deadline, let input = try? JSONEncoder().encode(citation) else { return .refused(reason: .failed) }
         // Two helpers must never write in Word at once.
         guard !writing else { return .refused(reason: .changed) }
-        guard let running = destination.reader?.take() ?? WordReader.launch(binary, configuration, destination)
-        else { return .refused(reason: .failed) }
+        guard let running = destination.reader?.take() else { return .refused(reason: .failed) }
         guard ContinuousClock.now < deadline else {
             running.process.terminate()
             return .refused(reason: .failed)
@@ -173,7 +172,7 @@ final class WordPane {
         server = child
         serverReady = false
         serverTask = Task { [weak self] in
-            let frame = try? await child.receiveInBackground(until: .now + .milliseconds(PickerDeliveryReceiptMethod.deadlineMs))
+            let frame = try? await child.receiveInBackground(until: .now + .milliseconds(PickerDoneMethod.deadlineMs))
             guard let self, !Task.isCancelled, self.server === child else { return }
             let status = frame.flatMap { try? JSONDecoder().decode(String.self, from: $0) }
             self.serverReady = status == "ready" && child.peerIsOpen
@@ -366,6 +365,57 @@ final class WordReader: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.ibiscite.word-reader", qos: .userInitiated)
     private var running: Running?
     private var ended = false
+    private var reading = false
+    private var offered = false
+
+    init(running: Running? = nil) { self.running = running }
+
+    private struct Offer: Decodable {
+        let unavailable: Bool?
+        let style: String?
+        let citation: String?
+    }
+
+    /// The first line belongs to this reader. Return consumes its remaining output.
+    func offer() async -> PickerDocument {
+        await withCheckedContinuation { reply in
+            queue.async { [self] in
+                guard let running, !ended, !reading else {
+                    reply.resume(returning: .unavailable)
+                    return
+                }
+                reading = true
+                let timeout = DispatchWorkItem { [weak self] in self?.stop() }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 15, execute: timeout)
+                DispatchQueue.global(qos: .userInitiated).async { [self] in
+                    let file = running.answer.fileHandleForReading
+                    var data = Data()
+                    // FileHandle.read(upToCount:) can wait for a full buffer on a pipe.
+                    // The helper leaves stdout open while waiting for Return.
+                    var buffer = [UInt8](repeating: 0, count: 8192)
+                    while data.count < 4_194_304 {
+                        let count = Darwin.read(file.fileDescriptor, &buffer, 8192)
+                        if count < 0 && errno == EINTR { continue }
+                        guard count > 0 else { break }
+                        let chunk = buffer.prefix(count)
+                        data.append(contentsOf: chunk)
+                        if chunk.contains(10) { break }
+                    }
+                    timeout.cancel()
+                    queue.async { [self, data] in
+                        guard !ended, data.last == 10, let offer = try? JSONDecoder().decode(Offer.self, from: data),
+                              offer.unavailable != true else {
+                            stop()
+                            reply.resume(returning: .unavailable)
+                            return
+                        }
+                        offered = true
+                        reply.resume(returning: .word(citation: offer.citation, style: offer.style))
+                    }
+                }
+            }
+        }
+    }
 
     /// Starts only where macOS already lets Ibis control Word, so opening the
     /// picker never asks.
@@ -380,28 +430,33 @@ final class WordReader: @unchecked Sendable {
     /// The waiting helper, once.
     func take() -> Running? {
         queue.sync {
+            let endedBeforeTake = ended
             ended = true
             defer { running = nil }
-            return running?.process.isRunning == true ? running : nil
+            return offered && !endedBeforeTake && running?.process.isRunning == true ? running : nil
         }
     }
 
     func stop() {
         queue.async { [self] in
             ended = true
-            running?.process.terminate()
+            try? running?.request.fileHandleForWriting.close()
+            if let running, running.process.isRunning { running.process.terminate() }
             running = nil
         }
     }
 
-    deinit { running?.process.terminate() }
+    deinit { if let running, running.process.isRunning { running.process.terminate() } }
+
+    static func arguments(_ destination: AccessibilityWindow.WordDestination.Binding) -> [String] {
+        ["word", "insert", "--with-app", "--offer-citation"]
+            + (destination.path.map { ["--document", $0] } ?? destination.title.map { ["--window-title", $0] } ?? [])
+    }
 
     static func launch(_ binary: URL, _ configuration: URL?, _ destination: AccessibilityWindow.WordDestination.Binding) -> Running? {
         let running = Running(process: Process())
         running.process.executableURL = binary
-        running.process.arguments = ["word", "insert", "--with-app"]
-            + (destination.path.map { ["--document", $0] } ?? [])
-            + (destination.title.map { ["--window-title", $0] } ?? [])
+        running.process.arguments = arguments(destination)
         if let configuration {
             var environment = ProcessInfo.processInfo.environment
             environment["IBIS_CONFIG_DIR"] = configuration.path

@@ -60,7 +60,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("commands", "picker-commands"),
         ("peekKey", "picker-peek-key"),
         ("copied", "picker-copied"),
-        ("useOwnLibrary", "picker-use-own-library"),
         ("shortcuts", "settings-shortcuts"),
         ("recordShortcut", "shortcuts-record"),
         ("shortcutNotAssigned", "shortcuts-not-assigned"),
@@ -104,28 +103,16 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("shortcutsExplanation", "picker-shortcuts-explanation"),
         ("searchFormats", "palette-search-formats"),
         ("noFormats", "palette-no-formats"),
-        ("pinFormat", "picker-format-pin"),
-        ("unpinFormat", "picker-format-unpin"),
-        ("copyInstead", "picker-copy-instead"),
         ("copyEntry", "picker-copy-entry"),
         ("format", "picker-native-format"),
-        ("formatOptions", "picker-format-options"),
-        ("formatBackToReferences", "picker-format-back-to-references"),
-        ("formatPreviewUnavailable", "picker-native-format-preview-unavailable"),
         ("best", "picker-best-matches"),
         ("closest", "picker-closest-matches"),
         ("pasted", "picker-pasted-list"),
         ("references", "picker-references"),
-        ("editCitationLabel", "picker-edit-citation"),
         ("citationBack", "onboarding-back"),
         ("detailsAdd", "picker-details-add"),
         ("choose", "picker-choose-library-menu"),
         ("sampleReferences", "setup-sample-title"),
-        ("ownLibrary", "setup-own-library"),
-        ("practiceConfirm", "picker-native-practice-confirm"),
-        ("practiceResult", "picker-native-practice-result"),
-        ("loginOfferTurnOn", "picker-native-login-offer-turn-on"),
-        ("loginOfferNotNow", "picker-native-login-offer-not-now"),
         ("updateOfferTitle", "app-update-offer-title"),
         ("updateOfferBody", "updates-available-body"),
         ("noticeRestartAction", "picker-native-notice-restart-action"),
@@ -143,8 +130,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("afterExample", "picker-native-after-example"),
         ("after", "citation-details-suffix"),
         ("copyCitation", "picker-native-copy-citation"),
-        ("copyKey", "picker-native-copy-key"),
-        ("windowShare", "picker-native-window-share"),
         ("cite", "picker-native-cite"),
         ("reviewAdditions", "picker-native-review-additions"),
         ("add", "key-add-to-citation"),
@@ -162,13 +147,9 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("startupEnabledByPolicy", "settings-windows-startup-enabled-by-policy"),
         ("startupReadFailed", "settings-windows-startup-read-failed"),
         ("startupChangeFailed", "settings-windows-startup-change-failed"),
-        ("formatDefault", "picker-pick-heading-default"),
         ("editPage", "picker-native-edit-page"),
-        ("returnKey", "picker-native-return"),
         ("details", "picker-citation-details"),
         ("peek", "palette-peek"),
-        ("orderStyle", "picker-order-style"),
-        ("orderKept", "picker-order-kept"),
         ("undo", "picker-undo"),
         ("appearance", "look-appearance"),
         ("moveEarlier", "picker-native-move-earlier"),
@@ -178,8 +159,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("photoPage", "picker-native-photo-page"),
         ("photoCopy", "picker-native-photo-copy"),
         ("photoInvalid", "picker-native-photo-invalid"),
-        ("photoUnreadable", "picker-native-photo-unreadable"),
-        ("photoLanguage", "picker-native-photo-language"),
         ("photoPrefix", "picker-native-photo-prefix"),
         ("searchFromScreen", "picker-native-search-from-screen"),
         ("ocrLanguage", "picker-native-ocr-language"),
@@ -187,24 +166,18 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("suggestClipboard", "picker-native-suggest-clipboard"),
         ("dismissSuggestion", "picker-dismiss"),
         ("snipUnavailable", "picker-native-snip-unavailable"),
-        ("screenRecordingRequired", "picker-native-screen-recording-required"),
         (
             "allowScreenRecording",
             ibis_core::contract::picker::PickerFix::AllowScreenRecording.label_id(),
         ),
-        ("screenRecordingRestart", "picker-native-screen-recording-restart"),
-        ("restartIbis", "picker-native-restart-ibis"),
-        ("copiedScreenshot", "picker-native-copied-screenshot"),
         (
             "useCopiedScreenshot",
             ibis_core::contract::picker::PickerFix::UseCopiedScreenshot.label_id(),
         ),
-        ("readingScreenText", "picker-native-reading-screen-text"),
         ("secureInputShortcut", "picker-native-secure-input-shortcut"),
         ("timedOut", "error-timed-out"),
         ("disconnected", "picker-native-engine-disconnected"),
         ("invalidFrame", "picker-native-engine-invalid"),
-        ("editorDeliveryUnconfirmed", "picker-native-editor-delivery-unconfirmed"),
         ("noEngine", "picker-native-engine-launch"),
         ("changed", "picker-native-engine-changed"),
         ("requestFailed", "picker-native-request-failed"),
@@ -223,10 +196,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("serviceNeedsPassage", "app-service-needs-passage"),
         ("serviceNeedsDoi", "app-service-needs-doi"),
         ("unsupportedManuscript", "verify-unsupported-file"),
-        ("useReferences", "picker-native-use-references"),
         ("bibliographyCopied", "picker-native-bibliography-copied"),
         ("bibliographySaved", "picker-native-bibliography-saved"),
-        ("copyFile", "home-copy-file"),
         ("dragFile", "picker-row-drag-file"),
     ];
     let with_args = with_args();
@@ -565,8 +536,6 @@ fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> 
             "platform",
             "windows",
         ),
-        ("formatLibraryUsual", "picker-native-use-usual", "format", VALUE),
-        ("formatForget", "picker-native-forget-format", "app", VALUE),
     ]
 }
 
@@ -578,7 +547,7 @@ mod tests {
 
     /// A table holds one form of each word, so a shell cannot choose a plural
     /// or any other form by the value it fills in. Words that need one come
-    /// from the engine, as `PickerState::added_label` does.
+    /// from the engine, as the citation line does.
     #[test]
     fn no_shell_word_fills_in_a_value_a_language_selects_on() {
         let filled = with_args()

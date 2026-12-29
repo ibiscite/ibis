@@ -1072,8 +1072,8 @@ mod tests {
             )
         };
         assert_eq!(
-            say("picker-native-read-prefix", None, &[("text", "see")]).as_deref(),
-            Some("“see” ƀééƒööŕéé"),
+            say("welcome-type", None, &[("value", "see")]).as_deref(),
+            Some("Ţýþéé see"),
         );
         assert_eq!(
             say("reader-page-of", None, &[])

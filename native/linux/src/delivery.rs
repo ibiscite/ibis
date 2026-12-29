@@ -13,7 +13,7 @@ pub struct Delivery {
     pub focus: Focus,
     pub enabled: Cell<bool>,
     pub give_back: Cell<bool>,
-    pub restored: Rc<glib::WeakRef<gtk::gdk::ContentProvider>>,
+    pub clipboard: Rc<crate::give_back::Clipboard>,
     pub keyboard: RefCell<Option<Rc<Keyboard>>>,
     profile: RefCell<Option<PathBuf>>,
     request: RefCell<Option<glib::JoinHandle<()>>>,
@@ -43,7 +43,8 @@ impl Delivery {
 
     pub fn available(&self) -> bool {
         crate::demo_window::current().is_some()
-            || !Compositor::current().uses_keyboard_portal() || self.keyboard.borrow().is_some()
+            || !Compositor::current().uses_keyboard_portal()
+            || self.keyboard.borrow().is_some()
     }
 
     /// A grant an earlier run saved, which the portal honours without asking.

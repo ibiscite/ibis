@@ -472,7 +472,7 @@ pub(in crate::paste::macos) fn capture(
     let window = capture_reason(&provider, pid, may_activate)?;
     if opening.is_some() {
         let original = original.as_ref().ok_or(CopyReason::PasteUnavailable)?;
-        if original.window != window.window || original.surface != window.surface {
+        if original != &window {
             return Err(CopyReason::TargetChanged);
         }
     }
@@ -564,5 +564,5 @@ pub(in crate::paste::macos) fn current(
     let surface_equal = current.surface == captured.surface;
     diagnostics::stage("focus.compare");
     diagnostics::equality(Some(document_equal), Some(surface_equal), None);
-    Ok((unchanged && document_equal && surface_equal).then_some(token))
+    Ok((unchanged && current == captured).then_some(token))
 }

@@ -28,7 +28,7 @@ from native_check import say
 spec = importlib.util.spec_from_file_location("check_picker", ROOT / "native/linux/check-picker.py")
 picker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(picker)
-from pyatspi import Registry, ROLE_FRAME, ROLE_PUSH_BUTTON, STATE_FOCUSED, STATE_SENSITIVE
+from pyatspi import Registry, ROLE_FRAME, ROLE_PUSH_BUTTON, STATE_SENSITIVE
 
 wait, output, named, walk, plain = picker.wait, picker.output, picker.named, picker.walk, picker.plain
 TITLES = {work["id"]: work["title"] for work in json.loads(papers.TRUTH.read_text(encoding="utf-8"))}
@@ -130,8 +130,7 @@ class Desk:
             if app and "ibis" in (app.name or "").lower():
                 for frame in app:
                     if frame and frame.getRole() == ROLE_FRAME and plain(frame.name) == "Ibis":
-                        search = named(frame, say("picker-search-label"))
-                        if search and search.getState().contains(STATE_FOCUSED):
+                        if picker.search_field(frame):
                             return frame
         return None
 
@@ -147,10 +146,12 @@ class Desk:
             if number < len(cite.refs):
                 key("shift+Return")
                 if not early:
-                    search = named(frame, say("picker-search-label"))
-                    wait(lambda: search.queryText().getText(0, -1) == "", "Shift+Return added nothing")
+                    wait(lambda: picker.query(frame) == "" and any(
+                        node.getRole() == ROLE_PUSH_BUTTON and plain(node.name).startswith(TITLES[ref.key])
+                        for node in walk(frame)),
+                         f"Shift+Return did not add {TITLES[ref.key]}")
         if not early:
-            wait(lambda: any(node.getRole() == ROLE_PUSH_BUTTON and plain(node.name).startswith(self.app.offer)
+            wait(lambda: any(node.getRole() == ROLE_PUSH_BUTTON and plain(node.name).startswith(say("picker-native-paste-short"))
                              and node.getState().contains(STATE_SENSITIVE) for node in walk(frame)),
                  "the picker did not offer to insert", seconds=20)
         key("Return")
@@ -176,7 +177,7 @@ class Desk:
 class WriterApp:
     """LibreOffice Writer, with the Ibis add-on."""
 
-    offer, makes_notes, tried = "Insert", True, "writer"
+    makes_notes, tried = True, "writer"
     name = "Invented paper.odt"
 
     def __init__(self, desk, draft):
@@ -410,7 +411,7 @@ class WriterApp:
 class TexApp:
     """TeXstudio, with keys for biblatex. The person compiles; Ibis only writes the commands."""
 
-    offer, makes_notes, tried = "Paste", False, "latex"
+    makes_notes, tried = False, "latex"
     name = "Invented paper.tex"
     STYLES = {"apa": "authoryear", "ieee": "numeric", "chicago-notes-bibliography": "verbose"}
 

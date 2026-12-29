@@ -12,6 +12,8 @@ pub(crate) mod ceiling;
     reason = "waitid retains the group leader; sigaction installs the executable's termination flag handler"
 )]
 mod unix;
+#[cfg(unix)]
+pub use unix::with_writer_lock;
 #[cfg(windows)]
 #[allow(unsafe_code, reason = "Win32 Job Objects contain descendants from launch")]
 pub(crate) mod windows;
@@ -146,6 +148,9 @@ fn exchange(
     #[cfg(unix)]
     let guard = {
         crate::pdf::inheritance::restrict(&mut command).map_err(|_| ChildError::Unavailable)?;
+        if marker.is_some() {
+            unix::inherit_writer(&mut command);
+        }
         if own_group {
             unix::Guard::start(&mut command).map_err(|_| ChildError::Unavailable)?
         } else {

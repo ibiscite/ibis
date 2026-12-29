@@ -1,12 +1,12 @@
-//! Keep an ordinary X11 copy in this process for one paste. GDK's MIME
+//! Keep an ordinary X11 copy through consecutive confirmed pastes. GDK's MIME
 //! list hides unknown X targets, including some password-manager hints.
 mod transfer;
 
 use gdk4_x11::{X11Display, X11Surface};
 use gtk::{gdk, glib, prelude::*};
 use std::{
-    cell::Cell,
-    rc::Rc,
+    cell::{Cell, OnceCell, RefCell},
+    rc::{Rc, Weak},
     time::{Duration, Instant},
 };
 use x11rb::{
@@ -228,12 +228,7 @@ impl Selection {
             .then_some(owner)
     }
 
-    fn restore(
-        &self,
-        clipboard: &gdk::Clipboard,
-        previous: Previous,
-        restored: &glib::WeakRef<gdk::ContentProvider>,
-    ) -> Option<()> {
+    fn original(&self, clipboard: &gdk::Clipboard, previous: &Previous) -> Option<gdk::ContentProvider> {
         let owner = self.local_owner(clipboard)?;
         // Exactly one selection change since publication, to our citation.
         let mut ours = false;
@@ -249,17 +244,13 @@ impl Selection {
             return None;
         }
         self.changed.set(false);
-        let provider = match previous {
-            Previous::Restored(provider) => provider,
+        Some(match previous {
+            Previous::Restored(provider) => provider.clone(),
             Previous::External(target) => {
-                let text = complete_text(self.property(target, target, (LIMIT / 4) as u32)?)?;
+                let text = complete_text(self.property(*target, *target, (LIMIT / 4) as u32)?)?;
                 gdk::ContentProvider::for_value(&text.to_value())
             }
-        };
-        if self.unchanged(clipboard, || clipboard.set_content(Some(&provider)).is_ok())? {
-            restored.set(Some(&provider));
-        }
-        Some(())
+        })
     }
 }
 
@@ -293,11 +284,69 @@ enum Previous {
     Restored(gdk::ContentProvider),
 }
 
+#[derive(Default)]
+pub struct Clipboard {
+    pub write: futures_util::lock::Mutex<()>,
+    pub restored: glib::WeakRef<gdk::ContentProvider>,
+    pending: RefCell<Weak<Pending>>,
+}
+
 pub struct Saved {
     selection: Selection,
     previous: Option<Previous>,
-    restored: Rc<glib::WeakRef<gdk::ContentProvider>>,
-    target: u32,
+    state: Rc<Clipboard>,
+}
+
+pub struct Received {
+    transfer: transfer::Transfer,
+    until: Instant,
+}
+
+// Start watching before control returns to GTK after Ctrl+V. Keep the
+// publisher locked even when give-back is disabled or there is no previous text.
+pub async fn received(clipboard: &gdk::Clipboard, target: Option<u32>, current: impl Fn() -> bool) -> Option<Received> {
+    let until = Instant::now() + Duration::from_secs(1);
+    let transfer = target.and_then(|destination| {
+        let selection = Selection::watch(&clipboard.display())?;
+        transfer::Transfer::arm(clipboard, &selection, destination)
+    });
+    while current() && Instant::now() < until {
+        if transfer.as_ref().is_some_and(transfer::Transfer::completed) {
+            return Some(Received {
+                transfer: transfer?,
+                until,
+            });
+        }
+        glib::timeout_future(Duration::from_millis(8)).await;
+    }
+    None
+}
+
+// A second paste can inherit this original only while the first transfer
+// still qualifies for restoration. Its own publication gets a fresh XFixes watch.
+struct Pending {
+    saved: Saved,
+    transfer: transfer::Transfer,
+    written: gdk::ContentProvider,
+    current: Box<dyn Fn() -> bool>,
+    original: OnceCell<gdk::ContentProvider>,
+}
+
+impl Pending {
+    fn original(&self, clipboard: &gdk::Clipboard) -> Option<gdk::ContentProvider> {
+        if !(self.current)() || clipboard.content().as_ref() != Some(&self.written) || !self.transfer.restorable() {
+            return None;
+        }
+        if let Some(provider) = self.original.get() {
+            return Some(provider.clone());
+        }
+        let provider = self
+            .saved
+            .selection
+            .original(clipboard, self.saved.previous.as_ref()?)?;
+        self.original.set(provider.clone()).ok()?;
+        Some(provider)
+    }
 }
 
 impl Saved {
@@ -309,8 +358,8 @@ impl Saved {
         current: impl Fn() -> bool,
     ) -> Option<Self> {
         // This is optional. A stalled owner never gets the paste's time budget.
-        let target = delivery.focus.x11_target()?;
-        let restored = &delivery.restored;
+        delivery.focus.x11_target()?;
+        let state = &delivery.clipboard;
         let now = Instant::now();
         if deadline.saturating_duration_since(now) < PASTE_RESERVE {
             return None;
@@ -319,9 +368,11 @@ impl Saved {
         // No other copy made in Ibis is eligible, even with identical bytes.
         let local = if clipboard.is_local() {
             Some(
-                restored
+                state
+                    .restored
                     .upgrade()
-                    .filter(|old| clipboard.content().as_ref() == Some(old))?,
+                    .filter(|old| clipboard.content().as_ref() == Some(old))
+                    .or_else(|| state.pending.borrow().upgrade()?.original(clipboard))?,
             )
         } else {
             None
@@ -342,8 +393,7 @@ impl Saved {
         Some(Self {
             selection,
             previous,
-            restored: Rc::clone(restored),
-            target,
+            state: Rc::clone(state),
         })
     }
 
@@ -363,14 +413,33 @@ impl Saved {
             .then_some(citation)
     }
 
-    pub fn sent(self, clipboard: gdk::Clipboard, written: gdk::ContentProvider, current: impl Fn() -> bool + 'static) {
-        let Some(previous) = self.previous else { return };
-        let Some(transfer) = transfer::Transfer::arm(&clipboard, &self.selection, self.target) else {
+    pub fn sent(
+        self,
+        received: Received,
+        clipboard: gdk::Clipboard,
+        written: gdk::ContentProvider,
+        current: impl Fn() -> bool + 'static,
+    ) {
+        if self.previous.is_none() {
             return;
-        };
-        glib::timeout_add_local_once(Duration::from_secs(1), move || {
-            if transfer.completed() && current() && clipboard.content().as_ref() == Some(&written) {
-                self.selection.restore(&clipboard, previous, &self.restored);
+        }
+        let pending = Rc::new(Pending {
+            saved: self,
+            transfer: received.transfer,
+            written,
+            current: Box::new(current),
+            original: OnceCell::new(),
+        });
+        pending.saved.state.pending.replace(Rc::downgrade(&pending));
+        glib::timeout_add_local_once(received.until.saturating_duration_since(Instant::now()), move || {
+            if let Some(provider) = pending.original(&clipboard)
+                && pending
+                    .saved
+                    .selection
+                    .unchanged(&clipboard, || clipboard.set_content(Some(&provider)).is_ok())
+                    == Some(true)
+            {
+                pending.saved.state.restored.set(Some(&provider));
             }
         });
     }

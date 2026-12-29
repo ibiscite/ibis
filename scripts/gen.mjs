@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { gtkRequests, checkActions, contractShapes, pickerAdjacentInputs, wordPickerInputs } from "./gen-contract.mjs";
+import { gtkRequests, checkActions, contractShapes } from "./gen-contract.mjs";
 import { csharpBindings } from "./gen-csharp.mjs";
 import { MADE_WITH_THE_APP, OUTPUTS } from "./generated-paths.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
@@ -154,29 +154,18 @@ function nativeLayout({ tokens, collapse, footer, frames }, design) {
 }
 
 /** The picker words Windows shows in the tray, Settings, and notices. */
-export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "settings", "quit", "settingsSearch", "settingsNoResults",
-  "commandPalette", "commandPaletteHelp", "searchReferences", "openReference",
-  "openLibrary", "recentPickerCitations", "noLibrarySelected", "checkDocument", "checkDocumentAction",
-  "missingShortcut", "tryAgain", "timedOut", "wordInsertFailed", "disconnected", "invalidFrame", "noEngine",
-  "editorDeliveryUnconfirmed", "requestFailed", "done",
-  "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed",
-  "recordShortcut", "shortcutNotAssigned", "shortcutInvalid", "shortcutNeedsCtrlOrAlt", "shortcutAltGr",
-  "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary", "formatPreviewUnavailable", "updateOfferTitle", "updateOfferBody",
-  "readPagePhoto", "photoCheck", "photoPage", "photoCopy", "photoInvalid", "photoUnreadable", "photoLanguage", "photoPrefix",
-  "searchFromScreen", "addReferenceMenu", "reviewAdditions", "lastAiRequest",
-  "aiKeep", "aiRemove", "aiKeepAll",
-  "verifyCitations", "verifyFix", "verifyAdd", "verifyCopied",
-  "readerPage", "readerPageOf",
-  "ocrLanguage", "ocrUnavailable", "suggestClipboard", "dismissSuggestion", "snipUnavailable", "useCopiedScreenshot", "readingScreenText",
-  "best", "closest", "chosenReferences", "citedHere", "recentlyAdded", "pasted", "cited", "token",
-  "editCitationLabel", "editPage", "moveEarlier", "moveLater", "remove", "locatorType", "before", "beforeExample", "after", "afterExample",
-  "showAs", "formatDefault", "formatForget", "formatLibraryUsual",
-  "addNamed", "removeNamed", "peekNamed", "currentFormat",
-  "detailsAdd", "formatBackToReferences", "formatOptions", "pinFormat", "unpinFormat", "useOnce",
-  "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "diagnosticsCopied",
-  "app", "whatsNew",
-  "copyInstead", "search", "searchFormats", "noFormats", "openIbisWindow", "nameTaken",
-  "pickerWindow", "settingsWindow", "searchResults", "formatLabel", "actionsTitle", "editCopy"];
+export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "settings", "quit", "settingsSearch",
+  "settingsNoResults", "commandPalette", "commandPaletteHelp", "searchReferences", "openReference", "openLibrary",
+  "recentPickerCitations", "noLibrarySelected", "missingShortcut", "tryAgain", "timedOut", "disconnected",
+  "invalidFrame", "noEngine", "requestFailed", "startupDisabledByUser", "startupDisabledByPolicy",
+  "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed", "recordShortcut", "shortcutNotAssigned",
+  "shortcutInvalid", "shortcutNeedsCtrlOrAlt", "shortcutAltGr", "shortcutReserved", "shortcutInUse",
+  "shortcutNotSaved", "paste", "updateOfferTitle", "updateOfferBody", "searchFromScreen", "addReferenceMenu",
+  "reviewAdditions", "lastAiRequest", "aiKeep", "aiRemove", "aiKeepAll", "readerPage", "ocrLanguage",
+  "ocrUnavailable", "snipUnavailable", "best", "closest", "chosenReferences", "citedHere", "recentlyAdded",
+  "pasted", "cited", "token", "locatorType", "before", "beforeExample", "after", "afterExample", "showAs",
+  "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "diagnosticsCopied", "app", "whatsNew",
+  "search", "openIbisWindow", "nameTaken", "currentFormat", "pickerWindow", "settingsWindow", "searchResults"];
 
 /** Check literal native lookups after resolving the same words the shells receive. */
 function checkNativeLookups(read, languages, macWords, windowsWords, gtkWords) {
@@ -239,10 +228,12 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const previewWords = (language) => Object.fromEntries(Object.entries(gtkWords[language])
     .filter(([id]) => id.startsWith("preview-") || id.startsWith("reader-")));
   const macWords = settingsWords("macos");
+  const projectNotices = ["picker-project-notice", "picker-online-undone"];
   for (const [language, words] of Object.entries(macWords)) {
     Object.assign(words, Object.fromEntries(Object.entries(previewWords(language))
       .filter(([id, value]) => id.startsWith("preview-") && !/\{\s*\$/.test(value))));
     words["settings-detail-select"] = gtkWords[language]["settings-detail-select"];
+    for (const id of projectNotices) words[id] = gtkWords[language][id];
   }
   const settingsSchema = JSON.parse(made("settings-schema.json"));
   const pickerWords = JSON.parse(made("picker-words.json"));
@@ -263,6 +254,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const windowsWords = settingsWords("windows");
   for (const [language, words] of Object.entries(windowsWords)) {
     Object.assign(words, previewWords(language));
+    for (const id of projectNotices) words[id] = gtkWords[language][id];
     for (const id of new Set([...WINDOWS_PICKER_WORDS, ...minimum])) {
       const label = pickerWords[language][id];
       if (typeof label !== "string" || (Object.hasOwn(words, id) && words[id] !== label)) {
@@ -277,26 +269,21 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   // the types it already declares, such as the preference keys.
   const { types } = contractShapes(pickerSchema);
   const contractTypes = new Set(types.map(({ name }) => name));
-  const inputs = JSON.parse(made("picker-inputs.json"));
-  const adjacent = pickerAdjacentInputs(types, inputs.adjacent);
   const macSystemWords = systemWords(JSON.parse(made("system-words.json")));
   const actionIds = JSON.parse(made("action-ids.json"));
   const publicDeadlines = JSON.parse(made("public-deadlines.json"));
   checkActions(actionIds, publicDeadlines, pickerSchema);
   const budgets = { ...publicDeadlines, ...Object.fromEntries(pickerSchema.map((row) => [row.method, row.deadline_ms])) };
-  const ack = pickerSchema.find((row) => row.turn === "held").ack.enum;
   const native = {
     [OUTPUTS.wordDeadlines]: "// Generated by node scripts/gen.mjs from the engine method rows.\n" +
-      "export const deadlineMs = " + JSON.stringify(budgets, null, 2) + ";\n" +
-      "export const deliveryAck = " + JSON.stringify(Object.fromEntries(ack.map((name) => [name, name]))) + ";\n",
-    [OUTPUTS.wordPickerInputs]: wordPickerInputs(types, adjacent),
+      "export const deadlineMs = " + JSON.stringify(budgets, null, 2) + ";\n",
     [OUTPUTS.linuxRequests]: gtkRequests(pickerSchema),
-    [OUTPUTS.engineSwift]: swiftBindings(pickerSchema, publicDeadlines, adjacent, actionIds, inputs),
+    [OUTPUTS.engineSwift]: swiftBindings(pickerSchema, publicDeadlines, [], actionIds),
     [OUTPUTS.pickerWords]: swiftWords(pickerWords, languages),
     [OUTPUTS.macSystemWords]: macSystemWords,
     [OUTPUTS.macInfo]: macLocalizations(read(OUTPUTS.macInfo), macSystemWords),
     [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes, onboarding("macos"), help("macos"), statusMenu("macos")),
-    [OUTPUTS.windowsContract]: csharpBindings(pickerSchema, adjacent, actionIds, publicDeadlines, inputs.row_actions),
+    [OUTPUTS.windowsContract]: csharpBindings(pickerSchema, [], actionIds, publicDeadlines),
     [OUTPUTS.windowsSettings]: nativeSettings(settingsSchema, settingsPages.windows, windowsWords, true, contractTypes, onboarding("windows"), help("windows"), statusMenu("windows")),
     ...nativeLayout(JSON.parse(made("layout.json")), JSON.parse(made("design.json"))),
   };

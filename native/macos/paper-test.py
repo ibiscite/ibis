@@ -184,8 +184,9 @@ class Desk:
                 wait(lambda: self.hands.ibis_focused(typed) and self.first() == TITLES[ref.key], f"{TITLES[ref.key]} was not found")
             if number < len(cite.refs):
                 self.key("shift+return")
-                if not early:
-                    wait(lambda: self.hands.ibis_focused(""), "Shift+Return added nothing")
+                # A quick Add can wait for its one clear match. Type the next search
+                # only after it lands, since another input cancels that press.
+                wait(lambda: self.hands.ibis_focused(""), "Shift+Return added nothing")
         if not early:
             try:
                 wait(self.offers, "the picker did not offer to insert", seconds=6)

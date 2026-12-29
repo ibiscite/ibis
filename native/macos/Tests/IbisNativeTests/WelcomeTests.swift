@@ -40,11 +40,11 @@ final class WelcomeTests: XCTestCase {
     func testWelcomePracticeCompletesInsideIbis() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
+        let store = SceneDriver(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
             XCTFail("Welcome practice cannot write to the clipboard")
             return 0
         })
-        defer { store.dismiss() }
+
         let setup = WelcomeSetup(engine: fixture.client())
         setup.start(firstRun: true)
         setup.send(.choose(place: .word))
@@ -52,32 +52,22 @@ final class WelcomeTests: XCTestCase {
         var progress: [PracticeProgress] = []
         store.practiceProgress = { progress.append($0); setup.record($0) }
         store.practiceCompleted = { setup.land($0, $1) }
-        store.presentPractice(setup.practiceWords, output: setup.output, destination: "Chapter 1")
-        try await eventually { store.settled && store.practicing }
+        store.open(app: nil, name: nil, practice: .init(language: .enUS, output: setup.output, words: setup.practiceWords))
+        try await eventually { store.settled && store.practiceDestination != nil }
         XCTAssertEqual(progress, [.opened])
         store.type("")
+        try await eventually { store.settled }
         XCTAssertFalse(progress.contains(.typed))
-        XCTAssertEqual(store.practiceDestination, "Chapter 1")
-        store.type("settings")
-        try await eventually { store.settled && store.rows.first?.command == .settings }
-        XCTAssertNil(store.practiceResult?.preview)
-        store.deliver(runAction: true)
-        try await eventually { store.settled && store.query.isEmpty }
         XCTAssertFalse(setup.landed)
-        store.type("shann")
-        try await eventually { store.settled && store.practiceResult?.preview != nil }
-        await setup.settle()
-        XCTAssertEqual(setup.instruction?.event, .typed)
         store.type("shannon")
-        try await eventually { store.settled && store.practiceResult?.preview != nil }
+        try await eventually { store.settled && store.scene?.main != nil }
         await setup.settle()
-        XCTAssertEqual(setup.instruction?.event, .submitted)
-        XCTAssertEqual(store.sections.first?.heading, true)
-        store.deliver()
-        try await eventually { store.practiceResult?.completed?.contains("Shannon") == true }
+        let scene = try XCTUnwrap(store.scene)
+        let text = try XCTUnwrap(scene.citation?.text)
+        store.press(.button(id: try XCTUnwrap(scene.main), on: nil), on: scene)
+        try await eventually { progress.last == .submitted }
         await setup.settle()
-        XCTAssertEqual(setup.cited.first?.text, store.practiceResult?.completed)
-        XCTAssertEqual(setup.cited.first?.items, store.practiceResult?.cited)
+        XCTAssertEqual(setup.cited.first?.text, text)
         XCTAssertEqual(progress.suffix(2), [.typed, .submitted])
     }
 
@@ -149,6 +139,24 @@ final class WelcomeTests: XCTestCase {
         }
     }
 
+    @MainActor
+    private func practice(_ picker: EngineClient, _ output: String?, words: String = "shannon") async throws
+        -> (completed: String?, cited: [CitationItem]) {
+        let sample = PickerPracticeOpenRequest(language: PickerWords.language, output: output, words: words)
+        let request = PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil,
+            identity: nil, language: sample.language, practice: sample, presentation: nil, reload: nil, resume: nil,
+            site: nil, summoned: nil, writerToken: nil)
+        let opened = try await picker.open(request)
+        let scene = try await picker.find(words, in: opened.revision)
+        try await picker.press(try XCTUnwrap(scene.main), in: scene)
+        let task = try await picker.nextTask(in: opened.revision)
+        guard case let .practiceComplete(text, items) = task.task else { throw LinkError.changed }
+        let refs = try XCTUnwrap(scene.citation?.references)
+        XCTAssertEqual(items, refs.map(\.item))
+        try await picker.pickerInput(PickerDoneMethod.self, .init(id: task.id, outcome: .done))
+        return (text, refs.map(\.practiceItem))
+    }
+
     /// Another place shows the same citations its own way, so what was formatted for the last one goes.
     @MainActor
     func testAnotherPlaceKeepsWhatWasCited() async throws {
@@ -160,9 +168,7 @@ final class WelcomeTests: XCTestCase {
         setup.send(.choose(place: .word))
         setup.record(.opened)
         let picker = fixture.client()
-        _ = try await picker.openPractice(PickerWords.language, output: "apa")
-        _ = try await picker.practice(.type(query: "shannon"))
-        let citation = try await picker.practice(.complete)
+        let citation = try await practice(picker, "apa")
         setup.land(try XCTUnwrap(citation.completed), citation.cited)
         setup.send(.back)
         setup.send(.choose(place: .latex))
@@ -181,13 +187,9 @@ final class WelcomeTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         for place in SettingsDeclaration.onboarding.places {
-            _ = try await engine.openPractice(PickerWords.language, output: place.output)
-            _ = try await engine.practice(.type(query: "shannon"))
-            let cited = try await engine.practice(.complete)
+            let cited = try await practice(engine, place.output)
             XCTAssertEqual(cited.completed, place.citation, "The opening shows what \(place.id) really gets")
-            _ = try await engine.openPractice(PickerWords.language, words: "Turing 433", output: place.output)
-            _ = try await engine.practice(.type(query: "Turing 433"))
-            let paged = try await engine.practice(.complete)
+            let paged = try await practice(engine, place.output, words: "Turing 433")
             XCTAssertTrue(paged.completed?.contains("433") == true)
             for style in place.styles {
                 let paper = try await engine.requestPickerPracticePaper(

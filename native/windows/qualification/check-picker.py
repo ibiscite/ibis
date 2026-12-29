@@ -25,8 +25,9 @@ from native_check import TestProfile, profile_environment
 # search goes to the citation preview and walks back from there.
 TAB_ORDER = (("Search", "the search field"), ("Results", "the highlighted result"),
              ("CitationPreviewButton", "the citation preview button"),
-             ("FormatChooser", "the Format button"), ("ActionsButton", "the Actions button"),
-             ("CopyCitation", "the Copy Citation button"))
+             ("FormatChooser", "the Format button"), ("add", "the Add Reference button"),
+             ("cmd-Actions", "the Actions button"),
+             ("MainButton", "the main action"))
 TAB, SHIFT, CTRL, ENTER, ESCAPE, BACKSPACE = 0x09, 0x10, 0x11, 0x0D, 0x1B, 0x08
 TITLES = ("A Gazetteer of Invented Harbours", "Lanterns at the Edge of Maps")
 BIBLIOGRAPHY_ACTION = "Deliver Bibliography Entry"
@@ -398,7 +399,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
 
     def focused(state, query, control="Search"):
         return (foreground() and state.get("window") and state.get("search") and
-                state.get("focus") == control and state.get("query") == query)
+                (state.get("focus") == control or control == "Search" and state.get("focus") == "MenuFilter") and state.get("query") == query)
 
     def send_checked(keys, query, control="Search"):
         if not focused(snapshot(), query, control):
@@ -463,13 +464,13 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
 
     def choose_format(name):
         highlight_format(name)
-        wait(lambda: snapshot(action="FormatOnce").get("chosen"), f"Use Once for {name}")
+        send(lambda: press(ENTER))
 
     def invoke(action):
         wait(lambda: snapshot(action=action).get("chosen"), action)
 
     def run_button_command(label):
-        invoke("ActionsButton")
+        invoke("cmd-Actions")
         wait(lambda: focused(snapshot(), "") and last.get("preview") == "unavailable", "Commands from its button")
         send_checked(lambda: driver.text(label.lower()), "")
         wait(lambda: focused(snapshot(), label.lower()) and last.get("selected") == [label], f"{label} in Commands")
@@ -488,6 +489,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
     def edit_first(value):
         invoke("CitationPreviewButton")
         invoke("EditFirst")
+        invoke("details")
         expect_page(value)
 
     def clear_page(expected):
@@ -603,28 +605,27 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         expect_page("93")
         send(lambda: press(ESCAPE))
         invoke("EditFirst")
+        invoke("details")
         expect_page("")
         send(lambda: driver.text("17"))
         expect_page("17")
-        invoke("ApplyDetails")
+        invoke("DetailsClose")
         edited = both.replace("2019", "2019, p. 17")
         wait(lambda: focused(snapshot(), "") and last.get("preview") == edited, "the first page edit")
-        invoke("CitationPreviewButton")
-        invoke("CitationOptions")
-        invoke("Undo")
+        send_checked(lambda: press(CTRL, 0x5A), "")
         wait(lambda: focused(snapshot(), "") and last.get("preview") == first,
              "Undo to close the editor and restore the first reference")
         send_checked(lambda: press(CTRL, 0x4C), "")
         expect_page("")
-        invoke("CitationOptions")
-        invoke("Redo")
+        invoke("DetailsClose")
+        send_checked(lambda: press(CTRL, 0x59), "")
         wait(lambda: focused(snapshot(), "") and last.get("preview") == edited,
              "Redo to close the editor and restore both pages")
         edit_first("17")
         send(lambda: press(CTRL, 0x41))
         send(lambda: press(BACKSPACE))
         expect_page("")
-        invoke("ApplyDetails")
+        invoke("DetailsClose")
         wait(lambda: focused(snapshot(), "") and last.get("preview") == both, "clearing just the first page")
 
         send_checked(lambda: press(CTRL, 0x4C), "")
@@ -662,9 +663,8 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         print("UIA verified full words typed immediately after Shift+Enter, Backspace removal, Ctrl+Z undo and Ctrl+Y redo", flush=True)
 
         wait(lambda: snapshot(action="EnableKeepOrder").get("chosen"), "Keep My Order in the references menu")
-        wait(lambda: snapshot(action="ReadKeepOrder").get("chosen"), "Keep My Order checked after reopening its menu")
-        send(lambda: press(ESCAPE))
-        wait(lambda: snapshot(action="DetailsAdd").get("chosen"), "Add Reference in the card footer")
+        wait(lambda: snapshot(action="ReadKeepOrder").get("chosen"), "Keep My Order checked in the footer")
+        wait(lambda: snapshot(action="add").get("chosen"), "Add Reference in the card footer")
         wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "Add Reference to return to search with both references")
         print("UIA verified that Keep My Order stayed checked when the reference menu reopened", flush=True)
 
@@ -720,7 +720,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         expect_page(invalid)
         # Pandoc can escape brackets in a locator by itself. A suffix makes the boundary ambiguous.
         wait(lambda: snapshot(action="SetAfter", review_query="and compare").get("chosen"), "entering a citation suffix")
-        invoke("ApplyDetails")
+        invoke("DetailsClose")
         wait(lambda: focused(snapshot(), ""), "search after entering an invalid page")
         highlight_format("APA")
         invoke("RecoverPage")

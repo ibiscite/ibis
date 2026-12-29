@@ -55,20 +55,16 @@ async function openDesktop(ibis, env) {
     async pick(query) {
       const { params } = await next(({ params }) => params?.kind === "editor" && params.request);
       const opened = await call("library/open", { language: "en-US", editor: params.request });
-      if (query === null) { await call("picker/act", { intent: "dismiss" }); return; }
-      if (opened.libraries?.[0]?.condition === "loading") await next(frame => frame.params?.kind === "opened");
-      const { screen } = await call("picker/act", { intent: "type", query });
-      assert.ok(screen.preview, JSON.stringify(screen).slice(0, 600));
-      const grant = await call("picker/deliver", {
-        ticket: screen.preview.ticket, content_hash: screen.preview.content_hash,
-        intent: { action: "return", shown: "send-to-editor" }, delivery: crypto.randomUUID().replaceAll("-", ""),
-      });
-      assert.equal(grant.word, null, "the records go to the document only");
-      const id = last;
-      send("written");
-      const done = await next(frame => frame.id === id);
-      assert.equal(done.result, true, JSON.stringify(done));
-      return grant.plan;
+      const opening = opened.revision;
+      if (query !== null) await call("picker/typed", {opening, number:1, text:query});
+      const {params:{scene}} = await next(({params}) => params?.kind === "scene" &&
+        params.scene.opening === opening && (query === null || params.scene.field.typed === 1 && params.scene.main));
+      const id = query === null ? "escape" : scene.main;
+      await call("picker/press", {opening,scene:scene.number,what:{touch:"button",id}});
+      const {params:{task}} = await next(({params}) => params?.kind === "task" && params.task.opening === opening);
+      assert.equal(task.task.task, "close");
+      await call("picker/done", {id:task.id,outcome:{outcome:"done"}});
+      return {title:scene.buttons.find(b => b.id === id)?.label};
     },
     close() { child.stdin.end(); },
   };
@@ -183,7 +179,7 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   for (const call of [
     { method: "changes", params: { session: "unrelated-session-001" } },
     { method: "picker", params: { session: "unrelated-session-001", frame: { method: "library/open", params: { presentation: { word_pane: true } } } } },
-    { method: "picker", params: { session: "unrelated-session-001", frame: { method: "picker/act", params: { intent: "type", query: "Lanterns" } } } },
+    { method: "picker", params: { session: "unrelated-session-001", frame: { method: "picker/typed", params: { opening: 1, number: 1, text: "Lanterns" } } } },
     { method: "settings/change" }, { method: "read" }, { method: "search" }, { method: "desktop-citation" },
     { method: "fields", params: { app: "word" } },
   ]) {

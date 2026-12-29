@@ -68,6 +68,27 @@ impl QuoteLocation {
 }
 
 impl Engine {
+    /// The pane supplies words to check, never the text or label to write.
+    pub(crate) fn picker_excerpt(
+        &self,
+        item: &ItemRef,
+        cite: &Fingerprint,
+        attachment: &str,
+        page: u32,
+        words: &str,
+        cancel: &Cancellation,
+    ) -> Option<(String, Option<String>)> {
+        if words.trim().is_empty() || words.chars().count() > 1024 || attachment.len() > 4096 {
+            return None;
+        }
+        let (_, parent, document) = self.attachment_text(attachment, true, cancel).ok()?;
+        if parent.object.id() != item || &parent.fingerprints.cite != cite {
+            return None;
+        }
+        let found = locate(&document, words, Some(page), cancel).ok()?;
+        Some((found.quote, document.cite_page(page)))
+    }
+
     pub fn quote(
         &self,
         request: &QuoteRequest,

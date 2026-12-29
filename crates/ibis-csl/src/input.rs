@@ -942,8 +942,8 @@ impl DocumentOptions {
 /// A validated style, language tag and bundled locale, resolved once before item work.
 #[derive(Debug, Clone)]
 pub struct ResolvedOutput {
-    style: std::sync::Arc<catalog::Resolved>,
-    locale: Option<String>,
+    pub(crate) style: std::sync::Arc<catalog::Resolved>,
+    pub(crate) locale: Option<String>,
     document_options: Option<DocumentOptions>,
     pub language: String,
 }

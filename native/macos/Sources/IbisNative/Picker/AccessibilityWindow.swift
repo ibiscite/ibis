@@ -75,6 +75,10 @@ enum AccessibilityWindow {
             binding.reader?.start(binary, configuration, Binding(path: binding.path, title: binding.title), word: app.processIdentifier)
         }
 
+        func offer() async -> PickerDocument {
+            await binding.reader?.offer() ?? .unavailable
+        }
+
         func stopReading() { binding.reader?.stop() }
 
         var savedPath: String? { binding.path }
@@ -229,5 +233,102 @@ enum AccessibilityWindow {
               AXValueGetValue(position as! AXValue, .cgPoint, &point),
               AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
         return CGRect(origin: point, size: extent)
+    }
+}
+
+extension AccessibilityWindow {
+    /// A short range in the original focused editor, never clipboard contents.
+    @MainActor struct TextDestination {
+        let app: NSRunningApplication
+        let window: AXUIElement
+        let field: AXUIElement
+        let selection: CFRange
+        let context: CFRange
+        let documentLength: Int
+        let text: NSString
+
+        private static func selection(in field: AXUIElement) -> CFRange? {
+            var range = CFRange()
+            guard let selected = ask(field, kAXSelectedTextRangeAttribute).value,
+                  CFGetTypeID(selected) == AXValueGetTypeID(),
+                  AXValueGetValue(selected as! AXValue, .cfRange, &range),
+                  range.location >= 0, range.length >= 0 else { return nil }
+            return range
+        }
+
+        private static func string(_ field: AXUIElement, _ range: CFRange) -> NSString? {
+            var range = range
+            var value: CFTypeRef?
+            guard let parameter = AXValueCreate(.cfRange, &range),
+                  AXUIElementCopyParameterizedAttributeValue(field, kAXStringForRangeParameterizedAttribute as CFString,
+                      parameter, &value) == .success,
+                  let string = value as? NSString, string.length == range.length else { return nil }
+            return string
+        }
+
+        /// A known text editor that failed to supply a range is different from
+        /// a destination with no text interface (for example, a document bridge).
+        static func capture(_ app: NSRunningApplication) -> (TextDestination?, PickerDocument?) {
+            guard app.isActive, let window = focusedWindow(of: app),
+                  let focused = ask(AXUIElementCreateApplication(app.processIdentifier), kAXFocusedUIElementAttribute).value,
+                  CFGetTypeID(focused) == AXUIElementGetTypeID() else { return (nil, .unavailable) }
+            let field = focused as! AXUIElement
+            guard ask(field, kAXSubroleAttribute).value as? String != "AXSecureTextField" else { return (nil, .unavailable) }
+            guard ask(field, kAXRoleAttribute).value as? String == kAXTextAreaRole else { return (nil, nil) }
+            guard let selection = Self.selection(in: field), selection.length <= 4096,
+                  let length = number(kAXNumberOfCharactersAttribute, of: field),
+                  length >= selection.length, selection.location <= length - selection.length else { return (nil, .unavailable) }
+            let start = max(0, selection.location - 2048)
+            let end = min(length - selection.length - selection.location, 2048) + selection.location + selection.length
+            let context = CFRange(location: start, length: end - start)
+            guard context.length > 0 else { return (nil, nil) }
+            guard let text = Self.string(field, context) else { return (nil, .unavailable) }
+            let target = TextDestination(app: app, window: window, field: field, selection: selection,
+                                         context: context, documentLength: length, text: text)
+            return (target, target.document)
+        }
+
+        var document: PickerDocument {
+            let at = selection.location - context.location
+            let before = text.substring(to: at).components(separatedBy: .newlines).last ?? ""
+            let after = text.substring(from: at + selection.length).components(separatedBy: .newlines).first ?? ""
+            let selected = selection.length > 0 ? text.substring(with: NSRange(location: at, length: selection.length)) : nil
+            return .text(after: after, before: before, selected: selected)
+        }
+
+        private func matches(_ range: CFRange) -> Bool {
+            guard app.isActive, let current = focusedWindow(of: app), CFEqual(window, current),
+                  let focused = ask(AXUIElementCreateApplication(app.processIdentifier), kAXFocusedUIElementAttribute).value,
+                  CFEqual(focused, field), let selected = Self.selection(in: field),
+                  selected.location == range.location, selected.length == range.length,
+                  number(kAXNumberOfCharactersAttribute, of: field) == documentLength,
+                  let now = Self.string(field, context) else { return false }
+            return now.compare(text as String, options: .literal) == .orderedSame
+        }
+
+        /// Select only the verified range. Never fall through to key events after a failure.
+        func replace(_ over: PickerOver, with replacement: String) -> DeliveryEffect {
+            let before = Int(clamping: over.before), after = Int(clamping: over.after)
+            let at = selection.location - context.location
+            guard before <= at, after <= context.length - at - selection.length,
+                  selection.length == 0 || (before == 0 && after == 0), !over.text.isEmpty else { return .stopped }
+            var range = CFRange(location: selection.location - before, length: selection.length + before + after)
+            let original = text.substring(with: NSRange(location: at - before, length: range.length))
+            guard original.utf16.elementsEqual(over.text.utf16), matches(selection) else { return .stopped }
+            if selection.length == 0 {
+                guard let value = AXValueCreate(.cfRange, &range),
+                      AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, value) == .success else { return .stopped }
+            }
+            guard matches(range) else { return .stopped }
+            let result = AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, replacement as CFString)
+            guard result == .success else {
+                return result == .cannotComplete ? .unknown(uncertainty: .noAnswer) : .stopped
+            }
+            let written = CFRange(location: range.location, length: replacement.utf16.count)
+            guard let now = Self.string(field, written), (now as String).utf16.elementsEqual(replacement.utf16) else {
+                return .unknown(uncertainty: .noAnswer)
+            }
+            return .pasteSent
+        }
     }
 }

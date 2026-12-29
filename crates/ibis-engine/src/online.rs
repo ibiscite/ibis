@@ -47,12 +47,10 @@ pub use grant::GrantMatch;
 use http::{Http, location};
 pub use ibis_core::contract::picker::CopyLink;
 pub use integrate::{AddRequest, Added, AdditionPreview, Destination, UndoRequest, Undone};
-pub(crate) use integrate::{add, undo, zotero_item};
+pub(crate) use integrate::{add, add_checked, undo, zotero_item};
 pub use later_citations::LaterCitation;
 pub(crate) use legal::identity as legal_identity;
-#[cfg(test)]
-pub(crate) use lookup_input::sent;
-pub(crate) use lookup_input::{Disclosure, accepts_text, outgoing, say_sent, say_sent_identifier, shows_first};
+pub(crate) use lookup_input::{Disclosure, accepts_text, outgoing, say_sent, shows_first};
 pub(crate) use lookup_input::{local_pdf_reference, pdf_draft, pdf_identifier};
 #[allow(unused_imports, reason = "abilities stand on it, and any of them can go")]
 pub(crate) use lookup_openalex::overlap;
@@ -67,9 +65,7 @@ pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions, fixes,
 };
-pub(crate) use review::{
-    identifiers, initials_of, names, open_access, open_access_checks, picker_copies, unpaywall_ready,
-};
+pub(crate) use review::{identifiers, initials_of, names, open_access, open_access_checks, unpaywall_ready};
 pub use university::CopyOptions;
 
 /// Today where the person is.

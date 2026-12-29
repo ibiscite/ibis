@@ -353,6 +353,7 @@ impl Engine {
     /// a path they chose in a save dialog. `replace` says that a file was there
     /// and the dialog asked; without it no file is replaced. The copy is written
     /// beside it first, so a failed copy leaves any file there as it was.
+    #[cfg(test)]
     pub(crate) fn save_pdf_copy(
         &self,
         item: &ItemRef,

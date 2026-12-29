@@ -1714,12 +1714,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     };
     let mut connection = Connection::new(services, Access::Private { paste: false }, fixture.settings.clone()).unwrap();
     let turn = |connection: &mut Connection, method: ShellMethod, params| match connection
-        .answer(
-            method,
-            &params,
-            Instant::now() + method.deadline().duration(),
-            |_| unreachable!(),
-        )
+        .answer(method, &params, Instant::now() + method.deadline().duration())
         .unwrap()
     {
         Turned::Reply(reply) => reply.unwrap(),
@@ -1835,16 +1830,15 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     assert_eq!(fs::read_to_string(&path).unwrap(), edited);
     assert_eq!(fs::read_to_string(&fixture.library).unwrap(), edited_library);
 
-    turn(&mut connection, ShellMethod::PracticeOpen, json!({"language":"en-US"}));
+    turn(
+        &mut connection,
+        ShellMethod::Open,
+        json!({"language":"en-US","practice":{"language":"en-US"}}),
+    );
     let cancel = ShellMethod::HomeCancel;
     assert!(matches!(
         connection
-            .answer(
-                cancel,
-                &json!({"id":2}),
-                Instant::now() + cancel.deadline().duration(),
-                |_| unreachable!(),
-            )
+            .answer(cancel, &json!({"id":2}), Instant::now() + cancel.deadline().duration(),)
             .unwrap(),
         Turned::Reply(Err(_))
     ));
@@ -1893,12 +1887,7 @@ fn undo_of_a_corrected_key_outlives_the_window() {
         Connection::new(services, Access::Private { paste: false }, fixture.settings.clone()).unwrap()
     };
     let turn = |window: &mut Connection, method: ShellMethod, params| match window
-        .answer(
-            method,
-            &params,
-            Instant::now() + method.deadline().duration(),
-            |_| unreachable!(),
-        )
+        .answer(method, &params, Instant::now() + method.deadline().duration())
         .unwrap()
     {
         Turned::Reply(reply) => reply.unwrap(),
@@ -3145,22 +3134,17 @@ fn picker_and_window_share_the_work_collected() {
     let mut f = Fixture::new();
     let engine = Fixture::engine().unwrap();
     engine.open_file(&f.library, &Cancellation::default()).unwrap();
-    let mut picker = crate::picker::tests::session(&engine, "bibtex");
-    picker
-        .shown_works
+    let snapshot = engine.snapshot().unwrap();
+    let item = snapshot.unique_key_owner("lantern2026").unwrap().clone();
+    let row = crate::picker::row(snapshot.get(&item).unwrap(), Language::English, Default::default()).unwrap();
+    f.jobs
+        .picked
         .library(Some(&settings::LibrarySetting::Bibtex(f.library.clone())));
-    f.jobs.picked = picker.shown_works.clone();
-    use crate::picker::tests::act;
-    act(
-        &mut picker,
-        &engine,
-        serde_json::json!({"intent":"type","query":"lantern"}),
-    );
-    let added = act(&mut picker, &engine, serde_json::json!({"intent":"add"}));
+    f.jobs
+        .picked
+        .remember(&item, crate::service::verification::ConfirmedWork::shown(&row));
     let share = HomeWork::PrepareShare {
-        source: HomePackSource::Draft {
-            items: vec![added.citation[0].row.id.clone()],
-        },
+        source: HomePackSource::Draft { items: vec![item] },
         choice: as_pack(),
     };
     let job = f.run(share.clone());

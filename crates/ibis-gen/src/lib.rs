@@ -1,7 +1,6 @@
 //! What `scripts/gen.mjs` reads: the engine's schemas, words and settings as JSON.
 //! Never part of Ibis itself.
 use ibis_core::contract::Language;
-use ibis_core::contract::picker::{PickerIntent, PickerRowAction};
 use ibis_core::contract::settings::PickerSize;
 use ibis_core::destination::{OBSIDIAN_FLATPAK, OBSIDIAN_LINUX, OBSIDIAN_MACOS, OBSIDIAN_WINDOWS};
 use ibis_engine::actions::ActionId;
@@ -43,14 +42,6 @@ pub fn write_native_inputs(directory: &Path) -> Written {
     fs::write(
         directory.join("picker-schema.json"),
         serde_json::to_vec(&ShellMethod::schemas())?,
-    )?;
-    fs::write(
-        directory.join("picker-inputs.json"),
-        serde_json::to_vec(&serde_json::json!({
-            "adjacent": PickerIntent::ADJACENT_REPLACEMENTS,
-            "passive": PickerIntent::PASSIVE_INPUTS,
-            "row_actions": PickerRowAction::FACTS,
-        }))?,
     )?;
     fs::write(directory.join("picker-words.json"), serde_json::to_vec(&picker_words)?)?;
     fs::write(directory.join("action-ids.json"), serde_json::to_vec(ActionId::ALL)?)?;

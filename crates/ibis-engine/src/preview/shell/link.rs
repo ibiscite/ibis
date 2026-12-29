@@ -412,7 +412,7 @@ impl View {
             Command::Previous {} | Command::Next {} => {
                 let step = if matches!(command, Command::Next {}) { 1 } else { -1 };
                 let current = dialog.chosen.map(|i| i as usize);
-                if let Some(index) = crate::picker::session::moved_index(dialog.rows.len(), current, step) {
+                if let Some(index) = crate::picker::details::moved_index(dialog.rows.len(), current, step) {
                     dialog.chosen = Some(index as u32);
                     dialog.create = false;
                 }

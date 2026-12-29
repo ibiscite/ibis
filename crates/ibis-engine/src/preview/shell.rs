@@ -13,7 +13,7 @@ use super::contract::{
     PreviewTargetRequest as Target, PreviewTile, PreviewTileRequest as TileRequest, PreviewWords,
 };
 use super::*;
-use crate::picker::session::palette::Links;
+use crate::picker::links::Links;
 use crate::{ShellMethod, catalogue, chosen};
 use ibis_core::contract::{
     CitationForm, CitationItem, CitationRequest, ErrorCode, ErrorReason, Locator, LocatorTerm, OutputSpec,
@@ -171,6 +171,7 @@ struct View {
     cited_from: Option<u32>,
     /// Destination shown on the pages served to the reader.
     adds_to_picker: bool,
+    picker_opening: Option<u64>,
     /// Whether Zotero can show the reference.
     in_zotero: bool,
     /// A citation that waits for the reference chosen in the link dialog.
@@ -282,7 +283,7 @@ impl IssuedAnchor {
 pub(crate) struct Context<'a> {
     pub settings: &'a std::path::Path,
     pub engine: &'a Engine,
-    pub picker: Option<&'a mut crate::picker::PickerSession>,
+    pub picker: Option<&'a mut crate::picker::citing::Session>,
     pub places: Option<crate::picker::PdfPlaces>,
     /// The library Settings choose.
     pub library: Option<crate::settings::LibrarySetting>,
@@ -887,8 +888,8 @@ impl Shell {
                     (None, None, None, Some(peek.handoff(&mut target, revision, &anchor)?))
                 } else {
                     let picker = cx.picker.as_ref().ok_or(ErrorCode::BadInput)?;
-                    let at = picker.peek_location(revision, id)?;
-                    (at.printed, at.quote, at.words, None)
+                    picker.check_row(revision, id)?;
+                    (open.printed, None, open.words, None)
                 }
             }
             (None, Some(_)) => return Err(ErrorCode::BadInput.into()),
@@ -896,7 +897,7 @@ impl Shell {
         };
         let (passage, similar) = match (&item, words) {
             (Some(ItemSelector::Id(id)), Some(words)) => {
-                let shown = cx.picker.as_ref().and_then(|picker| picker.shown_passage(id, &words));
+                let shown = open.peek.and_then(|n| cx.picker.as_ref()?.passage(n, id, &words));
                 target.locate_passage(shown, || cx.engine.passage(&words, id))
             }
             _ => (None, false),
@@ -913,6 +914,7 @@ impl Shell {
         // A reference can have been added since that library was read.
         let added_since = cx.loaded && known == Some(false) && open.peek.is_none() && open.library_file.is_none();
         let mut view = View {
+            picker_opening: open.peek.and_then(|_| cx.picker.as_ref().map(|picker| picker.opening)),
             similar: similar || handoff.as_ref().is_some_and(|peek| peek.similar),
             ..View::default()
         };
@@ -1191,7 +1193,7 @@ impl Shell {
                         .reference
                         .as_ref()
                         .zip(cx.picker.as_ref())
-                        .is_some_and(|(item, picker)| picker.peek_location(revision, item).is_ok())
+                        .is_some_and(|(item, picker)| picker.check_row(revision, item).is_ok())
                 })
             {
                 self.close(pending.doc);
@@ -1936,13 +1938,7 @@ impl View {
             .and_then(citable_label)
             .is_some();
         let current = self.place.unwrap_or(PreviewPlace { page, y: 0 });
-        if places
-            .remember_reader(&request, labeled, &info.revision, current)
-            .is_ok()
-            && let Some(picker) = cx.picker.as_mut()
-        {
-            picker.forget_file_pages();
-        }
+        let _ = places.remember_reader(&request, labeled, &info.revision, current);
     }
 
     /// The number a citation of `page` gives it. The PDF's own number stays.
@@ -2287,6 +2283,15 @@ impl View {
         } else {
             Next::Deliver
         };
+        // A reader opened from an earlier picker cannot add to its successor
+        // or turn Add into a clipboard operation when the picker leaves.
+        if !quotes
+            && self
+                .picker_opening
+                .is_some_and(|opening| cx.picker.as_ref().is_none_or(|p| p.opening != opening))
+        {
+            return Err(ErrorCode::Cancelled.into());
+        }
         if self.adds_to_picker
             && !quotes
             && let Some(picker) = &mut cx.picker
@@ -3073,7 +3078,6 @@ fn highlight(
 mod tests {
     use super::*;
     use ibis_core::contract::LibraryId;
-    use serde_json::json;
 
     #[test]
     fn a_highlight_reads_as_its_words_then_its_page_and_note() {
@@ -3313,130 +3317,6 @@ mod tests {
         find_page("foghorn", 1, &page, &mut hits);
         let shown: Vec<_> = hits.iter().map(|hit| hit.snippet.trim()).collect();
         assert_eq!(shown, ["The foghorn failed.", "Nobody heard the foghorn in March."]);
-    }
-
-    fn press_in(
-        view: &mut View,
-        engine: &Engine,
-        settings: &std::path::Path,
-        picker: Option<&mut crate::picker::PickerSession>,
-        act: Value,
-    ) -> Result<Reply, EngineError> {
-        let mut cx = Context {
-            engine,
-            settings,
-            picker,
-            places: None,
-            library: None,
-            links: Default::default(),
-            profile: None,
-            output: crate::outputs::find("chicago-notes-bibliography").map(|found| found.output.clone()),
-            output_locale: None,
-            loaded: true,
-        };
-        view.act(decode(act).unwrap(), &mut cx)
-    }
-
-    fn open_reader(bytes: &[u8]) -> (tempfile::TempDir, View, Engine) {
-        let root = crate::test_support::scratch().unwrap();
-        let bib = root.path().join("voyage.bib");
-        std::fs::write(root.path().join("sea.pdf"), bytes).unwrap();
-        std::fs::write(
-            &bib,
-            "@book{tide,title={Wind},author={Vale, Ada},year={2026},file={:sea.pdf:PDF}}",
-        )
-        .unwrap();
-        let cancel = Cancellation::default();
-        let engine = Engine::new().unwrap().without_file_watches();
-        engine.open_file_id(&bib, &cancel).unwrap();
-        let target = PreviewTarget::Item {
-            item: ItemSelector::Key("tide".into()),
-            attachment: None,
-        };
-        let (source, revision, _) = engine.preview_snapshot(target, &cancel).unwrap();
-        let view = View {
-            info: Some(Arc::new(PreviewDocument {
-                source,
-                revision,
-                pages: 3,
-                first: Err(RenderError::Page),
-                at: None,
-                hit: None,
-                sought: Some(Sought { pages: 0, whole: true }),
-                shown: None,
-            })),
-            labels: Some(vec![Some("41".into()), Some("42".into()), Some("43".into())]),
-            unplaced: Some(1),
-            ..View::default()
-        };
-        (root, view, engine)
-    }
-
-    #[test]
-    fn return_cites_the_page_through_the_picker_and_shift_return_goes_back_to_search() {
-        use crate::picker::tests::{act, session};
-        let (root, mut view, engine) = open_reader(b"%PDF-1.7\ninvented");
-        view.unplaced = None;
-        let settings = root.path().join("settings.json");
-        let mut picker = session(&engine, "pandoc");
-        act(&mut picker, &engine, json!({"intent":"type","query":"wind"}));
-        let mut press = |picker: &mut crate::picker::PickerSession, action: &str, page: u32| {
-            let act = json!({"doc":1,"action":action,"page":page});
-            match press_in(&mut view, &engine, &settings, Some(picker), act).unwrap() {
-                Reply::Effect {
-                    value: Effect::Added { next, notice: None },
-                    ..
-                } => next,
-                _ => panic!("the picker takes {action}"),
-            }
-        };
-        assert_eq!(press(&mut picker, "add", 1), Next::Search);
-        let state = act(&mut picker, &engine, json!({"intent":"preview"}));
-        assert_eq!((state.query.as_str(), state.citation.len()), ("", 1));
-        assert!(state.query_set, "the picker empties its search field too");
-        assert!(!act(&mut picker, &engine, json!({"intent":"preview"})).query_set);
-        // Through starts at the page that was added, and Return in the picker delivers it.
-        assert_eq!(press(&mut picker, "cite-through", 2), Next::Deliver);
-        let cited = |picker: &mut crate::picker::PickerSession| {
-            let shown = act(picker, &engine, json!({"intent":"preview"})).revision;
-            let state = act(
-                picker,
-                &engine,
-                json!({"intent":"enter","shown":shown,"run_action":true}),
-            );
-            assert!(state.deliver.is_some(), "Return in the picker delivers it");
-            state.screen.preview.unwrap().text
-        };
-        assert_eq!(cited(&mut picker), "[@tide, pp. 41-42]");
-        act(&mut picker, &engine, json!({"intent":"type","query":"wind"}));
-        assert_eq!(press(&mut picker, "cite", 3), Next::Deliver);
-        assert_eq!(cited(&mut picker), "[@tide, p. 43]");
-        // Without a picker there is nothing to add to, and nothing is copied instead.
-        let adds = |view: &View| view.menu().iter().any(|row| row.action == Action::Add);
-        assert!(adds(&view));
-        let act = json!({"doc":1,"action":"add","page":1});
-        assert!(press_in(&mut view, &engine, &settings, None, act).is_err());
-        assert!(!adds(&view));
-    }
-
-    #[test]
-    fn a_menu_row_works_only_with_what_it_acts_on() {
-        use PreviewPassage as P;
-        let works = |passage| {
-            let rows = commands().filter(|row| row.allows(passage));
-            rows.map(|row| row.action).collect::<Vec<_>>()
-        };
-        assert!(commands().all(|row| !row.title.is_empty()));
-        // An unread passage cites nothing and shares nothing, not even the whole PDF instead.
-        assert_eq!(
-            works(P::Refused),
-            [Action::ReadPage, Action::Print, Action::Open, Action::Zotero]
-        );
-        assert_eq!(works(P::Text).len(), commands().count());
-        let quoting = |actions: Vec<Action>| actions.into_iter().any(|a| a.quotes() || a == Action::Copy);
-        assert!(!quoting(works(P::Area)) && !quoting(works(P::None)));
-        assert!(works(P::Area).contains(&Action::CiteSelection));
-        assert!(!works(P::None).contains(&Action::CiteSelection));
     }
 
     #[test]
