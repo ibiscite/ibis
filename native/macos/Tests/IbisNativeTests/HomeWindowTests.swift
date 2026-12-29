@@ -187,15 +187,17 @@ final class HomeWindowTests: XCTestCase {
             .write(to: file, atomically: true, encoding: .utf8)
         store.select(.library)
         store.drop([file])
-        try await eventually { store.merge != nil && !store.busy }
-        let review = try XCTUnwrap(store.merge)
-        XCTAssertEqual(review.lines.count, 320)
-        let row = try XCTUnwrap(review.lines.first)
-        XCTAssertEqual(row.details, [])
-        store.changeLibrary(.mergeDetails(id: row.id, revision: review.revision))
-        try await eventually { !store.busy && store.merge?.lines.first?.details?.isEmpty == false }
-        XCTAssertTrue(store.merge?.lines.first?.details?.joined().contains("Invented parcel") == true)
-        store.applyMerge(try XCTUnwrap(store.merge))
+        try await eventually { store.card != nil && !store.busy }
+        let card = try XCTUnwrap(store.card)
+        let papers = card.rows.filter { $0.tick != nil }
+        XCTAssertEqual(papers.count, 320)
+        let row = try XCTUnwrap(papers.first)
+        XCTAssertNil(try XCTUnwrap(row.more).lines)
+        store.answer(.open(row: row.id), revision: card.revision)
+        func lines() -> [String]? { store.card?.rows.first { $0.id == row.id }?.more?.lines }
+        try await eventually { !store.busy && lines()?.isEmpty == false }
+        XCTAssertTrue(lines()?.joined().contains("Invented parcel") == true)
+        store.press(.main)
         try await eventually { !store.busy && !store.libraryLoading && store.library?.total == 320 }
         XCTAssertTrue(store.chosen.isEmpty)
     }
@@ -215,9 +217,8 @@ final class HomeWindowTests: XCTestCase {
             .write(to: file, atomically: true, encoding: .utf8)
         store.select(.library)
         store.changeLibrary(.readIntake(paths: [file.path], text: ""))
-        try await eventually { store.intake != nil && !store.busy }
-        let review = try XCTUnwrap(store.intake)
-        store.changeLibrary(.saveIntake(picks: review.rows.indices.map(UInt64.init), revision: review.revision))
+        try await eventually { store.card != nil && !store.busy }
+        store.press(.main)
         try await eventually { !store.busy && !store.libraryLoading && store.library?.total == 320 }
         XCTAssertEqual(store.libraryRows.count, 320)
         XCTAssertEqual(store.chosen, Set(store.libraryRows.map(\.item)))
@@ -289,8 +290,8 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertNil(next.overview)
         try await eventually { next.overview != nil }
         XCTAssertNotEqual(next.overview?.path, old.path)
-        XCTAssertNil(next.merge)
-        XCTAssertNil(store.merge)
+        XCTAssertNil(next.card)
+        XCTAssertNil(store.card)
         // A dialog or file panel opened before the change can still answer to the earlier store.
         XCTAssertTrue(store.busy)
         store.refresh()
@@ -316,34 +317,31 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { store.library != nil && !store.busy }
         XCTAssertTrue(store.overview?.actions.contains { $0.target == .merge(extensions: ["bib"]) } == true)
         store.drop([other])
-        try await eventually { store.merge != nil && controller.window?.attachedSheet != nil && !store.busy }
-        let first = try XCTUnwrap(store.merge)
+        try await eventually { store.card != nil && controller.window?.attachedSheet != nil && !store.busy }
+        let first = try XCTUnwrap(store.card)
         let sheet = try XCTUnwrap(controller.window?.attachedSheet)
         // Exercise the sheet's actions through the store so the test can run in the background.
-        let line = try XCTUnwrap(first.lines.first)
-        XCTAssertTrue(line.taken && first.canApply)
-        store.toggleMerge(line, revision: first.revision)
-        try await eventually { !store.busy && store.merge?.canApply == false }
-        let second = try XCTUnwrap(store.merge)
+        let row = try XCTUnwrap(first.rows.first { $0.tick != nil })
+        XCTAssertTrue(row.tick?.on == true && first.button(.main)?.enabled == true)
+        store.answer(.tick(row: row.id), revision: first.revision)
+        try await eventually { !store.busy && store.card?.button(.main)?.enabled == false }
+        let second = try XCTUnwrap(store.card)
         XCTAssertTrue(controller.window?.attachedSheet === sheet)
         XCTAssertNotEqual(second.revision, first.revision)
-        XCTAssertEqual(second.lines.first?.taken, false)
-        store.applyMerge(first)
-        store.applyMerge(second)
+        XCTAssertEqual(second.rows.first { $0.id == row.id }?.tick?.on, false)
+        store.answer(.press(button: .main, file: nil), revision: first.revision)
         XCTAssertFalse(store.busy)
         XCTAssertTrue(try Data(contentsOf: shelf).isEmpty)
-        store.showingMerge = false
-        try await eventually { controller.window?.attachedSheet == nil && !store.showingMerge }
-        store.applyMerge(first)
+        store.showingSheet = false
+        try await eventually { controller.window?.attachedSheet == nil && !store.showingSheet }
+        store.answer(.press(button: .main, file: nil), revision: second.revision)
         XCTAssertFalse(store.busy)
 
         store.changeLibrary(.readMerge(path: other.path))
-        try await eventually { store.showingMerge && !store.busy && controller.window?.attachedSheet != nil }
-        let again = try XCTUnwrap(store.merge)
-        XCTAssertTrue(again.canApply)
-        store.applyMerge(again)
+        try await eventually { store.card != nil && !store.busy && controller.window?.attachedSheet != nil }
+        store.press(.main)
         try await eventually { store.busy || store.libraryNotice?.change != nil }
-        store.applyMerge(again)
+        store.press(.main)
         try await eventually {
             !store.busy && !store.libraryLoading && controller.window?.attachedSheet == nil
                 && store.libraryNotice?.change != nil && store.library?.undo?.change == store.libraryNotice?.change
@@ -371,16 +369,16 @@ final class HomeWindowTests: XCTestCase {
         defer { store.close() }
         await store.load()
         store.changeLibrary(.readMerge(path: other.path))
-        try await eventually { !store.busy && store.merge?.chooseText != nil }
-        let first = try XCTUnwrap(store.merge)
-        store.changeLibrary(.previewMergeText(path: text.path, revision: first.revision))
-        try await eventually { !store.busy && store.merge?.places.count == 1 }
-        let preview = try XCTUnwrap(store.merge)
-        store.applyMerge(first)
+        try await eventually { !store.busy && store.card?.button(.more)?.extensions != nil }
+        let first = try XCTUnwrap(store.card)
+        store.press(.more, file: text.path)
+        try await eventually { !store.busy && store.card?.button(.back) != nil }
+        let preview = try XCTUnwrap(store.card)
+        store.answer(.press(button: .main, file: nil), revision: first.revision)
         XCTAssertFalse(store.busy)
-        store.changeLibrary(.previewMergeText(path: nil, revision: preview.revision))
-        try await eventually { !store.busy && store.merge?.places.isEmpty == true }
-        store.applyMerge(preview)
+        store.press(.back)
+        try await eventually { !store.busy && store.card != nil && store.card?.button(.back) == nil }
+        store.answer(.press(button: .main, file: nil), revision: preview.revision)
         XCTAssertFalse(store.busy)
         XCTAssertEqual(try Data(contentsOf: shelf), ours)
         XCTAssertEqual(try String(contentsOf: text, encoding: .utf8), "[@fen]")
@@ -415,7 +413,7 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: pdf), bytes)
 
         store.drop([pdf])
-        try await eventually { store.intake != nil }
+        try await eventually { store.card != nil }
         XCTAssertEqual(try Data(contentsOf: shelf), before)
     }
 
@@ -907,5 +905,17 @@ final class HomeWindowTests: XCTestCase {
 
     private func completed(_ work: HomeWork, on home: EngineClient, fixture: Fixture) async throws -> HomeJobState {
         try await home.runHome(HomeStartRequest(language: .enUS, libraryFile: fixture.library.path, work: work))
+    }
+}
+
+private extension HomeCard {
+    func button(_ role: CardRole) -> CardButton? { buttons.first { $0.role == role } }
+}
+
+private extension HomeStore {
+    @MainActor
+    func press(_ role: CardRole, file: String? = nil) {
+        guard let card else { return }
+        answer(.press(button: role, file: file), revision: card.revision)
     }
 }

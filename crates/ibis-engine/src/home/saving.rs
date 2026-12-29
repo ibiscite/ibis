@@ -56,6 +56,12 @@ pub(super) fn resolved_library(path: &Path) -> Result<PathBuf, EngineError> {
     .ok_or_else(|| ErrorCode::SourceUnavailable.into())
 }
 
+/// The file the person just agreed to replace. Look before the checks, which can
+/// read a whole manuscript: another program may save there meanwhile.
+fn agreed(destination: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    seen(&replaceable_path(destination).ok()?)
+}
+
 /// Where a file may be replaced: no library, no project's file and not the document itself.
 fn replaceable(
     engine: &Engine,
@@ -112,16 +118,10 @@ impl Work {
             return write(destination);
         }
         let file_error = |error| self.words.error(not_created(error));
-        let target = replaceable(
-            &self.engine,
-            library,
-            document,
-            None,
-            absolute(&destination, self.words)?,
-            &self.cancel,
-        )
-        .map_err(|error| self.words.error(error))?;
-        let there = seen(&target);
+        let chosen = absolute(&destination, self.words)?;
+        let there = agreed(chosen);
+        let target = replaceable(&self.engine, library, document, None, chosen, &self.cancel)
+            .map_err(|error| self.words.error(error))?;
         let folder = tempfile::tempdir().map_err(file_error)?;
         let staged = folder.path().join(target.file_name().unwrap_or_default());
         let mut result = write(staged.to_string_lossy().into_owned())?;
@@ -186,6 +186,7 @@ impl Session {
                     return Err(bad());
                 }
                 let destination = Path::new(destination);
+                let there = request.replace.then(|| agreed(destination)).flatten();
                 let path = if request.replace {
                     let loaded = settings::load(settings);
                     let defaults = settings::Settings::default();
@@ -224,7 +225,6 @@ impl Session {
                 } else {
                     destination_path(destination).map_err(error)?
                 };
-                let there = request.replace.then(|| seen(&path)).flatten();
                 Some((path, there))
             } else if request.replace {
                 return Err(bad());

@@ -191,6 +191,10 @@ impl Work {
                 pdfs: choice.pdfs,
                 reference_files: choice.reference_files,
             };
+            let of_document = matches!(
+                source,
+                HomePackSource::CheckedDocument { .. } | HomePackSource::Document { .. }
+            );
             let (pack, out, preview, bytes) = self.stage_pack(source, options, saved)?;
             count = pack.titles.len();
             shown = count;
@@ -210,6 +214,10 @@ impl Work {
                 words.counted("home-share-file-count", &[("count", pack.files.len())]),
                 size(bytes)
             ));
+            if let Some(detail) = share.detail.as_mut().filter(|_| of_document) {
+                detail.push('\n');
+                detail.push_str(&words.get("home-share-pack-document"));
+            }
             handoff.files.push(HomeShareFile {
                 label,
                 filename: out.filename,

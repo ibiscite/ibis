@@ -12,14 +12,13 @@ public sealed partial class IbisWindow
     private string libraryReportTitle = "";
 
     private int libraryGeneration;
-    private ContentDialog? mergeDialog;
+    private ContentDialog? libraryDialog;
 
     internal void LibrarySourcesChanged()
     {
         pickerLibraryFile = null;
         libraryGeneration++;
-        mergeDialog?.Hide();
-        intakeDialog?.Hide();
+        libraryDialog?.Hide();
         libraryShareDialog?.Hide();
         overview = null;
         libraryView = null;

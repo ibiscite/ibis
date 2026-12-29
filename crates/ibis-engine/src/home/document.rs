@@ -1411,7 +1411,8 @@ impl Work {
                 Some((text, original, keys))
             })
             .as_ref()?;
-        let change = crate::write::manuscript::renamed(text, keys, line, |key| (key == from).then_some(to))?;
+        let change =
+            crate::write::manuscript::renamed(text, keys, keys.line_of(line, from), |key| (key == from).then_some(to))?;
         Some(Rename {
             problem: finding.problem,
             work: work.clone(),
