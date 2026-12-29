@@ -21,6 +21,8 @@ use std::time::Duration;
 
 #[cfg(test)]
 mod attack;
+#[cfg(test)]
+mod attack2;
 pub(crate) mod bib;
 #[cfg(test)]
 mod laws;
@@ -131,8 +133,8 @@ pub(crate) enum Why {
     Changed,
     /// This, for a person, still uses it.
     Used(String),
-    /// Nobody can tell whether something uses it.
-    CantTell,
+    /// Nobody can tell whether something uses it, such as this.
+    CantTell(Option<String>),
 }
 
 /// What stands at a spot.
@@ -148,7 +150,6 @@ pub(crate) enum Now {
 pub(crate) struct Order<'a> {
     permit: &'a Permit,
     /// To keep in the same write, where the document has a place for it.
-    #[allow(dead_code, reason = "a .bib has no place for it, and Word's rebuild brings one")]
     pub mark: &'a Fingerprint,
     moves: Vec<Move<'a>>,
 }
@@ -309,7 +310,7 @@ impl State {
             Self::Gone => (Became::Gone, None),
             Self::Left(Why::Changed) => (Became::Changed, None),
             Self::Left(Why::Used(by)) => (Became::Used, Some(by.clone())),
-            Self::Left(Why::CantTell) => (Became::CantTell, None),
+            Self::Left(Why::CantTell(by)) => (Became::CantTell, by.clone()),
             Self::Planned | Self::Started | Self::TakingBack | Self::Unknown => (Became::Unknown, None),
         };
         Claim {
@@ -945,7 +946,7 @@ impl Logbook {
                     break;
                 }
                 let edits: Vec<_> = going.iter().map(|place| &step.edits[*place]).collect();
-                let all = |_| (0..going.len()).map(|place| (place, Why::CantTell)).collect();
+                let all = |_| (0..going.len()).map(|place| (place, Why::CantTell(None))).collect();
                 let needed = carrier.needed(files, &edits).unwrap_or_else(all);
                 if needed.is_empty() {
                     let moves: Vec<_> = edits.iter().map(|edit| Move { edit, back: true }).collect();
@@ -1003,7 +1004,9 @@ impl Logbook {
             let came = came(going, &seen);
             let _ = self.became(&permit, |at| came[at].clone());
             record.states[at] = came;
-            if record.states[at].contains(&State::TakenBack) {
+            // An earlier try can have taken some back.
+            let news = |(is, was): (&State, &State)| *is == State::TakenBack && is != was;
+            if record.states[at].iter().zip(&was[at]).any(news) {
                 continue;
             }
             // Nothing was sent for the steps before it.
@@ -1012,7 +1015,7 @@ impl Logbook {
                 let going = record.states[before].iter_mut().filter(|state| state.runs(true));
                 going.for_each(|state| *state = State::Done);
             }
-            if !record.states.iter().flatten().any(|state| *state == State::TakenBack) {
+            if !record.states.iter().flatten().zip(was.iter().flatten()).any(news) {
                 return Err(error);
             }
             break;
