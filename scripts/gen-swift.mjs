@@ -149,6 +149,15 @@ export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, { p
     if (symbols.has(symbol)) throw new Error(`Swift type name collision: ${symbol}`);
     symbols.add(symbol);
   }
+  // The client handles these through the method descriptors directly, or
+  // the Mac has no caller. Keep every descriptor for reply and event decoding.
+  const direct = new Set([
+    "picker/hello", "changes/subscribe", "library/open", "picker/typed", "picker/press", "picker/done",
+    "picker/pick", "write/lookup", "settings/read", "settings/change", "settings/ai", "settings/ai-change",
+    "settings/file", "settings/catalogue", "settings/licences", "welcome/lookup", "diagnostics/report",
+    "home/start", "home/cancel", "preview/open", "preview/release", "preview/close", "preview/cancel",
+  ]);
+  const wrappers = methods.filter(({ method, turn }) => !direct.has(method) && ["read", "change"].includes(turn));
   const calls = methods.map(({ method, action, turn, deadlineMs, docs, params, result }) => {
     const name = methodName(method);
     return [
@@ -171,29 +180,9 @@ export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, { p
       "]"].join("\n"),
     declaration("ActionId", { kind: "enum", values: actionIds }, true),
     ...calls,
-    ...schemas.filter(({ minimum }) => minimum).map(({ minimum, held_failure }) => [
-      "extension DeliveryReceipt {",
-      "    static func disconnected(_ effect: DeliveryEffect, held: Bool) -> Self {",
-      "        let word: PickerWord = switch effect {",
-      ...minimum.map(([{ outcome, send, copied, reason, uncertainty }, word]) => {
-        const pattern = send ? `(${copied}, .${fieldName(send)})` :
-          reason || uncertainty ? `(.${fieldName(reason ?? uncertainty)})` : "";
-        const label = outcome === "write-failed" ? `held ? .${held_failure} : .${word}` : `.${word}`;
-        return `        case .${fieldName(outcome)}${pattern}: ${label}`;
-      }),
-      "        }",
-      "        let keepDraft = switch effect {",
-      ...minimum.filter(([, , keep]) => keep).map(([{ outcome, reason }]) =>
-        `        case .${fieldName(outcome)}${reason ? `(.${fieldName(reason)})` : ""}: true`),
-      "        default: false",
-      "        }",
-      "        return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, keepDraft: keepDraft, needsAttention: true, sayOutside: true, show: true, text: PickerWords.text(word))",
-      "    }",
-      "}",
-    ].join("\n")),
     [
       "extension EngineClient {",
-      ...methods.filter(({ turn, method }) => turn !== "held" && !method.startsWith("preview/")).map(({ method, turn, params, result }) => {
+      ...wrappers.filter(({ method }) => !method.startsWith("preview/")).map(({ method, turn, params, result }) => {
         const name = methodName(method);
         return `    func request${name.slice(0, -6)}(_ request: ${params}) async throws -> ${result} {\n` +
           `        try await ${turn === "read" ? "sendRead" : "sendChange"}(${name}.self, request)\n    }`;
@@ -202,7 +191,7 @@ export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, { p
     ].join("\n"),
     [
       "extension PreviewClient {",
-      ...methods.filter(({ method }) => method.startsWith("preview/")).map(({ method, params, result }) => {
+      ...wrappers.filter(({ method }) => method.startsWith("preview/")).map(({ method, params, result }) => {
         const name = methodName(method);
         return `    func request${name.slice(0, -6)}(_ params: ${params}, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> ${result} {\n` +
           `        try await request(${name}.self, params, opening: opening, document: document)\n    }`;

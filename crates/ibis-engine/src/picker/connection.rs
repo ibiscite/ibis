@@ -464,7 +464,7 @@ impl<'a> Connection<'a> {
                     None => Err(crate::write::WriteProblem::Changed.into()),
                 };
                 let undone = result.as_ref().is_ok_and(|undone| !undone.refused());
-                if undone || gone {
+                if undone || gone || !self.owner().additions.still_undoes(&request.undo) {
                     self.owner().additions.undone(&request.undo);
                 }
                 let mutation = match &result {

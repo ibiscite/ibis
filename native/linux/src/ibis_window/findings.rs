@@ -39,20 +39,33 @@ impl Home {
             }
             HomeTarget::OpenReference { item } => self.run(HomeWork::OpenReference { item }),
             HomeTarget::CheckDocument { path } => self.run(HomeWork::CheckDocument { path }),
-            HomeTarget::CompareReply { path, extensions } => {
-                self.pick_local_file(&action.label, &extensions, move |home, reply| {
+            HomeTarget::WithFile {
+                path,
+                offer,
+                extensions,
+            } => {
+                self.pick_local_file(&action.label, &extensions, move |home, file| {
                     if !home.busy.get() && home.document.borrow().as_ref().is_some_and(|doc| doc.path == path) {
                         home.clear_document_report();
-                        home.run_in(HomeWork::CompareReply { path, reply }, HomeSection::ThisDocument);
+                        home.run_in(
+                            HomeWork::Answered {
+                                offer,
+                                values: vec![RecordValue {
+                                    id: "file".into(),
+                                    value: file,
+                                }],
+                            },
+                            HomeSection::ThisDocument,
+                        );
                     }
                 });
             }
-            HomeTarget::CopyReply { text, message } => {
+            HomeTarget::CopyText { text, message } => {
                 self.copy(&text, None, None, &message, HomeSection::ThisDocument);
                 self.render();
             }
             HomeTarget::Merge { extensions } => self.choose_merge(&action.label, &extensions),
-            HomeTarget::CheckLibrary {} => self.run(HomeWork::CheckLibrary {}),
+            HomeTarget::LibraryReport { offer } => self.run_in(HomeWork::Offered { offer }, HomeSection::Library),
         }
     }
 

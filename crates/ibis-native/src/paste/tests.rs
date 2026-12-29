@@ -352,12 +352,6 @@ fn proof_for(captured: Option<Captured>) -> DeliveryTicket {
     }
 }
 
-fn copied(reason: &str) -> Delivered {
-    Delivered::Copied {
-        reason: serde_json::from_value(serde_json::json!(reason)).unwrap_or_else(|_| panic!("no copy reason {reason}")),
-    }
-}
-
 fn pasted() -> Delivered {
     Delivered::Pasted {
         app: Some("Writer".into()),

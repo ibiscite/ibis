@@ -68,6 +68,16 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <StackPanel x:Name="SuggestionArea">
+                    <Grid x:Name="LibraryLine" Visibility="Collapsed" ColumnSpacing="{StaticResource GapRelated}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LibraryName" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextTrimming="CharacterEllipsis"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
+                        <TextBlock x:Name="ResultCount" Grid.Column="1" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
+                    </Grid>
                     <local:PickerFooter x:Name="SearchTools" Margin="{StaticResource PickerGroupHeadingInset}" Visibility="Collapsed" />
                     <ScrollViewer x:Name="FilterRow" Visibility="Collapsed" HorizontalScrollMode="Auto"
                                   HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">

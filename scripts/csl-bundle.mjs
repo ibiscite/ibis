@@ -9,6 +9,7 @@
 // The bundle is `IBISCSL1`, the byte lengths of the two index frames (u32 LE),
 // then zstd frames: a small header, the style rows, and 1 MiB blocks of
 // concatenated files. Reading one style therefore unpacks about 1 MiB.
+import { deepStrictEqual } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -217,23 +218,52 @@ export function readLocales(tree) {
   return { locales, primary: catalogue["primary-dialects"] };
 }
 
+// Rust independently hashes the same sorted [name, value] pairs after decoding.
+export function pin(entries) {
+  const pairs = [...entries].sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+  if (new Map(pairs).size !== pairs.length) throw new Error("duplicate name in CSL sources");
+  return { count: pairs.length, sha256: sha256(JSON.stringify(pairs)) };
+}
+
+export function changes(before, after) {
+  for (const key of new Set([...before.keys(), ...after.keys()])) {
+    if (before.get(key) !== after.get(key)) console.log(key, before.get(key) ?? "-", "→", after.get(key) ?? "-");
+  }
+}
+
+async function read(sources, work) {
+  run("mkdir", ["-p", join(work, "styles"), join(work, "locales")]);
+  const stylesTree = await download(sources.styles, join(work, "styles"));
+  const localesTree = await download(sources.locales, join(work, "locales"));
+  const styles = readStyles(stylesTree);
+  const { locales, primary } = readLocales(localesTree);
+  const renames = JSON.parse(checkedFile(join(stylesTree, "renamed-styles.json")).toString("utf8"));
+  const files = [...styles, ...locales].map(({ path, bytes }) => [path, sha256(bytes)]);
+  const pins = { renames: pin(Object.entries(renames)), primary: pin(Object.entries(primary)), files: pin(files) };
+  return { styles, locales, renames, primary, pins, files };
+}
+
 async function main() {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const vendor = join(root, "crates/ibis-csl/vendor");
   const manifestPath = join(vendor, "manifest.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   const update = process.argv.includes("--update");
-  if (update) {
-    for (const name of ["styles", "locales"]) Object.assign(manifest.sources[name], newestTag(manifest.sources[name].repo));
-  }
   const work = mkdtempSync(join(tmpdir(), "ibis-csl-bundle-"));
   try {
-    run("mkdir", [join(work, "styles"), join(work, "locales")]);
-    const stylesTree = await download(manifest.sources.styles, join(work, "styles"));
-    const localesTree = await download(manifest.sources.locales, join(work, "locales"));
-    const styles = readStyles(stylesTree);
-    const { locales, primary } = readLocales(localesTree);
-    const renames = JSON.parse(checkedFile(join(stylesTree, "renamed-styles.json")).toString("utf8"));
+    const original = await read(manifest.sources, join(work, "pinned"));
+    const recordPath = join(vendor, "csl-bundle.json");
+    const { bundle: binary, releases: previous, ...pins } = JSON.parse(readFileSync(recordPath, "utf8"));
+    deepStrictEqual(original.pins, pins);
+    if (update) {
+      for (const name of ["styles", "locales"]) Object.assign(manifest.sources[name], newestTag(manifest.sources[name].repo));
+    }
+    const next = update ? await read(manifest.sources, join(work, "new")) : original;
+    if (update) {
+      changes(new Map(original.files), new Map(next.files));
+      for (const map of ["renames", "primary"]) changes(new Map(Object.entries(original[map])), new Map(Object.entries(next[map])));
+    }
+    const { styles, locales, renames, primary } = next;
     const releases = Object.fromEntries(["styles", "locales"].map((name) => {
       const { repo, tag, commit } = manifest.sources[name];
       return [name, { repo, tag, commit }];
@@ -242,17 +272,11 @@ async function main() {
     const record = {
       releases,
       bundle: { path: "csl-bundle.bin", bytes: bundle.length, sha256: sha256(bundle) },
-      renames,
-      primary,
-      files: Object.fromEntries([...styles, ...locales].map(({ path, bytes }) => [path, sha256(bytes)]).sort(([a], [b]) => (a < b ? -1 : 1))),
+      ...next.pins,
     };
-    const recordPath = join(vendor, "csl-bundle.json");
     if (!update) {
-      const pinned = JSON.parse(readFileSync(recordPath, "utf8"));
-      for (const part of ["files", "renames", "primary"]) {
-        // A manifest older than a part's record has nothing to compare it with.
-        if (part in pinned && JSON.stringify(pinned[part]) !== JSON.stringify(record[part])) throw new Error(`the pinned release's ${part} no longer match csl-bundle.json`);
-      }
+      deepStrictEqual(releases, previous);
+      deepStrictEqual(record.bundle, binary);
     }
     writeFileSync(join(vendor, "csl-bundle.bin"), bundle);
     writeFileSync(recordPath, `${JSON.stringify(record, null, 1)}\n`);

@@ -265,7 +265,7 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
                 citations = result.get("citations", [])
                 return (result.get("document") == document.name and result.get("finding")
                         and [a["id"] for a in actions] == ["home-check-document", "home-open-document",
-                                                          "home-reveal-file", "reply-compare", "home-fix-rename"]
+                                                          "home-reveal-file", "reply-title", "home-fix-rename"]
                         and all(a["enabled"] and a["name"] and a["help"] for a in actions)
                         and [row.splitlines()[0] for row in citations] == ["atlas2026, 12", "clouds2025, 12", f"clouds2052, {page}"])
 

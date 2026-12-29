@@ -34,6 +34,8 @@ final class EngineClient: @unchecked Sendable {
     private let subscribes: Bool
     private var socket: EngineChannel?
     private var linkGeneration: UInt64 = 0
+    /// The link that holds the open picker. Another link knows nothing of it.
+    private var pickerLink: UInt64?
     /// Whether this link was asked for its changes. A link is asked once.
     private var subscribed = false
     private typealias SettingsChanges = AsyncThrowingStream<Void, Error>
@@ -189,6 +191,7 @@ final class EngineClient: @unchecked Sendable {
             let link = try self.connect(restoring: false)
             try self.subscribe(on: link)
             let opened = try self.exchange(LibraryOpenMethod.self, request, on: link)
+            self.pickerLink = self.linkGeneration
             self.observe(opened)
             return opened
         }
@@ -197,7 +200,7 @@ final class EngineClient: @unchecked Sendable {
     func pickerInput<M: PickerRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws
         where M.Parameters: Sendable {
         try await onQueue(cancellable: false) {
-            guard let socket = self.socket else { throw LinkError.changed }
+            guard let socket = self.socket, self.pickerLink == self.linkGeneration else { throw LinkError.changed }
             _ = try self.exchange(M.self, request, on: socket)
         }
     }

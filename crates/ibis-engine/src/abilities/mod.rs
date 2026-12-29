@@ -80,13 +80,84 @@ pub(crate) struct Quotation {
     pub confirm: Option<String>,
 }
 
+/// Checks that work only on two files the person chose.
+pub fn file_checks() -> impl Iterator<Item = &'static Ability> {
+    ALL.iter().copied().filter(|ability| ability.file_types().is_some())
+}
+
+type FileCheck = fn(&Path, &Path, Language, &Cancellation) -> Result<(serde_json::Value, String, bool), EngineError>;
+
 /// What it does when it is asked.
 pub(crate) enum Run {
     /// Reads, then lists something or plans a change.
     Plan(fn(&Known) -> Result<Checked<Answer>, EngineError>),
+    /// An option of an existing check. The window keeps its files with the offer.
+    #[allow(dead_code, reason = "any review folder may be removed")]
+    Review {
+        offers: fn(&Draft) -> Result<Vec<AbilityRequest>, EngineError>,
+        run: fn(&crate::home::Work, AbilityRequest) -> Result<ibis_core::contract::home::HomeResult, String>,
+    },
+    /// Read two local files before opening any library. Never entered by RPC.
+    #[allow(dead_code, reason = "any file comparison can be removed")]
+    WithFile {
+        extensions: &'static [&'static str],
+        local: FileCheck,
+        run: fn(
+            &crate::home::Work,
+            &Path,
+            &Path,
+            &Cancellation,
+        ) -> Result<ibis_core::contract::home::HomeResult, String>,
+    },
+    /// A window report on the whole library it offered to check.
+    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
+    LibraryReport {
+        status: fn(&crate::home::Work, Option<&crate::settings::LibrarySetting>) -> String,
+        run: fn(
+            &crate::home::Work,
+            &crate::settings::LibrarySetting,
+            &crate::home::Displayed,
+        ) -> Result<ibis_core::contract::home::HomeResult, String>,
+    },
     /// Sends a prepared pack to a service, after a person's yes. AI apps never get it.
     #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
     Send(&'static sending::Sends),
+}
+
+/// What a checked document can offer without reading it a second time.
+#[allow(dead_code, reason = "each review may be removed")]
+pub(crate) struct Draft<'a> {
+    engine: &'a Engine,
+    path: &'a Path,
+    set: Option<&'a Path>,
+    check: &'a crate::service::DocumentCheck,
+    cancel: &'a Cancellation,
+}
+
+pub(crate) fn reviews(
+    engine: &Engine,
+    path: &Path,
+    set: Option<&Path>,
+    check: &crate::service::DocumentCheck,
+    cancel: &Cancellation,
+) -> Result<Vec<AbilityRequest>, EngineError> {
+    let draft = Draft {
+        engine,
+        path,
+        set,
+        check,
+        cancel,
+    };
+    let mut reviews = Vec::new();
+    for ability in ALL {
+        if let Run::Review { offers, .. } = ability.run {
+            for mut request in offers(&draft)? {
+                request.document = Some(path.to_owned());
+                reviews.push(request);
+            }
+        }
+    }
+    Ok(reviews)
 }
 
 /// Every ability that sends a pack.
@@ -97,6 +168,8 @@ pub(crate) fn sends() -> impl Iterator<Item = &'static sending::Sends> {
 /// What a person or an app names when they start an ability.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Takes {
+    /// The library named by a window offer.
+    Library,
     /// One project's `.bib`.
     Project,
     /// References from the open libraries.
@@ -105,6 +178,8 @@ pub enum Takes {
     Pack,
     /// One document, read and never changed. The window offers it once the document is checked.
     Document,
+    /// A local file chosen beside that document.
+    SecondFile,
     /// A public web link. Only an explicit request can publish a copy.
     Link,
     /// A DOI and private words, from stdin or held behind a window offer.
@@ -221,6 +296,7 @@ impl Report {
 
 /// A change an ability would make.
 pub(crate) struct Plan {
+    pub undo: crate::logbook::Undo,
     pub title: String,
     pub notices: Vec<String>,
     /// Empty when there is nothing to do.
@@ -348,9 +424,37 @@ pub fn find(id: &str) -> Option<&'static Ability> {
 }
 
 impl Ability {
+    pub(crate) fn file_types(&self) -> Option<&'static [&'static str]> {
+        match self.run {
+            Run::WithFile { extensions, .. } => Some(extensions),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn accepts_file(&self, file: &Path) -> bool {
+        self.file_types().is_some_and(|extensions| {
+            file.extension()
+                .is_some_and(|ext| extensions.iter().any(|name| ext.eq_ignore_ascii_case(name)))
+        })
+    }
+
+    /// Run locally, before opening a library or contacting the daemon.
+    pub fn check_files(
+        &self,
+        document: &Path,
+        second: &Path,
+        language: Language,
+        cancel: &Cancellation,
+    ) -> Result<(serde_json::Value, String, bool), EngineError> {
+        let Run::WithFile { local, .. } = self.run else {
+            return Err(ErrorCode::BadInput.into());
+        };
+        local(document, second, language, cancel)
+    }
+
     pub fn sends(&self) -> Option<&'static sending::Sends> {
         match self.run {
-            Run::Plan(_) => None,
+            Run::Plan(_) | Run::Review { .. } | Run::WithFile { .. } | Run::LibraryReport { .. } => None,
             Run::Send(sends) => Some(sends),
         }
     }
@@ -361,7 +465,10 @@ impl Ability {
         if self.takes.contains(&Takes::Link) {
             names.extend(["help", "running"].map(str::to_owned));
         }
-        if self.takes.contains(&Takes::Document) {
+        if self.file_types().is_some() {
+            names.push("choose".into());
+        }
+        if self.takes.contains(&Takes::Document) || self.takes.contains(&Takes::Library) {
             names.push("help".into());
         }
         if !self.asks.is_empty() {
@@ -393,6 +500,15 @@ impl Ability {
 type Told = Option<(String, bool)>;
 
 impl Engine {
+    pub(crate) fn library_print(&self) -> Option<Fingerprint> {
+        let libraries = self.libraries().ok()?.libraries;
+        let ids: Vec<_> = libraries.into_iter().map(|info| info.id).collect();
+        if ids.is_empty() {
+            return None;
+        }
+        fingerprint(&ids).ok()
+    }
+
     /// Keep the private input in this process. Only the result goes back to the command.
     pub fn check_quotation(
         &self,
@@ -434,6 +550,7 @@ impl Engine {
 
     /// Run an ability for a person. A change is only shown, until the request
     /// brings back the `yes` of what was shown.
+    #[cfg(test)]
     pub(crate) fn ability(
         &self,
         request: &AbilityRequest,
@@ -628,6 +745,12 @@ fn an_ability_keeps_everything_about_it_in_its_folder() {
             "{} is also a method",
             ability.id
         );
+        if ability.file_types().is_some() {
+            assert_eq!(ability.takes, [Takes::Document, Takes::SecondFile]);
+            assert_eq!(ability.reads, Reads::Nothing);
+            assert_eq!(ability.online, Online::Never);
+            assert!(ability.for_apps.is_none());
+        }
         if ability.lookup.is_some() {
             assert_eq!(ability.takes, [Takes::Link]);
             assert_eq!(ability.reads, Reads::Nothing);
@@ -641,7 +764,7 @@ fn an_ability_keeps_everything_about_it_in_its_folder() {
                 || !ability
                     .takes
                     .iter()
-                    .any(|what| matches!(what, Takes::Document | Takes::Quotation)),
+                    .any(|what| matches!(what, Takes::Document | Takes::Quotation | Takes::Library)),
             "{} would give an app a file",
             ability.id
         );

@@ -115,7 +115,8 @@ impl Engine {
                 None => Ok(shown),
             };
         }
-        let change = Change::by_person(action, plan.title, plan.steps)?;
+        let mut change = Change::by_person(action, plan.title, plan.steps)?;
+        change.undo = plan.undo;
         match yes {
             None => shown.yes = Some(change.yes),
             Some(yes) if *yes == change.yes => {

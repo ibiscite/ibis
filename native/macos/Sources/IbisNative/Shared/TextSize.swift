@@ -42,26 +42,17 @@ struct PickerScale {
     var searchFont: NSFont { .systemFont(ofSize: (bodyPoints * 1.4).rounded()) }
     var tightSpacing: CGFloat { points(DesignTokens.gapTight) }
     var spacing: CGFloat { points(DesignTokens.gapRelated) }
-    var columnGap: CGFloat { points(DesignTokens.gapGroup) }
     /// From the icon column to the text beside it: rows, cards and the search field.
     var iconGap: CGFloat { points(DesignTokens.gapGroup) }
     /// The icon column's leading edge, and the action column's trailing edge.
     var inset: CGFloat { points(DesignTokens.gapSection) }
     /// The leading icon column and the trailing action column are this wide.
     var iconWidth: CGFloat { points(MacLayout.iconWidth) }
-    /// A row's or card's fill sits this far inside the panel.
-    var rowInset: CGFloat { spacing }
     /// The one card and row shape: rows' fills, cards, the citation shelf, Peek and the sample page.
     var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: DesignTokens.radiusCard, style: .continuous) }
-    /// A surface inside a card's content inset uses the next smaller radius.
-    var innerCardShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: DesignTokens.radiusControl, style: .continuous)
-    }
     /// The text column: the search text, row titles, card words and the citation start here.
     var titleInset: CGFloat { inset + iconWidth + iconGap }
     var popoverWidth: CGFloat { points(MacLayout.popoverWidth) }
-    /// The format chooser's list and preview: about three quarters as tall as the popover is wide.
-    var formatChooserHeight: CGFloat { popoverWidth * 0.76 }
     /// The smallest a key cap is, so single keys read as one size.
     var keyMinWidth: CGFloat { iconWidth - spacing }
 

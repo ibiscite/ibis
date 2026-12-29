@@ -341,7 +341,7 @@ public sealed partial class PickerWindow : Window
             }
             SetAppearance(opened.Appearance);
             SetAccent(opened.Accent);
-            ApplyLook(opened.TextSize, opened.Density);
+            ApplyLook(opened.Density);
             ShowSearchMark(opened.SearchIcon);
             showItemType = opened.ShowItemType;
             Opened(client, opened.Revision);

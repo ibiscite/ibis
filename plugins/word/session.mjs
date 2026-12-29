@@ -246,14 +246,22 @@ export function pickerSession(opening, call, unavailable, { follow }) {
         } else if (task.task === "reload") {
           // Continue the draft on this connection. Typing during the
           // refresh is replayed once, against the new opening.
+          const before = view.query?.();
           link.reloading = true;
-          const result = await send(link,"library/open",{...opening(),reload:true,resume:true,summoned:false});
-          if (link !== connection) return;
-          Object.assign(link, {opening:result.revision, number:-1, typed:0, set:undefined, latest:undefined, reloading:false});
-          view.opened?.(result);
+          try {
+            const result = await send(link,"library/open",{...opening(),reload:true,resume:true,summoned:false});
+            if (link !== connection) return;
+            Object.assign(link, {opening:result.revision, number:-1, typed:0, set:undefined, latest:undefined});
+            view.opened?.(result);
+            outcome = {outcome:"done"};
+          } catch (error) {
+            if (link !== connection) return;
+            view.failed(error);
+          } finally {
+            link.reloading = false;
+          }
           const text = view.query?.();
-          if (text) await type(text);
-          outcome = {outcome:"done"};
+          if (outcome.outcome === "done" ? text : text !== before) await type(text);
         }
         try {
           await send(link, "picker/done", { id, outcome });

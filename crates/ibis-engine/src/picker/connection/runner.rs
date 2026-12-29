@@ -1520,10 +1520,9 @@ impl Connection<'_> {
             && !self.memory_only_draft
             && opening.restore
             && history.enabled(&self.settings)
-            && let Some((draft, age, unknown, previous)) = self.drafts.unsent(
-                self.citing.as_ref(),
-                &crate::delivered::Deliveries::beside(&self.settings),
-            )
+            && let Some((draft, age, unknown, previous)) = self
+                .drafts
+                .unsent(self.citing.as_ref(), &crate::logbook::Logbook::beside(&self.settings))
         {
             session.step(Input::Restore(draft));
             resumed = Some((age, previous));
@@ -2254,7 +2253,7 @@ impl Connection<'_> {
                 } => DeliveryEffect::Stopped {},
                 other => other,
             };
-            let record = crate::delivered::Deliveries::beside(&self.settings).finish(&done.id, effect);
+            let record = crate::logbook::Logbook::beside(&self.settings).finish(&done.id, effect);
             let receipt = delivery::receipt(
                 crate::SYSTEM,
                 delivery::ReceiptFacts {

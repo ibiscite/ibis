@@ -240,9 +240,8 @@ pub fn readable(text: &str) -> (Cow<'_, str>, Vec<usize>) {
     (Cow::Owned(kept), lines)
 }
 
-/// Entries that lack nothing but a citation key, so the reader skips them: the
-/// line each starts on, and where in the text a key goes, with what follows it.
-fn keyless(text: &str) -> Vec<(usize, usize, &'static str)> {
+/// Each missing key's insertion point and the separator to put after it.
+fn keyless(text: &str) -> Vec<(usize, &'static str)> {
     let blocks = split_blocks(text).0;
     blocks
         .iter()
@@ -255,7 +254,7 @@ fn keyless(text: &str) -> Vec<(usize, usize, &'static str)> {
                 true => (blank, ""),
                 false => (0, ","),
             };
-            (block.line, start + at, after)
+            (start + at, after)
         })
         .collect()
 }
@@ -265,7 +264,7 @@ fn keyless(text: &str) -> Vec<(usize, usize, &'static str)> {
 pub fn with_keys(text: &str, mut name: impl FnMut(usize) -> String) -> String {
     let mut out = String::with_capacity(text.len());
     let mut done = 0;
-    for (index, (_, at, after)) in keyless(text).into_iter().enumerate() {
+    for (index, (at, after)) in keyless(text).into_iter().enumerate() {
         out.push_str(&text[done..at]);
         out.push_str(&name(index));
         out.push_str(after);
@@ -273,11 +272,6 @@ pub fn with_keys(text: &str, mut name: impl FnMut(usize) -> String) -> String {
     }
     out.push_str(&text[done..]);
     out
-}
-
-/// The lines of the entries [`with_keys`] gives a key.
-pub fn keyless_lines(text: &str) -> Vec<usize> {
-    keyless(text).into_iter().map(|(line, ..)| line).collect()
 }
 
 /// Everything wrong with a file that can be told from its text alone.

@@ -5,6 +5,8 @@
 //! [`site`] reads which website is in front in a browser, as its site name.
 
 pub mod language;
+// GTK handles delivery and shares only the clipboard checks.
+#[cfg_attr(all(target_os = "linux", not(test)), path = "paste/clipboard.rs")]
 pub mod paste;
 #[cfg(target_os = "linux")]
 pub mod shortcut_portal;

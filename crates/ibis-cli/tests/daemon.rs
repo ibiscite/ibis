@@ -1291,10 +1291,10 @@ impl ProjectPicker {
 
     /// The references waiting on disk for their `.bib`.
     fn rows(&self) -> Vec<Value> {
-        let file = self.home.config().join(PICKER_PROFILE).join("cited-references.json");
-        let saved = std::fs::read(file).unwrap_or_else(|_| br#"{"entries":[]}"#.to_vec());
+        let file = self.home.config().join(PICKER_PROFILE).join("logbook/deliveries");
+        let saved = std::fs::read(file).unwrap_or_else(|_| br#"{"rows":[]}"#.to_vec());
         let mut saved: Value = serde_json::from_slice(&saved).unwrap();
-        serde_json::from_value(saved["entries"].take()).unwrap()
+        serde_json::from_value(saved["rows"].take()).unwrap()
     }
 
     /// The file holds everything cited. Undo is only offered for a last, single citation.
@@ -1686,6 +1686,20 @@ fn undo_takes_back_only_what_its_own_project_added() {
     );
 }
 
+#[test]
+fn a_project_append_still_offers_the_same_undo_after_restart() {
+    let mut picker = ProjectPicker::new("% Invented\n", LANTERN, false);
+    assert!(picker.cite().is_object());
+    picker.answer("copied");
+    let undo = picker.additions(|news| news["undo"].is_object())["undo"].clone();
+    picker.crash(false);
+    assert_eq!(picker.news.as_ref().unwrap()["undo"], undo);
+    let request = json!({"undo":undo["change"],"language":"en-US"});
+    let undone = picker.engine.call(shell_action(ActionId::ProjectUndo), request);
+    assert_eq!(undone["undone"], true, "{undone}");
+    assert_eq!(picker.close(), "% Invented\n");
+}
+
 /// Two projects, or two documents, can rest on one entry: Undo for the first
 /// citation would take it from the second.
 #[test]
@@ -1697,6 +1711,9 @@ fn citing_again_from_the_same_file_ends_the_undo_of_the_reference_it_added() {
     assert!(picker.cite().is_object());
     picker.answer("copied");
     picker.additions(|news| news["undo"].is_null());
+    picker.engine.call("settings/read", json!({"operation":"read"}));
+    picker.crash(false);
+    assert!(picker.news.as_ref().unwrap()["undo"].is_null());
     let request = json!({"undo":undo["change"],"language":"en-US"});
     let undone = picker.engine.call(shell_action(ActionId::ProjectUndo), request);
     assert_eq!(undone["undone"], false, "{undone}");

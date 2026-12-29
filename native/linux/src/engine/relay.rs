@@ -544,8 +544,7 @@ mod tests {
         assert!(pipe.is_empty());
     }
 
-    #[test]
-    fn a_stopped_child_times_out_and_reaps() {
+    fn stopped_child() -> (Arc<Relay>, Channel) {
         let child = Command::new("sleep")
             .arg("60")
             .stdin(Stdio::piped())
@@ -558,6 +557,12 @@ mod tests {
             relay: relay.clone(),
             number: 1,
         };
+        (relay, channel)
+    }
+
+    #[test]
+    fn a_stopped_child_times_out_and_reaps() {
+        let (relay, channel) = stopped_child();
         let until = Instant::now() + Duration::from_millis(50);
         let error = channel
             .turn(Some(1), json!({"data":"x".repeat(512 * 1024)}), until)
@@ -570,18 +575,7 @@ mod tests {
 
     #[test]
     fn cancelling_a_channel_unblocks_its_incomplete_pipe_write() {
-        let child = Command::new("sleep")
-            .arg("60")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let relay = Relay::start(child).unwrap();
-        lock(&relay.router).channels.insert(1, Route::default());
-        let channel = Channel {
-            relay: relay.clone(),
-            number: 1,
-        };
+        let (relay, channel) = stopped_child();
         let until = Instant::now() + Duration::from_secs(5);
         std::thread::scope(|scope| {
             let request = scope.spawn(|| channel.turn(Some(1), json!({"data":"x".repeat(512 * 1024)}), until));

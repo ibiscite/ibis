@@ -1,12 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
-export const sharedModules = ["platform", "keys", "icon-art"];
+export const sharedModules = ["keys", "icon-art"];
 
-/** Keep the desktop modules' relative imports resolvable in the public build. */
 export async function sharedSource(name) {
-  return stripTypeScriptTypes(await readFile(new URL(`./shared/${name}.ts`, import.meta.url), "utf8"))
-    .replaceAll(/from "(\.\/[\w-]+)"/g, 'from "$1.js"');
+  return stripTypeScriptTypes(await readFile(new URL(`./shared/${name}.ts`, import.meta.url), "utf8"));
 }
 
 export async function sharedArt() {
@@ -15,7 +13,5 @@ export async function sharedArt() {
 
 /** Load the same key module at build time, without writing generated files. */
 export async function sharedKeys() {
-  const url = source => `data:text/javascript,${encodeURIComponent(source)}`;
-  const platform = url(await sharedSource("platform"));
-  return import(url((await sharedSource("keys")).replace('"./platform.js"', JSON.stringify(platform))));
+  return import(`data:text/javascript,${encodeURIComponent(await sharedSource("keys"))}`);
 }

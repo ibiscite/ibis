@@ -1,7 +1,7 @@
 //! The Ibis window's local shell contract. A job belongs to the connection
 //! that starts it. Scoped job events carry progress and the final result.
 
-use super::ability::{AbilityOffer, ShownRows};
+use super::ability::AbilityOffer;
 use super::change::ChangeSet;
 use super::{Fingerprint, ItemRef, Language, LibraryId, Place};
 use schemars::JsonSchema;
@@ -201,10 +201,6 @@ pub enum HomeWork {
     RecheckDocument {
         path: String,
     },
-    CompareReply {
-        path: String,
-        reply: String,
-    },
     /// The local check for the Mac's Shortcuts, with only the libraries granted to it.
     CheckDocumentForShortcut {
         path: String,
@@ -264,7 +260,7 @@ pub enum HomeWork {
         offer: HomeOffer,
         destination: String,
     },
-    /// Carry out one offered `HomeTarget::Run`.
+    /// Carry out one offered `HomeTarget::Run` or `HomeTarget::LibraryReport`.
     Offered {
         offer: HomeOffer,
     },
@@ -273,9 +269,6 @@ pub enum HomeWork {
         offer: HomeOffer,
         values: Vec<RecordValue>,
     },
-    /// Check every DOI and ISBN of the open library, ask ORCID for fuller
-    /// names and Unpaywall for free copies, as far as each is switched on.
-    CheckLibrary {},
     /// Reopen the selected library on a cancellable worker and run one ability on it.
     Ability {
         id: String,
@@ -287,7 +280,8 @@ pub enum HomeWork {
     },
     /// Answer the card on screen.
     Card {
-        /// The card the person saw.
+        /// The exact revision for a press. For an edit, the first revision
+        /// of the card (base), so another edit can arrive during a redraw.
         revision: u64,
         act: CardAct,
         /// What was typed on it and not sent yet.
@@ -464,14 +458,16 @@ pub struct HomeJobState {
     /// and retained even if the check fails or is cancelled.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opened_document: Option<HomeDocument>,
+    /// While running, a card here can still answer edits. Its presses wait.
     pub result: Option<HomeResult>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum HomeResult {
-    Rows {
-        rows: ShownRows,
+    /// A card beside the Library list.
+    Page {
+        card: Box<HomeCard>,
     },
     Share {
         share: HomeShare,
@@ -839,6 +835,8 @@ pub struct RecordWords {
 /// draws it once for every kind. A report can keep its card while a sheet opens.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeCard {
+    /// Stable while these are the same decisions, including during preparation.
+    pub base: u64,
     pub revision: u64,
     pub heading: String,
     /// Read it out when the card arrives.
@@ -859,6 +857,8 @@ pub struct CardRow {
     pub heading: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tick: Option<CardTick>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<CardChoice>,
     /// The name of the tick, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -878,6 +878,12 @@ pub struct CardRow {
 pub struct CardTick {
     pub on: bool,
     pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CardChoice {
+    pub options: Vec<String>,
+    pub selected: usize,
 }
 
 /// One line to type. Its text goes along with the next answer, as [`CardTyped`].
@@ -911,6 +917,9 @@ pub enum CardRole {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CardButton {
     pub role: CardRole,
+    /// When the answer is lost, close the review and say this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lost: Option<String>,
     pub label: String,
     pub enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -927,9 +936,24 @@ pub enum CardAsk {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "act", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum CardAct {
-    Set { row: String, on: bool },
-    Open { row: String },
-    Press { button: CardRole, file: Option<String> },
+    Choose {
+        row: String,
+        option: usize,
+    },
+    /// Returning from a link can mean new rows.
+    Refresh {},
+    Set {
+        row: String,
+        on: bool,
+    },
+    Open {
+        row: String,
+        open: bool,
+    },
+    Press {
+        button: CardRole,
+        file: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1173,15 +1197,20 @@ pub enum HomeTarget {
     CheckDocument {
         path: String,
     },
-    CompareReply {
+    /// Choose one local file and answer the selection's offer with a single `file` value.
+    WithFile {
+        offer: HomeOffer,
         path: String,
         extensions: Vec<String>,
     },
-    CopyReply {
+    CopyText {
         text: String,
         message: String,
     },
-    CheckLibrary {},
+    /// Run a report on the library in this overview.
+    LibraryReport {
+        offer: HomeOffer,
+    },
     /// Choose one file for ReadMerge.
     Merge {
         extensions: Vec<String>,

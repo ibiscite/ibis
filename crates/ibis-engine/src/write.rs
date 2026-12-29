@@ -7,7 +7,6 @@ pub mod bibtools;
 pub(crate) mod carry;
 
 mod citation_keys;
-mod edit;
 pub(crate) mod files;
 mod folder;
 mod key;
@@ -26,8 +25,8 @@ pub use zotero::{CollectionReceipt, CollectionReport, Route};
 #[cfg(test)]
 pub(crate) use zotero::{allow_in_zotero, serve_zotero};
 
+pub use ai::Edit;
 pub(crate) use ai::{authorize_zotero, state as review_state, state_with_pending};
-pub use edit::Edit;
 pub(crate) use folder::csl as pdf_fields;
 pub use folder::{KEEP_BATCH, Kept};
 pub use ibis_core::contract::write::{
@@ -187,7 +186,7 @@ impl Destination {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
-pub enum Status {
+pub enum ReviewState {
     Pending,
     Writing,
     Applied,
@@ -214,7 +213,7 @@ impl Unverified {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum Receipt {
+pub enum AddedTo {
     Bibtex {
         key: String,
         /// The PDF saved with it, from the library's folder.
@@ -231,7 +230,7 @@ pub enum Receipt {
     },
 }
 
-impl Receipt {
+impl AddedTo {
     pub fn bibtex_key(&self) -> Option<&str> {
         match self {
             Self::Bibtex { key, .. } => Some(key),
@@ -240,9 +239,10 @@ impl Receipt {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Proposal {
+/// A question as the CLI or a review reads it, with the outcome drawn
+/// from the logbook. It is never written back as a record.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct ReferenceRequest {
     pub ibis_proposal: u32,
     /// The exact outgoing entry. Only the person's question shows it.
     #[serde(skip)]
@@ -256,13 +256,13 @@ pub struct Proposal {
     pub edit: Option<Edit>,
     pub preferred_key: Option<String>,
     pub unverified: Option<Unverified>,
-    pub status: Status,
+    pub status: ReviewState,
     pub decided_ms: Option<u64>,
-    pub receipt: Option<Receipt>,
+    pub receipt: Option<AddedTo>,
     pub notified: bool,
 }
 
-impl Proposal {
+impl ReferenceRequest {
     /// An addition the person asked for: journaled, never marked as an AI's.
     pub(crate) fn by_person(target: Destination, fields: Map<String, Value>) -> Self {
         Self {
@@ -276,7 +276,7 @@ impl Proposal {
             edit: None,
             preferred_key: None,
             unverified: None,
-            status: Status::Pending,
+            status: ReviewState::Pending,
             decided_ms: None,
             receipt: None,
             notified: true,
@@ -291,11 +291,11 @@ impl Proposal {
             Destination::Zotero { .. } => WriteTarget::Zotero,
         };
         let status = match self.status {
-            Status::Pending => return None,
-            Status::Writing => WriteStatus::Unknown,
-            Status::Applied | Status::Kept => WriteStatus::Committed,
-            Status::Rejected => WriteStatus::Refused,
-            Status::Undone => WriteStatus::Undone,
+            ReviewState::Pending => return None,
+            ReviewState::Writing => WriteStatus::Unknown,
+            ReviewState::Applied | ReviewState::Kept => WriteStatus::Committed,
+            ReviewState::Rejected => WriteStatus::Refused,
+            ReviewState::Undone => WriteStatus::Undone,
         };
         Some(WriteOutcome {
             operation: self.id.clone(),
@@ -309,27 +309,28 @@ impl Proposal {
     /// Whether a try to send it to Zotero broke off, so nobody knows if it came.
     /// Its receipt then holds the key it was sent under.
     fn broke_off(&self) -> bool {
-        matches!(self.status, Status::Pending | Status::Writing) && matches!(self.receipt, Some(Receipt::Zotero { .. }))
+        matches!(self.status, ReviewState::Pending | ReviewState::Writing)
+            && matches!(self.receipt, Some(AddedTo::Zotero { .. }))
     }
 
     /// Whether what it changed can be taken back, as far as the journal knows.
     fn can_undo(&self) -> bool {
         match &self.receipt {
-            Some(Receipt::Bibtex { change, .. }) => self.edit.is_none() && change.is_some(),
-            Some(Receipt::Zotero { .. }) => true,
+            Some(AddedTo::Bibtex { change, .. }) => self.edit.is_none() && change.is_some(),
+            Some(AddedTo::Zotero { .. }) => true,
             None => matches!(self.target, Destination::Zotero { .. }),
         }
     }
 
     /// The change to the library's file, while that can be taken back.
-    fn change(&self) -> Option<&Fingerprint> {
+    pub(crate) fn change(&self) -> Option<&Fingerprint> {
         match &self.receipt {
-            Some(Receipt::Bibtex { change, .. }) => change.as_ref(),
+            Some(AddedTo::Bibtex { change, .. }) => change.as_ref(),
             _ => None,
         }
     }
 
-    fn question(&self) -> Fingerprint {
+    pub(crate) fn question(&self) -> Fingerprint {
         Fingerprint::of_bytes(self.id.as_bytes())
     }
 
@@ -339,17 +340,17 @@ impl Proposal {
     }
 
     fn changed(&mut self, made: &Fingerprint) {
-        if let Some(Receipt::Bibtex { change, .. }) = &mut self.receipt {
+        if let Some(AddedTo::Bibtex { change, .. }) = &mut self.receipt {
             *change = Some(made.clone());
         }
     }
 
     /// Its status once it is in the library: what an app added is looked at.
-    fn written(&self) -> Status {
+    fn written(&self) -> ReviewState {
         if self.source.is_some() {
-            Status::Applied
+            ReviewState::Applied
         } else {
-            Status::Kept
+            ReviewState::Kept
         }
     }
 
@@ -358,9 +359,9 @@ impl Proposal {
     fn unwritten(&mut self) {
         self.receipt = None;
         self.status = if self.source.is_some() {
-            Status::Pending
+            ReviewState::Pending
         } else {
-            Status::Rejected
+            ReviewState::Rejected
         };
     }
 
@@ -619,9 +620,9 @@ impl Engine {
     pub(super) fn submit_add(
         &self,
         settings_path: &Path,
-        proposal: Proposal,
+        proposal: ReferenceRequest,
         cancel: &Cancellation,
-    ) -> Result<Proposal, WriteError> {
+    ) -> Result<ReferenceRequest, WriteError> {
         match self.add(settings_path, proposal, Review::None, None, cancel)? {
             AddOutcome::Added { proposal, .. } => Ok(*proposal),
             AddOutcome::Existing(_) | AddOutcome::Preview(_) => Err(WriteProblem::AlreadyInLibrary.into()),
@@ -771,7 +772,7 @@ pub(crate) enum AddOutcome {
     Existing(Box<Record>),
     /// Journaled, and written unless it waits for the person.
     Added {
-        proposal: Box<Proposal>,
+        proposal: Box<ReferenceRequest>,
         /// The new entry as the library reads it, when already known.
         record: Option<Box<Record>>,
         /// Whether the PDF was stored with it, when there was one.
@@ -834,7 +835,7 @@ impl Plan {
     }
 
     /// What a broken-off try kept for this addition: [`zotero::Plan::untaken`].
-    fn untaken(&self, tried: Option<Receipt>) -> Result<Option<Receipt>, WriteError> {
+    fn untaken(&self, tried: Option<AddedTo>) -> Result<Option<AddedTo>, WriteError> {
         match (self, tried) {
             (Plan::Zotero { client, plan }, Some(tried)) => plan.untaken(client, tried),
             _ => Ok(None),
@@ -842,7 +843,7 @@ impl Plan {
     }
 
     /// Refuse to add once more what `earlier` added and Zotero has unchanged.
-    fn refuse_again(&self, earlier: Option<&Receipt>) -> Result<(), WriteError> {
+    fn refuse_again(&self, earlier: Option<&AddedTo>) -> Result<(), WriteError> {
         let (Plan::Zotero { client, plan }, Some(earlier)) = (self, earlier) else {
             return Ok(());
         };
@@ -869,8 +870,8 @@ impl Plan {
 
 fn permit_commit<T>(
     path: &Path,
-    proposal: &Proposal,
-    apply: impl FnOnce(&Proposal) -> Result<T, WriteError>,
+    proposal: &ReferenceRequest,
+    apply: impl FnOnce(&ReferenceRequest) -> Result<T, WriteError>,
 ) -> Result<T, WriteError> {
     if let Some(source) = &proposal.source {
         return settings::with_delivery_settings(path, |saved| {

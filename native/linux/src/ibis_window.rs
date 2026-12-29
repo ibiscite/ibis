@@ -306,7 +306,6 @@ fn document_check(work: &HomeWork) -> bool {
         HomeWork::OpenDocument { .. }
             | HomeWork::CheckDocument { .. }
             | HomeWork::RecheckDocument { .. }
-            | HomeWork::CompareReply { .. }
             | HomeWork::CheckDocumentForShortcut { .. }
             | HomeWork::UndoRename { .. }
     )
@@ -841,7 +840,7 @@ impl Home {
         if let Some(check) = library
             .actions
             .iter()
-            .find(|action| matches!(action.target, HomeTarget::CheckLibrary {}))
+            .find(|action| matches!(action.target, HomeTarget::LibraryReport { .. }))
             .cloned()
         {
             drop(overview);
@@ -986,9 +985,6 @@ impl Home {
     }
 
     fn toast_message(self: &Rc<Self>, text: &str, offer: Option<(&str, Run)>, seconds: u32) {
-        if seconds > 0 && self.warning.borrow().is_some() {
-            return;
-        }
         let toast = adw::Toast::builder()
             .title(text)
             .use_markup(false)
@@ -1004,6 +1000,7 @@ impl Home {
             });
         }
         // A newer result replaces an older one instead of waiting behind it.
+        self.warning.take();
         self.toast.dismiss_all();
         if seconds == 0 {
             self.warning.replace(Some(toast.clone()));
@@ -1104,7 +1101,6 @@ impl Home {
         let uses_library = match &work {
             HomeWork::LibraryChange { .. }
             | HomeWork::Card { .. }
-            | HomeWork::CheckLibrary {}
             | HomeWork::SaveRevision { .. }
             | HomeWork::Ability { .. }
             | HomeWork::ExportReferences { .. }
@@ -1139,7 +1135,7 @@ impl Home {
             HomeWork::PrepareShare { .. } | HomeWork::AcknowledgeShare { .. } | HomeWork::Send { .. }
         );
         // Like a refresh, a check reads the library. Keep the list and Add menu usable.
-        if matches!(work, HomeWork::CheckLibrary {}) {
+        if destination == HomeSection::Library && matches!(work, HomeWork::Offered { .. }) {
             self.library.reading.set(true);
             self.overview_stale.set(true);
         }
@@ -1182,13 +1178,14 @@ impl Home {
                 return;
             }
             match answer {
+                Ok(_) if home.preparing_card() && !home.library.saves.borrow().is_empty() => home.end(destination),
                 Ok(state) => home.complete(state, work, destination),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => {
                     if document_check(&work) {
                         home.clear_document_report();
                     }
-                    let message = problem(&error);
+                    let message = home.lost_card(&work).unwrap_or_else(|| problem(&error));
                     if for_sheet(&work) {
                         home.share_ready(Err(message), destination);
                     } else if matches!(work, HomeWork::Send { .. }) {
@@ -1228,6 +1225,7 @@ impl Home {
                 return Ok(job);
             }
             let id = job.id;
+            self.card_progress(&job);
             self.job.replace(Some(job.clone()));
             self.show_busy();
             'waiting: loop {
@@ -1508,7 +1506,12 @@ impl Home {
                 self.library.stale.set(true);
                 self.overview_stale.set(true);
             }
-            HomeResult::Rows { rows } => self.show_rows(rows),
+            HomeResult::Page { card } => {
+                if matches!(work, HomeWork::Ability { .. }) || self.library.pane.get() == Some(library::Pane::Card) {
+                    self.library.page.replace(Some(card));
+                    self.library.pane.set(Some(library::Pane::Card));
+                }
+            }
             HomeResult::Open { uri } => {
                 gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
             }
@@ -1741,6 +1744,7 @@ impl Home {
             dialog.set_can_close(true);
             dialog.set_sensitive(true);
             if let Some(message) = self.messages.borrow_mut()[slot(destination)].take() {
+                error.add_css_class("error");
                 sheet_problem(&error, &message);
             }
         }
@@ -2218,7 +2222,7 @@ mod tests {
         assert_eq!(shown.label(), message);
     }
 
-    fn test_home(id: &str) -> (adw::Application, Rc<Home>) {
+    pub(super) fn new_home(id: &str) -> (adw::Application, Rc<Home>) {
         adw::init().unwrap();
         let app = adw::Application::builder()
             .application_id(id)
@@ -2237,6 +2241,11 @@ mod tests {
             &QuoteBar::default(),
         )
         .0;
+        (app, home)
+    }
+
+    fn test_home(id: &str) -> (adw::Application, Rc<Home>) {
+        let (app, home) = new_home(id);
         home.model.replace(Some(ibis_engine::home::model(
             ibis_core::contract::home::HomeReadRequest {
                 language: ibis_engine::catalogue::language(),
@@ -2269,7 +2278,7 @@ mod tests {
             serde_json::from_value(serde_json::json!({
                 "name": "Lanterns", "kind": "File", "references": "12 references",
                 "checked": "Never", "rows_changed": true,
-                "actions": [{"target": {"command": "check-library"}, "label_id": "home-check-library",
+                "actions": [{"target": {"command": "library-report", "offer": {"revision": 1, "number": 0}}, "label_id": "home-check-library",
                              "label": "Check Library", "help": "Check identifiers"}]
             }))
             .unwrap(),
@@ -2353,7 +2362,7 @@ mod tests {
         ));
         home.toast_message("Invented missing PDF", None, 0);
         home.say("Copied", None);
-        assert!(home.warning.borrow().is_some());
+        assert!(home.warning.borrow().is_none());
         assert!(
             home.clearance
                 .widgets()

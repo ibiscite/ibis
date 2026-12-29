@@ -117,6 +117,34 @@ test("Office colours survive a system change", { skip }, async () => {
   assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
 });
 
+test("the picker names the library and holds the removal receipt under the pointer or focus", { skip }, async () => {
+  const page = await pane();
+  const pauses = [];
+  page.on("request", request => {
+    if (!request.url().endsWith("/rpc") || request.method() !== "POST") return;
+    const touch = request.postDataJSON()?.params?.frame?.params?.what;
+    if (touch?.touch === "pause-notice") pauses.push(touch);
+  });
+  await search(page, "vale lanterns");
+  assert.match(await page.locator("#cite .picker-library").textContent(), /refs/);
+  assert.equal(await page.locator("#add use").getAttribute("href"), "#icon-add");
+  assert.equal(await page.locator("#insert use").getAttribute("href"), "#icon-checkmark");
+  await page.locator("#add").click();
+  await page.locator('#basket-items [data-action="remove"]').click();
+  const undo = page.locator('#cite [data-action^="undo-remove-"]');
+  await undo.hover();
+  await undo.focus();
+  await page.mouse.move(0, 0);
+  const resumed = page.waitForRequest(request => request.url().endsWith("/rpc") &&
+    request.postDataJSON()?.params?.frame?.params?.what?.paused === false);
+  await page.locator("#query input").focus();
+  await resumed;
+  const say = Number((await undo.getAttribute("data-action")).slice("undo-remove-".length));
+  assert.deepEqual(pauses.map(p => [p.say, p.paused]), [[say, true], [say, false]]);
+  await undo.click();
+  await page.locator("#basket-items .basket-item").waitFor();
+});
+
 test("a short pane keeps insertion visible with a long citation and open preferences", { skip }, async () => {
   const page = await pane();
   await page.setViewportSize({ width: 220, height: 320 });

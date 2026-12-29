@@ -555,19 +555,6 @@ fn every_message_asked_for_by_name_exists() {
 }
 
 #[test]
-fn the_docs_sidebar_reads_catalogue_labels_and_actions() {
-    let html = include_str!("../../../plugins/google-docs/sidebar.html");
-    let script = include_str!("../../../plugins/google-docs/sidebar.mjs");
-    let lookup = regex::Regex::new(r#"(?:data-word="|words\.)([a-zA-Z0-9]+)"#).unwrap();
-    let pane = ibis_engine::picker::google_docs_words(Language::English);
-    for source in [html, script] {
-        for key in lookup.captures_iter(source) {
-            assert!(pane.words.contains_key(&key[1]), "missing Docs word {}", &key[1]);
-        }
-    }
-}
-
-#[test]
 fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
     let found = shell_literals();
     assert!(

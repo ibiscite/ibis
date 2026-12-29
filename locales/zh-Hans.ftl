@@ -1587,28 +1587,8 @@ home-check-document-help = 检查文档中的引文或 Python 和 Rust 注释中
 home-reveal-file-help = 在所在文件夹中选中文档。
 home-open-link-help = 在浏览器中打开链接。
 home-fix-rename-help = 将所示行中的 { $from } 替换为 { $to }。
-home-check-library-help = 比较最近引用的版本，检查此文献库中的标识符、姓名和可免费获取的副本。
 home-review-help = 写入文件前先查看更改。
 home-check-document = 检查文稿
-reply-compare = 检查审稿回复…
-reply-compare-help = 选择纯文本或 Markdown 格式的回复，将双引号中的句子和行号与此稿件进行比对。
-reply-choose = 选择“检查审稿回复”，将引文与此文本文件进行比对。
-reply-reveal = 在文件夹中显示回复
-reply-copy = 复制替换内容
-reply-copy-help = 复制建议的措辞和原稿行号。两个文件都不会更改。
-reply-copied = 已复制措辞和行号。
-reply-lines = 第 { $first }–{ $last } 行
-reply-location = 回复第 { $line } 行
-reply-empty = 未找到引文。请用双引号括起引用的句子。
-reply-current = 所有引文及其行号均与稿件一致。
-reply-review = 请对照稿件检查这些引文。行号从源文件的第一行开始计算。
-reply-lines-unverified = 无法核实行号。请检查所示的原稿行号。
-reply-unchanged = 措辞一致
-reply-moved = 行号已变更
-reply-edited = 措辞可能已变更
-reply-edited-moved = 行号已变更，措辞也可能已变更
-reply-ambiguous = 有多处匹配。请检查稿件。
-reply-missing = 未找到匹配的段落。请检查稿件。
 home-finish-document = 保存静态副本…
 home-export-references = 导出参考文献
 home-export-bibtex = 导出 BibTeX…
@@ -1726,9 +1706,6 @@ home-finish-no-markers = 此文稿没有可转换的引用标记。
 home-finish-live = 此文稿的引用已由 Word 或 Writer 保持更新。请在那里添加参考文献列表。在此处制作的副本会在列表中漏掉这些引用。
 home-finish-style = 此样式无法为这些引用写出静态副本。
 home-finish-destination = 请选择一个与原文稿类型相同的新文件。
-home-pages-review = 检查引用页码变动…
-home-pages-review-help = 在附件中查找每段引文，选择要更正的引用页码。文稿保持不变。
-home-pages-title = 待更正的页码
 home-pages-found = { $corrections ->
     [0] 没有可准确更正的页码。
    *[other] 有 { $corrections } 处页码可以更正。
@@ -1737,8 +1714,6 @@ home-pages-found = { $corrections ->
    *[other] 还有 { $unresolved } 条引用需要你自行核对。
 }
 home-pages-save = 更正所选页码并保存副本…
-home-pages-save-help = 将每段引文与原文对照，再选择要更正的页码。原文稿保持不变。
-home-pages-suffix = 页码
 home-pages-saved = { $changed ->
    *[other] 已保存副本，更正了 { $changed } 处页码。
 }{ $left ->
@@ -2428,12 +2403,8 @@ home-check-library = 检查文献库
 home-pack-numbered = 编号
 home-share-link = 以链接共享
 home-share-link-help = Ibis 会将包保存到此云端文件夹并打开共享菜单。云服务会生成链接。任何获得链接的人都能打开包及其中的 PDF。
-home-checking-identifiers = 正在检查 DOI 和 ISBN…
-home-checking-names = 正在向 ORCID 查询更完整的姓名…
 home-checking-free-copies = 正在查找免费副本…
-home-free-copy = “{ $title }”的免费副本
 home-twice = “{ $title }”在此文献库中不止一条
-home-twice-keys = “{ $title }”在此文献库中不止一条：{ $keys }
 send-status = 正在上传包…
 send-open = 在服务中打开
 send-changed = 账号或分享包已更改。请在上传前重新检查分享包。
@@ -2450,24 +2421,11 @@ home-free-pdfs = 获取免费 PDF…
 home-library-kind-zotero = Zotero 文献库
 home-library = 文献库
 home-library-kind-file = 文献库文件
-home-library-checked-never = 尚未检查
-home-library-checked-today = { $part ->
-    [0] 今天已检查
-   *[other] 今天已检查一部分
-}
 home-library-references = { $count ->
    *[other] { $count } 条参考文献
 }
 home-library-unread = { $count ->
    *[other] { $count } 个条目无法读取
-}
-home-library-checked-days = { $part ->
-    [0] { $count ->
-       *[other] { $count } 天前已检查
-    }
-   *[other] { $count ->
-       *[other] { $count } 天前已检查一部分
-    }
 }
 maintenance-repair-title = 修复 Ibis？
 maintenance-repair-line = Ibis 将执行以下操作：
@@ -2543,16 +2501,6 @@ word-pane-action-unknown-field = 没有此域：{ $id }
 word-pane-action-document-switched = 另一文档切换到了前台，Ibis 已停止更改。
 word-pane-other-citations = { $count ->
    *[other] 来自 { $app } 的 { $count } 条引用将保持原样。请在 { $app } 中更新。
-}
-home-library-checked = { $changes ->
-    [0] 没有建议的更改
-   *[other] 有 { $changes } 项更改待检查
-}，{ $findings ->
-    [0] { $part ->
-        [0] 未发现其他问题。
-       *[other] 在已检查的部分中未发现其他问题。
-    }
-   *[other] 另有 { $findings } 个问题。
 }
 
 settings-library-details-description = 每个文献库的内容，以及如何修复 Ibis 无法读取的文献库。
@@ -3489,10 +3437,7 @@ revision-date = 日期 { $value }
 revision-no-date = 无日期
 revision-doi = DOI { $value }
 revision-no-doi = 无 DOI
-home-compare-set = 与 { $file } 比较
-home-compare-set-help = 查看自保存 { $file } 后哪些引用的文献发生了变化。文件不会被修改。
 home-compared-set = 已与 { $file } 比较。文件未被修改。
-home-set-unreadable = Ibis 无法读取已保存的参考文献。请重新导出，或选择“检查文稿”。
 home-back-to-check = 返回文档检查
 home-back-to-check-help = 在本机重新检查文档。
 home-key-pages = 显示页面

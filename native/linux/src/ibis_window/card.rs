@@ -16,7 +16,9 @@ pub(super) struct Sheet {
     list: gtk::ListView,
     rows: gio::ListStore,
     scroll: gtk::ScrolledWindow,
+    base: Cell<u64>,
     revision: Cell<u64>,
+    lost: RefCell<Vec<(CardRole, String)>>,
     /// The row that takes the keyboard once it is drawn.
     focus: RefCell<Option<String>>,
     /// A button was pressed, so the answer starts at its top.
@@ -56,13 +58,85 @@ fn check(row: &CardRow, tick: CardTick, answer: impl Fn(CardAct) + 'static) -> g
 }
 
 impl Home {
+    pub(super) fn lost_card(&self, work: &HomeWork) -> Option<String> {
+        let HomeWork::Card {
+            revision,
+            act: CardAct::Press { button, .. },
+            ..
+        } = work
+        else {
+            return None;
+        };
+        let sheet = self.library.card.borrow().clone()?;
+        if sheet.revision.get() != *revision {
+            return None;
+        }
+        let lost = sheet.lost.borrow().iter().find(|(role, _)| role == button)?.1.clone();
+        self.library.saving.take();
+        self.dismiss_card();
+        self.library.stale.set(true);
+        self.overview_stale.set(true);
+        Some(lost)
+    }
+
     pub(super) fn inline_card(self: &Rc<Self>, card: &HomeCard) -> gtk::Box {
         let part = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
         let heading = label(&card.heading);
         heading.add_css_class("heading");
         part.append(&heading);
-        let revision = card.revision;
+        let revision = card.base;
+        if let Some(message) = &card.message {
+            part.append(&dim(message));
+        }
         for row in &card.rows {
+            if let Some(choice) = &row.choice {
+                let options: Vec<_> = choice.options.iter().map(String::as_str).collect();
+                let menu = gtk::DropDown::from_strings(&options);
+                menu.set_selected(choice.selected as u32);
+                menu.update_property(&[gtk::accessible::Property::Label(&card.heading)]);
+                let weak = Rc::downgrade(self);
+                let id = row.id.clone();
+                menu.connect_selected_notify(move |menu| {
+                    if let Some(home) = weak.upgrade()
+                        && !home.busy.get()
+                    {
+                        let act = CardAct::Choose {
+                            row: id.clone(),
+                            option: menu.selected() as usize,
+                        };
+                        home.run(HomeWork::Card {
+                            revision,
+                            act,
+                            typed: vec![],
+                        });
+                    }
+                });
+                if card.focus.as_ref() == Some(&row.id) {
+                    menu.connect_map(|menu| {
+                        menu.grab_focus();
+                    });
+                }
+                part.append(&menu);
+            }
+            if let Some(heading) = &row.heading {
+                part.append(&label(heading));
+            }
+            if let Some(action) = &row.action {
+                let title = label(&action.label);
+                title.set_selectable(false);
+                let open = gtk::Button::builder().child(&title).css_classes(["flat"]).build();
+                let action = action.clone();
+                self.on_click(&open, move |home| home.activate_home_action(action.clone(), None));
+                part.append(&open);
+            }
+            if row.tick.is_none() {
+                if let Some(title) = &row.title {
+                    part.append(&label(title));
+                }
+                for detail in &row.details {
+                    part.append(&dim(detail));
+                }
+            }
             if let Some(tick) = row.tick {
                 let home = Rc::downgrade(self);
                 let control = check(row, tick, move |act| {
@@ -96,6 +170,7 @@ impl Home {
                 save.update_property(&[gtk::accessible::Property::Description(help)]);
                 let name = format!("{}.{}", file.basename, file.extension);
                 let button = shown.role;
+                let revision = card.revision;
                 self.on_click(&save, move |home| {
                     home.save(name.clone(), move |file, _| HomeWork::Card {
                         revision,
@@ -110,6 +185,28 @@ impl Home {
             }
         }
         part
+    }
+
+    pub(super) fn preparing_card(&self) -> bool {
+        self.job
+            .borrow()
+            .as_ref()
+            .is_some_and(|job| job.running && matches!(job.result, Some(HomeResult::Card { .. })))
+    }
+
+    pub(super) fn card_progress(&self, job: &HomeJobState) {
+        if let Some(HomeResult::Card { card }) = &job.result
+            && let Some(sheet) = self.library.card.borrow().as_ref()
+            && sheet.base.get() == card.base
+        {
+            // The engine is still working from these rows. Keep the live inputs.
+            sheet.error.remove_css_class("error");
+            sheet.error.set_label(&job.status);
+            sheet.error.set_visible(true);
+            sheet
+                .error
+                .announce(&job.status, gtk::AccessibleAnnouncementPriority::Medium);
+        }
     }
 
     pub(super) fn dismiss_card(&self) {
@@ -220,8 +317,8 @@ impl Sheet {
         view.add_top_bar(&header);
         view.set_content(Some(&body));
         dialog.set_child(Some(&view));
-        // While the engine answers the card can't close, and only Cancel does something.
-        for part in [body.upcast_ref::<gtk::Widget>(), main.upcast_ref()] {
+        // While preparing, the list keeps its keyboard and accepts edits.
+        for part in [actions.upcast_ref::<gtk::Widget>(), main.upcast_ref()] {
             dialog
                 .bind_property("can-close", part, "sensitive")
                 .sync_create()
@@ -238,7 +335,9 @@ impl Sheet {
             list,
             rows,
             scroll,
+            base: Cell::default(),
             revision: Cell::default(),
+            lost: RefCell::default(),
             focus: RefCell::default(),
             pressed: Cell::default(),
             typed: RefCell::default(),
@@ -291,19 +390,25 @@ impl Sheet {
     }
 
     fn press(&self, home: &Rc<Home>, button: CardRole, file: Option<String>) {
-        self.pressed.set(true);
         self.answer(home, CardAct::Press { button, file });
     }
 
     fn answer(&self, home: &Rc<Home>, act: CardAct) {
+        let pressing = matches!(act, CardAct::Press { .. });
         if !self.dialog.can_close() {
-            return;
+            if pressing || !home.preparing_card() {
+                return;
+            }
+            if let Some(stop) = home.cancel_job.take() {
+                let _ = stop.send(());
+            }
         }
+        self.pressed.set(pressing);
         self.error.set_visible(false);
         let typed = self.typed.borrow().clone();
         let typed = typed.into_iter().map(|(row, text)| CardTyped { row, text });
         let work = HomeWork::Card {
-            revision: self.revision.get(),
+            revision: if pressing { self.revision.get() } else { self.base.get() },
             act,
             typed: typed.collect(),
         };
@@ -335,14 +440,6 @@ impl Sheet {
             heading.add_css_class("heading");
             part.append(&heading);
         }
-        let answer = |act: fn(String) -> CardAct| {
-            let (weak, owner, id) = (Rc::downgrade(self), Rc::downgrade(home), row.id.clone());
-            move || {
-                if let (Some(sheet), Some(home)) = (weak.upgrade(), owner.upgrade()) {
-                    sheet.answer(&home, act(id.clone()));
-                }
-            }
-        };
         if let Some(tick) = row.tick {
             let (weak, owner) = (Rc::downgrade(self), Rc::downgrade(home));
             let check = check(row, tick, move |act| {
@@ -371,10 +468,22 @@ impl Sheet {
                 .build();
             entry.update_property(&[gtk::accessible::Property::Label(&input.label)]);
             self.focus_row(&row.id, &entry);
-            let (weak, id) = (Rc::downgrade(self), row.id.clone());
+            let (weak, owner, id, tick) = (Rc::downgrade(self), Rc::downgrade(home), row.id.clone(), row.tick);
             entry.connect_changed(move |entry| {
                 if let Some(sheet) = weak.upgrade() {
                     sheet.typed.borrow_mut().insert(id.clone(), entry.text().into());
+                    if let (Some(home), Some(tick)) = (owner.upgrade(), tick)
+                        && home.preparing_card()
+                        && home.cancel_job.borrow().is_some()
+                    {
+                        sheet.answer(
+                            &home,
+                            CardAct::Set {
+                                row: id.clone(),
+                                on: tick.on,
+                            },
+                        );
+                    }
                 }
             });
             part.append(&entry);
@@ -389,8 +498,18 @@ impl Sheet {
             }
             disclosure.set_child(Some(&contents));
             disclosure.set_expanded(more.lines.is_some());
-            let answer = answer(|row| CardAct::Open { row });
-            disclosure.connect_expanded_notify(move |_| answer());
+            let (weak, owner, id) = (Rc::downgrade(self), Rc::downgrade(home), row.id.clone());
+            disclosure.connect_expanded_notify(move |widget| {
+                if let (Some(sheet), Some(home)) = (weak.upgrade(), owner.upgrade()) {
+                    sheet.answer(
+                        &home,
+                        CardAct::Open {
+                            row: id.clone(),
+                            open: widget.is_expanded(),
+                        },
+                    );
+                }
+            });
             part.append(&disclosure);
         }
         if let Some(action) = row.action.clone() {
@@ -425,8 +544,14 @@ impl Sheet {
     }
 
     fn draw(self: &Rc<Self>, home: &Rc<Home>, card: HomeCard) {
+        self.base.set(card.base);
         self.revision.set(card.revision);
-        self.typed.borrow_mut().clear();
+        self.typed.borrow_mut().retain(|id, text| {
+            card.rows
+                .iter()
+                .any(|r| r.id == *id && r.input.as_ref().is_some_and(|input| input.value != *text))
+        });
+        self.error.set_visible(false);
         self.dialog.set_title(&card.heading);
         self.heading.set_label(&card.heading);
         self.message.set_visible(card.message.is_some());
@@ -442,6 +567,12 @@ impl Sheet {
         let main = card.buttons.iter().any(|button| button.role == CardRole::Main);
         self.apply.set_visible(main);
         self.dialog.set_default_widget(main.then_some(&self.apply));
+        self.lost.replace(
+            card.buttons
+                .iter()
+                .filter_map(|b| Some((b.role, b.lost.clone()?)))
+                .collect(),
+        );
         for shown in card.buttons {
             match shown.role {
                 CardRole::Main => {
@@ -503,24 +634,7 @@ mod tests {
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
     fn one_dialog_keeps_its_rows_from_answer_to_answer() {
-        adw::init().unwrap();
-        let app = adw::Application::builder()
-            .application_id("org.ibiscite.Test.Card")
-            .flags(gio::ApplicationFlags::NON_UNIQUE)
-            .build();
-        app.register(gio::Cancellable::NONE).unwrap();
-        let home = IbisWindow::new(
-            &app,
-            Hooks {
-                preview_reference: Box::new(|_, _| unreachable!()),
-                open_picker: Box::new(|| unreachable!()),
-                look_up: Box::new(|_, _| unreachable!()),
-                use_library: Box::new(|_| unreachable!()),
-                choose_library: Box::new(|_| unreachable!()),
-            },
-            &QuoteBar::default(),
-        )
-        .0;
+        let (_app, home) = super::super::tests::new_home("org.ibiscite.Test.Card");
         home.window.present();
         let tick = |id: usize, on| CardRow {
             id: id.to_string(),
@@ -541,6 +655,7 @@ mod tests {
         let role = |role, label: &str, enabled| CardButton {
             role,
             label: label.into(),
+            lost: None,
             enabled,
             ask: None,
         };
@@ -548,6 +663,7 @@ mod tests {
         rows.extend((0..5000).map(|id| tick(id, true)));
         rows.push(told("yours-0", None, &["Reeds"]));
         let mut card = HomeCard {
+            base: 1,
             revision: 1,
             heading: "Mira.bib".into(),
             message: None,
@@ -589,6 +705,18 @@ mod tests {
         let save = inline.last_child().unwrap();
         assert!(!save.is_sensitive());
         assert_eq!(save.tooltip_text().as_deref(), Some("Write a copy"));
+        review.buttons.clear();
+        review.rows = vec![CardRow {
+            id: "filter".into(),
+            choice: Some(ibis_core::contract::home::CardChoice {
+                options: vec!["All".into(), "Only comments".into()],
+                selected: 1,
+            }),
+            ..Default::default()
+        }];
+        let page = home.inline_card(&review);
+        let menu = page.last_child().and_downcast::<gtk::DropDown>().unwrap();
+        assert_eq!(menu.selected(), 1);
         home.show_card(card.clone());
         let sheet = home.library.card.borrow().clone().unwrap();
         let mut unchanged = card.clone();
@@ -631,7 +759,7 @@ mod tests {
         });
         card.buttons.push(role(CardRole::Back, "Back", true));
         card.buttons[1].enabled = false;
-        home.show_card(card);
+        home.show_card(card.clone());
         assert_eq!((sheet.revision.get(), sheet.rows.n_items()), (3, 2));
         assert!(!sheet.apply.is_sensitive() && sheet.actions.first_child().is_some());
         let part = sheet.row(&home, &row(1).borrow::<CardRow>());
@@ -639,6 +767,19 @@ mod tests {
         let entry = input.and_downcast::<gtk::Entry>().unwrap();
         entry.set_text("Typed here");
         assert_eq!(sheet.typed.borrow()["1"], "Typed here");
+        sheet.dialog.set_can_close(false);
+        home.card_progress(&HomeJobState {
+            id: 42,
+            running: true,
+            cancellable: true,
+            opened_document: None,
+            status: "Looking up".into(),
+            result: Some(HomeResult::Card { card: Box::new(card) }),
+        });
+        assert!(sheet.list.is_sensitive() && !sheet.actions.is_sensitive());
+        assert_eq!(entry.text(), "Typed here");
+        assert_eq!(sheet.error.text(), "Looking up");
+        sheet.dialog.set_can_close(true);
         let source = home.library.source_generation.get();
         home.forget_library();
         assert_ne!(source, home.library.source_generation.get());

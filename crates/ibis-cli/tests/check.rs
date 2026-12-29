@@ -57,11 +57,7 @@ impl Project {
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
-        (
-            output.status.code().unwrap_or(-1),
-            String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(output.stderr).unwrap(),
-        )
+        crate::decode(output)
     }
 }
 
@@ -353,6 +349,36 @@ fn a_partial_bibliography_checks_readable_files_and_names_the_rest() {
         "---\nbibliography: [gone.bib, absent.bib]\n---\nSee [@atlas2026].",
     );
     assert!(check("draft.md", false).0.unwrap() > 1);
+}
+
+#[test]
+fn the_reply_check_reads_only_the_chosen_files_and_reports_the_actual_lines() {
+    if ibis_engine::abilities::find("reply").is_none() {
+        return;
+    }
+    let project = Project::new();
+    std::fs::remove_file(project.home.path().join("refs.bib")).unwrap();
+    project.write(
+        "paper.md",
+        "---\nbibliography: missing.bib\n---\nWe found six lanterns by the river.",
+    );
+    let args = ["check", "paper.md", "--reply", "response.txt", "--json"];
+    for (word, code, status) in [("four", 1, "edited"), ("six", 0, "current")] {
+        project.write(
+            "response.txt",
+            &format!("Line 4: “We found {word} lanterns by the river.”"),
+        );
+        let (actual, out, err) = project.run(&args);
+        assert_eq!(actual, code, "{err} {out}");
+        let data = &serde_json::from_str::<Value>(&out).unwrap()["data"];
+        let finding = &data["findings"][0];
+        assert_eq!(finding["status"], status, "{data}");
+        assert_eq!(finding["current"]["first"], 4);
+        if status == "edited" {
+            assert_eq!(finding["replacement"], "“We found six lanterns by the river.” (Line 4)");
+        }
+        assert!(!out.contains("missing.bib"));
+    }
 }
 
 #[test]

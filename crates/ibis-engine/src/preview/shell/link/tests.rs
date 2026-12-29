@@ -139,9 +139,9 @@ impl Fixture {
 
     /// What the file with the answers holds, changed by hand.
     fn edit_answers(&self, change: impl FnOnce(&mut Vec<serde_json::Value>)) {
-        let path = self.root.path().join("reader-links.json");
+        let path = self.root.path().join("logbook/reader-links");
         let mut file: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        change(file["entries"].as_array_mut().unwrap());
+        change(file.as_array_mut().unwrap());
         fs::write(&path, format!("{file}\n")).unwrap();
     }
 
@@ -257,7 +257,7 @@ fn identifier_precedes_title_and_search_can_choose_another_row() {
         command: Command::Confirm {},
     };
     assert!(matches!(view.command(stale, &f.context()), Err(e) if e.reason == Some(ErrorReason::AdditionChanged)));
-    assert!(!f.root.path().join("reader-links.json").exists());
+    assert!(!f.root.path().join("logbook/reader-links").exists());
     assert_eq!(found.rows[0].title, "Northern Lights");
     let Reply::Linked { title, .. } = f.send(&mut view, Command::Confirm {}).unwrap() else {
         panic!()
@@ -282,7 +282,7 @@ fn no_match_and_cancel_save_nothing() {
     assert!(f.send(&mut view, Command::Confirm {}).is_err());
     assert!(view.info.unwrap().source.reference.is_none());
     assert_eq!(f.library(), "\n");
-    assert!(!f.root.path().join("reader-links.json").exists());
+    assert!(!f.root.path().join("logbook/reader-links").exists());
 }
 
 #[test]

@@ -327,7 +327,7 @@ fn return_needs_the_offer_on_that_drawing_and_carries_the_original_clipboard_cou
         sending.citation.as_ref().unwrap().text.as_deref(),
         Some(delivery.text.as_str())
     );
-    assert!(crate::delivered::Deliveries::beside(&rig.settings).contains(&task.id));
+    assert!(crate::logbook::Logbook::beside(&rig.settings).contains(&task.id));
     p.call(
         ShellMethod::Done,
         json!({"id":task.id,"outcome":{"outcome":"delivered","effect":DeliveryEffect::Stopped{}}}),
@@ -452,7 +452,9 @@ fn an_unreadable_record_restores_the_shelf_and_warns_instead_of_sending() {
     p.press(&atlas, button("add"), 1);
     assert!(p.scene().citation.as_ref().unwrap().references[0].added);
     drop(p);
-    std::fs::write(rig.settings.with_file_name("deliveries.json"), "{").unwrap();
+    let book = rig.settings.with_file_name("logbook");
+    std::fs::create_dir_all(&book).unwrap();
+    std::fs::write(book.join("deliveries"), "{").unwrap();
     let mut p = rig.picker();
     p.open_with(json!({"language":"en-US", "resume":true}));
     let back = p.scene();

@@ -671,9 +671,10 @@ fn a_new_reference_goes_into_the_file_and_undo_takes_it_out() {
 fn undo_leaves_what_was_edited_since() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented reeds"), ("citation-key", "reeds")]));
+    let undo = page.all().undo.unwrap();
     let edited = page.text().replace("Invented reeds", "Invented sedges");
     std::fs::write(page.path("library.bib"), &edited).unwrap();
-    let undo = page.all().undo.unwrap();
+    assert!(page.all().undo.is_none());
     assert!(page.try_change(Undo { change: undo.change }).is_err());
     assert_eq!(page.text(), edited);
 }
@@ -730,26 +731,18 @@ fn undo_steps_back_through_every_addition_the_newest_first() {
     assert_eq!(page.text(), "");
 }
 
-/// One refusal may pass, as when the text comes back. After the second, the
-/// change before it can be taken back too.
 #[test]
-fn a_refused_undo_stays_until_it_was_refused_twice() {
+fn a_changed_entry_no_longer_hides_the_previous_undo() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented tide")]));
+    let first = page.all().undo.unwrap();
     page.save(draft(&[("title", "Invented shore")]));
-    let saved = page.text();
-    let edited = saved.replace("Invented shore", "Invented coast");
-    let write = |page: &Page, text: &str| std::fs::write(page.path("library.bib"), text).unwrap();
-    let refused = |page: &mut Page| {
-        let change = page.all().undo.unwrap().change;
-        assert!(page.try_change(Undo { change: change.clone() }).is_err());
-        assert_eq!(page.text(), edited);
-        change
-    };
-    write(&page, &edited);
-    let newest = refused(&mut page);
-    assert_eq!(page.all().undo.unwrap().change, newest);
-    refused(&mut page);
+    let last = page.all().undo.unwrap();
+    let edited = page.text().replace("Invented shore", "Invented coast");
+    std::fs::write(page.path("library.bib"), &edited).unwrap();
+    assert_eq!(page.all().undo.unwrap().change, first.change);
+    assert!(page.try_change(Undo { change: last.change }).is_err());
+    assert_eq!(page.text(), edited);
     page.take_back();
     assert!(!page.text().contains("Invented tide") && page.text().contains("Invented coast"));
     assert!(page.all().undo.is_none());
@@ -760,8 +753,9 @@ fn a_refused_undo_works_once_the_text_is_back() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented tide")]));
     let saved = page.text();
-    std::fs::write(page.path("library.bib"), saved.replace("tide", "coast")).unwrap();
     let change = page.all().undo.unwrap().change;
+    std::fs::write(page.path("library.bib"), saved.replace("tide", "coast")).unwrap();
+    assert!(page.all().undo.is_none());
     assert!(page.try_change(Undo { change }).is_err());
     std::fs::write(page.path("library.bib"), saved).unwrap();
     page.take_back();
@@ -925,7 +919,11 @@ fn the_rest_never_includes_an_unlisted_decision() {
     std::fs::write(&path, incoming).unwrap();
     let review = page.files(&[&path]);
     assert_eq!(review.rows.last().unwrap().weight, 1);
-    page.change(ticked(&review));
+    match page.change(ticked(&review)) {
+        HomeResult::LibraryChanged { problem: false, .. } => {}
+        HomeResult::Card { card } => panic!("the review reopened: {:?}", card.message),
+        _ => panic!("the addition did not finish"),
+    }
     assert_eq!(page.all().total, 1002);
     assert_eq!(page.record("only").summary().title.as_deref(), Some("Invented harbour"));
 }
@@ -2461,6 +2459,8 @@ fn import_and_merge_can_only_apply_the_current_review() {
         panic!("expected a merge");
     };
     assert!(main(&card).enabled);
+    let lost = main(&card).lost.as_deref().unwrap();
+    assert!(lost.contains("can’t tell") && lost.contains(".bib"), "{lost}");
     assert!(page.try_change(ticked(&first)).is_err());
     let latest = page.files(&[&file]);
     assert!(apply(&page, &card).is_err());
@@ -2624,4 +2624,98 @@ fn chosen_link_waits_in_its_intake_row() {
     let first = page.pasted(link);
     assert!(first.rows[0].reason.contains("privatepass?token=quiet"));
     assert!(!first.rows[0].reason.contains("#memo"));
+}
+
+/// Stop between preparing and publishing to try both orders without a timer or a server.
+#[test]
+fn card_intake_edits_overtake_a_lookup_without_selecting_a_different_work() {
+    use crate::home::{Job, Progress};
+    use std::sync::Arc;
+    for published in [false, true] {
+        let mut page = Page::new("");
+        let first = page.pasted("@book{atlas,title={Invented atlas}}");
+        let changes = Arc::new(crate::events::Feed::default().subscribe(|| {}).unwrap());
+        page.session.card = page.work.card.clone();
+        {
+            let mut pending = page.work.card.recover_lock();
+            let Some(Held::Intake(held)) = pending.as_mut() else {
+                panic!()
+            };
+            held.review.look_up = Some("Look up".into());
+        }
+        let button = HomeWork::Card {
+            revision: first.revision,
+            act: CardAct::Press {
+                button: CardRole::More,
+                file: None,
+            },
+            typed: vec![],
+        };
+        let mut job = Job::new(1, page.work.words, changes.clone(), false, true);
+        let stop = job.cancel.clone();
+        assert!(!page.work.start_card(&button, &mut job));
+        let Some(HomeResult::Card { card }) = &job.state.result else {
+            panic!("missing busy card")
+        };
+        assert!(job.state.running && !main(card).enabled);
+        page.session.state.recover_lock().last = Some(job);
+        page.session.next = 1;
+        let progress = Progress {
+            id: 1,
+            session: Arc::downgrade(&page.session.state),
+        };
+        page.work.progress = progress.clone();
+        let next = page.change(ReadIntake {
+            paths: vec![],
+            text: "@book{tide,title={Different tide}}".into(),
+        });
+        if published {
+            progress.finish(Ok(next.clone()), None, |_, _| {});
+        }
+        let edit = HomeWork::Card {
+            revision: first.revision,
+            act: CardAct::Set {
+                row: "0".into(),
+                on: false,
+            },
+            typed: vec![],
+        };
+        let start = |session: &mut crate::home::Session, work| {
+            session
+                .start(
+                    HomeStartRequest {
+                        work,
+                        language: Language::English,
+                        library_file: None,
+                    },
+                    crate::Engine::new,
+                    page.work.settings.clone(),
+                    changes.clone(),
+                )
+                .unwrap()
+        };
+        let changed = start(&mut page.session, edit.clone());
+        assert!(!changed.running && stop.is_cancelled());
+        progress.finish(Ok(next), None, |_, _| {});
+        let again = start(&mut page.session, edit);
+        let Some(HomeResult::Card { card }) = again.result else {
+            panic!("{}", again.status)
+        };
+        assert!(card.rows[0].title.as_deref().unwrap().contains("atlas"));
+        assert!(!card.rows[0].tick.unwrap().on);
+        assert_ne!(card.revision, first.revision);
+        assert!(
+            page.work
+                .answer_card(
+                    first.revision,
+                    CardAct::Press {
+                        button: CardRole::Main,
+                        file: None
+                    },
+                    &[]
+                )
+                .is_err()
+        );
+        assert!(page.text().is_empty());
+    }
 }

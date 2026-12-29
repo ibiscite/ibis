@@ -172,54 +172,20 @@ final class PickerTests: XCTestCase {
 
 
     @MainActor
-    func testKeysWhileOpeningCannotDeliverAnUnseenMatchAndShiftReturnAddsOnlyOnce() async throws {
-        let fixture = try Fixture()
+    func testLostPickerLinkReopensOnceWithTheNewSearch() async throws {
+        let (fixture, panel) = try await pickerWindow(needsKeyboard: false)
+        defer { panel.dismiss(); withExtendedLifetime(fixture) {} }
+        let store = panel.store
+        let generation = store.openingGeneration
+        fixture.stop(signal: SIGKILL)
         try fixture.identifyDaemon()
-        let engine = fixture.client()
-        let opened = try await engine.openWhenRead(fixture.opening)
-        let empty = try await engine.draw(in: opened.revision)
-        try await engine.pickerInput(PickerTypedMethod.self, .init(number: 1, opening: opened.revision, text: "north"))
-        try await engine.press("cite", in: empty)
-        let ready = try await engine.draw(in: opened.revision) { $0.main != nil && $0.field.typed == 1 }
-        XCTAssertNil(ready.field.set)
-        try await engine.press("add", in: ready)
-        let shelf = try await engine.draw(in: opened.revision) { $0.field.set?.after == 1 && !$0.searching }
-        XCTAssertEqual(shelf.citation?.references.count, 1)
-        XCTAssertTrue(shelf.citation?.references.first?.added == true)
-    }
-
-    @MainActor
-    func testCompositionDropsAQueuedPressAndKeepsTheEditedPage() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let engine = fixture.client()
-        let opening = try await engine.openWhenRead(fixture.opening).revision
-        let first = try await engine.find("north, p. 2", in: opening)
-        try await engine.pickerInput(PickerPressMethod.self, .init(clipboardGuard: nil, opening: opening, scene: first.number, what: .composing))
-        let second = try await engine.find("north, p. 23", in: opening, number: 2)
-        XCTAssertEqual(second.citation?.references.first?.details.locator?.value, "23")
-        try await engine.confirmCopy(in: second)
-    }
-
-    @MainActor
-    func testDeliveryNeedsAReceiptAndTypingDuringTheGrantSurvivesIt() async throws {
-        for effect in [DeliveryEffect.stopped, .copied(reason: nil), .writeFailed] {
-            let fixture = try Fixture()
-            try fixture.identifyDaemon()
-            let engine = fixture.client()
-            let opening = try await engine.openWhenRead(fixture.opening).revision
-            let north = try await engine.find("north", in: opening)
-            try await engine.press("copy", in: north)
-            let task = try await engine.nextTask(in: opening)
-            guard case let .deliver(grant) = task.task else { return XCTFail("Expected a grant") }
-            XCTAssertEqual(grant.text, north.citation?.text)
-            XCTAssertEqual(task.clipboardGuard, 7)
-            let bridges = try await engine.find("bridges", in: opening, number: 2)
-            try await engine.pickerInput(PickerDoneMethod.self, .init(id: task.id, outcome: .delivered(effect: effect, word: nil)))
-            let after = try await engine.draw(in: opening, after: bridges.number) { !$0.searching && $0.citation?.writing != true }
-            XCTAssertEqual(after.citation?.references.first?.item, bridges.citation?.references.first?.item)
-            XCTAssertNotEqual(after.field.set?.after, 2)
+        store.type("north, p. 23")
+        try await eventually {
+            store.openingGeneration > generation && store.settled &&
+                store.citation.first?.details.locator?.value == "23"
         }
+        XCTAssertEqual(store.openingGeneration, generation + 1)
+        XCTAssertEqual(panel.field.stringValue, "north, p. 23")
     }
 
     @MainActor
@@ -277,8 +243,8 @@ final class PickerTests: XCTestCase {
 }
 
 @MainActor
-func pickerWindow(recent: Bool = true) async throws -> (Fixture, CitationWindow) {
-    guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+func pickerWindow(recent: Bool = true, needsKeyboard: Bool = true) async throws -> (Fixture, CitationWindow) {
+    guard !needsKeyboard || CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
     _ = NSApplication.shared
     let fixture = try Fixture()
     if !recent {

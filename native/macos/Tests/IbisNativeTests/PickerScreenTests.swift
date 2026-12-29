@@ -89,7 +89,11 @@ final class PickerScreenTests: XCTestCase {
         }
         try await engine.press(close, in: edited)
         let shelf = try await engine.draw(in: opened.revision, after: edited.number) { $0.panel == nil && $0.main != nil }
-        XCTAssertEqual(shelf.citation?.references.first?.id, reference.id)
-        XCTAssertEqual(shelf.citation?.references.first?.details.locator?.value, "17")
+        // Adding a typed match gives it a new occurrence ID on the shelf.
+        let added = try XCTUnwrap(shelf.citation?.references.first)
+        XCTAssertEqual(shelf.citation?.references.count, 1)
+        XCTAssertTrue(added.added)
+        XCTAssertEqual(added.item, reference.item)
+        XCTAssertEqual(added.details.locator?.value, "17")
     }
 }

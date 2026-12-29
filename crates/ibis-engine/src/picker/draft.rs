@@ -7,7 +7,7 @@
 //! search. Each library has a citation of its own there, which is removed
 //! once it is delivered or emptied, and ignored when older than [`KEPT_FOR`].
 
-use crate::delivered::{Deliveries, Whereabouts};
+use crate::logbook::{Logbook, delivery::Whereabouts};
 use crate::recents::DocumentScope;
 use crate::service::now_ms;
 use crate::service::verification::ConfirmedWork;
@@ -236,7 +236,7 @@ impl Drafts {
     pub(super) fn unsent(
         &self,
         library: Option<&LibrarySetting>,
-        deliveries: &Deliveries,
+        deliveries: &Logbook,
     ) -> Option<(PickerDraft, Duration, bool, Option<Fingerprint>)> {
         let (saved, age) = self.saved(library)?;
         // Reconstructing this from the age after a pause can put it after the handover.

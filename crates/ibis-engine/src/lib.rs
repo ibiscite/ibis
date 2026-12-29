@@ -63,7 +63,6 @@ pub mod kept;
 pub mod libreoffice;
 pub mod lyx;
 pub mod obsidian;
-pub mod reviewer_reply;
 pub mod trials;
 
 pub mod catalogue;
@@ -73,12 +72,9 @@ pub use service::{IndexProgress, MAX_VERIFY_BYTES, Verification, VerifyRequest};
 pub mod format;
 pub mod online;
 pub mod outputs;
-mod private_list;
 mod resting;
 
 pub mod about;
-/// Each delivery pastes at most once, across processes and restarts.
-pub mod delivered;
 pub mod demo;
 pub mod diagnostics;
 /// Per-app paste choices in `apps.json`, shared by every delivering process.
@@ -93,8 +89,6 @@ pub mod settings_backup;
 mod system_actions;
 pub use system_actions::{WordReport, WordState, WordStatus, picker_link};
 pub mod updates;
-/// Open an item's PDF in Zotero rather than the item, when it has one.
-pub use ibis_sources::zotero_local::open as zotero_open;
 
 pub mod chosen;
 pub mod preview;
@@ -127,6 +121,5 @@ pub mod picker;
 /// Library changes agents propose and the person confirms.
 pub mod write;
 
-mod additions;
 /// Context for the app receiving a citation.
 pub mod app_context;

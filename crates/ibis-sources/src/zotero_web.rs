@@ -11,6 +11,7 @@
 
 use crate::zotero_local::CollectionData;
 use crate::zotero_local::api::{Response, TransportError};
+pub use crate::zotero_local::live::Limits;
 use crate::zotero_local::live::{self, LiveError, LiveWarning};
 use crate::zotero_local::valid_key;
 use crate::{LoadedLibrary, SourceWarning, WarningCode};
@@ -20,7 +21,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use thiserror::Error;
 
 /// Items asked for in one request, as many as zotero.org allows.
@@ -124,26 +125,6 @@ impl KeyAccess {
 pub struct WebGroup {
     pub id: u64,
     pub name: String,
-}
-
-/// Per-sync limits.
-#[derive(Clone, Copy, Debug)]
-pub struct Limits {
-    pub requests: usize,
-    pub bytes: usize,
-    pub items: usize,
-    pub elapsed: Duration,
-}
-
-impl Default for Limits {
-    fn default() -> Self {
-        Self {
-            requests: 12_000,
-            bytes: 512 * 1024 * 1024,
-            items: 1_000_000,
-            elapsed: Duration::from_secs(600),
-        }
-    }
 }
 
 struct Budget<'a> {

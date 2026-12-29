@@ -55,7 +55,7 @@ struct HomeSidebar: View {
                             .badge(Int(clamping: list.count))
                             .tag(Item.list(list.id))
                     }
-                    if let check = store.overview?.actions.first(where: { $0.target == .checkLibrary }) {
+                    if let check = store.overview?.actions.first(where: { $0.isLibraryReport }) {
                         HomeActionButton(store: store, action: check, symbol: "checklist")
                             .buttonStyle(.plain)
                             .selectionDisabled()
@@ -139,7 +139,7 @@ struct HomeContent: View {
             store.queueFiles(.readIntake(paths: [], text: strings.joined(separator: "\n")))
         }
         .sheet(isPresented: $store.showingSheet, onDismiss: store.resumeFiles) {
-            if let card = store.card { HomeCardSheet(store: store, card: card) }
+            if let card = store.card { HomeCardView(store: store, card: card) }
             else if store.addingReference, let words = store.model?.words { AddReferenceSheet(store: store, words: words) }
             else { ProgressView().padding() }
         }
@@ -270,7 +270,7 @@ private struct HomeDocumentView: View {
                     }
                     if let form = report.form { HomeReportForm(store: store, form: form).id(form) }
                     if let card = report.card {
-                        HomeCardSheet(store: store, card: store.reportCard ?? card, inline: true)
+                        HomeCardView(store: store, card: store.reportCard ?? card, inline: true)
                     }
                     if !report.findings.isEmpty {
                         Section {
@@ -473,7 +473,7 @@ struct CitationStyleSearch: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             NativeTextField(text: query, focusOnAttach: true, placeholder: prompt,
-                            style: .search, command: moveOrChoose, change: { query = $0 })
+                            command: moveOrChoose, change: { query = $0 })
             if query.isEmpty, let defaultLabel { Button(defaultLabel) { select(nil) } }
             if failed { Text(PickerWords.text(.requestFailed)) }
             else if results.isEmpty && !query.isEmpty { Text(PickerWords.text(.noFormats)) }

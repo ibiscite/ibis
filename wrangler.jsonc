@@ -10,7 +10,6 @@
     "directory": "./website/dist",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    // Only the Mac download runs the Worker; every other path is a static file.
     "run_worker_first": ["/download/*"]
   }
 }

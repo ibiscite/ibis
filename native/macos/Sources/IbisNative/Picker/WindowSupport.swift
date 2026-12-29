@@ -1,11 +1,6 @@
 import AppKit
 import CIbisNative
 
-extension PickerRow {
-    var isReference: Bool { command == nil && citation == nil }
-}
-
-
 func pickerError(_ error: Error) -> String {
     (error as? LinkError)?.errorDescription
         ?? (error as? EngineClient.Rejected)?.data.text

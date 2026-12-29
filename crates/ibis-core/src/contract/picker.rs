@@ -599,7 +599,7 @@ pub struct PickerDeliverRequest {
     #[serde(default)]
     pub refusal: Option<CopyReason>,
     /// New for each Return and kept when the shell asks again after a lost
-    /// reply: only its first claim may paste ([`crate::delivered`]).
+    /// reply: only its first claim may paste ([`crate::logbook`]).
     pub delivery: DeliveryId,
 }
 

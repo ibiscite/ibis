@@ -177,22 +177,23 @@ fn compare(style: &str) -> TestResult {
         zotero_reader(&mapping)?,
         csl_json_reader(&corpus::every_type(&mapping), dir.path())?,
     ];
-    let cases = fixture["cases"]
+    let mut answers = BTreeMap::new();
+    for case in fixture["cases"]
         .as_array()
         .ok_or("cases")?
         .iter()
-        .filter(|case| case["style"] == style);
-    assert!(
-        cases
-            .clone()
-            .map(|case| &case["name"])
-            .eq(mapping.iter().map(|item| &item["name"])),
-        "{style}: expected every mapping item in corpus order"
-    );
+        .filter(|case| case["style"] == style)
+    {
+        for name in case["names"].as_array().ok_or("names")? {
+            let name = name.as_str().ok_or("name")?;
+            assert!(answers.insert(name, case).is_none(), "{style}: duplicate {name}");
+        }
+    }
     let (mut differences, mut compared, mut matched) = (vec![], 0usize, 0usize);
     let mut missing_details = vec![];
-    for case in cases {
-        let name = case["name"].as_str().ok_or("name")?;
+    for item in &mapping {
+        let name = item["name"].as_str().ok_or("name")?;
+        let case = answers.remove(name).ok_or_else(|| format!("{style}: missing {name}"))?;
         let zotero = if case.get("error").is_some() {
             None
         } else {
@@ -233,6 +234,7 @@ fn compare(style: &str) -> TestResult {
             }
         }
     }
+    assert!(answers.is_empty(), "{style}: unexpected cases {:?}", answers.keys());
     let report = format!(
         "{{\"style\":{style:?},\"compared\":{compared},\"matched\":{matched},\"missing_details\":{},\"differences\":[\n{}\n]}}\n",
         json!(missing_details),
@@ -274,6 +276,10 @@ macro_rules! styles {
             let mut tested = vec![$($style),*];
             tested.sort_unstable();
             assert_eq!(styles, tested);
+            let pins: Value = serde_json::from_str(include_str!("../../ibis-csl/vendor/manifest.json"))?;
+            let mut curated: Vec<_> = pins["curated"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
+            curated.sort_unstable();
+            assert_eq!(styles, curated);
             Ok(())
         }
     };

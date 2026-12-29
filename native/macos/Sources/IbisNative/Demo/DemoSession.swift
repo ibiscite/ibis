@@ -29,8 +29,6 @@ final class DemoSession: ObservableObject {
     private var deliveringToWord = false
     private var ending = false
     private var observers: Set<AnyCancellable> = []
-    /// The format the open picker showed first, so a change can tick the tour.
-    private var openedFormat: (generation: UInt64, format: String)?
 
     /// Demos started in this run of Ibis, so a later one never shares its
     /// Word document's name with an earlier one Word may still be closing.
@@ -291,15 +289,7 @@ final class DemoSession: ObservableObject {
     }
 
     private func observe(_ state: PickerScene?) {
-        guard let state else { return }
-        if case .menu = state.panel { tour.record(.commands) }
-        let format = state.format
-        let generation = store.openingGeneration
-        if let openedFormat, openedFormat.generation == generation {
-            if openedFormat.format != format { tour.record(.format) }
-        } else {
-            openedFormat = (generation, format)
-        }
+        if let step = state?.tourStep, let event = DemoEvent(rawValue: step) { tour.record(event) }
     }
 
     /// A granted delivery: the citation, or a bibliography entry, goes in where the cursor is.

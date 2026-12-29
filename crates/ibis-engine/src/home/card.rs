@@ -1,5 +1,5 @@
 //! The one card of a window: what is being decided, and who answers for it.
-//! An app can only answer the card it was sent last.
+//! Edits name a card. A press confirms exactly the revision on screen.
 use super::*;
 use crate::home::library::{intake::Proposal, merge::Selection};
 
@@ -16,6 +16,17 @@ pub(super) enum Held {
 }
 
 impl Held {
+    fn accepts(&self, revision: u64, act: &CardAct) -> bool {
+        self.revision() == revision
+            || (!writes(act)
+                && revision
+                    == match self {
+                        Self::Merge(held) => held.base(),
+                        Self::Intake(held) => held.base,
+                        Self::Ability(held) => held.base,
+                    })
+    }
+
     pub(super) fn revision(&self) -> u64 {
         match self {
             Self::Merge(held) => held.revision(),
@@ -25,20 +36,58 @@ impl Held {
     }
 }
 
-/// Whether an answer may change what lasts. Ticks and other ways on only redraw.
+/// Any button can save. A cancelled preparation is withdrawn separately.
 pub(super) fn writes(act: &CardAct) -> bool {
-    matches!(
-        act,
-        CardAct::Press {
-            button: CardRole::Main,
-            ..
+    matches!(act, CardAct::Press { .. })
+}
+
+pub(super) fn supersedes(work: &HomeWork, job: &HomeJobState) -> bool {
+    let (HomeWork::Card { revision, act, .. }, Some(HomeResult::Card { card })) = (work, &job.result) else {
+        return false;
+    };
+    matches!(act, CardAct::Set { .. } | CardAct::Open { .. } | CardAct::Choose { .. })
+        && (*revision == card.base || *revision == card.revision)
+}
+
+impl Work {
+    /// Answer edits before starting a worker. A lookup still has work to do,
+    /// so it publishes the editable review alongside its progress.
+    pub(super) fn start_card(&self, work: &HomeWork, job: &mut Job) -> bool {
+        let HomeWork::Card { revision, act, typed } = work else {
+            return false;
+        };
+        if let Some(answer) = self.answer_held(None, *revision, act, typed) {
+            let state = Arc::make_mut(&mut job.state);
+            state.result = Some(answer);
+            state.status = self.words.get("home-done");
+            state.running = false;
+            state.cancellable = false;
+            return true;
         }
-    )
+        if let Some(Held::Intake(held)) = self.card.recover_lock().as_mut()
+            && let Some(card) = held.preparing(self.words, *revision, act, typed)
+        {
+            Arc::make_mut(&mut job.state).result = Some(HomeResult::Card { card: Box::new(card) });
+        }
+        false
+    }
+
+    /// Publish the new decisions only with this job's final answer. A replaced
+    /// or cancelled worker cannot leave its proposal behind the visible card.
+    pub(in crate::home) fn hold_intake(&self, proposal: Proposal) {
+        if self.progress.id == 0 {
+            *self.card.recover_lock() = Some(Held::Intake(Box::new(proposal)));
+        } else {
+            self.progress
+                .update(|job, _| job.prepared = Some((self.card.clone(), Box::new(proposal))));
+        }
+    }
 }
 
 pub(super) fn button(role: CardRole, label: String, enabled: bool) -> CardButton {
     CardButton {
         role,
+        lost: None,
         label,
         enabled,
         ask: None,
@@ -75,9 +124,12 @@ impl Work {
         act: &CardAct,
         typed: &[CardTyped],
     ) -> Option<HomeResult> {
+        if let CardAct::Choose { row, option } = act {
+            return self.filter_page(revision, row, *option);
+        }
         let (row, on) = match act {
             CardAct::Set { row, on } => (row, Some(*on)),
-            CardAct::Open { row } => (row, None),
+            CardAct::Open { row, .. } => (row, None),
             _ => return None,
         };
         if let Some(on) = on
@@ -85,7 +137,7 @@ impl Work {
                 .pages_card
                 .recover_lock()
                 .as_mut()
-                .filter(|(_, card)| card.revision == revision)
+                .filter(|(_, card)| card.revision == revision || card.base == revision)
         {
             let next = offers::revision().ok()?;
             card.rows.iter_mut().find(|r| r.id == *row)?.tick.as_mut()?.on = on;
@@ -98,15 +150,57 @@ impl Work {
         }
         let place = row.parse().ok()?;
         let mut held = self.card.recover_lock();
-        let card = match held.as_mut().filter(|held| held.revision() == revision)? {
+        // If the answers crossed, edit the rows that were actually on
+        // screen. A lookup can reorder, split or join them.
+        if let Some(Held::Intake(proposal)) = held.as_mut()
+            && proposal
+                .previous
+                .as_ref()
+                .is_some_and(|p| p.base == revision || p.revision() == revision)
+        {
+            let mut previous = proposal.previous.take()?;
+            let card = previous.turn(self.words, place, act, typed)?;
+            *proposal = previous;
+            return Some(HomeResult::Card { card: Box::new(card) });
+        }
+        let card = match held.as_mut().filter(|held| held.accepts(revision, act))? {
             Held::Merge(held) => {
                 let file = crate::chosen::file(library?).ok()?;
                 held.tick(self.words, &file, place, on?)?
             }
             Held::Ability(_) => return None,
-            Held::Intake(held) => held.turn(self.words, place, on, typed)?,
+            Held::Intake(held) => held.turn(self.words, place, act, typed)?,
         };
         Some(HomeResult::Card { card: Box::new(card) })
+    }
+
+    /// The page corrections on screen: nothing is ticked, and Save waits for a tick.
+    pub(crate) fn show_pages(
+        &self,
+        path: &str,
+        heading: String,
+        rows: Vec<CardRow>,
+        save: String,
+        ask: CardAsk,
+    ) -> Result<Box<HomeCard>, String> {
+        let mut save = button(CardRole::Main, save, false);
+        save.ask = Some(ask);
+        let revision = offers::revision().map_err(|error| self.words.error(error))?;
+        let card = HomeCard {
+            base: revision,
+            revision,
+            heading,
+            message: None,
+            focus: first_tick(&rows),
+            rows,
+            buttons: vec![save],
+        };
+        *self.pages_card.recover_lock() = Some((path.to_owned(), card.clone()));
+        Ok(Box::new(card))
+    }
+
+    pub(crate) fn forget_pages(&self) {
+        *self.pages_card.recover_lock() = None;
     }
 
     pub(super) fn page_path(&self, revision: u64) -> Option<String> {
@@ -118,6 +212,9 @@ impl Work {
     }
 
     pub(super) fn answer_card(&self, revision: u64, act: CardAct, typed: &[CardTyped]) -> Result<HomeResult, String> {
+        if matches!(act, CardAct::Refresh {}) {
+            return self.refresh_page(revision);
+        }
         if let CardAct::Press {
             button: CardRole::Main,
             file: Some(destination),
@@ -140,7 +237,7 @@ impl Work {
             }
         }
         let held = self.card.recover_lock();
-        match held.as_ref().filter(|held| held.revision() == revision) {
+        match held.as_ref().filter(|held| held.accepts(revision, &act)) {
             Some(Held::Merge(merge)) => {
                 let merge = merge.clone();
                 drop(held);
