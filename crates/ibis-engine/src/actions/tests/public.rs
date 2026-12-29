@@ -242,11 +242,13 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             let error = word(json!({"attachment": missing_attachment, "quote": "An invented lantern"})).unwrap_err();
             assert_eq!(error.code, ErrorCode::NotFound);
         }
-        ActionId::ReadingWeek => {
+        ActionId::Ability => {
             assert!(id.spec().agent.is_none());
-            let empty = answer(public(json!({}))).data;
-            assert_eq!(empty["marks"], json!([]));
-            assert_eq!(empty["truncated"], false);
+            for ability in crate::abilities::ALL {
+                let empty = answer(public(json!({"id": ability.id}))).data;
+                assert_eq!(empty["rows"], json!([]), "{}", ability.id);
+            }
+            assert_eq!(public(json!({"id": "gone"})).unwrap_err().code, ErrorCode::Usage);
         }
         ActionId::Highlights => {
             let empty = answer(word(json!({"item":item}))).data;
