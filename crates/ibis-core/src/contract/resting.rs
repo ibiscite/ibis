@@ -10,8 +10,6 @@ pub enum Resting {
     LinkChecks,
     /// Looking a cited case up at CourtListener.
     CaseChecks,
-    /// Handing references over through Zenodo or a Gist.
-    Uploads,
 }
 
 impl Resting {
@@ -19,7 +17,7 @@ impl Resting {
     pub const fn offered(self) -> bool {
         match self {
             Self::DraftLanguages => false,
-            Self::LinkChecks | Self::CaseChecks | Self::Uploads => true,
+            Self::LinkChecks | Self::CaseChecks => true,
         }
     }
 

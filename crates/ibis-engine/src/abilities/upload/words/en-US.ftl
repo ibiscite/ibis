@@ -1,0 +1,16 @@
+upload-title = Upload
+upload-setup = To upload to Zenodo or GitHub Gist, add a token in Settings › Libraries › Online services.
+upload-unknown = Ibis couldn’t confirm the upload. Check your drafts or Gists before starting another upload. Ibis won’t retry.
+upload-zenodo = Zenodo (Production)
+upload-zenodo-sandbox = Zenodo Sandbox
+upload-gist = GitHub Gist
+upload-zenodo-help = Create a Zenodo token with only the deposit:write scope
+upload-sandbox-help = Use a sandbox token with only the deposit:write scope. Production tokens stay separate.
+upload-gist-help = Use a GitHub token with only the gist scope. Anyone with a secret Gist’s link can read it.
+upload-draft = Create draft on { $account }
+upload-gist-make = Create secret Gist
+upload-review-draft = { $account } will receive an unpublished draft. Only you can see it until you publish. The reading list is also the draft’s description. Include only files you have permission to share.
+upload-review-gist = { $account } will receive the text files below. Gists can’t include PDFs. Anyone with the link can read this unlisted Gist.
+upload-made-draft = Made a Zenodo draft with { $files } files. Only you can see it. Open it, add the authors, and press Publish on Zenodo when it is ready.
+upload-made-gist = Made a secret Gist with { $files } files. It is unlisted, but anyone with its link can read it.
+upload-partial = Zenodo created the draft, but Ibis couldn’t confirm every file. Open the draft and check its contents before continuing.

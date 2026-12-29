@@ -2,6 +2,8 @@
 //! its words in every language, its help and its tests. `build.rs` finds the folders, so
 //! nothing else names one: the command line and the windows read `ALL`. AI apps get none.
 //! To take an ability out, delete its folder.
+pub(crate) mod sending;
+
 use crate::health::Checked;
 use crate::home::Words;
 use crate::service::reading::Marked;
@@ -19,7 +21,23 @@ pub struct Ability {
     /// Its section in the command line's guide, as Markdown.
     pub help: &'static str,
     pub reads: Reads,
-    run: fn(&Known) -> Result<Checked<ShownRows>, EngineError>,
+    pub run: Run,
+}
+
+/// What it does when it is asked.
+pub enum Run {
+    /// Lists something.
+    Show(fn(&Known) -> Result<Checked<ShownRows>, EngineError>),
+    /// Sends a prepared pack to a service, after a person's yes.
+    Send(&'static sending::Sends),
+}
+
+/// Every service a pack can be sent to.
+pub(crate) fn sends() -> impl Iterator<Item = &'static sending::Sends> {
+    ALL.iter().filter_map(|ability| match &ability.run {
+        Run::Send(sends) => Some(*sends),
+        Run::Show(_) => None,
+    })
 }
 
 /// The libraries an ability works on. A window offers it only for those.
@@ -85,7 +103,10 @@ impl Engine {
     ) -> Result<Checked<ShownRows>, EngineError> {
         let ability = find(id).ok_or(ErrorCode::Usage)?;
         cancel.check()?;
-        let shown = (ability.run)(&Known {
+        let Run::Show(run) = &ability.run else {
+            return Err(ErrorCode::Usage.into());
+        };
+        let shown = run(&Known {
             engine: self,
             words: Words(language),
             cancel,

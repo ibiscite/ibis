@@ -23,10 +23,6 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
 
-mod upload;
-pub(crate) use upload::UploadPlan;
-pub use upload::{UploadResult, UploadReview, UploadState, Uploaded};
-
 /// The HTML reading list's place in the pack.
 pub const READING_LIST: &str = "Reading list.html";
 const MARKDOWN_LIST: &str = "Reading list.md";
@@ -48,7 +44,7 @@ pub const PDF_FOLDER: &str = "Attachments";
 pub(crate) struct PackReview {
     pub expected: Option<(ibis_core::contract::Fingerprint, Vec<ItemRef>)>,
     pub preview: Vec<String>,
-    pub upload: UploadPlan,
+    pub sending: crate::abilities::sending::SendPlan,
     pub titles: Vec<String>,
     pub document: Option<PackedDocument>,
     pub previous: Option<Arc<PackedDocument>>,
@@ -75,7 +71,7 @@ pub(crate) struct PackedDocument {
 }
 
 /// Record the bytes as they go into the staged pack. A later copy for an
-/// upload, or for another format, must carry those very bytes.
+/// service, or for another format, must carry those very bytes.
 #[derive(PartialEq, Eq)]
 struct ReviewedFile {
     stamp: PdfStamp,
@@ -279,7 +275,7 @@ pub struct PackFile {
     pub bytes: u64,
 }
 
-enum Content {
+pub(crate) enum Content {
     Bytes(Vec<u8>),
     Pdf(PackPdf),
 }
@@ -322,7 +318,7 @@ struct AttachedPath {
 }
 
 /// Each file of a pack with its size.
-fn sizes<'a>(files: impl Iterator<Item = &'a (String, Content)>) -> Vec<PackFile> {
+pub(crate) fn sizes<'a>(files: impl Iterator<Item = &'a (String, Content)>) -> Vec<PackFile> {
     files
         .map(|(path, content)| PackFile {
             path: path.clone(),
@@ -843,7 +839,7 @@ impl Engine {
                     }
                 }
             }
-            // Zenodo flattens the pack and a Gist omits attachments. Neither
+            // A service flattens the pack or leaves attachments out, so none
             // has the local Attachments folder mentioned in the list footer.
             if has.pdfs {
                 let remote = reading_list(
@@ -856,8 +852,8 @@ impl Engine {
                 files[0].1 = Content::Bytes(remote.html.into_bytes());
                 files[1].1 = Content::Bytes(remote.markdown.into_bytes());
             }
-            review.upload.files = files;
-            review.upload.links = fields.iter().flat_map(open_links).collect();
+            review.sending.files = files;
+            review.sending.links = fields.iter().flat_map(open_links).collect();
         }
         Ok(health::Checked {
             source_health,
@@ -1066,7 +1062,7 @@ fn date_access(map: &mut serde_json::Map<String, serde_json::Value>, kept: &crat
 }
 
 /// The link a reading list opens for one reference, which may leave the scheme
-/// out. The warning before an upload reads the same one.
+/// out. The warning before a pack is sent reads the same one.
 fn address(fields: &CitableFields) -> Option<Cow<'_, str>> {
     link(fields).map(|link| {
         if link.contains(':') {
@@ -1251,7 +1247,7 @@ struct Holds {
 
 // Pack content and the title submitted with it use the same language,
 // even if the application language changes between review and confirmation.
-fn pack_word(id: &str) -> String {
+pub(crate) fn pack_word(id: &str) -> String {
     crate::catalogue::text_in(ibis_core::contract::Language::English, id, None, &[]).unwrap_or_default()
 }
 
@@ -1696,7 +1692,7 @@ fn unique(stem: &str, extension: &str, taken: &mut HashSet<String>) -> String {
     }
 }
 
-pub(super) fn written(failure: &std::io::Error) -> EngineError {
+pub(crate) fn written(failure: &std::io::Error) -> EngineError {
     EngineError::because(
         ErrorCode::BadInput,
         if failure.kind() == std::io::ErrorKind::AlreadyExists {
@@ -1907,7 +1903,7 @@ fn write_folder(destination: &Path, files: &[(String, Content)], cancel: &Cancel
     Ok(())
 }
 
-fn write_content(content: &Content, out: &mut impl Write, cancel: &Cancellation) -> Result<(), EngineError> {
+pub(crate) fn write_content(content: &Content, out: &mut impl Write, cancel: &Cancellation) -> Result<(), EngineError> {
     match content {
         Content::Bytes(bytes) => out.write_all(bytes).map_err(|failure| written(&failure)),
         Content::Pdf(pdf) => copy_pdf(pdf, out, cancel),

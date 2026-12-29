@@ -237,9 +237,9 @@ pub enum ErrorReason {
     /// The reference was deleted while a window still showed it.
     ReferenceGone,
     ZoteroAddAuthorization,
-    /// The upload service refused the sign-in token: it is wrong, expired or
-    /// lacks the scope the upload needs.
-    UploadSignIn,
+    /// The service refused the sign-in token: it is wrong, expired or lacks
+    /// the scope the request needs.
+    TokenRefused,
     /// No library was named, and the Ibis app here has none chosen.
     NoLibraryChosen,
     /// The person has not let the Mac's Shortcuts use what this needs, or it is gone.

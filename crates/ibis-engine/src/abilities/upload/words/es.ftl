@@ -1,0 +1,13 @@
+upload-unknown = Ibis no pudo confirmar la subida. Revisa tus borradores o Gists antes de iniciar otra. Ibis no volverá a intentarlo.
+upload-zenodo = Zenodo (producción)
+upload-zenodo-sandbox = Zenodo Sandbox
+upload-gist = GitHub Gist
+upload-zenodo-help = Crea un token de Zenodo solo con el permiso deposit:write
+upload-sandbox-help = Usa un token de prueba con solo el permiso deposit:write. Los tokens de producción se guardan por separado.
+upload-gist-help = Usa un token de GitHub solo con el permiso gist. Cualquiera con el enlace puede leer un Gist secreto.
+upload-draft = Crear borrador en { $account }
+upload-gist-make = Crear Gist secreto
+upload-review-gist = { $account } recibirá los archivos de texto que figuran a continuación. Los Gists no admiten PDF. Cualquiera con el enlace puede leer este Gist no listado.
+upload-made-draft = Se creó un borrador en Zenodo con { $files } archivos. Solo tú puedes verlo. Ábrelo, añade los autores y pulsa Publicar en Zenodo cuando esté listo.
+upload-made-gist = Se creó un Gist secreto con { $files } archivos. No aparece en las listas públicas, pero cualquiera que tenga el enlace puede leerlo.
+upload-partial = Zenodo creó el borrador, pero Ibis no pudo confirmar todos los archivos. Ábrelo y revisa su contenido antes de continuar.
