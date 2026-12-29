@@ -1,99 +1,74 @@
 use super::*;
 
-/// A screen a shell may have shown: what a press on it can have meant.
+/// A screen a shell may have shown: what a press on it takes.
 pub(super) struct Shown {
     revision: u64,
     query: String,
-    words: Option<String>,
-    shelf_changed: bool,
     scopes: Vec<String>,
     highlight: Option<ItemRef>,
-    rows: Vec<ItemRef>,
-    /// In the same order as rows, up to the commands.
-    row_cites: Vec<Fingerprint>,
-    passages: Vec<ItemRef>,
+    /// Every row an arrow can reach, with the works a press on it cites.
+    rows: Vec<(ItemRef, Vec<Taken>)>,
     added: Vec<u64>,
-    pending: Pending,
+    cites: Vec<Taken>,
+    /// How many of `cites`, the last ones, only the highlighted row brings.
+    marked: usize,
     /// Where a click or the arrows went from this screen, before the next one was drawn.
     moved_to: Option<ItemRef>,
+    /// The words an arrow was last pressed over from this screen.
+    arrow_in: Option<String>,
     /// What the delivery button said it does, where there was one.
     plan: Option<Plan>,
     editable: bool,
-    pages: Pages,
     /// What the reference list row said it does.
     list: Option<Plan>,
     offer: Option<Offer>,
     placeholder: Option<Placeholder>,
 }
 
-#[derive(Clone)]
-pub(super) struct Pending {
-    // The citation fingerprint covers the record's fields, even for a title-only
-    // book. A file can give the same key to an entirely different work.
-    items: Vec<(ItemRef, Fingerprint)>,
-    fixed: usize,
-    compare_selection: bool,
+/// One work a press would cite. A library can put another one under the same key.
+#[derive(Clone, PartialEq)]
+pub(super) struct Taken {
+    item: ItemRef,
+    cite: Fingerprint,
+    page: Page,
 }
 
-impl Pending {
-    pub(super) fn new(entries: &[PickerEntry], fixed: usize, loading: bool) -> Self {
-        Self {
-            items: entries
-                .iter()
-                .filter(|entry| !entry.added)
-                .map(|entry| (entry.row.id.clone(), entry.row.cite.clone()))
-                .collect(),
-            fixed,
-            compare_selection: !loading,
-        }
-    }
+#[derive(Clone, PartialEq)]
+enum Page {
+    /// None, or the person's own.
+    Typed(Option<Locator>),
+    /// Ibis read it from a highlight.
+    Proposed(Locator),
+}
 
-    fn agrees(&self, current: &Self, moved: bool) -> bool {
-        // An arrow or click can change only the selection. While loading,
-        // the highlighted row is visible but not yet part of the citation.
-        if moved || !self.compare_selection {
-            self.items[..self.fixed] == current.items[..current.fixed]
-        } else {
-            self.items == current.items
-        }
+impl Taken {
+    /// Whether a press that saw this takes what is there now. A page typed since is the
+    /// person's own; one that Ibis proposes must have been on the screen.
+    fn becomes(&self, now: &Self) -> bool {
+        let page = match (&self.page, &now.page) {
+            (_, Page::Typed(Some(_))) | (Page::Typed(_), Page::Typed(None)) => true,
+            (seen, now) => seen == now,
+        };
+        page && self.item == now.item && self.cite == now.cite
     }
 }
 
 impl Shown {
-    fn pending_for(&self, session: &PickerSession) -> Option<Pending> {
-        if self.query == session.query {
-            return Some(self.pending.clone());
+    /// What this screen cites with a press on `row`, which takes the place of the
+    /// highlighted one. A command has nothing of its own to cite.
+    fn takes(&self, row: Option<&ItemRef>) -> Vec<Taken> {
+        let mut cites = self.cites.clone();
+        let row = row.and_then(|row| self.rows.iter().find(|(id, _)| id == row));
+        if let Some((_, works)) = row.filter(|(_, works)| !works.is_empty()) {
+            cites.truncate(cites.len() - self.marked);
+            for work in works {
+                if !cites.iter().any(|cited| cited.item == work.item) {
+                    cites.push(work.clone());
+                }
+            }
         }
-        // Typing in the last search doesn't choose different papers for
-        // earlier ones. A page or a prefix doesn't change its words either.
-        let before = crate::picker::pieces(&self.query);
-        let after = crate::picker::pieces(&session.query);
-        if before.split_last()?.1 != after.split_last()?.1 {
-            return None;
-        }
-        let same_words = self
-            .words
-            .as_deref()
-            .zip(session.searched.as_deref())
-            .is_some_and(|(was, now)| was.trim() == now.trim());
-        if !same_words && before.len() == 1 {
-            return None;
-        }
-        let mut pending = self.pending.clone();
-        pending.compare_selection &= same_words;
-        Some(pending)
+        cites
     }
-}
-
-/// The pages visible on a screen when Return was pressed.
-#[derive(Clone, Default)]
-struct Pages {
-    /// The previous preview is still visible while these rows are being formatted.
-    retained: Option<Vec<(ItemRef, Locator)>>,
-    /// Proposed in the citation, or beside a row.
-    shown: Vec<(ItemRef, Locator)>,
-    /// On a suggestion, which can offer another page than the citation has.
-    suggested: Vec<(ItemRef, Locator)>,
 }
 
 /// What Return does on a screen.
@@ -179,6 +154,15 @@ fn shown_citation(screen: &PickerScreen) -> Option<String> {
     let waiting = screen.shown_preview.as_ref().filter(|_| !screen.preview_pending);
     let ready = screen.preview.as_ref().map(|preview| preview.text.clone());
     ready.or_else(|| waiting.map(|shown| shown.text.clone()))
+}
+
+/// What Shift+Return was pressed for without adding it.
+pub(super) struct NotAdded {
+    words: String,
+    /// The row that was marked then.
+    found: Option<ItemRef>,
+    /// The library was still opening, so its answer decides.
+    waits: bool,
 }
 
 type Plan = (DeliveryAction, Option<CopyReason>);
@@ -292,21 +276,18 @@ pub(super) struct Press {
     id: Option<u64>,
     variant: DeliveryVariant,
     copy: bool,
+    /// The person had typed on since that screen, and pressed no arrow over what it then found.
+    ahead: bool,
+    /// The row it was made on.
     seen: Option<ItemRef>,
-    selected: Option<(ItemRef, Fingerprint)>,
-    pending: Option<Pending>,
-    /// The references this press can mean: what that screen cited, its highlight,
-    /// and a row on it that was clicked or chosen with an arrow.
-    drawn: Vec<ItemRef>,
-    /// The selected result before typing changed the query.
-    before_typing: Option<ItemRef>,
+    /// What it cites. None once the review of an addition settled that.
+    takes: Option<Vec<Taken>>,
     plan: Option<Plan>,
     /// Whether the button said that the citation stays editable, where one was shown.
     editable: Option<bool>,
     list: Option<Plan>,
     offer: Option<Offer>,
     placeholder: Option<Placeholder>,
-    pages: Pages,
 }
 
 impl Press {
@@ -326,6 +307,10 @@ impl Press {
     }
 }
 
+fn becomes(seen: &[Taken], now: &[Taken]) -> bool {
+    seen.len() == now.len() && seen.iter().zip(now).all(|(seen, now)| seen.becomes(now))
+}
+
 /// More screens than a shell can fall behind while a person types.
 const SHOWN: usize = 64;
 
@@ -338,23 +323,12 @@ impl PickerSession {
         screen.scopes.get(index).cloned()
     }
 
-    /// The shelf changed without an edit. A press on a screen from before it cites nothing.
-    pub(in crate::picker) fn shelf_changed(&mut self) {
-        self.held_return = None;
-        for screen in &mut self.shown {
-            screen.shelf_changed = true;
-        }
-    }
-
-    pub(super) fn note_shown(&mut self, state: &PickerState, pending: Pending, placeholder: Option<Placeholder>) {
-        // Only a reload can withdraw a shelf entry without an edit. A press
-        // made before or during that read must wait for the changed shelf.
-        if self.opening.ready()
-            && let Some(before) = self.reloading_shelf.take()
-            && before.iter().ne(self.added.iter().map(|entry| &entry.row.cite))
-        {
-            self.shelf_changed();
-        }
+    pub(super) fn note_shown(
+        &mut self,
+        state: &PickerState,
+        (cites, marked): (Vec<Taken>, usize),
+        placeholder: Option<Placeholder>,
+    ) {
         if self.shown.len() == SHOWN {
             self.shown.pop_front();
         }
@@ -364,20 +338,14 @@ impl PickerSession {
             .actions
             .iter()
             .any(|action| action.id == PickerActionId::Deliver && action.enabled);
-        self.shown.push_back(Shown {
-            pages: Pages {
-                retained: self
-                    .last_shown
-                    .as_ref()
-                    .filter(|_| state.screen.preview_pending && state.screen.shown_preview.is_some())
-                    .map(|shown| shown.pages.clone()),
-                shown: self.proposed_pages(&state.citation),
-                suggested: self.suggested_pages(),
-            },
+        let rows: Vec<_> = self
+            .listed(state.palette.is_some())
+            .into_iter()
+            .map(|row| (row.clone(), self.works_of(&row)))
+            .collect();
+        let mut shown = Shown {
             revision: state.revision,
             query: state.query.clone(),
-            words: self.searched.clone(),
-            shelf_changed: false,
             scopes: state
                 .screen
                 .scope_suggestions
@@ -386,27 +354,16 @@ impl PickerSession {
                 .map(|choice| choice.query.clone())
                 .collect(),
             highlight: state.highlight.clone(),
-            rows: self.listed(state.palette.is_some()),
-            row_cites: self
-                .rows()
-                .filter(|_| state.palette.is_none())
-                .map(|row| row.cite.clone())
-                .collect(),
-            passages: state
-                .screen
-                .sections
-                .iter()
-                .flat_map(|s| &s.rows)
-                .filter(|row| self.passage_locations.contains_key(&row.id))
-                .map(|row| row.id.clone())
-                .collect(),
+            rows,
             added: state
                 .citation
                 .iter()
                 .filter_map(|entry| entry.edit_target.occurrence)
                 .collect(),
-            pending,
+            cites,
+            marked,
             moved_to: None,
+            arrow_in: None,
             plan: (delivers || matches!(offer, Some(Offer::Confirm(_, Some(_)))))
                 .then_some((state.screen.delivery_plan.action, state.screen.delivery_plan.reason)),
             editable: self.promises_editable,
@@ -417,7 +374,153 @@ impl PickerSession {
                 .map(|list| (list.plan.action, list.plan.reason)),
             placeholder,
             offer,
+        };
+        // While the library loads its row is there to see, but not yet cited.
+        if self.opening.loading() {
+            let cited = shown.cites.len();
+            shown.cites = shown.takes(shown.highlight.as_ref());
+            shown.marked = shown.cites.len() - cited;
+        }
+        // The line can still say how the citation was, with another page than the rows.
+        if state.screen.preview_pending
+            && let Some((_, before)) = &self.last_shown
+        {
+            for work in &mut shown.cites {
+                if let Some(said) = before.iter().find(|said| said.item == work.item) {
+                    work.page = said.page.clone();
+                }
+            }
+        }
+        self.shown.push_back(shown);
+    }
+
+    /// The person cited this in the PDF window, which showed the paper and the page.
+    pub(super) fn saw_citation(&mut self) {
+        let cites = self.taken(&self.pending());
+        for screen in &mut self.shown {
+            (screen.cites, screen.marked, screen.moved_to) = (cites.clone(), 0, None);
+        }
+    }
+
+    /// The works of a citation, in the order they were added. A style can show another.
+    pub(super) fn taken(&self, citation: &[PickerEntry]) -> Vec<Taken> {
+        let taken = |entry: &PickerEntry| Taken {
+            item: entry.row.id.clone(),
+            cite: entry.row.cite.clone(),
+            page: self
+                .proposed_in(entry)
+                .cloned()
+                .map_or_else(|| Page::Typed(entry.details.locator.clone()), Page::Proposed),
+        };
+        citation.iter().map(taken).collect()
+    }
+
+    /// What a press on this row cites. One row can stand for a whole citation made before.
+    fn works_of(&self, row: &ItemRef) -> Vec<Taken> {
+        let taken = |row: &PickerRow, page| Taken {
+            item: row.id.clone(),
+            cite: row.cite.clone(),
+            page,
+        };
+        if let Some(again) = self.again_row(row) {
+            let entries = again.entries.iter();
+            return entries
+                .map(|(row, details, _)| taken(row, Page::Typed(details.locator.clone())))
+                .collect();
+        }
+        let page = || match self.typed_locator(row) {
+            None => self
+                .proposed_page(row)
+                .cloned()
+                .map_or(Page::Typed(None), Page::Proposed),
+            typed => Page::Typed(typed.cloned()),
+        };
+        let row = self.rows().find(|there| there.id == *row);
+        row.map(|row| taken(row, page())).into_iter().collect()
+    }
+
+    /// The screen a press names, or the newest one for a command that is run by its name.
+    fn shown_as(&self, revision: Option<u64>) -> Option<&Shown> {
+        match revision {
+            Some(revision) => self.shown.iter().rfind(|screen| screen.revision == revision),
+            None => self.shown.back(),
+        }
+    }
+
+    /// Whether adding puts on the shelf what that screen had in its citation.
+    pub(super) fn adds(&self, shown: Option<u64>, details: Option<&ItemRef>) -> bool {
+        let entries = self.pending();
+        let takes = self
+            .shown_as(shown)
+            .map(|screen| screen.takes(screen.moved_to.as_ref()));
+        takes.is_some_and(|takes| !takes.is_empty() && becomes(&takes, &self.taken(&entries)))
+            && details.is_none_or(|item| entries.iter().any(|entry| !entry.added && entry.row.id == *item))
+    }
+
+    /// Add what the pressed screen showed. Words typed ahead of the screen add their one
+    /// clear match, which stands on the shelf before anything can cite it. Nothing is
+    /// guessed: the picker says what it did not add, as the person may be typing on.
+    pub(super) fn add_shown(
+        &mut self,
+        engine: &Engine,
+        shown: Option<u64>,
+        details: Option<&ItemRef>,
+    ) -> Result<(), EngineError> {
+        let words = self.query.trim().to_owned();
+        let found = self.highlight.clone();
+        let before = self.added.len();
+        let seen = self.adds(shown, details);
+        let ahead = self.opening.loading() || self.shown_as(shown).is_none_or(|screen| screen.query != self.query);
+        if seen || ahead && details.is_none() && found.as_ref().is_some_and(|item| self.typed_best(item)) {
+            self.add_pending(engine, false, false)?;
+        }
+        if self.added.len() > before {
+            self.not_added.retain(|missed| missed.words != words);
+        } else if (ahead || !seen && found.is_some())
+            && !words.is_empty()
+            && self.not_added.iter().all(|missed| missed.words != words)
+        {
+            let waits = self.opening.loading();
+            self.not_added.push(NotAdded { words, found, waits });
+        }
+        Ok(())
+    }
+
+    /// Presses made while the library was opening add what it has, in their order.
+    pub(super) fn add_waiting(&mut self, engine: &Engine) {
+        if !self.opening.ready() || self.not_added.iter().all(|missed| !missed.waits) {
+            return;
+        }
+        let query = self.query.clone();
+        let mut last = String::new();
+        for missed in std::mem::take(&mut self.not_added) {
+            last.clone_from(&missed.words);
+            let typed = missed.waits && self.act(engine, PickerIntent::Type { query: last.clone() }).is_ok();
+            let before = self.added.len();
+            let clear = self.highlight.as_ref().is_some_and(|item| self.typed_best(item));
+            if !typed || !clear || self.add_pending(engine, false, false).is_err() || self.added.len() == before {
+                self.not_added.push(NotAdded { waits: false, ..missed });
+            }
+        }
+        if query.trim() != last || !self.query.is_empty() {
+            let _ = self.act(engine, PickerIntent::Type { query });
+        }
+    }
+
+    /// Stands until each of them is on the shelf.
+    pub(super) fn not_added(&self) -> Option<PickerNotice> {
+        let missed = self.not_added.iter().filter(|missed| {
+            let there = |item: &ItemRef| self.added.iter().any(|entry| entry.row.id == *item);
+            !missed.found.as_ref().is_some_and(there)
         });
+        let words: Vec<_> = missed.map(|missed| missed.words.as_str()).collect();
+        (!words.is_empty()).then(|| {
+            notice::remark(catalogue::say(
+                self.language,
+                "picker-not-added",
+                &[("words", &words.join(", "))],
+            ))
+        })
     }
 
     /// Two presses before a redraw take two rows from the same screen.
@@ -430,92 +533,10 @@ impl PickerSession {
         }
     }
 
-    // A late suggestion can have the same paper ID as an ordinary hit.
-    // A stale press must still refer to the kind of row the person saw.
-    pub(super) fn same_row(&self, shown: Option<u64>, item: &ItemRef) -> bool {
-        let Some(revision) = shown else { return true };
-        let screen = self.shown.iter().rfind(|s| s.revision == revision);
-        if self.passage_locations.contains_key(item) {
-            screen.is_some_and(|s| s.query == self.query && s.passages.contains(item))
-        } else {
-            screen.is_none_or(|s| !s.passages.contains(item))
-        }
-    }
-
-    pub(super) fn proposed_on(&self, shown: Option<u64>, item: &ItemRef) -> bool {
-        self.shown
-            .iter()
-            .rfind(|s| Some(s.revision) == shown)
-            .is_some_and(|s| s.pending.items.iter().any(|(id, _)| id == item))
-            && self.same_row(shown, item)
-            && self.pending().iter().any(|entry| !entry.added && entry.row.id == *item)
-    }
-
-    // A repeat has one row ID, but its preview holds the individual papers.
-    pub(super) fn repeat_for_add(&self, shown: Option<u64>, item: &ItemRef) -> bool {
-        let Some(again) = self.again_row(item) else {
-            return false;
-        };
-        let Some(revision) = shown else {
-            return !self.unconfirmed(item);
-        };
-        self.shown.iter().rfind(|s| s.revision == revision).is_some_and(|s| {
-            !s.shelf_changed
-                && s.highlight.as_ref() == Some(item)
-                && s.pending
-                    .items
-                    .iter()
-                    .map(|(id, cite)| (id, cite))
-                    .eq(again.entries.iter().map(|(row, _, _)| (&row.id, &row.cite)))
-        })
-    }
-
-    /// Type, Down and Shift+Return can all arrive before the first reply.
-    /// Add may stage that move within the new exact results. Return still waits
-    /// for a redraw, as do guesses and pages the person has not seen.
-    pub(super) fn queued_move_for_add(&self, shown: Option<u64>, item: &ItemRef) -> bool {
-        let Some(moved) = &self.unconfirmed else { return false };
-        if Some(moved.shown) != shown
-            || &moved.item != item
-            || self.moved_to() != Some(item)
-            || self.passage_locations.contains_key(item)
-            || self.proposed_page(item).is_some()
-            || !self
-                .shown
-                .iter()
-                .any(|s| s.revision == moved.shown && !s.shelf_changed && s.query != self.query)
-        {
-            return false;
-        }
-        let Some(found) = self.found.as_ref().filter(|found| !found.near) else {
-            return false;
-        };
-        let Some(row) = found
-            .sections
-            .iter()
-            .filter(|s| s.kind == PickerSectionKind::Best)
-            .flat_map(|s| &s.rows)
-            .find(|row| &row.id == item)
-        else {
-            return false;
-        };
-        // A reload can put a different work under the same key.
-        self.shown
-            .iter()
-            .rfind(|s| s.revision == moved.revision && s.query == self.query)
-            .is_some_and(|s| {
-                !s.shelf_changed
-                    && s.rows
-                        .iter()
-                        .zip(&s.row_cites)
-                        .any(|(id, cite)| id == item && cite == &row.cite)
-            })
-    }
-
     /// An arrow after a click starts from the row that was clicked.
     pub(super) fn point_on_screens(&mut self, item: &ItemRef) {
         for screen in &mut self.shown {
-            if screen.rows.contains(item) {
+            if screen.rows.iter().any(|(row, _)| row == item) {
                 screen.moved_to = Some(item.clone());
             }
         }
@@ -523,26 +544,13 @@ impl PickerSession {
 
     /// The row an arrow meant on the screen it was pressed on.
     pub(super) fn move_on_screen(&mut self, shown: Option<u64>, step: i32) -> Option<ItemRef> {
-        let revision = shown?;
+        let revision = shown.unwrap_or(self.revision);
         let screen = self.shown.iter_mut().rfind(|screen| screen.revision == revision)?;
+        screen.arrow_in = Some(self.query.clone());
         let from = screen.moved_to.as_ref().or(screen.highlight.as_ref());
-        screen.moved_to = moved(&screen.rows, from, step);
-        screen.moved_to.clone().filter(|item| self.same_row(shown, item))
-    }
-
-    /// A suggestion joins the screen that is up, without a new revision.
-    pub(super) fn note_suggestion(&mut self) {
-        let pages = self.suggested_pages();
-        if let Some(screen) = self.shown.back_mut().filter(|screen| screen.revision == self.revision) {
-            screen.pages.suggested = pages;
-        }
-    }
-
-    fn suggested_pages(&self) -> Vec<(ItemRef, Locator)> {
-        let entries = self.suggestion_card.iter().flat_map(|card| &card.entries);
-        entries
-            .filter_map(|(row, details)| Some((row.id.clone(), details.locator.clone()?)))
-            .collect()
+        let rows: Vec<_> = screen.rows.iter().map(|(row, _)| row.clone()).collect();
+        screen.moved_to = moved(&rows, from, step);
+        screen.moved_to.clone()
     }
 
     /// The picker closed. Its screens say nothing about the next opening, where
@@ -550,7 +558,6 @@ impl PickerSession {
     pub(super) fn forget_shown(&mut self) {
         self.placeholder_order = None;
         self.shown.clear();
-        self.reloading_shelf = None;
         self.closed_at = self.revision;
     }
 
@@ -561,117 +568,48 @@ impl PickerSession {
         self.presses_from = state.revision;
     }
 
-    /// A screen of this opening that the engine no longer knows can have said
-    /// anything: the press copies, and only what the engine is sure of. `None`
-    /// for a press on a retired screen.
+    /// The next screen is about something else, so no press made before it counts.
+    pub(in crate::picker) fn retire_screens(&mut self) {
+        self.presses_from = self.revision + 1;
+        self.held_return = None;
+    }
+
+    /// What a press on this screen meant. `None` on one that was retired, or that the
+    /// engine no longer knows.
     pub(super) fn press(
-        &mut self,
+        &self,
         id: Option<u64>,
         shown: Option<u64>,
         variant: DeliveryVariant,
         copy: bool,
-        seen: Option<ItemRef>,
         clicked: Option<&ItemRef>,
     ) -> Option<Press> {
         if shown.is_some_and(|revision| revision < self.presses_from) {
             return None;
         }
-        let screen = shown.and_then(|revision| self.shown.iter().rfind(|screen| screen.revision == revision));
-        if screen.is_some_and(|screen| screen.shelf_changed)
-            || self.highlight.as_ref().is_some_and(|id| !self.same_row(shown, id))
-        {
+        let screen = self.shown_as(shown)?;
+        let same_search = screen.query == self.query;
+        let on = clicked.or(screen.moved_to.as_ref());
+        let row = on.or(screen.highlight.as_ref());
+        let leaves = palette::command_id(PickerActionId::LeavePlaceholder);
+        let placeholder = screen.placeholder.as_ref().filter(|_| row == Some(&leaves));
+        if placeholder.is_some() && (!same_search || variant != DeliveryVariant::Primary || copy) {
             return None;
-        }
-        // A page typed after seeing the fallback keeps that choice too.
-        self.unconfirmed = self.unconfirmed.take().filter(|moved| {
-            !screen.is_some_and(|screen| {
-                screen.revision > moved.revision && screen.highlight.as_ref() == Some(&moved.item)
-            })
-        });
-        let seen =
-            seen.filter(|item| screen.is_none_or(|screen| screen.query == self.query) && !self.unconfirmed(item));
-        let before_typing = screen
-            .filter(|screen| screen.query != self.query)
-            .and_then(|screen| screen.highlight.clone());
-        let unchanged = screen.filter(|screen| screen.query == self.query);
-        let placeholder = screen.and_then(|screen| {
-            let mark = screen.placeholder.as_ref()?;
-            let item = clicked.or(screen.highlight.as_ref())?;
-            (screen.rows.contains(item) && item == &palette::command_id(PickerActionId::LeavePlaceholder))
-                .then_some(mark)
-        });
-        if placeholder.is_some() && (unchanged.is_none() || variant != DeliveryVariant::Primary || copy) {
-            return None;
-        }
-        let mut pending = screen.and_then(|screen| screen.pending_for(self));
-        // An arrow or click can choose a row that wasn't in the preview.
-        // While loading even the highlighted row is still only in the list.
-        let selected = screen.and_then(|screen| {
-            let item = clicked.or(self.highlight.as_ref())?;
-            let index = screen.rows.iter().position(|row| row == item)?;
-            Some((item.clone(), screen.row_cites.get(index)?.clone()))
-        });
-        let picked = selected.as_ref().filter(|_| self.moved_to().is_some());
-        let drawn = screen
-            .into_iter()
-            .flat_map(|screen| screen.pending.items.iter().map(|(id, _)| id).chain(&screen.highlight))
-            .chain(clicked)
-            .chain(picked.map(|(id, _)| id))
-            .cloned()
-            .collect();
-        // Backspace can leave the removed paper highlighted but out of the
-        // preview, and so can a finished search the first row for the next.
-        // Clicking it explicitly brings in that exact visible work.
-        // Return alone still leaves it out, and earlier papers must agree.
-        if let Some((item, cite)) = &selected
-            && clicked == Some(item)
-            && let Some(pending) = &mut pending
-            && pending.items.len() == pending.fixed
-            && !pending.items.iter().any(|(shown, _)| shown == item)
-        {
-            pending.items.push((item.clone(), cite.clone()));
         }
         // A pane has no button of its own to hold to: only what it cites must have been on screen.
-        if self.word_pane() {
-            return Some(Press {
-                id,
-                variant,
-                copy,
-                seen,
-                selected,
-                pending,
-                drawn,
-                before_typing,
-                plan: None,
-                editable: None,
-                list: None,
-                offer: None,
-                placeholder: None,
-                pages: screen.map(|screen| screen.pages.clone()).unwrap_or_default(),
-            });
-        }
-        let lost = screen.is_none() && shown.is_some_and(|revision| revision > self.closed_at);
-        let copies = lost.then_some((DeliveryAction::Copy, None));
+        let button = !self.word_pane();
         Some(Press {
             id,
             variant,
             copy,
-            drawn,
-            before_typing,
-            selected,
-            pending,
-            seen: match shown {
-                None => seen,
-                Some(_) => unchanged
-                    .and_then(|screen| screen.highlight.clone())
-                    .filter(|item| !self.unconfirmed(item)),
-            },
-            plan: screen.and_then(|screen| screen.plan).or(copies),
-            editable: screen.map(|screen| screen.editable),
-            list: screen.and_then(|screen| screen.list).or(copies),
-            offer: unchanged.and_then(|screen| screen.offer.clone()),
-            placeholder: placeholder.cloned(),
-            pages: screen.map(|screen| screen.pages.clone()).unwrap_or_default(),
+            ahead: !same_search && screen.arrow_in.as_ref() != Some(&self.query),
+            seen: row.cloned(),
+            takes: Some(screen.takes(on)),
+            plan: screen.plan.filter(|_| button),
+            editable: button.then_some(screen.editable),
+            list: screen.list.filter(|_| button),
+            offer: screen.offer.clone().filter(|_| button && same_search),
+            placeholder: placeholder.filter(|_| button).cloned(),
         })
     }
 
@@ -702,7 +640,9 @@ impl PickerSession {
             return Ok(self.state(engine));
         }
         if command || !below {
-            let unseen = below && clicked.is_none() && press.seen != self.palette_highlight;
+            // In the open commands, words typed ahead of the screen run the first one they find.
+            let first = press.ahead && !below && self.palette_rows.first() == self.palette_highlight.as_ref();
+            let unseen = clicked.is_none() && press.seen != self.palette_highlight && !first;
             if unseen || !below && !run_action {
                 return Ok(self.state(engine));
             }
@@ -800,8 +740,7 @@ impl PickerSession {
                         let press = Press {
                             seen: Some(saved.clone()),
                             // saved_as already checked the whole citation, including the new ID.
-                            selected: None,
-                            pending: None,
+                            takes: None,
                             ..press
                         };
                         self.delivery(&mut state, press, None);
@@ -839,106 +778,26 @@ impl PickerSession {
         Ok(state)
     }
 
-    /// Whether the screen of this press showed each page Ibis proposes, and none that is
-    /// gone. A changed page is shown first, and the next press decides. A typed page is
-    /// the person's own.
-    fn pages_seen(&self, state: &PickerState, press: &Press) -> bool {
-        let Pages {
-            retained,
-            shown,
-            suggested,
-        } = &press.pages;
-        let kept = |(item, page): &(ItemRef, Locator)| {
-            state
-                .citation
-                .iter()
-                .any(|entry| &entry.row.id == item && entry.details.locator.as_ref() == Some(page))
-        };
-        // Rows can reach the screen before their preview. An explicit page
-        // takes precedence, but a proposal must agree with the visible preview.
-        if let Some(old) = retained {
-            for entry in &state.citation {
-                if let Some(page) = self.proposed_in(entry)
-                    && !old.iter().any(|(id, seen)| *id == entry.row.id && seen == page)
-                {
-                    return false;
-                }
-            }
-            for pair in old {
-                if !kept(pair)
-                    && !state.citation.iter().any(|entry| {
-                        (entry.row.id == pair.0 || state.highlight.as_ref() == Some(&entry.row.id))
-                            && entry.details.locator.is_some()
-                            && self.proposed_in(entry).is_none()
-                    })
-                {
-                    return false;
-                }
-            }
-        }
-        state.citation.iter().all(|entry| {
-            let item = &entry.row.id;
-            let proposed = self.proposed_in(entry);
-            // Typing can promote a different row before the new preview is drawn.
-            // Don't silently swap a proposed page for another paper's page or lose it.
-            if !entry.added
-                && state.highlight.as_ref() == Some(item)
-                && let Some(previous) = &press.before_typing
-                && previous != item
-                && (proposed.is_some()
-                    || entry.details.locator.is_none() && shown.iter().any(|pair| &pair.0 == previous && !kept(pair)))
-            {
-                return false;
-            }
-            match (proposed, &entry.details.locator) {
-                (Some(page), _) => shown
-                    .iter()
-                    .chain(suggested)
-                    .any(|seen| seen.0 == *item && seen.1 == *page),
-                (None, None) => shown.iter().all(|(seen, _)| seen != item),
-                (None, Some(_)) => true,
-            }
-        })
-    }
-
+    /// Send the citation, if it is the one the screen of this press had. Anything else, a
+    /// better match or another work under the same key, is shown first.
     pub(super) fn delivery(&mut self, state: &mut PickerState, mut press: Press, page: Option<PickerEnterPage>) {
         let Some(preview) = &state.screen.preview else { return };
-        // Return can beat the search, and the library can change under it. A match that was
-        // not on screen is shown first, however good it is, and the next Return cites it.
-        let drawn = |entry: &PickerEntry| entry.added || press.drawn.contains(&entry.row.id);
-        let decided = state.citation_decided && state.citation.iter().all(drawn);
-        let chosen = if let Some(page) = page {
-            press.pages.shown.push((page.item.clone(), page.locator.clone()));
-            state
-                .citation
-                .iter()
-                .any(|entry| entry.row.id == page.item && entry.details.locator.as_ref() == Some(&page.locator))
-        } else if let (Some(seen), Some(marked)) = (&press.seen, &state.highlight) {
-            // An arrow or click can beat the redraw. A new best match cannot replace the paper on screen.
-            let listed = press.selected.as_ref().is_some_and(|(id, _)| id == marked);
-            seen == marked || state.citation_decided && listed && self.moved_to().is_some()
-        } else {
-            decided
-        };
-        if let Some((id, cite)) = &press.selected
-            && state
-                .citation
-                .iter()
-                .any(|entry| entry.row.id == *id && entry.row.cite != *cite)
-        {
-            return;
+        // A page chosen in Peek was seen there, and goes only while it is the citation's.
+        if let Some(PickerEnterPage { item, locator }) = page {
+            let holds = |entry: &PickerEntry| entry.row.id == item && entry.details.locator.as_ref() == Some(&locator);
+            if !state.citation.iter().any(holds) {
+                return;
+            }
+            for work in press.takes.iter_mut().flatten().filter(|work| work.item == item) {
+                work.page = Page::Proposed(locator.clone());
+            }
         }
         if press.variant != DeliveryVariant::ReferenceList
-            && let Some(shown) = &press.pending
-            && !self.shown.back().is_some_and(|current| {
-                let previous = press.seen.as_ref().or(press.before_typing.as_ref());
-                let moved = self.moved_to().is_some() && previous != state.highlight.as_ref();
-                shown.agrees(&current.pending, moved)
-            })
+            && press
+                .takes
+                .as_ref()
+                .is_some_and(|takes| !becomes(takes, &self.taken(&self.pending())))
         {
-            return;
-        }
-        if !chosen || !self.pages_seen(state, &press) {
             return;
         }
         // When Return beats the preview, say it once on this ticket’s receipt.
@@ -1045,9 +904,6 @@ mod tests {
     fn press(shown: &PickerState, pane: bool, click: bool) -> serde_json::Value {
         let row = &shown.highlight;
         let mut press = json!({"intent":"enter","shown":shown.revision,"run_action":!pane && !click});
-        if pane {
-            press["seen"] = json!(row);
-        }
         if click {
             press["clicked"] = json!(row);
         }
@@ -1073,7 +929,7 @@ mod tests {
     }
 
     #[test]
-    fn return_waits_for_a_shelf_shortened_by_reload_but_not_by_removal() {
+    fn return_waits_for_a_shorter_shelf() {
         for reload in [false, true] {
             let (dir, engine) = two_books();
             let mut picker = session(&engine, "pandoc");
@@ -1110,7 +966,7 @@ mod tests {
                 act(&mut picker, &engine, json!({"intent":"remove","item":first}));
             }
             let changed = act(&mut picker, &engine, press(&shown, false, false));
-            assert_eq!(changed.deliver.is_none(), reload);
+            assert!(changed.deliver.is_none());
             let sent = act(&mut picker, &engine, press(&changed, false, false));
             assert_eq!(delivered(&engine, &sent).items(), [shown.citation[1].row.id.clone()]);
         }
@@ -1397,7 +1253,7 @@ mod tests {
         let mut picker = session(&engine, "apa");
         let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
         let item = typed.highlight.unwrap();
-        let blind = json!({"intent":"enter","seen":item,"run_action":true});
+        let blind = json!({"intent":"enter","run_action":true});
         assert!(act(&mut picker, &engine, blind.clone()).deliver.is_some());
         propose(&mut picker, &item, Some("37"));
         assert!(act(&mut picker, &engine, blind).deliver.is_none());
@@ -1406,20 +1262,20 @@ mod tests {
     #[test]
     fn a_proposed_page_is_still_one_after_the_draft_comes_back() {
         let (_dir, engine) = two_books();
-        for (typed, delivers) in [("lanterns", false), ("lanterns, p. 40", true)] {
+        for typed in ["lanterns", "lanterns, p. 40"] {
             let mut picker = session(&engine, "apa");
             let found = act(&mut picker, &engine, json!({"intent":"type","query":typed}));
             propose(&mut picker, found.highlight.as_ref().unwrap(), Some("37"));
+            picker.state(&engine);
             act(&mut picker, &engine, json!({"intent":"add"}));
             let saved = serde_json::to_string(&picker.draft()).unwrap();
 
             let mut picker = session(&engine, "apa");
             picker.restore_citation(&engine, serde_json::from_str(&saved).unwrap());
-            let blind = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
-            assert_eq!(blind.deliver.is_some(), delivers, "{typed}");
             let shown = picker.state(&engine);
             let press = json!({"intent":"enter","shown":shown.revision,"run_action":true});
-            assert!(act(&mut picker, &engine, press).deliver.is_some(), "{typed}");
+            let sent = act(&mut picker, &engine, press);
+            assert!(sent.deliver.is_some(), "{typed}");
         }
     }
 
@@ -1573,11 +1429,7 @@ mod tests {
             let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
             let next = act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
             assert_ne!(shown.highlight, next.highlight);
-            let mut early = press(&shown, pane, false);
-            if pane {
-                // The pane knows that its rows are for the words before.
-                early["seen"] = json!(null);
-            }
+            let early = press(&shown, pane, false);
             let first = act(&mut picker, &engine, early);
             assert!(first.deliver.is_none());
             let sent = act(&mut picker, &engine, press(&first, pane, false));
@@ -1599,10 +1451,7 @@ mod tests {
         let shown = act(&mut picker, &engine, json!({"intent":"type","query":query}));
         assert_eq!(shown.citation.len(), 1);
         assert_eq!(page(&shown), Some("63"));
-        assert!(!shown.citation_decided);
-        let blind = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
-        assert!(blind.deliver.is_none());
-        let sent = act(&mut picker, &engine, press(&blind, false, false));
+        let sent = act(&mut picker, &engine, press(&shown, false, false));
         assert!(sent.deliver.is_some());
         assert_eq!(page(&sent), Some("63"));
     }

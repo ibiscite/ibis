@@ -8,6 +8,7 @@ use crate::{Backend, Defaults, Failure};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ibis_core::contract::system_actions::WordCopies;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ExitCode};
+use ibis_engine::word::{self as document, Problem};
 use ibis_engine::{Cancellation, Engine, Method, WordStatus as Status, protocol};
 use rustls::{ServerConfig, ServerConnection, StreamOwned, pki_types::pem::PemObject};
 use serde_json::{Value, json};
@@ -23,8 +24,6 @@ use std::{
 mod certificate;
 #[cfg(any(target_os = "macos", windows, test))]
 mod desktop;
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-pub(crate) mod document;
 pub(crate) mod gdocs;
 #[cfg(any(target_os = "macos", windows))]
 mod install;
@@ -137,6 +136,14 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
         )
         .subcommand(refresh)
         .subcommand(
+            Command::new("steps")
+                .hide(true)
+                .about(
+                    "Change a document that another program holds, one step at a time, over standard input and output",
+                )
+                .args(libraries.map(Arg::clone)),
+        )
+        .subcommand(
             Command::new("serve")
                 .about("Serve the Ibis pane on 127.0.0.1:37477; the Ibis app runs this for you")
                 .args(libraries.map(Arg::clone))
@@ -192,6 +199,9 @@ pub(super) fn run(
     let test_certificate = (name == "serve")
         .then(|| action.get_one::<PathBuf>("test-certificate"))
         .flatten();
+    if name == "steps" {
+        return steps(&Libraries::new(engine, matches, defaults), input, output);
+    }
     if !cfg!(any(target_os = "macos", windows)) && test_certificate.is_none() {
         return Err(Failure::new(
             ErrorCode::Usage,
@@ -292,6 +302,21 @@ pub(crate) fn set_up_again() -> Result<(), Failure> {
     Ok(())
 }
 
+/// One JSON message on each line, as the pane sends them, and one answer.
+fn steps(libraries: &Libraries<'_>, input: &mut impl BufRead, output: &mut impl Write) -> Result<ExitCode, Failure> {
+    let bad = || EngineError::new(ErrorCode::BadInput);
+    for line in input.lines() {
+        let message = serde_json::from_str(&line.map_err(|_| bad())?).map_err(|_| bad())?;
+        let answer = libraries.turn(message).ok_or_else(bad)?;
+        serde_json::to_writer(&mut *output, &answer)
+            .map_err(io::Error::from)
+            .and_then(|()| writeln!(output))
+            .and_then(|()| output.flush())
+            .map_err(|_| unavailable("Ibis could not write to the terminal."))?;
+    }
+    Ok(ExitCode::Ok)
+}
+
 /// The citation at the cursor, which the app passes on unread. An empty line says none.
 #[cfg(any(target_os = "macos", windows))]
 fn offer(here: Option<&ibis_engine::Asked>, output: &mut impl Write) -> Result<(), Failure> {
@@ -343,7 +368,7 @@ fn edit(
     input: &mut impl BufRead,
     output: &mut impl Write,
 ) -> Result<ExitCode, Failure> {
-    use document::{Command, Outcome};
+    use document::{Command, Look, Outcome};
     let (name, action) = args.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
     use ibis_core::contract::picker::WordInsertion;
     use ibis_core::contract::{Locator, LocatorTerm};
@@ -369,7 +394,14 @@ fn edit(
                 #[cfg(target_os = "macos")]
                 let here = word.as_mut().ok().and_then(desktop::Word::citation_at_cursor);
                 #[cfg(windows)]
-                let here: Option<ibis_engine::Asked> = None;
+                let here = action
+                    .get_one::<i32>("window-handle")
+                    .copied()
+                    .filter(|window| *window != 0)
+                    .and_then(|window| {
+                        let digest = action.get_one::<String>("document-digest").cloned();
+                        desktop::Word::front(Some(window), digest).ok()?.citation_at_cursor()
+                    });
                 offer(here.as_ref(), output)?;
             }
             // The app starts this when the picker opens, and says what to cite
@@ -451,25 +483,21 @@ fn edit(
             .collect();
         libraries.check_keys(&keys)?;
     }
-    let mut fields = |request: &ibis_engine::FieldsRequest| {
-        libraries
-            .fields(request, &mut |_, _| ())
-            .map_err(|_| document::Problem::Engine)
-    };
+    let mut fields = |request: &ibis_engine::FieldsRequest, options| libraries.fields(request, options, &mut |_, _| ());
     #[cfg(windows)]
     let word = if target.is_none() {
         let handle = with_app
             .then(|| action.get_one::<i32>("window-handle").copied())
             .flatten();
         match handle {
-            Some(0) | None if with_app => Err(document::Problem::NoDocument),
+            Some(0) | None if with_app => Err(Problem::NoDocument),
             expected => {
                 let digest = with_app.then(|| action.get_one::<String>("document-digest")).flatten();
                 desktop::Word::front(expected, digest.cloned())
             }
         }
     } else {
-        Err(document::Problem::NoDocument)
+        Err(Problem::NoDocument)
     };
     #[cfg(target_os = "macos")]
     let mut dismissed = false;
@@ -495,12 +523,13 @@ fn edit(
             }
             return Ok(outcome);
         }
-        document::run(&mut word, command, style.as_deref(), restyle, &mut fields)
+        let look = Look::new(style.as_deref(), restyle);
+        document::run(&mut word, ibis_engine::FieldsApp::Word, command, &look, &mut fields)
     }) {
         // The app puts what happened, unread, in the picker's receipt.
         result if with_app => {
             let (insertion, code) = match result {
-                Ok(Outcome::Written {
+                Ok(Outcome {
                     warning: Some(warning),
                     stale,
                     ..
@@ -509,7 +538,7 @@ fn edit(
                     let message = stale.into_iter().fold(warning, |said, more| format!("{said} {more}"));
                     (WordInsertion::WrittenWithWarning { message }, ExitCode::Ok)
                 }
-                Ok(Outcome::Written {
+                Ok(Outcome {
                     edited, held, stale, ..
                 }) => {
                     let edited = edited + held;
@@ -535,57 +564,58 @@ fn edit(
             .map_err(|_| EngineError::new(ErrorCode::Internal))
             .map(|line| writeln!(output, "{line}"))?
     } else {
-        match outcome {
-            Outcome::Written {
-                written,
-                kept,
-                style_back,
-                held,
-                unresolved,
-                outdated,
-                tracked,
-                warning,
-                stale,
-                ..
-            } => {
-                let done = match name {
-                    "insert" => "Inserted the citation.",
-                    "bibliography" => "Inserted the bibliography.",
-                    _ => refreshed(written, restyle, from_library),
-                };
-                writeln!(output, "{done}").and_then(|()| {
-                    if outdated {
-                        writeln!(
-                            output,
-                            "Could not read the library. Kept the document's reference details."
-                        )?;
-                    }
-                    // Each line names something else to settle, so none hides another.
-                    if let Some(unresolved) = unresolved {
-                        writeln!(output, "{unresolved}")?;
-                    }
-                    if let Some(warning) = warning { writeln!(output, "{warning}")?; }
-                    if let Some(stale) = stale {
-                        writeln!(output, "{stale}")?;
-                    }
-                    if restyle && tracked {
-                        writeln!(output, "Track Changes doesn't show this.")?;
-                    }
-                    if held > 0 {
-                        writeln!(
-                            output,
-                            "Left {held} field(s) as they were: a tracked change inside waits to be accepted or rejected."
-                        )?;
-                    }
-                    let kept = kept - held;
-                    if kept > 0 {
-                        writeln!(output, "Left {kept} field(s) as they were: edited by hand.")?;
-                    }
-                    if let Some(back) = style_back { writeln!(output, "{back}")?; }
-                    Ok(())
-                })
+        let Outcome {
+            written,
+            kept,
+            style_back,
+            held,
+            unresolved,
+            outdated,
+            tracked,
+            warning,
+            stale,
+            ..
+        } = outcome;
+        let done = match name {
+            "insert" => "Inserted the citation.",
+            "bibliography" => "Inserted the bibliography.",
+            _ => refreshed(written, restyle, from_library),
+        };
+        writeln!(output, "{done}").and_then(|()| {
+            if outdated {
+                writeln!(
+                    output,
+                    "Could not read the library. Kept the document's reference details."
+                )?;
             }
-        }
+            // Each line names something else to settle, so none hides another.
+            if let Some(unresolved) = unresolved {
+                writeln!(output, "{unresolved}")?;
+            }
+            if let Some(warning) = warning {
+                writeln!(output, "{warning}")?;
+            }
+            if let Some(stale) = stale {
+                writeln!(output, "{stale}")?;
+            }
+            if restyle && tracked {
+                writeln!(output, "Track Changes doesn't show this.")?;
+            }
+            if held > 0 {
+                writeln!(
+                    output,
+                    "Left {held} field(s) as they were: a tracked change inside waits to be accepted or rejected."
+                )?;
+            }
+            let kept = kept - held;
+            if kept > 0 {
+                writeln!(output, "Left {kept} field(s) as they were: edited by hand.")?;
+            }
+            if let Some(back) = style_back {
+                writeln!(output, "{back}")?;
+            }
+            Ok(())
+        })
     };
     written
         .and_then(|()| output.flush())
@@ -662,6 +692,7 @@ pub(crate) struct Libraries<'a> {
     defaults: Defaults,
     open: Mutex<Option<Opened<'a>>>,
     shells: picker::Shells,
+    exchanges: document::Exchanges,
 }
 
 struct Opened<'a> {
@@ -724,6 +755,7 @@ impl<'a> Libraries<'a> {
             defaults: Defaults::None,
             open: Mutex::new(None),
             shells: picker::Shells::new(PathBuf::new()),
+            exchanges: document::Exchanges::default(),
         }
     }
 
@@ -734,6 +766,7 @@ impl<'a> Libraries<'a> {
             defaults,
             open: Mutex::new(None),
             shells: picker::Shells::new(std::env::current_exe().unwrap_or_default()),
+            exchanges: document::Exchanges::default(),
         }
     }
 
@@ -810,14 +843,34 @@ impl<'a> Libraries<'a> {
         }
     }
 
+    /// The next step of a change in a document that another program holds.
+    pub(crate) fn turn(&self, message: document::Message) -> Option<document::Answer> {
+        self.exchanges.turn(message, &mut |request, options| {
+            self.fields(request, options, &mut |_, _| ())
+        })
+    }
+
     /// Picker grants carry the app's stable IDs, not the provider handles
     /// exposed by the command line. Read a fresh committed view only on
     /// explicit refresh, never for a named source. `moved` hears how far it is.
     pub(crate) fn fields(
         &self,
         request: &ibis_engine::FieldsRequest,
+        options: Option<ibis_engine::DocumentOptions>,
         moved: &mut dyn FnMut(u32, u32),
-    ) -> Result<ibis_engine::FieldsResult, Refusal> {
+    ) -> Result<ibis_engine::FieldsResult, Problem> {
+        let started = crate::mcp::operation_start();
+        let answer = self.write_fields(request, options, moved);
+        crate::mcp::operation_status(started, "word", "engine");
+        answer
+    }
+
+    fn write_fields(
+        &self,
+        request: &ibis_engine::FieldsRequest,
+        options: Option<ibis_engine::DocumentOptions>,
+        moved: &mut dyn FnMut(u32, u32),
+    ) -> Result<ibis_engine::FieldsResult, Problem> {
         let cancel = Cancellation::default();
         let own = request.current_library
             && self.defaults == Defaults::App
@@ -828,12 +881,15 @@ impl<'a> Libraries<'a> {
                 None => self.engine.embedded_fields(request, &cancel, moved),
             }
         } else if request.needs_library() {
-            let data = self.call(&json!({ "method": "fields", "params": request }))?;
-            return serde_json::from_value(data).map_err(|_| refuse("500 Internal Server Error", "reply"));
+            let data = self
+                .call(&json!({ "method": "fields", "params": request }))
+                .map_err(|_| Problem::Engine)?;
+            return serde_json::from_value(data).map_err(|_| Problem::Engine);
         } else {
-            self.engine.document_fields_moving(request, &cancel, moved)
+            self.engine
+                .document_fields_with_options(request, options, &cancel, moved)
         };
-        answer.map_err(|_| refuse(BAD, "engine-request"))
+        answer.map_err(|_| Problem::Engine)
     }
 
     pub(crate) fn call(&self, call: &Value) -> Result<Value, Refusal> {
@@ -1186,10 +1242,16 @@ fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> 
         Some("fields") => {
             let request: ibis_engine::FieldsRequest =
                 serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
-            let started = crate::mcp::operation_start();
-            let answer = libraries.fields(&request, &mut |_, _| ());
-            crate::mcp::operation_status(started, "word", "engine");
-            serde_json::to_value(answer?).map_err(|_| refuse(BAD, "reply"))?
+            let answer = libraries
+                .fields(&request, None, &mut |_, _| ())
+                .map_err(|_| refuse(BAD, "engine-request"))?;
+            serde_json::to_value(answer).map_err(|_| refuse(BAD, "reply"))?
+        }
+        // A change to the document, step by step.
+        Some("edit") => {
+            let message = serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+            let answer = libraries.turn(message).ok_or_else(|| refuse(BAD, "engine-request"))?;
+            serde_json::to_value(answer).map_err(|_| refuse(BAD, "reply"))?
         }
         Some("field-review") => {
             let request: ibis_engine::ReviewRequest =

@@ -38,7 +38,8 @@ pub(crate) fn create(
     let api = Url::parse(API).map_err(|_| refused())?;
     let response = http.send("POST", &api, token, "application/json", body.to_string())?;
     let created: Value = match response.status().as_u16() {
-        200..=299 => json(response)?,
+        // The Gist exists by now, whatever is wrong with the answer.
+        200..=299 => json(response).map_err(|_| refused())?,
         401 | 403 | 404 => return Err(sign_in()),
         413 | 422 => return Err(EngineError::new(ErrorCode::ResourceLimit)),
         429 => {

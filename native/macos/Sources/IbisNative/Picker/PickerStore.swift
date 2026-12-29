@@ -842,8 +842,7 @@ final class PickerStore: ObservableObject {
                     if let typed { send(.type(query: typed)) }
                     if let pending, pending.query == query {
                         // Pressed before anything showed, so the engine brings the match up and waits.
-                        send(.enter(clicked: nil, copy: pending.copy, page: nil, press: deliveryMark, runAction: pending.runAction, seen: nil,
-                                    shown: nil, variant: pending.variant))
+                        send(.enter(clicked: nil, copy: pending.copy, page: nil, press: deliveryMark, runAction: pending.runAction, shown: nil, variant: pending.variant))
                     }
                 }
                 if libraryLoading {
@@ -1926,7 +1925,7 @@ final class PickerStore: ObservableObject {
             // Only a command the person saw can run. A late match never takes Return.
             guard settled else { return }
             send(.enter(clicked: item, copy: false, page: nil, press: deliveryMark, runAction: true,
-                        seen: nil, shown: state?.revision, variant: .primary))
+                        shown: state?.revision, variant: .primary))
         } else if isOpening || practicing {
             pendingReturn = (query, variant, copy, runAction)
             consumePracticeReturn()
@@ -1936,8 +1935,7 @@ final class PickerStore: ObservableObject {
                 closeEditing(refocus: false)
             }
             pressStarted = Diagnostics.timingStart()
-            send(.enter(clicked: clicked, copy: copy, page: nil, press: deliveryMark, runAction: runAction, seen: nil,
-                        shown: state?.revision, variant: variant))
+            send(.enter(clicked: clicked, copy: copy, page: nil, press: deliveryMark, runAction: runAction, shown: state?.revision, variant: variant))
         }
     }
 
@@ -2517,7 +2515,7 @@ private extension PickerState {
         guard effect != nil else { return self }
         return PickerState(
             addedLabel: addedLabel, announcement: announcement, canKeepOrder: canKeepOrder, canRedo: canRedo,
-            canUndo: canUndo, citation: citation, citationDecided: citationDecided, countLabel: countLabel,
+            canUndo: canUndo, citation: citation, countLabel: countLabel,
             deliver: deliver, effect: nil, format: format, formatHeld: formatHeld, formatScope: formatScope,
             forms: forms, highlight: highlight, keepOrder: keepOrder, keptSeconds: keptSeconds, palette: palette,
             query: query, querySelected: querySelected, querySet: querySet, readsAs: readsAs, resumed: resumed,
@@ -2562,13 +2560,13 @@ private extension PickerIntent {
 
     // Later typing retires the delivery but keeps the row choice.
     var choosesRow: Bool {
-        if case .enter(.some, _, _, _, false, _, _, _) = self { return true }
+        if case .enter(.some, _, _, _, false, _, _) = self { return true }
         return false
     }
 
     /// The input a press was made at.
     var press: UInt64? {
-        if case let .enter(_, _, _, press, _, _, _, _) = self { return press }
+        if case let .enter(_, _, _, press, _, _, _) = self { return press }
         return nil
     }
 

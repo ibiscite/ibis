@@ -181,7 +181,7 @@ pub struct WordPlacement {
     pub following: String,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum WordInsertion {
     /// `raised` as the answer that formats it says.

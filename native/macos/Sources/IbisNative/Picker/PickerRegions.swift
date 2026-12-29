@@ -127,6 +127,8 @@ struct PickerShelfRegion: View {
                 }
             }
             .buttonStyle(.bordered)
+            // A long name beside it never squeezes it.
+            .fixedSize()
             .pickerKeyboardFocus(enabled: store.canHoldFocus(.actions, focused: focus.wrappedValue),
                                  activate: openCommands)
             .focused(focus, equals: .actions)
@@ -161,16 +163,16 @@ struct PickerShelfRegion: View {
     private var format: some View {
         Button(action: store.openFormatMenu) {
             HStack(spacing: scale.tightSpacing) {
+                // As high as its neighbours, which show their key.
+                PickerKeycap(glyph: "F").hidden().frame(width: 0).padding(.trailing, -scale.tightSpacing)
                 Text(store.screen?.formatName ?? PickerWords.text(.format))
                     .lineLimit(compact ? nil : 1)
-                if let key = store.key(for: .format) {
-                    PickerKeycap(glyph: key.glyph).opacity(store.numbers ? 1 : 0)
-                }
                 Image(systemName: "chevron.up.chevron.down").macTextStyle(.caption)
                     .anchor(.formatDisclosure, if: ReviewState.requested != nil)
             }
         }
         .buttonStyle(.bordered)
+        .pickerKeyHint(store.key(for: .format), shown: store.numbers)
         .disabled(!store.canRun(.format))
         .pickerKeyboardFocus(enabled: store.canHoldFocus(.format, focused: focus.wrappedValue),
                              activate: store.openFormatMenu)

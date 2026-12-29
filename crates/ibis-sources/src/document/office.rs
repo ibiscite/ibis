@@ -414,8 +414,8 @@ pub(super) fn markup(bytes: &[u8], kind: super::Markup) -> Result<Vec<String>, R
     }
 }
 
-/// The body's paragraphs as plain text, for readers of a document's own
-/// words, and whether Word table of authorities fields are already there.
+/// The paragraphs of the body, and of notes and text boxes, as plain text for
+/// readers of a document's own words, and whether Word table of authorities fields are already there.
 pub(super) fn text(bytes: &[u8]) -> Result<OfficeText, Refusal> {
     let mut archive = archive::Archive::open(bytes)?;
     let (kind, paragraphs) = paragraphs(&mut archive)?;
@@ -423,17 +423,18 @@ pub(super) fn text(bytes: &[u8]) -> Result<OfficeText, Refusal> {
         Kind::Docx => docx::has_authority_fields(&archive.text(docx::BODY)?.ok_or(Refusal::Unsupported)?),
         Kind::Odt => false,
     };
+    let (mut body, mut aside) = (Vec::new(), Vec::new());
+    for (index, Paragraph { part, text }) in paragraphs.into_iter().enumerate() {
+        match part {
+            Part::Body => body.push(BodyParagraph { index, text }),
+            Part::Note | Part::TextBox => aside.push(text),
+            Part::Header | Part::Comment | Part::Hidden => {}
+        }
+    }
     Ok(OfficeText {
         kind,
-        paragraphs: paragraphs
-            .into_iter()
-            .enumerate()
-            .filter(|(_, paragraph)| paragraph.part == Part::Body)
-            .map(|(index, paragraph)| BodyParagraph {
-                index,
-                text: paragraph.text,
-            })
-            .collect(),
+        paragraphs: body,
+        aside,
         marked,
     })
 }

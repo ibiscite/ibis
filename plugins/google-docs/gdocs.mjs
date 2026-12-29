@@ -108,7 +108,7 @@ export function googleDocument(call = script, rpc, adopted = [], shown) {
       moves = Object.fromEntries(steps.flatMap(({ citations, ...step }) => (citations ?? [step]).map((move) => [move.id, move])));
     },
     remove(id) { if (pending?.id === id) pending = null; },
-    async apply(snapshot, answer, beginWrite = () => {}) {
+    async apply(_, answer, beginWrite = () => {}) {
       if (answer.prefs !== base.prefs || answer.edits.length || pending || adopted.length || Object.keys(moves).length) {
         const refused = beginWrite();
         const ok = await call("applyEdits", base, pending ?? null, answer.prefs, answer.edits, moves, adopted);
@@ -118,7 +118,6 @@ export function googleDocument(call = script, rpc, adopted = [], shown) {
       base = pending = null;
       adopted = [];
       moves = {};
-      return { written: answer.edits.length, changed: [], kept: answer.kept };
     },
     async unlink({ fields }) {
       if (!await call("unlinkAll", base)) throw new WordActionError("actionDocumentChanged");

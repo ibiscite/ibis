@@ -2,6 +2,8 @@ mod about;
 mod application;
 mod compositor;
 mod delivery;
+mod demo;
+mod demo_window;
 mod desktop_focus;
 mod details;
 mod drops;
@@ -169,6 +171,31 @@ fn preview_options(args: &[std::ffi::OsString]) -> Option<PreviewOptions> {
     remainder.is_empty().then_some(options)
 }
 
+/// The app, ready to open a picker once it runs.
+fn application(flags: gio::ApplicationFlags) -> (application::Application, Rc<PickerApplication>) {
+    let app = application::Application::new(application_id(), flags);
+    let picker = Rc::new(PickerApplication::default());
+    app.connect_shutdown(|_| engine::shutdown());
+    app.connect_startup(glib::clone!(
+        #[strong]
+        picker,
+        move |app| {
+            // GTK took its direction from the system's locale when it started;
+            // lay out in the interface language's.
+            gtk::Widget::set_default_direction(match catalogue::direction() {
+                Direction::LeftToRight => gtk::TextDirection::Ltr,
+                Direction::RightToLeft => gtk::TextDirection::Rtl,
+            });
+            // A message that can be copied is not highlighted when it takes the focus.
+            if let Some(settings) = gtk::Settings::default() {
+                settings.set_gtk_label_select_on_focus(false);
+            }
+            picker.start(app.upcast_ref())
+        }
+    ));
+    (app, picker)
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     if arguments.len() == 1 && arguments[0] == "--application-id" {
@@ -189,6 +216,11 @@ fn main() -> ExitCode {
             show_refusal(refusal);
         }
         return ExitCode::FAILURE;
+    }
+    if let [flag, shortcut] = arguments.as_slice()
+        && flag == demo_window::FLAG
+    {
+        return demo_window::run(shortcut.to_str().unwrap_or_default());
     }
     let walker = arguments.len() == 1 && arguments[0] == "--walker";
     let writer = matches!(arguments.as_slice(), [flag, token] if flag == "--writer" && token.len() == 32);
@@ -228,26 +260,7 @@ fn main() -> ExitCode {
     {
         flags |= gio::ApplicationFlags::NON_UNIQUE;
     }
-    let app = application::Application::new(application_id(), flags);
-    let picker = Rc::new(PickerApplication::default());
-    app.connect_shutdown(|_| engine::shutdown());
-    app.connect_startup(glib::clone!(
-        #[strong]
-        picker,
-        move |app| {
-            // GTK took its direction from the system's locale when it started;
-            // lay out in the interface language's.
-            gtk::Widget::set_default_direction(match catalogue::direction() {
-                Direction::LeftToRight => gtk::TextDirection::Ltr,
-                Direction::RightToLeft => gtk::TextDirection::Rtl,
-            });
-            // A message that can be copied is not highlighted when it takes the focus.
-            if let Some(settings) = gtk::Settings::default() {
-                settings.set_gtk_label_select_on_focus(false);
-            }
-            picker.start(app.upcast_ref())
-        }
-    ));
+    let (app, picker) = application(flags);
     app.connect_activate(glib::clone!(
         #[strong]
         picker,

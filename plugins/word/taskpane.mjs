@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, engineCall, leftToSettle, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, matchesCitation, typedWords, typedReview, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { bibliographyEditor, engineCall, leftToSettle, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, typedWords, typedReview, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { afterRepair, zoomPage, excelSelection, sameItem, stageReference, NothingAdded, cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
@@ -286,6 +286,7 @@ export function mountPane(page, office, word, host, platform) {
   const withWord = textOnly ? async (callback) => callback(textDocument(office, plain))
     : (callback) => word.run((context) => callback(wordDocument(context, (request) => rpc("placement", request))));
   const fields = (params) => rpc("fields", params);
+  const steps = (message) => rpc("edit", message);
   const style = get("style");
   const unlistedStyle = (id) => /^custom-[0-9a-f]{32}$/.test(id) ? words.missingStyle : id;
   let defaultStyle = words.defaultStyle;
@@ -780,7 +781,7 @@ export function mountPane(page, office, word, host, platform) {
       const typed = before ? await (doc.quote ?? doc.type)(before, () => { taken = beginWrite(); }) : null;
       let writing = false;
       try {
-        return await run(command, { style: newStyle(), defaultStyle: true, ...values }, doc, fields, () => {
+        return await run(command, { style: newStyle(), defaultStyle: true, ...values }, doc, steps, () => {
           beginWrite();
           writing = true;
         });
@@ -839,13 +840,13 @@ export function mountPane(page, office, word, host, platform) {
       try {
         const result = await timed("restyle", () => withWord((doc) => {
           if (timings) {
-            for (const phase of ["read", "places", "convert", "applyMoved", "apply"]) {
+            for (const phase of ["read", "places", "convert", "apply"]) {
               const work = doc[phase];
               if (work) doc[phase] = (...args) => timed(phase, () => work(...args));
             }
           }
           return run("refresh", { style: chosen, defaultStyle: false }, doc,
-            (params) => timed("fields", () => fields(params)));
+            (message) => timed("edit", () => steps(message)));
         }));
         shownStyle = chosen;
         formatIn(chosen);
@@ -1553,7 +1554,8 @@ export function mountPane(page, office, word, host, platform) {
     const { caret, citations: listed, bibliography: shownBibliography, others } = surveyed;
     if (revision !== listingRevision) return;
     for (const [update, original] of corrections) {
-      if (!matchesCitation(listed, original)) {
+      if (!listed.some(({ id, code, text, held }) => id === original.id && code === original.code && text === original.text
+        && Boolean(held) === Boolean(original.held))) {
         update.remove();
         corrections.delete(update);
       }
@@ -1675,7 +1677,7 @@ export function mountPane(page, office, word, host, platform) {
     if (locale === shownLanguage || busy) return;
     void perform(language, async () => {
       try {
-        report(await withWord((doc) => run("language", { style: newStyle(), locale: locale || null }, doc, fields)));
+        report(await withWord((doc) => run("language", { style: newStyle(), defaultStyle: true, locale: locale || null }, doc, steps)));
         shownLanguage = locale;
       } catch (error) {
         showLanguage(shownLanguage);
@@ -1703,7 +1705,7 @@ export function mountPane(page, office, word, host, platform) {
       }
       void perform(checkbox, async () => {
         try {
-          const result = await withWord((doc) => run("document-options", { style: newStyle(), [option]: checked }, doc, fields));
+          const result = await withWord((doc) => run("document-options", { style: newStyle(), defaultStyle: true, [option]: checked }, doc, steps));
           shownOptions = { ...shownOptions, [option]: checked };
           await relist();
           report(result);

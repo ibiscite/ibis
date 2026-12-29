@@ -186,6 +186,9 @@ impl Picker {
     /// The engine's citation and reference-list entry for the reference Peek shows,
     /// in the chosen format and with its styling, and where it was cited before.
     pub(super) fn show_peek_text(&self, peek: &PickerPeek) {
+        if let Some(demo) = crate::demo_window::current() {
+            demo.record(ibis_engine::demo::DemoEvent::Peek);
+        }
         let Some((section, passage)) = self.peek_section.borrow().clone() else {
             return;
         };

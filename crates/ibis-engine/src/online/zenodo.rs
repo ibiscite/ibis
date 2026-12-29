@@ -7,7 +7,7 @@ use super::http::json;
 use crate::{Cancellation, Engine};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::fs::File;
 use url::Url;
 
 const API: &str = "https://zenodo.org/api/deposit/depositions";
@@ -23,14 +23,14 @@ pub(crate) struct Draft {
 }
 
 /// Create a draft titled `title`, with `description` as its HTML summary,
-/// and upload `files` (name, local file) to it.
+/// and upload `files` (name, open copy) to it.
 pub(crate) fn draft(
     engine: &Engine,
     token: &str,
     sandbox: bool,
     title: &str,
     description: &str,
-    files: &[(String, PathBuf)],
+    files: Vec<(String, File)>,
     cancel: &Cancellation,
 ) -> Result<Draft, EngineError> {
     if files.len() > MAX_FILES {
@@ -51,14 +51,13 @@ pub(crate) fn draft(
     let link = api.join(&format!("/uploads/{id}")).map_err(|_| refused())?.into();
     let complete = (|| -> Result<(), EngineError> {
         let bucket = same_host(&api, created.pointer("/links/bucket"))?;
-        for (name, path) in files {
+        for (name, file) in files {
             let mut target = bucket.clone();
             target
                 .path_segments_mut()
                 .map_err(|_| refused())?
                 .pop_if_empty()
-                .push(name);
-            let file = std::fs::File::open(path).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+                .push(&name);
             engine.check_online_actions(cancel)?;
             answer(http.send("PUT", &target, token, "application/octet-stream", file)?)?;
         }

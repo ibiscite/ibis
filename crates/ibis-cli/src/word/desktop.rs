@@ -4,7 +4,7 @@
 //! never in their source, and a failure names Word's error number only: its
 //! message can quote the document.
 #[cfg(any(target_os = "macos", windows))]
-use super::document::{DocField, Document, Edit, Problem, Snapshot};
+use ibis_engine::word::{DocField, Document, Edit, Problem, Snapshot};
 #[cfg(any(target_os = "macos", windows))]
 use ibis_engine::{CitationPlace, MoveStep, WordInsertion, WordPlacement, WordStep, plan_word_placement};
 
@@ -45,7 +45,7 @@ impl Selection {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 impl Selection {
     /// Where the citation begins that this stands in, or selects whole. At its edge a
     /// new one goes beside it, as after any other word.
@@ -1207,7 +1207,7 @@ end writeCode"#;
         )
     }
 
-    impl crate::word::document::restore::StyleDocument for Word {
+    impl ibis_engine::word::restore::StyleDocument for Word {
         fn bind_style_window(&mut self, path: &Path) -> Result<(), Problem> {
             if !path.is_absolute() || self.bound.as_ref().is_none_or(|bound| bound.window.is_empty()) {
                 return Err(Problem::Switched);
@@ -2223,7 +2223,7 @@ end run"#
     #[cfg(test)]
     #[test]
     fn a_reformatted_bibliography_does_not_keep_the_cursor_from_a_new_citation() {
-        let new = ("b2", super::super::document::PLACEHOLDER, true);
+        let new = ("b2", ibis_engine::word::PLACEHOLDER, true);
         let bibliography = |formatted| ("b9", " ADDIN ZOTERO_BIBL CSL_BIBLIOGRAPHY ", formatted);
         let caret = |edits: &[_]| caret_behind_new(edits.iter().copied()).ok().unwrap();
         let behind = caret(&[bibliography(true), new]);
@@ -2314,8 +2314,8 @@ mod revision_tests;
 
 #[cfg(windows)]
 mod windows {
-    use super::super::document::PREF;
     use super::*;
+    use ibis_engine::word::PREF;
     use serde_json::{Value, json};
     use std::io::{BufRead, BufReader, Write as _};
     use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -2383,6 +2383,14 @@ mod windows {
                 window,
                 document_digest,
             })
+        }
+
+        /// Which citation the cursor is in. Return looks at the document again.
+        pub(crate) fn citation_at_cursor(&mut self) -> Option<ibis_engine::Asked> {
+            let snapshot = self.read().ok()?;
+            let cursor = self.ask("cursor", json!({})).ok()?;
+            let start = serde_json::from_value::<Selection>(cursor).ok()?.citation()? + 1;
+            snapshot.citation_at(start)
         }
 
         fn ask(&mut self, action: &'static str, data: Value) -> Result<Value, Problem> {
@@ -2637,6 +2645,40 @@ try { Without-Tracking $doc { $script:during = $doc.TrackRevisions; throw 'stopp
 [Console]::Out.Write(($said + $during + $doc.TrackRevisions) -join ' ')
 ";
         assert_eq!(run_functions(TRY), "b2True b3True b4False stopped False True");
+    }
+
+    /// What the picker opens on: the citation around the cursor, as `cursor` answers it.
+    #[cfg(test)]
+    #[test]
+    fn the_cursor_step_names_the_citation_it_stands_in() {
+        const TRY: &str = r"
+function New-Range($start, $end) {
+  $range = [pscustomobject]@{ StoryType = 1; Start = $start; End = $end; Text = 'As shown (Vale)'; Fields = @{ Count = 0 } }
+  $range | Add-Member ScriptMethod Collapse { param($to) $this.Start = $this.End } -PassThru
+}
+$paragraph = [pscustomobject]@{ Range = New-Range 0 40; Style = @{ NameLocal = 'Normal' }; OutlineLevel = 10 }
+$paragraph | Add-Member ScriptMethod Previous { param($i) $null }
+$paragraph | Add-Member ScriptMethod Next { param($i) $null }
+$paragraphs = [pscustomobject]@{}
+$paragraphs | Add-Member ScriptMethod Item { param($i) $paragraph }
+$doc = [pscustomobject]@{ Fields = @(@{ Code = @{ Start = 10; Text = ' ADDIN ZOTERO_ITEM ' }; Result = @{ Start = 20; End = 26 } }) }
+$doc | Add-Member ScriptMethod Range { param($from, $to) New-Range $from $to }
+$changes = @()
+foreach ($at in 23, 5) {
+  $cursor = New-Range $at $at
+  $cursor | Add-Member NoteProperty Paragraphs $paragraphs
+  $data = @(Selection-Snapshot $doc $cursor $false)[0]
+  [Console]::Out.WriteLine((ConvertTo-Json -InputObject @{ data = $data } -Depth 8 -Compress))
+}
+";
+        let said = run_functions(TRY);
+        let at = said.lines().map(|line| {
+            let mut reply: Value = serde_json::from_str(line).unwrap();
+            serde_json::from_value::<Selection>(reply["data"].take())
+                .unwrap()
+                .citation()
+        });
+        assert_eq!(at.collect::<Vec<_>>(), [Some(9), None], "{said}");
     }
 
     #[cfg(test)]

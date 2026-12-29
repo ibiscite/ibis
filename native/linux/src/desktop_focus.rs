@@ -97,6 +97,12 @@ impl Focus {
 
     pub fn capture(&self, window: &impl IsA<gtk::Window>, shortcut: bool) {
         self.foreground_document.take();
+        // The Demo's own document stands for the app in front.
+        if let Some(demo) = crate::demo_window::current() {
+            self.target.take();
+            self.app.replace(demo.app());
+            return;
+        }
         let window = window.upcast_ref::<gtk::Window>();
         // GTK 4.14 (Ubuntu 24.04) can leave a hidden window marked active, so only a shown one counts.
         let focused = |window: &gtk::Window| window.is_visible() && window.is_active();
