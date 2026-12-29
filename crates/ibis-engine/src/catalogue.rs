@@ -366,6 +366,7 @@ pub fn left(language: Option<Language>, pdfs: &[String], claims: &[Claim]) -> Op
             Became::TakenBack => "claim-taken-back",
             Became::Changed => "claim-changed",
             Became::Used => "claim-used",
+            Became::CantTell if by.is_some() => "claim-cant-tell-in",
             Became::CantTell => "claim-cant-tell",
             Became::Gone => "claim-gone",
             Became::Unknown => "claim-unknown",

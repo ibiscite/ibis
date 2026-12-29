@@ -2640,6 +2640,11 @@ claim-cant-tell =
         [one] { $spots } stays, because Ibis can’t tell whether something still uses it.
        *[other] These stay, because Ibis can’t tell whether something still uses them: { $spots }.
     }
+claim-cant-tell-in =
+    { $count ->
+        [one] { $spots } stays, because Ibis can’t tell whether { $by } still uses it.
+       *[other] These stay, because Ibis can’t tell whether { $by } still uses them: { $spots }.
+    }
 claim-gone =
     { $count ->
         [one] { $spots } was already gone.

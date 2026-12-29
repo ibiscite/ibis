@@ -273,6 +273,39 @@ fn same_pages(value: &str, pages: &NewPages<'_>) -> bool {
         })
 }
 
+/// `text` with its comments blanked and all else left, code and what only looks
+/// like code too. None when a limit stopped it.
+pub fn uncommented(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Option<String> {
+    let mut work = Work::new(text.len().max(marker::MAX_MARKER_BYTES), stop);
+    let (masked, openers): (_, &[(&str, &str)]) = match kind {
+        TextKind::Markdown | TextKind::Quarto => (mask_markdown(text, &mut work)?.0, &[("<!--", "-->")]),
+        TextKind::Latex => (mask_latex(text, &mut work, None)?, &[("%", "\n")]),
+        TextKind::Typst => (lex_typst(text, &mut work)?.masked, &[("//", "\n"), ("/*", "*/")]),
+    };
+    let mut bytes = text.as_bytes().to_vec();
+    let mut at = 0;
+    while at < text.len() {
+        let opener = openers
+            .iter()
+            .find(|(open, _)| text.as_bytes()[at..].starts_with(open.as_bytes()));
+        let Some((_, close)) = opener.filter(|_| masked.as_bytes()[at] == b' ') else {
+            at += 1;
+            continue;
+        };
+        let end = text[at..].find(close).map_or(text.len(), |end| at + end);
+        // Up to what the reader left: this can stand in an address.
+        let left = |i: &usize| masked.as_bytes()[*i] == bytes[*i] && !bytes[*i].is_ascii_whitespace();
+        let mut end = (at..end).find(left).unwrap_or(end);
+        while !text.is_char_boundary(end) {
+            end += 1;
+        }
+        blank(&mut bytes, at..end);
+        at = end.max(at + 1);
+    }
+    work.check().ok()?;
+    Some(into_text(bytes))
+}
+
 fn read(
     kind: TextKind,
     text: &str,
