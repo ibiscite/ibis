@@ -58,7 +58,7 @@ pub(super) fn resolved_library(path: &Path) -> Result<PathBuf, EngineError> {
 
 /// The file the person just agreed to replace. Look before the checks, which can
 /// read a whole manuscript: another program may save there meanwhile.
-fn agreed(destination: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+fn agreed(destination: &Path) -> Option<crate::service::SeenFile> {
     seen(&replaceable_path(destination).ok()?)
 }
 
@@ -132,7 +132,10 @@ impl Work {
             let stored = AtomicFile::export(&target, &bytes)
                 .and_then(AtomicFile::stored)
                 .map_err(file_error)?;
-            place_copy(stored, &target, there).map_err(|error| self.words.error(error))?;
+            place_copy(&self.settings, "save-as", stored, &target, there, || {
+                !self.cancel.is_cancelled()
+            })
+            .map_err(|error| self.words.error(error))?;
         }
         if let HomeResult::Report { report } = &mut result
             && report.saved.is_some()
@@ -252,7 +255,7 @@ impl Session {
                     .and_then(AtomicFile::stored)
                     .map_err(file_error)?;
                 in_time()?;
-                place_copy(stored, &path, there).map_err(error)?;
+                place_copy(settings, "save-share", stored, &path, there, || Instant::now() < until).map_err(error)?;
             }
             Ok(())
         };

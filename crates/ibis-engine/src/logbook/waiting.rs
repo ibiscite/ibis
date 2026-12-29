@@ -113,7 +113,7 @@ impl Logbook {
         Some(waiting)
     }
 
-    fn made_for(&self, id: &Fingerprint) -> Option<Fingerprint> {
+    pub(crate) fn made_for(&self, id: &Fingerprint) -> Option<Fingerprint> {
         let mut places = self.places().into_iter();
         places.find_map(|(made, ..)| {
             let record = self.record(&made)?;

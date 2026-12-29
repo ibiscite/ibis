@@ -20,11 +20,11 @@
 //! worker writes for all of them, and it decides at the last moment, under the
 //! file's lock: only the library Settings choose then, only as its files are
 //! now, and never from an earlier look at the source than the one last written.
+use crate::logbook::output;
 use crate::service::bibfile::{Destination, ExportBibRequest, Owner, keep_path, owner, plain};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::change::ChangeSet;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint};
-use ibis_os::atomic_file::AtomicFile;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -306,13 +306,13 @@ fn attempt(job: &Job, left: Option<Stamp>) -> Result<(Outcome, Option<Stamp>), S
         });
         return Ok((outcome, None));
     }
-    let mut stood = true;
+    let stood = std::cell::Cell::new(true);
     let written = engine
         .compose_bib(&request, &Cancellation::default())
         .and_then(|composed| {
             destination.write(composed.value.bibtex.as_bytes(), engine.settings_path(), || {
-                stood = job.stands();
-                stood
+                stood.set(job.stands());
+                stood.get()
             })?;
             Ok(composed.value)
         });
@@ -325,7 +325,7 @@ fn attempt(job: &Job, left: Option<Stamp>) -> Result<(Outcome, Option<Stamp>), S
             };
             Ok((outcome, stamp(file).filter(|_| !destination.moved_on())))
         }
-        Err(_) if !stood => Err(Stale::Library),
+        Err(_) if !stood.get() => Err(Stale::Library),
         Err(_) if destination.moved_on() => Err(Stale::File),
         Err(error) => Ok((Outcome::failed(error), None)),
     }
@@ -378,7 +378,7 @@ pub(crate) fn replace(settings: &Path, file: &Path, confirm: &Fingerprint) -> Re
         lock().done = None;
         return Err(changed_since());
     };
-    let copy = copy_beside(file, theirs).map_err(|_| unwritable())?;
+    let copy = copy_beside(settings, file, theirs).map_err(|_| unwritable())?;
     // Once published, the copy may already have been edited or replaced.
     // Never remove it by name, even when the original changed too.
     if let Err(error) = place_with_copy(
@@ -429,23 +429,28 @@ fn place_with_copy(
 }
 
 /// A private copy next to `file` under the first free name, never over another file.
-fn copy_beside(file: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
+fn copy_beside(settings: &Path, file: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
     use std::io::{Error, ErrorKind};
     let stem = file
         .file_stem()
         .ok_or(ErrorKind::InvalidInput)?
         .to_string_lossy()
         .into_owned();
+    let files = crate::write::Proposals::beside(settings)
+        .lock()
+        .map_err(|_| ErrorKind::Other)?;
     for number in 1..1000 {
         let copy = file.with_file_name(format!("{stem} (changed {number}).bib"));
         // Avoid writing another full copy for each occupied name.
         if copy.symlink_metadata().is_ok() {
             continue;
         }
-        match AtomicFile::create_backup(&copy, bytes) {
+        let step = output::step(&copy, None, bytes, true);
+        let input = output::input(file, Some(bytes));
+        match output::save(&files, "copy-before-export", vec![step], &[input], &|| Ok(())) {
             Ok(()) => return Ok(copy),
-            Err(failure) if failure.kind() == ErrorKind::AlreadyExists => continue,
-            Err(failure) => return Err(failure),
+            Err(_) if copy.symlink_metadata().is_ok() => continue,
+            Err(_) => return Err(ErrorKind::Other.into()),
         }
     }
     Err(Error::from(ErrorKind::AlreadyExists))
@@ -553,7 +558,10 @@ mod tests {
             "@book{delta,title={Invented Delta},year={2020}}\n@book{river,title={Invented River},year={2021}}\n",
         )
         .unwrap();
-        let engine = Engine::new().unwrap().without_file_watches();
+        let engine = Engine::new()
+            .unwrap()
+            .without_file_watches()
+            .with_online_settings(folder.path().join("settings.json"));
         engine
             .dispatch(
                 crate::Method::Libraries,
@@ -635,7 +643,7 @@ mod tests {
         let file = folder.path().join(format!("{stem}.bib"));
         let theirs = format!("{}% keep this note\n", crate::service::bibfile::BIB_MARKER);
         std::fs::write(&file, &theirs).unwrap();
-        let copy = copy_beside(&file, theirs.as_bytes()).unwrap();
+        let copy = copy_beside(&folder.path().join("settings.json"), &file, theirs.as_bytes()).unwrap();
         assert_eq!(copy, folder.path().join(format!("{stem} (changed 1).bib")));
         place_with_copy(
             &mut Destination::read(&file).unwrap(),
@@ -659,7 +667,7 @@ mod tests {
         std::fs::write(&file, &theirs).unwrap();
         let mut destination = Destination::read(&file).unwrap();
         std::fs::create_dir(folder.path().join("kept (changed 1).bib")).unwrap();
-        let copy = copy_beside(&file, theirs.as_bytes()).unwrap();
+        let copy = copy_beside(&folder.path().join("settings.json"), &file, theirs.as_bytes()).unwrap();
         assert_eq!(copy, folder.path().join("kept (changed 2).bib"));
         #[cfg(unix)]
         {
@@ -687,7 +695,9 @@ mod tests {
         let folder = crate::test_support::scratch().unwrap();
         let library = folder.path().join("library.bib");
         std::fs::write(&library, "@book{delta, title = {Invented Delta}}\n").unwrap();
-        let engine = Engine::new().unwrap();
+        let engine = Engine::new()
+            .unwrap()
+            .with_online_settings(folder.path().join("settings.json"));
         engine.open_file(&library, &Cancellation::default()).unwrap();
         let (file, moved) = (folder.path().join("kept.bib"), folder.path().join("moved.bib"));
         write(&engine, &file);

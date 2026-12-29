@@ -9,8 +9,7 @@ pub(super) fn offered(settings: &Path, engine: Option<&crate::Engine>, words: Wo
     let store = write::Proposals::beside(settings);
     let open = engine.and_then(crate::Engine::add_library);
     let belongs = |offer: &change::Offer| match &offer.step {
-        _ if offer.cited.is_some() => true,
-        change::Step::Carry { .. } => true,
+        change::Step::Named { document: Some(_), .. } => true,
         // Its list may be what can't be opened.
         _ if offer.stuck && open.is_none() => true,
         change::Step::Zotero { library, .. } => Some(library) == open.as_ref(),
@@ -30,12 +29,19 @@ fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) ->
         return words.with("home-let-go", &[("file", &file)]);
     }
     let action = match &offer.step {
-        Change | Carry { .. } => return words.with("home-local-undo-file", &[("file", &file)]),
+        Change => return words.with("home-local-undo-file", &[("file", &file)]),
         Merge => return words.with("home-merge-undo", &[("file", &file)]),
-        Named { title } => title.clone(),
+        Named { action, .. }
+            if matches!(
+                action.as_str(),
+                "rename-key" | "fill-mark" | "fix-entries" | "replace-fields"
+            ) =>
+        {
+            return words.with("home-local-undo-file", &[("file", &file)]);
+        }
+        Named { title, .. } => title.clone(),
         Zotero { ids, .. } if ids.len() > 1 => words.get("home-local-import"),
-        Import => words.get("home-local-import"),
-        Add | Zotero { .. } => words.get("home-add-reference"),
+        Zotero { .. } => words.get("home-add-reference"),
     };
     let library = match &offer.step {
         Zotero { library, .. } => library.clone(),
@@ -178,7 +184,7 @@ impl Work {
         let newest = offered(&self.settings, Some(&self.engine), self.words);
         // A project's file is not the open library, so its own newest counts.
         let project = |offer: &change::Offer| {
-            matches!(offer.step, change::Step::Add)
+            matches!(&offer.step, change::Step::Named {action, ..} if matches!(action.as_str(), "add-reference" | "add-to-project"))
                 && change::offers(&store)
                     .into_iter()
                     .rfind(|other| other.file == offer.file)
@@ -191,26 +197,49 @@ impl Work {
             .engine
             .undo_change(&self.settings, &offer, &self.cancel)
             .map_err(|error| self.words.problem(error.into()))?;
+        if left.refused() {
+            return Err(self
+                .words
+                .left(&left.pdfs, &left.claims)
+                .unwrap_or_else(|| self.words.error(stale())));
+        }
+        let mut items = Vec::new();
+        let complete = left.claims.iter().all(|claim| claim.is == Became::TakenBack);
         let message = if offer.stuck {
             self.words.get("home-let-go-done")
         } else {
-            let done = left.claims.is_empty().then(|| match &offer.step {
+            let done = complete.then(|| match &offer.step {
+                change::Step::Named { action, title, .. } if action == "attach-pdf" => {
+                    if let Some(claim) = left.claims.first()
+                        && let Ok(snapshot) = self.engine.snapshot()
+                        && let Some(item) = snapshot.unique_key_owner(&claim.spot)
+                        && item.library == ibis_sources::library_id(&offer.file)
+                    {
+                        items.push(item.clone());
+                    }
+                    self.words.with("home-pdf-detached", &[("file", title)])
+                }
+                change::Step::Named { action, .. } if !matches!(action.as_str(), "add-reference" | "import") => {
+                    let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
+                    self.words.with("home-change-undone", &[("file", &file)])
+                }
                 change::Step::Change | change::Step::Merge => {
                     let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
                     self.words.with("home-change-undone", &[("file", &file)])
                 }
                 _ => self.words.get("picker-online-undone"),
             });
-            [done, self.words.left(&left.pdfs, &left.claims)]
+            let claims = if complete { &[][..] } else { &left.claims };
+            [done, self.words.left(&left.pdfs, claims)]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" ")
         };
         Ok(HomeResult::LibraryChanged {
-            problem: !left.pdfs.is_empty() || !left.claims.iter().all(|claim| claim.is == Became::TakenBack),
+            problem: !left.pdfs.is_empty() || !complete,
             message,
-            items: Vec::new(),
+            items,
             undo: None,
         })
     }

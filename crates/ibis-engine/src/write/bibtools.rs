@@ -241,7 +241,7 @@ struct Plan {
     /// The text before `free_pdfs` were attached.
     without_pdfs: String,
     /// Only additions or field edits, with the existing keys in their order.
-    entries_only: bool,
+    entries: Option<(&'static str, &'static str)>,
     /// `renamed` names keys of entries already in the file.
     in_place: bool,
 }
@@ -1017,7 +1017,8 @@ impl Engine {
                 if ((*files || *pdfs) && keys.is_some()) || (*files && *pdfs) {
                     return Err(bad_input());
                 }
-                plan.entries_only = keys.is_none() && !sort && !files && !pdfs;
+                plan.entries =
+                    (keys.is_none() && !sort && !files && !pdfs).then_some(("fix-entries", "home-review-changes"));
                 if let Some(pattern) = keys {
                     let file = BibFile::read(before).map_err(|_| bad_input())?;
                     let (renames, mut kept) = renames(path, &file, *pattern)?;
@@ -1099,7 +1100,7 @@ impl Engine {
             BibRequest::Replace {
                 find, replace, fields, ..
             } => {
-                plan.entries_only = true;
+                plan.entries = Some(("replace-fields", "home-review-changes"));
                 let pattern = regex::RegexBuilder::new(find)
                     .size_limit(MAX_PATTERN)
                     .build()
@@ -1151,7 +1152,7 @@ impl Engine {
                     Ok(after) => after,
                     Err(error) => return refuse(error),
                 };
-                plan.entries_only = true;
+                plan.entries = Some(("add-missing", "home-add-reference"));
             }
             BibRequest::Check { .. }
             | BibRequest::Undo { .. }
@@ -1267,16 +1268,16 @@ impl Engine {
             };
             let written = self
                 .project_store()
-                .and_then(|store| merge::write(&store, change::Step::Merge, path, before, merged, cancel));
+                .and_then(|store| merge::write(&store, path, before, merged, cancel));
             return Ok(written.map_or_else(refused, |undo| {
                 change.undo = Some(undo);
                 BibResult::Applied(change)
             }));
         }
-        if plan.entries_only {
+        if let Some(action) = plan.entries {
             let written = self.project_store().and_then(|store| {
                 let target = bib::target(Chosen::saved(path))?;
-                bib::save(&store.lock()?, &target, before, &plan.after, cancel, || Ok(()))
+                bib::save(&store.lock()?, &target, before, &plan.after, action, cancel, || Ok(()))
             });
             return Ok(written.map_or_else(refused, |undo| {
                 change.undo = Some(undo);
@@ -1331,14 +1332,7 @@ impl Engine {
         let mut downloaded = Vec::new();
         for pdf in pdfs {
             cancel.check()?;
-            let Some(directory) = files::joined(&base, &pdf.to).and_then(|to| to.parent().map(Path::to_path_buf))
-            else {
-                continue;
-            };
-            if std::fs::create_dir_all(&directory).is_err() {
-                continue;
-            }
-            if let Ok(file) = crate::online::download_pdf(&http, &pdf.url, &directory, cancel) {
+            if let Ok(file) = crate::online::download_pdf(&http, &pdf.url, &base, cancel) {
                 downloaded.push((pdf.clone(), file));
             }
         }
@@ -1390,10 +1384,16 @@ fn write(
     match alongside {
         Alongside::Renamed(renamed) => plan.renamed = files::noted(path, renamed.to_vec(), cancel)?,
         Alongside::Saved(downloaded) => {
-            for (pdf, file) in downloaded {
-                let content = saved::fingerprint(file.path()).ok_or(WriteProblem::NotWritten)?;
-                plan.pdfs.push((pdf.to, content, Some(file)));
-            }
+            let copies = downloaded
+                .into_iter()
+                .map(|(pdf, file)| {
+                    let bytes = std::fs::read(file.path()).map_err(|_| WriteProblem::NotWritten)?;
+                    Ok((pdf.to, Fingerprint::of_bytes(&bytes), Some(bytes)))
+                })
+                .collect::<Result<Vec<_>, WriteError>>()?;
+            let steps = saved::steps(&target, before, after, copies)?;
+            let change = bib::plan(("save-pdfs", "home-attach-pdf"), steps)?;
+            return bib::publish(&store.lock()?, &target, before, change, cancel, || Ok(())).map(Some);
         }
     }
     let store = store.lock()?;

@@ -31,7 +31,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -944,7 +943,13 @@ fn stop(cancel: &Cancellation) -> Arc<dyn Fn() -> bool + Send + Sync> {
     Arc::new(move || cancel.is_cancelled())
 }
 
-fn write_export(input: &Path, destination: &Path, bytes: &[u8], cancel: &Cancellation) -> Result<(), EngineError> {
+fn write_export(
+    settings: &Path,
+    input: &Path,
+    destination: &Path,
+    bytes: &[u8],
+    cancel: &Cancellation,
+) -> Result<(), EngineError> {
     let exists = || EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationExists);
     let unwritable = || EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable);
     let input = std::path::absolute(input).map_err(|_| unwritable())?;
@@ -962,16 +967,13 @@ fn write_export(input: &Path, destination: &Path, bytes: &[u8], cancel: &Cancell
         Ok(None) => {}
         Err(_) => return Err(unwritable()),
     }
+    let destination = super::destination_path(&destination)?;
     let staged = ibis_os::atomic_file::AtomicFile::export(&destination, bytes)
         .and_then(|file| file.stored())
         .map_err(|_| unwritable())?;
     cancel.check()?;
-    staged.create().map_err(|failure| {
-        if failure.kind() == ErrorKind::AlreadyExists {
-            exists()
-        } else {
-            unwritable()
-        }
+    super::place_copy(settings, "export-document", staged, &destination, None, || {
+        !cancel.is_cancelled()
     })
 }
 
@@ -1877,7 +1879,13 @@ impl Engine {
                 .iter()
                 .any(|item| matches!(item, ItemOutcome::Rendered { .. }))
         {
-            write_export(&request.document, destination, records.text.as_bytes(), cancel)?;
+            write_export(
+                &self.write_settings()?,
+                &request.document,
+                destination,
+                records.text.as_bytes(),
+                cancel,
+            )?;
             written = true;
         }
         Ok(health::Checked {

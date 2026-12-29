@@ -262,6 +262,17 @@ fn join(pieces: Vec<Piece>) -> Vec<Piece> {
 }
 
 pub(crate) fn step(path: &Path, before: &str, after: &str, change: Change<'_>) -> Result<Step, WriteError> {
+    following(path, before, after, change, None)
+}
+
+/// Citations that name an entry brought by the first step depend on it.
+pub(crate) fn following(
+    path: &Path,
+    before: &str,
+    after: &str,
+    change: Change<'_>,
+    list: Option<&Step>,
+) -> Result<Step, WriteError> {
     let old = Read::of(path, before)?;
     let new = Read::of(path, after)?;
     let rename = matches!(change, Change::Keys(_));
@@ -312,6 +323,7 @@ pub(crate) fn step(path: &Path, before: &str, after: &str, change: Change<'_>) -
         };
         let kept = |text: &str| {
             Some(Text {
+                bytes: None,
                 print: print(text),
                 text: Some(text.into()),
             })
@@ -320,17 +332,32 @@ pub(crate) fn step(path: &Path, before: &str, after: &str, change: Change<'_>) -
         while !names.insert(spot.clone()) {
             spot = format!("{} ({})", piece.name, &write::Proposals::new_id()[..6]);
         }
+        let mut needs = Vec::new();
+        if let Some(list) = list {
+            for (_, item) in new.part(piece.new.clone()) {
+                if let Item::Key(key, _) = item
+                    && let Some(index) = list
+                        .edits
+                        .iter()
+                        .position(|edit| edit.spot == *key || edit.spot.is_empty())
+                    && !needs.contains(&(0, index))
+                {
+                    needs.push((0, index));
+                }
+            }
+        }
         edits.push(Edit {
             spot,
             before: kept(&before[piece.old]),
             after: kept(&after[piece.new]),
             at: Some(serde_json::to_string(&at).map_err(|_| Changed)?),
-            needs: Vec::new(),
+            needs,
         });
     }
     Ok(Step {
         document: Document::Text { path: path.into() },
         edits,
+        relies: Vec::new(),
         mark: written,
     })
 }
@@ -413,7 +440,7 @@ fn moved(path: &Path, text: &str, file: &Fingerprint, moves: &[Move<'_>]) -> Res
 
 impl Carrier for Paper<'_> {
     fn settle(&self, files: &Locked) -> Result<(), WriteError> {
-        write::change::settle_beside(files, self.0)
+        super::file::settle_beside(files, self.0)
     }
 
     fn look(&self, step: &Step) -> Result<Seen, WriteError> {
@@ -440,6 +467,13 @@ impl Carrier for Paper<'_> {
         })
     }
 
+    fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError> {
+        if !spot.is_empty() {
+            return Err(WriteProblem::Invalid.into());
+        }
+        Ok(Some(print(&write::bib::read(self.0)?)))
+    }
+
     fn needed(&self, _: &write::Proposals, _: &[&Edit]) -> Result<Vec<(usize, super::Why)>, WriteError> {
         Ok(Vec::new())
     }
@@ -461,10 +495,10 @@ impl Carrier for Paper<'_> {
         if moves.iter().any(|m| m.back) && next != *order.mark {
             return Err(Changed.into());
         }
-        let staged = write::change::staged(self.0, after.as_bytes(), &file, &next)?;
+        let staged = super::file::staged(self.0, after.as_bytes(), &file, &next)?;
         check()?;
         write::bib::check_same(&Target::real(self.0), &file, &Default::default())?;
-        write::change::replace(self.0, staged, &file, &next)
+        super::file::replace(self.0, staged, &file, &next)
     }
 }
 
@@ -627,10 +661,10 @@ mod tests {
         };
         let id = manuscript::fill(&t.files, &t.path, &fill, &print(original), &Default::default()).unwrap();
         assert_eq!(t.read(), "\u{feff}See @lake @bay.\r\n\r\nEnd");
-        assert_eq!(
-            change::offer(&t.files, &id).unwrap().cited.as_deref(),
-            Some("lake, bay")
-        );
+        assert!(matches!(
+            change::offer(&t.files, &id).unwrap().step,
+            change::Step::Named { action, title, .. } if action == "fill-mark" && title.contains("lake, bay")
+        ));
         let elsewhere = "Now @new. [cite: Still missing]";
         t.put(&t.read().replace("End", elsewhere));
         t.undo(&id).unwrap();
@@ -680,11 +714,7 @@ mod tests {
         let original = "See @lake.";
         let t = Trial::new("paper.typ", original);
         let step = step(&t.path, original, "See @bay.", Change::Keys(&[(0, "bay")])).unwrap();
-        let plan = logbook::Change {
-            proposed_by: None,
-            yes: step.mark.clone(),
-            steps: vec![step],
-        };
+        let plan = logbook::Change::by_person("rename-key", "Use bay".into(), vec![step]).unwrap();
         let changed = "See @lake.\n= Bay <bay>";
         t.put(changed);
         assert!(t.book().make(&t.files.lock().unwrap(), plan, &|| Ok(())).is_err());

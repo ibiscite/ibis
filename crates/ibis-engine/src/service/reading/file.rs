@@ -205,7 +205,14 @@ impl Engine {
             .map_err(|_| error(ErrorCode::SourceUnavailable))?;
         let stored = staged.stored().map_err(|e| share::written(&e))?;
         cancel.check()?;
-        share::place_copy(stored, &destination, there)
+        share::place_copy(
+            &self.write_settings()?,
+            "save-attachment",
+            stored,
+            &destination,
+            there,
+            || !cancel.is_cancelled(),
+        )
     }
 }
 

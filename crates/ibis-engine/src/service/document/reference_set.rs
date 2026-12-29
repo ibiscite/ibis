@@ -2,11 +2,11 @@
 //! ordinary CSL-JSON. A pin reserves one key even after it is forgotten.
 use super::*;
 use crate::error;
+use crate::logbook::output;
 use crate::recents::CitedVersion;
 use crate::write::{CollectionReport, KeyStyle, WriteProblem, zotero::Citation};
 use ibis_core::contract::LibraryId;
 use ibis_core::contract::Record;
-use ibis_os::atomic_file::AtomicFile;
 use ibis_sources::bibtex_edit::BibFile;
 
 const MAX_PINS: usize = 20_000;
@@ -162,29 +162,6 @@ fn path_and_scope(path: &Path) -> Result<(PathBuf, String), EngineError> {
     let destination = on_disk(parent.join(path.file_name().ok_or_else(unavailable)?));
     let scope = Fingerprint::of_bytes(destination.as_os_str().as_encoded_bytes());
     Ok((destination, scope.as_str().to_owned()))
-}
-
-fn write_if_same(
-    stage: fn(&Path, &[u8]) -> std::io::Result<AtomicFile>,
-    path: &Path,
-    before: Option<&[u8]>,
-    after: &[u8],
-    limit: u64,
-    cancel: &Cancellation,
-) -> Result<(), EngineError> {
-    let staged = stage(path, after)
-        .and_then(AtomicFile::stored)
-        .map_err(|_| unavailable())?;
-    if read_optional(path, limit, cancel)?.as_deref() != before {
-        return Err(unavailable());
-    }
-    cancel.check()?;
-    if before.is_some() {
-        staged.replace()
-    } else {
-        staged.create()
-    }
-    .map_err(|_| unavailable())
 }
 
 pub(super) fn key(record: &Value) -> Option<&str> {
@@ -353,7 +330,7 @@ impl Engine {
         }
         let (path, scope) = path_and_scope(&request.path)?;
         let store = self.project_store().map_err(|_| unavailable())?;
-        let _lock = store.lock().map_err(|_| unavailable())?;
+        let files = store.lock().map_err(|_| unavailable())?;
         let pins_path = store.dir().with_file_name("project-keys.json");
         let saved = read_optional(&pins_path, MAX_PINS_BYTES as u64, cancel)?;
         let mut pins: Pins = saved
@@ -519,8 +496,8 @@ impl Engine {
         let after = self.write_set_records(records, cancel)?;
         // A save dialog can outlive a file edit or an in-memory library refresh.
         // Check the source bytes too, even if no file watcher has published them.
-        if let Some(snapshot) = reviewed_snapshot
-            && (!self.reads_current_files() || !Arc::ptr_eq(&snapshot, &self.snapshot()?))
+        if let Some(snapshot) = &reviewed_snapshot
+            && (!self.reads_current_files() || !Arc::ptr_eq(snapshot, &self.snapshot()?))
         {
             return Ok(ReferenceSetResult::Unavailable {});
         }
@@ -533,34 +510,39 @@ impl Engine {
         } else {
             None
         };
-        let save_pins = || {
-            if let Some(bytes) = &pins_after {
-                write_if_same(
-                    AtomicFile::new,
-                    &pins_path,
-                    saved.as_deref(),
-                    bytes,
-                    MAX_PINS_BYTES as u64,
-                    cancel,
-                )?;
-            }
-            Ok::<_, EngineError>(())
-        };
-        if !forgetting {
-            save_pins()?;
+        let inputs = [
+            output::input(&pins_path, saved.as_deref()),
+            output::input(&path, before.as_deref()),
+        ];
+        let mut steps = Vec::new();
+        if let Some(bytes) = &pins_after
+            && Some(bytes) != saved.as_ref()
+        {
+            steps.push(output::step(&pins_path, saved.as_deref(), bytes, true));
         }
         if before.as_deref() != Some(after.as_bytes()) && (!forgetting || before.is_some()) {
-            write_if_same(
-                AtomicFile::export,
-                &path,
-                before.as_deref(),
-                after.as_bytes(),
-                MAX_SET_BYTES,
-                cancel,
-            )?;
+            steps.push(output::step(&path, before.as_deref(), after.as_bytes(), false));
         }
-        if forgetting {
-            save_pins()?;
+        // A stop can leave a key reserved without a record, never a new
+        // record whose key is still free. Forget in the opposite order.
+        let action = if forgetting {
+            steps.reverse();
+            "forget-reference"
+        } else {
+            "save-reference-set"
+        };
+        let check = || {
+            cancel.check().map_err(|_| WriteProblem::Cancelled)?;
+            if let Some(snapshot) = &reviewed_snapshot
+                && (!self.reads_current_files() || !self.snapshot().is_ok_and(|now| Arc::ptr_eq(snapshot, &now)))
+            {
+                return Err(WriteProblem::Changed.into());
+            }
+            Ok(())
+        };
+        if output::save(&files, action, steps, &inputs, &check).is_err() {
+            cancel.check()?;
+            return Err(unavailable());
         }
         Ok(answer)
     }
@@ -807,8 +789,11 @@ fn project_pins_stay_private_on_creation_and_replacement() {
     use std::os::unix::fs::PermissionsExt;
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().canonicalize().unwrap().join("project-keys.json");
-    for before in [None, Some(b"{}".as_slice())] {
-        write_if_same(AtomicFile::new, &path, before, b"{}", 1024, &Cancellation::default()).unwrap();
+    let files = crate::write::Proposals::beside(&path).lock().unwrap();
+    for (before, after) in [(None, b"{}".as_slice()), (Some(b"{}".as_slice()), b"{ }".as_slice())] {
+        let step = output::step(&path, before, after, true);
+        output::save(&files, "save-reference-set", vec![step], &[], &|| Ok(())).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), after);
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     }
 }

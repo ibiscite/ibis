@@ -28,10 +28,28 @@ impl Proposals {
         proposal: &mut Proposal,
         known: &BTreeMap<Fingerprint, bool>,
     ) -> Result<(), WriteError> {
+        let book = self.logbook();
+        if proposal.status == Status::Writing
+            && proposal.change().is_none()
+            && let Some(made) = book.made_for(&proposal.question())
+        {
+            proposal.changed(&made);
+        }
         let Destination::Bibtex { file, .. } = &proposal.target else {
             return Ok(());
         };
         let whole = proposal.change().and_then(|named| known.get(named));
+        if whole.is_none()
+            && let Some(record) = proposal.change().and_then(|id| book.record(id))
+        {
+            use crate::logbook::State;
+            if record.states.iter().flatten().any(|state| {
+                matches!(state, State::Started | State::Planned | State::TakingBack)
+                    || (*state == State::Unknown && proposal.status == Status::Writing)
+            }) {
+                return Ok(());
+            }
+        }
         match proposal.status {
             Status::Writing if whole == Some(&true) => {
                 // An edit of what someone changed since is the person's by now.
@@ -620,7 +638,10 @@ impl Engine {
                     change: Some(named), ..
                 }),
             ) => {
-                change::undo_locked(store, &file.path, named, cancel)?;
+                let result = change::undo_locked(store, &file.path, named, cancel)?;
+                if result.refused() {
+                    return Err(WriteProblem::Changed.into());
+                }
                 // It is out, also where that can't be noted now: its record is gone.
                 return Ok(store.decide(id, Status::Undone).unwrap_or(Proposal {
                     status: Status::Undone,

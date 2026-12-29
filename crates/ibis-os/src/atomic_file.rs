@@ -187,6 +187,19 @@ impl AtomicFile {
 pub struct StoredFile(AtomicFile);
 
 impl StoredFile {
+    /// Open the staged bytes for the logbook while they still have this name.
+    pub fn reader(&self, destination: &Path) -> io::Result<File> {
+        let stage = &self.0.temporary;
+        if self.0.path != destination || !stage.named(&stage.path) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let file = File::open(&stage.path)?;
+        if identity(&file).is_none() || identity(&file) != identity(&stage.file) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(file)
+    }
+
     /// Like [`AtomicFile::replace`], without waiting for the disk again.
     pub fn replace(self) -> io::Result<()> {
         let path = self.0.path.clone();

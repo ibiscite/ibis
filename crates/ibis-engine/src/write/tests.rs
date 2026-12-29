@@ -570,11 +570,8 @@ fn a_relocated_copy_is_not_the_append_named_by_undo() {
 }
 
 /// Its Undo, stopped before the file was replaced.
-fn begun_undo(store: &Proposals, proposal: &Proposal) -> change::tests::Begun {
-    let Destination::Bibtex { file, .. } = &proposal.target else {
-        panic!("a library")
-    };
-    change::tests::stopped_undo(store, &file.path, proposal.change().unwrap())
+fn begun_undo(store: &Proposals, proposal: &Proposal) -> crate::logbook::laws::Begun {
+    crate::logbook::laws::begun_undo(&store.lock().unwrap(), proposal.change().unwrap())
 }
 
 #[test]
@@ -669,7 +666,8 @@ fn stopped_batch(store: &Proposals, proposal: &Proposal, with: &str) {
     let Destination::Bibtex { file, .. } = &proposal.target else {
         panic!("a library")
     };
-    change::tests::stopped(&store.lock().unwrap(), change::Plan::edit(file, BIB, with));
+    let step = crate::logbook::bib::step(&file.resolved, BIB, with).unwrap();
+    crate::logbook::laws::before_write(&store.lock().unwrap(), step);
 }
 
 #[test]
@@ -696,7 +694,7 @@ fn a_stopped_batch_cannot_revive_an_undo_that_found_the_entry_gone() {
 }
 
 #[test]
-fn reusing_a_key_ends_the_undo_of_its_old_addition_only_when_the_file_is_replaced() {
+fn reusing_a_key_retires_the_old_addition_even_if_the_write_stops() {
     let fixture = Fixture::new();
     let store = Proposals::beside(&fixture.settings);
     let Ok(AddOutcome::Added { proposal, .. }) = fixture.add_by_person(json!({"type":"book","title":"Invented Cove"}))
@@ -711,7 +709,8 @@ fn reusing_a_key_ends_the_undo_of_its_old_addition_only_when_the_file_is_replace
     };
     // A stop on either side of the replacement.
     stopped_batch(&store, &proposal, &with);
-    assert_eq!(get(), *proposal);
+    assert_eq!(get().status, Status::Undone);
+    assert!(get().change().is_none());
     stopped_batch(&store, &proposal, &with);
     fs::write(&fixture.bib, &with).unwrap();
     assert!(get().change().is_none());
@@ -1266,6 +1265,12 @@ fn a_second_process_waits_for_the_writer_and_finds_nothing_half_done() {
                 bytes: format!("%PDF {name}").into_bytes(),
             }],
         });
+        let first = crate::service::fields_file_name(&works[0].fields, Path::new("new.pdf"));
+        let pdf = root.canonicalize().unwrap().join("PDFs").join(first);
+        crate::logbook::laws::when(&pdf, "check", |path| {
+            fs::write(path.parent().unwrap().parent().unwrap().join("started"), "").unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(30));
+        });
         engine
             .add_works(&settings, &target, |_| Ok(works.into()), cancel)
             .unwrap();
@@ -1280,11 +1285,10 @@ fn a_second_process_waits_for_the_writer_and_finds_nothing_half_done() {
             "write::tests::a_second_process_waits_for_the_writer_and_finds_nothing_half_done",
         ])
         .env(CHILD, root)
-        .env("IBIS_TEST_SLOW_DISK", "lanterns.bib")
         .spawn()
         .unwrap();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !root.join("lanterns.bib.tmp-1").exists() && std::time::Instant::now() < until {
+    while !root.join("started").exists() && std::time::Instant::now() < until {
         assert!(child.try_wait().unwrap().is_none());
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
@@ -1293,8 +1297,9 @@ fn a_second_process_waits_for_the_writer_and_finds_nothing_half_done() {
     child.wait().unwrap();
     assert!(matches!(busy, Err(fs::TryLockError::WouldBlock)));
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
-    // Everything waits on the disk before the first file changes.
+    // The record is durable before even the first copy appears.
     assert_eq!(fs::read_dir(root.join("PDFs")).map_or(0, Iterator::count), 0);
+    assert!(store.logbook().is_open());
     assert!(store.interrupted(Language::English).is_none());
 }
 

@@ -13,6 +13,7 @@ pub(crate) struct Bib<'a>(pub &'a Path);
 /// it, and says nothing about whether it is the same.
 fn kept(text: &str) -> Text {
     Text {
+        bytes: None,
         print: Fingerprint::of_bytes(text.trim().as_bytes()),
         text: Some(text.into()),
     }
