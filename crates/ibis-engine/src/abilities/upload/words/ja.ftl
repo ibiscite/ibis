@@ -10,4 +10,3 @@ upload-gist-make = シークレット Gist を作成
 upload-review-gist = { $account } には以下のテキストファイルを送信します。Gist に PDF は含められません。この Gist は一覧に表示されませんが、リンクを知っている人なら誰でも読めます。
 upload-made-draft = ファイル { $files } 件を含むZenodoの下書きを作成しました。自分だけが閲覧できます。開いて著者を追加し、準備ができたらZenodoで「公開」を押してください。
 upload-made-gist = ファイル { $files } 件を含むシークレットGistを作成しました。一覧には表示されませんが、リンクを知っている人は誰でも読めます。
-upload-partial = Zenodo に下書きが作成されましたが、すべてのファイルを確認できませんでした。続行する前に下書きを開いて内容を確認してください。

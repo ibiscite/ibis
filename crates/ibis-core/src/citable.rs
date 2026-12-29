@@ -47,6 +47,19 @@ impl CitableFields {
         Self::with_path_filter(fields, |_| false)
     }
 
+    /// What a note adds to a shared file, by field: the person's own words, which the
+    /// library shows only as a note.
+    pub fn shared_from_note(fields: &Map<String, Value>) -> Map<String, Value> {
+        let mut bare = fields.clone();
+        if bare.remove("note").is_none() {
+            return Map::new();
+        }
+        let bare = Self::for_shared_file(bare);
+        let mut all = Self::for_shared_file(fields.clone()).plain;
+        all.retain(|name, value| bare.plain.get(name) != Some(value));
+        all
+    }
+
     /// Project multiline bibliographic text for quoted CSV cells.
     pub fn for_csv(fields: Map<String, Value>) -> Self {
         Self::with_projection(fields, true, |_| false)
