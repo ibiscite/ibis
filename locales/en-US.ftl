@@ -3389,6 +3389,8 @@ picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by anything in your library.
 picker-try-search = Try an author, title or DOI
 picker-native-resumed-other-app = Your draft is open in a different app.
+# $words: what was typed, one or more searches.
+picker-not-added = Not added because not shown yet: { $words }
 picker-citation-missing =
     { $count ->
         [one] 1 paper isn’t in the open library.
