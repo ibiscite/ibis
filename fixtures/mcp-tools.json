@@ -3011,5 +3011,97 @@
       "type": "object"
     },
     "title": "Propose an export of references"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Propose references from search for the .bib file of a saved project. Use the exact project name from libraries. The user sees every entry and confirms in Ibis; nothing is added before.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "project": {
+          "description": "A name from projects in libraries.",
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "refs": {
+          "items": {
+            "description": "A ref from search.",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "project",
+        "refs"
+      ],
+      "type": "object"
+    },
+    "name": "add_to_project",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "properties": {
+            "addition": {
+              "type": "string"
+            },
+            "guidance": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "provenance": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "addition",
+            "status",
+            "title",
+            "message",
+            "provenance"
+          ]
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Add references from the open libraries to a project's .bib file, each under its own citation key. Shows the entries first; one Undo takes them out."
   }
 ]

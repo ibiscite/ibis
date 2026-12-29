@@ -2983,6 +2983,7 @@ cli-change-ask = Make this change? [y/N]
 cli-change-say-yes = Nothing has changed yet. Add --yes to make this change.
 cli-change-not-made = Nothing was changed.
 cli-change-made = Done. To take it back: ibis undo { $undo }
+cli-change-partly = { $became } To take back what was done: ibis undo { $undo }
 cli-change-nothing = There is nothing to change.
 cli-undo-ask = Remove “{ $title }” from { $name }? [y/N]
 cli-undo-say-yes = this would remove “{ $title }” from { $name }. Add --yes to remove it.

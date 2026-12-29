@@ -195,7 +195,9 @@ impl Engine {
         let value = match value {
             Answer::Rows(_) if request.yes.is_some() => return Err(ErrorCode::BadInput.into()),
             Answer::Rows(rows) => AbilityAnswer::Rows(rows),
-            Answer::Change(plan) => AbilityAnswer::Change(self.shown_or_made(plan, request.yes.as_ref(), cancel)?),
+            Answer::Change(plan) => {
+                AbilityAnswer::Change(self.shown_or_made(&request.id, plan, request.yes.as_ref(), cancel)?)
+            }
         };
         crate::wire::serialized_size(&value, crate::protocol::MAX_RESULT_BYTES / 2)
             .map_err(|_| ErrorCode::ResourceLimit)?;
