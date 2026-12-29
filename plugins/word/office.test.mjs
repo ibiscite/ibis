@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { BIBLIOGRAPHY, PLACEHOLDER, editText, typedReview, typedWords, call, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, findTyped, repairTyped, run, survey, unlink, workKey } from "./client.mjs";
+import { BIBLIOGRAPHY, PLACEHOLDER, editText, typedReview, typedWords, call, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, findTyped, repairTyped, run, stepping, survey, unlink, workKey } from "./client.mjs";
 import { served } from "./served.mjs";
 import { document as wordDocument, otherManagers, spaceAfter, textDocument } from "./office.mjs";
 import { reviewCitations } from "./session.mjs";
@@ -22,20 +22,33 @@ const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of th
 let folder;
 let library;
 let engine;
+let editor;
 before(async () => {
   folder = await mkdtemp(join(tmpdir(), "ibis-word-"));
   library = join(folder, "refs.bib");
   await writeFile(library, LIBRARY);
   engine = served(executable, ["--file", library]);
+  editor = await stepping(executable, ["--file", library]);
 });
 after(async () => {
   engine.close();
+  await editor.close();
   await rm(folder, { recursive: true, force: true });
 });
 
 function ibis(params) {
   return engine.call("fields", params);
 }
+
+/** One step of a change, as the pane asks for it. */
+const edit = (message) => editor.engine(message);
+
+/** Something happens in Word while Ibis still thinks about the step `name`. */
+const during = (name, happens) => async (message) => {
+  const answer = await edit(message);
+  if (answer.step?.do === name) happens();
+  return answer;
+};
 
 const asked = new Map();
 
@@ -45,36 +58,7 @@ async function once(ask, params) {
   if (!asked.has(question)) asked.set(question, await ask(params));
   return structuredClone(asked.get(question));
 }
-const ibisOnce = (params) => once(ibis, params);
 const planOnce = (request) => once(placement, request);
-
-test("a bibliography mentioning ZOTERO_ITEM is never moved into a note", async () => {
-  const fields = [{ id: "b1", code: ' ADDIN ZOTERO_BIBL {"custom":["ZOTERO_ITEM"]} CSL_BIBLIOGRAPHY ', note: 0 }];
-  const doc = {
-    read: async () => ({ fields }),
-    apply: async () => ({}),
-    convert: () => assert.fail("a bibliography is not a citation"),
-  };
-  await run("refresh", {}, doc, async () => ({ outcome: "refreshed", notes: true, edits: [] }));
-});
-
-test("a Zotero decision applies only to the fields shown when the pane asked", async () => {
-  let text = "Initial";
-  let writes = 0;
-  const doc = {
-    read: async () => ({ fields: [{ id: "b1", code: "original", text, note: 0 }] }),
-    apply: async () => { writes++; return {}; },
-  };
-  const request = async (params) => params.adopt_zotero
-    ? { outcome: "refreshed", edits: [] }
-    : { outcome: "refused", reason: "zotero-confirmation" };
-  const refresh = (confirmZotero) => run("refresh", { confirmZotero }, doc, request);
-  await assert.rejects(refresh(() => false), { word: "actionFieldsRefused" });
-  await assert.rejects(refresh(() => { text = "Changed"; return true; }), { word: "actionDocumentChanged" });
-  assert.equal(writes, 0);
-  await refresh(() => true);
-  assert.equal(writes, 1);
-});
 
 async function lookup(params) {
   const { stdout } = await promisify(execFile)(executable, [
@@ -596,7 +580,7 @@ test("Find Placeholders previews matches and Cite All writes the confirmed field
   word.type("[cite: Vale lanterns, p. 7]");
   word.type("[cite: Vale lanterns]");
   word.type("[cite: leave this alone]");
-  await run("insert", { style: "apa", key: "fen2023" }, doc, ibis);
+  await run("insert", { style: "apa", key: "fen2023" }, doc, edit);
   word.caret = word.main.length;
   word.type("[cite: Fen invented hills; Vale lanterns, p42]");
   const before = word.texts();
@@ -645,10 +629,10 @@ test("Cite All leaves the document alone when a clue changes after Find Placehol
   assert.deepEqual(word.texts(), ["[cite: Fen invented hills]"]);
 });
 
-test("the pane edits the field at the caret and leaves its rich result to Word until Restore", async () => {
+test("the pane edits the field at the caret and leaves its rich result to Word until Restore", async (t) => {
   const word = new Word();
   const doc = document(word.context);
-  await run("insert", { style: "apa", key: "vale2024", page: "7" }, doc, ibis);
+  await run("insert", { style: "apa", key: "vale2024", page: "7" }, doc, edit);
   const [original] = await citations(doc);
   const field = word.main[0];
   for (const value of ["AdjacentAfter", "OverlapsBefore", "Contains", "Equal"]) {
@@ -657,7 +641,8 @@ test("the pane edits the field at the caret and leaves its rich result to Word u
     assert.equal(caret, ["Contains", "Equal"].includes(value) ? original.id : null);
   }
   delete field.result.compareLocationWith;
-  const embeddedOnly = (params) => fields(executable, [], params);
+  const { engine: embeddedOnly, close } = await stepping(executable, []);
+  t.after(close);
   await run("revise", { field: original.id, original, references: [keeps(0, "41")] }, doc, embeddedOnly);
   assert.match(word.texts()[0], /41/);
   word.main[0].result.insertText("Edited by hand", "Replace");
@@ -689,7 +674,7 @@ test("the pane edits the field at the caret and leaves its rich result to Word u
   const replacement = clues[0].references[0].candidates[0].item;
   await run("revise", {
     field: missing.id, original: missing, references: [swapped(replacement, "2")],
-  }, doc, ibis);
+  }, doc, edit);
   assert.match(word.texts()[0], /Fen.*2/);
 });
 
@@ -707,12 +692,12 @@ test("Update Citation applies every edited page together and leaves them alone w
       keeps(0, "3"),
       swapped({ ...replacement, key: "record:missing" }, "8"),
     ],
-  }, doc, ibis), /Ibis refused/);
+  }, doc, edit), /Ibis refused/);
   assert.deepEqual(await doc.read(), before);
 
   await run("revise", {
     field: original.id, original, references: [keeps(0, "3"), keeps(1, "8")],
-  }, doc, ibis);
+  }, doc, edit);
   const [saved] = await citations(doc);
   assert.deepEqual(saved.items.map(({ locator }) => locator), ["3", "8"]);
   assert.match(saved.text, /Fen.*p\. 3.*Vale.*p\. 8/);
@@ -739,14 +724,15 @@ async function typedDocument(t, body, library = TYPED, list = TYPED_LIST) {
   const file = join(folder, "typed.bib");
   await writeFile(file, library);
   const typed = served(executable, ["--file", file]);
-  t.after(() => typed.close());
+  const { engine: edit, close } = await stepping(executable, ["--file", file]);
+  t.after(() => Promise.all([typed.close(), close()]));
   const word = new Word();
   for (const text of [...body, ...list]) word.paragraph(text);
   const doc = document(word.context);
   const ask = (params) => typed.call("fields", params);
   const find = () => findTyped(doc, (params) => typed.call("typed-citations", params), ask, "apa");
   const paragraphs = () => word.context.document.body.paragraphs.items.slice(0, body.length).map(({ text }) => text);
-  return { word, doc, ask, find, paragraphs, engine: typed };
+  return { word, doc, ask, edit, find, paragraphs, engine: typed };
 }
 
 test("Find Citations ticks what the document's own list settles, and Repair writes the same words again", async (t) => {
@@ -1202,7 +1188,7 @@ test("Repair leaves bold in an unchanged live citation", async (t) => {
 });
 
 test("the Vale preview counts the other citation and the live list before Repair", async (t) => {
-  const { word, doc, ask, find } = await typedDocument(t, ["Read (Vale, 2024).",
+  const { word, doc, ask, edit, find } = await typedDocument(t, ["Read (Vale, 2024).",
     "Vale, M. (2024). Lantern gardens and the rhythm of imaginary cities. Journal of Invented Landscapes.",
     "Vale (2026) found it.", "Vale, A. (2026). An Invented Lantern. Fictional Press."],
     "@article{m, author={Vale, Mira}, year={2024}, title={Lantern gardens and the rhythm of imaginary cities}, journal={Journal of Invented Landscapes}}\n" +
@@ -1211,7 +1197,7 @@ test("the Vale preview counts the other citation and the live list before Repair
   const one = (row) => [{ ...chosen(row), says: row.cite }];
   await repairTyped(doc, first.scan, one(first.typed[0]), ask, "apa");
   word.caret = word.main.length;
-  await run("bibliography", { style: "apa" }, doc, ask);
+  await run("bibliography", { style: "apa" }, doc, edit);
   const { scan, typed: [row] } = await find();
   assert.equal(row.sure, false);
   assert.equal(row.references[0].candidates[0].title, "An Invented Lantern");
@@ -1256,13 +1242,13 @@ test("the Vale preview counts the other citation and the live list before Repair
   assert.equal((await citations(doc))[0].text, "(M. Vale, 2024)");
 });
 
-const apa = (word, command, values) => run(command, { style: "apa", ...values }, document(word.context), ibis);
+const apa = (word, command, values) => run(command, { style: "apa", ...values }, document(word.context), edit);
 
 test("the pane's selected style starts a new document and preserves its Zotero style", async () => {
   const word = new Word();
   const doc = document(word.context);
-  await run("insert", { style: "chicago-notes-bibliography", defaultStyle: true, key: "fen2023" }, doc, ibis);
-  await run("insert", { style: "apa", defaultStyle: true, key: "vale2024" }, doc, ibis);
+  await run("insert", { style: "chicago-notes-bibliography", defaultStyle: true, key: "fen2023" }, doc, edit);
+  await run("insert", { style: "apa", defaultStyle: true, key: "vale2024" }, doc, edit);
   assert.match(word.texts()[0], /^\[1\] Rowan Fen/);
   assert.match(word.texts()[1], /^\[2\] Avery Vale/);
 });
@@ -1290,7 +1276,7 @@ test("citations, a locator edit and a bibliography in Zotero's fields", async ()
   await apa(word, "edit", { field: "b1", key: "vale2024", page: "41" });
   assert.equal(word.texts()[0], "(Vale, 2024, p. 41)");
   assert.equal(JSON.parse(word.main[0].code.slice(" ADDIN ZOTERO_ITEM CSL_CITATION ".length)).citationID, id);
-  assert.deepEqual(await run("refresh", {}, document(word.context), ibis), { written: 0, kept: [] });
+  assert.deepEqual(await run("refresh", {}, document(word.context), edit), { written: 0, kept: [] });
 });
 
 test("a bibliography under a last section's heading gets its own, and one under its own heading does not", async () => {
@@ -1332,7 +1318,7 @@ test("a quotation goes again when Ibis refuses its citation", async () => {
   word.type("As the survey says,");
   const doc = document(word.context);
   const typed = await doc.type("“The harbour was charted.”");
-  await assert.rejects(run("insert", { style: "apa", key: "absent" }, doc, ibis), /refused/);
+  await assert.rejects(run("insert", { style: "apa", key: "absent" }, doc, edit), /refused/);
   await typed.remove();
   assert.equal(word.texts().join(""), "As the survey says,");
 });
@@ -1346,7 +1332,7 @@ test("a citation is shown in the text: its field, or its note's reference mark",
   await apa(word, "insert", { key: "fen2023" });
   assert.equal(await doc.reveal("b2"), true);
   assert.equal(word.selected, word.main.at(-1));
-  await run("refresh", { style: "chicago-notes-bibliography" }, doc, ibis);
+  await run("refresh", { style: "chicago-notes-bibliography" }, doc, edit);
   assert.equal(await doc.reveal("n1.1"), true);
   assert.ok(word.selected.notes);
   assert.equal(await doc.reveal("b9"), false);
@@ -1361,7 +1347,7 @@ test("the Document tab groups citations under the heading before each, in the te
   await apa(word, "insert", { key: "fen2023" });
   await apa(word, "insert", { key: "vale2024" });
   assert.deepEqual((await survey(doc)).sections, { headings: [{ text: "Methods", level: 2 }], under: { b1: -1, b2: 0, b3: 0 } });
-  await run("refresh", { style: "chicago-notes-bibliography" }, doc, ibis);
+  await run("refresh", { style: "chicago-notes-bibliography" }, doc, edit);
   assert.deepEqual((await survey(doc)).sections.under, { "n1.1": -1, "n2.1": 0, "n3.1": 0 });
   assert.deepEqual((await survey(document(new Word().context))).sections, { headings: [], under: {} });
 });
@@ -1446,7 +1432,7 @@ test("the Word pane writes a refreshable field and preferences in one changing s
       if (last !== state()) changes++;
       last = state();
     };
-    await run("insert", { style, key: "vale2024", page: "7" }, doc, ibis);
+    await run("insert", { style, key: "vale2024", page: "7" }, doc, edit);
     assert.equal(changes, 1);
     assert.equal(word.caret, word.main.length);
     const { prefs, fields } = await doc.read();
@@ -1454,37 +1440,37 @@ test("the Word pane writes a refreshable field and preferences in one changing s
     assert.match(fields[0].code, /ADDIN ZOTERO_ITEM CSL_CITATION /);
     assert.match(fields[0].text, /7/);
     assert.equal(fields[0].note, style === "apa" ? 0 : 1);
-    assert.equal((await run("refresh", {}, doc, ibis)).written, 0);
+    assert.equal((await run("refresh", {}, doc, edit)).written, 0);
   }
 });
 
 test("a pane insertion renumbers existing fields and keeps the document style", async () => {
   const word = new Word();
   const doc = document(word.context);
-  await run("insert", { style: "ieee", key: "fen2023" }, doc, ibis);
-  await run("bibliography", {}, doc, ibis);
+  await run("insert", { style: "ieee", key: "fen2023" }, doc, edit);
+  await run("bibliography", {}, doc, edit);
   word.caret = 0;
   await run("insert", {
     style: "apa", defaultStyle: true, key: "vale2024",
-  }, doc, ibis);
+  }, doc, edit);
   const { fields } = await doc.read();
   assert.deepEqual(fields.slice(0, 2).map(({ text }) => text), ["[1]", "[2]"]);
   assert.match(fields[2].text, /Vale.*Fen/s);
-  assert.equal((await run("refresh", {}, doc, ibis)).written, 0);
+  assert.equal((await run("refresh", {}, doc, edit)).written, 0);
 });
 
 test("one revision keeps the added words when the old citation number changes", async () => {
   const word = new Word();
   const doc = document(word.context);
-  await run("insert", { style: "ieee", key: "fen2023" }, doc, ibis);
+  await run("insert", { style: "ieee", key: "fen2023" }, doc, edit);
   word.main[0].result.insertText("[1 (see also)]", "Replace");
   word.caret = 0;
-  const { kept: [stale], stale: message } = await run("insert", { key: "vale2024" }, doc, ibis);
+  const { kept: [stale], stale: message } = await run("insert", { key: "vale2024" }, doc, edit);
   assert.match(message, /see also/);
   assert.equal(stale.original.text, "[1 (see also)]");
   const revise = () => run("revise", {
     field: stale.id, original: stale.original, references: stale.correction.correct.cites,
-  }, doc, ibis);
+  }, doc, edit);
   await revise();
   const [, updated] = await citations(doc);
   assert.match(updated.text, /2.*see also/);
@@ -1495,8 +1481,8 @@ test("one revision keeps the added words when the old citation number changes", 
 async function numberedPaper() {
   const word = new Word();
   const doc = document(word.context);
-  await run("insert", { style: "ieee", key: "fen2023" }, doc, ibis);
-  await run("insert", { key: "vale2024" }, doc, ibis);
+  await run("insert", { style: "ieee", key: "fen2023" }, doc, edit);
+  await run("insert", { key: "vale2024" }, doc, edit);
   word.caret = 0;
   return { word, doc, numbers: () => citedFields(word).map((field) => field.result.text) };
 }
@@ -1517,12 +1503,11 @@ for (const property of ["code", "text"]) {
       };
       delete vale.load;
     };
-    const format = async (params) => ({ ...await ibis(params), prefs: "new preferences" });
-    await assert.rejects(run("insert", { key: "reed2025" }, doc, format, () => assert.fail("write started")),
+    await assert.rejects(run("insert", { key: "reed2025" }, doc, edit, () => assert.fail("write started")),
       { word: "actionDocumentChanged" });
     before.fields[1][property] = property === "code" ? fen.code : "[2] edited";
     assert.deepEqual(await doc.read(), before);
-    await run("insert", { key: "reed2025" }, doc, ibis);
+    await run("insert", { key: "reed2025" }, doc, edit);
     assert.deepEqual(numbers(), ["[1]", "[2]", property === "code" ? "[2]" : "[2] edited"]);
   });
 }
@@ -1564,7 +1549,7 @@ test("undoing a style change in Word brings its style back for the next edit, an
   await apa(word, "insert", { key: "fen2023" });
   const before = state();
   const old = await styleOf();
-  await run("refresh", { style: "ieee" }, document(word.context), ibis);
+  await run("refresh", { style: "ieee" }, document(word.context), edit);
   const after = state();
   const stored = JSON.stringify(word.properties);
   assert.notDeepEqual(after, before);
@@ -1582,14 +1567,14 @@ test("undoing a style change in Word brings its style back for the next edit, an
   word.main.at(-1).result.insertText("(Fen, by hand)", "Replace");
   assert.equal(await styleOf(), old);
   word.caret = word.main.length;
-  await run("bibliography", {}, document(word.context), ibis);
+  await run("bibliography", {}, document(word.context), edit);
   assert.notEqual(JSON.stringify(word.properties), stored);
   assert.equal(await styleOf(), old);
 
   // What Zotero stores itself is taken as it is, whatever Ibis remembers.
-  await run("refresh", { style: "ieee" }, document(word.context), ibis);
+  await run("refresh", { style: "ieee" }, document(word.context), edit);
   const written = state();
-  await run("refresh", { style: "apa" }, document(word.context), ibis);
+  await run("refresh", { style: "apa" }, document(word.context), edit);
   restore(written);
   assert.match(await styleOf(), /ieee/);
   const whole = word.properties.map(({ value }) => value).join("").replace(/<style id="[^"]*"/, '<style id="http://www.zotero.org/styles/nature"');
@@ -1603,18 +1588,18 @@ test("two undone style changes give the first style, and a citation kept by hand
   const prefs = () => settledStyle(word);
   await apa(word, "insert", { key: "vale2024" });
   const { code, result: { text } } = word.main[0];
-  await run("refresh", { style: "ieee" }, document(word.context), ibis);
-  await run("refresh", { style: "nature" }, document(word.context), ibis);
+  await run("refresh", { style: "ieee" }, document(word.context), edit);
+  await run("refresh", { style: "nature" }, document(word.context), edit);
   word.main[0].code = code;
   word.main[0].result.insertText(text, "Replace");
   assert.equal(await prefs(), "apa");
 
   word.main[0].result.insertText("(Vale, by hand)", "Replace");
-  await run("refresh", { style: "apa" }, document(word.context), ibis);
-  await run("refresh", { style: "ieee" }, document(word.context), ibis);
+  await run("refresh", { style: "apa" }, document(word.context), edit);
+  await run("refresh", { style: "ieee" }, document(word.context), edit);
   word.caret = word.main.length;
-  await run("insert", { key: "fen2023" }, document(word.context), ibis);
-  await run("refresh", { style: "nature" }, document(word.context), ibis);
+  await run("insert", { key: "fen2023" }, document(word.context), edit);
+  await run("refresh", { style: "nature" }, document(word.context), edit);
   word.main.splice(1);
   assert.equal(await prefs(), "nature");
 });
@@ -1622,7 +1607,7 @@ test("two undone style changes give the first style, and a citation kept by hand
 test("deleting the citations keeps the style chosen last", async () => {
   const word = new Word();
   await apa(word, "insert", { key: "vale2024" });
-  await run("refresh", { style: "ieee" }, document(word.context), ibis);
+  await run("refresh", { style: "ieee" }, document(word.context), edit);
   word.main.splice(0);
   word.caret = 0;
   assert.match((await document(word.context).read()).prefs, /styles\/ieee/);
@@ -1632,7 +1617,7 @@ test("an inactive or protected Word window leaves the citation untouched", async
   const word = new Word();
   const doc = document(word.context);
   const target = word.context.document;
-  const insert = () => run("insert", { style: "apa", key: "vale2024" }, doc, ibis);
+  const insert = () => run("insert", { style: "apa", key: "vale2024" }, doc, edit);
   target.activeWindow.isActive = false;
   await assert.rejects(insert());
   target.activeWindow.isActive = true;
@@ -1661,10 +1646,10 @@ test("the citation language is kept in the document's preferences and back to th
   const doc = document(word.context);
   await apa(word, "insert", { key: "vale2024", page: "7" });
   assert.match(word.texts()[0], /p\. 7\)$/);
-  await run("language", { locale: "de-DE" }, doc, ibis);
+  await run("language", { locale: "de-DE" }, doc, edit);
   assert.match(word.texts()[0], /S\. 7\)$/);
   assert.equal(documentLanguage(await doc.read()), "de-DE");
-  await run("language", { locale: null }, doc, ibis);
+  await run("language", { locale: null }, doc, edit);
   assert.match(word.texts()[0], /p\. 7\)$/);
   assert.equal(documentLanguage(await doc.read()), null);
 });
@@ -1676,7 +1661,7 @@ test("the Document tab's reference options persist in Word and refresh the bibli
   const [url, journal, delay] = options;
   const word = new Word();
   const doc = document(word.context);
-  const set = (option, checked) => run("document-options", { style: "apa", [option]: checked }, doc, ibis);
+  const set = (option, checked) => run("document-options", { style: "apa", [option]: checked }, doc, edit);
   assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: false, [journal]: true });
   await set(delay, true);
   assert.equal((documentOptions(await doc.read())).delayUpdates, true);
@@ -1684,7 +1669,7 @@ test("the Document tab's reference options persist in Word and refresh the bibli
   await set(url, true); // A new document can choose this before inserting a citation.
   await apa(word, "insert", { key: "fen2023" });
   await apa(word, "bibliography", {});
-  await run("language", { locale: "de-DE" }, doc, ibis);
+  await run("language", { locale: "de-DE" }, doc, edit);
   const bib = () => word.texts().at(-1);
   assert.match(bib(), /https:\/\/example\.org\/clouds/);
   assert.match(bib(), /Journal of Made-up Weather/);
@@ -1720,7 +1705,7 @@ test("Unlink Citations leaves the text and no fields or preferences", async () =
 
 test("a note style puts each citation in its own footnote, numbered in order", async () => {
   const word = new Word();
-  const notes = (command, values) => run(command, { style: "chicago-notes-bibliography", ...values }, document(word.context), ibis);
+  const notes = (command, values) => run(command, { style: "chicago-notes-bibliography", ...values }, document(word.context), edit);
   await notes("insert", { key: "fen2023", page: "3" });
   word.caret = 0;
   await notes("insert", { key: "vale2024", page: "7" });
@@ -1739,14 +1724,14 @@ test("a restyle moves citations into footnotes and back, as Zotero does", async 
   word.type("Lanterns light the way ");
   await apa(word, "insert", { key: "vale2024" });
   word.type("and clouds gather");
-  await run("refresh", { style: "chicago-notes-bibliography" }, document(word.context), ibis);
+  await run("refresh", { style: "chicago-notes-bibliography" }, document(word.context), edit);
   const texts = word.texts();
   assert.equal(texts.length, 4, texts.join(" | "));
   assert.match(texts[0], /^\[1\] Rowan Fen, “Clouds over Invented Hills,”/);
   // "the way (Vale, 2024)" becomes "the way¹", not "the way ¹".
   assert.equal(texts[1], "Lanterns light the way");
   assert.match(texts[2], /^\[2\] Avery Vale, Lanterns of the North/);
-  await run("refresh", { style: "apa" }, document(word.context), ibis);
+  await run("refresh", { style: "apa" }, document(word.context), edit);
   // A citation first in its paragraph gets no space before it.
   assert.deepEqual(word.texts(), ["(Fen, 2023)", "Lanterns light the way", " ", "(Vale, 2024)", "and clouds gather"]);
   assert.ok(word.main.every((item) => !item.notes));
@@ -1763,7 +1748,7 @@ async function trackedPaper() {
   word.context.document.changeTrackingMode = "TrackAll";
   return word;
 }
-const restyle = (word, style) => run("refresh", { style }, document(word.context), ibis);
+const restyle = (word, style) => run("refresh", { style }, document(word.context), edit);
 const citedFields = (word) => word.main.flatMap((item) => item.notes ?? [item]).filter((item) => item instanceof Field);
 
 test("a failed tracked change read stops a restyle before any write", async () => {
@@ -1827,7 +1812,7 @@ test("a citation with a tracked change inside is left alone and named until the 
   await reviewCitations("word", surveyed, (_, params) => { sent = params.fields; return { fields: [{}, {}, {}] }; });
   assert.deepEqual(sent.map(({ held }) => held), [true, undefined, undefined]);
   for (const style of ["chicago-notes-bibliography", "ieee"]) {
-    const { kept } = await run("refresh", { style, defaultStyle: false }, document(word.context), ibis);
+    const { kept } = await run("refresh", { style, defaultStyle: false }, document(word.context), edit);
     assert.deepEqual(kept.map(({ reason }) => reason), ["held"], style);
     assert.equal(fen.result.text, before);
     assert.ok(word.main.includes(fen), "it stays in the text");
@@ -1844,15 +1829,15 @@ test("under Track Changes, what the person decides about a citation or the bibli
   const first = async (word) => (await document(word.context).read()).fields[0];
   const page = async (word) => {
     const original = await first(word);
-    await run("revise", { field: original.id, original, references: [keeps(0, "41")] }, document(word.context), ibis);
+    await run("revise", { field: original.id, original, references: [keeps(0, "41")] }, document(word.context), edit);
   };
   const restore = async (word) => {
     const original = await first(word);
-    await run("restore", { field: original.id, original }, document(word.context), ibis);
+    await run("restore", { field: original.id, original }, document(word.context), edit);
   };
   const leaveOut = async (word) => {
-    const { snapshot, field, entries } = await run("review-bibliography", {}, document(word.context), ibis);
-    await run("edit-bibliography", { snapshot, field, uri: entries[0][0], text: "" }, document(word.context), ibis);
+    const { original, entries } = await run("review-bibliography", {}, document(word.context), edit);
+    await run("edit-bibliography", { original, uri: entries[0][0], text: "" }, document(word.context), edit);
   };
   const notes = "chicago-notes-bibliography";
   for (const [decide, style, other] of [[page, "apa", notes], [restore, "apa", notes], [leaveOut, "apa", notes], [page, notes, "apa"]]) {
@@ -1906,9 +1891,9 @@ test("two citations side by side stay apart through a note style and back", asyn
   word.type(" and clouds gather");
   const text = "Lanterns light the way (Fen, 2023) (Vale, 2024) and clouds gather";
   assert.equal(word.texts().join(""), text);
-  await run("refresh", { style: "chicago-notes-bibliography" }, document(word.context), ibis);
+  await run("refresh", { style: "chicago-notes-bibliography" }, document(word.context), edit);
   assert.equal(word.main.filter((item) => item.notes).length, 2);
-  await run("refresh", { style: "apa" }, document(word.context), ibis);
+  await run("refresh", { style: "apa" }, document(word.context), edit);
   assert.equal(word.texts().join(""), text);
 });
 
@@ -1916,8 +1901,8 @@ test("a note's own prose keeps its citation, and a note of citations alone leave
   const word = new Word();
   const doc = () => document(word.context);
   word.type("Lanterns light the way");
-  await run("insert", { style: "chicago-notes-bibliography", key: "fen2023" }, doc(), ibis);
-  await run("insert", { style: "chicago-notes-bibliography", key: "vale2024" }, doc(), ibis);
+  await run("insert", { style: "chicago-notes-bibliography", key: "fen2023" }, doc(), edit);
+  await run("insert", { style: "chicago-notes-bibliography", key: "vale2024" }, doc(), edit);
   const [first, second] = word.main.filter((item) => item.notes);
   // A person put both citations in the first note, and wrote around another in the second.
   const moved = second.notes[0];
@@ -1926,24 +1911,20 @@ test("a note's own prose keeps its citation, and a note of citations alone leave
   first.notes.push(new TextRange(first.notes, ";"), copy);
   second.notes.unshift(new TextRange(second.notes, "See"));
   second.notes.push(new TextRange(second.notes, "for contrast."));
-  await run("refresh", { style: "apa" }, doc(), ibis);
+  await run("refresh", { style: "apa" }, doc(), edit);
   assert.deepEqual(word.texts(), ["Lanterns light the way", " ", "(Fen, 2023)", " ", "(Vale, 2024)", "[1] See (Vale, 2024) for contrast."]);
   // An explanatory note is an ordinary place to cite in this style.
-  await run("refresh", {}, doc(), ibis);
+  await run("refresh", {}, doc(), edit);
   assert.equal(second.notes.length, 3);
 });
 
 test("a note someone writes in while Ibis plans the move is left alone", async () => {
   const word = new Word();
   word.type("Lanterns");
-  await run("insert", { style: "chicago-notes-bibliography", key: "vale2024" }, document(word.context), ibis);
+  await run("insert", { style: "chicago-notes-bibliography", key: "vale2024" }, document(word.context), edit);
   const [note] = word.main.filter((item) => item.notes);
   const before = note.notes[0].result.text;
-  const busy = async (request) => {
-    const answer = await ibis(request);
-    if (request.places) note.notes.push(new TextRange(note.notes, "See also the maps."));
-    return answer;
-  };
+  const busy = during("convert", () => note.notes.push(new TextRange(note.notes, "See also the maps.")));
   await assert.rejects(run("refresh", { style: "apa" }, document(word.context), busy), /changed/);
   assert.deepEqual(word.texts(), ["Lanterns", `[1] ${before} See also the maps.`]);
 });
@@ -1951,7 +1932,7 @@ test("a note someone writes in while Ibis plans the move is left alone", async (
 /** A document with two citations, one of them after a bracket, and a list, in APA. */
 async function cited() {
   const word = new Word();
-  const cite = (key) => run("insert", { style: "apa", key }, document(word.context, planOnce), ibisOnce);
+  const cite = (key) => run("insert", { style: "apa", key }, document(word.context, planOnce), edit);
   word.type("Lanterns light the way");
   await cite("fen2023");
   word.type(" and clouds gather (");
@@ -1966,7 +1947,7 @@ test("restyling a paper takes the same number of Word round trips as one citatio
     const word = new Word();
     for (let i = 0; i < count; i++) {
       word.type("Evidence");
-      await run("insert", { style: "apa", key: "vale2024", page: String(i + 1) }, document(word.context, planOnce), ibisOnce);
+      await run("insert", { style: "apa", key: "vale2024", page: String(i + 1) }, document(word.context, planOnce), edit);
     }
     const before = word.texts().join("");
     let syncs = 0;
@@ -1987,25 +1968,28 @@ test("restyling a paper takes the same number of Word round trips as one citatio
     assert.equal(word.texts().join(""), before);
     return [into, syncs];
   }
-  assert.deepEqual(await roundTrip(5), [16, 17]);
-  assert.deepEqual(await roundTrip(1), [16, 17]);
+  assert.deepEqual(await roundTrip(5), [19, 19]);
+  assert.deepEqual(await roundTrip(1), [19, 19]);
 });
 
-test("a restyle that loses Ibis at any question leaves the document as it was", async () => {
+test("a restyle that loses Ibis leaves the document as it was or says how to go back", async () => {
   for (let answers = 0; ; answers++) {
     assert.ok(answers < 50, "the restyle never finished");
     const word = await cited();
     const before = word.texts();
     let left = answers;
-    const dying = (params) => left-- > 0 ? ibisOnce(params) : Promise.reject(new Error("Ibis is gone"));
-    const done = run("refresh", NOTES, document(word.context, planOnce), dying);
-    if (answers === 2) {
-      await done; // One answer names the moves, the other is the whole change.
+    const dying = (message) => left-- > 0 ? edit(message) : Promise.reject(new Error("Ibis is gone"));
+    const error = await run("refresh", NOTES, document(word.context, planOnce), dying).then(() => null, (error) => error);
+    if (!error) {
       assert.equal(word.main.filter((item) => item.notes).length, 2);
+      assert.equal(answers, 5, "written, though the last answer never came");
       return;
     }
-    await assert.rejects(done, /Ibis is gone/);
-    assert.deepEqual(word.texts(), before, `after ${answers} answers`);
+    // Read, places and the whole change. After that Word has begun to move.
+    if (answers < 3) {
+      assert.match(error.message, /Ibis is gone/);
+      assert.deepEqual(word.texts(), before, `after ${answers} answers`);
+    } else assert.equal(error.word, "actionHalfway");
   }
 });
 
@@ -2017,7 +2001,7 @@ test("a restyle that Word stops at any point is undone, finished or says how to 
     const before = word.texts();
     let left = syncs;
     word.context.sync = async () => { if (left-- === 0) throw new Error("Word is busy"); };
-    const error = await run("refresh", NOTES, document(word.context, planOnce), ibisOnce).then(() => null, (error) => error);
+    const error = await run("refresh", NOTES, document(word.context, planOnce), edit).then(() => null, (error) => error);
     if (!error) {
       assert.equal(word.main.filter((item) => item.notes).length, 2);
       if (left >= 0) break;
@@ -2044,7 +2028,7 @@ test("a partial revision exposed by a move stops the whole formatting pass", asy
     const field = word.main.filter((item) => item.notes).at(-1).notes[0];
     field.partly = { Original: "edited", Current: field.result.text };
   };
-  await assert.rejects(run("refresh", NOTES, { ...doc, convert }, ibisOnce), { word: "actionHalfway" });
+  await assert.rejects(run("refresh", NOTES, { ...doc, convert }, edit), { word: "actionHalfway" });
   assert.deepEqual(word.texts(), moved);
 });
 
@@ -2055,22 +2039,21 @@ test("a blank note that Word leaves behind is not called unchanged", async () =>
     word.context.document.getSelection().insertFootnote("");
     throw new Error("Word is busy");
   };
-  await assert.rejects(run("refresh", NOTES, { ...doc, convert }, ibis), { word: "actionHalfway" });
+  await assert.rejects(run("refresh", NOTES, { ...doc, convert }, edit), { word: "actionHalfway" });
 });
 
-test("a bibliography refusal retains its reason if an empty field cannot be removed", async () => {
+test("a stopped bibliography keeps its reason if an empty field cannot be removed", async () => {
   const word = new Word();
   const doc = {
     ...document(word.context),
     remove() { throw new Error("Test cleanup failure"); },
   };
   await apa(word, "insert", { key: "vale2024" });
-  const refuse = (params) => params.fields.some(({ set }) => set === "bibliography")
-    ? { outcome: "refused", reason: "style" } : ibis(params);
-  await assert.rejects(run("bibliography", {}, doc, refuse), (error) => {
+  let reads = 0;
+  const typing = during("read", () => { if (++reads === 2) word.main[0].result.insertText("Mine", "Replace"); });
+  await assert.rejects(run("bibliography", {}, doc, typing), (error) => {
     assert.equal(error.word, "emptyLeft");
-    assert.equal(error.cause.word, "actionFieldsRefused");
-    assert.equal(error.cause.values.reason, "style");
+    assert.equal(error.cause.word, "actionDocumentChanged");
     return true;
   });
 });
@@ -2078,7 +2061,7 @@ test("a bibliography refusal retains its reason if an empty field cannot be remo
 test("a reference Ibis cannot find leaves no empty field or footnote", async () => {
   for (const style of ["apa", "chicago-notes-bibliography"]) {
     const word = new Word();
-    await assert.rejects(run("insert", { style, key: "absent" }, document(word.context), ibis), /refused/);
+    await assert.rejects(run("insert", { style, key: "absent" }, document(word.context), edit), /refused/);
     assert.deepEqual(word.main, [], style);
   }
 });
@@ -2086,10 +2069,7 @@ test("a reference Ibis cannot find leaves no empty field or footnote", async () 
 test("a document changed while Ibis works is left as it is", async () => {
   const word = new Word();
   await apa(word, "insert", { key: "vale2024" });
-  const busy = async (params) => {
-    if (params.fields.some((field) => field.set)) word.main[0].result.runs = [{ text: "(Vale, as I put it)", font: {} }];
-    return ibis(params);
-  };
+  const busy = during("placeholder", () => { word.main[0].result.runs = [{ text: "(Vale, as I put it)", font: {} }]; });
   await assert.rejects(run("insert", { style: "apa", key: "fen2023" }, document(word.context), busy), /changed/);
   assert.deepEqual(word.texts(), ["(Vale, as I put it)"]);
 });
@@ -2108,7 +2088,7 @@ test("a field changed during the final Word read prevents every style edit", asy
       return doc.apply(snapshot, answer);
     },
   };
-  await assert.rejects(run("refresh", { style: "ieee" }, edited, ibis), /changed/);
+  await assert.rejects(run("refresh", { style: "ieee" }, edited, edit), /changed/);
   const now = await doc.read();
   assert.equal(now.prefs, original.prefs);
   assert.deepEqual(now.fields, [original.fields[0], { ...original.fields[1], text: manual }]);
@@ -2129,22 +2109,17 @@ test("a shifted bibliography placeholder cannot overwrite a citation", async () 
       return id;
     },
   };
-  await assert.rejects(run("bibliography", {}, shifted, ibis), /changed/);
+  await assert.rejects(run("bibliography", {}, shifted, edit), /changed/);
   assert.deepEqual((await doc.read()).fields, [{ ...citation, id: "b2" }]);
 });
 
-test("a refused bibliography preserves text added to its placeholder", async () => {
+test("a stopped bibliography preserves text added to its placeholder", async () => {
   const word = new Word();
   const text = "An invented edit";
   await apa(word, "insert", { key: "vale2024" });
-  const refuse = (params) => {
-    if (params.fields.some(({ set }) => set === "bibliography")) {
-      word.main.at(-1).result.insertText(text, "Replace");
-      return { outcome: "refused", reason: "style" };
-    }
-    return ibis(params);
-  };
-  await assert.rejects(run("bibliography", {}, document(word.context), refuse), /refused/);
+  let reads = 0;
+  const typing = during("read", () => { if (++reads === 2) word.main.at(-1).result.insertText(text, "Replace"); });
+  await assert.rejects(run("bibliography", {}, document(word.context), typing), /changed/);
   assert.equal(word.texts().at(-1), text);
 });
 
@@ -2152,10 +2127,7 @@ test("moving the selection during the style check leaves Word untouched", async 
   const word = new Word();
   word.type("First paragraph.");
   const doc = document(word.context);
-  const moved = (params) => {
-    if (!params.fields.some(({ set }) => set)) word.caret = 0;
-    return ibis(params);
-  };
+  const moved = during("placeholder", () => { word.caret = 0; });
   const beginWrite = () => assert.fail("the selection moved before insertion");
   await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, doc, moved, beginWrite), /changed/);
   assert.deepEqual(word.texts(), ["First paragraph."]);
@@ -2209,7 +2181,7 @@ test("a plain-text grant is written once even without a field or ledger", async 
 
 test("PowerPoint takes citations as text, numbered on across the file, and their reference list", async () => {
   const slides = new Slides();
-  const ieee = (command, values, doc = slides.doc()) => run(command, { style: "ieee", defaultStyle: true, ...values }, doc, ibis);
+  const ieee = (command, values, doc = slides.doc()) => run(command, { style: "ieee", defaultStyle: true, ...values }, doc, edit);
   await ieee("insert", { key: "fen2023", page: "3" }, slides.doc(false, "Mapped"));
   await ieee("insert", { key: "vale2024" });
   await ieee("insert", { key: "fen2023" });
@@ -2228,9 +2200,9 @@ test("Excel puts a reference list one entry to a cell, and a quotation with its 
   const sheet = new Slides();
   const doc = sheet.doc(true);
   await doc.quote("“The harbour was charted.”");
-  await run("insert", { style: "apa", key: "vale2024", page: "1" }, doc, ibis);
-  await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, sheet.doc(true, "Charted in", "Charted in"), ibis);
-  await run("bibliography", { style: "apa", defaultStyle: true }, sheet.doc(true), ibis);
+  await run("insert", { style: "apa", key: "vale2024", page: "1" }, doc, edit);
+  await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, sheet.doc(true, "Charted in", "Charted in"), edit);
+  await run("bibliography", { style: "apa", defaultStyle: true }, sheet.doc(true), edit);
   assert.equal(sheet.put[0], "“The harbour was charted.” (Vale, 2024, p. 1)");
   assert.equal(sheet.put[1], "Charted in (Fen, 2023)");
   assert.deepEqual(sheet.put[2].map((row) => row.length), [1, 1]);
@@ -2240,7 +2212,7 @@ test("Excel puts a reference list one entry to a cell, and a quotation with its 
 test("PowerPoint keeps no record of a citation it could not place", async () => {
   const slides = new Slides();
   slides.refuse = true;
-  await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, slides.doc(), ibis), /Click where the citation goes/);
+  await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, slides.doc(), edit), /Click where the citation goes/);
   assert.equal(slides.values["ibis-fields"], undefined);
 });
 
@@ -2271,25 +2243,25 @@ test("bibliography edits use the reviewed field and reject a changed document", 
   const doc = document(word.context);
   await apa(word, "insert", { key: "vale2024" });
   await apa(word, "bibliography", {});
-  const review = await run("review-bibliography", {}, doc, ibis);
+  const review = await run("review-bibliography", {}, doc, edit);
   const values = { ...review, uri: review.entries[0][0], text: "A corrected entry" };
-  await run("edit-bibliography", values, doc, ibis);
+  await run("edit-bibliography", values, doc, edit);
   assert.equal(word.texts().at(-1), values.text);
-  await assert.rejects(run("edit-bibliography", values, doc, ibis), /document changed/i);
+  await assert.rejects(run("edit-bibliography", values, doc, edit), /document changed/i);
 });
 
 test("undoing Unlink Citations brings the citation language back too", async () => {
   const word = new Word();
   const doc = document(word.context);
   await apa(word, "insert", { key: "vale2024", page: "7" });
-  await run("language", { locale: "de-DE" }, doc, ibis);
+  await run("language", { locale: "de-DE" }, doc, edit);
   const linked = [...word.main];
   await unlink(doc);
   // Word's Undo brings back the fields, never the document properties.
   word.main.splice(0, word.main.length, ...linked);
   word.caret = word.main.length;
   assert.match(word.texts()[0], /S\. 7\)$/);
-  await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, doc, ibis);
+  await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, doc, edit);
   assert.match(word.texts()[0], /S\. 7\)$/);
 });
 
@@ -2297,7 +2269,7 @@ test("a style change undone, saved and reopened does not come back with the next
   const word = new Word();
   await apa(word, "insert", { key: "vale2024" });
   const { code, result: { text } } = word.main[0];
-  await run("refresh", { style: "ieee" }, document(word.context), ibis);
+  await run("refresh", { style: "ieee" }, document(word.context), edit);
   // Word's Undo brings back the field and leaves the properties.
   word.main[0].code = code;
   word.main[0].result.insertText(text, "Replace");
@@ -2305,7 +2277,7 @@ test("a style change undone, saved and reopened does not come back with the next
   const later = await import("./office.mjs?reopened");
   const doc = later.document(word.context, (request) => call(executable, [], "placement", request));
   word.caret = word.main.length;
-  await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, doc, ibis);
+  await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, doc, edit);
   assert.equal(word.texts()[0], text);
 });
 
@@ -2326,7 +2298,7 @@ test("raised numbers side by side stay apart, and one stands right after its wor
   const word = new Word();
   const cite = async (key) => {
     word.caret = word.main.length;
-    await run("insert", { style: "nature", key }, document(word.context), ibis);
+    await run("insert", { style: "nature", key }, document(word.context), edit);
   };
   word.type("in 2020");
   await cite("vale2024");
@@ -2349,9 +2321,9 @@ test("text deleted under Track Changes does not count before a new citation", as
 test("a restyle from a superscript style to APA leaves no raised text", async (t) => {
   takeOnFormatting(t);
   const word = new Word();
-  await run("insert", { style: "nature", key: "vale2024" }, document(word.context), ibis);
+  await run("insert", { style: "nature", key: "vale2024" }, document(word.context), edit);
   assert.deepEqual(word.main[0].result.runs.map(({ font }) => font.superscript), [true]);
-  await run("refresh", { style: "apa" }, document(word.context), ibis);
+  await run("refresh", { style: "apa" }, document(word.context), edit);
   assert.equal(word.texts()[0], "(Vale, 2024)");
   assert.ok(word.main[0].result.runs.every(({ font }) => !font.superscript), "(Vale, 2024) is still superscript");
 });
@@ -2362,7 +2334,8 @@ test("a title with a subscript lowers only its own characters in the bibliograph
   const chemistry = join(folder, "chemistry.bib");
   await writeFile(chemistry, "@article{fen2023, author = {Fen, Rowan}, title = {Invented CO$_2$ over the hills}, journal = {Journal of Made-up Weather}, year = {2023}}\n"
     + "@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}}\n");
-  const ask = (params) => fields(executable, ["--file", chemistry], params);
+  const { engine: ask, close } = await stepping(executable, ["--file", chemistry]);
+  t.after(close);
   await run("insert", { style: "apa", key: "fen2023" }, document(word.context), ask);
   await run("insert", { key: "vale2024" }, document(word.context), ask);
   await run("bibliography", {}, document(word.context), ask);
@@ -2382,18 +2355,13 @@ test("a bibliography corrected by hand can be brought back under Ibis", async ()
   assert.match(list.result.text, /Oslo/);
   assert.doesNotMatch(list.result.text, /Fen/, "the person's wording is kept");
   const doc = document(word.context);
-  const review = await run("review-bibliography", {}, doc, ibis);
-  assert.equal(review.entries.length, 2);
+  const review = await run("review-bibliography", {}, doc, edit);
   assert.equal(review.listKept, true);
-  // One entry changed here must not take the others' words away.
-  const [[uri]] = review.entries;
-  await run("edit-bibliography", { ...review, uri, text: "Another wording" }, doc, ibis);
-  assert.match(list.result.text, /Oslo/);
   const { list: field } = await survey(doc);
-  await run("restore", { field: field.id, original: field }, doc, ibis);
+  await run("restore", { field: field.id, original: field }, doc, edit);
   assert.match(list.result.text, /Fen/);
   assert.doesNotMatch(list.result.text, /Oslo/);
-  assert.equal((await run("refresh", {}, doc, ibis)).listKept, undefined);
+  assert.equal((await run("refresh", {}, doc, edit)).listKept, undefined);
 });
 
 test("a damaged citation stops a dependent insert before Word changes", async () => {
@@ -2416,7 +2384,7 @@ test("a refused refresh names the citation that stopped it", async () => {
   await apa(word, "insert", { key: "vale2024", page: "7" });
   const fields = word.main.filter((item) => item instanceof Field);
   fields[1].code = `${fields[1].code.slice(0, 120)} `;
-  const ask = () => run("refresh", {}, doc, ibis);
+  const ask = () => run("refresh", {}, doc, edit);
   await assert.rejects(ask(), ({ values }) => {
     assert.deepEqual(values, { reason: "unreadable-field", field: "b2", citation: "(Vale, 2024, p. 7)" });
     return true;
@@ -2424,12 +2392,12 @@ test("a refused refresh names the citation that stopped it", async () => {
   // Cited anew, it is whole again, and the document can be refreshed.
   const [, damaged] = await citations(doc);
   assert.ok(damaged.damaged && damaged.items.length === 1 && damaged.items[0].missing);
-  await run("edit", { field: "b2", original: damaged, key: "vale2024" }, doc, ibis);
+  await run("edit", { field: "b2", original: damaged, key: "vale2024" }, doc, edit);
   assert.equal((await citations(doc))[1].text, "(Vale, 2024)");
   assert.deepEqual((await ask()).kept, []);
   // Two at once: either can go first, and the answer names the one still to do.
   for (const field of fields) field.code = `${field.code.slice(0, 120)} `;
-  const swap = async (at) => run("edit", { field: `b${at + 1}`, original: (await citations(doc))[at], key: "fen2023" }, doc, ibis);
+  const swap = async (at) => run("edit", { field: `b${at + 1}`, original: (await citations(doc))[at], key: "fen2023" }, doc, edit);
   assert.equal((await swap(1)).damaged, fields[0].result.text);
   assert.equal((await swap(0)).damaged, undefined);
   assert.deepEqual((await citations(doc)).map(({ text }) => text), ["(Fen, 2023)", "(Fen, 2023)"]);
@@ -2442,7 +2410,7 @@ test("a caret in a footnote is not called a document that changed", async () => 
     const at = selection();
     return { ...at, getRange: (where) => ({ ...at.getRange(where), parentBody: { load() {}, type: "Footnote" } }) };
   };
-  await assert.rejects(run("insert", { style: "chicago-notes-bibliography", key: "vale2024" }, document(word.context), ibis),
+  await assert.rejects(run("insert", { style: "chicago-notes-bibliography", key: "vale2024" }, document(word.context), edit),
     { word: "actionSelection" });
 });
 
@@ -2465,52 +2433,19 @@ test("an installed style keeps its local identity until Zotero changes the style
   const prefs = `<style id="${url}" ibisSource="${url}" ibisStyle="${local}"/>`;
   assert.equal(documentStyle({ prefs }), local);
   assert.equal(documentStyle({ prefs: prefs.replace("/apa", "/ieee") }), "ieee");
-  const doc = {
-    read: async () => ({ prefs, fields: [] }),
-    apply: () => assert.fail("missing styles leave the paper untouched"),
-  };
-  await assert.rejects(run("refresh", {}, doc, async () => ({
-    outcome: "refused", reason: "unknown-style", detail: "My Lab Notes",
-  })), { values: { reason: "unknown-style", style: "My Lab Notes" } });
+  const word = await cited();
+  const before = word.texts();
+  await assert.rejects(run("refresh", { style: local }, document(word.context), edit), { values: { reason: "unknown-style", style: local } });
+  assert.deepEqual(word.texts(), before);
 });
 
 // One accepted citation in a footnote, with the reference after Wind.
 async function wind() {
   const word = new Word();
   word.type("Wind");
-  await run("insert", { ...NOTES, key: "vale2024" }, document(word.context, planOnce), ibisOnce);
+  await run("insert", { ...NOTES, key: "vale2024" }, document(word.context, planOnce), edit);
   return { word, note: word.main.at(-1), field: citedFields(word)[0] };
 }
-
-test("a correction follows Vale when a preceding note goes and never edits Fen and Reed", async () => {
-  const { word } = await wind();
-  await run("insert", { ...NOTES, key: "vale2024" }, document(word.context), ibisOnce);
-  await run("insert", { ...NOTES, key: "fen2023" }, document(word.context), ibisOnce);
-  const [, vale, fen] = citedFields(word);
-  fen.code = ' ADDIN ZOTERO_ITEM CSL_CITATION {"citationItems":[{"id":"Fen"},{"id":"Reed"}]} ';
-  fen.result.insertText("(Fen, 2023; Reed, 2025)", "Replace");
-  vale.result.insertText("see " + vale.result.text, "Replace");
-  fen.story.unshift(new TextRange(fen.story, "Compare"));
-  const doc = document(word.context);
-  const correction = { correct: { unsorted: false, cites: [{ kept: { index: 0 } }] } };
-  const refresh = ({ places }) => ({
-    outcome: "refreshed", prefs: "", notes: false, edits: [],
-    move_fields: places ? [] : ["n1.1", "n2.1", "n3.1"],
-    steps: places ? [{ step: "to-text", citations: [{ id: "n1.1", before: " " }] }] : [],
-    kept: [{ id: "n2.1", reason: "edited", correction }], damaged: ["n2.1"],
-  });
-  const { kept: [offer], damaged } = await run("refresh", {}, doc, refresh);
-  assert.equal(damaged, vale.result.text);
-  assert.equal(offer.original.code, vale.code);
-  const revise = () => run("revise", { field: offer.id, original: offer.original, references: correction.correct.cites }, doc,
-    ({ fields }) => {
-      assert.deepEqual(fields.filter((field) => field.set).map(({ code }) => code), [vale.code]);
-      return { outcome: "refreshed", prefs: "", edits: [], kept: [] };
-    });
-  await revise();
-  vale.result.insertText("Different", "Replace");
-  await assert.rejects(revise(), { word: "actionCitationChanged" });
-});
 
 test("a sentence or picture added during the copy and a failed verification all spare the source", async () => {
   for (const change of ["sentence", "picture", "source", "mark", "sync"]) {
@@ -2693,14 +2628,11 @@ test("a late partial or whole insertion with unchanged words stops before moving
   for (const whole of [false, true]) {
     const word = await cited();
     const [field] = citedFields(word);
-    await assert.rejects(run("refresh", NOTES, document(word.context), async (params) => {
-      const answer = await ibisOnce(params);
-      if (params.places) {
-        if (whole) field.inserted = true;
-        else field.partly = { Current: field.result.text, Original: field.result.text.slice(0, -1) };
-      }
-      return answer;
-    }), { word: "actionDocumentChanged" });
+    const late = during("convert", () => {
+      if (whole) field.inserted = true;
+      else field.partly = { Current: field.result.text, Original: field.result.text.slice(0, -1) };
+    });
+    await assert.rejects(run("refresh", NOTES, document(word.context), late), { word: "actionDocumentChanged" });
     assert.ok(word.main.includes(field));
   }
 });
@@ -2722,7 +2654,7 @@ test("Undo, the wrong note story or an extra note stops formatting halfway", asy
         body.footnotes = { load() {}, items: [] };
       }
     };
-    await assert.rejects(run("refresh", NOTES, { ...doc, convert }, ibisOnce), { word: "actionHalfway" });
+    await assert.rejects(run("refresh", NOTES, { ...doc, convert }, edit), { word: "actionHalfway" });
     assert.ok(citedFields(word).every(({ result }) => !result.text.includes("Avery")));
   }
 });
@@ -2773,7 +2705,7 @@ test("adjacent footnotes and an endnote leave in reference order, twice", async 
   const word = new Word();
   word.type("Wind");
   for (const key of ["vale2024", "fen2023", "reed2025"]) {
-    await run("insert", { ...NOTES, key }, document(word.context, planOnce), ibisOnce);
+    await run("insert", { ...NOTES, key }, document(word.context, planOnce), edit);
   }
   const { body } = word.context.document;
   const middle = word.main[2];

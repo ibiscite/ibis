@@ -159,7 +159,7 @@ test("a citation that takes too long says that nothing went in, and the next try
   let answer;
   const asked = new Promise((resolve) => {
     void page.route("**/rpc", async (route) => {
-      if (answer || route.request().postDataJSON().method !== "fields") return route.continue();
+      if (answer || route.request().postDataJSON().method !== "edit") return route.continue();
       const late = new Promise((release) => { answer = release; });
       resolve();
       await late;
