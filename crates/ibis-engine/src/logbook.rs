@@ -29,6 +29,7 @@ pub(crate) mod laws;
 mod needed;
 pub(crate) mod output;
 pub(crate) mod requests;
+mod store;
 #[cfg(test)]
 mod tests;
 pub(crate) mod text;
@@ -548,12 +549,14 @@ enum Line {
 }
 
 impl Record {
-    fn follow(&mut self, line: Line) {
+    fn follow(&mut self, line: Line) -> bool {
         let fits = |old: &Vec<State>, new: &Vec<State>| old.len() == new.len();
         match line {
             Line::Step { step, is, .. } => {
                 if let Some(states) = self.states.get_mut(step).filter(|states| fits(states, &is)) {
                     *states = is;
+                } else {
+                    return false;
                 }
             }
             Line::Staged { step, staged } => {
@@ -562,6 +565,8 @@ impl Record {
                         step.created = Some(staged.file.clone());
                     }
                     step.staged = Some(staged);
+                } else {
+                    return false;
                 }
             }
             Line::Undo {
@@ -570,7 +575,9 @@ impl Record {
                 originals,
                 ..
             } => {
-                if self.states.len() == states.len() && self.states.iter().zip(&states).all(|(old, new)| fits(old, new))
+                if self.states.len() == states.len()
+                    && marks.len() == states.len()
+                    && self.states.iter().zip(&states).all(|(old, new)| fits(old, new))
                 {
                     self.states = states;
                     self.back = marks;
@@ -578,11 +585,14 @@ impl Record {
                     for step in &mut self.change.steps {
                         step.staged = None;
                     }
+                } else {
+                    return false;
                 }
             }
             Line::Warned => self.warned = true,
             Line::Refused => self.refused = self.refused.saturating_add(1),
         }
+        true
     }
 
     fn edits(&self) -> impl Iterator<Item = (&Edit, &State)> {
@@ -656,10 +666,22 @@ fn read(bytes: &[u8], open: bool) -> Read {
     if !sizes.eq(record.states.iter().map(Vec::len)) {
         return Read::Damaged;
     }
-    lines
-        .filter_map(|line| serde_json::from_slice(line).ok())
-        .for_each(|line| record.follow(line));
-    if !open && record.under_way() {
+    let mut lines = lines.peekable();
+    while let Some(line) = lines.next() {
+        if line.is_empty() {
+            continue;
+        }
+        match serde_json::from_slice(line) {
+            Ok(line) => {
+                if !record.follow(line) {
+                    return Read::Damaged;
+                }
+            }
+            Err(error) if open && lines.peek().is_none() && error.is_eof() => break,
+            Err(_) => return Read::Damaged,
+        }
+    }
+    if !open && (record.under_way() || !bytes.ends_with(b"\n")) {
         return Read::Damaged;
     }
     Read::Known(Box::new(record))
@@ -673,25 +695,26 @@ pub(crate) struct Logbook {
 
 impl Logbook {
     pub(crate) fn waiting_files(&self) -> Vec<(Fingerprint, PathBuf)> {
-        self.places()
-            .into_iter()
-            .filter(|(_, _, open)| *open)
-            .filter_map(|(id, ..)| {
-                let record = self.record(&id)?;
-                let steps = &record.change.steps;
-                let list = steps
-                    .iter()
-                    .find(|step| matches!(step.document, Document::Bib { .. }))?;
-                (record.under_way() && record.warned && steps.len() > 1).then_some((id, list.document.file()?.into()))
-            })
-            .collect()
+        let Ok(inventory) = self.scan() else { return Vec::new() };
+        inventory.waiting()
     }
 
     pub(crate) fn let_go(&self, path: &Path, named: Option<&Fingerprint>) -> Result<Vec<PathBuf>, WriteError> {
         let _turn = self.turn()?;
-        self.known()?;
         let mut left = Vec::new();
-        for (id, list) in self.waiting_files() {
+        let inventory = self.scan()?;
+        let waiting = inventory.waiting();
+        for held in &inventory.blocked {
+            if held.place() == path && named.is_none_or(|id| id == &held.id) {
+                let keep = held.path.with_extension("acknowledged");
+                ibis_os::atomic_file::rename_free(&held.path, &keep).map_err(|_| WriteProblem::NotSaved)?;
+                left.push(path.to_owned());
+            }
+        }
+        for (id, list) in waiting {
+            if inventory.blocked.iter().any(|held| held.id == id) {
+                continue;
+            }
             if path != list || named.is_some_and(|named| named != &id) {
                 continue;
             }
@@ -767,46 +790,12 @@ impl Logbook {
         {
             let _ = std::fs::remove_file(self.lost());
         }
-        for (_, path, open) in self.places() {
-            if matches!(std::fs::read(&path).map(|bytes| read(&bytes, open)), Ok(Read::Damaged)) {
-                files.damaged(&path);
+        if let Ok(inventory) = self.scan() {
+            for held in inventory.blocked {
+                if held.path.extension().is_none() {
+                    files.damaged(&held.path);
+                }
             }
-        }
-    }
-
-    /// Every record's name and place, and whether its change is under way.
-    fn places(&self) -> Vec<(Fingerprint, PathBuf, bool)> {
-        let entries = std::fs::read_dir(&self.dir).into_iter().flatten().flatten();
-        let places = entries.filter_map(|entry| {
-            let name = entry.file_name();
-            let name = name.to_str()?;
-            let open = name.strip_prefix(OPEN);
-            let id = serde_json::from_value(open.unwrap_or(name).into()).ok()?;
-            Some((id, entry.path(), open.is_some()))
-        });
-        places.collect()
-    }
-
-    fn place(&self, id: &Fingerprint) -> PathBuf {
-        let open = self.dir.join(format!("{OPEN}{}", id.as_str()));
-        if open.exists() {
-            open
-        } else {
-            self.dir.join(id.as_str())
-        }
-    }
-
-    /// Whether a change is under way, or was when Ibis stopped.
-    pub fn is_open(&self) -> bool {
-        self.places().iter().any(|(_, _, open)| *open)
-    }
-
-    pub fn record(&self, id: &Fingerprint) -> Option<Record> {
-        let path = self.place(id);
-        let open = path.file_name()?.to_str()?.starts_with(OPEN);
-        match read(&std::fs::read(path).ok()?, open) {
-            Read::Known(record) => Some(*record),
-            Read::Newer | Read::Damaged => None,
         }
     }
 
@@ -843,30 +832,19 @@ impl Logbook {
 
     /// Refused while a record is there that only a newer Ibis can follow.
     pub fn known(&self) -> Result<(), WriteError> {
-        for (_, path, open) in self.places() {
-            if matches!(std::fs::read(&path).map(|bytes| read(&bytes, open)), Ok(Read::Newer)) {
-                return Err(WriteProblem::NewerIbis.into());
-            }
-        }
-        Ok(())
+        self.scan()?.check(&[])
     }
 
     fn available(&self, change: &Change) -> Result<(), WriteError> {
-        // One document, one change at a time.
-        for (id, _, open) in self.places() {
-            let Some(other) = self.record(&id).filter(|other| open && other.under_way()) else {
-                continue;
-            };
-            let holds = |step: &Step| {
-                other.change.steps.iter().any(|held| {
-                    held.document == step.document
-                        || held
-                            .document
-                            .file()
-                            .is_some_and(|path| step.document.file() == Some(path))
-                })
-            };
-            if change.steps.iter().any(holds) {
+        let inventory = self.scan()?;
+        inventory.check(&change.steps)?;
+        for (id, other) in inventory.open {
+            if other
+                .change
+                .steps
+                .iter()
+                .any(|held| store::overlaps(&held.document, &change.steps))
+            {
                 if other.warned && other.change.action == "merge" {
                     let paths: Vec<_> = other
                         .change
@@ -892,20 +870,14 @@ impl Logbook {
     /// first step may start.
     pub fn begin(&self, change: Change) -> Result<Fingerprint, WriteError> {
         let _turn = self.turn()?;
-        self.known()?;
         for (at, step) in change.steps.iter().enumerate() {
             let prior = &change.steps[..at];
-            if prior.iter().any(|other| {
-                other.document == step.document
-                    || step
-                        .document
-                        .file()
-                        .is_some_and(|path| other.document.file() == Some(path))
-            }) || step
-                .edits
-                .iter()
-                .flat_map(|edit| &edit.needs)
-                .any(|&(on, place)| prior.get(on).and_then(|s| s.edits.get(place)).is_none())
+            if store::overlaps(&step.document, prior)
+                || step
+                    .edits
+                    .iter()
+                    .flat_map(|edit| &edit.needs)
+                    .any(|&(on, place)| prior.get(on).and_then(|s| s.edits.get(place)).is_none())
             {
                 return Err(WriteProblem::Invalid.into());
             }
@@ -944,7 +916,13 @@ impl Logbook {
         relied(&record.change.steps, step, &record.states)?;
         required(&record.change.steps, step, &record.states)?;
         let _turn = self.turn()?;
-        if self.record(id).is_none_or(|current| current.states != record.states) {
+        let inventory = self.scan()?;
+        inventory.check(&record.change.steps)?;
+        if !inventory
+            .open
+            .iter()
+            .any(|(key, current)| key == id && current.states == record.states)
+        {
             return Err(WriteProblem::Changed.into());
         }
         let mut record = record;
@@ -1104,9 +1082,9 @@ impl Logbook {
         if ended.len() > MAX_CHANGES {
             ended.sort_by_cached_key(|(id, ..)| self.record(id).map(|record| record.at));
             for (name, path, _) in &ended[..ended.len() - MAX_CHANGES] {
-                if !self
+                if self
                     .record(name)
-                    .is_some_and(|record| record.collection.is_some_and(|made| made.pending))
+                    .is_some_and(|record| !record.collection.is_some_and(|made| made.pending))
                 {
                     let _ = std::fs::remove_file(path);
                 }
@@ -1304,6 +1282,15 @@ impl Logbook {
                 }
             };
             let Ok(_turn) = self.turn() else { return };
+            // A stop can cut the last line. Remove just that unfinished tail
+            // before a recovery line would make it a broken middle line.
+            if let Some(end) = bytes.iter().rposition(|b| *b == b'\n')
+                && end + 1 < bytes.len()
+                && serde_json::from_slice::<Line>(&bytes[end + 1..]).is_err()
+                && disk::put(&path, &bytes[..=end]).is_err()
+            {
+                continue;
+            }
             let ended = record.change.steps.iter().enumerate().try_for_each(|(at, _)| {
                 let states = &record.states[at];
                 let step = &record.asked(at);

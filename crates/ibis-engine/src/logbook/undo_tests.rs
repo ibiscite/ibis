@@ -274,3 +274,57 @@ fn only_our_own_replacements_pass_on_ownership_of_a_created_file() {
     assert_eq!(p.undo(&created).unwrap(), Became::TakenBack);
     assert!(!p.path.exists());
 }
+
+#[test]
+fn no_cut_in_a_record_releases_its_file() {
+    let p = Project::new();
+    let id = p.add();
+    let path = p.book.place(&id);
+    let bytes = fs::read(&path).unwrap();
+    let change = p.change();
+    for cut in 0..bytes.len() {
+        fs::write(&path, &bytes[..cut]).unwrap();
+        let answer = p.book.begin(change.clone());
+        assert!(answer.is_err(), "byte {cut}");
+    }
+    fs::write(&path, &bytes).unwrap();
+    assert!(p.book.begin(change).is_ok());
+}
+
+#[test]
+fn a_broken_middle_line_still_holds_the_document_after_a_report() {
+    let p = Project::new();
+    let id = p.add();
+    let path = p.book.place(&id);
+    let mut bytes = fs::read(&path).unwrap();
+    let line = bytes.iter().position(|b| *b == b'\n').unwrap();
+    bytes.splice(line..line, b"\nbroken".iter().copied());
+    fs::write(&path, &bytes).unwrap();
+    assert!(p.book.record(&id).is_none());
+    p.book.tell_losses(&p.files.lock().unwrap());
+    assert!(p.book.begin(p.change()).is_err());
+    let mut other = p.change();
+    other.steps[0].document = Document::Bib {
+        path: p.path.with_file_name("other.bib"),
+    };
+    assert!(p.book.begin(other).is_ok());
+    p.book.let_go(&p.path, Some(&id)).unwrap();
+    assert!(p.book.begin(p.change()).is_ok());
+}
+
+#[test]
+fn an_unknown_document_holds_all_writes_until_acknowledged() {
+    let p = Project::new();
+    let id = p.add();
+    fs::write(p.book.place(&id), b"{").unwrap();
+    p.book.tell_losses(&p.files.lock().unwrap());
+    let mut other = p.change();
+    other.steps[0].document = Document::Bib {
+        path: p.path.with_file_name("other.bib"),
+    };
+    assert!(p.book.begin(other.clone()).is_err());
+    let held = p.book.waiting_files();
+    assert_eq!(held.len(), 1);
+    p.book.let_go(&held[0].1, Some(&id)).unwrap();
+    assert!(p.book.begin(other).is_ok());
+}

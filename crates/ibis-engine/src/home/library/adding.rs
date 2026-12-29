@@ -52,7 +52,7 @@ fn newest(settings: &Path, engine: Option<&crate::Engine>) -> Option<undo::Offer
     let belongs = |offer: &undo::Offer| match &offer.step {
         undo::Step::Named { document: Some(_), .. } => true,
         // Its list may be what can't be opened.
-        _ if offer.stuck && open.is_none() => true,
+        _ if offer.stuck && (open.is_none() || offer.file.parent() == Some(store.logbook().dir())) => true,
         undo::Step::Zotero { library, .. } | undo::Step::Collection { library, .. } => Some(library) == open.as_ref(),
         _ => Some(ibis_sources::library_id(&offer.file)) == open,
     };
