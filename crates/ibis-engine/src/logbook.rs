@@ -91,7 +91,8 @@ pub(crate) struct Text {
     pub text: Option<String>,
 }
 
-/// What became of a step.
+/// What became of an edit. The edits of a step are written together, but Undo
+/// decides spot by spot. So a step has no state of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum State {
@@ -101,7 +102,21 @@ pub(crate) enum State {
     NotDone,
     /// Look there: nobody can tell.
     Unknown,
+    /// Undo is at it.
+    TakingBack,
+    /// Only what Ibis took back itself.
     TakenBack,
+    /// Undo left it. It keeps its text, and can be taken back later.
+    Left(Why),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Why {
+    /// Someone changed it since.
+    Changed,
+    /// Something else counts on it, or nobody can tell whether it does.
+    Used,
 }
 
 /// What stands at a spot.
@@ -115,11 +130,22 @@ pub(crate) enum Now {
 
 /// What a carrier gets to do: all of `moves` in one go, or none.
 pub(crate) struct Order<'a> {
-    pub permit: Permit,
+    permit: &'a Permit,
     /// To keep in the same write, where the document has a place for it.
-    #[cfg_attr(not(test), expect(dead_code, reason = "a .bib has no place for it"))]
+    #[allow(dead_code, reason = "a .bib has no place for it, and Word's rebuild brings one")]
     pub mark: &'a Fingerprint,
-    pub moves: Vec<Move<'a>>,
+    moves: Vec<Move<'a>>,
+}
+
+impl<'a> Order<'a> {
+    /// The moves, for `document` and nobody else, as long as the permit runs.
+    pub fn moves(&self, document: &Document) -> Result<&[Move<'a>], WriteError> {
+        if self.permit.document != *document {
+            return Err(WriteProblem::Changed.into());
+        }
+        self.permit.check()?;
+        Ok(&self.moves)
+    }
 }
 
 /// An edit to carry out, or to take back.
@@ -145,6 +171,7 @@ pub(crate) struct Seen {
 pub(crate) struct Permit {
     pub change: Fingerprint,
     pub step: usize,
+    pub document: Document,
     /// To take the step back.
     pub back: bool,
     pub until: u64,
@@ -196,19 +223,55 @@ impl Edit {
 }
 
 impl Step {
-    fn order(&self, permit: &Permit) -> Order<'_> {
+    /// What `permit` allows, of the edits that are at it now.
+    fn order<'a>(&'a self, permit: &'a Permit, states: &[State]) -> Order<'a> {
+        let edits = self
+            .edits
+            .iter()
+            .zip(states)
+            .filter(|(_, state)| state.runs(permit.back));
+        let moves = edits.map(|(edit, _)| Move {
+            edit,
+            back: permit.back,
+        });
         Order {
-            permit: permit.clone(),
+            permit,
             mark: &self.mark,
-            moves: self.edits.iter().map(|edit| Move { edit, back: false }).collect(),
+            moves: moves.collect(),
         }
     }
 }
 
+impl State {
+    fn runs(self, back: bool) -> bool {
+        self == if back { Self::TakingBack } else { Self::Started }
+    }
+
+    fn open(self) -> bool {
+        matches!(self, Self::Planned | Self::Started | Self::TakingBack)
+    }
+
+    /// Whether something of ours stands there, as far as the record knows.
+    fn stands(self) -> bool {
+        matches!(self, Self::Done | Self::Left(_))
+    }
+}
+
 impl Document {
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Bib { path } => path,
+            #[cfg(test)]
+            Self::Invented { path } => path,
+        }
+    }
+
     pub fn carrier(&self) -> Box<dyn Carrier + '_> {
         match self {
+            #[cfg(not(test))]
             Self::Bib { path } => Box::new(bib::Bib(path)),
+            #[cfg(test)]
+            Self::Bib { path } => laws::watched(path, Box::new(bib::Bib(path))),
             #[cfg(test)]
             Self::Invented { path } => laws::carrier(path),
         }
@@ -221,52 +284,71 @@ pub(crate) struct Record {
     logbook: u32,
     pub at: u64,
     pub change: Change,
-    /// One for each step, and when it began to be so.
-    pub states: Vec<(State, u64)>,
-    /// Undo of it began and has not ended.
-    #[serde(default)]
-    undoing: bool,
+    /// One for each edit of each step.
+    pub states: Vec<Vec<State>>,
     /// How often Undo was refused for what someone changed since.
     #[serde(default)]
     pub refused: u8,
 }
 
-/// What happened since the line before.
+/// What happened since the line before. One that a stop cut short says nothing:
+/// what was open before it still is, and the documents are asked.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 enum Line {
-    Step { step: usize, is: State, at: u64 },
-    Undoing(bool),
+    Step {
+        step: usize,
+        is: Vec<State>,
+        at: u64,
+    },
+    /// Of all steps at once.
+    Undo {
+        states: Vec<Vec<State>>,
+        at: u64,
+    },
     Refused,
 }
 
 impl Record {
-    fn follow(&mut self, line: &Line) {
+    fn follow(&mut self, line: Line) {
+        let fits = |old: &Vec<State>, new: &Vec<State>| old.len() == new.len();
         match line {
-            Line::Step { step, is, at } => {
-                if let Some(state) = self.states.get_mut(*step) {
-                    *state = (*is, *at);
+            Line::Step { step, is, .. } => {
+                if let Some(states) = self.states.get_mut(step).filter(|states| fits(states, &is)) {
+                    *states = is;
                 }
             }
-            Line::Undoing(undoing) => self.undoing = *undoing,
+            Line::Undo { states, .. } => {
+                if self.states.len() == states.len() && self.states.iter().zip(&states).all(|(old, new)| fits(old, new))
+                {
+                    self.states = states;
+                }
+            }
             Line::Refused => self.refused = self.refused.saturating_add(1),
         }
     }
 
+    fn edits(&self) -> impl Iterator<Item = (&Edit, State)> {
+        let edits = self.change.steps.iter().flat_map(|step| &step.edits);
+        edits.zip(self.states.iter().flatten().copied())
+    }
+
     fn under_way(&self) -> bool {
-        let open = |(state, _): &(State, u64)| matches!(state, State::Planned | State::Started);
-        self.undoing || self.states.iter().any(open)
+        self.edits().any(|(_, state)| state.open())
     }
 
-    /// Whether Undo can still take something back.
+    /// Whether a person is offered to take it back.
     pub fn undoable(&self) -> bool {
-        let mut steps = self.change.steps.iter().zip(&self.states);
-        steps.any(|(step, (state, _))| *state == State::Done && step.edits.iter().any(Edit::has_way_back))
+        self.edits()
+            .any(|(edit, state)| state == State::Done && edit.has_way_back())
     }
 
-    fn drop_text(&mut self) {
+    /// Drop the texts, but for the edits in a state to `keep`.
+    fn drop_text(&mut self, keep: impl Fn(State) -> bool) {
         let edits = self.change.steps.iter_mut().flat_map(|step| &mut step.edits);
-        edits.for_each(Edit::drop_text);
+        let states = self.states.iter().flatten();
+        let edits = edits.zip(states).filter(|(_, state)| !keep(**state));
+        edits.for_each(|(edit, _)| edit.drop_text());
     }
 }
 
@@ -293,22 +375,13 @@ fn read(bytes: &[u8]) -> Read {
     let Ok(mut record) = serde_json::from_slice::<Record>(first) else {
         return Read::Damaged;
     };
-    if record.states.len() != record.change.steps.len() {
+    let sizes = record.change.steps.iter().map(|step| step.edits.len());
+    if !sizes.eq(record.states.iter().map(Vec::len)) {
         return Read::Damaged;
     }
-    let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
-    for line in lines {
-        match serde_json::from_slice(line) {
-            Ok(line) => record.follow(&line),
-            // What it said is lost, so ask the documents again.
-            Err(_) => {
-                let now = now();
-                for (state, at) in record.states.iter_mut().filter(|(state, _)| *state != State::TakenBack) {
-                    (*state, *at) = (State::Started, now);
-                }
-            }
-        }
-    }
+    lines
+        .filter_map(|line| serde_json::from_slice(line).ok())
+        .for_each(|line| record.follow(line));
     Read::Known(record)
 }
 
@@ -328,9 +401,38 @@ impl Logbook {
     /// The turn to write a line. Held only that long.
     fn turn(&self) -> Result<FileLock, WriteError> {
         let failed = |_| WriteError::from(WriteProblem::NotSaved);
+        if !self.begun().exists() {
+            AtomicFile::new(&self.begun(), b"")
+                .and_then(AtomicFile::replace)
+                .map_err(failed)?;
+        }
         ibis_os::paths::private_folder(&self.dir).map_err(failed)?;
         let file = open_private(&self.dir.join(".lock")).map_err(failed)?;
         FileLock::acquire(file, Duration::from_secs(3)).map_err(failed)
+    }
+
+    /// Says that there was a logbook: without it, a lost one would read as none.
+    fn begun(&self) -> PathBuf {
+        self.dir.with_file_name("logbook-begun")
+    }
+
+    pub fn is_lost(&self) -> bool {
+        self.begun().exists() && !self.dir.exists()
+    }
+
+    /// Tell the person of what the logbook can't say any more. Once.
+    pub fn tell_losses(&self, files: &Locked) {
+        if self.is_lost() {
+            if files.report(&[("recovered-no-logbook".into(), Vec::new())]).is_ok() {
+                drop(self.turn());
+            }
+            return;
+        }
+        for (_, path, _) in self.places() {
+            if matches!(std::fs::read(&path).map(|bytes| read(&bytes)), Ok(Read::Damaged)) {
+                files.damaged(&path);
+            }
+        }
     }
 
     /// Every record's name and place, and whether its change is under way.
@@ -405,14 +507,16 @@ impl Logbook {
                 return Err(WriteProblem::Unreadable.into());
             }
         }
-        let now = now();
         let id = Fingerprint::of_bytes(format!("change {}", Proposals::new_id()).as_bytes());
         let record = Record {
             logbook: VERSION,
-            at: now,
-            states: vec![(State::Planned, now); change.steps.len()],
+            at: now(),
+            states: change
+                .steps
+                .iter()
+                .map(|step| vec![State::Planned; step.edits.len()])
+                .collect(),
             change,
-            undoing: false,
             refused: 0,
         };
         write(&self.dir.join(format!("{OPEN}{}", id.as_str())), &record)?;
@@ -424,52 +528,72 @@ impl Logbook {
     pub fn start(&self, id: &Fingerprint, step: usize) -> Result<Permit, WriteError> {
         let _turn = self.turn()?;
         let record = self.record(id).ok_or(WriteProblem::Changed)?;
-        let is = |state: State| move |(now, _): &(State, u64)| *now == state;
-        let planned = record.states.get(step).is_some_and(is(State::Planned));
-        let needs = record.change.steps.get(step).into_iter().flat_map(|step| &step.edits);
-        let mut needs = needs.flat_map(|edit| &edit.needs);
-        let has = |(on, _): &(usize, usize)| record.states.get(*on).is_some_and(is(State::Done));
-        if !planned || record.states.iter().any(is(State::Started)) || !needs.all(has) {
+        let states = record.states.get(step).ok_or(WriteProblem::Changed)?;
+        let planned = states.iter().all(|state| *state == State::Planned);
+        let busy = record.states.iter().flatten().any(|state| state.runs(false));
+        let edits = &record.change.steps[step].edits;
+        let missing = |(on, edit): &(usize, usize)| record.states[*on][*edit] != State::Done;
+        if !planned || busy || edits.iter().flat_map(|edit| &edit.needs).any(missing) {
             return Err(WriteProblem::Changed.into());
         }
-        self.add(id, &said(step, State::Started), false)?;
-        Ok(permit(id, step, false))
+        self.add(id, &said(step, vec![State::Started; edits.len()]), false)?;
+        Ok(permit(id, &record, step, false))
     }
 
-    /// What became of a step. The steps that need it don't start without it,
-    /// nor does one in the same document once this one is in doubt or came
-    /// late. A late "done" proves nothing: the step stays open until its
-    /// document is read again.
+    /// What became of all that `permit` allowed: done, not done or unknown. The
+    /// steps that need it don't start without it, nor does one in the same
+    /// document once this one is in doubt or came late. A late "done" proves
+    /// nothing: the step stays open until its document is read again. An answer
+    /// without a permit that runs changes nothing.
     pub fn ended(&self, permit: &Permit, is: State) -> Result<(), WriteError> {
+        let is = match (permit.back, is) {
+            (_, State::Unknown) => State::Unknown,
+            (false, State::Done | State::NotDone) => is,
+            (true, State::Done) => State::TakenBack,
+            (true, State::NotDone) => State::Done,
+            _ => return Err(WriteProblem::Invalid.into()),
+        };
+        self.became(permit, |_| is)
+    }
+
+    /// The same, with an answer for each edit by its place in the step.
+    fn became(&self, permit: &Permit, is: impl Fn(usize) -> State) -> Result<(), WriteError> {
         let _turn = self.turn()?;
         let id = &permit.change;
-        let record = self.record(id).ok_or(WriteProblem::Changed)?;
-        // A second answer, or one from before a stop, changes nothing.
-        let open = |(state, _): &(State, u64)| matches!(state, State::Planned | State::Started);
-        if !record.states.get(permit.step).is_some_and(open) {
+        let mut record = self.record(id).ok_or(WriteProblem::Changed)?;
+        let steps = &record.change.steps;
+        let here = steps
+            .get(permit.step)
+            .is_some_and(|step| step.document == permit.document);
+        if !here || !record.states[permit.step].iter().any(|state| state.runs(permit.back)) {
             return Err(WriteProblem::Changed.into());
         }
         let late = permit.check().is_err();
-        if !(late && is == State::Done) {
-            self.add(id, &said(permit.step, is), false)?;
+        let mut states = record.states[permit.step].clone();
+        for (at, state) in states
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, state)| state.runs(permit.back))
+        {
+            *state = is(at);
         }
-        let steps = &record.change.steps;
-        let doubt = is == State::Unknown || late;
-        let mut out: Vec<usize> = if is == State::Done && !late {
-            vec![]
-        } else {
-            vec![permit.step]
-        };
-        for (at, step) in steps.iter().enumerate().skip(permit.step + 1) {
-            let needs = step
-                .edits
-                .iter()
-                .flat_map(|edit| &edit.needs)
-                .any(|(step, _)| out.contains(step));
-            let same = doubt && step.document == steps[permit.step].document;
-            if record.states[at].0 == State::Planned && (needs || same) {
-                out.push(at);
-                self.add(id, &said(at, State::NotDone), false)?;
+        let claims = if permit.back { State::TakenBack } else { State::Done };
+        if !(late && states.contains(&claims)) {
+            self.add(id, &said(permit.step, states.clone()), false)?;
+            record.states[permit.step] = states;
+        }
+        let doubt = late || record.states[permit.step].contains(&State::Unknown);
+        for at in permit.step + 1..steps.len() {
+            let missing = |(on, edit): &(usize, usize)| match record.states[*on][*edit] {
+                State::Done => false,
+                State::Planned | State::Started => *on == permit.step,
+                _ => true,
+            };
+            let missing = steps[at].edits.iter().flat_map(|edit| &edit.needs).any(missing);
+            let same = doubt && steps[at].document == permit.document;
+            if !permit.back && record.states[at].contains(&State::Planned) && (missing || same) {
+                record.states[at].fill(State::NotDone);
+                self.add(id, &said(at, record.states[at].clone()), false)?;
             }
         }
         self.close(id);
@@ -481,13 +605,13 @@ impl Logbook {
         if self.record(id).is_none_or(|record| record.under_way()) {
             return;
         }
-        let _ = std::fs::rename(
-            self.dir.join(format!("{OPEN}{}", id.as_str())),
-            self.dir.join(id.as_str()),
+        let _ = disk::rename(
+            &self.dir.join(format!("{OPEN}{}", id.as_str())),
+            &self.dir.join(id.as_str()),
         );
         let undoable = self.undoable();
         for (id, mut record) in undoable.into_iter().rev().skip(MAX_UNDO) {
-            record.drop_text();
+            record.drop_text(|_| false);
             let _ = write(&self.dir.join(id.as_str()), &record);
         }
         let mut ended: Vec<_> = self.places().into_iter().filter(|(_, _, open)| !open).collect();
@@ -505,9 +629,7 @@ impl Logbook {
             serde_json::to_writer(&mut bytes, line)?;
             // The new line in front ends one that a stop cut short.
             bytes.push(b'\n');
-            let mut file = std::fs::OpenOptions::new().append(true).open(self.place(id))?;
-            file.write_all(&bytes)?;
-            if flush { file.sync_data() } else { Ok(()) }
+            disk::add(&self.place(id), &bytes, flush)
         };
         added().map_err(|_| WriteProblem::NotSaved.into())
     }
@@ -525,7 +647,14 @@ impl Logbook {
     ) -> Result<Fingerprint, WriteError> {
         self.known()?;
         for step in &change.steps {
-            if stands(&step.document.carrier().look(step)?) != State::NotDone {
+            if step
+                .document
+                .carrier()
+                .look(step)?
+                .now
+                .iter()
+                .any(|now| *now != Now::Before)
+            {
                 return Err(WriteProblem::Changed.into());
             }
         }
@@ -541,30 +670,36 @@ impl Logbook {
                 Ok(permit) => permit,
                 Err(error) => {
                     problem.get_or_insert(error);
-                    // It is already so when it needed one that didn't come.
-                    let _ = self.ended(&permit(&id, at, false), State::NotDone);
+                    // Nothing was sent. It is so already when it needed one that didn't come.
+                    let _turn = self.turn();
+                    let _ = self.add(&id, &said(at, vec![State::NotDone; step.edits.len()]), false);
+                    self.close(&id);
                     continue;
                 }
             };
             let carrier = step.document.carrier();
             let last = || permit.check().and_then(|()| check());
-            let is = match carrier.carry_out(&step.order(&permit), &last) {
-                Ok(()) => State::Done,
+            let started = vec![State::Started; step.edits.len()];
+            // Not written down, the next look finds it.
+            let _ = match carrier.carry_out(&step.order(&permit, &started), &last) {
+                Ok(()) => self.ended(&permit, State::Done),
                 Err(error) => {
                     problem.get_or_insert(error);
                     // The file can hold it although the disk complained.
                     let Ok(seen) = carrier.look(step) else { continue };
-                    stands(&seen)
+                    let came = came(&started, &seen);
+                    self.became(&permit, |at| came[at])
                 }
             };
-            // Not written down, the next look finds it.
-            let _ = self.ended(&permit, is);
         }
-        let states = self.record(&id).map(|record| record.states).unwrap_or_default();
-        let Some(problem) = problem.filter(|_| states.iter().all(|(state, _)| *state != State::Done)) else {
+        let states = self
+            .record(&id)
+            .map(|record| record.states.concat())
+            .unwrap_or_default();
+        let Some(problem) = problem.filter(|_| !states.contains(&State::Done)) else {
             return Ok(id);
         };
-        if states.iter().all(|(state, _)| *state == State::NotDone) {
+        if states.iter().all(|state| *state == State::NotDone) {
             let _ = std::fs::remove_file(self.place(&id));
         }
         Err(problem)
@@ -600,35 +735,22 @@ impl Logbook {
             };
             let Ok(_turn) = self.turn() else { return };
             let ended = record.change.steps.iter().enumerate().try_for_each(|(at, step)| {
-                let (state, _) = record.states[at];
-                let undoing = record.undoing && state == State::Done;
-                if !undoing && !matches!(state, State::Planned | State::Started) {
+                let states = &record.states[at];
+                if !states.iter().any(|state| state.open()) {
                     return Ok(());
                 }
                 let carrier = step.document.carrier();
                 carrier.settle(files)?;
-                let seen = carrier.look(step)?;
-                let is = match undoing {
-                    // It is one write: with one edit still there, it didn't come.
-                    true if seen.now.contains(&Now::After) => State::Done,
-                    true => State::TakenBack,
-                    // The words alone can be someone else's.
-                    false if stands(&seen) == State::Done && !seen.marked => State::Unknown,
-                    false => stands(&seen),
-                };
-                if is == State::Unknown {
-                    let path = match &step.document {
-                        Document::Bib { path } => path,
-                        #[cfg(test)]
-                        Document::Invented { path } => path,
-                    };
-                    let spots: Vec<_> = step.edits.iter().map(|edit| edit.spot.as_str()).collect();
-                    files.unknown(path, &spots)?;
+                let is = came(states, &carrier.look(step)?);
+                let unknown = step.edits.iter().zip(&is).filter(|(_, is)| **is == State::Unknown);
+                let unknown: Vec<_> = unknown.map(|(edit, _)| edit.spot.as_str()).collect();
+                if !unknown.is_empty() {
+                    files.unknown(step.document.path(), &unknown)?;
                 }
                 self.add(&id, &said(at, is), false)
             });
             // A drive that is away can come back.
-            if ended.is_ok() && (!record.undoing || self.add(&id, &Line::Undoing(false), false).is_ok()) {
+            if ended.is_ok() {
                 self.close(&id);
             }
         }
@@ -639,100 +761,105 @@ impl Logbook {
     /// stays counts on them.
     pub fn undo(&self, _files: &Locked, id: &Fingerprint, cancel: &Cancellation) -> Result<Vec<String>, WriteError> {
         self.known()?;
-        let record = self.record(id).filter(Record::undoable).ok_or(WriteProblem::Changed)?;
+        let ours = |record: &Record| {
+            record
+                .edits()
+                .any(|(edit, state)| state.stands() && edit.has_way_back())
+        };
+        let record = self.record(id).filter(|record| !record.under_way() && ours(record));
+        let mut record = record.ok_or(WriteProblem::Changed)?;
         let steps = &record.change.steps;
-        let mut stay: Vec<(usize, usize)> = Vec::new();
-        let mut back = Vec::new();
         for (at, step) in steps.iter().enumerate().rev() {
-            if record.states[at].0 != State::Done {
+            let stands = |(edit, state): (&Edit, &State)| state.stands() && edit.has_way_back();
+            if !step.edits.iter().zip(&record.states[at]).any(stands) {
                 continue;
             }
             let carrier = step.document.carrier();
             let now = carrier.look(step)?.now;
-            let mut going = Vec::new();
-            for (place, (edit, now)) in step.edits.iter().zip(now).enumerate() {
-                let needed = || {
-                    stay.iter()
-                        .any(|(by, edit)| steps[*by].edits[*edit].needs.contains(&(at, place)))
-                };
-                match now {
-                    _ if !edit.has_way_back() => {}
-                    Now::After if !needed() => going.push(place),
-                    Now::After | Now::Changed => stay.push((at, place)),
-                    Now::Before => {}
+            for (place, now) in now.into_iter().enumerate() {
+                if !stands((&step.edits[place], &record.states[at][place])) {
+                    continue;
                 }
+                let mut later = steps.iter().zip(&record.states).skip(at);
+                let needed = later.any(|(step, states)| {
+                    let mut edits = step.edits.iter().zip(states).filter(|(_, state)| state.stands());
+                    edits.any(|(edit, _)| edit.needs.contains(&(at, place)))
+                });
+                record.states[at][place] = match now {
+                    // Someone else took it out.
+                    Now::Before => State::Unknown,
+                    Now::Changed => State::Left(Why::Changed),
+                    Now::After if needed => State::Left(Why::Used),
+                    Now::After => State::TakingBack,
+                };
             }
             // One that stays can use another.
             loop {
-                let spots = going.iter().map(|place| step.edits[*place].spot.as_str());
-                let spots: Vec<_> = spots.collect();
-                let used = carrier.used(&spots);
-                let used = used.unwrap_or_else(|_| spots.into_iter().map(str::to_owned).collect());
-                let (used, rest) = going
-                    .into_iter()
-                    .partition(|place| used.contains(&step.edits[*place].spot));
-                going = rest;
-                if Vec::is_empty(&used) {
+                let going = step.edits.iter().zip(&mut record.states[at]);
+                let mut going: Vec<_> = going.filter(|(_, state)| **state == State::TakingBack).collect();
+                let spots: Vec<_> = going.iter().map(|(edit, _)| edit.spot.as_str()).collect();
+                let used = carrier.used(&spots).ok();
+                let stays = |edit: &Edit| used.as_ref().is_none_or(|used| used.contains(&edit.spot));
+                going.retain(|(edit, _)| stays(edit));
+                if going.is_empty() {
                     break;
                 }
-                stay.extend(used.into_iter().map(|place| (at, place)));
+                going.into_iter().for_each(|(_, state)| *state = State::Left(Why::Used));
             }
-            let moves = going.into_iter().map(|place| Move {
-                edit: &step.edits[place],
-                back: true,
-            });
-            back.push((at, moves.collect::<Vec<_>>()));
         }
-        let none = back.iter().all(|(_, moves)| moves.is_empty());
-        if none && !stay.is_empty() {
+        let left = |record: &Record| {
+            let left = record.edits().filter(|(_, state)| matches!(state, State::Left(_)));
+            left.map(|(edit, _)| edit.spot.clone()).collect::<Vec<_>>()
+        };
+        if !record.under_way() && !left(&record).is_empty() {
             return Err(WriteProblem::Changed.into());
         }
         {
             let _turn = self.turn()?;
             let open = self.dir.join(format!("{OPEN}{}", id.as_str()));
-            std::fs::rename(self.place(id), &open).map_err(|_| WriteProblem::NotSaved)?;
-            sync_directory(&open);
-            self.add(id, &Line::Undoing(true), true)?;
+            disk::rename(&self.place(id), &open).map_err(|_| WriteProblem::NotSaved)?;
+            let states = record.states.clone();
+            self.add(id, &Line::Undo { states, at: now() }, true)?;
         }
-        for (at, moves) in back {
-            let carrier = steps[at].document.carrier();
-            let order = Order {
-                permit: permit(id, at, true),
-                mark: &steps[at].mark,
-                moves,
-            };
-            let check = || {
-                order
-                    .permit
-                    .check()
-                    .and_then(|()| cancel.check().map_err(|_| WriteProblem::Cancelled.into()))
-            };
-            if !order.moves.is_empty()
-                && let Err(error) = carrier.carry_out(&order, &check)
-                && carrier
-                    .look(&steps[at])
-                    .map_or(true, |seen| seen.now.contains(&Now::After))
-            {
-                let _turn = self.turn();
-                let _ = self.add(id, &Line::Undoing(false), false);
-                self.close(id);
-                return Err(error);
+        for (at, step) in steps.iter().enumerate().rev() {
+            let going = &record.states[at];
+            if !going.contains(&State::TakingBack) {
+                continue;
             }
-            let _turn = self.turn();
-            let _ = self.add(id, &said(at, State::TakenBack), false);
+            let carrier = step.document.carrier();
+            let permit = permit(id, &record, at, true);
+            let check = || {
+                let cancelled = |_| WriteProblem::Cancelled.into();
+                permit.check().and_then(|()| cancel.check().map_err(cancelled))
+            };
+            let Err(error) = carrier.carry_out(&step.order(&permit, going), &check) else {
+                // Not written down, the next look finds it.
+                let _ = self.ended(&permit, State::Done);
+                continue;
+            };
+            // Without an answer it stays open, for the next look.
+            let Ok(seen) = carrier.look(step) else {
+                return Err(error);
+            };
+            let came = came(going, &seen);
+            let _ = self.became(&permit, |at| came[at]);
+            if came.contains(&State::TakenBack) {
+                continue;
+            }
+            // Nothing was sent for the steps before it.
+            for before in 0..at {
+                let _ = self.ended(&self::permit(id, &record, before, true), State::NotDone);
+            }
+            return Err(error);
         }
         let _turn = self.turn();
-        if let Some(mut record) = self.record(id) {
-            record.undoing = false;
-            record.drop_text();
+        self.close(id);
+        let ended = self.record(id);
+        if let Some(mut record) = ended.clone().filter(|record| !record.under_way()) {
+            record.drop_text(State::stands);
             let _ = write(&self.place(id), &record);
         }
-        self.close(id);
-        stay.sort_unstable();
-        Ok(stay
-            .into_iter()
-            .map(|(at, place)| steps[at].edits[place].spot.clone())
-            .collect())
+        Ok(ended.as_ref().map(left).unwrap_or_default())
     }
 
     /// Undo was refused for what someone changed since.
@@ -742,35 +869,85 @@ impl Logbook {
     }
 }
 
-fn permit(id: &Fingerprint, step: usize, back: bool) -> Permit {
+fn permit(id: &Fingerprint, record: &Record, step: usize, back: bool) -> Permit {
     Permit {
         change: id.clone(),
         step,
+        document: record.change.steps[step].document.clone(),
         back,
         until: now() + LIMIT.as_nanos() as u64,
     }
 }
 
-fn said(step: usize, is: State) -> Line {
+fn said(step: usize, is: Vec<State>) -> Line {
     let at = now();
     Line::Step { step, is, at }
 }
 
-/// What a step came to, from its spots.
-fn stands(Seen { now, .. }: &Seen) -> State {
-    if now.iter().all(|now| *now == Now::After) {
-        State::Done
-    } else if now.iter().all(|now| *now == Now::Before) {
-        State::NotDone
-    } else {
-        State::Unknown
-    }
+/// What the open edits of a step came to, from what stands now. They are one
+/// write: where one of them can't have come, none of them did.
+fn came(states: &[State], seen: &Seen) -> Vec<State> {
+    let open = states.iter().zip(&seen.now).filter(|(state, _)| state.open());
+    let now: Vec<_> = open.map(|(_, now)| *now).collect();
+    let all = |is: Now| now.iter().all(|now| *now == is);
+    let each = states.iter().zip(&seen.now).map(|(state, now)| match (state, now) {
+        (State::TakingBack, Now::After) => State::Done,
+        (State::TakingBack, Now::Before) if all(Now::Before) => State::TakenBack,
+        (State::TakingBack, Now::Before) => State::Unknown,
+        (State::TakingBack, Now::Changed) => State::Left(Why::Changed),
+        (State::Planned | State::Started, Now::Before) => State::NotDone,
+        // The words alone can be someone else's.
+        (State::Planned | State::Started, Now::After) if all(Now::After) && seen.marked => State::Done,
+        (State::Planned | State::Started, _) => State::Unknown,
+        (state, _) => *state,
+    });
+    each.collect()
 }
 
 /// The whole record in one line, on the disk when this returns.
 fn write(path: &Path, record: &Record) -> Result<(), WriteError> {
     let mut bytes = serde_json::to_vec(record).map_err(|_| WriteProblem::NotSaved)?;
     bytes.push(b'\n');
-    let written = AtomicFile::new(path, &bytes).and_then(AtomicFile::replace);
-    written.map_err(|_| WriteProblem::NotSaved.into())
+    disk::put(path, &bytes).map_err(|_| WriteProblem::NotSaved.into())
+}
+
+/// Every way the record reaches the disk. In a test the disk can forget all it
+/// was not told to keep.
+mod disk {
+    use super::*;
+    use std::io::Result;
+
+    /// Whole and kept.
+    pub fn put(path: &Path, bytes: &[u8]) -> Result<()> {
+        AtomicFile::new(path, bytes)?.replace()?;
+        #[cfg(test)]
+        laws::disk::kept(path);
+        Ok(())
+    }
+
+    /// At the end of the file. Kept only with `flush`.
+    pub fn add(path: &Path, bytes: &[u8], flush: bool) -> Result<()> {
+        #[cfg(test)]
+        laws::disk::touched(path);
+        let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
+        file.write_all(bytes)?;
+        if flush {
+            file.sync_data()?;
+            #[cfg(test)]
+            laws::disk::kept(path);
+        }
+        Ok(())
+    }
+
+    /// Kept, with all that was added.
+    pub fn rename(from: &Path, to: &Path) -> Result<()> {
+        std::fs::OpenOptions::new().append(true).open(from)?.sync_data()?;
+        #[cfg(test)]
+        laws::disk::kept(from);
+        std::fs::rename(from, to)?;
+        sync_directory(to);
+        #[cfg(test)]
+        [from, to].iter().for_each(|path| laws::disk::kept(path));
+        Ok(())
+    }
 }

@@ -208,25 +208,11 @@ impl StoredFile {
             })?
             .path
             .clone();
-        let replaced = if !traded {
-            Replaced::Yes
-        } else if seen(&out) {
-            fs::remove_file(&out)?;
-            Replaced::Yes
-        } else {
-            let newer = !ours(&path);
-            if !newer {
-                trade(&out, &path)?;
-            }
-            if !newer && ours(&out) {
-                fs::remove_file(&out)?;
-                Replaced::No
-            } else {
-                Replaced::Kept(keep_beside(&out, &path)?)
-            }
-        };
-        sync_directory(&path);
-        Ok(replaced)
+        if !traded {
+            sync_directory(&path);
+            return Ok(Replaced::Yes);
+        }
+        end_trade(&out, &path, seen, ours, trade)
     }
 
     /// Take a free name without replacing a file that appears during the write.
@@ -307,21 +293,49 @@ pub enum Replaced {
     Kept(PathBuf),
 }
 
-/// After a stop: what a [`StoredFile::replace_only`] of `path` left under the
-/// name `aside`. Someone else's save gets a name that a person finds, which
-/// this returns.
+/// After a stop: end what a [`StoredFile::replace_only`] of `path` left under
+/// the name `aside`.
 pub fn settle_aside(
     aside: &Path,
     path: &Path,
     seen: impl Fn(&Path) -> bool,
     ours: impl Fn(&Path) -> bool,
-) -> io::Result<Option<PathBuf>> {
+) -> io::Result<Replaced> {
     fs::metadata(path)?;
-    if seen(aside) || ours(aside) {
+    if ours(aside) {
+        // It never got the name.
         fs::remove_file(aside)?;
-        return Ok(None);
+        return Ok(Replaced::No);
     }
-    keep_beside(aside, path).map(Some)
+    end_trade(aside, path, seen, ours, trade)
+}
+
+/// Look at what came `out` of the trade with `path`.
+fn end_trade(
+    out: &Path,
+    path: &Path,
+    seen: impl Fn(&Path) -> bool,
+    ours: impl Fn(&Path) -> bool,
+    trade: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<Replaced> {
+    let replaced = if seen(out) {
+        fs::remove_file(out)?;
+        Replaced::Yes
+    } else {
+        // Someone saved right before the trade, and maybe again since.
+        let back = ours(path);
+        if back {
+            trade(out, path)?;
+        }
+        if back && ours(out) {
+            fs::remove_file(out)?;
+            Replaced::No
+        } else {
+            Replaced::Kept(keep_beside(out, path)?)
+        }
+    };
+    sync_directory(path);
+    Ok(replaced)
 }
 
 /// Give a save of `path` that lost its name another one beside it.
@@ -731,23 +745,27 @@ mod tests {
     }
 
     /// The same when Ibis stops between the trade and the look.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn after_a_stop_only_a_known_text_is_deleted() -> io::Result<()> {
         let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
         let directory = tempfile::tempdir()?;
         let [path, aside] = ["invented.bib", "aside"].map(|name| directory.path().join(name));
-        fs::write(&path, "ours")?;
-        for left in ["seen", "ours", "one", "two"] {
+        let other = directory.path().join("invented (other save 1).bib");
+        for (left, now, stays, replaced) in [
+            ("seen", "ours", "ours", Replaced::Yes),
+            ("ours", "seen", "seen", Replaced::No),
+            ("one", "ours", "one", Replaced::No),
+            ("one", "two", "two", Replaced::Kept(other.clone())),
+        ] {
             fs::write(&aside, left)?;
-            let kept = settle_aside(&aside, &path, holds("seen"), holds("ours"))?;
-            let kept = kept.map(fs::read_to_string).transpose()?;
-            assert_eq!(
-                kept.as_deref(),
-                Some(left).filter(|left| !["seen", "ours"].contains(left))
-            );
+            fs::write(&path, now)?;
+            assert_eq!(settle_aside(&aside, &path, holds("seen"), holds("ours"))?, replaced);
+            assert_eq!(fs::read_to_string(&path)?, stays);
             assert!(!aside.exists());
         }
-        assert_eq!(fs::read_dir(directory.path())?.count(), 3);
+        assert_eq!(fs::read_to_string(other)?, "one");
+        assert_eq!(fs::read_dir(directory.path())?.count(), 2);
         Ok(())
     }
 
