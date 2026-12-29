@@ -76,15 +76,10 @@ pub(crate) fn read(
         Target::ZoteroGroups {} => zotero_groups(&saved, engine)?,
         Target::ZoteroWeb {} => zotero_web(&saved, engine),
         Target::SharedBib {} => shared_bib(engine),
-        Target::ZoteroProfile {} => choices(
-            "settings-zotero-profile",
-            "zotero_profile",
-            "settings-zotero-profile-default",
+        Target::ZoteroProfile {} => profile_choices(
             saved.zotero_profile.as_deref(),
-            settings_catalogue(SettingsCatalogueRequest::ZoteroProfiles)?,
-            None,
-            |profile| Change::SetZoteroProfile { profile },
-        ),
+            settings_catalogue(SettingsCatalogueRequest::ZoteroProfiles),
+        )?,
         Target::DefaultFormat {} => choices(
             "settings-default-format",
             "output",
@@ -904,6 +899,32 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
     let mut page = Page::new("settings-zotero-web", rows);
     page.groups.extend(groups);
     page
+}
+
+fn profile_choices(
+    current: Option<&str>,
+    result: Result<SettingsCatalogueResult, EngineError>,
+) -> Result<Page, EngineError> {
+    let title = "settings-zotero-profile";
+    match result {
+        Ok(options) => Ok(choices(
+            title,
+            "zotero_profile",
+            "settings-zotero-profile-default",
+            current,
+            options,
+            None,
+            |profile| Change::SetZoteroProfile { profile },
+        )),
+        Err(error) if error.code == ErrorCode::SourceUnavailable => Ok(Page::new(
+            title,
+            vec![Row::new(
+                "unavailable",
+                crate::catalogue::say(None, "settings-zotero-profiles-unavailable", &[]),
+            )],
+        )),
+        Err(error) => Err(error),
+    }
 }
 
 fn choices(
@@ -2056,6 +2077,15 @@ fn about_copies_the_displayed_version_and_opens_notices_by_name_version_and_lice
 mod tests {
     use super::{BetterBibtex, auto_export, kept};
     use ibis_core::contract::settings::{SettingsDetailAction as Effect, SettingsDetailControl as Control};
+
+    #[test]
+    fn absent_zotero_explains_profile_discovery() {
+        let page = super::profile_choices(None, Err(super::ErrorCode::SourceUnavailable.into())).unwrap();
+        let notice = &page.groups[0].rows[0];
+        assert!(notice.label.contains("Zotero"));
+        assert!(notice.controls.is_empty());
+        assert!(super::profile_choices(None, Err(super::ErrorCode::BadInput.into())).is_err());
+    }
 
     #[test]
     fn library_details_never_change_the_startup_path() {

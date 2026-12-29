@@ -1,13 +1,32 @@
 //! A `.bib` as a document of the logbook. A spot is a citation key, an
 //! `@string{name}`, or the whole file for a change that can't be told by those.
-use super::{Carrier, Document, Edit, Move, Now, Order, Review, Seen, Step, Text, Why, file, needed};
+use super::{Carrier, Document, Edit, Move, Now, Order, Review, Seen, Staged, Step, Text, Why, file, needed};
 use crate::write::{self, Locked, Proposals, Target, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
 use ibis_sources::bibtex_edit::{BibFile, EditProblem, Name, Piece};
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
 pub(crate) struct Bib<'a>(pub &'a Path);
+
+/// The file and the drafts on which it was safe to act.
+#[derive(Clone)]
+pub(super) struct Input {
+    print: Fingerprint,
+    file: Fingerprint,
+    drafts: Option<needed::Drafts>,
+}
+
+impl Input {
+    // After a completed edit, the path and the unchanged entry survive
+    // a restore or an editor's replacement. During this write the file
+    // reviewed must be the very one that comes out of the exchange.
+    fn unchanged(&self, path: &Path, file: &Path) -> bool {
+        file::identity(file).as_ref() == Some(&self.file)
+            && (file != path || self.drafts.as_ref().is_none_or(|drafts| drafts.unchanged(path)))
+    }
+}
 
 /// `text` as one spot holds it, with the space around it. The space goes with
 /// it, and says nothing about whether it is the same.
@@ -55,20 +74,12 @@ pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Ste
         relies: vec![],
         mark: print(after),
         created: None,
+        staged: None,
     };
     if let Some(text) = before {
         let old = List::read(text)?;
-        // A permutation of keys on the same works would silently redirect citations.
-        for (a, b) in old.pieces.iter().zip(&new.pieces) {
-            if let (Name::Key(from), Name::Key(to)) = (&a.name, &b.name)
-                && from != to
-                && old.file.defines(to)
-                && new.file.defines(from)
-                && let Ok(entry) = old.file.entry(from)
-                && entry.rekeyed(a.text, to) == b.text
-            {
-                return Err(WriteProblem::Changed.into());
-            }
+        if swapped(&old.file, &new.file) {
+            return Err(WriteProblem::Changed.into());
         }
         if let Some(edits) = edits(&old, &new).filter(|edits| !edits.is_empty()) {
             let moves: Vec<_> = edits.iter().map(|edit| Move { edit, back: false }).collect();
@@ -87,6 +98,18 @@ pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Ste
         needs: Vec::new(),
     });
     Ok(step)
+}
+
+/// A surviving key must not take over another surviving key's work.
+/// Compare only bodies that changed hands, wherever they stand in the file.
+fn swapped(old: &BibFile<'_>, new: &BibFile<'_>) -> bool {
+    let by_key: HashMap<_, _> = old.entries().iter().map(|e| (&e.key, e)).collect();
+    let mut changed = new.entries().iter().filter_map(|entry| {
+        let was = by_key.get(&entry.key)?;
+        (was.text() != entry.text()).then_some((*was, entry))
+    });
+    let bodies: HashSet<_> = changed.clone().map(|(was, _)| was.rekeyed(was.text(), "")).collect();
+    changed.any(|(_, entry)| bodies.contains(&entry.rekeyed(entry.text(), "")))
 }
 
 fn print(text: &str) -> Fingerprint {
@@ -108,7 +131,6 @@ fn string(spot: &str) -> Option<&str> {
 /// Match surviving names in order. A name present on both sides but out of
 /// order means a sort. Between matches an entry can change its name.
 fn edits(old: &List<'_>, new: &List<'_>) -> Option<Vec<Edit>> {
-    use std::collections::HashSet;
     let names = |list: &List<'_>| list.pieces.iter().map(spot).collect::<HashSet<_>>();
     let (before, after) = (names(old), names(new));
     let mut edits = Vec::new();
@@ -248,7 +270,7 @@ impl<'a> List<'a> {
     }
 
     fn unique(&self) -> Result<(), WriteError> {
-        let mut keys = std::collections::HashMap::new();
+        let mut keys = HashMap::new();
         let aliases = self.aliases.as_ref().ok_or(WriteProblem::Changed)?;
         for entry in self.file.entries() {
             if keys.insert(entry.key.to_lowercase(), &entry.key).is_some() || self.file.key_shared(&entry.key) {
@@ -362,6 +384,40 @@ impl<'a> List<'a> {
         }
     }
 
+    /// A removed child cannot safely come back if the name it relied on
+    /// belongs to someone else now. A child can itself be a parent.
+    fn spots(&self, edits: &[Edit]) -> Vec<Now> {
+        let mut now: Vec<_> = edits.iter().map(|edit| self.now(edit)).collect();
+        let mut changed: Vec<_> = edits
+            .iter()
+            .zip(&now)
+            .filter(|(_, state)| **state == Now::Changed)
+            .map(|(edit, _)| edit)
+            .collect();
+        while let Some(parent) = changed.pop() {
+            let mut lost = names(&parent.before);
+            if parent.after.is_none() && lost.is_empty() {
+                let name =
+                    string(&parent.spot).map_or_else(|| Name::Key(parent.spot.clone()), |s| Name::Macro(s.into()));
+                lost.push(name);
+            }
+            if lost.is_empty() {
+                continue;
+            }
+            for (edit, state) in edits.iter().zip(&mut now) {
+                if *state != Now::After || edit.before.is_none() {
+                    continue;
+                }
+                let restored = words(&edit.before).ok().and_then(|text| BibFile::for_adding(text).ok());
+                if restored.is_none_or(|file| lost.iter().any(|name| file.needs(name).is_some())) {
+                    *state = Now::Changed;
+                    changed.push(edit);
+                }
+            }
+        }
+        now
+    }
+
     fn anchor(&self, at: Option<&str>) -> Option<usize> {
         let Some(at) = at else { return Some(0) };
         let mut end = 0;
@@ -427,6 +483,13 @@ fn apply(list: &str, moves: &[Move<'_>]) -> Result<String, WriteError> {
         let (from, to) = sides(edit, back);
         if from.is_none() {
             let new = words(to)?;
+            if !back
+                && names(to)
+                    .iter()
+                    .any(|name| matches!(name, Name::Key(key) if !read.file.key_unused(key)))
+            {
+                return Err(WriteProblem::Changed.into());
+            }
             if back && let Some(at) = read.anchor(edit.at.as_deref()) {
                 places.push((at..at, new));
             } else {
@@ -509,7 +572,7 @@ impl Carrier for Bib<'_> {
         let text = write::bib::read(self.0)?;
         let list = List::read(&text)?;
         Ok(Seen {
-            now: step.edits.iter().map(|edit| list.now(edit)).collect(),
+            now: list.spots(&step.edits),
             marked: print(&text) == step.mark,
         })
     }
@@ -543,17 +606,18 @@ impl Carrier for Bib<'_> {
             });
         }
         let text = write::bib::read(self.0)?;
-        let input = Some(print(&text));
+
         let removing = matches!(moves, [m] if m.back && m.edit.spot == WHOLE && m.edit.before.is_none());
         let without = if removing { String::new() } else { apply(&text, moves)? };
         let mark = if removing { file::absent() } else { print(&without) };
         if moves.iter().all(|m| !m.back && m.edit.before.is_none()) {
             return Ok(Review {
-                input,
+                input: None,
                 mark,
                 needed: vec![],
             });
         }
+        let file = file::identity(self.0).ok_or(WriteProblem::Unreadable)?;
         let rest = BibFile::for_adding(&without).map_err(write::bib::problem)?;
         let aliases = BibFile::for_adding(&text).map_err(write::bib::problem)?.aliases();
         let remaining = rest.aliases();
@@ -589,13 +653,21 @@ impl Carrier for Bib<'_> {
             let why = needed::why(names, &rest, &cited).or(relied.then_some(Why::CantTell(None)));
             needed.extend(why.map(|why| (place, why)));
         }
-        Ok(Review { input, mark, needed })
+        Ok(Review {
+            input: Some(Input {
+                print: print(&text),
+                file,
+                drafts: cited.drafts,
+            }),
+            mark,
+            needed,
+        })
     }
 
     fn carry_out(
         &self,
         order: &Order<'_>,
-        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+        check: &dyn Fn(Option<Staged>) -> Result<(), WriteError>,
     ) -> Result<(), WriteError> {
         let moves = order.moves(&Document::Bib { path: self.0.into() })?;
         if let [m] = moves
@@ -604,10 +676,14 @@ impl Carrier for Bib<'_> {
         {
             if m.back {
                 let after = &m.edit.after.as_ref().ok_or(WriteProblem::Changed)?.print;
-                if order.input.as_ref() != Some(after) || *order.mark != file::absent() {
+                let input = order.input.as_ref().ok_or(WriteProblem::Changed)?;
+                if input.print != *after || *order.mark != file::absent() {
                     return Err(WriteProblem::Changed.into());
                 }
                 check(None)?;
+                if !input.unchanged(self.0, self.0) {
+                    return Err(WriteProblem::Changed.into());
+                }
                 return file::remove(self.0, after, order.created);
             }
             let text = words(&m.edit.after)?;
@@ -621,7 +697,9 @@ impl Carrier for Bib<'_> {
         }
         let before = write::bib::read(self.0)?;
         let input = print(&before);
-        if moves.iter().any(|m| m.back || m.edit.before.is_some()) && order.input.as_ref() != Some(&input) {
+        if moves.iter().any(|m| m.back || m.edit.before.is_some())
+            && order.input.as_ref().map(|seen| &seen.print) != Some(&input)
+        {
             return Err(WriteProblem::Changed.into());
         }
         let after = moved(&before, moves)?;
@@ -632,12 +710,22 @@ impl Carrier for Bib<'_> {
             return Err(WriteProblem::HardLink.into());
         }
         let next = print(&after);
-        if moves.iter().any(|m| m.back) && next != *order.mark {
+        let back = moves.iter().any(|m| m.back);
+        if back && next != *order.mark {
             return Err(WriteProblem::Changed.into());
         }
         let staged = file::staged(self.0, after.as_bytes(), &input, &next)?;
-        check(None)?;
+        let old = file::identity(self.0).ok_or(WriteProblem::Changed)?;
+        check(Some(Staged {
+            file: file::identity(staged.staged_path()).ok_or(WriteProblem::NotWritten)?,
+            replaces: Some(old.clone()),
+        }))?;
         write::bib::check_same(&Target::real(self.0), &input, &Default::default())?;
-        file::replace(self.0, staged, &input, &next)
+        file::replace_if(self.0, staged, &input, &next, |file| {
+            order.input.as_ref().map_or_else(
+                || file::identity(file).as_ref() == Some(&old),
+                |seen| seen.unchanged(self.0, file),
+            )
+        })
     }
 }
