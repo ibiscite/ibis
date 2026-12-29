@@ -30,7 +30,18 @@ struct HomeLibraryBrowser: View {
                                 Button(library.words.back, systemImage: "chevron.backward") { store.libraryPane = nil }
                                     .padding([.top, .horizontal])
                             }
-                            if store.libraryPane == .check {
+                            if store.libraryPane == .card {
+                                Button(PickerWords.text(.done)) { store.libraryPane = nil }
+                                    .keyboardShortcut(.cancelAction)
+                                if let card = store.libraryCard {
+                                    ScrollView {
+                                        HomeCardView(store: store, card: card, inline: true, section: .library)
+                                            .padding()
+                                    }
+                                } else if let failure = store.messages[.library] {
+                                    Text(failure)
+                                } else { ProgressView() }
+                            } else if store.libraryPane == .check {
                                 HomeCheckResults(store: store, words: homeWords)
                             } else if let row = library.selected, row.item == store.librarySelection || store.libraryLoading {
                                 details(row, library).id(row.item)
@@ -45,10 +56,13 @@ struct HomeLibraryBrowser: View {
                     if narrow && store.libraryPane != nil { notices }
                 }
             }
-            .sheet(item: $store.ability, onDismiss: store.closeAbility) { ability in
-                ShownRowsSheet(store: store, ability: ability)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                if store.section == .library, store.libraryPane == .card, let card = store.libraryCard, !store.busy {
+                    store.run(.card(act: .refresh, revision: card.base, typed: []), in: .library)
+                }
             }
-            .onChange(of: store.libraryPane) { _, pane in
+            .onChange(of: store.libraryPane) { old, pane in
+                if old == .card, pane == nil, store.libraryCard == nil, store.busy { store.cancel() }
                 if pane == nil, store.librarySearch?.hasFocus != true { listFocused = true }
             }
             .confirmationDialog(PickerWords.text(.aiRemove), isPresented: Binding(
@@ -325,57 +339,6 @@ struct HomeLibraryActions: View {
 }
 
 extension AbilityOffer: Identifiable {}
-
-/// What an ability shows, whichever it is.
-private struct ShownRowsSheet: View {
-    @ObservedObject var store: HomeStore
-    let ability: AbilityOffer
-    @State private var onlyNotes = false
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
-            HStack {
-                Text(ability.title).font(.headline)
-                Spacer()
-                Button(PickerWords.text(.done)) { dismiss() }.keyboardShortcut(.cancelAction)
-            }
-            if let shown = store.shownRows {
-                let rows = shown.rows.filter { !onlyNotes || $0.note != nil }
-                if let label = shown.onlyNotes { Toggle(label, isOn: $onlyNotes) }
-                if let notice = shown.notice { Text(notice).foregroundStyle(.secondary) }
-                if rows.isEmpty {
-                    Text(shown.empty).frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    List(Array(rows.enumerated()), id: \.offset) { _, row in
-                        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
-                            if let url = row.opens.flatMap(URL.init(string:)) {
-                                Link(destination: url) { Text(row.heading) }
-                            } else {
-                                Text(row.heading)
-                            }
-                            if !row.text.isEmpty { Text(row.text).textSelection(.enabled) }
-                            if let note = row.note {
-                                Text(note).foregroundStyle(.secondary).textSelection(.enabled)
-                            }
-                        }
-                        .padding(.vertical, DesignTokens.gapRelated)
-                    }
-                }
-            } else if let failure = store.messages[.library] {
-                Text(failure)
-            } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .padding()
-        .frame(minWidth: 420, idealWidth: 560, minHeight: 320, idealHeight: 520)
-        // Returning from the app a row opened can mean other rows.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            store.show(ability)
-        }
-    }
-}
 
 /// What Check Library found, each with the one action that helps.
 private struct HomeCheckResults: View {

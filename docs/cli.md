@@ -1161,6 +1161,28 @@ and `data.snapshot_date` when it has a snapshot. Only `--save` asks Wayback to
 make a public snapshot if the check finds none. The `archive_link` AI tool can
 only look up an existing snapshot.
 
+#### About `ibis check --online identifiers --library`
+
+Check Library compares recent citations with the versions in the open library. It
+finds duplicate references, broken PDF links and damaged entries. Review any
+proposed corrections before changing a bibliography file.
+
+With online actions enabled, Ibis checks identifiers and searches for missing
+DOIs by title. It can ask ORCID for fuller names and Unpaywall for free copies.
+Each service follows its switch in Settings. Recently cited versions stay on
+this computer.
+
+To check identifiers from the command line, use `ibis check --online identifiers --library`.
+
+#### About `ibis check --set`
+
+```sh
+ibis check draft.md --set references.json
+```
+
+Compare the cited works with saved references without going online.
+Use `--citation KEY` to see the saved revision of one reference.
+
 #### About `ibis check --free-copy`
 
 With online actions and Unpaywall enabled and your email set, read a quotation
@@ -1223,6 +1245,26 @@ inventory, skips missing or invalid creation times and ignores later edits
 when dating a mark. It shows the newest 100 entries that fit. In `--json`,
 `notice` says that marks were left out, `item` identifies the library and paper,
 and `facts` holds the kind, page and UTC time.
+
+#### About `ibis check --reply`
+
+Run `ibis check paper.md --reply response.txt` or open the manuscript in
+Ibis and choose **Check Reviewer Reply**. Both files must be local UTF-8
+text or Markdown, including Quarto and R Markdown. The comparison skips
+library and online checks and leaves both files unchanged.
+
+Put a sentence in double quotation marks with its source line numbers
+next to it, for example `Lines 8–9: “We counted six lanterns.”` Count from
+the first line of the file, including blank lines. Ibis flags a moved passage
+or a possible one-word change and lets you copy a unique replacement.
+Check the wording before pasting it. Repeated passages and unverified line
+references need your judgment. An empty reply never counts as a match.
+
+#### About `ibis correct-pages`
+
+In the window, check a manuscript and choose **Review Moved Pages…**.
+Check each quotation against the PDF before choosing the pages to correct.
+`ibis correct-pages MANUSCRIPT` shows the proposed corrections without saving a copy.
 
 #### About `ibis upload`
 
@@ -1804,20 +1846,6 @@ Open the Zotero libraries named by those markers to resolve them by item ID.
 Markers in headers and notes are reported for review. Run `format` again
 on the original to change the style. The Mac's **Finish Document…** action
 uses the same formatter.
-
-### Checking a reply to reviewers
-
-Run `ibis check paper.md --reply response.txt` or open the manuscript in
-Ibis and choose **Check Reviewer Reply**. Both files must be local UTF-8
-text or Markdown, including Quarto and R Markdown. The comparison skips
-library and online checks and leaves both files unchanged.
-
-Put a sentence in double quotation marks with its source line numbers
-next to it, for example `Lines 8–9: “We counted six lanterns.”` Count from
-the first line of the file, including blank lines. Ibis flags a moved passage
-or a possible one-word change and lets you copy a unique replacement.
-Check the wording before pasting it. Repeated passages and unverified line
-references need your judgment. An empty reply never counts as a match.
 
 ### Checking a manuscript
 

@@ -1932,7 +1932,6 @@ drop-unsupported = Ibis can’t use this file. Drop a document, a PDF or a libra
 drop-on-library = To add these references, open the Library and drop the file there.
 home-report-changed = This report is out of date. Check the document again.
 home-bib-damaged-at = The entry at line { $line } can’t be read, so Ibis leaves the file alone. Fix it, then try again.
-home-bib-keyless-at = The entry at line { $line } has no citation key, so it is left out of your library.
 home-give-keys = Give It a Key…
 home-check-document-help = Check citations in a document or in Python and Rust comments.
 home-reveal-file-help = Select the document in its folder.
@@ -1949,29 +1948,8 @@ home-mark-words = Author, title or year
 home-mark-search = Search
 home-mark-search-help = Search your references again. Separate several with a semicolon.
 home-fix-rename-help = Replace { $from } with { $to } on the line shown.
-home-check-library-help = Compare recently cited versions and check identifiers, names and free copies in this library.
 home-review-help = Review the changes before writing to the file.
 home-check-document = Check Document
-reply-compare = Check Reviewer Reply…
-reply-compare-help = Choose a text or Markdown reply to compare its double-quoted sentences and line numbers with this manuscript.
-reply-choose = Choose Check Reviewer Reply to compare quotations with this text file.
-reply-reveal = Show Reply in Folder
-reply-copy = Copy Replacement
-reply-copy-help = Copy the suggested wording and source line numbers. Both files stay as they are.
-reply-copied = Copied the wording and line numbers.
-reply-lines = Lines { $first }–{ $last }
-reply-location = Reply line { $line }
-reply-empty = No quotations found. Put quoted sentences between double quotation marks.
-reply-current = All quotations and their line references match the manuscript.
-reply-review = Review these quotations against the manuscript. Line numbers count from the first line of the source file.
-reply-lines-unverified = Couldn’t verify the line reference. Check the source lines shown.
-reply-unchanged = Wording matches
-reply-moved = Line reference changed
-reply-edited = Possible wording change
-reply-edited-moved = Possible wording change and new line reference
-reply-ambiguous = More than one passage matches. Check the manuscript.
-reply-missing = No matching passage found. Check the manuscript.
-reply-unread = Not compared. Put the quotation between “ and ” in one paragraph.
 home-review-next = Review Next
 home-previous-evidence = Previous Evidence
 home-next-evidence = Next Evidence
@@ -2031,24 +2009,8 @@ home-opening = Opening…
 home-loading-library = Reading the library…
 home-checking = Checking citations…
 home-checking-online = Checking DOIs online…
-home-checking-identifiers = Checking DOIs and ISBNs…
-home-checking-names = Asking ORCID for fuller names…
 home-checking-free-copies = Looking for free copies…
-home-free-copy = A free copy of “{ $title }”
 home-twice = “{ $title }” is in this library more than once
-home-twice-keys = “{ $title }” is in this library more than once: { $keys }
-home-library-checked = { $changes ->
-    [0] No changes to suggest
-    [one] 1 change to review
-   *[other] { $changes } changes to review
-}, { $findings ->
-    [0] { $part ->
-        [0] nothing else found.
-       *[other] nothing else found in what was checked.
-    }
-    [one] 1 other finding.
-   *[other] { $findings } other findings.
-}
 home-exporting = Exporting references…
 home-finishing = Making a static copy…
 home-copying = Preparing the citation…
@@ -2362,9 +2324,6 @@ home-finish-no-markers = This document has no citation markers to finish.
 home-finish-live = Word or Writer already keeps citations of this document up to date. Add its reference list there. A copy made here would leave those citations out of the list.
 home-finish-style = This style couldn’t write a static copy of these citations.
 home-finish-destination = Choose a new file of the same kind as the original document.
-home-pages-review = Review Moved Pages…
-home-pages-review-help = Look for each quotation in the attached files and choose which cited pages to correct. Your document stays unchanged.
-home-pages-title = Pages to Correct
 home-pages-found =
     { $corrections ->
         [0] No page can be corrected for certain.
@@ -2376,8 +2335,6 @@ home-pages-found =
        *[other] { $unresolved } citations are left to check yourself.
     }
 home-pages-save = Save Copy with Chosen Pages…
-home-pages-save-help = Compare each quotation with its source, then choose the pages to correct. The original document stays unchanged.
-home-pages-suffix = pages
 home-pages-saved =
     { $changed ->
         [one] Saved a copy with one corrected page.
@@ -4456,21 +4413,6 @@ home-library-unread = { $count ->
     [one] One entry can’t be read
    *[other] { $count } entries can’t be read
 }
-home-library-checked-never = Not checked yet
-home-library-checked-today = { $part ->
-    [0] Checked today
-   *[other] Partly checked today
-}
-home-library-checked-days = { $part ->
-    [0] { $count ->
-        [one] Checked yesterday
-       *[other] Checked { $count } days ago
-    }
-   *[other] { $count ->
-        [one] Partly checked yesterday
-       *[other] Partly checked { $count } days ago
-    }
-}
 
 ## PDF previews
 preview-window = Preview
@@ -4664,10 +4606,7 @@ home-key-pages = Show a Page
 home-local-select-all = Select All (up to 1,000)
 home-local-pdf = PDF
 
-home-compare-set = Compare with { $file }
-home-compare-set-help = See which cited references changed since { $file } was saved. Your files stay unchanged.
 home-compared-set = Compared with { $file }. Your files are unchanged.
-home-set-unreadable = Ibis couldn’t read the saved references. Export them again or choose Check Document.
 collection-preview = Preview collection in { $library }
 collection-preview-help = See which cited items are in { $library } before creating a collection.
 collection-create = Create collection in { $library }

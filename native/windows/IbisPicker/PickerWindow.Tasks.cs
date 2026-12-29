@@ -138,10 +138,9 @@ public sealed partial class PickerWindow
             {
                 if (page == "cited-since-opening") return OpenIbisWindow(new HomeLibraryListIdCitedSinceOpening()) is not null;
                 if (page == "add-reference") return OpenAddReference();
-                if (page == "check-library" && Named("cmd-CheckLibrary") is { } command &&
-                    OpenIbisWindow(checkLibrary: true) is { } window)
+                if (page == "check-library" && OpenIbisWindow(checkLibrary: true) is { } window)
                 {
-                    window.CheckFromPicker(command.Label);
+                    window.CheckFromPicker();
                     return true;
                 }
                 if (page is not ("library" or "added-by-ai") || OpenIbisWindow() is not { } home) return false;

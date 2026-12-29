@@ -55,11 +55,14 @@ public sealed partial class IbisWindow
             case HomeTargetCheckDocument check:
                 DrawReport(await JobAsync(client, new HomeWorkCheckDocument(check.Path)));
                 break;
-            case HomeTargetCompareReply compare:
-                if (PickLocalFile(compare.Extensions, action.Label) is { } reply && this.document?.Path == compare.Path)
-                    DrawReport(await JobAsync(client, new HomeWorkCompareReply(compare.Path, reply)));
+            case HomeTargetWithFile choose:
+                if (PickLocalFile(choose.Extensions, action.Label) is { } selectedFile && this.document?.Path == choose.Path)
+                {
+                    ClearFindings();
+                    DrawReport(await JobAsync(client, new HomeWorkAnswered(choose.Offer, [new RecordValue("file", selectedFile)])));
+                }
                 break;
-            case HomeTargetCopyReply copy:
+            case HomeTargetCopyText copy:
                 if (CopyText(copy.Text, null, null)) ShowLibraryStatus(copy.Message);
                 break;
             case HomeTargetOpenDocument open:
@@ -88,8 +91,8 @@ public sealed partial class IbisWindow
                 if (PickLocalFile(merge.Extensions, action.Label) is { } file && generation == libraryGeneration)
                     await AnsweredAsync(client, await JobAsync(client, new HomeWorkLibraryChange(new HomeLibraryChangeReadMerge(file))));
                 break;
-            case HomeTargetCheckLibrary:
-                await CheckLibraryAsync(client, action.Label);
+            case HomeTargetLibraryReport library:
+                await CheckLibraryAsync(client, action.Label, library.Offer);
                 break;
         }
     }
