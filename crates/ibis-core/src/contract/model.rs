@@ -487,14 +487,7 @@ impl Snapshot {
                     .clone(),
             );
         }
-        objects.sort_unstable_by(|left, right| left.object.id().cmp(right.object.id()));
-        if objects
-            .windows(2)
-            .any(|pair| pair[0].object.id() == pair[1].object.id())
-        {
-            return Err(ModelError::DuplicateItem);
-        }
-        Self::from_sorted(objects)
+        Self::from_combined(objects)
     }
 
     /// An identical record can be discarded immediately by a source adapter.
@@ -588,6 +581,10 @@ impl Snapshot {
         for other in others {
             objects.extend(other.objects.iter().cloned());
         }
+        Self::from_combined(objects)
+    }
+
+    fn from_combined(mut objects: Vec<Arc<SnapshotObject>>) -> Result<Self, ModelError> {
         objects.sort_unstable_by(|left, right| left.object.id().cmp(right.object.id()));
         if objects
             .windows(2)

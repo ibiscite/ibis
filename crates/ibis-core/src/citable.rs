@@ -419,6 +419,22 @@ pub fn literal_year(value: &str) -> Option<(i32, &str)> {
     Some((year.parse().ok()?, suffix))
 }
 
+/// English month names in calendar order, for parsing and search.
+pub const MONTHS: [&str; 12] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
+
 /// Dates with source-supplied year letters or publication status must not go
 /// through a permissive parser that silently keeps only their numeric year.
 /// Shared by source dates and note/Extra date overrides; this does not generate
@@ -430,40 +446,10 @@ pub fn literal_date(value: &str) -> bool {
         // date parser; explicitly literal dates have already made that choice.
         !suffix.is_empty()
             && !matches!(
-                suffix.to_ascii_lowercase().as_str(),
-                "ad" | "bc"
-                    | "bce"
-                    | "ce"
-                    | "jan"
-                    | "january"
-                    | "feb"
-                    | "february"
-                    | "mar"
-                    | "march"
-                    | "apr"
-                    | "april"
-                    | "may"
-                    | "jun"
-                    | "june"
-                    | "jul"
-                    | "july"
-                    | "aug"
-                    | "august"
-                    | "sep"
-                    | "sept"
-                    | "september"
-                    | "oct"
-                    | "october"
-                    | "nov"
-                    | "november"
-                    | "dec"
-                    | "december"
-                    | "spring"
-                    | "summer"
-                    | "autumn"
-                    | "fall"
-                    | "winter"
+                suffix,
+                "ad" | "bc" | "bce" | "ce" | "sept" | "spring" | "summer" | "autumn" | "fall" | "winter"
             )
+            && !MONTHS.iter().any(|name| suffix == *name || suffix == &name[..3])
     });
     let mut previous = "";
     suffix

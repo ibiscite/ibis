@@ -119,16 +119,9 @@ impl<'a> Events<'a> {
     }
 
     pub fn attribute(&self, element: &BytesStart<'_>, name: &str) -> Result<Option<String>, Refusal> {
-        for attribute in element.attributes() {
-            let attribute = attribute.map_err(|_| Refusal::Damaged)?;
-            if canonical_name(attribute.key, self.namespaces.resolve_attribute(attribute.key).0) == name {
-                return attribute
-                    .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                    .map(|value| Some(value.into_owned()))
-                    .map_err(|_| Refusal::Damaged);
-            }
-        }
-        Ok(None)
+        find_attribute(element, |key| {
+            canonical_name(key, self.namespaces.resolve_attribute(key).0) == name
+        })
     }
 
     /// Capture properties that will leave their current ancestors. Bindings
@@ -233,10 +226,14 @@ pub fn reference(reference: &BytesRef<'_>) -> Result<char, Refusal> {
 }
 
 /// The value of attribute `name` on an element, unescaped.
-pub fn attribute(element: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> Result<Option<String>, Refusal> {
+pub fn attribute(element: &BytesStart<'_>, name: &[u8]) -> Result<Option<String>, Refusal> {
+    find_attribute(element, |key| key.into_inner().as_bytes() == name)
+}
+
+fn find_attribute(element: &BytesStart<'_>, matches: impl Fn(QName<'_>) -> bool) -> Result<Option<String>, Refusal> {
     for attribute in element.attributes() {
         let attribute = attribute.map_err(|_| Refusal::Damaged)?;
-        if attribute.key.into_inner().as_bytes() == name {
+        if matches(attribute.key) {
             return attribute
                 .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                 .map(|value| Some(value.into_owned()))
