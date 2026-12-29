@@ -4,8 +4,10 @@ use super::*;
 
 impl Job {
     pub(super) fn acknowledge(&mut self, revision: u64, next: &mut Job) -> Option<HomeResult> {
-        let Some(HomeResult::Share { share }) = &self.state.result else {
-            return None;
+        let share = match &self.state.result {
+            Some(HomeResult::Share { share }) => share,
+            Some(HomeResult::Card { .. }) => self.screen.as_ref()?.ready()?,
+            _ => return None,
         };
         if share.acknowledge != Some(revision) {
             return None;

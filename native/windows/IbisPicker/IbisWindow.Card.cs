@@ -164,7 +164,7 @@ public sealed partial class IbisWindow
     // Any card of the engine. One dialog and one scroll position stay while it answers.
     private async Task CardAsync(PickerEngine client, HomeCard card)
     {
-        Navigation.SelectedItem = LibraryItem;
+        if (!sharing) Navigation.SelectedItem = LibraryItem;
         var source = libraryGeneration;
         var content = new StackPanel { Spacing = DesignTokens.GapGroup };
         var dialog = ReferenceDialog(card.Heading, content);
@@ -173,7 +173,7 @@ public sealed partial class IbisWindow
         content.Children.Add(message);
         var next = new TaskCompletionSource<CardAct>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool waiting = false;
-        bool preparing = false;
+        bool preparing = false, dismiss = false;
         void Edit(CardAct act)
         {
             if (waiting && !preparing) return;
@@ -201,8 +201,29 @@ public sealed partial class IbisWindow
                 if (tick.Enabled && row.Input is null) StartIn(row, check);
                 panel.Children.Add(check);
             }
+            else if (row.Choice is { } choice)
+            {
+                var menu = new ComboBox { Header = row.Title, ItemsSource = choice.Options,
+                    SelectedIndex = (int)choice.Selected, IsTextSearchEnabled = true, HorizontalAlignment = HorizontalAlignment.Stretch };
+                AutomationProperties.SetAutomationId(menu, row.Id);
+                AutomationProperties.SetName(menu, row.Title ?? card.Heading);
+                menu.SelectionChanged += (_, _) =>
+                {
+                    if (menu.SelectedIndex >= 0 && card.Rows.Any(item => ReferenceEquals(item, row)))
+                        Edit(new CardActChoose((ulong)menu.SelectedIndex, row.Id));
+                };
+                StartIn(row, menu);
+                panel.Children.Add(menu);
+            }
             else if (row.Title is { } title) panel.Children.Add(ReviewText(title));
-            if (row.Line is null) foreach (string text in row.Details ?? []) panel.Children.Add(ReviewText(text));
+            if (row.Line is null && row.Details is { Length: > 0 } details)
+            {
+                var text = ReviewText(string.Join("\n\n", details));
+                text.IsTextSelectionEnabled = true;
+                AutomationProperties.SetAutomationId(text, row.Id);
+                AutomationProperties.SetLiveSetting(text, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+                panel.Children.Add(text);
+            }
             if (row.Input is { } input)
             {
                 var box = new TextBox { Header = input.Label, Text = typed.GetValueOrDefault(row.Id, input.Value) };
@@ -236,6 +257,9 @@ public sealed partial class IbisWindow
             ItemTemplate = new CardRows(DrawRow),
         };
         content.Children.Add(list);
+        var extra = new Button();
+        extra.Click += (_, _) => next.TrySetResult(new CardActPress(CardRole.Extra));
+        content.Children.Add(extra);
         CardButton? Button(CardRole role) => card.Buttons.FirstOrDefault(button => button.Role == role);
         CardButton? Second() => Button(CardRole.Back) ?? Button(CardRole.More);
         dialog.DefaultButton = ContentDialogButton.Primary;
@@ -254,11 +278,20 @@ public sealed partial class IbisWindow
         dialog.Closing += (_, args) =>
         {
             args.Cancel = waiting && source == libraryGeneration && !closing.IsCancellationRequested;
-            if (args.Cancel) cancelJob?.Cancel();
+            if (args.Cancel && preparing)
+            {
+                dismiss = true;
+                cancelJob?.Cancel();
+            }
+            else if (args.Cancel) cancelJob?.Cancel();
         };
         void Draw(string? error)
         {
             dialog.Title = card.Heading;
+            var other = Button(CardRole.Extra);
+            extra.Content = other?.Label;
+            extra.IsEnabled = other?.Enabled == true;
+            extra.Visibility = other == null ? Visibility.Collapsed : Visibility.Visible;
             dialog.CloseButtonText = Button(CardRole.Cancel)?.Label ?? "";
             dialog.PrimaryButtonText = Button(CardRole.Main)?.Label ?? "";
             dialog.IsPrimaryButtonEnabled = Button(CardRole.Main)?.Enabled == true;
@@ -285,6 +318,7 @@ public sealed partial class IbisWindow
         }
         Draw(null);
         dialog.Opened += (_, _) => ShowFocus();
+        if (sharing) libraryShareDialog = dialog;
         libraryDialog = dialog;
         async Task ShowAsync() => await dialog.ShowAsync();
         var shown = ShowAsync();
@@ -294,7 +328,7 @@ public sealed partial class IbisWindow
             while (await Task.WhenAny(shown, next.Task) != shown)
             {
                 waiting = true;
-                dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
+                extra.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
                 var act = await next.Task;
                 if (source != libraryGeneration) break;
                 next = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -304,6 +338,7 @@ public sealed partial class IbisWindow
                 HomeResult? answer;
                 try
                 {
+                    preparing = act is CardActChoose or CardActSet;
                     answer = await JobAsync(client, new HomeWorkCard(act, key, sent), preparing: job =>
                     {
                         preparing = true;
@@ -321,10 +356,43 @@ public sealed partial class IbisWindow
                 }
                 if (source != libraryGeneration) break;
                 preparing = waiting = false;
+                if (dismiss) break;
                 if (next.Task.IsCompleted)
                 {
                     Problem.IsOpen = false;
                     continue;
+                }
+                if (answer is HomeResultDelivery delivery && act is CardActPress deliver)
+                {
+                    waiting = true;
+                    try
+                    {
+                        if (await DeliverAsync(client, delivery, Button(deliver.Button)!.Label, source)) break;
+                        Draw(null);
+                    }
+                    catch (Exception error) when (PickerWindow.IsShellError(error))
+                    {
+                        Draw(error is PickerRequestException refusal ? refusal.Error.Text : error.Message);
+                    }
+                    finally { waiting = false; }
+                    continue;
+                }
+                if (answer is HomeResultReport { Report: var report } && lost is not null)
+                {
+                    dialog.PrimaryButtonText = dialog.SecondaryButtonText = "";
+                    extra.Visibility = Visibility.Collapsed;
+                    message.Text = report.Message;
+                    message.Visibility = Visibility.Visible;
+                    list.Visibility = Visibility.Collapsed;
+                    if (report.Link is { } link)
+                    {
+                        var open = new HyperlinkButton { Content = model!.Words.OpenSent };
+                        open.Click += async (_, _) => await OpenLinkAsync(link);
+                        content.Children.Add(open);
+                        open.Focus(FocusState.Keyboard);
+                    }
+                    await shown;
+                    break;
                 }
                 if (answer is HomeResultCard updated)
                 {

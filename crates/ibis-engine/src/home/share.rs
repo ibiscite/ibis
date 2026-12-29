@@ -433,3 +433,442 @@ fn first_entry(format: HomeExportFormat, text: &str) -> &str {
     };
     text.split_once(separator).map_or(text, |(first, _)| first)
 }
+
+// A Share card keeps the invocation fixed. Only the current job can publish
+// bytes or consume a confirmation. Edits can overtake a slow preparation.
+#[derive(Clone)]
+pub(super) struct Screen {
+    source: HomePackSource,
+    base: u64,
+    focus: String,
+    draft: HomeShareChoice,
+    styles: Arc<Vec<(String, String)>>,
+    shown: Option<Arc<HomeShare>>,
+    card: Option<HomeCard>,
+    destination: usize,
+}
+
+impl Screen {
+    pub(super) fn ready(&self) -> Option<&HomeShare> {
+        self.shown.as_deref()
+    }
+
+    pub(super) fn preparing(&self) -> Option<HomeResult> {
+        let mut card = self.card.clone()?;
+        card.buttons.retain(|b| b.role == CardRole::Cancel);
+        card.rows
+            .retain(|r| r.choice.is_some() && r.id != "destination" || r.tick.is_some());
+        card.focus = Some(self.focus.clone());
+        Some(HomeResult::Card { card: Box::new(card) })
+    }
+
+    fn edit(&mut self, act: &CardAct) -> Option<()> {
+        let shown = self.shown.as_ref()?;
+        let row = match act {
+            CardAct::Choose { row, option } => {
+                match row.as_str() {
+                    "ShareAs" => self.draft.way = Some(shown.ways.get(*option)?.way),
+                    "ShareFormat" => self.draft.format = Some(shown.formats.get(*option)?.format),
+                    "ShareStyle" if shown.has_style => {
+                        self.draft.style = Some(self.styles.get(*option)?.0.clone()).filter(|id| !id.is_empty())
+                    }
+                    _ => return None,
+                }
+                row
+            }
+            CardAct::Set { row, on } if shown.choice.way == Some(Pack) => {
+                match row.as_str() {
+                    "pdfs" => self.draft.pdfs = *on,
+                    "references" => self.draft.reference_files = *on,
+                    "numbered" => self.draft.numbered = *on,
+                    "folder" => self.draft.folder = *on,
+                    _ => return None,
+                }
+                row
+            }
+            _ => return None,
+        };
+        self.destination = 0;
+        self.focus = row.clone();
+        Some(())
+    }
+
+    fn draw(&mut self, words: Words) -> Result<HomeResult, EngineError> {
+        let share = self.ready().ok_or(ErrorCode::BadInput)?;
+        let labels = model(words).words;
+        let mut rows = vec![];
+        let mut choice = |id: &str, label: String, options: Vec<String>, selected: Option<usize>| {
+            rows.push(CardRow {
+                id: id.into(),
+                title: Some(label),
+                choice: Some(CardChoice {
+                    options,
+                    selected: selected.unwrap_or_default(),
+                }),
+                ..Default::default()
+            });
+        };
+        let current = &share.choice;
+        choice(
+            "ShareAs",
+            labels.as_label,
+            share.ways.iter().map(|w| w.label.clone()).collect(),
+            share.ways.iter().position(|w| Some(w.way) == current.way),
+        );
+        if share.has_style {
+            choice(
+                "ShareStyle",
+                labels.style,
+                self.styles.iter().map(|s| s.1.clone()).collect(),
+                self.styles.iter().position(|s| Some(&s.0) == current.style.as_ref()),
+            );
+        }
+        if !share.formats.is_empty() {
+            choice(
+                "ShareFormat",
+                labels.file_format,
+                share.formats.iter().map(|f| f.label.clone()).collect(),
+                share.formats.iter().position(|f| Some(f.format) == current.format),
+            );
+        }
+        if current.way == Some(Pack) {
+            for (id, label, on) in [
+                ("pdfs", labels.pdfs, current.pdfs),
+                ("references", labels.reference_files, current.reference_files),
+                ("numbered", labels.numbered, current.numbered),
+                ("folder", labels.folder, current.folder),
+            ] {
+                rows.push(CardRow {
+                    id: id.into(),
+                    title: Some(label),
+                    tick: Some(CardTick { on, enabled: true }),
+                    ..Default::default()
+                });
+            }
+        }
+        rows.push(CardRow {
+            id: "SharePreview".into(),
+            details: share
+                .preview
+                .iter()
+                .chain(&share.more)
+                .chain(&share.detail)
+                .chain(&share.exclusions)
+                .cloned()
+                .collect(),
+            ..Default::default()
+        });
+        let mut buttons = vec![card::button(CardRole::Cancel, labels.cancel, true)];
+        if let Some(payload) = &share.handoff {
+            let save = matches!(share.main, HomeShareMain::Save);
+            buttons.push(card::button(
+                CardRole::Main,
+                if save { labels.save_as.clone() } else { labels.copy },
+                if save {
+                    !payload.files.is_empty()
+                } else {
+                    payload.text.is_some()
+                },
+            ));
+            if !save && !payload.files.is_empty() {
+                buttons.push(card::button(CardRole::More, labels.save_as, true));
+            }
+            if matches!(current.way, Some(ReferenceFile | Pack)) || payload.text.is_some() {
+                buttons.push(card::button(CardRole::Extra, labels.share, true));
+            }
+            if let Some(offer) = payload.sends.get(self.destination) {
+                rows.push(CardRow {
+                    id: "destination".into(),
+                    title: Some(words.get("home-share-to")),
+                    choice: Some(CardChoice {
+                        options: payload.sends.iter().map(|o| o.destination.clone()).collect(),
+                        selected: self.destination,
+                    }),
+                    details: vec![offer.review.clone()],
+                    ..Default::default()
+                });
+                if offer.confirmation.is_some() {
+                    buttons.push(CardButton {
+                        lost: Some(offer.unknown.clone()),
+                        ..card::button(CardRole::More, offer.label.clone(), true)
+                    });
+                }
+            }
+        } else {
+            buttons.push(card::button(CardRole::Main, labels.continue_without, true));
+        }
+        let card = HomeCard {
+            base: self.base,
+            revision: offers::revision()?,
+            heading: labels.title,
+            message: Some(share.scope.clone()),
+            focus: Some(self.focus.clone()),
+            rows,
+            buttons,
+        };
+        self.card = Some(card.clone());
+        Ok(HomeResult::Card { card: Box::new(card) })
+    }
+}
+
+pub(super) fn begin(
+    last: Option<&mut Job>,
+    request: &mut HomeStartRequest,
+    next: &mut Option<Screen>,
+) -> Result<Option<HomeJobState>, EngineError> {
+    use HomeWork::*;
+    let bad = || EngineError::from(ErrorCode::BadInput);
+    let screen = if let ShareCard { source, style } = &request.work {
+        Screen {
+            source: source.clone(),
+            base: offers::revision()?,
+            focus: "ShareAs".into(),
+            draft: HomeShareChoice {
+                style: style.clone(),
+                ..Default::default()
+            },
+            styles: Default::default(),
+            shown: None,
+            card: None,
+            destination: 0,
+        }
+    } else {
+        let Some(job) = last.filter(|j| j.screen.is_some()) else {
+            return Ok(None);
+        };
+        let Card { revision, act, .. } = &request.work else {
+            return if matches!(request.work, Send { .. } | AcknowledgeShare { .. }) {
+                Err(bad())
+            } else {
+                Ok(None)
+            };
+        };
+        let screen = job.screen.as_mut().unwrap();
+        let Some(card) = &screen.card else { return Err(bad()) };
+        if *revision != card.base && *revision != card.revision {
+            // A document's inline card can still refresh or save to its own file.
+            return if matches!(act, CardAct::Press { file: None, .. }) {
+                Err(bad())
+            } else {
+                Ok(None)
+            };
+        }
+        request.library_file = job.library_file.clone();
+        if let CardAct::Choose { row, option } = act
+            && row == "destination"
+        {
+            if job.state.running
+                || !matches!(&job.state.result, Some(HomeResult::Card { .. }))
+                || screen
+                    .ready()
+                    .and_then(|s| s.handoff.as_ref())
+                    .and_then(|h| h.sends.get(*option))
+                    .is_none()
+            {
+                return Err(bad());
+            }
+            screen.destination = *option;
+            screen.focus = row.clone();
+            Arc::make_mut(&mut job.state).result = Some(screen.draw(job.words)?);
+            return Ok(Some((*job.state).clone()));
+        }
+        if let CardAct::Press { button, file: None } = act {
+            if *revision != card.revision
+                || job.state.running
+                || !matches!(&job.state.result,Some(HomeResult::Card{card}) if card.revision==*revision)
+                || !card.buttons.iter().any(|b| b.role == *button && b.enabled)
+            {
+                return Err(bad());
+            }
+            let share = screen.ready().ok_or_else(bad)?;
+            if let Some(revision) = share.acknowledge {
+                if *button != CardRole::Main {
+                    return Err(bad());
+                }
+                *next = Some(screen.clone());
+                request.work = AcknowledgeShare { revision };
+                return Ok(None);
+            }
+            let payload = share.handoff.as_ref().ok_or_else(bad)?;
+            let action = match button {
+                CardRole::Main if matches!(share.main, HomeShareMain::Copy) => CardDelivery::Copy,
+                CardRole::More if !payload.sends.is_empty() => {
+                    let confirmation = payload
+                        .sends
+                        .get(screen.destination)
+                        .and_then(|s| s.confirmation.clone())
+                        .ok_or_else(bad)?;
+                    request.work = Send { confirmation };
+                    return Ok(None);
+                }
+                CardRole::Main | CardRole::More if share.choice.folder => CardDelivery::SaveFolder,
+                CardRole::Main | CardRole::More => CardDelivery::Save,
+                CardRole::Extra if share.choice.folder => CardDelivery::ShareFolder,
+                CardRole::Extra if matches!(share.choice.way, Some(Pack | ReferenceFile)) => CardDelivery::ShareFiles,
+                CardRole::Extra => CardDelivery::ShareText,
+                _ => return Err(bad()),
+            };
+            let mut payload = payload.clone();
+            payload.sends.clear();
+            if matches!(action, CardDelivery::Copy | CardDelivery::ShareText) {
+                payload.files.clear()
+            }
+            job.released = payload.files.iter().map(|f| f.path.clone()).collect();
+            let mut reply = (*job.state).clone();
+            reply.result = Some(HomeResult::Delivery {
+                action,
+                title: share.scope.clone(),
+                payload,
+            });
+            return Ok(Some(reply));
+        }
+        let mut screen = screen.clone();
+        screen.edit(act).ok_or_else(bad)?;
+        screen
+    };
+    request.work = PrepareShare {
+        source: screen.source.clone(),
+        choice: screen.draft.clone(),
+    };
+    *next = Some(screen);
+    Ok(None)
+}
+
+impl Progress {
+    pub(super) fn share_card(&self, result: Result<HomeResult, String>, words: Words) -> Result<HomeResult, String> {
+        let Ok(HomeResult::Share { share }) = result else {
+            return result;
+        };
+        let mut screen = None;
+        self.update(|job, _| screen = job.screen.clone());
+        let Some(mut screen) = screen else {
+            return Ok(HomeResult::Share { share });
+        };
+        if share.has_style && screen.styles.is_empty() {
+            let options = settings::native::settings_catalogue(
+                ibis_core::contract::settings::SettingsCatalogueRequest::Formats { query: None },
+            )
+            .map_err(|e| words.error(e))?
+            .options;
+            screen.styles = Arc::new(
+                std::iter::once((String::new(), words.get("settings-format-default")))
+                    .chain(options.into_iter().map(|s| (s.id, s.label)))
+                    .collect(),
+            );
+        }
+        screen.draft = share.choice.clone();
+        screen.shown = Some(Arc::new(share));
+        let result = screen.draw(words).map_err(|e| words.error(e));
+        self.update(|job, _| job.screen = Some(screen));
+        result
+    }
+}
+
+#[cfg(test)]
+mod card_tests {
+    use super::*;
+    use crate::home::tests::Fixture;
+
+    fn card(job: HomeJobState) -> Box<HomeCard> {
+        let Some(HomeResult::Card { card }) = job.result else {
+            panic!("{}", job.status)
+        };
+        card
+    }
+
+    #[test]
+    fn share_card_withholds_the_pack_until_this_review_and_this_press() {
+        let mut f = Fixture::new();
+        let path = f.path("review.md");
+        std::fs::write(&path, "Read [@lantern2026].").unwrap();
+        let report = f.run(HomeWork::CheckDocumentLocal { path: path.clone() });
+        assert!(matches!(report.result, Some(HomeResult::Report { .. })), "{}", report.status);
+        let first = card(f.run(HomeWork::ShareCard {
+            source: HomePackSource::CheckedDocument { path },
+            style: None,
+        }));
+        let act = |act| HomeWork::Card {
+            revision: first.base,
+            act,
+            typed: vec![],
+        };
+        let ways = first.rows[0].choice.as_ref().unwrap();
+        let pack = card(f.run(act(CardAct::Choose {
+            row: "ShareAs".into(),
+            option: ways.options.len() - 1,
+        })));
+        let tick = |row: &str| {
+            act(CardAct::Set {
+                row: row.into(),
+                on: true,
+            })
+        };
+        let folder = card(f.run(tick("folder")));
+        let review = card(f.run(tick("pdfs")));
+        assert!(
+            review
+                .rows
+                .iter()
+                .any(|r| r.id == "SharePreview" && r.details.iter().any(|d| d.contains("Lantern")))
+        );
+        assert!(
+            review
+                .buttons
+                .iter()
+                .all(|b| matches!(b.role, CardRole::Main | CardRole::Cancel))
+        );
+        let press = |revision| HomeWork::Card {
+            revision,
+            act: CardAct::Press {
+                button: CardRole::Main,
+                file: None,
+            },
+            typed: vec![],
+        };
+        let deliver = |f: &Fixture, revision| {
+            let mut request = HomeStartRequest {
+                language: Default::default(),
+                library_file: None,
+                work: press(revision),
+            };
+            let mut state = f.jobs.state.recover_lock();
+            begin(state.last.as_mut(), &mut request, &mut None)
+        };
+        for stale in [pack.revision, folder.revision] {
+            assert!(deliver(&f, stale).is_err());
+        }
+        assert!(f.jobs.state.recover_lock().last.as_ref().unwrap().released.is_empty());
+        let ready = card(f.run(press(review.revision)));
+        assert!(deliver(&f, review.revision).is_err());
+        let reply = deliver(&f, ready.revision).unwrap().unwrap();
+        let Some(HomeResult::Delivery {
+            action: CardDelivery::SaveFolder,
+            payload,
+            ..
+        }) = reply.result
+        else {
+            panic!()
+        };
+        let file = &payload.files[0];
+        let save = |destination: &str| {
+            f.jobs.save_share(
+                HomeSaveShareRequest {
+                    language: Default::default(),
+                    path: file.path.clone(),
+                    destination: Some(f.path(destination)),
+                    replace: false,
+                    library_file: None,
+                },
+                &Fixture::engine().unwrap(),
+                Fixture::engine,
+                &f.settings,
+                std::time::Instant::now() + std::time::Duration::from_secs(30),
+            )
+        };
+        assert!(save("shared").problem.is_none());
+        assert!(save("shared").problem.is_some());
+        std::fs::write(Path::new(&file.path).join("extra"), b"not reviewed").unwrap();
+        assert!(save("other").problem.is_some());
+        assert!(!Path::new(&f.path("other")).exists());
+    }
+}
