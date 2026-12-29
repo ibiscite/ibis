@@ -1243,6 +1243,7 @@ mod tests {
         std::fs::write(&settings, r#"{"recent_citations":false,"word_fields":true}"#).unwrap();
         let opening = Opening {
             token: "a".repeat(32),
+            correction: None,
             document: None,
             properties: vec![],
         };

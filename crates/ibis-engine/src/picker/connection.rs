@@ -119,7 +119,7 @@ pub struct Connection<'a> {
     _history_files: Option<watches::Files>,
     site: Option<AppId>,
     runner: Option<runner::Runner>,
-    pub delivery_fence: Option<&'a (dyn Fn() -> io::Result<Option<std::fs::File>> + Sync)>,
+    pub delivery_fence: Option<&'a (dyn Fn() -> io::Result<Option<ibis_os::atomic_file::FileLock>> + Sync)>,
     home: crate::home::Session,
     /// Whose last known references the Library window shows.
     last_known: Option<Selection>,

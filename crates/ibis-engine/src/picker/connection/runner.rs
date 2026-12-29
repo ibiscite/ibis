@@ -51,7 +51,7 @@ struct Sent {
     correcting: bool,
     retired: bool,
     delivered: Delivered,
-    fence: Option<std::fs::File>,
+    fence: Option<ibis_os::atomic_file::FileLock>,
 }
 
 impl Drop for Runner {

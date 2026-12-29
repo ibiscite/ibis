@@ -1661,6 +1661,11 @@ fn zotero_keys_are_written_only_for_the_exact_offer_and_an_unchanged_library() {
             );
         } else {
             assert_eq!(now, item, "{change}");
+        }
+    }
+}
+
+#[test]
 fn a_drag_checks_the_project_and_source_again_for_both_the_row_and_the_citation() {
     let rig = Switching::new();
     let app = ibis_core::destination::AppId::named("com.invented.writer", crate::SYSTEM);
@@ -2051,6 +2056,9 @@ fn browsing_a_format_shows_a_sample_page_without_replacing_the_citation_ticket()
         panic!()
     };
     assert_eq!(Some(&delivery.text), atlas.citation.as_ref().unwrap().text.as_ref());
+}
+
+#[test]
 fn an_expired_writer_menu_command_cannot_offer_a_fresh_insertion_or_drag() {
     let rig = Switching::new();
     let mut p = editing(&rig);

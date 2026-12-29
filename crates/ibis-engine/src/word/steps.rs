@@ -20,6 +20,25 @@ pub trait Document {
     fn capture_placement(&mut self, _bibliography: bool) -> Result<(), Problem> {
         Ok(())
     }
+    /// A citation the captured selection is inside or covers in full.
+    fn selected_citation(&self, _snapshot: &Snapshot) -> Result<Option<String>, Problem> {
+        Ok(None)
+    }
+    /// A known insertion point in the main story, in the same units as DocField.at.
+    fn body_point(&self) -> Option<i64> {
+        None
+    }
+    /// Write one fully planned citation after checking the original reading
+    /// and the insertion point. False means no attempt.
+    fn insert_prepared(
+        &mut self,
+        _snapshot: &Snapshot,
+        _edit: &Edit,
+        _raised: bool,
+        _prefs: Option<&[(String, String)]>,
+    ) -> Result<bool, Problem> {
+        Ok(false)
+    }
     /// Adds an empty field with `insert`'s code at the end of the selection and
     /// returns its id. A bibliography with a heading gets its own paragraph
     /// under it, unless one the person wrote is just above.
@@ -50,6 +69,11 @@ pub trait Document {
     /// Carries out the engine's steps in order. Each field keeps its code and
     /// text. A refusal means that none was carried out.
     fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem>;
+
+    /// Bind the measured move targets to the reading used to plan them.
+    fn check_places(&self, _snapshot: &Snapshot) -> Result<(), Problem> {
+        Ok(())
+    }
     /// Starts (`true`) or ends one Undo step around a command's writes, where
     /// the app can group them.
     fn undo_step(&mut self, _open: bool) -> Result<(), Problem> {
@@ -328,6 +352,14 @@ impl Steps<'_, '_> {
 
     fn run(mut self, command: Command) -> Result<Outcome, Problem> {
         let snapshot = self.document.read()?;
+        // The picker has already shown a style. Never silently substitute the
+        // document's style for it, even after Undo changed the effective style.
+        if matches!(command, Command::InsertResolved(_) | Command::Correct(_))
+            && let Some(preview) = &self.look.style
+            && snapshot.style(self.app).is_some_and(|style| style != *preview)
+        {
+            return Err(Problem::Changed);
+        }
         match command {
             Command::Refresh | Command::RefreshFromLibrary => self.refresh(&snapshot),
             Command::Correct(crate::Corrected { asked, cites, unsorted }) => {
@@ -379,6 +411,7 @@ impl Steps<'_, '_> {
             snapshot.check(&self.document.read()?)?;
         }
         let mut places = self.document.places(answer.notes, &answer.move_fields)?;
+        self.document.check_places(snapshot)?;
         // A kept result keeps all its formatting in Word. A note can
         // leave only as a whole, including every field it contains.
         let mut measured = snapshot.clone();
@@ -416,21 +449,40 @@ impl Steps<'_, '_> {
     fn insert(mut self, snapshot: &Snapshot, code: &str, set: &FieldSet) -> Result<Outcome, Problem> {
         let bibliography = matches!(set, FieldSet::Bibliography);
         self.document.capture_placement(bibliography)?;
+        if matches!(set, FieldSet::ResolvedCitation(_))
+            && let Some(id) = self.document.selected_citation(snapshot)?
+        {
+            let field = snapshot.fields.iter().find(|f| f.id == id).ok_or(Problem::Changed)?;
+            if field.held {
+                return Err(Problem::Refused("kept-held".into()));
+            }
+            if !field.code.contains("ZOTERO_ITEM ") {
+                return Err(Problem::Selection);
+            }
+            let (answer, _) = self.ask_or_adopt(snapshot, Some((&id, set)))?;
+            return store(self.document, snapshot, &answer, None);
+        }
         let code = match self.app {
             FieldsApp::Word => code,
             FieldsApp::Libreoffice | FieldsApp::GoogleDocs => code.trim().trim_start_matches("ADDIN "),
         };
         // Resolve the new references, and hear any refusal, before Word can change
-        // the selection or add a space. When the new citation lands at the end as
-        // projected, reuse this answer instead of formatting again.
+        // the selection or add a space. Project at the actual point where
+        // known, otherwise at the end, and reuse only a verified projection.
         let mut projected = snapshot.clone();
         let id = "pending";
-        projected.fields.push(DocField {
-            id: id.into(),
-            code: code.into(),
-            at: i64::MAX,
-            ..DocField::default()
-        });
+        let point = self.document.body_point();
+        let at = point.unwrap_or(i64::MAX);
+        let index = projected.fields.partition_point(|field| field.at <= at);
+        projected.fields.insert(
+            index,
+            DocField {
+                id: id.into(),
+                code: code.into(),
+                at,
+                ..DocField::default()
+            },
+        );
         let (planned, projected_ok) = match self.ask(&projected, Some((id, set))) {
             Err(Problem::Refused(reason))
                 if matches!(
@@ -457,6 +509,26 @@ impl Steps<'_, '_> {
         };
         let planned =
             (projected_ok && !bibliography && !planned.notes && self.app != FieldsApp::GoogleDocs).then_some(planned);
+        // An independent citation needs neither a provisional field nor
+        // two further readings of the whole paper.
+        if point.is_some()
+            && let Some(answer) = &planned
+            && let [only] = answer.edits.as_slice()
+            && only.id == id
+            && !only.code_only
+            && answer.kept.is_empty()
+            && !snapshot.tracked
+        {
+            let prefs = (Some(&answer.prefs) != snapshot.prefs.as_ref()).then(|| pref_pieces(&answer.prefs));
+            let edit = Edit::new(only, "");
+            if self
+                .document
+                .insert_prepared(snapshot, &edit, answer.raised, prefs.as_deref())?
+            {
+                return Ok(outcome(snapshot, answer, &[edit]));
+            }
+        }
+        let planned = planned.filter(|_| index == snapshot.fields.len());
         let id = self.document.placeholder(insert)?;
         let written = (|| {
             let next = self.document.read()?;
@@ -481,7 +553,17 @@ impl Steps<'_, '_> {
             }
             let answer = match planned.and_then(|planned| projected.reuse(&next, &id, self.app, code, planned)) {
                 Some(answer) => answer,
-                None => self.ask(&next, Some((&id, set)))?,
+                None => {
+                    // Only the placeholder we just made can have known, nonempty
+                    // marker text (Windows). Keep the real text for the write check.
+                    let mut fresh = next.clone();
+                    if self.document.shown().is_some()
+                        && let Some(field) = fresh.fields.iter_mut().find(|field| field.id == id)
+                    {
+                        field.text.clear();
+                    }
+                    self.ask(&fresh, Some((&id, set)))?
+                }
             };
             store(self.document, &next, &answer, Some(&id))
         })();
@@ -587,6 +669,10 @@ pub fn store(
             Ok(()) => {}
         }
     }
+    Ok(outcome(snapshot, answer, &edits))
+}
+
+fn outcome(snapshot: &Snapshot, answer: &FieldsAnswer, edits: &[Edit]) -> Outcome {
     let shown = |id: &str| snapshot.fields.iter().find(|field| field.id == id);
     let left: Vec<_> = answer
         .kept
@@ -604,7 +690,7 @@ pub fn store(
         .collect();
     let count = |reason| left.iter().filter(|left| left.kept.reason == reason).count();
     let list = |id: &str| shown(id).is_some_and(|field| field.code.contains("ZOTERO_BIBL "));
-    Ok(Outcome {
+    Outcome {
         written: edits.len(),
         kept: left.len(),
         style_back: answer.style_back.clone(),
@@ -621,7 +707,7 @@ pub fn store(
             .any(|left| left.kept.reason == KeptReason::Edited && list(&left.kept.id)),
         damaged: answer.damaged.first().and_then(|id| Some(clipped(&shown(id)?.text))),
         left,
-    })
+    }
 }
 
 /// Enough of a citation to recognise it by.
