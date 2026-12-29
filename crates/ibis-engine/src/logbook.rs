@@ -1688,11 +1688,10 @@ impl Logbook {
             };
             if let Some(needed) = used.into_inner() {
                 // Nothing in this staged file went in. Name only the actual users.
-                let mut moving = 0;
-                for state in record.states[at].iter_mut().filter(|state| state.runs(true)) {
+                let moving = record.states[at].iter_mut().filter(|state| state.runs(true));
+                for (moving, state) in moving.enumerate() {
                     let why = needed.iter().find(|(i, _)| *i == moving).map(|(_, why)| why.clone());
                     *state = State::Left(why.unwrap_or(Why::CantTell(None)));
-                    moving += 1;
                 }
                 self.became(&permit, |i| record.states[at][i].clone())?;
                 continue;
