@@ -378,7 +378,8 @@ final class SceneDriver: ObservableObject {
         let generation = openingGeneration
         guard let window, window.isVisible, !window.composing, grant.before == nil else { return (.stopped, nil) }
         if let writeCitation, window.word == nil {
-            return (writeCitation(grant) == 0 ? .writeFailed : .pasteSent, nil)
+            guard writeCitation(grant) != 0 else { return (.writeFailed, nil) }
+            return (grant.action == .paste ? .pasteSent : .copied(reason: nil), nil)
         }
         if writeCitation != nil && grant.word == nil { return (.stopped, nil) }
         let target = window.target

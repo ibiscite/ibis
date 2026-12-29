@@ -652,10 +652,6 @@ impl Runner {
                 }
                 if action != order.action
                     || grant.word.is_some() != order.live
-                    || (!front.pane
-                        && matches!(order.intent,
-                        DeliveryIntent::Return { shown_reason, .. } | DeliveryIntent::ReturnBibliography { shown_reason, .. }
-                        if grant.plan.reason != shown_reason))
                 {
                     return Ok(delivery::Dispatch::Stopped);
                 }
@@ -697,6 +693,10 @@ impl Runner {
             },
         );
         if let Some(sent) = editor_sent {
+            // It got its one answer. Held any longer, it would refuse the next.
+            if let Some(editor) = &cx.editor {
+                cx.editors.cancel(&editor.id);
+            }
             self.receipt(
                 cx,
                 order.id,
