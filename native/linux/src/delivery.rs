@@ -42,7 +42,8 @@ impl Delivery {
     }
 
     pub fn available(&self) -> bool {
-        !Compositor::current().uses_keyboard_portal() || self.keyboard.borrow().is_some()
+        crate::demo_window::current().is_some()
+            || !Compositor::current().uses_keyboard_portal() || self.keyboard.borrow().is_some()
     }
 
     /// A grant an earlier run saved, which the portal honours without asking.

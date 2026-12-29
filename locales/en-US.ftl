@@ -164,7 +164,7 @@ reason-no-attachment-text = Ibis can’t read this attachment’s text: Zotero h
     .agent = Tell the user; they can add the text in Zotero with Reindex Item. Don’t guess what it says.
 reason-no-pdf-text = This PDF has no text to search; it may be a scan that needs OCR.
 reason-no-pdf-reader = This copy of Ibis lacks the part that reads PDFs, so it can’t read this one. Install Ibis again to bring it back.
-reason-pdf-indexing = Ibis is preparing this PDF’s text. Check PDF indexing status, then open the attachment again.
+reason-pdf-indexing = Ibis is preparing this PDF’s text. Try again a little later.
 reason-import-format = Choose a BibTeX, RIS or EndNote XML file.
 reason-attachment-outside-library = This attachment file is outside the library’s folder and Zotero’s folders. To read or pack it, turn on Read attachment files outside library folders in Ibis Settings › Libraries. You can still open it yourself.
 reason-no-such-pages = This attachment has no text for those pages, or where its pages begin isn’t known.
@@ -443,6 +443,7 @@ refusal-not-put-back = The library file wasn’t changed, but these PDFs no long
 refusal-merge-halfway = A merge stopped halfway, and Ibis couldn’t put it right yet because of these files: { $files }
     .app = Reconnect the drive if needed and close any app that has them open. If someone changed them, check that their citations match your list. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
     .cli = Reconnect the drive if needed. If that can’t be done, use ibis bib undo FILE --keep-files
+refusal-hard-link = This file has more than one name on disk. Choose a separate copy to edit, or remove the extra hard links first.
 refusal-other-save = This file was saved twice while Ibis was writing. Ibis changed nothing. The second version is in the same folder, with “other save” in its name.
 refusal-busy = Another change to this file hasn’t ended yet. Nothing was changed. Try again in a moment.
 refusal-newer-ibis = Another version of Ibis on this computer keeps the record of changes. Update Ibis, then try again. Nothing was changed.
@@ -1409,6 +1410,7 @@ demo-tab-ai = AI App
 demo-cue-latex = Cite two references together. Add a page number to show how Ibis writes LaTeX citation commands.
 demo-cue-markdown = Insert a Markdown citation, then choose another format to show the same reference in a different style.
 demo-cue-word = Open the essay in Word, put the cursor after the last word, then use the Ibis shortcut to insert an editable citation.
+demo-cue-essay = Put the cursor after the last word and use the Ibis shortcut. The citation takes the essay’s style, and Ibis can add its bibliography entry too.
 demo-cue-check = Check a draft with one working citation and one missing reference. Show how Ibis finds the problem before the draft goes out.
 demo-cue-share = Prepare a pack a collaborator can open in their own tools. Show the reading list and the library files that go with it.
 demo-check-action = Check Citations
@@ -1429,8 +1431,10 @@ demo-slide-markdown = Cite without leaving the sentence
 demo-slide-markdown-line = Press the shortcut, type an author and a page, and the citation lands where you were typing. Pandoc renders it with the bibliography.
 demo-slide-word = Editable citations in Word
 demo-slide-word-line = Ibis inserts a citation field Word can update, and the bibliography entry to go with it.
+demo-slide-writer = Editable citations in LibreOffice
+demo-slide-writer-line = In Writer, Ibis inserts a citation you can update later, and the bibliography to go with it.
 demo-slide-check = Catch a missing source before you send
-demo-slide-check-line = Ibis checks every citation in a draft against your library, on your Mac.
+demo-slide-check-line = Ibis checks every citation in a draft against your library, on your computer.
 demo-slide-share = Share what you cite
 demo-slide-share-line = A reading list and the library files a collaborator can open in their own tools.
 demo-slide-ai = Your AI app asks your library
@@ -1441,7 +1445,7 @@ demo-explain-how-line = Ibis reads your library where it already lives and write
 demo-explain-library = Your library
 demo-explain-library-line = Zotero, a BibTeX file or CSL JSON
 demo-explain-ibis = Ibis
-demo-explain-ibis-line = Searches and formats, on your Mac
+demo-explain-ibis-line = Searches and formats, on your computer
 demo-explain-editors = Where you write
 demo-explain-editors-line = LaTeX, Markdown, Word and more
 demo-explain-ai = How an AI app asks your library
@@ -1451,18 +1455,24 @@ demo-explain-ai-app-line = Any app that connects to MCP tools
 demo-explain-ibis-tools = Ibis
 demo-explain-ibis-tools-line = Searches, cites and verifies
 demo-explain-library-local = Your library
-demo-explain-library-local-line = Read on your Mac; the app gets only the answers
+demo-explain-library-local-line = Read on your computer; the app gets only the answers
 demo-explain-word = Two ways to cite in Word
 demo-explain-word-line = The picker and the optional pane both insert editable citations.
 demo-explain-word-shortcut = The shortcut
 demo-explain-word-shortcut-line = Turn on paste and Editable citations in Word. On Mac, allow Ibis to control Word.
 demo-explain-word-pane = The Ibis pane
 demo-explain-word-pane-line = On Word’s Home tab, open Ibis to edit citations and insert a bibliography.
+demo-explain-writer = Two ways to cite in LibreOffice
+demo-explain-writer-line = The picker and the Ibis menu in Writer work on the same editable citations.
+demo-explain-writer-shortcut = The shortcut
+demo-explain-writer-shortcut-line = Add Ibis to LibreOffice in Settings. The picker then inserts citations Writer can update.
+demo-explain-writer-menu = The Ibis menu
+demo-explain-writer-menu-line = In Writer, refresh every citation, add a bibliography or save a copy for Word.
 demo-explain-fit = What Ibis is, and isn’t
 demo-explain-fit-line = Ibis cites from the library you already keep. It isn’t a new place to store references.
 demo-explain-fit-library = Your library stays yours
 demo-explain-fit-library-line = Ibis reads Zotero, BibTeX or CSL JSON where it already lives
-demo-explain-fit-offline = Offline, on your Mac
+demo-explain-fit-offline = Offline, on your computer
 demo-explain-fit-offline-line = Search and formatting work offline, with no account or telemetry
 demo-explain-fit-online = Online only when you ask
 demo-explain-fit-online-line = A lookup, check or archive sends only the identifier or link you ask about
@@ -2040,7 +2050,6 @@ home-save-bibliography = Save Bibliography
 home-citation-style = Citation Style
 home-change-selection = Change Selection
 home-open-with = Open With…
-home-pack-total = { $summary } · { $files } files · { $bytes } bytes
 home-pack-unresolved = Unresolved citation left out — { $key }
 pack-withheld = Ibis left out { $what } for { $reference } to keep a private path out of the pack.
 home-pack-excluded = Left out of { $file } — { $title }
@@ -2054,6 +2063,7 @@ home-archive-snapshot = Find Archived Snapshot
 home-finding-snapshot = Looking for an archived snapshot…
 home-no-snapshot = Wayback has no snapshot for this link.
 online-archive-requested = Wayback accepted the request. A snapshot URL isn’t available yet.
+online-archive-unknown = Wayback gave no clear answer, so a public snapshot may exist. Look for the snapshot before you request another.
 home-open-document = Open Document
 home-reveal-file = Reveal File
 home-edit-there = Edit this reference in { $library }.
@@ -2096,7 +2106,10 @@ home-library-checked = { $changes ->
     [one] 1 change to review
    *[other] { $changes } changes to review
 }, { $findings ->
-    [0] nothing else found.
+    [0] { $part ->
+        [0] nothing else found.
+       *[other] nothing else found in what was checked.
+    }
     [one] 1 other finding.
    *[other] { $findings } other findings.
 }
@@ -2108,9 +2121,11 @@ home-uploading = Uploading the pack…
 home-uploaded-gist = Made a secret Gist with { $files } files. It is unlisted, but anyone with its link can read it.
 home-upload-draft = Create draft on { $account }
 home-upload-gist = Create secret Gist
+home-review-file = { $name } (your file “{ $original }”)
+home-review-links = These links go along as they are. Their extra parts can give others access to a page that isn’t public:
 home-review-gist = { $account } will receive the text files below. Gists can’t include PDFs. Anyone with the link can read this unlisted Gist.
-home-review-draft = { $account } will receive an unpublished draft. Only you can see it until you publish. Include only files you have permission to share.
-home-upload-setup = Add a token in Settings › Libraries › Online services.
+home-review-draft = { $account } will receive an unpublished draft. Only you can see it until you publish. The reading list is also the draft’s description. Include only files you have permission to share.
+home-upload-setup = To upload to Zenodo or GitHub Gist, add a token in Settings › Libraries › Online services.
 home-upload-open = Open on service
 home-upload-unknown = Ibis couldn’t confirm the upload. Check your drafts or Gists before starting another upload. Ibis won’t retry.
 home-upload-partial = Zenodo created the draft, but Ibis couldn’t confirm every file. Open the draft and check its contents before continuing.
@@ -2137,6 +2152,7 @@ home-checked =
 home-local-check = Checked offline. Turn on Online actions to check DOIs too.
 home-local-first = Checked offline. Choose { home-check-document } to check DOIs too.
 home-incomplete-check = Part of the document couldn’t be checked.
+check-nocite-left = Works that only \nocite{ "{*}" } cites were left out, because this document names no bibliography that Ibis could read.
 home-check-bibliography = Checked against { $files }.
 check-unread-files =
     { $count ->
@@ -2570,6 +2586,7 @@ picker-online-free-copy = Find Free Copy
 picker-online-dead-link = Check Link
 picker-online-archive = Find Wayback Snapshot
 picker-online-save = Request a Public Wayback Snapshot
+picker-online-publishes = The Wayback Machine will save a copy that anyone can open, with this address: { $url }
 picker-online-bibtex = Save to BibTeX
 picker-online-zotero = Save to Zotero
 picker-online-undo = Undo Addition
@@ -2595,13 +2612,22 @@ picker-online-pdf-failed = Reference saved to Zotero. Zotero didn’t attach the
 picker-online-undone = Addition undone.
 # What became of parts of a change. $spots are citation keys, $by the file or key that uses them.
 claim-whole-file = the whole file
-claim-done = Wrote { $spots }.
+claim-done =
+    { $count ->
+        [one] { $spots } is in the document.
+       *[other] These are in the document: { $spots }.
+    }
 claim-not-done =
     { $count ->
         [one] { $spots } wasn’t written.
        *[other] These weren’t written: { $spots }.
     }
 claim-taken-back = Took back { $spots }.
+claim-folder-asked =
+    { $count ->
+        [one] No text in the file’s folder cites it.
+       *[other] No text in the file’s folder cites them.
+    }
 claim-changed =
     { $count ->
         [one] { $spots } stays, because it was changed since.
@@ -2962,6 +2988,7 @@ cli-file-name-invalid = can’t open { $path }: its name isn’t valid text; ren
 -cli-name-library = name one with --file PATH, --zotero or --zotero-group ID
 cli-app-settings-timeout = the Ibis app’s settings couldn’t be read in time; try again, or { -cli-name-library }.
 cli-chosen-library-unopened = can’t open the library chosen in { $app }: { $reason } Choose it again there, or { -cli-name-library }.
+cli-preview-library = the app looks for this reference in its own libraries. Name a file with --file, or choose the library in Ibis.
 cli-app-settings-missing = no library is named and the Ibis app has no settings here; { -cli-name-library }.
 cli-app-formats-unreadable = can’t read the formats chosen in { $app }: { $reason }. Open { $app } to repair its settings.
 cli-app-libraries-unreadable = can’t read the libraries chosen in { $app }: { $reason }. { $fix }, or { -cli-name-library }.
@@ -3039,6 +3066,7 @@ cli-writing-saved =
 cli-no-library = No library is open; add --file <library> or --zotero.
 cli-search-no-match-terminal = No references matched. Try a shorter query.
 cli-search-no-match = No references found.
+    .agent = Say so; never cite from memory.
 cli-libraries-empty = No libraries loaded. Open one with --file <library>.
 cli-styles-no-match = No style matches those words.
 cli-share-written =
@@ -3072,14 +3100,15 @@ cli-highlights-more = Showing { $shown } of { $total }. Run again with --from { 
 cli-outline-pages = text, { $count } pages
 cli-outline-printed-pages = text, { $count } pages with printed page numbers
 cli-outline-text = text, pages not known
+    .agent = Read it with offset.
 cli-outline-not-indexed = no text: Zotero hasn’t indexed it
 cli-outline-no-file = no text: a link, with no file
 cli-outline-too-large = no text: larger than Ibis reads
 cli-outline-not-yet = no text: Ibis can’t read this file yet
 cli-outline-missing = no text: no file where the library says
 cli-outline-not-local = no text: not a plain file on this computer, such as a link or an online-only file
-cli-outline-cloud-only = no text: the file is kept online only; download it to this computer, then try again
-cli-outline-not-downloaded = no text: Zotero hasn’t downloaded this file; open it in Zotero once, then try again
+cli-outline-cloud-only = no text: the file is kept online only and has to be downloaded to this computer first
+cli-outline-not-downloaded = no text: Zotero hasn’t downloaded this file; opening it once in Zotero does
 cli-outline-not-pdf = no text: the file isn’t a PDF
 cli-outline-damaged = no text: the PDF is damaged
 cli-outline-locked = no text: the PDF needs a password to open
@@ -3089,6 +3118,7 @@ cli-read-page = [file page { $page }]
 cli-read-printed-page = [file page { $page }, printed page { $label }]
 cli-read-more = More text: { $command }
 cli-find-in-none = No passage holds those words.
+    .agent = Say so; never guess what the attachment says.
 cli-find-in-keyless = this reference has no citation key of its own to hand on; cite the words with: ibis quote
 cli-find-in-unnumbered = note: the PDF doesn’t say which printed page some of these words are on, so their lines have no page
 cli-find-in-more = The first { $count } passages; add words to narrow it.
@@ -3183,6 +3213,7 @@ cli-destination-remote = note: Ibis copies for { $name }, because keystrokes rea
 cli-destination-shortcut = note: Ibis copies for { $name }, because its paste key does something else.
 cli-destination-copy = note: Ibis copies for { $name }.
 cli-doctor-all-good = All good.
+cli-doctor-rest-good = No problems found. Not checked: { $checks }.
 cli-doctor-one-finding = 1 thing to look at.
 cli-doctor-findings = { $count } things to look at.
 cli-doctor-last-read = Last good read: { $age }.
@@ -3412,6 +3443,8 @@ picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by anything in your library.
 picker-try-search = Try an author, title or DOI
 picker-native-resumed-other-app = Your draft is open in a different app.
+# $words: what was typed, one or more searches.
+picker-not-added = Not added because not shown yet: { $words }
 picker-citation-missing =
     { $count ->
         [one] 1 paper isn’t in the open library.
@@ -3628,7 +3661,11 @@ cli-accounts-none = { $account }: no token. Make one at { $page }
 cli-accounts-saved = Saved the { $account } token in this computer’s password store.
 cli-accounts-stdin = Send the token on stdin, such as: ibis accounts save { $account } < token.txt
 cli-accounts-type = Paste the { $account } token and press Return. It stays hidden:
-account-uploads = Upload accounts
+cli-upload-ask = Upload this? [y/N]
+cli-upload-kept = Nothing was uploaded.
+cli-upload-size = { $size } in all
+cli-upload-terminal = Nothing was uploaded. Run this in a terminal to be asked.
+account-uploads = Upload
 account-courts-help = Use your free CourtListener token to check the cases you cite. Ibis sends only the volume, reporter and page.
 account-zenodo = Zenodo (Production)
 account-zenodo-sandbox = Zenodo Sandbox
@@ -3920,6 +3957,9 @@ libreoffice-addon-kept-edited = You changed a citation or the bibliography by ha
 libreoffice-addon-restore-edited = You changed a citation or the bibliography by hand, so Ibis left it as it is. Replace your changes with what Ibis writes?
 libreoffice-addon-kept-held = Ibis left a citation or the bibliography as it is, because its text holds a change to accept or reject, a note or a picture. Deal with that first, then choose Update Citations.
 libreoffice-addon-copied = Some text looks like a citation but isn’t live, so Ibis left it as it is. LibreOffice pastes a copied citation as plain text. Where you want a live one, cite the reference again.
+libreoffice-addon-typed-none = No citations with author and year, and no placeholders like [cite: Rivera, marsh maps], found in the main text. Footnotes and endnotes aren’t searched.
+libreoffice-addon-mark-sure = The one clear match in your library
+libreoffice-addon-mark-doubt = Is this the work you meant?
 libreoffice-addon-typed-protected = This citation is in a protected part of the document, so it stays as text.
 libreoffice-addon-file-kept = Ibis couldn’t make the citations in this file live in Writer. Choose Update Citations before you save it in another format.
 libreoffice-addon-word-plain = The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it. If that doesn’t help, save it as .odt, which keeps them live.
@@ -4704,10 +4744,19 @@ home-library-unread = { $count ->
    *[other] { $count } entries can’t be read
 }
 home-library-checked-never = Not checked yet
-home-library-checked-today = Checked today
-home-library-checked-days = { $count ->
-    [one] Checked yesterday
-   *[other] Checked { $count } days ago
+home-library-checked-today = { $part ->
+    [0] Checked today
+   *[other] Partly checked today
+}
+home-library-checked-days = { $part ->
+    [0] { $count ->
+        [one] Checked yesterday
+       *[other] Checked { $count } days ago
+    }
+   *[other] { $count ->
+        [one] Partly checked yesterday
+       *[other] Partly checked { $count } days ago
+    }
 }
 
 ## PDF previews
@@ -4835,6 +4884,7 @@ preview-page-duplicate = { " · " }also PDF page { $page }
 preview-page-pdf-label = From the PDF’s page labels
 preview-page-confirmed-label = From a printed page you confirmed
 preview-error-no-pdf = No PDF for this reference
+preview-error-no-reference = This reference isn’t in your library
 preview-error-missing = Can’t find this PDF
 preview-error-cloud = This PDF isn’t on this computer
 preview-error-password = This PDF is password-protected
@@ -4870,6 +4920,7 @@ home-pdf-detached = { $file } is no longer attached.
 home-pdf-attached-already = { $file } is attached already.
 home-local-undo = Undo { $action }
 home-local-undo-file = Undo Change to { $file }
+home-change-undone = Change to { $file } undone.
 # A merge stopped halfway and can't be put back. This ends it and changes nothing.
 home-let-go = Keep Files as They Are for { $file }
 home-let-go-done = Ibis left the files as they are. Check that the citations in your text match your list.

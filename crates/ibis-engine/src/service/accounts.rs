@@ -1,6 +1,6 @@
 //! Native identities and account controls. Secrets never enter a settings snapshot.
 use crate::Engine;
-use ibis_core::contract::settings::SettingsEntryPurpose as Purpose;
+use ibis_core::contract::settings::SettingsAccount as Purpose;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_os::secrets::{self, Account, SecretError};
 

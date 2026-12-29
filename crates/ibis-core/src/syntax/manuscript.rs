@@ -292,9 +292,9 @@ fn read(
             }
         }
         TextKind::Latex => {
-            if let Some(masked) = mask_latex(text, &mut work, None) {
-                latex(&masked, &mut work, &mut places, &mut out, &mut keys);
-                left_marks(&masked, &[], &mut work, &mut out);
+            if let Some(tex) = Tex::read(text, &mut work) {
+                latex(&tex, &mut work, &mut places, &mut out, &mut keys);
+                left_marks(&tex.text, &[], &mut work, &mut out);
             }
         }
         TextKind::Typst => typst_text(text, &mut work, &mut places, &mut out, &mut keys, labels),
@@ -338,6 +338,17 @@ pub fn left_mark_at(text: &str, place: Place) -> Option<(Range<usize>, &str)> {
     let start = Places::new(text).offset(place)?;
     let (length, words) = left_mark(&text[start..])?;
     Some((start..start + length, words))
+}
+
+/// The marks in a line of plain text, such as a paragraph of a Writer document.
+pub fn left_marks_in(line: &str) -> Vec<(Range<usize>, &str)> {
+    let mut found: Vec<(Range<usize>, &str)> = Vec::new();
+    for (start, _) in line.match_indices('[') {
+        if let Some((length, words)) = left_mark(&line[start..]) {
+            found.push((start..start + length, words));
+        }
+    }
+    found
 }
 
 /// The marks in `masked`, outside `code`.
@@ -841,30 +852,18 @@ pub fn bibliography_label(raw: &str) -> String {
 /// Bibliography names, or the first line of a declaration we cannot read.
 pub fn latex_bibliography(text: &str) -> Vec<Result<String, String>> {
     let mut work = Work::new(text.len().max(marker::MAX_MARKER_BYTES), &|| false);
-    let mut joins = Vec::new();
-    let active = mask_latex(text, &mut work, Some(&mut joins)).unwrap_or_default();
     let mut names = Vec::new();
-    let mut rest = active.as_str();
-    while let Some((_, command)) = rest.split_once('\\') {
-        rest = command;
-        if let Some(after) = command.strip_prefix('\\') {
-            rest = after;
+    let Some(tex) = Tex::read(text, &mut work) else {
+        return names;
+    };
+    let mut done = 0;
+    for &start in &tex.commands {
+        let name = tex.name(start);
+        if start < done || !matches!(name, "addbibresource" | "bibliography") {
             continue;
         }
-        let Some(after) = command
-            .strip_prefix("addbibresource")
-            .or_else(|| command.strip_prefix("bibliography"))
-        else {
-            continue;
-        };
-        rest = after.trim_start();
-        // Report the original line even if TeX joined it to the next.
-        let unread = || {
-            let start = active.len() - command.len() - 1;
-            let before = joins.partition_point(|&(at, _)| at <= start);
-            let skipped = joins[..before].last().map_or(0, |&(_, skipped)| skipped);
-            Err(bibliography_label(&text[start + skipped..]))
-        };
+        let mut rest = tex.text[start + 1 + name.len()..].trim_start();
+        let unread = || Err(bibliography_label(&text[start..]));
         let options = optional(&mut rest, '[', ']', &mut work);
         if options == Some(None) {
             names.push(unread());
@@ -878,19 +877,22 @@ pub fn latex_bibliography(text: &str) -> Vec<Result<String, String>> {
             })
         });
         let Some(body) = rest.trim_start().strip_prefix('{') else {
-            if !after.starts_with(char::is_alphabetic) && rest.trim_start().starts_with('\\') {
+            if rest.trim_start().starts_with('\\') {
                 names.push(unread());
             }
             continue;
         };
         let (argument, next) = group(body, '{', '}', false, &mut work);
-        rest = next;
+        done = tex.text.len() - next.len();
+        let unclear = |name: &str| name.is_empty() || name.contains(['\\', '{', '}']) || name.contains("://");
+        let start_of_body = tex.text.len() - body.len();
+        let joined = without_comments(&text[start_of_body..start_of_body + argument.len()]);
         if remote || argument.len() == body.len() {
             names.push(unread());
-        } else if command.starts_with("bibliography") {
-            names.extend(argument.split(',').map(|name| {
+        } else if name == "bibliography" {
+            names.extend(joined.split(',').map(|name| {
                 let name = name.trim();
-                if name.contains(['\\', '{', '}']) || name.contains("://") || name.is_empty() {
+                if unclear(name) {
                     unread()
                 } else if name.ends_with(".bib") {
                     Ok(name.to_owned())
@@ -898,13 +900,31 @@ pub fn latex_bibliography(text: &str) -> Vec<Result<String, String>> {
                     Ok(format!("{name}.bib"))
                 }
             }));
-        } else if argument.contains(['\\', '{', '}']) || argument.contains("://") || argument.trim().is_empty() {
+        } else if unclear(joined.trim()) {
             names.push(unread());
         } else {
-            names.push(Ok(argument.trim().to_owned()));
+            names.push(Ok(joined.trim().to_owned()));
         }
     }
     names
+}
+
+/// TeX drops a comment with its line break and the next line's indentation, so a name
+/// can go on after one.
+fn without_comments(raw: &str) -> String {
+    let mut out = String::new();
+    let mut commented = false;
+    for line in raw.split_inclusive('\n') {
+        let line = if commented {
+            line.trim_start_matches([' ', '\t'])
+        } else {
+            line
+        };
+        let kept = line.split('%').next().unwrap_or_default();
+        commented = kept.len() < line.len();
+        out.push_str(kept);
+    }
+    out
 }
 
 fn tex_argument<'a>(mut rest: &'a str, work: &mut Work<'_>) -> Option<&'a str> {
@@ -976,83 +996,92 @@ fn tex_group(rest: &str, close: char, work: &mut Work<'_>) -> Option<usize> {
     None
 }
 
-fn mask_latex(text: &str, work: &mut Work<'_>, mut joins: Option<&mut Vec<(usize, usize)>>) -> Option<String> {
-    let mut joined = Vec::new();
-    let mut from = 0;
-    let mut bytes = text.as_bytes().to_vec();
-    let mut at = 0;
-    while at < text.len() {
-        let Some(offset) = work.find(&text[at..], |c| c == '%' || c == '\\') else {
-            break;
-        };
-        let i = at + offset;
-        if text.as_bytes()[i] == b'%' {
-            let end = text[i..].find('\n').map_or(text.len(), |n| i + n);
-            work.spend(end - i);
-            if let Some(joins) = &mut joins {
-                // TeX drops the commented newline and the next line's indentation.
-                joined.extend_from_slice(&bytes[from..i]);
-                let next = text[end..].strip_prefix('\n').unwrap_or("");
-                from = text.len() - next.trim_start_matches([' ', '\t']).len();
-                joins.push((joined.len(), from - joined.len()));
-            } else {
+/// LaTeX read once: what is no text is blanked, so every offset stays the same, and
+/// what is a command is decided here for everyone who looks for one.
+struct Tex {
+    text: String,
+    /// Where each command's backslash is.
+    commands: Vec<usize>,
+}
+
+impl Tex {
+    /// The name of the command at `start`.
+    fn name(&self, start: usize) -> &str {
+        let rest = &self.text[start + 1..];
+        &rest[..rest.bytes().take_while(u8::is_ascii_alphabetic).count()]
+    }
+
+    fn read(text: &str, work: &mut Work<'_>) -> Option<Self> {
+        let mut commands = Vec::new();
+        let mut bytes = text.as_bytes().to_vec();
+        let mut at = 0;
+        while at < text.len() {
+            let Some(offset) = work.find(&text[at..], |c| c == '%' || c == '\\') else {
+                break;
+            };
+            let i = at + offset;
+            if text.as_bytes()[i] == b'%' {
+                let end = text[i..].find('\n').map_or(text.len(), |n| i + n);
+                work.spend(end - i);
                 blank(&mut bytes, i..end);
+                at = end;
+                continue;
             }
-            at = end;
-            continue;
-        }
-        let rest = &text[i + 1..];
-        if let Some(argument) = rest.strip_prefix("begin")
-            && let Some(after) = tex_argument(argument, work)
-            && let Some(end) = after.bytes().take(16).position(|byte| byte == b'}')
-            && let name = &after[..end]
-            && VERBATIM.contains(&name)
-        {
-            let close = format!("{{{name}}}");
-            let mut end = text.len();
-            let mut tail = after;
-            while let Some(at) = work.find_str(tail, "\\end") {
-                tail = work.trim_start(&tail[at + 4..]);
-                if let Some(next) = tail.strip_prefix(&close) {
-                    end = text.len() - next.len();
-                    break;
+            let rest = &text[i + 1..];
+            if let Some(argument) = rest.strip_prefix("begin")
+                && let Some(after) = tex_argument(argument, work)
+                && let Some(end) = after.bytes().take(16).position(|byte| byte == b'}')
+                && let name = &after[..end]
+                && VERBATIM.contains(&name)
+            {
+                let close = format!("{{{name}}}");
+                let mut end = text.len();
+                let mut tail = after;
+                while let Some(at) = work.find_str(tail, "\\end") {
+                    tail = work.trim_start(&tail[at + 4..]);
+                    if let Some(next) = tail.strip_prefix(&close) {
+                        end = text.len() - next.len();
+                        break;
+                    }
                 }
+                blank(&mut bytes, i..end);
+                at = end;
+            } else if let Some(after) = rest.strip_prefix("verb")
+                && let Some(delimiter) = after.strip_prefix('*').unwrap_or(after).chars().next()
+                && !delimiter.is_alphabetic()
+                && !delimiter.is_whitespace()
+            {
+                let body = i + 1 + 4 + usize::from(after.starts_with('*')) + delimiter.len_utf8();
+                let end = text[body..].find([delimiter, '\n']).map_or(text.len(), |close| {
+                    body + close + text[body + close..].chars().next().map_or(0, char::len_utf8)
+                });
+                work.spend(end - i);
+                blank(&mut bytes, i..end);
+                at = end;
+            } else if rest
+                .strip_prefix("end")
+                .is_some_and(|after| after.trim_start_matches([' ', '\t']).starts_with("{document}"))
+            {
+                let len = bytes.len();
+                blank(&mut bytes, i..len);
+                break;
+            } else if let Some(end) = tex_address(rest, work) {
+                blank(&mut bytes, i..i + 1 + end);
+                at = i + 1 + end;
+            } else {
+                // An escaped character, `\%` included, is literal text.
+                if rest.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                    commands.push(i);
+                }
+                at = i + 1 + rest.chars().next().map_or(0, char::len_utf8);
             }
-            blank(&mut bytes, i..end);
-            at = end;
-        } else if let Some(after) = rest.strip_prefix("verb")
-            && let Some(delimiter) = after.strip_prefix('*').unwrap_or(after).chars().next()
-            && !delimiter.is_alphabetic()
-            && !delimiter.is_whitespace()
-        {
-            let body = i + 1 + 4 + usize::from(after.starts_with('*')) + delimiter.len_utf8();
-            let end = text[body..].find([delimiter, '\n']).map_or(text.len(), |close| {
-                body + close + text[body + close..].chars().next().map_or(0, char::len_utf8)
-            });
-            work.spend(end - i);
-            blank(&mut bytes, i..end);
-            at = end;
-        } else if rest
-            .strip_prefix("end")
-            .is_some_and(|after| after.trim_start_matches([' ', '\t']).starts_with("{document}"))
-        {
-            let len = bytes.len();
-            blank(&mut bytes, i..len);
-            break;
-        } else if let Some(end) = tex_address(rest, work) {
-            blank(&mut bytes, i..i + 1 + end);
-            at = i + 1 + end;
-        } else {
-            // An escaped character, `\%` included, is literal text.
-            at = i + 1 + rest.chars().next().map_or(0, char::len_utf8);
         }
+        work.check().ok()?;
+        Some(Tex {
+            text: into_text(bytes),
+            commands,
+        })
     }
-    work.check().ok()?;
-    if from != 0 {
-        joined.extend_from_slice(&bytes[from..]);
-        bytes = joined;
-    }
-    Some(into_text(bytes))
 }
 
 /// Commands that take one `{keys}` argument after up to two `[notes]`.
@@ -1140,12 +1169,14 @@ fn optional<'a>(rest: &mut &'a str, open: char, close: char, work: &mut Work<'_>
     Some((body.len() < after.len()).then_some(body))
 }
 
-fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Manuscript, written: &mut Vec<Written>) {
+fn latex(tex: &Tex, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Manuscript, written: &mut Vec<Written>) {
+    let text = tex.text.as_str();
     let mut at = 0;
-    while let Some(offset) = work.find(&text[at..], |c| c == '\\') {
-        let start = at + offset;
-        let name_len = text[start + 1..].bytes().take_while(u8::is_ascii_alphabetic).count();
-        let name = &text[start + 1..start + 1 + name_len];
+    for &start in &tex.commands {
+        if start < at {
+            continue;
+        }
+        let name = tex.name(start);
         let multi = TEX_MULTI.contains(&name);
         let volume = TEX_VOLUME.contains(&name);
         // These commands can change the search directory or execute another file.
@@ -1163,14 +1194,11 @@ fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Man
             out.unresolved_includes = true;
         }
         let include = TEX_INCLUDE.contains(&name);
-        if name_len == 0 || !(multi || volume || include || TEX_SINGLE.contains(&name)) {
-            // An escaped character can be in any script.
-            let escaped = text[start + 1..].chars().next().map_or(0, char::len_utf8);
-            at = start + 1 + name_len.max(escaped);
+        if !(multi || volume || include || TEX_SINGLE.contains(&name)) {
             continue;
         }
         if include {
-            let mut rest = &text[start + 1 + name_len..];
+            let mut rest = &text[start + 1 + name.len()..];
             let after = work.trim_start(rest);
             let path = if let Some(open) = after.strip_prefix('{') {
                 let (body, next) = group(open, '{', '}', false, work);
@@ -1202,7 +1230,7 @@ fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Man
             at = text.len() - rest.len();
             continue;
         }
-        let mut rest = &text[start + 1 + name_len..];
+        let mut rest = &text[start + 1 + name.len()..];
         rest = rest.strip_prefix('*').unwrap_or(rest);
         // Each key, with the locator its group's postnote gives when the
         // group holds that key alone: `\cite[p.~12]{key}`.

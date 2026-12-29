@@ -128,6 +128,20 @@ public sealed partial class SettingsWindow
                         // A private engine keeps its own last citation. Clear it on the picker's connection.
                         Rows.ClearCitationHistory(history);
                         return;
+                    case SettingsDetailActionPickFile { Picker: var picker }:
+                        string? file = picker.Kind == SettingsFileKind.Folder
+                            ? LibraryFilePicker.PickFolder(this, picker.Button)
+                            : LibraryFilePicker.Pick(this, [.. picker.Extensions], null, save: picker.Kind == SettingsFileKind.Save,
+                                name: picker.Name, button: picker.Button);
+                        if (file is null)
+                            return;
+                        if (picker.Entry is not { } entry)
+                        {
+                            ShowDetail(new SettingsDetailTargetImportPreflight(file));
+                            return;
+                        }
+                        action = new SettingsDetailActionChange(new SettingsChangeRequestEnter(entry, file), false);
+                        break;
                     case SettingsDetailActionInstallUserPath install:
                         AddUserPath(install.Directory);
                         await Load(notice: Text("settings-tool-path-installed"));
@@ -152,61 +166,6 @@ public sealed partial class SettingsWindow
                     case SettingsDetailActionAgent agent:
                         var reply = await engine.SettingsAiChangeAsync(agent.Request, CancellationToken.None);
                         await Load(notice: reply.Outcome);
-                        break;
-                    case SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.BackupFolder }:
-                        if (LibraryFilePicker.PickFolder(this, Text("settings-choose")) is { } folder)
-                        {
-                            var chosen = await engine.SettingsChangeAsync(new SettingsChangeRequestSetBackupFolder(folder), CancellationToken.None);
-                            confirmSaved(chosen);
-                            await Load(notice: chosen.Notice);
-                        }
-                        break;
-                    case SettingsDetailActionPickProjectFile project:
-                        if (LibraryFilePicker.Pick(this, ["bib"], null, save: false, button: Text("settings-choose")) is { } bibliography)
-                        {
-                            var chosenFile = await engine.SettingsChangeAsync(new SettingsChangeRequestSetProjectFile(project.Name, bibliography), CancellationToken.None);
-                            confirmSaved(chosenFile);
-                            await Load(notice: chosenFile.Notice);
-                        }
-                        break;
-                    case SettingsDetailActionPickFile picker:
-                        bool kept = picker.Purpose == SettingsFilePurpose.KeptBib;
-                        bool importing = picker.Purpose != SettingsFilePurpose.ExportSettings && !kept;
-                        bool style = picker.Purpose == SettingsFilePurpose.ImportStyle;
-                        bool preflight = picker.Purpose == SettingsFilePurpose.ImportPreflight;
-                        string[] extensions = kept || preflight
-                            ? (kept ? ["bib"] : ["bib", "bibtex", "biblatex", "ris", "xml"])
-                            : [style ? "csl" : "json"];
-                        string? name = kept ? "Library.bib" : importing ? null : $"ibis-settings-{DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}.json";
-                        if (LibraryFilePicker.Pick(this, extensions, null, save: !importing, name: name,
-                            button: Text(kept ? "settings-kept-bib-choose" : preflight ? "import-preflight-choose" :
-                                style ? "settings-custom-style-load" :
-                                importing ? "settings-import-button" : "settings-export-button")) is { } file)
-                        {
-                            if (kept)
-                            {
-                                confirmSaved(await engine.SettingsChangeAsync(new SettingsChangeRequestKeepBib(file), CancellationToken.None));
-                                await Load();
-                            }
-                            else if (preflight)
-                            {
-                                ShowDetail(new SettingsDetailTargetImportPreflight(file));
-                            }
-                            else if (style)
-                            {
-                                confirmSaved(await engine.SettingsChangeAsync(new SettingsChangeRequestImportStyle(file), CancellationToken.None));
-                                await Load();
-                            }
-                            else
-                            {
-                                var backup = importing
-                            ? await engine.SettingsImportAsync(new(file), CancellationToken.None)
-                            : await engine.SettingsExportAsync(new(file), CancellationToken.None);
-                                if (importing)
-                                    confirmSaved(await engine.SettingsReadAsync(new SettingsReadRequestRead(), CancellationToken.None));
-                                await Load(notice: backup.Message);
-                            }
-                        }
                         break;
                 }
             }
@@ -306,17 +265,11 @@ public sealed partial class SettingsWindow
                     AutomationProperties.SetName(select, row.Label);
                     controls.Children.Add(select);
                     break;
-                case SettingsDetailControlSecretEntry entry:
-                    controls.Children.Add(Entry(entry, row.Label, perform));
-                    break;
-                case SettingsDetailControlUniversityDomain domain:
-                    controls.Children.Add(TextEntry(domain.Label, row.Label, "", domain.Placeholder, text =>
-                        perform(new SettingsDetailActionChange(new SettingsChangeRequestSetUniversityDomain(text), false))));
-                    break;
-                case SettingsDetailControlProjectName project:
-                    controls.Children.Add(TextEntry(project.Label, row.Label, project.Name, "", text => perform(
-                        new SettingsDetailActionChange(new SettingsChangeRequestNameProject(text, project.Existing),
-                            project.Existing is not null))));
+                case SettingsDetailControlText text:
+                    Task Send(string typed) => perform(new SettingsDetailActionChange(
+                        new SettingsChangeRequestEnter(text.Entry, typed), text.ReturnToParent));
+                    controls.Children.Add(text.Typed == SettingsTextKind.Secret ? Entry(text, row.Label, Send)
+                        : TextEntry(text.Label, row.Label, text.Value, text.Placeholder, text.Typed, Send));
                     break;
             }
         }
@@ -325,7 +278,7 @@ public sealed partial class SettingsWindow
         return card;
     }
 
-    private static StackPanel Entry(SettingsDetailControlSecretEntry entry, string label, Func<SettingsDetailAction, Task> perform)
+    private static StackPanel Entry(SettingsDetailControlText entry, string label, Func<string, Task> submit)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
         var button = new Button { Content = entry.Label, IsEnabled = false };
@@ -353,16 +306,17 @@ public sealed partial class SettingsWindow
             if (text.Length == 0)
                 return;
             field.Password = "";
-            await perform(new SettingsDetailActionChange(new SettingsChangeRequestEnter(entry.Purpose, text), false));
+            await submit(text);
         }
     }
 
-    private static StackPanel TextEntry(string title, string label, string name, string placeholder, Func<string, Task> submit)
+    private static StackPanel TextEntry(string title, string label, string name, string placeholder,
+        SettingsTextKind typing, Func<string, Task> submit)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
         var button = new Button { Content = title, IsEnabled = false };
         AutomationProperties.SetName(button, $"{title} · {label}");
-        var field = new TextBox { Text = name, PlaceholderText = placeholder, MinWidth = 240 };
+        var field = new TextBox { Text = name, PlaceholderText = placeholder, MinWidth = 240, InputScope = SettingsRows.Keys(typing) };
         AutomationProperties.SetName(field, label);
         field.TextChanged += (_, _) => button.IsEnabled = field.Text.Trim() is { Length: > 0 } typed && typed != name;
         field.KeyDown += async (_, e) =>

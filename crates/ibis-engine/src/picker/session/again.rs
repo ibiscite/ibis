@@ -69,7 +69,7 @@ impl PickerSession {
     }
 
     pub(in crate::picker) fn repeating(&self) -> bool {
-        self.marked_again().is_some() || self.added.iter().any(|entry| entry.origin.repeat.is_some())
+        self.marked_again().is_some() || self.draft.added.iter().any(|entry| entry.origin.repeat.is_some())
     }
 
     pub(in crate::picker) fn forget_cited(&mut self, engine: &Engine) -> Option<PickerState> {
@@ -82,8 +82,8 @@ impl PickerSession {
         if !self.opening.ready() {
             return withdrawn.then(|| self.state(engine));
         }
-        self.added.retain(|entry| entry.origin.repeat.is_none());
-        self.missing.retain(|entry| entry.kept.origin.repeat.is_none());
+        self.draft.added.retain(|entry| entry.origin.repeat.is_none());
+        self.draft.missing.retain(|entry| entry.kept.origin.repeat.is_none());
         self.undo = None;
         self.redo = None;
         if let Some(waiting) = &mut self.waiting {
@@ -249,7 +249,8 @@ impl PickerSession {
 
     /// The order the citation being made keeps.
     pub(super) fn pending_order(&self) -> bool {
-        self.marked_again().map_or(self.keep_order, |again| again.keep_order)
+        self.marked_again()
+            .map_or(self.draft.keep_order, |again| again.keep_order)
     }
 }
 

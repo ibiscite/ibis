@@ -57,102 +57,69 @@ pub(super) enum Step {
     Done(Box<Execution>),
 }
 
-/// A method's arguments, or none when it has no command of its own.
-pub(super) fn declare(method: Method, subcommand: Command) -> Option<Command> {
-    Some(match method {
-        Method::Records
-        | Method::Fields
-        | Method::Placement
-        | Method::Clues
-        | Method::Typed
-        | Method::Choices
-        | Method::Ability
-        | Method::ExportBib
-        | Method::RetractionCheck
-        | Method::DeadLinkCheck
-        | Method::OpenAccess
-        | Method::CheckIdentifiers
-        | Method::SuggestNames => return None,
-        Method::Libraries => styles::declare_libraries(subcommand),
-        Method::Search => search::declare_search(method, subcommand),
-        Method::Show | Method::ZoteroLink => show::declare_show(method, subcommand),
-        Method::Cite => cite::declare_cite(subcommand),
-        Method::Project => documents::declare_project(subcommand),
-        Method::Bib => bib::declare_bib(subcommand),
-        Method::Check => documents::declare_check(method, subcommand),
-        Method::Verify => documents::declare_verify(method, subcommand),
-        Method::ImportPreflight => documents::declare_import_preflight(subcommand),
-        Method::Authorities => documents::declare_authorities(subcommand),
-        Method::Trials => documents::declare_trials(subcommand),
-        Method::NewWorks => online::declare_new_works(method, subcommand),
-        Method::GrantReport => online::declare_grant_report(method, subcommand),
-        Method::Format => documents::declare_format(subcommand),
-        Method::CorrectPages => documents::declare_correct_pages(subcommand),
-        Method::ReferenceSet => documents::declare_reference_set(subcommand),
-        Method::Entry => reading::declare_entry(subcommand),
-        Method::Outline | Method::IndexPdfs => reading::declare_outline(subcommand),
-        Method::IndexStatus => subcommand,
-        Method::Highlights => reading::declare_highlights(method, subcommand),
-        Method::Read => reading::declare_read(method, subcommand),
-        Method::FindIn => reading::declare_find_in(subcommand),
-        Method::Quote => reading::declare_quote(method, subcommand),
-        Method::PageImage => reading::declare_page_image(method, subcommand),
-        Method::Share => share::declare_share(subcommand),
-        Method::Lookup => online::declare_lookup(method, subcommand),
-        Method::ArchiveLink => online::declare_archive_link(method, subcommand),
-        Method::AddLookup => online::declare_add_lookup(subcommand),
-        Method::UndoLookup => online::declare_undo_lookup(subcommand),
-        Method::Styles => styles::declare_styles(method, subcommand),
-        Method::Outputs => styles::declare_outputs(subcommand),
-        Method::Schema => developer::declare_schema(subcommand),
-        Method::Call => developer::declare_call(subcommand),
-    })
-}
+type Declare = fn(Method, Command) -> Command;
+type Take<R> = fn(Run<'_, R>) -> Result<Step, Failure>;
 
-pub(super) fn run<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
-    let args = run.args;
-    match run.method {
+/// Every method once: its arguments, or none when it has no command of its
+/// own, beside what makes a request of them.
+fn row<R: BufRead>(method: Method) -> (Option<Declare>, Take<R>) {
+    let command = |declare: Declare, take: Take<R>| (Some(declare), take);
+    let hidden = |take: Take<R>| (None, take);
+    let bare: Declare = |_, subcommand| subcommand;
+    match method {
         Method::Records | Method::Fields | Method::Placement | Method::Clues | Method::Typed | Method::Choices => {
-            Err(EngineError::new(ErrorCode::Usage).into())
+            hidden(|_| Err(EngineError::new(ErrorCode::Usage).into()))
         }
-        Method::Libraries => Ok(Step::Ask(json!({"action":"list"}))),
-        Method::Search => search::search(run),
-        Method::Show | Method::ZoteroLink => show::show(run),
-        Method::Cite if args.get_flag("request") => cite::cite_request(run),
-        Method::Cite if args.get_flag("records") => cite::cite_records(run),
-        Method::Cite => cite::cite(run),
-        Method::Project => documents::project(run),
-        Method::Bib => bib::bib(run),
-        Method::Check => documents::check(run),
-        Method::Verify => documents::verify(run),
-        Method::ImportPreflight => documents::import_preflight(run),
-        Method::Authorities => documents::authorities(run),
-        Method::Trials => documents::trials(run),
-        Method::NewWorks => online::new_works(run),
-        Method::GrantReport => online::grant_report(run),
-        Method::Format => documents::format(run),
-        Method::CorrectPages => documents::correct_pages(run),
-        Method::ReferenceSet => documents::reference_set(run),
-        Method::Entry => reading::entry(run),
-        Method::Outline | Method::IndexPdfs | Method::Highlights => reading::outline(run),
-        Method::Share => share::share(run),
-        Method::ExportBib => bib::export_bib(run),
-        Method::Read | Method::FindIn => reading::read(run),
-        Method::Quote => reading::quote(run),
-        Method::PageImage => reading::page_image(run),
-        Method::Lookup => online::lookup(run),
+        Method::Ability => hidden(|run| Ok(Step::Ask(json!({"id": run.command})))),
+        Method::ExportBib => hidden(bib::export_bib),
         Method::RetractionCheck
         | Method::DeadLinkCheck
         | Method::OpenAccess
         | Method::CheckIdentifiers
-        | Method::SuggestNames => documents::retraction_check(run),
-        Method::ArchiveLink => online::archive_link(run),
-        Method::AddLookup => online::add_lookup(run),
-        Method::UndoLookup => online::undo_lookup(run),
-        Method::Styles => styles::styles(run),
-        Method::Outputs | Method::IndexStatus => Ok(Step::Ask(json!({}))),
-        Method::Ability => Ok(Step::Ask(json!({"id": run.command}))),
-        Method::Schema => developer::schema(run),
-        Method::Call => developer::call(run),
+        | Method::SuggestNames => hidden(documents::retraction_check),
+        Method::Libraries => command(styles::declare_libraries, |_| Ok(Step::Ask(json!({"action":"list"})))),
+        Method::Search => command(search::declare_search, search::search),
+        Method::Show | Method::ZoteroLink => command(show::declare_show, show::show),
+        Method::Cite => command(cite::declare_cite, cite::cite),
+        Method::Project => command(documents::declare_project, documents::project),
+        Method::Bib => command(bib::declare_bib, bib::bib),
+        Method::Check => command(documents::declare_check, documents::check),
+        Method::Verify => command(documents::declare_verify, documents::verify),
+        Method::ImportPreflight => command(documents::declare_import_preflight, documents::import_preflight),
+        Method::Authorities => command(documents::declare_authorities, documents::authorities),
+        Method::Trials => command(documents::declare_trials, documents::trials),
+        Method::NewWorks => command(online::declare_new_works, online::new_works),
+        Method::GrantReport => command(online::declare_grant_report, online::grant_report),
+        Method::Format => command(documents::declare_format, documents::format),
+        Method::CorrectPages => command(documents::declare_correct_pages, documents::correct_pages),
+        Method::ReferenceSet => command(documents::declare_reference_set, documents::reference_set),
+        Method::Entry => command(reading::declare_entry, reading::entry),
+        Method::Outline | Method::IndexPdfs => command(reading::declare_outline, reading::outline),
+        Method::IndexStatus => command(bare, |_| Ok(Step::Ask(json!({})))),
+        Method::Highlights => command(reading::declare_highlights, reading::outline),
+        Method::Read => command(reading::declare_read, reading::read),
+        Method::FindIn => command(reading::declare_find_in, reading::read),
+        Method::Quote => command(reading::declare_quote, reading::quote),
+        Method::PageImage => command(reading::declare_page_image, reading::page_image),
+        Method::Share => command(share::declare_share, share::share),
+        Method::Upload => command(share::declare_upload, share::upload),
+        Method::Lookup => command(online::declare_lookup, online::lookup),
+        Method::ArchiveLink => command(online::declare_archive_link, online::archive_link),
+        Method::AddLookup => command(online::declare_add_lookup, online::add_lookup),
+        Method::UndoLookup => command(online::declare_undo_lookup, online::undo_lookup),
+        Method::Styles => command(styles::declare_styles, styles::styles),
+        Method::Outputs => command(styles::declare_outputs, |_| Ok(Step::Ask(json!({})))),
+        Method::Schema => command(developer::declare_schema, developer::schema),
+        Method::Call => command(developer::declare_call, developer::call),
     }
+}
+
+pub(super) fn declare(method: Method, subcommand: Command) -> Option<Command> {
+    row::<std::io::Empty>(method)
+        .0
+        .map(|declare| declare(method, subcommand))
+}
+
+pub(super) fn run<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
+    row(run.method).1(run)
 }

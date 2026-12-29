@@ -252,11 +252,10 @@ impl Text {
         let Some(before) = before else {
             return self.remove();
         };
-        let staged = AtomicFile::new(&self.path, before.as_bytes())
-            .and_then(AtomicFile::stored)
-            .map_err(|_| WriteProblem::NotWritten)?;
+        let next = print(before);
+        let staged = staged(&self.path, before.as_bytes(), &self.after, &next)?;
         bib::check_same(&self.target(), &self.after, &Cancellation::default())?;
-        replace(&self.path, staged, &self.after, &print(before))
+        replace(&self.path, staged, &self.after, &next)
     }
 
     /// Remove the file the change created, only while it is that very file.
@@ -772,6 +771,13 @@ fn stage(
     change: &mut Change,
     cancel: &Cancellation,
 ) -> Result<Vec<Ready>, WriteError> {
+    for edit in &edits {
+        if edit.before.as_ref().is_some_and(|before| before != &edit.after)
+            && ibis_os::atomic_file::has_other_name(&edit.target.path).map_err(|_| WriteProblem::Unreadable)?
+        {
+            return Err(WriteProblem::HardLink.into());
+        }
+    }
     let mut seen = BTreeSet::new();
     let mut ready = Vec::new();
     for Edit { target, before, after } in edits {
@@ -787,19 +793,27 @@ fn stage(
             change.relies.push((target.resolved, print(&after)));
             continue;
         }
-        let staged = AtomicFile::new(&target.path, after.as_bytes())
-            .and_then(AtomicFile::stored)
-            .map_err(|_| WriteProblem::NotWritten)?;
+        let next = print(&after);
+        let previous = before.as_deref().map(print);
+        let staged = if let Some(previous) = &previous {
+            settle_beside(store, &target.path)?;
+            staged(&target.path, after.as_bytes(), previous, &next)?
+        } else {
+            AtomicFile::new(&target.path, after.as_bytes())
+                .and_then(AtomicFile::stored)
+                .map_err(|_| WriteProblem::NotWritten)?
+        };
         let kept = before
             .as_ref()
-            .map(|before| Ok::<_, WriteError>((store.back_up(&target, before)?, print(before))));
+            .zip(previous)
+            .map(|(before, print)| Ok::<_, WriteError>((store.back_up(&target, before)?, print)));
         change.texts.push(Text {
             path: target.resolved.clone(),
             before: kept.transpose()?,
-            after: print(&after),
+            after: next.clone(),
             file: identity(&target.resolved),
         });
-        ready.push((target, before, print(&after), staged));
+        ready.push((target, before, next, staged));
     }
     Ok(ready)
 }
@@ -816,6 +830,19 @@ fn publish((target, before, after, staged): Ready, cancel: &Cancellation) -> Res
     replace(&target.path, staged, &print(&before), &after)
 }
 
+/// `text`, on the disk already, to [`replace`] the file at `path`. A stop
+/// before that leaves a record for [`settle_beside`].
+pub(crate) fn staged(
+    path: &Path,
+    text: &[u8],
+    before: &Fingerprint,
+    after: &Fingerprint,
+) -> Result<StoredFile, WriteError> {
+    let aside = aside(path, before, after).ok_or(WriteProblem::NotWritten)?;
+    let staged = AtomicFile::editing(path, text, &aside).and_then(AtomicFile::stored);
+    Ok(staged.map_err(|_| WriteProblem::NotWritten)?)
+}
+
 /// Replace the file at `path` that holds `before` with `after`, and never
 /// another program's save.
 pub(crate) fn replace(
@@ -824,6 +851,9 @@ pub(crate) fn replace(
     before: &Fingerprint,
     after: &Fingerprint,
 ) -> Result<(), WriteError> {
+    if ibis_os::atomic_file::has_other_name(path).map_err(|_| WriteProblem::Unreadable)? {
+        return Err(WriteProblem::HardLink.into());
+    }
     let aside = aside(path, before, after).ok_or(WriteProblem::NotWritten)?;
     let holds = |file: &Path, text: &Fingerprint| bib::read(file).is_ok_and(|now| print(&now) == *text);
     let (seen, ours) = (|file: &Path| holds(file, before), |file: &Path| holds(file, after));
@@ -864,6 +894,7 @@ fn asides(path: &Path) -> Option<String> {
 /// Put away what a stop left beside `path`, and tell the person of a save that
 /// someone else made in that moment. For a writer, before it looks at the file.
 pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteError> {
+    use ibis_os::atomic_file::{WRITING, settle_writing};
     let failed = |_| WriteError::from(WriteProblem::Unreadable);
     let (Some(folder), Some(start)) = (path.parent(), asides(path)) else {
         return Ok(());
@@ -878,6 +909,18 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
             continue;
         };
         let holds = |file: &Path, text: &str| bib::read(file).is_ok_and(|now| short(&print(&now)) == text);
+        let writing = after.split_once(WRITING);
+        let after = writing.map_or(after, |(text, _)| text);
+        if ![before, after]
+            .iter()
+            .all(|s| s.len() == PRINT && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            continue;
+        }
+        if writing.is_some() {
+            settle_writing(&folder.join(name), path, |file| holds(file, after)).map_err(failed)?;
+            continue;
+        }
         let kept = settle_aside(
             &folder.join(name),
             path,

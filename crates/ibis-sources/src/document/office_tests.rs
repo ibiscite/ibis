@@ -718,3 +718,12 @@ fn a_number_that_is_not_the_page_is_left_alone() {
     assert_eq!(plan("(Vale at 12)", "Lamps", "(Vale, p. 12)", false), None);
     assert_eq!(plan("(Vale, p. 12)", "Lamps", "(Vale, p. 12)", true), None);
 }
+
+#[test]
+fn plain_text_keeps_notes_and_text_boxes_beside_the_body() {
+    let note = r#"<text:p>Body<text:note text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>In a note.</text:p></text:note-body></text:note> goes on.</text:p>"#;
+    let found = super::text(&odt(note)).unwrap();
+    assert_eq!(found.paragraphs.len(), 1);
+    assert!(!found.paragraphs[0].text.contains("In a note"));
+    assert_eq!(found.aside, ["In a note."]);
+}

@@ -1,7 +1,7 @@
 //! The online accounts whose tokens this computer's password store keeps for
 //! Ibis. A token goes in and is never shown again.
 use crate::service::accounts::{self, ServiceAccount};
-use ibis_core::contract::settings::SettingsEntryPurpose as Purpose;
+use ibis_core::contract::settings::SettingsAccount as Purpose;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 
 /// Where the token a service gets is kept.

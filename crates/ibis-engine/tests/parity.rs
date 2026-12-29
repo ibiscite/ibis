@@ -187,7 +187,9 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
         "native/windows/IbisPicker/IbisWindow.Browse.cs" => &["LibraryExport", "LibraryStyle"],
         // Font-size specimen, with the actual choice label underneath.
         "native/windows/IbisPicker/SettingsRows.cs" => &["Aa"],
-        "native/windows/IbisPicker/PickerWindow.Peek.cs" => &["Cascadia Mono, Consolas"],
+        "native/windows/IbisPicker/PickerWindow.Peek.cs" | "native/windows/IbisPicker/DemoWindow.cs" => {
+            &["Cascadia Mono, Consolas"]
+        }
         _ => match path.strip_prefix("native/macos/Sources/IbisNative/") {
             Some("App/ReviewState.swift") => &[
                 r"\(count) results below the stationary search field",
@@ -358,10 +360,11 @@ fn shell_literals() -> BTreeSet<String> {
 
 /// Messages whose id is put together while Ibis runs, by the start of the id.
 /// A plugin gets every message under its prefix; the others end in a code.
-const BUILT_IDS: [&str; 16] = [
+const BUILT_IDS: [&str; 17] = [
     "ai-add-",
     "app-project-error-",
     "app-settings-error-",
+    "cli-outline-",
     "google-docs-",
     "intent-",
     "language-name-",

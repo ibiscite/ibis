@@ -78,12 +78,20 @@ public sealed partial class PickerWindow
     {
         item.Command.Match(
             onWelcome: _ => ReopenWelcome(),
-            onDemo: _ => throw new InvalidOperationException("macOS only"),
+            onDemo: _ => OpenDemo(),
             onKeyboardShortcuts: _ => ShowSettingsPage(SettingsPageId.Shortcuts),
             onWhatsNew: link => OpenHelpLink(link.Url),
             onFeedback: feedback => OpenFeedback(feedback.Form, feedback.Fallback),
             onCopyDiagnostics: _ => CopyDiagnosticsFromTray(),
             onAbout: _ => ShowAbout());
+    }
+
+    private DemoHost? demoHost;
+
+    private void OpenDemo()
+    {
+        demoHost ??= new DemoHost(() => OpeningLabel, problem => notificationArea?.Notify(problem));
+        demoHost.Open();
     }
 
     private async void OpenHelpLink(string? link)

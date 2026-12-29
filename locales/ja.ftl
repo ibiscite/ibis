@@ -97,7 +97,6 @@ reason-duplicate-record = リクエストの2つのレコードに同じ IDが�
 reason-rejected-record = リクエストに無効なCSL-JSONレコードが含まれています。Ibisは一部のレコードだけを省くことはせず、引用の作成を中止しました。
 reason-no-attachment-text = 添付ファイルのテキストを読み込めません。Zoteroで索引が作成されていない、添付がリンクである、またはファイルがない、破損している、対応形式でない可能性があります。
 reason-no-pdf-text = このPDFに検索できるテキストがありません。スキャン画像の場合は OCRが必要です。
-reason-pdf-indexing = IbisはこのPDFのテキストを準備中です。PDFの索引の状態を確認し、添付ファイルを開き直してください。
 reason-import-format = BibTeX、RIS、EndNote XMLのファイルを選んでください。
 reason-no-such-pages = 指定ページのテキストがないか、ページの開始位置が不明です。
 reason-quote-not-found = PDFの同じページ内に、この語句と完全に一致する箇所がありませんでした。語句を確認するか、語句を短くしてPDFを検索してください。
@@ -1434,7 +1433,6 @@ home-save-bibliography = 文献リストを保存
 home-citation-style = 引用スタイル
 home-change-selection = 選択を変更
 home-open-with = このアプリで開く…
-home-pack-total = { $summary } · ファイル{ $files }件 · { $bytes }バイト
 home-pack-unresolved = 未解決のため除外した引用 — { $key }
 pack-withheld = パックに個人用のパスが含まれないよう、Ibis は { $reference } の{ $what }を除外しました。
 home-pack-excluded = { $file } から除外 — { $title }
@@ -2739,7 +2737,6 @@ settings-zotero-web-key-line = キーは設定ファイルではなく、この�
 settings-zotero-web-key-saved = このコンピュータに保存済み
 settings-zotero-web-key-none = 未追加
 account-identity = { $name } · キー ID { $id }
-account-uploads = アップロード用アカウント
 account-zenodo = Zenodo（本番）
 account-zenodo-sandbox = Zenodo サンドボックス
 account-gist = GitHub Gist
@@ -2842,8 +2839,6 @@ home-uploaded-gist = ファイル { $files } 件を含むシークレットGist�
 home-upload-draft = { $account } で下書きを作成
 home-upload-gist = シークレット Gist を作成
 home-review-gist = { $account } には以下のテキストファイルを送信します。Gist に PDF は含められません。この Gist は一覧に表示されませんが、リンクを知っている人なら誰でも読めます。
-home-review-draft = { $account } に未公開の下書きを送信します。公開するまでは自分だけが閲覧できます。共有の許可を得たファイルだけを含めてください。
-home-upload-setup = 設定 › ライブラリ › オンラインサービスでトークンを追加してください。
 home-upload-open = サービスで開く
 home-upload-unknown = アップロードを確認できませんでした。再度アップロードする前に、下書きや Gist を確認してください。Ibis は自動で再試行しません。
 home-upload-partial = Zenodo に下書きが作成されましたが、すべてのファイルを確認できませんでした。続行する前に下書きを開いて内容を確認してください。
@@ -2864,15 +2859,23 @@ home-library-kind-zotero = Zoteroライブラリ
 home-library = ライブラリ
 home-library-kind-file = ライブラリファイル
 home-library-checked-never = 未チェック
-home-library-checked-today = 今日チェック済み
+home-library-checked-today = { $part ->
+    [0] 今日チェック済み
+   *[other] 今日一部をチェック済み
+}
 home-library-references = { $count ->
    *[other] 参考文献 { $count } 件
 }
 home-library-unread = { $count ->
    *[other] { $count } 件の項目を読み取れません
 }
-home-library-checked-days = { $count ->
-   *[other] { $count } 日前にチェック済み
+home-library-checked-days = { $part ->
+    [0] { $count ->
+       *[other] { $count } 日前にチェック済み
+    }
+   *[other] { $count ->
+       *[other] { $count } 日前に一部をチェック済み
+    }
 }
 maintenance-repair-title = Ibisを修復しますか？
 maintenance-repair-line = Ibisが次の操作を行います。
@@ -2966,7 +2969,10 @@ home-library-checked = { $changes ->
     [0] 変更の提案はありません
    *[other] 確認する変更は { $changes } 件です
 }。{ $findings ->
-    [0] ほかに問題はありません。
+    [0] { $part ->
+        [0] ほかに問題はありません。
+       *[other] チェックした範囲では、ほかに問題はありません。
+    }
    *[other] ほかに { $findings } 件見つかりました。
 }
 
@@ -3134,7 +3140,6 @@ demo-slide-markdown-line = ショートカットを押し、著者とページ�
 demo-slide-word = Wordで編集できる引用
 demo-slide-word-line = Wordで更新できる引用フィールドと対応する文献リストの項目を挿入します。
 demo-slide-check = 送信前に出典の抜けを発見
-demo-slide-check-line = Mac上で下書きのすべての引用をライブラリと照合します。
 demo-slide-share = 引用した文献を共有
 demo-slide-share-line = 共同作業者が自分のツールで開ける読書リストとライブラリファイルです。
 demo-slide-ai = AIアプリがライブラリに問い合わせ
@@ -3144,7 +3149,6 @@ demo-explain-how-line = Ibisはライブラリを元の場所で読み取り、�
 demo-explain-library = 自分のライブラリ
 demo-explain-library-line = Zotero、BibTeXファイル、CSL JSON
 demo-explain-ibis = Ibis
-demo-explain-ibis-line = Mac上で検索と整形
 demo-explain-editors = 執筆環境
 demo-explain-editors-line = LaTeX、Markdown、Wordなど
 demo-explain-ai = AIアプリがライブラリを照会する仕組み
@@ -3154,7 +3158,6 @@ demo-explain-ai-app-line = MCPツールに接続できるアプリ
 demo-explain-ibis-tools = Ibis
 demo-explain-ibis-tools-line = 検索、引用、検証
 demo-explain-library-local = 自分のライブラリ
-demo-explain-library-local-line = Mac上で読み取り、回答だけをアプリに送信
 demo-explain-word = Wordで引用する2つの方法
 demo-explain-word-line = ピッカーからも、任意で追加できるペインからも、編集可能な引用を挿入できます。
 demo-explain-word-shortcut = ショートカット
@@ -3165,7 +3168,6 @@ demo-explain-fit = Ibisの役割
 demo-explain-fit-line = Ibisは手持ちのライブラリから引用します。新たな保管場所に文献を移す必要はありません。
 demo-explain-fit-library = ライブラリは自分で管理
 demo-explain-fit-library-line = IbisはZotero、BibTeX、CSL JSONを元の場所で読み取ります
-demo-explain-fit-offline = Macでオフライン利用
 demo-explain-fit-offline-line = 検索と整形はオフラインで動作し、アカウントも利用データの送信も不要です
 demo-explain-fit-online = 必要なときだけオンライン
 demo-explain-fit-online-line = 検索、確認、アーカイブ時には指定した識別子またはリンクだけを送信します
@@ -3385,8 +3387,6 @@ cli-outline-too-large = テキストなし：Ibisの読み取り上限を超過
 cli-outline-not-yet = テキストなし：Ibisでまだ読み取れないファイル
 cli-outline-missing = テキストなし：ライブラリが示す場所にファイルなし
 cli-outline-not-local = テキストなし：リンクやオンライン専用など、ローカルの通常ファイルではありません
-cli-outline-cloud-only = テキストなし：オンライン専用です。このコンピュータにダウンロードして再試行してください
-cli-outline-not-downloaded = テキストなし：Zoteroで未ダウンロードです。Zoteroで一度開いて再試行してください
 cli-outline-not-pdf = テキストなし：PDF以外のファイル
 cli-outline-damaged = テキストなし：PDFが破損
 cli-outline-locked = テキストなし：PDFを開くにはパスワードが必要

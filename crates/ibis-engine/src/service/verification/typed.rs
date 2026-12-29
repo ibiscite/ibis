@@ -5,11 +5,16 @@ use super::{
     BTreeSet, Deserialize, Engine, EngineError, Evidence, Identifier, JsonSchema, Metadata, Record, Serialize,
     author_name, identifiers_in, normalize, numbered, of_record, record_doi, reference_parts, within_pages,
 };
-use crate::service::{Cancellation, clues::ClueCandidate, error};
+use crate::service::{
+    Cancellation, State,
+    clues::{self, Clue, ClueCandidate},
+    error,
+};
 use ibis_core::contract::{ErrorCode, Locator, LocatorTerm};
 use ibis_core::locator::read_alone;
 use ibis_core::model::{names_a_group, strip_markup};
 use ibis_core::shorthand::split_signal;
+use ibis_core::syntax::manuscript::left_marks_in;
 use std::collections::BTreeMap;
 use unicode_normalization::UnicodeNormalization;
 
@@ -29,6 +34,9 @@ pub struct TypedRequest {
     pub prefs: Option<String>,
     #[serde(default)]
     pub style: Option<String>,
+    /// Also the `[cite: words]` marks left for a citation.
+    #[serde(default)]
+    pub marks: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -54,6 +62,9 @@ pub struct TypedCitation {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub distinct: Vec<Option<usize>>,
     pub references: Vec<TypedReference>,
+    /// A `[cite: words]` mark, whose words are a search. Only the library settles it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mark: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -98,7 +109,8 @@ impl TypedCandidate {
 pub enum TypedDoubt {
     /// Not in a form Ibis can read as a citation.
     Unread,
-    /// The document or the library has several works by this author from this year.
+    /// The document or the library has several works by this author from this year,
+    /// or a mark's words don't settle which work they mean.
     Several,
     /// The document's own reference list doesn't have it.
     NotListed,
@@ -239,13 +251,65 @@ impl Engine {
         let mut quotes = Vec::new();
         for (paragraph, text) in request.paragraphs.iter().enumerate() {
             cancel.check()?;
+            let marks = if request.marks { left_marks_in(text) } else { Vec::new() };
+            let first = citations.len();
             // A possible continuation can also be prose after the list. Offer it, but ask.
             if !is_entry[paragraph] {
-                known.read(paragraph, text, continuation[paragraph], &mut citations, &mut quotes);
+                let mut read = std::borrow::Cow::Borrowed(text.as_str());
+                for (range, _) in marks.iter().rev() {
+                    read.to_mut().replace_range(range.clone(), &" ".repeat(range.len()));
+                }
+                known.read(paragraph, &read, continuation[paragraph], &mut citations, &mut quotes);
             }
+            if marks.is_empty() {
+                continue;
+            }
+            for (range, words) in &marks {
+                let cite = &text[range.clone()];
+                citations.push(TypedCitation {
+                    paragraph,
+                    text: cite.to_owned(),
+                    cite: cite.to_owned(),
+                    nth: text[..range.start].matches(cite).count(),
+                    distinct: Vec::new(),
+                    references: meant(&state, words, cancel)?,
+                    mark: true,
+                });
+            }
+            citations[first..].sort_by_key(|found| text.match_indices(&found.cite).nth(found.nth).map(|(at, _)| at));
         }
         Ok(TypedResult { citations })
     }
+}
+
+/// The works a mark's words name. One the picker would not doubt needs no question.
+fn meant(state: &State, words: &str, cancel: &Cancellation) -> Result<Vec<TypedReference>, EngineError> {
+    let Clue::Matched { references } = clues::resolve(state, words, cancel)? else {
+        return Ok(vec![TypedReference::unread()]);
+    };
+    let library = state.index.snapshot();
+    let known = |candidate: ClueCandidate| {
+        let record = library.get(&candidate.item)?.object.as_record()?;
+        Some(TypedCandidate {
+            candidate,
+            ..TypedCandidate::of(record, None)
+        })
+    };
+    Ok(references
+        .into_iter()
+        .map(|reference| TypedReference {
+            text: reference.query,
+            prefix: reference.prefix,
+            locator: reference.locator,
+            suppress_author: false,
+            doubt: if reference.candidates.is_empty() {
+                Some(TypedDoubt::NotInLibrary)
+            } else {
+                (!reference.decided).then_some(TypedDoubt::Several)
+            },
+            candidates: reference.candidates.into_iter().filter_map(known).collect(),
+        })
+        .collect())
 }
 
 fn heading(line: &str) -> bool {
@@ -519,6 +583,7 @@ impl<'a> Known<'a> {
                     let (written, cite) = (&text[from..end], &text[start..end]);
                     citations.push(TypedCitation {
                         paragraph,
+                        mark: false,
                         text: written.to_owned(),
                         cite: cite.to_owned(),
                         nth: text[..start].matches(cite).count(),
@@ -1976,6 +2041,7 @@ mod tests {
             paragraphs,
             style: Some("apa".into()),
             prefs: None,
+            marks: false,
         };
         for listed in [false, true] {
             if listed {
@@ -2103,11 +2169,51 @@ mod tests {
             paragraphs,
             prefs: None,
             style: None,
+            marks: false,
         };
         engine
             .typed_citations(&request, &Cancellation::default())
             .unwrap()
             .citations
+    }
+
+    #[test]
+    fn marks_stand_among_the_citations_and_only_a_clear_match_has_no_doubt() {
+        let library = "@book{rivera2024, author={Rivera, Ari}, title={Marsh maps}, year={2024}}
+@book{vale2019, author={Vale, Emery}, title={Estuary lanterns}, year={2019}}
+@book{quill2019, author={Quill, Sam}, title={Estuary lanterns}, year={2019}}";
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("invented.bib");
+        std::fs::write(&path, library).unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file(&path, &Cancellation::default()).unwrap();
+        let line = "Så [cite: Rivera, marsh maps, p. 42], (Vale, 2019) and [cite: estuary lanterns] or \
+                    [cite: Rivera, marsh maps, p. 42] [cite: bananas; Rivera marsh maps] [cite: ].";
+        let read = |marks| {
+            let request = TypedRequest {
+                paragraphs: vec![line.to_owned()],
+                prefs: None,
+                style: None,
+                marks,
+            };
+            engine
+                .typed_citations(&request, &Cancellation::default())
+                .unwrap()
+                .citations
+        };
+        assert!(read(false).iter().all(|citation| !citation.mark));
+        let found = read(true);
+        let seen: Vec<_> = found.iter().map(|one| (one.mark, one.nth, told(one))).collect();
+        let several = found[2].references[0].candidates.len();
+        assert_eq!(several, 2);
+        let rivera = ("rivera2024".to_owned(), None);
+        assert_eq!(seen[0], (true, 0, vec![rivera.clone()]));
+        assert!(!seen[1].0 && found[1].cite == "(Vale, 2019)");
+        assert_eq!(seen[2].2[0].1, Some(TypedDoubt::Several));
+        assert_eq!(seen[3], (true, 1, vec![rivera.clone()]));
+        assert_eq!(seen[4].2, vec![("-".into(), Some(TypedDoubt::NotInLibrary)), rivera]);
+        assert_eq!(seen[5].2, vec![("-".into(), Some(TypedDoubt::Unread))]);
+        assert_eq!(found[0].references[0].locator.as_ref().unwrap().value, "42");
     }
 
     /// Each reference's first key, or `-`, and its doubt.
@@ -2321,6 +2427,7 @@ mod tests {
                 "(Lee, 2026)".into(),
                 "Lee, A. (2026). An Invented Atlas of the north.".into(),
             ],
+            marks: false,
         };
         let result = engine.typed_citations(&request, &cancel).unwrap();
         assert_eq!(result.citations[1].references[0].doubt, Some(Several));

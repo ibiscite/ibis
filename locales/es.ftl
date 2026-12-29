@@ -104,7 +104,6 @@ reason-duplicate-record = Dos registros de la solicitud tienen el mismo identifi
 reason-rejected-record = Uno de los registros de la solicitud no es válido en CSL-JSON. Ibis no citará ninguno para evitar dejar ese registro fuera.
 reason-no-attachment-text = Ibis no puede leer el texto del adjunto. Puede ser un enlace, un archivo sin indexar en Zotero o un archivo dañado, ausente o incompatible.
 reason-no-pdf-text = Este PDF no contiene texto en el que buscar. Puede ser un documento escaneado que necesite reconocimiento óptico de caracteres (OCR).
-reason-pdf-indexing = Ibis está preparando el texto de este PDF. Comprueba el estado de la indexación y vuelve a abrir el adjunto.
 reason-import-format = Elige un archivo BibTeX, RIS o EndNote XML.
 reason-no-such-pages = El adjunto no contiene texto para esas páginas o Ibis no sabe dónde empiezan.
 reason-quote-not-found = No se han encontrado esas palabras juntas en una página del PDF. Comprueba el texto o busca un fragmento más corto.
@@ -1471,7 +1470,6 @@ home-save-bibliography = Guardar bibliografía
 home-citation-style = Estilo de cita
 home-change-selection = Cambiar selección
 home-open-with = Abrir con…
-home-pack-total = { $summary } · { $files } archivos · { $bytes } bytes
 home-pack-unresolved = Cita sin resolver omitida — { $key }
 pack-withheld = Ibis omitió { $what } de { $reference } para evitar incluir una ruta privada en el paquete.
 home-pack-excluded = Se omitió de { $file } — { $title }
@@ -2837,7 +2835,6 @@ settings-zotero-web-key-line = Ibis guarda la clave en el almacén de contraseñ
 settings-zotero-web-key-saved = Guardada en este ordenador
 settings-zotero-web-key-none = No añadida
 account-identity = { $name } · ID de clave { $id }
-account-uploads = Cuentas para subir archivos
 account-zenodo = Zenodo (producción)
 account-zenodo-sandbox = Zenodo Sandbox
 account-gist = GitHub Gist
@@ -2940,8 +2937,6 @@ home-uploaded-gist = Se creó un Gist secreto con { $files } archivos. No aparec
 home-upload-draft = Crear borrador en { $account }
 home-upload-gist = Crear Gist secreto
 home-review-gist = { $account } recibirá los archivos de texto que figuran a continuación. Los Gists no admiten PDF. Cualquiera con el enlace puede leer este Gist no listado.
-home-review-draft = { $account } recibirá un borrador sin publicar. Solo tú puedes verlo hasta que lo publiques. Incluye solo archivos que tengas permiso para compartir.
-home-upload-setup = Añade un token en Ajustes › Bibliotecas › Servicios en línea.
 home-upload-open = Abrir en el servicio
 home-upload-unknown = Ibis no pudo confirmar la subida. Revisa tus borradores o Gists antes de iniciar otra. Ibis no volverá a intentarlo.
 home-upload-partial = Zenodo creó el borrador, pero Ibis no pudo confirmar todos los archivos. Ábrelo y revisa su contenido antes de continuar.
@@ -2962,7 +2957,10 @@ home-library-kind-zotero = Biblioteca de Zotero
 home-library = Biblioteca
 home-library-kind-file = Archivo de biblioteca
 home-library-checked-never = Sin comprobar
-home-library-checked-today = Comprobada hoy
+home-library-checked-today = { $part ->
+    [0] Comprobada hoy
+   *[other] Comprobada en parte hoy
+}
 home-library-references = { $count ->
     [one] Una referencia
     [many] { $count } referencias
@@ -2973,10 +2971,17 @@ home-library-unread = { $count ->
     [many] No se pueden leer { $count } entradas
    *[other] No se pueden leer { $count } entradas
 }
-home-library-checked-days = { $count ->
-    [one] Comprobada ayer
-    [many] Comprobada hace { $count } días
-   *[other] Comprobada hace { $count } días
+home-library-checked-days = { $part ->
+    [0] { $count ->
+        [one] Comprobada ayer
+        [many] Comprobada hace { $count } días
+       *[other] Comprobada hace { $count } días
+    }
+   *[other] { $count ->
+        [one] Comprobada en parte ayer
+        [many] Comprobada en parte hace { $count } días
+       *[other] Comprobada en parte hace { $count } días
+    }
 }
 maintenance-repair-title = ¿Reparar Ibis?
 maintenance-repair-line = Ibis hará lo siguiente:
@@ -3078,7 +3083,10 @@ home-library-checked = { $changes ->
     [many] { $changes } cambios por revisar
    *[other] { $changes } cambios por revisar
 }, { $findings ->
-    [0] no se encontró nada más.
+    [0] { $part ->
+        [0] no se encontró nada más.
+       *[other] nada más en lo que se comprobó.
+    }
     [one] 1 hallazgo más.
     [many] { $findings } hallazgos más.
    *[other] { $findings } hallazgos más.
@@ -3252,7 +3260,6 @@ demo-slide-markdown-line = Pulsa el atajo y escribe un autor y una página para 
 demo-slide-word = Citas editables en Word
 demo-slide-word-line = Ibis inserta un campo de cita que Word puede actualizar y su entrada en la bibliografía.
 demo-slide-check = Detecta fuentes ausentes antes de enviar
-demo-slide-check-line = Ibis comprueba cada cita del borrador con tu biblioteca en el Mac.
 demo-slide-share = Comparte lo que citas
 demo-slide-share-line = Una lista de lectura y archivos de biblioteca que tus colaboradores pueden abrir con sus herramientas.
 demo-slide-ai = Tu aplicación de IA consulta tu biblioteca
@@ -3262,7 +3269,6 @@ demo-explain-how-line = Ibis lee la biblioteca donde está y escribe cada cita e
 demo-explain-library = Tu biblioteca
 demo-explain-library-line = Zotero, un archivo BibTeX o CSL JSON
 demo-explain-ibis = Ibis
-demo-explain-ibis-line = Busca y da formato en tu Mac
 demo-explain-editors = Donde escribes
 demo-explain-editors-line = LaTeX, Markdown, Word y más
 demo-explain-ai = Cómo consulta tu biblioteca una aplicación de IA
@@ -3272,7 +3278,6 @@ demo-explain-ai-app-line = Cualquier aplicación que se conecte a herramientas M
 demo-explain-ibis-tools = Ibis
 demo-explain-ibis-tools-line = Busca, cita y verifica
 demo-explain-library-local = Tu biblioteca
-demo-explain-library-local-line = Se lee en tu Mac y la aplicación solo recibe las respuestas
 demo-explain-word = Dos formas de citar en Word
 demo-explain-word-line = El selector y el panel opcional permiten insertar citas editables.
 demo-explain-word-shortcut = El atajo
@@ -3283,7 +3288,6 @@ demo-explain-fit = Qué es Ibis y para qué sirve
 demo-explain-fit-line = Ibis cita desde tu biblioteca actual sin crear otro lugar donde guardar referencias.
 demo-explain-fit-library = Tu biblioteca sigue siendo tuya
 demo-explain-fit-library-line = Ibis lee Zotero, BibTeX o CSL JSON donde están
-demo-explain-fit-offline = Sin conexión en tu Mac
 demo-explain-fit-offline-line = Busca y da formato sin conexión, sin cuenta ni telemetría
 demo-explain-fit-online = En línea solo cuando lo pides
 demo-explain-fit-online-line = Al buscar, comprobar o archivar solo se envía el identificador o enlace que indiques
@@ -3503,8 +3507,6 @@ cli-outline-too-large = sin texto: supera el tamaño que admite Ibis
 cli-outline-not-yet = sin texto: Ibis aún no puede leer este archivo
 cli-outline-missing = sin texto: falta el archivo en la ubicación indicada
 cli-outline-not-local = sin texto: no es un archivo local normal, puede ser un enlace o estar solo en línea
-cli-outline-cloud-only = sin texto: el archivo solo está en línea. Descárgalo en este equipo y reintenta
-cli-outline-not-downloaded = sin texto: Zotero no ha descargado el archivo. Ábrelo en Zotero y reintenta
 cli-outline-not-pdf = sin texto: el archivo no es PDF
 cli-outline-damaged = sin texto: PDF dañado
 cli-outline-locked = sin texto: el PDF requiere contraseña

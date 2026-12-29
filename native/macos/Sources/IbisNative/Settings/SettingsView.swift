@@ -501,7 +501,7 @@ struct SettingsRowView: View {
     private var title: String { SettingsDeclaration.text(row.label) }
     private var helpLine: String {
         if let firstRun = welcomeFirstRun {
-            if row.id == .paste {
+            if row.binding == .preference(key: .paste) {
                 return Self.pasteHelp(row, firstRun: firstRun, asked: PermissionHelper.shared.asked,
                                       enabled: model.saved?.preferences.paste == true,
                                       granted: model.pasteGranted, limited: model.pasteLimited)
@@ -575,9 +575,9 @@ struct SettingsRowView: View {
                 .modifier(revealFocus { model.setEditorEndpoint(!endpoint.on) })
                 EditorEndpointDetail(endpoint: endpoint)
             }
-        case let .detail(button, target):
-            if row.id == .importSettings || row.id == .exportSettings, let button {
-                let pick = { model.pickFile(row.id == .importSettings ? .importSettings : .exportSettings) }
+        case let .detail(button, direct, target):
+            if direct, let button {
+                let pick = { model.pickFile(of: target) }
                 LabeledContent {
                     Button(SettingsDeclaration.text(button), action: pick)
                         .modifier(revealFocus(activate: pick))
@@ -612,10 +612,10 @@ struct SettingsRowView: View {
                     Text(PickerWords.text(.resetConfirmLine))
                 }
             }
-        case let .text(placeholder):
-            SettingsTextRow(saved: model.saved?.unpaywallEmail ?? "",
+        case let .text(entry, placeholder, _):
+            SettingsTextRow(saved: model.saved?.rowStates?.first { $0.row == row.id }?.text ?? "",
                             placeholder: placeholder.map { SettingsDeclaration.text($0) } ?? "",
-                            submit: model.setUnpaywallEmail, focus: focus, id: row.id) { label }
+                            submit: { model.enter(entry, $0) }, focus: focus, id: row.id) { label }
         }
     }
 
@@ -626,7 +626,7 @@ struct SettingsRowView: View {
                    action: activate)
                 .modifier(revealFocus(activate: activate))
         } label: {
-            label(row.id == .settingsFile ? model.file?.note ?? helpLine : helpLine)
+            label(key == .openSettingsFile ? model.file?.note ?? helpLine : helpLine)
         }
     }
 
@@ -656,7 +656,7 @@ struct SettingsRowView: View {
         Text(title).macTextStyle(.body)
         if !line.isEmpty {
             Text(line).macTextStyle(.subheadline)
-                .lineLimit(offersReset || row.id == .paste ? nil : 2)
+                .lineLimit(offersReset || row.capability == .nativePaste ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(supportingInk)
         }

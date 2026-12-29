@@ -82,7 +82,6 @@ reason-duplicate-record = 随请求发送的两条记录 ID 相同（1 和 "1" �
 reason-rejected-record = 随请求发送的一条记录不是有效的 CSL-JSON，因此 Ibis 不会引用任何记录，以免将其遗漏。
 reason-no-attachment-text = Ibis 无法读取此附件的文本：Zotero 尚未为其建立索引，它是一个链接，或其文件缺失、损坏或无法读取。
 reason-no-pdf-text = 此 PDF 没有可搜索的文本；它可能是需要 OCR 的扫描件。
-reason-pdf-indexing = Ibis 正在准备此 PDF 的文本。请查看 PDF 索引状态，然后重新打开附件。
 reason-import-format = 请选择 BibTeX、RIS 或 EndNote XML 文件。
 reason-no-such-pages = 此附件没有这些页面的文本，或者不知道其页码从何处开始。
 reason-quote-not-found = 在同一 PDF 页面上找不到这些文字。请检查措辞，或在 PDF 中搜索更短的短语。
@@ -1821,7 +1820,6 @@ home-save-bibliography = 保存参考文献表
 home-citation-style = 引用样式
 home-change-selection = 更改选择
 home-open-with = 打开方式…
-home-pack-total = { $summary } · { $files } 个文件 · { $bytes } 字节
 home-pack-unresolved = 已略过未解析的引文 — { $key }
 pack-withheld = 为避免在包中包含私人路径，Ibis 省略了 { $reference } 的{ $what }。
 home-pack-excluded = 未包含在 { $file } 中 — { $title }
@@ -2557,7 +2555,6 @@ settings-zotero-web-key-line = Ibis 将密钥保存在这台电脑的密码存�
 settings-zotero-web-key-saved = 已保存在这台电脑上
 settings-zotero-web-key-none = 未添加
 account-identity = { $name } · 密钥 ID { $id }
-account-uploads = 上传账号
 account-zenodo = Zenodo（正式环境）
 account-zenodo-sandbox = Zenodo 沙盒
 account-gist = GitHub Gist
@@ -2663,8 +2660,6 @@ home-uploaded-gist = 已创建包含 { $files } 个文件的秘密 Gist。它不
 home-upload-draft = 在 { $account } 上创建草稿
 home-upload-gist = 创建秘密 Gist
 home-review-gist = 以下文本文件将发送到 { $account }。Gist 不能包含 PDF。此 Gist 不会公开列出，任何持有链接的人都能阅读。
-home-review-draft = 将向 { $account } 发送未发布的草稿。发布前仅你可见。请只添加获准分享的文件。
-home-upload-setup = 请在“设置 › 文献库 › 在线服务”中添加令牌。
 home-upload-open = 在服务中打开
 home-upload-unknown = Ibis 无法确认上传结果。再次上传前请检查草稿或 Gist。Ibis 不会自动重试。
 home-upload-partial = Zenodo 已创建草稿，但 Ibis 无法确认所有文件。请打开草稿检查内容后再继续。
@@ -2685,15 +2680,23 @@ home-library-kind-zotero = Zotero 文献库
 home-library = 文献库
 home-library-kind-file = 文献库文件
 home-library-checked-never = 尚未检查
-home-library-checked-today = 今天已检查
+home-library-checked-today = { $part ->
+    [0] 今天已检查
+   *[other] 今天已检查一部分
+}
 home-library-references = { $count ->
    *[other] { $count } 条参考文献
 }
 home-library-unread = { $count ->
    *[other] { $count } 个条目无法读取
 }
-home-library-checked-days = { $count ->
-   *[other] { $count } 天前已检查
+home-library-checked-days = { $part ->
+    [0] { $count ->
+       *[other] { $count } 天前已检查
+    }
+   *[other] { $count ->
+       *[other] { $count } 天前已检查一部分
+    }
 }
 maintenance-repair-title = 修复 Ibis？
 maintenance-repair-line = Ibis 将执行以下操作：
@@ -2787,7 +2790,10 @@ home-library-checked = { $changes ->
     [0] 没有建议的更改
    *[other] 有 { $changes } 项更改待检查
 }，{ $findings ->
-    [0] 未发现其他问题。
+    [0] { $part ->
+        [0] 未发现其他问题。
+       *[other] 在已检查的部分中未发现其他问题。
+    }
    *[other] 另有 { $findings } 个问题。
 }
 
@@ -2955,7 +2961,6 @@ demo-slide-markdown-line = 按下快捷键，输入作者和页码，引用即�
 demo-slide-word = Word 中可编辑的引用
 demo-slide-word-line = Ibis 插入 Word 可更新的引用域和对应的参考文献条目。
 demo-slide-check = 发送前找出缺失的来源
-demo-slide-check-line = Ibis 在 Mac 上将草稿中的每条引用与文献库核对。
 demo-slide-share = 共享所引文献
 demo-slide-share-line = 协作者可用自己的工具打开阅读清单和文献库文件。
 demo-slide-ai = AI 应用向文献库提问
@@ -2965,7 +2970,6 @@ demo-explain-how-line = Ibis 直接读取现有文献库，按编辑器需要的
 demo-explain-library = 你的文献库
 demo-explain-library-line = Zotero、BibTeX 文件或 CSL JSON
 demo-explain-ibis = Ibis
-demo-explain-ibis-line = 在 Mac 上搜索和排版
 demo-explain-editors = 写作环境
 demo-explain-editors-line = LaTeX、Markdown、Word 等
 demo-explain-ai = AI 应用如何查询文献库
@@ -2975,7 +2979,6 @@ demo-explain-ai-app-line = 任何能连接 MCP 工具的应用
 demo-explain-ibis-tools = Ibis
 demo-explain-ibis-tools-line = 搜索、引用和核实
 demo-explain-library-local = 你的文献库
-demo-explain-library-local-line = 在 Mac 上读取，应用只收到答案
 demo-explain-word = 在 Word 中引用的两种方式
 demo-explain-word-line = 选取器和可选窗格都能插入可编辑的引用。
 demo-explain-word-shortcut = 快捷键
@@ -2986,7 +2989,6 @@ demo-explain-fit = Ibis 的用途与范围
 demo-explain-fit-line = Ibis 从你已有的文献库中引用，无需另存文献。
 demo-explain-fit-library = 你的文献库由你掌控
 demo-explain-fit-library-line = Ibis 在原位置读取 Zotero、BibTeX 或 CSL JSON
-demo-explain-fit-offline = 在 Mac 上离线使用
 demo-explain-fit-offline-line = 离线搜索和排版，无需账户，不收集遥测数据
 demo-explain-fit-online = 仅在你要求时联网
 demo-explain-fit-online-line = 查询、核实或存档时仅发送你指定的标识符或链接
@@ -3206,8 +3208,6 @@ cli-outline-too-large = 无文本：超过 Ibis 读取上限
 cli-outline-not-yet = 无文本：Ibis 暂时无法读取此文件
 cli-outline-missing = 无文本：文献库指定位置没有文件
 cli-outline-not-local = 无文本：并非本机常规文件，可能是链接或仅联机文件
-cli-outline-cloud-only = 无文本：文件仅在线可用，请下载到本机后重试
-cli-outline-not-downloaded = 无文本：Zotero 尚未下载此文件，请先在 Zotero 中打开一次后重试
 cli-outline-not-pdf = 无文本：文件不是 PDF
 cli-outline-damaged = 无文本：PDF 已损坏
 cli-outline-locked = 无文本：打开 PDF 需要密码

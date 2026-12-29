@@ -1645,6 +1645,7 @@
         4,
         5,
         6,
+        7,
         70,
         130
       ]
@@ -3030,6 +3031,11 @@
           "description": "Two others saved the file while Ibis wrote. Both versions are there.",
           "type": "string",
           "const": "other-save"
+        },
+        {
+          "description": "Replacing one hard link would leave the other names behind.",
+          "type": "string",
+          "const": "hard-link"
         }
       ]
     },

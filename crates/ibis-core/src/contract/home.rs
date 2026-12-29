@@ -256,14 +256,6 @@ pub enum HomeWork {
     AcknowledgeShare {
         revision: u64,
     },
-    // Share and AcknowledgePack go when every window draws PrepareShare.
-    Share {
-        source: HomePackSource,
-        options: HomePackOptions,
-    },
-    AcknowledgePack {
-        revision: u64,
-    },
     /// Consume one confirmation from the last review on this connection.
     Upload {
         confirmation: String,
@@ -467,41 +459,6 @@ pub enum HomePackSource {
     },
 }
 
-/// Every new invocation starts with a ZIP containing only the reading list.
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct HomePackOptions {
-    pub pdfs: bool,
-    pub reference_files: bool,
-    pub style: Option<String>,
-    pub folder: bool,
-    pub numbered: bool,
-}
-
-/// The artifact in temporary storage is also the one handed to the OS.
-/// A later job must never replace it while a recipient can still read it.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomePack {
-    pub acknowledge: Option<u64>,
-    pub handoff: Option<HomeHandoff>,
-    pub filename: String,
-    pub summary: String,
-    pub titles: Vec<String>,
-    pub files: Vec<String>,
-    pub exclusions: Vec<String>,
-}
-
-/// Only returned once the review permits handing the pack to a recipient.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeHandoff {
-    pub filename: String,
-    pub uploads: Vec<HomeUploadOffer>,
-    pub path: String,
-    /// Copy as a formatted list only when no extra files were requested.
-    pub text: Option<String>,
-    pub html: Option<String>,
-}
-
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeJobState {
     pub id: u64,
@@ -524,9 +481,6 @@ pub enum HomeResult {
     },
     Share {
         share: HomeShare,
-    },
-    Pack {
-        pack: HomePack,
     },
     Document {
         document: HomeDocument,

@@ -1927,7 +1927,8 @@ impl ZoteroReading {
                     imported: found.imported,
                 })
                 .collect(),
-            None => return Err(ZoteroError::LibraryNotFound),
+            // Not read yet in this run, which says nothing about the reference.
+            None => return Err(ZoteroError::Location),
         })
     }
 

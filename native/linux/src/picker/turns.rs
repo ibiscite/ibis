@@ -707,7 +707,7 @@ impl Picker {
         let discovering = matches!(turn, Turn::Discover);
         let reading_settings = discovering || matches!(turn, Turn::ReadSettings);
         let copying_recent = matches!(turn, Turn::CopyRecent(..));
-        let updating_unpaywall_email = matches!(turn, Turn::ChangeSettings(Change::SetUnpaywallEmail { .. }));
+        let entering_text = matches!(turn, Turn::ChangeSettings(Change::Enter { .. }));
         let clearing_history = matches!(turn, Turn::ChangeSettings(Change::ClearHistory {}));
         let reading_format = matches!(
             turn,
@@ -841,8 +841,10 @@ impl Picker {
                     // Reading a selection yields to GTK. Escape, focus and
                     // clipboard changes during that time still cancel this press.
                     let current = !grant.authorize_send && current();
+                    // The Demo's document takes the citation itself; the clipboard stays as it was.
+                    let demo = crate::demo_window::current().filter(|_| current && pasting);
                     let written =
-                        (current && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
+                        (current && demo.is_none() && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
                             .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
                             .and_then(|content| {
                                 let publish = |data: &gdk::ContentProvider| can_copy() && picker.publish_copy(data);
@@ -856,7 +858,19 @@ impl Picker {
                     let sent = grant.destination_send.is_some();
                     let mut receipt_presentation = presentation;
                     let mut hid = false;
-                    let mut effect = if let Some(send) = grant.destination_send {
+                    if let Some(demo) = &demo
+                        && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                    {
+                        picker.hide();
+                        window.set_visible(false);
+                        hid = true;
+                        receipt_presentation = picker.presentation.get();
+                        demo.insert(&text, grant.html.as_deref());
+                        copied = true;
+                    }
+                    let mut effect = if demo.is_some() {
+                        DeliveryEffect::PasteSent {}
+                    } else if let Some(send) = grant.destination_send {
                         DeliveryEffect::DestinationSent { send, copied }
                     } else if copied {
                         DeliveryEffect::Copied {
@@ -1104,8 +1118,8 @@ impl Picker {
                     }
                 }
                 Ok(Reply::Settings(saved)) => {
-                    if updating_unpaywall_email && let Some(view) = picker.settings.get() {
-                        view.unpaywall_email_finished(true);
+                    if entering_text && let Some(view) = picker.settings.get() {
+                        view.text_finished(true);
                     }
                     picker.settings_saved(&saved);
                     if clearing_history {
@@ -1397,9 +1411,9 @@ impl Picker {
                         if let Some(view) = picker.welcome.get() {
                             view.unavailable();
                         }
-                    } else if updating_unpaywall_email {
+                    } else if entering_text {
                         if let Some(view) = picker.settings.get() {
-                            view.unpaywall_email_finished(false);
+                            view.text_finished(false);
                         }
                     } else if changing_preference {
                         if let Some(view) = picker.settings.get() {

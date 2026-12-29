@@ -122,3 +122,52 @@ fn a_grant_report_says_what_it_could_not_compare() {
     assert!(text.contains("2 more papers"), "{text}");
     assert_eq!(all.exit_code, ibis_core::contract::ExitCode::Findings);
 }
+
+#[test]
+fn a_paper_named_only_in_a_footnote_or_a_text_box_is_in_the_report() {
+    use std::io::Write;
+    const WORD: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main""#;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true).with_documents_in_process();
+    let document = folder.path().canonicalize().unwrap().join("report.docx");
+    let paragraph = |text: &str| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>");
+    let body = format!(
+        "<w:document {WORD}><w:body><w:p><w:r><w:t>Our work.</w:t></w:r><w:r><w:footnoteReference w:id=\"1\"/></w:r>\
+         <w:r><w:txbxContent>{}</w:txbxContent></w:r></w:p></w:body></w:document>",
+        paragraph("Rui Fen, The invented quay, 2024")
+    );
+    let note = format!(
+        "<w:footnotes {WORD}><w:footnote w:id=\"1\">{}</w:footnote></w:footnotes>",
+        paragraph("A. Moss, ‘An invented tide’ (2025) 12.")
+    );
+    let comment = format!(
+        "<w:comments {WORD}><w:comment w:id=\"1\">{}</w:comment></w:comments>",
+        paragraph("Still missing: 10.5555/mist")
+    );
+    let mut archive = zip::ZipWriter::new(std::fs::File::create(&document).unwrap());
+    for (name, xml) in [
+        (
+            "[Content_Types].xml",
+            "<Types>application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml</Types>",
+        ),
+        ("word/document.xml", &body),
+        ("word/footnotes.xml", &note),
+        ("word/comments.xml", &comment),
+    ] {
+        archive
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(xml.as_bytes()).unwrap();
+    }
+    archive.finish().unwrap();
+    let found = dispatch(
+        &engine,
+        Method::GrantReport,
+        json!({"document":document,"grant":"AB-42"}),
+    );
+    let missing: Vec<_> = (found["missing"].as_array().unwrap().iter())
+        .map(|paper| paper["doi"].as_str().unwrap())
+        .collect();
+    assert_eq!(missing, ["10.5555/mist", "10.5555/unnamed"]);
+}

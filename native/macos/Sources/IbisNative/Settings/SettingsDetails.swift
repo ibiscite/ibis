@@ -279,20 +279,14 @@ struct SettingsDetailContents: View {
                 }
             }
             .labelsHidden()
-        case let .secretEntry(title, placeholder, purpose):
-            SettingsDetailEntry(label: label, title: title, placeholder: placeholder) { text in
-                perform(.change(request: .enter(purpose: purpose, text: text), returnToParent: false))
+        case let .text(entry, title, placeholder, back, typed, value):
+            let send = { perform(.change(request: .enter(entry: entry, text: $0), returnToParent: back)) }
+            if typed == .secret {
+                SettingsDetailEntry(label: label, title: title, placeholder: placeholder, submit: send).id(label)
+            } else {
+                SettingsTextEntry(label: label, title: title, name: value,
+                                  placeholder: placeholder.isEmpty ? nil : placeholder, submit: send).id(value)
             }
-            .id(purpose)
-        case let .universityDomain(title, placeholder):
-            SettingsTextEntry(label: label, title: title, name: "", placeholder: placeholder) { domain in
-                perform(.change(request: .setUniversityDomain(domain: domain), returnToParent: false))
-            }
-        case let .projectName(existing, title, name):
-            SettingsTextEntry(label: label, title: title, name: name) { typed in
-                perform(.change(request: .nameProject(existing: existing, name: typed), returnToParent: existing != nil))
-            }
-            .id(name)
         }
     }
 
@@ -311,9 +305,9 @@ struct SettingsDetailContents: View {
             else { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         case let .openLink(url):
             if let url = URL(string: url) { NSWorkspace.shared.open(url) }
-        case let .pickFile(purpose): model.pickFile(purpose)
-        case let .pickProjectFile(name): model.pickProjectFile(name)
-        case let .installUserPath(directory): model.apply(.installCli(directory: directory))
+        case let .pickFile(picker): model.pickFile(picker)
+        // Only Windows keeps the tool's folder in the person's path.
+        case .installUserPath: break
         }
     }
 

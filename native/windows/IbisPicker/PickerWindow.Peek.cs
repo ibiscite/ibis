@@ -96,6 +96,7 @@ public sealed partial class PickerWindow
             {
                 peekDetails = rendered;
                 ShowPeek(row, rendered);
+                demo?.Record(DemoEvent.Peek);
             }
         });
         _ = ReadPeekTile(row, request, origin);
@@ -220,11 +221,11 @@ public sealed partial class PickerWindow
                 if (shownState?.Screen.PeekTarget is { } updated) ShowPeek(updated, peekDetails);
                 return;
             }
-            if (reply is not PreviewWireReplyEffect { Value: var effect }) return;
+            if (reply is not PreviewWireReplyEffect { Value: var effect, Menu: var menu }) return;
             switch (effect)
             {
                 case PreviewWireEffectNone when action == "zotero":
-                    peekDocument = opened with { Zotero = false };
+                    peekDocument = opened with { Menu = menu ?? opened.Menu };
                     if (shownState?.Screen.PeekTarget is { } row)
                         ShowPeek(row, peekDetails);
                     SetStatus(SettingsDeclaration.Text("preview-error-unavailable"));
@@ -411,7 +412,7 @@ public sealed partial class PickerWindow
         {
             AddAction("preview-cite-page", "cite", 1, 0);
             AddAction("preview-open-in", "open", 0, 1);
-            if (peekDocument is { Zotero: true })
+            if (peekDocument?.Offers(PreviewWireAction.Zotero) == true)
                 AddAction("preview-open-zotero", "zotero", 1, 1);
 
             void AddAction(string label, string action, int column, int line)
