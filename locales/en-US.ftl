@@ -1888,6 +1888,8 @@ picker-word-inserted-edited =
     }
 # $stale: a sentence that names the citations and what they would be now.
 picker-word-inserted-stale = { picker-word-inserted } { $stale }
+word-write-interrupted = An earlier Ibis write stopped in Word—check Track Changes and the last citation, or use Undo in Word.
+word-tracking-resumed = Ibis turned Track Changes back on.
 picker-word-tracking-off = Word stopped responding. Track Changes may still be off. Check Track Changes and the citation before trying again.
 picker-word-field-unconfirmed = Word didn’t confirm the insert. Check whether the citation is in the document before retrying.
 library-entries-to-check =

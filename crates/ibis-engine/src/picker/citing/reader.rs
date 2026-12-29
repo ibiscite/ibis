@@ -135,3 +135,73 @@ impl Session {
         }
     }
 }
+
+impl Excerpt {
+    pub(in crate::picker) fn before(&self) -> Option<String> {
+        self.quoting.then(|| format!("“{}” ", self.words))
+    }
+
+    pub(in crate::picker) fn current(&self, engine: &Engine) -> bool {
+        engine
+            .picker_excerpt(
+                &self.item,
+                &self.cite,
+                &self.attachment,
+                self.physical,
+                &self.words,
+                &Cancellation::default().within(std::time::Duration::from_secs(3)),
+            )
+            .is_some_and(|(words, label)| words == self.words && label == self.printed)
+    }
+}
+
+impl Session {
+    pub(in crate::picker) fn review_excerpt(
+        &self,
+        engine: &Engine,
+        number: u64,
+        attachment: String,
+        physical: u32,
+        words: String,
+        quoting: bool,
+    ) -> Option<Arc<Excerpt>> {
+        let screen = self.screens.iter().find(|s| s.number == number)?;
+        if !self.known.front.pane
+            || self.sent().is_some()
+            || self.unknown().is_some()
+            || screen.typing != self.person.field.number()
+            || self.menu.is_some()
+            || self.panel.is_some()
+            || !screen.offer.as_ref().is_some_and(|o| self.stands(&Press::Add, o))
+        {
+            return None;
+        }
+        let row = &screen.picks.get(screen.marked?)?.row;
+        if self
+            .citation()
+            .iter()
+            .filter(|c| c.row.id == row.id && c.row.cite == row.cite)
+            .count()
+            != 1
+        {
+            return None;
+        }
+        let (words, printed) = engine.picker_excerpt(
+            &row.id,
+            &row.cite,
+            &attachment,
+            physical,
+            &words,
+            &Cancellation::default().within(std::time::Duration::from_secs(3)),
+        )?;
+        Some(Arc::new(Excerpt {
+            item: row.id.clone(),
+            cite: row.cite.clone(),
+            attachment,
+            physical,
+            words,
+            printed,
+            quoting,
+        }))
+    }
+}

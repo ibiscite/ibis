@@ -93,7 +93,12 @@ public sealed partial class PickerWindow
                 return true;
             },
             Permission: Permission,
-            Home: page => page == "library" && OpenIbisWindow() is not null,
+            Home: page =>
+            {
+                if (page is not ("library" or "added-by-ai") || OpenIbisWindow() is not { } home) return false;
+                if (page == "added-by-ai") home.ReviewAiAdditions();
+                return true;
+            },
             Chosen: works =>
             {
                 if (works.Length == 0 || OpenIbisWindow() is not { } home) return false;

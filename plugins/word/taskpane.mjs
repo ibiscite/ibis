@@ -541,7 +541,7 @@ export function mountPane(page, office, word, host, platform) {
       if (event.isComposing || event.keyCode === 229 || scene?.panel?.panel !== "menu") return;
       if (!["Enter", "Escape", "ArrowDown", "ArrowUp"].includes(event.key)) return;
       event.preventDefault();
-      if (event.repeat) return;
+      if (event.repeat || (event.key !== "Escape" && scene.panel.filter !== filter.value)) return;
       if (event.key === "Enter") return void click(scene.panel.marked);
       if (event.key === "Escape") return void click("escape");
       const enabled = scene.panel.groups.flatMap(group => group.buttons)
@@ -551,7 +551,10 @@ export function mountPane(page, office, word, host, platform) {
     });
     const rows = () => scene?.sections.flatMap(section => section.rows) ?? [];
     const press = (what, drawn = scene) => session.press(drawn, what).catch(showError);
-    const click = (id, on, drawn = scene) => id && press({touch:"button", id, on}, drawn);
+    const click = (id, on, drawn = scene) => {
+      if (id !== "escape" && drawn?.panel?.panel === "menu" && drawn.panel.filter !== filter.value) return;
+      return id && press({touch:"button", id, on}, drawn);
+    };
     function draw(next) {
       scene = next;
       const menu = scene.panel?.panel === "menu";
@@ -960,7 +963,7 @@ export function mountPane(page, office, word, host, platform) {
       try {
         const { attachments } = await rpc("attachments", { item: { by: "id", value: row.id } });
         const found = attachments.find((file) => file.media_type === "application/pdf" && file.text === "available");
-        if (found && sameItem(library.highlighted()?.id, row.id)) {
+        if (found && sameItem(library.highlighted()?.id, row.id) && library.highlighted()?.cite === row.cite) {
           pdf = { item: row.id, cite: row.cite, title: row.title, attachment: found.id };
           findPdf.hidden = false;
         }
@@ -1069,6 +1072,21 @@ export function mountPane(page, office, word, host, platform) {
     toggle.setAttribute("size", "small");
     toggle.classList.add("page-toggle");
     actions.append(toggle);
+    for (const [label, quoting] of [[words.quote, true], [words.cite, false]]) {
+      const review = button("subtle", label, () => {
+        const current = library.highlighted();
+        if (!sameItem(current?.id, item) || current?.cite !== work || pdf?.attachment !== attachment) {
+          showError(new Error(words.passageMoved));
+          return;
+        }
+        const excerpt = quoting ? shown.replace(/^…|…$/g, "") : quote;
+        closePdf();
+        void library.press({ touch: "passage", attachment, pdf_page: physical, words: excerpt, quoting });
+      });
+      review.disabled = !physical;
+      review.setAttribute("size", "small");
+      actions.append(review);
+    }
     row.append(body, actions, preview);
     return row;
   }

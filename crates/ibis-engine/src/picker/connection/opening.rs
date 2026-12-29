@@ -5,6 +5,8 @@ use super::*;
 /// What an opening asked for that waits for its library.
 #[derive(Default)]
 pub(super) struct Opening {
+    pub(super) suggested: Option<document::Manuscript>,
+    pub(super) manuscript: Option<document::Manuscript>,
     pub(super) language: Language,
     pub(super) same_document: bool,
     pub(super) presentation: Option<PickerPresentation>,

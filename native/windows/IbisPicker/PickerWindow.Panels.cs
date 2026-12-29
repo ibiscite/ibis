@@ -191,7 +191,7 @@ public sealed partial class PickerWindow
             MenuFilter.Text = "";
             if (active) MenuFilter.Focus(FocusState.Programmatic);
         }
-        filterWaiting = false;
+        filterWaiting = menu.Filter != MenuFilter.Text;
         MenuFilter.PlaceholderText = menu.Title;
         AutomationProperties.SetName(MenuFilter, menu.Title);
         ShowSample(menu.Preview);
@@ -275,7 +275,7 @@ public sealed partial class PickerWindow
     {
         var hit = menuClick;
         menuClick = null;
-        if (args.ClickedItem is FrameworkElement { Tag: string id } && (hit is null || hit.Value.Id == id))
+        if (!filterWaiting && args.ClickedItem is FrameworkElement { Tag: string id } && (hit is null || hit.Value.Id == id))
             Press(hit is { } click ? click.At : Drawn(), new PickerTouchButton(id));
     }
 
@@ -304,7 +304,7 @@ public sealed partial class PickerWindow
             }
             else if (sample is not null)
             {
-                sentence.Inlines.Insert(0, new Microsoft.UI.Xaml.Documents.Run { Text = sample.Before });
+                sentence.Inlines.Insert(0, new Microsoft.UI.Xaml.Documents.Run { Text = sample.Before + " " });
                 sentence.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = sample.After });
             }
             else Sample.Children.Add(PanelText(citation.Label, "SecondaryCaptionTextBlockStyle"));

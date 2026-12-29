@@ -430,6 +430,19 @@ fn journals_are_abbreviated_only_by_a_style_that_does() {
 }
 
 #[test]
+fn words_in_an_abandoned_placeholder_belong_to_the_author() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = word_fixture("apa");
+    let field = &mut request.fields[0];
+    field.code = crate::word::PLACEHOLDER.into();
+    field.text = "At the lagoon".into();
+    for set in [FieldSet::Citation(vec![cite("vale2024", None)]), on_page("41")] {
+        request.fields[0].set = Some(set);
+        assert_eq!(refused(&engine, &request), FieldsRefusal::KeptEdited("c1".into()));
+    }
+}
+
+#[test]
 fn a_locator_edit_keeps_the_citation_and_refreshes_its_text() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
@@ -458,11 +471,16 @@ fn a_locator_edit_keeps_the_citation_and_refreshes_its_text() {
 
     // A whole-cluster edit at the caret must preserve a hand-edited result too.
     request.fields[0].text = "As Vale wrote".into();
-    let changed = answer(&engine, &request);
-    assert!(changed.edits[0].code_only);
-    apply(&mut request, &changed);
-    assert_eq!(request.fields[0].text, "As Vale wrote");
-    assert_eq!(code_json(&request.fields[0].code)["citationItems"][0]["locator"], "41");
+    let protected = FieldsRefusal::KeptEdited("one".into());
+    assert_eq!(refused(&engine, &request), protected);
+    request.fields[0].code = request.fields[0].code.replace("plainCitation", "unknown");
+    assert_eq!(refused(&engine, &request), protected);
+    request.fields[0].text = "(Vale, 2024, p. 7)".into();
+    request.fields[0].code = request.fields[0]
+        .code
+        .replace("\"unknown\":", "\"dontUpdate\":true,\"plainCitation\":");
+    assert!(request.fields[0].code.contains("dontUpdate"));
+    assert_eq!(refused(&engine, &request), protected);
 }
 
 #[test]
@@ -1518,13 +1536,13 @@ fn changing_a_locator_keeps_manual_words_until_explicit_restore() {
     let mut request = word_fixture("apa");
     request.fields[0].text = "By hand".into();
     request.fields[0].set = Some(on_page("17"));
-    let changed = answer(&engine, &request);
-    assert!(changed.edits[0].code_only);
-    apply(&mut request, &changed);
+    assert_eq!(refused(&engine, &request), FieldsRefusal::KeptEdited("c1".into()));
     assert_eq!(request.fields[0].text, "By hand");
     request.fields[0].set = Some(FieldSet::Restore);
     let restored = answer(&engine, &request);
-    assert!(restored.edits[0].text.contains("17"));
+    apply(&mut request, &restored);
+    request.fields[0].set = Some(on_page("17"));
+    assert!(answer(&engine, &request).edits[0].text.contains("17"));
 }
 
 #[test]
@@ -1947,6 +1965,10 @@ fn word_manual_text_survives_revision_until_explicit_restore() {
         json!("restore"),
     ] {
         request.fields[0].set = Some(serde_json::from_value(set.clone()).unwrap());
+        if set.get("correct").is_some() {
+            assert_eq!(refused(&engine, &request), FieldsRefusal::KeptEdited("c1".into()));
+            continue;
+        }
         let result = answer(&engine, &request);
         let [edit] = result.edits.as_slice() else {
             panic!("missing edit for {set}")
@@ -1955,10 +1977,10 @@ fn word_manual_text_survives_revision_until_explicit_restore() {
         apply(&mut request, &result);
         let field = &request.fields[0];
         let code = code_json(&field.code);
-        assert_eq!(code["citationItems"][0]["locator"], "32");
+        assert_ne!(code["citationItems"][0]["locator"], "32");
         if set == "restore" {
             assert!(field.review().actions.is_empty());
-            assert_eq!(field.text, "(Quill, 2019, p. 32)");
+            assert_eq!(field.text, "(Quill, 2019)");
             assert!(code["properties"].get("dontUpdate").is_none());
         } else {
             assert_eq!(field.text, "As Quill observed");

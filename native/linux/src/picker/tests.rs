@@ -704,6 +704,7 @@ fn a_menu_and_a_paper_keep_focus_and_scroll_when_news_arrives() {
                     buttons.remove(1);
                 }
                 PickerPanel::Menu {
+                    filter: String::new(),
                     title: "Lanterns".into(),
                     about: None,
                     groups: vec![PickerButtonGroup { label: None, buttons }],

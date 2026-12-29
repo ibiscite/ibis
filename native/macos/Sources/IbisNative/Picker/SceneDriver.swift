@@ -38,6 +38,18 @@ final class SceneDriver: ObservableObject {
             && scene?.marked == nil && (window?.field.stringValue.isEmpty ?? true)
     }
     private var writing = false
+    var handingOver: Bool { writing }
+    private var destinationDocument: DocumentIdentity?
+
+    struct DocumentIdentity: Equatable {
+        let file: URL?
+        let title: String?
+
+        static func read(_ app: NSRunningApplication) -> Self {
+            let file = AccessibilityWindow.reportedDocument(app)
+            return Self(file: file, title: file == nil ? AccessibilityWindow.title(app) : nil)
+        }
+    }
     private var request: PickerOpenRequest?
     private var typed: UInt64 = 0
     private var assigned: UInt64?
@@ -104,7 +116,10 @@ final class SceneDriver: ObservableObject {
         typed = 0
         assigned = nil
         capture = nil
-        if !reload { textTarget = nil }
+        if !reload {
+            textTarget = nil
+            destinationDocument = nil
+        }
         if !reload, choose == nil, editor == nil, practice == nil, NSApp.isActive,
            let reader = (NSApp.keyWindow as? PreviewNativeWindow)?.reader,
            let page = reader.pageInfo[reader.current.page]?.reader, reader.document?.reference == page.item {
@@ -129,6 +144,9 @@ final class SceneDriver: ObservableObject {
                 let choice = try? await engine.requestPickerCapturePolicy(PickerCapturePolicyRequest(app: app, identity: identity))
                 guard generation == openingGeneration, let window, window.pickerIsOpen else { return }
                 canRead = choice?.enabled == true
+                if canRead, let destination {
+                    destinationDocument = .read(destination)
+                }
                 let policy: IbisCaptureChoice = switch choice {
                 case .none: IbisCaptureUnavailable
                 case .some(let value) where !value.enabled: IbisCaptureOff
@@ -166,7 +184,9 @@ final class SceneDriver: ObservableObject {
                        text.contains("@") || text.contains("\\cite") { offer = .unavailable }
                 }
             }
-            let presentation = PickerPresentation(copy: decision.copyReason, document: offer, foregroundDocument: nil,
+            let manuscript = historyEnabled && canRead && capture == nil && writer == nil && site == nil
+                && typed == 0 ? destinationDocument?.file?.absoluteString : nil
+            let presentation = PickerPresentation(copy: decision.copyReason, document: offer, foregroundDocument: manuscript,
                 hasPreviousZotero: nil, pasteReady: decision == .pasteSent, targetName: name,
                 wordPane: nil, zoteroPresence: nil)
             let document = historyEnabled ? destination.flatMap(AccessibilityWindow.reportedDocument).map(AccessibilityWindow.historyDocument) : nil
@@ -225,7 +245,10 @@ final class SceneDriver: ObservableObject {
     }
 
     func press(_ what: PickerTouch, on drawing: PickerScene) {
-        if case .button = what { ibis_native_pressed() }
+        if case let .button(id, _) = what {
+            if id != "escape", window?.acceptsMenuChoice(drawing) == false { return }
+            ibis_native_pressed()
+        }
         let press = PickerPress(clipboardGuard: UInt64(NSPasteboard.general.changeCount),
                                 opening: drawing.opening, scene: drawing.number, what: what)
         enqueue { [engine] revision in
@@ -317,8 +340,10 @@ final class SceneDriver: ObservableObject {
         case .resetPosition: window?.place(reset: true)
         case .close: window?.dismiss(forDelivery: true)
         case .chooseLibrary: window?.chooseLibrary(nil)
+        case .help: window?.showShortcuts?()
         case .settings: window?.openSettings?()
-        case .home: window?.openHome?([])
+        case .home("added-by-ai"): window?.reviewAdditions?()
+        case .home("library"): window?.openHome?([])
         case let .chosen(works):
             window?.dismiss(forDelivery: true)
             window?.openHome?(works.map(\.item))
@@ -351,7 +376,7 @@ final class SceneDriver: ObservableObject {
 
     private func deliver(_ grant: PickerHandOver, guardCount: UInt64?) async -> (DeliveryEffect, WordInsertion?) {
         let generation = openingGeneration
-        guard let window, window.isVisible, grant.before == nil else { return (.stopped, nil) }
+        guard let window, window.isVisible, !window.composing, grant.before == nil else { return (.stopped, nil) }
         if let writeCitation, window.word == nil {
             return (writeCitation(grant) == 0 ? .writeFailed : .pasteSent, nil)
         }
@@ -365,6 +390,9 @@ final class SceneDriver: ObservableObject {
             target.activate()
             for _ in 0..<25 where !target.isActive { try? await Task.sleep(for: .milliseconds(20)) }
             guard generation == openingGeneration, target.isActive, !window.changedTarget else { return (.stopped, nil) }
+            if grant.word == nil, let destinationDocument, destinationDocument != .read(target) {
+                return (.stopped, nil)
+            }
         }
         if let over = grant.over {
             guard paste, let textTarget, grant.word == nil else { return (.stopped, nil) }
@@ -383,7 +411,20 @@ final class SceneDriver: ObservableObject {
             }
         }
         guard receipt != 0 else { return (.writeFailed, nil) }
-        return (paste ? await engine.pasteCitation(receipt) : .copied(reason: nil), nil)
+        guard paste else { return (.copied(reason: nil), nil) }
+        let effect = await engine.pasteCitation(receipt)
+        guard effect == .pasteSent else { return (effect, nil) }
+        return (await Self.waitForPaste(current: { ibis_native_copy_current(receipt) }), nil)
+    }
+
+    // Posting Command-V can finish before the destination asks for the
+    // citation. Keep subsequent picker writes behind this receipt.
+    static func waitForPaste(current: () -> Bool, wait: () async throws -> Void = {
+        try await Task.sleep(for: .seconds(1))
+    }) async -> DeliveryEffect {
+        guard current() else { return .unknown(uncertainty: .noAnswer) }
+        do { try await wait() } catch { return .unknown(uncertainty: .noAnswer) }
+        return current() ? .pasteSent : .unknown(uncertainty: .noAnswer)
     }
 }
 

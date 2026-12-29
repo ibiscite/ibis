@@ -28,12 +28,24 @@ pub(in crate::picker) enum Fact {
     Pdf(String),
     Page(ibis_core::contract::picker::PickerReaderPage),
 }
+#[derive(Clone, PartialEq)]
+pub(in crate::picker) struct Dropped {
+    pub path: String,
+    pub hash: ibis_core::contract::Fingerprint,
+    pub record: Entry,
+}
+pub(in crate::picker) enum Hint {
+    Found(Box<PickerRow>),
+    NewPdf(Dropped),
+    Message(String),
+}
+
 type Clue = (Fact, Library, Language);
 type Forms = (String, String, usize);
 type Results = Result<Vec<Entry>, String>;
 
 pub(in crate::picker) struct Known {
-    clue: Slot<Clue, Option<PickerRow>>,
+    clue: Slot<Clue, Option<Hint>>,
     sample: Slot<CitationAsked, Option<PickerFormatPreviewResult>>,
     examples: Slot<Forms, Option<FormDetails>>,
     lookup: Slot<(String, String), Results>,
@@ -41,11 +53,12 @@ pub(in crate::picker) struct Known {
     rows: Slot<RowsAsked, Result<Rows, EngineError>>,
     works: Slot<WorksAsked, HashMap<u64, Standing>>,
     citation: Slot<CitationAsked, Result<Citation, PickerStatus>>,
+    pub keys: Vec<crate::write::SuggestedKey>,
     pub front: Front,
     /// The last order whose ticket was used.
     pub spent: u64,
     pub library: Option<Library>,
-    recent: Arc<Vec<ItemRef>>,
+    pub(super) recent: Arc<Vec<ItemRef>>,
     jobs: u64,
 }
 
@@ -117,14 +130,14 @@ pub(in crate::picker) enum Question {
 }
 
 pub(in crate::picker) enum Answer {
-    Clue(Option<PickerRow>),
+    Clue(Option<Hint>),
     Sample(Option<PickerFormatPreviewResult>),
     Examples(Option<FormDetails>),
     Lookup(Results),
     Rows(Result<Rows, EngineError>),
     Passages(Vec<Pick>),
     Works(HashMap<u64, Standing>),
-    Citation(Result<Citation, PickerStatus>),
+    Citation(Result<Citation, PickerStatus>, Vec<crate::write::SuggestedKey>),
 }
 
 #[derive(Clone, PartialEq)]
@@ -316,6 +329,7 @@ impl Known {
             passages: Slot::default(),
             works: Slot::default(),
             citation: Slot::default(),
+            keys: vec![],
             front: Front::default(),
             spent: 0,
             library: None,
@@ -386,6 +400,12 @@ impl Known {
         self.clue.want(ask, &mut self.jobs, Question::Clue, out);
     }
     pub fn clue(&self, fact: &Fact, language: Language) -> Option<&PickerRow> {
+        match self.hint(fact, language)? {
+            Hint::Found(row) => Some(row),
+            _ => None,
+        }
+    }
+    pub fn hint(&self, fact: &Fact, language: Language) -> Option<&Hint> {
         self.clue.now(&(fact.clone(), self.library?, language))?.as_ref()
     }
 
@@ -465,7 +485,13 @@ impl Known {
             }
             Answer::Rows(rows) => self.rows.take(job, rows),
             Answer::Works(works) => self.works.take(job, works),
-            Answer::Citation(citation) => self.citation.take(job, citation),
+            Answer::Citation(citation, keys) => {
+                if !self.citation.take(job, citation) {
+                    return false;
+                }
+                self.keys = keys;
+                true
+            }
         }
     }
 
@@ -615,17 +641,29 @@ pub(in crate::picker) fn answer(
                     .collect(),
             )
         }
-        Question::Citation(asked) => Answer::Citation(write(engine, drawn, asked, document)),
+        Question::Citation(asked) => {
+            let written = write(engine, drawn, asked, document);
+            let mut missing = Vec::new();
+            if matches!(&written, Err(status) if status.cause == ibis_core::contract::picker::PickerProblemKind::NoCitationKey)
+            {
+                for Asked(cite) in &asked.cites {
+                    if cite.row.citation_key.is_none() && !missing.contains(&cite.row.id) {
+                        missing.push(cite.row.id.clone());
+                    }
+                }
+            }
+            let keys = if missing.is_empty() {
+                vec![]
+            } else {
+                engine.suggest_keys(&missing).unwrap_or_default()
+            };
+            Answer::Citation(written, keys)
+        }
     }
 }
 
-pub(in crate::picker) fn clue(
-    engine: &Engine,
-    fact: &Fact,
-    language: Language,
-    cancel: &Cancellation,
-) -> Option<PickerRow> {
-    match fact {
+pub(in crate::picker) fn clue(engine: &Engine, fact: &Fact, language: Language, cancel: &Cancellation) -> Option<Hint> {
+    let row = match fact {
         Fact::Page(page) => {
             if !engine.matches_reader_page(page, cancel) {
                 return None;
@@ -634,10 +672,34 @@ pub(in crate::picker) fn clue(
             crate::picker::row(snapshot.get(&page.item)?, language, Default::default())
         }
         Fact::Pdf(path) => {
-            let pdf = crate::online::local_pdf_reference(engine, std::path::Path::new(path), cancel).ok()?;
+            let file = std::path::Path::new(path);
+            let stop = cancel.clone();
+            let hash = ibis_sources::pdf::PdfReader::attachment_bytes(file, Arc::new(move || stop.is_cancelled()))
+                .ok()
+                .map(|bytes| ibis_core::contract::Fingerprint::of_bytes(&bytes));
+            let pdf = match crate::online::local_pdf_reference(engine, file, cancel) {
+                Ok(pdf) => pdf,
+                Err(e) => {
+                    return Some(Hint::Message(crate::catalogue::error(
+                        &e,
+                        crate::catalogue::Audience::App,
+                    )));
+                }
+            };
             // An identifier alone can point to a different version.
             if !pdf.attached {
-                return None;
+                if pdf.existing.is_some() {
+                    return Some(Hint::Message(crate::catalogue::say(
+                        language,
+                        "picker-online-held-unnamed",
+                        &[],
+                    )));
+                }
+                return Some(Hint::NewPdf(Dropped {
+                    path: path.clone(),
+                    hash: hash?,
+                    record: Arc::new(pdf.record),
+                }));
             }
             let snapshot = engine.snapshot().ok()?;
             crate::picker::row(snapshot.get(&pdf.existing?.id)?, language, Default::default())
@@ -646,26 +708,42 @@ pub(in crate::picker) fn clue(
             let page = ibis_core::identifier::BrowserPage::read(url)?;
             crate::picker::row(engine.page_reference(&page)?.as_ref(), language, Default::default())
         }
-    }
+    }?;
+    Some(Hint::Found(Box::new(row)))
 }
 
 // A menu sample is never published as a ticket.
 fn sample(engine: &Engine, asked: &CitationAsked, cancel: &Cancellation) -> Option<PickerFormatPreviewResult> {
+    let output = crate::outputs::find(&asked.format).filter(|o| !o.zotero_items)?;
     let items = asked.cites.iter().map(|Asked(c)| (&c.row, &c.details));
     let mut draft = crate::picker::citation_draft(items, &asked.format, asked.keep_order && asked.cites.len() > 1);
     draft.form = asked.form;
     draft.output_locale.clone_from(&asked.locale);
+    for item in &mut draft.items {
+        item.form = item.form.filter(|f| output.forms.contains(f));
+    }
     let request = crate::citations::draft_request(draft).ok()?;
     let prepared = engine.prepare_picker_citation(&request, None, cancel).ok()?;
     let result = prepared.result();
     result.copy_content(asked.cites.len())?;
-    Some(PickerFormatPreviewResult {
+    let style = match &output.output {
+        ibis_core::contract::OutputSpec::Csl { style } => Some(style.as_str()),
+        _ => None,
+    };
+    let resolved = style.and_then(|id| crate::settings::custom_styles::resolve(id, None).ok());
+    let note = resolved.as_ref().is_some_and(|s| s.writes_notes());
+    let say = |id| crate::catalogue::say(asked.language, id, &[]);
+    let mut preview = PickerFormatPreviewResult {
         citation: Some(PickerPeekText {
-            label: asked.format.clone(),
+            label: say(if note {
+                "picker-preview-note"
+            } else {
+                "picker-peek-citation"
+            }),
             text: result.text.clone(),
             display: result.display.clone(),
-            html: result.html.clone(),
-            rtf: result.rtf.clone(),
+            html: None,
+            rtf: None,
         }),
         entry: crate::picker::render_bibliography(
             engine,
@@ -678,7 +756,57 @@ fn sample(engine: &Engine, asked: &CitationAsked, cancel: &Cancellation) -> Opti
         )
         .map(|b| b.content),
         sample: None,
-    })
+    };
+    preview.sample = Some(ibis_core::contract::picker::PickerFormatSample {
+        before: say("picker-sample-sentence"),
+        after: say("picker-sample-sentence-end"),
+        note_mark: note.then(|| "1".into()),
+        heading: preview
+            .entry
+            .as_ref()
+            .map(|_| crate::service::document::bibliography_heading(style, note, asked.language)),
+        hanging_indent: preview.entry.is_some() && resolved.is_some_and(|s| s.hangs_entries()),
+    });
+    for line in [&mut preview.citation, &mut preview.entry].into_iter().flatten() {
+        line.html = None;
+        line.rtf = None;
+        bound_format_preview(line);
+    }
+    Some(preview)
+}
+
+/// Preserve the styled prefix of a long citation in the format browser.
+fn bound_format_preview(line: &mut PickerPeekText) {
+    const MAX_CHARS: usize = 512;
+    let mut chars = line.text.char_indices();
+    let Some((end, _)) = chars.nth(MAX_CHARS - 1) else {
+        return;
+    };
+    if chars.next().is_none() {
+        return;
+    }
+    line.text.truncate(end);
+    line.text.push('…');
+
+    let mut remaining = MAX_CHARS - 1;
+    line.display.nodes.retain_mut(|node| {
+        node.content.retain_mut(|run| {
+            if remaining == 0 {
+                return false;
+            }
+            if let Some((index, _)) = run.text.char_indices().nth(remaining - 1) {
+                let end = index + run.text[index..].chars().next().map_or(0, char::len_utf8);
+                run.text.truncate(end);
+                run.text.push('…');
+                remaining = 0;
+            } else {
+                remaining -= run.text.chars().count();
+            }
+            true
+        });
+        node.blocks.retain(|block| block.end <= node.content.len());
+        !node.content.is_empty()
+    });
 }
 
 fn write(

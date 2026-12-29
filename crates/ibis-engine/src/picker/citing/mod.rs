@@ -19,6 +19,7 @@ mod reader;
 mod tests;
 mod view;
 mod wire;
+use super::connection::document::Manuscript;
 use menu::Menu;
 
 use delivery::{Delivery, Front, Order, Outcome, Way};
@@ -41,12 +42,16 @@ pub(crate) struct Session {
     pub(super) refused: Option<&'static str>,
     pub(in crate::picker) paper: Option<(ItemRef, ibis_core::contract::picker::PickerPeek)>,
     pub(in crate::picker) why: Option<String>,
+    pub(in crate::picker) manuscript: Option<Manuscript>,
     fact: Option<known::Fact>,
     selection: Option<String>,
+    pub(in crate::picker) zotero: bool,
     pub(in crate::picker) save_entry: bool,
     pub(in crate::picker) online: bool,
+    pub(in crate::picker) proposals: usize,
     lookup: Option<(String, String)>,
-    pub(in crate::picker) review: Option<(known::Entry, crate::online::AdditionPreview)>,
+    pub(in crate::picker) review: Option<(known::Entry, crate::online::AdditionPreview, Option<known::Dropped>)>,
+    pub(in crate::picker) excerpt: Option<Arc<Excerpt>>,
     reader: Option<(ibis_core::contract::picker::PickerRow, PickerDetails)>,
     pub opening: u64,
     language: Language,
@@ -61,6 +66,7 @@ pub(crate) struct Session {
     last_order: u64,
     menu: Option<Menu>,
     pub(super) last: Option<Arc<PickerDraft>>,
+    pub(super) repeats: Vec<(String, Arc<PickerDraft>)>,
     pub(super) list: Option<Arc<PickerDraft>>,
     pub controls: crate::picker::PickerChoices,
     pub stays: bool,
@@ -91,7 +97,19 @@ struct Held {
     offer: Option<Offer>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::picker) struct Excerpt {
+    item: ItemRef,
+    cite: ibis_core::contract::Fingerprint,
+    attachment: String,
+    physical: u32,
+    words: String,
+    printed: Option<String>,
+    quoting: bool,
+}
+
 pub(super) enum Input {
+    ForgetHistory,
     Drag,
     Reader,
     /// The search field, and the app's number for this typing.
@@ -124,11 +142,13 @@ pub(super) enum Input {
 /// What a press names is on its screen: a row there, or a reference of its citation.
 #[derive(Clone, PartialEq)]
 pub(super) enum Press {
+    Excerpt(Option<Arc<Excerpt>>),
     RetrySave,
     Repeat(u64),
     Replace(u64),
     Read(usize),
     Paper(ItemRef, ibis_core::contract::Fingerprint),
+    Inspect(Manuscript),
     Fact(known::Fact),
     Selection(String),
     Initial(String),
@@ -136,7 +156,9 @@ pub(super) enum Press {
     Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
     DismissClue,
     Lookup(String, String),
+    ReviewPdf(known::Dropped),
     Review(known::Entry),
+    SaveKeys(ibis_core::contract::Fingerprint),
     Confirm(ibis_core::contract::Fingerprint),
     Move(i32),
     Choose(ItemRef),
@@ -192,8 +214,14 @@ pub(super) enum Out {
         Option<String>,
     ),
     Paper(ItemRef, ibis_core::contract::Fingerprint),
+    Inspect(Manuscript),
     Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
-    SaveEntry(known::Entry, Option<ibis_core::contract::Fingerprint>),
+    SaveKeys(Vec<crate::write::SuggestedKey>),
+    SaveEntry(
+        known::Entry,
+        Option<ibis_core::contract::Fingerprint>,
+        Option<known::Dropped>,
+    ),
     Start(u64, Question),
     Open(ItemRef, ibis_core::contract::Fingerprint, Option<std::num::NonZeroU32>),
     Formats(String),
@@ -228,16 +256,21 @@ impl Session {
             delivery: Delivery::Idle,
             paper: None,
             why: None,
+            manuscript: None,
             fact: None,
             selection: None,
             reader: None,
+            excerpt: None,
+            zotero: false,
             save_entry: false,
             online: false,
+            proposals: 0,
             lookup: None,
             review: None,
             last_order: 0,
             menu: None,
             last: None,
+            repeats: vec![],
             list: None,
             controls: Default::default(),
             stays: false,
@@ -337,7 +370,9 @@ impl Session {
             Input::Typed { text, number } => {
                 if number > self.person.field.number() {
                     self.dismiss();
+                    self.excerpt = None;
                     self.paper = None;
+                    self.manuscript = None;
                     self.fact = None;
                     self.selection = None;
                     self.lookup = None;
@@ -363,9 +398,17 @@ impl Session {
                     self.choose_first();
                 }
             }
+            Input::ForgetHistory => {
+                self.known.recent = Arc::default();
+                self.list = None;
+                self.last = None;
+                self.repeats.clear();
+                self.restrict_repeats(None, None);
+            }
             Input::Drag => (),
             Input::Reader => self.add_reader(&mut out),
             Input::Library(library) => {
+                self.excerpt = None;
                 self.paper = None;
                 self.lookup = None;
                 self.review = None;
@@ -410,7 +453,6 @@ impl Session {
         self.known.want(rows, works, out);
         if self.person.field.is_empty() {
             self.lookup = None;
-            self.review = None;
         }
         self.known.lookup(self.lookup.clone(), out);
         self.known.want_clue(self.fact.clone(), self.language, out);
@@ -450,7 +492,8 @@ impl Session {
         self.offer().is_some_and(|now| match press {
             Press::Cite(_) => now == *offer && now.arrives.is_some(),
             _ => {
-                now.works == offer.works
+                now.excerpt == offer.excerpt
+                    && now.works == offer.works
                     && now.front == offer.front
                     && now.style == offer.style
                     && now.keep_order == offer.keep_order
@@ -520,15 +563,85 @@ impl Session {
         }
     }
 
+    pub(in crate::picker) fn restrict_repeats(
+        &mut self,
+        generation: Option<u64>,
+        doc: Option<&crate::recents::DocumentScope>,
+    ) {
+        use crate::picker::draft::RepeatOf;
+        let stale = |item: &KeptItem| {
+            item.origin.repeat.is_some()
+                && (item.origin.repeat != generation
+                    || match &item.origin.of {
+                        Some(RepeatOf::Document(scope)) => Some(scope) != doc,
+                        Some(RepeatOf::Last) => false,
+                        None => true,
+                    })
+        };
+        for person in std::iter::once(&mut self.person).chain(self.parked.iter_mut()) {
+            let n = person.draft.items.len();
+            person.draft.items.retain(|i| !stale(&i.kept));
+            if person.draft.items.len() != n || person.undo.iter().chain(&person.redo).any(|edit| edit.restores(&stale))
+            {
+                person.undo.clear();
+                person.redo.clear();
+                if person.draft.is_empty() {
+                    person.draft.keep_order = false;
+                }
+            }
+        }
+    }
+
+    fn suggested_document(&self) -> Option<&Manuscript> {
+        self.manuscript.as_ref().filter(|_| {
+            self.person.field.is_empty()
+                && self.person.draft.is_empty()
+                && self.selection.is_none()
+                && self.fact.is_none()
+                && self.correction.is_none()
+                && self.review.is_none()
+                && self.menu.is_none()
+                && self.panel.is_none()
+                && self.refused.is_none()
+                && self.sent().is_none()
+                && self.unknown().is_none()
+        })
+    }
+
+    fn key_offer(&self) -> Option<ibis_core::contract::Fingerprint> {
+        if !self.zotero
+            || self.known.keys.is_empty()
+            || self.menu.is_some()
+            || self.panel.is_some()
+            || self.sent().is_some()
+            || self.unknown().is_some()
+            || self.blocked()
+        {
+            return None;
+        }
+        let asked = self.citation_asked(self.citation())?;
+        self.known.citation_for(&asked)?.as_ref().err()?;
+        Some(crate::write::key_offer(&self.known.keys))
+    }
+
     fn press(&mut self, screen: &Shown, press: Press, out: &mut Vec<Out>) {
+        if matches!(press, Press::Cancel) {
+            return;
+        }
+        if !matches!(press, Press::Cite(_) | Press::Again(_)) {
+            self.excerpt = None;
+        }
         if self.paper.take().is_some() {
             return;
         }
-        if let Some((record, preview)) = self.review.take() {
+        if let Some((record, preview, pdf)) = self.review.take() {
             if let Press::Confirm(token) = press
                 && token == preview.changes.confirm
             {
-                out.push(Out::SaveEntry(record, Some(token)));
+                if pdf.is_some() {
+                    self.fact = None;
+                }
+                out.push(Out::SaveEntry(record, Some(token), pdf));
             }
             return;
         }
@@ -548,6 +661,12 @@ impl Session {
             return;
         }
         match press {
+            Press::Excerpt(excerpt) => {
+                self.excerpt = excerpt;
+                if self.excerpt.is_none() {
+                    self.notice = Some(crate::catalogue::say(self.language, "word-pane-passage-moved", &[]));
+                }
+            }
             Press::Replace(id) => {
                 if self.correction.is_none()
                     || screen.spent != self.known.spent
@@ -657,7 +776,14 @@ impl Session {
                     out.push(Out::SetField { text, replaces });
                 }
             }
+            Press::Inspect(offer) => {
+                if screen.typing == self.person.field.number() && self.suggested_document() == Some(&offer) {
+                    self.manuscript = None;
+                    out.push(Out::Inspect(offer));
+                }
+            }
             Press::DismissClue => {
+                self.manuscript = None;
                 self.selection = None;
                 self.fact = None;
             }
@@ -674,6 +800,21 @@ impl Session {
                     self.lookup = Some((query, token));
                 }
             }
+            Press::SaveKeys(token) => {
+                if screen.typing == self.person.field.number() && self.key_offer() == Some(token) {
+                    out.push(Out::SaveKeys(self.known.keys.clone()));
+                }
+            }
+            Press::ReviewPdf(pdf) => {
+                if self.save_entry
+                    && self.person.field.is_empty()
+                    && screen.typing == self.person.field.number()
+                    && let Some(fact) = &self.fact
+                    && matches!(self.known.hint(fact,self.language),Some(known::Hint::NewPdf(now)) if *now==pdf)
+                {
+                    out.push(Out::SaveEntry(pdf.record.clone(), None, Some(pdf)));
+                }
+            }
             Press::Review(record) => {
                 if self.save_entry
                     && screen.typing == self.person.field.number()
@@ -684,7 +825,7 @@ impl Session {
                             .and_then(|q| self.known.results(q))
                             .is_some_and(|r| r.as_ref().is_ok_and(|v| v.contains(&record))))
                 {
-                    out.push(Out::SaveEntry(record, None));
+                    out.push(Out::SaveEntry(record, None, None));
                 }
             }
             Press::Confirm(_) => (),
@@ -692,7 +833,12 @@ impl Session {
             Press::Reopen(draft) => {
                 if self.person.draft.is_empty()
                     && self.person.field.is_empty()
-                    && (self.last.as_ref() == Some(&draft) || self.list.as_ref() == Some(&draft))
+                    && screen.typing == self.person.field.number()
+                    && self.correction.is_none()
+                    && self.refused.is_none()
+                    && (self.last.as_ref() == Some(&draft)
+                        || self.list.as_ref() == Some(&draft)
+                        || self.repeats.iter().any(|(_, present)| present == &draft))
                 {
                     let items = draft
                         .items
@@ -709,7 +855,7 @@ impl Session {
                             )
                         })
                         .collect();
-                    self.edit(Edit::Insert(items), out);
+                    self.edit(Edit::Recall(Box::new(Edit::Insert(items)), draft.keep_order), out);
                 }
             }
             Press::StartOver => {
@@ -725,14 +871,14 @@ impl Session {
                     *filter = query;
                     *marked = None;
                 }
-                Some(Menu::Formats(_)) => out.push(Out::Formats(query)),
+                Some(Menu::Formats(_, _)) => out.push(Out::Formats(query)),
                 None => (),
             },
             Press::Mark(id) => {
                 if let Some(Menu::Commands(_, marked)) = &mut self.menu {
                     *marked = Some(id.clone());
                 }
-                if let Some(Menu::Formats(menu)) = &mut self.menu {
+                if let Some(Menu::Formats(menu, _)) = &mut self.menu {
                     menu.preferred_selection = id.strip_prefix("style-").map(str::to_owned);
                 }
             }

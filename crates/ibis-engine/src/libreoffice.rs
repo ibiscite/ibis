@@ -1237,6 +1237,22 @@ mod tests {
     }
 
     #[test]
+    fn unsaved_writer_opening_still_requires_its_token_without_history() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = folder.path().join("settings.json");
+        std::fs::write(&settings, r#"{"recent_citations":false,"word_fields":true}"#).unwrap();
+        let opening = Opening {
+            token: "a".repeat(32),
+            correction: None,
+            document: None,
+            properties: vec![],
+        };
+        let token = opening.offer_beside(&settings).unwrap();
+        assert!(opened(&settings, &token).unwrap().document.is_none());
+        assert!(opened(&settings, &token).is_none());
+    }
+
+    #[test]
     fn writer_opening_is_private_to_one_launch_and_expires() {
         let folder = tempfile::tempdir().unwrap();
         let folder = folder.path();

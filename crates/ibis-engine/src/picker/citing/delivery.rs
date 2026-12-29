@@ -94,7 +94,8 @@ pub(in crate::picker) enum Outcome {
 impl Sent {
     pub(super) fn matches(&self, s: &Shown) -> bool {
         s.offer.as_ref().is_some_and(|o| {
-            o.works == self.offer.works
+            o.excerpt == self.offer.excerpt
+                && o.works == self.offer.works
                 && o.front == self.offer.front
                 && o.style == self.offer.style
                 && o.keep_order == self.offer.keep_order
@@ -184,6 +185,7 @@ impl Session {
     }
 
     fn arrived(&mut self, sent: &Sent, out: &mut Vec<Out>) {
+        self.excerpt = None;
         if self.correction.is_some() {
             self.refused = Some("picker-corrected");
         }

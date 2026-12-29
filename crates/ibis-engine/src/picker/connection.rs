@@ -4,6 +4,7 @@ mod acting;
 mod citation;
 mod delivering;
 
+pub(super) mod document;
 mod history;
 mod library;
 mod opening;
@@ -118,7 +119,7 @@ pub struct Connection<'a> {
     _history_files: Option<watches::Files>,
     site: Option<AppId>,
     runner: Option<runner::Runner>,
-    pub delivery_fence: Option<&'a (dyn Fn() -> io::Result<Option<std::fs::File>> + Sync)>,
+    pub delivery_fence: Option<&'a (dyn Fn() -> io::Result<Option<ibis_os::atomic_file::FileLock>> + Sync)>,
     home: crate::home::Session,
     /// Whose last known references the Library window shows.
     last_known: Option<Selection>,
@@ -934,6 +935,8 @@ impl<'a> Connection<'a> {
         }
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
+        let manuscript = choice.and_then(|saved| self.accepted_manuscript(&request, saved));
+        let suggested = choice.and_then(|saved| document::Manuscript::offer(&request, saved));
         let mut writer_style = None;
         let writer_binding = request.writer_token.take().map_or(WriterBinding::Ordinary, |token| {
             let fresh = !request.reload && request.summoned.unwrap_or(!request.resume);
@@ -981,11 +984,15 @@ impl<'a> Connection<'a> {
                 document.filter(|_| choice.is_some_and(|saved| saved.portable.recent_citations()));
             WriterBinding::Verified { token, correction }
         });
-        let selection = super::open_library_setting(&request, choice)?.map(|source| {
-            let mut selection = Selection::new(source, choice);
-            selection.explicit = request.file.is_some();
-            selection
-        });
+        let selection = if let Some(file) = manuscript.as_ref().and_then(document::Manuscript::file) {
+            Some(Selection::file(file.to_owned()))
+        } else {
+            super::open_library_setting(&request, choice)?.map(|source| {
+                let mut selection = Selection::new(source, choice);
+                selection.explicit = request.file.is_some();
+                selection
+            })
+        };
         let join = self
             .loading
             .as_ref()
@@ -1044,6 +1051,8 @@ impl<'a> Connection<'a> {
             self.read_library(selection.as_ref(), request.reload)?
         };
         let mut opening = Opening {
+            suggested,
+            manuscript,
             same_document,
             language: request.language,
             presentation: request.presentation,

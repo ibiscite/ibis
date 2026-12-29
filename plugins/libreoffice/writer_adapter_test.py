@@ -159,6 +159,8 @@ class WriterOpeningTest(unittest.TestCase):
             self.assertEqual(self.launch.call_args.args[0], ["ibis", "libreoffice", "open"])
             self.assertIsNone(json.loads(self.launch.call_args.kwargs["input"])["document"])
         self.document.getLocation.return_value = self.file.as_uri()
+        self.launch.reset_mock()
+        self.menu["add_citation"].__globals__.update(say=Mock(), WORDS={"open-first": "Choose a document"})
         self.controller.getModel.return_value = Mock(RuntimeUID="another")
         self.launch.reset_mock()
         with patch.dict(self.menu["add_citation"].__globals__, WORDS={"open-first": "Open first"}, say=Mock()):

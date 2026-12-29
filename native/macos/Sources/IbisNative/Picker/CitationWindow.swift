@@ -8,6 +8,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     let chooseLibrary: (URL?) -> Void
     var openReader: ((PreviewOpenRequest) -> Void)?
     weak var companion: PreviewReader?
+    var showShortcuts: (() -> Void)?
+    var reviewAdditions: (() -> Void)?
     var openSettings: (() -> Void)?
     var openHome: (([ItemRef]) -> Void)?
     var choosingLibrary = false
@@ -30,7 +32,11 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private let menuSearch = NSSearchField()
     private let bodyView: NSHostingView<SceneBody>
     override var canBecomeKey: Bool { true }
-    var composing: Bool { (field.currentEditor() as? NSTextView)?.hasMarkedText() == true }
+    private var interpreting: NSEvent?
+    var composing: Bool {
+        (firstResponder as? NSTextView)?.hasMarkedText() == true ||
+            (field.currentEditor() as? NSTextView)?.hasMarkedText() == true
+    }
 
     init(store: SceneDriver, chooseLibrary: @escaping (URL?) -> Void, defaults: PreferenceStore) {
         placement = PickerPlacement(defaults: defaults)
@@ -217,6 +223,11 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     private func dismissAfterResigning() {
+        if isVisible, !store.handingOver, !checkingLibrary, !choosingLibrary,
+           attachedSheet == nil, store.scene?.stays == true, target != nil {
+            changedTarget = true
+            if let scene = store.scene { updateTarget(scene) }
+        }
         if isVisible, !store.isDelivering, !checkingLibrary, !choosingLibrary,
            store.scene?.stays != true, attachedSheet == nil { dismiss() }
     }
@@ -228,6 +239,11 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         if selected { field.selectText(nil) }
     }
 
+    func acceptsMenuChoice(_ scene: PickerScene) -> Bool {
+        guard case let .menu(_, filter, _, _, _, _) = scene.panel else { return true }
+        return !composing && menuSearch.stringValue.utf8.elementsEqual(filter.utf8)
+    }
+
     func draw(_ scene: PickerScene) {
         if lastSize == nil && (changedTarget || suspended) { updateTarget(scene) }
         if lastSize != scene.size {
@@ -236,7 +252,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         }
         announcer.update(scene.announcement, query: field.stringValue) { [weak store] in $0.post(in: store) }
         field.placeholderString = scene.field.prompt
-        if case let .menu(_, _, _, _, title) = scene.panel {
+        if case let .menu(_, _, _, _, _, title) = scene.panel {
             if menuSearch.isHidden {
                 menuSearch.stringValue = ""
                 menuSearch.isHidden = false
@@ -252,24 +268,48 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     func controlTextDidChange(_ notification: Notification) {
-        if notification.object as? NSSearchField === menuSearch {
-            if let scene = store.scene { store.press(.filter(text: menuSearch.stringValue), on: scene) }
-        } else if composing {
+        if composing {
             if let scene = store.scene { store.press(.composing, on: scene) }
+        } else if notification.object as? NSSearchField === menuSearch {
+            if let scene = store.scene { store.press(.filter(text: menuSearch.stringValue), on: scene) }
         } else { store.type(field.stringValue) }
     }
 
     override func sendEvent(_ event: NSEvent) {
-        guard event.type == .keyDown, let scene = store.scene,
-              (firstResponder as? NSTextView)?.hasMarkedText() != true else {
-            super.sendEvent(event)
-            return
+        guard event.type == .keyDown, let scene = store.scene else { return super.sendEvent(event) }
+        if composing {
+            store.press(.composing, on: scene)
+            return super.sendEvent(event)
         }
+        // Let the input context consume a commit or cancellation, including
+        // dead keys whose pending text AppKit has not marked yet.
+        if [36, 76, 53].contains(event.keyCode), let editor = firstResponder as? NSTextView,
+           editor === field.currentEditor() || editor === menuSearch.currentEditor() {
+            interpreting = event
+            defer { interpreting = nil }
+            super.sendEvent(event)
+        } else if !handle(event, scene) { super.sendEvent(event) }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        guard let event = interpreting, let scene = store.scene,
+              Self.pickerCommand(command, marked: textView.hasMarkedText()) else { return false }
+        interpreting = nil
+        return handle(event, scene)
+    }
+
+    static func pickerCommand(_ command: Selector, marked: Bool) -> Bool {
+        !marked && ["insertNewline:", "insertNewlineIgnoringFieldEditor:", "insertLineBreak:", "cancelOperation:"]
+            .contains(NSStringFromSelector(command))
+    }
+
+    private func handle(_ event: NSEvent, _ scene: PickerScene) -> Bool {
         let flags = event.modifierFlags.intersection([.control, .command, .shift, .option])
         let key = event.shortcutCharacter?.lowercased()
         var touch: PickerTouch?
         if event.keyCode == 53 { touch = .button(id: "escape", on: nil) }
-        else if case let .menu(_, groups, marked, _, _) = scene.panel {
+        else if case let .menu(_, _, groups, marked, _, _) = scene.panel {
+            guard acceptsMenuChoice(scene) else { return [36, 76, 125, 126].contains(event.keyCode) }
             let options = groups.flatMap(\.buttons).filter { id in
                 scene.buttons.contains { $0.id == id && $0.off == nil }
             }
@@ -287,13 +327,13 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             } else if let button = scene.buttons.first(where: {
                 $0.off == nil && $0.keys.contains { PickerActionKey($0)?.matches(key, modifiers: flags) == true }
             }) {
-                guard !event.isARepeat || button.repeats else { return }
+                guard !event.isARepeat || button.repeats else { return true }
                 touch = .button(id: button.id, on: nil)
             }
         }
-        if let touch {
-            if !event.isARepeat || event.keyCode != 36 { store.press(touch, on: scene) }
-        } else { super.sendEvent(event) }
+        guard let touch else { return false }
+        if !event.isARepeat || ![36, 76].contains(event.keyCode) { store.press(touch, on: scene) }
+        return true
     }
 
     func showCitationVerification(_ model: CitationVerification) {

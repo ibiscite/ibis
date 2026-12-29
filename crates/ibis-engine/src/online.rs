@@ -51,7 +51,7 @@ pub use grant_report::{GrantPaper, GrantReportRequest, GrantReportResult};
 use http::{Http, location};
 pub use ibis_core::contract::picker::CopyLink;
 pub use integrate::{AddRequest, Added, AdditionPreview, Destination, UndoRequest, Undone};
-pub(crate) use integrate::{add, add_reference, undo, zotero_item};
+pub(crate) use integrate::{add, add_checked, undo, zotero_item};
 pub use later_citations::LaterCitation;
 pub(crate) use legal::identity as legal_identity;
 pub(crate) use lookup_input::local_pdf_reference;

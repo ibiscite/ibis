@@ -88,9 +88,11 @@ impl Desk {
                         self.late.push(self.jobs.remove(i));
                     }
                 }
-                Out::Paper(..)
+                Out::Inspect(_)
+                | Out::Paper(..)
                 | Out::Read(..)
                 | Out::Stage(..)
+                | Out::SaveKeys(..)
                 | Out::SaveEntry(..)
                 | Out::Open(..)
                 | Out::Formats(_)
@@ -254,7 +256,7 @@ fn run(seed: u64) -> usize {
                 // Do not prepare a cancelled ticket in place of the active one.
                 let answer = match question {
                     Question::Citation(_) => {
-                        Answer::Citation(Err(crate::picker::refresh_failed(Language::English, None)))
+                        Answer::Citation(Err(crate::picker::refresh_failed(Language::English, None)), vec![])
                     }
                     _ => known::answer(&desk.engine, &mut desk.drawn, &question, None, &Cancellation::default()),
                 };

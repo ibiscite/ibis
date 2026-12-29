@@ -216,6 +216,7 @@ export async function desktop(adapter) {
         return snapshot;
       },
       apply(snapshot, answer) {
+        if (adapter.apply) return adapter.apply(snapshot, answer);
         const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
         const texts = new Map(snapshot.fields.map(({ id, text }) => [id, text]));
         const edits = answer.edits.map((edit) => desktopEdit(edit, texts.get(edit.id) ?? ""));
