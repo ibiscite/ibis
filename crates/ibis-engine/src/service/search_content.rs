@@ -587,9 +587,9 @@ impl Engine {
         if missing_inventory(&state, access, libraries) > 0 {
             let (send, receive) = mpsc::sync_channel(1);
             let wake = send.clone();
-            let _subscription = self.subscribe(move || {
+            let _waiting = self.on_change(move || {
                 let _ = send.try_send(());
-            })?;
+            });
             let _registration = cancel.on_cancel(Arc::new(move || {
                 let _ = wake.try_send(());
             }))?;
@@ -2080,13 +2080,10 @@ printf '{"read":{"pages":1,"labels":null,"text":["Amber lantern."]}}'
         let other = root.join("other.bib");
         fs::write(&other, "@book{other,title={Other},file={:other.pdf:PDF}}").unwrap();
         engine.open_file_id(&other, &Cancellation::default()).unwrap();
-        let (send, notified) = mpsc::sync_channel(1);
-        let events = engine
-            .subscribe(move || {
-                let _ = send.try_send(());
-            })
-            .unwrap();
-        let before = events.snapshot().sequence;
+        let (send, notified) = mpsc::channel();
+        let _waiting = engine.on_change(move || {
+            let _ = send.send(());
+        });
         let request = serde_json::from_value(json!({"query":"lantern"})).unwrap();
         let answer = engine
             .search_for_mcp(&request, &BTreeSet::from([granted]), &Cancellation::default())
@@ -2102,9 +2099,8 @@ printf '{"read":{"pages":1,"labels":null,"text":["Amber lantern."]}}'
             ]
         );
         notified.recv_timeout(Duration::from_secs(2)).unwrap();
-        let after = events.snapshot().sequence;
         assert_eq!(answer.hits.len(), 1);
-        assert_eq!(after - before, 1);
+        assert!(notified.try_recv().is_err());
     }
 
     #[cfg(unix)]

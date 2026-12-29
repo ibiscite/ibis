@@ -302,9 +302,8 @@ impl Picker {
                     app: self.delivery.focus.app(),
                 },
                 Input::Worker(change) => {
-                    use ibis_core::contract::events::Event;
-                    if let Event::Picker { state } = change.event {
-                        if change.revision > self.revision.get()
+                    if let Event::Picker { state } = *change {
+                        if state.revision > self.revision.get()
                             && !self.practice.get()
                             && let Some(state) = std::sync::Arc::into_inner(state)
                         {
@@ -313,16 +312,19 @@ impl Picker {
                         }
                         continue;
                     }
-                    if change.revision == self.revision.get() && !self.practice.get() {
-                        match change.event {
-                            Event::Peek { item, peek, .. }
-                                if self.search.is_mapped() && self.peek.borrow().as_ref() == Some(&item) =>
+                    if !self.practice.get() {
+                        match *change {
+                            Event::Peek {
+                                revision, item, peek, ..
+                            } if revision == self.revision.get()
+                                && self.search.is_mapped() && self.peek.borrow().as_ref() == Some(&item) =>
                             {
                                 self.show_peek_text(&peek)
                             }
                             // With no library, the manuscript card can be the first way to choose one.
-                            Event::Suggestion { suggestion }
-                                if self.search.text().is_empty()
+                            Event::Suggestion { revision, suggestion }
+                                if revision == self.revision.get()
+                                    && self.search.text().is_empty()
                                     && (self.search.is_mapped() || self.choose_library.is_mapped()) =>
                             {
                                 self.suggestion.update(suggestion.as_ref());
@@ -598,7 +600,6 @@ impl Picker {
                     Input::LibraryChanged(_)
                         | Input::Ask(
                             Turn::ReadSettings
-                                | Turn::ResyncChanges
                                 | Turn::ChangeSettings(_)
                                 | Turn::OpenSettingsFile
                                 | Turn::UndoReset(_)
@@ -705,7 +706,7 @@ impl Picker {
         let picking = matches!(&turn, Turn::Search(_) | Turn::Move(..) | Turn::Highlight(_))
             || matches!(&turn, Turn::Edit(intent) if !intent.is_passive());
         let discovering = matches!(turn, Turn::Discover);
-        let reading_settings = discovering || matches!(turn, Turn::ReadSettings | Turn::ResyncChanges);
+        let reading_settings = discovering || matches!(turn, Turn::ReadSettings);
         let copying_recent = matches!(turn, Turn::CopyRecent(..));
         let updating_unpaywall_email = matches!(turn, Turn::ChangeSettings(Change::SetUnpaywallEmail { .. }));
         let clearing_history = matches!(turn, Turn::ChangeSettings(Change::ClearHistory {}));
@@ -715,7 +716,7 @@ impl Picker {
         );
         let finishing = matches!(&turn, Turn::ChangeSettings(Change::FinishWelcome { .. }));
         let delivering = match &turn {
-            Turn::Deliver(_, id, _) => Some((id.clone(), stream.session.clone())),
+            Turn::Deliver(_, id, _) => Some(id.clone()),
             _ => None,
         };
         let changing_preference = matches!(
@@ -775,11 +776,11 @@ impl Picker {
                 other => other,
             };
             // No grant came, but the engine may already have sent the citation into an app.
-            if let Some((id, session)) = delivering
+            if let Some(id) = delivering
                 && let Err(error) = &reply
                 && error.kind() != io::ErrorKind::InvalidInput
                 && let Ok(id) = DeliveryId::try_from(id)
-                && let Ok(Some(receipt)) = engine::system_call(move |stream| stream.lookup(id, session)).await
+                && let Ok(Some(receipt)) = engine::system_call(move |stream| stream.lookup(id)).await
             {
                 if picker.closed.get() {
                     return;
@@ -977,7 +978,6 @@ impl Picker {
                     }
                     let effect_finished = timing_start();
                     let operation = delivery.clone();
-                    let session = stream.session.clone();
                     let mut ack = gio::spawn_blocking(move || {
                         let request = (!to_editor).then_some(PickerDeliveryReceiptRequest {
                             delivery,
@@ -1065,7 +1065,7 @@ impl Picker {
                             if effect == changed {
                                 Ok(Some(ibis_engine::picker::disconnected_receipt(changed)))
                             } else {
-                                engine::system_call(move |stream| stream.lookup(operation, session)).await
+                                engine::system_call(move |stream| stream.lookup(operation)).await
                             },
                         ),
                     };
@@ -1117,9 +1117,6 @@ impl Picker {
                         }
                         picker.connection_lost(false);
                     }
-                }
-                Ok(Reply::ChangesResynced) => {
-                    picker.resume_turns(stream);
                 }
                 Ok(Reply::Settings(saved)) => {
                     if updating_unpaywall_email && let Some(view) = picker.settings.get() {

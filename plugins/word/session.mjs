@@ -235,21 +235,17 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
     const response = await follow(session, signal).catch(stopped);
     if (!response.ok || !response.body) throw Error(unavailable);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let pending = "", sequence = 0, epoch;
+    let pending = "";
     while (!signal.aborted) {
       const { value, done } = await reader.read().catch(stopped);
       if (done) throw Error(unavailable);
       pending += value;
       let end;
       while ((end = pending.indexOf("\n")) >= 0) {
-        const change = JSON.parse(pending.slice(0, end));
+        const event = JSON.parse(pending.slice(0, end));
         pending = pending.slice(end + 1);
-        epoch ??= change.epoch;
-        if (change.epoch !== epoch || !(change.sequence > sequence)) throw Error(unavailable);
-        sequence = change.sequence;
         await queue;
         if (signal.aborted) return;
-        const event = change.event;
         if (event.kind === "opened" && event.opening.revision === opened?.revision) {
           opened = event.opening;
           if (opened.state.revision > latestState) {

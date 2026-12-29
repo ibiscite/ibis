@@ -4,7 +4,7 @@
 //! demo.rs starts this process on a settings folder of its own.
 use crate::{
     application, design, desktop_focus,
-    engine::{Notice, Process, Stream},
+    engine::{Process, Stream},
     keys,
     picker::PickerApplication,
     word, word_with,
@@ -12,6 +12,7 @@ use crate::{
 use adw::prelude::*;
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::{
+    events::Event,
     home::{HomeCitation, HomeJobState, HomePackSource, HomeReport, HomeResult, HomeShare, HomeShareAs, HomeShareChoice, HomeWork},
     picker::PickerState,
 };
@@ -281,8 +282,7 @@ async fn home_job(work: HomeWork) -> Option<HomeJobState> {
     while job.running {
         for notice in stream.changes.as_mut()?.recv().await? {
             match notice {
-                Notice::Job(state) if state.id == job.id => job = std::sync::Arc::unwrap_or_clone(state),
-                Notice::Resync => return None,
+                Event::Job { job: state } if state.id == job.id => job = std::sync::Arc::unwrap_or_clone(state),
                 _ => {}
             }
         }

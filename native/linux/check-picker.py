@@ -279,7 +279,8 @@ def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None, 
 def preview_attachment(frame, _citation, _reopen, _app):
     type_text("tidal")
     wait(lambda: selected(frame, "The Tidal Notebook"), "the notebook was not selected")
-    key("alt+p")
+    # By its key code: by name, xdotool holds Alt for a function key on this display.
+    key("75")  # F9
     click(frame, say("preview-open"))
     desktop = pyatspi.Registry.getDesktop(0)
     wait(lambda: named(desktop, say("preview-page-text")),

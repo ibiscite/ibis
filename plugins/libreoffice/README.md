@@ -16,8 +16,10 @@ In Writer:
   Writer claims it, Ibis never pastes a second copy. Check the document before
   retrying an interrupted command.
 - **Ibis › Edit Citation…** opens the picker on the citation at the cursor, with
-  its references in it. Add or remove references, and change their pages and the
-  words around them. Press Enter to write the citation again, or Esc to
+  its references in it. **Add Citation…** does the same when the cursor is in a
+  citation. Find another paper and press Enter: it takes the place of the only one
+  there, and keeps the words before it. Shift+Enter adds it beside instead. Remove
+  references, and change their pages and the words around them. Press Enter to write the citation again, or Esc to
   leave it as it is. A reference your library doesn't have, or has another work
   for, keeps the details in the document. The answer goes only to that citation:
   if it changed or is gone, Ibis says so and changes nothing.

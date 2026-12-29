@@ -189,7 +189,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             return false
         }
         // A number would cite a row nobody has seen yet.
-        if !(modifiers == [.command] && Int(character ?? "") != nil) { heldKeys.append(event) }
+        if !(modifiers == [.command] && (Int(character ?? "") != nil
+            || event.numberKey != nil && store.matchingAction(character, modifiers: modifiers) == nil)) { heldKeys.append(event) }
         return true
     }
 
@@ -1087,7 +1088,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
            store.pasteMultiline(text, replacing: editor.selectedRange) {
             return true
         }
-        if !store.inPalette, modifiers == [.command], let character, let number = Int(character), (1...9).contains(number) {
+        if !store.inPalette, modifiers == [.command], let character, let number = Int(character)
+            ?? (store.matchingAction(character, modifiers: modifiers) == nil ? event.numberKey : nil), (1...9).contains(number) {
             if !event.isARepeat { _ = store.selectNumber(number, deliverNow: true) }
             return true
         }

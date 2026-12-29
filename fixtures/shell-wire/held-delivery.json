@@ -3,7 +3,7 @@
   {"engine": {"jsonrpc": "2.0", "id": 1, "result": {"libraries": [{"name": "invented", "file": "$library"}]}}},
   {"shell": {"jsonrpc": "2.0", "id": 2, "method": "library/open", "params": {"language": "en-US"}}},
   {"engine": {"jsonrpc": "2.0", "id": 2, "result": {"revision": "$opening", "libraries": [{"condition": "loading"}]}}},
-  {"engine": {"jsonrpc": "2.0", "method": "ibis/libraryChanged", "params": {"revision": "$opening", "libraries": [{"condition": "ready"}]}}},
+  {"engine": {"jsonrpc": "2.0", "method": "ibis/changed", "params": {"kind": "opened", "opening": {"revision": "$opening", "libraries": [{"condition": "ready"}]}}}},
   {"shell": {"jsonrpc": "2.0", "id": 3, "method": "picker/act", "params": {"intent": "type", "query": "lantern"}}},
   {"engine": {"jsonrpc": "2.0", "id": 3, "result": {"screen": {"preview": {"ticket": "$ticket", "content_hash": "$hash", "text": "(Vale, 2026)"}}}}},
   {"shell": {"jsonrpc": "2.0", "id": 4, "method": "picker/deliver", "params": {"ticket": "$ticket", "content_hash": "$hash", "intent": {"action": "copy"}, "delivery": "0123456789abcdef0123456789abcdef"}}},
