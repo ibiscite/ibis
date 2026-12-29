@@ -402,7 +402,8 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
     job(s, file, json!({"action":"check-library"}));
     assert_eq!(
         s.run(ShellMethod::HomeOverview, overview.clone())["checked"],
-        "Checked today"
+        "Partly checked today",
+        "without the network, the lookups are left out"
     );
     document(s, root);
     let library = std::fs::read(file).unwrap();

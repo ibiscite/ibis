@@ -2959,7 +2959,10 @@ home-library-kind-zotero = Biblioteca de Zotero
 home-library = Biblioteca
 home-library-kind-file = Archivo de biblioteca
 home-library-checked-never = Sin comprobar
-home-library-checked-today = Comprobada hoy
+home-library-checked-today = { $part ->
+    [0] Comprobada hoy
+   *[other] Comprobada en parte hoy
+}
 home-library-references = { $count ->
     [one] Una referencia
     [many] { $count } referencias
@@ -2970,10 +2973,17 @@ home-library-unread = { $count ->
     [many] No se pueden leer { $count } entradas
    *[other] No se pueden leer { $count } entradas
 }
-home-library-checked-days = { $count ->
-    [one] Comprobada ayer
-    [many] Comprobada hace { $count } días
-   *[other] Comprobada hace { $count } días
+home-library-checked-days = { $part ->
+    [0] { $count ->
+        [one] Comprobada ayer
+        [many] Comprobada hace { $count } días
+       *[other] Comprobada hace { $count } días
+    }
+   *[other] { $count ->
+        [one] Comprobada en parte ayer
+        [many] Comprobada en parte hace { $count } días
+       *[other] Comprobada en parte hace { $count } días
+    }
 }
 maintenance-repair-title = ¿Reparar Ibis?
 maintenance-repair-line = Ibis hará lo siguiente:
@@ -3075,7 +3085,10 @@ home-library-checked = { $changes ->
     [many] { $changes } cambios por revisar
    *[other] { $changes } cambios por revisar
 }, { $findings ->
-    [0] no se encontró nada más.
+    [0] { $part ->
+        [0] no se encontró nada más.
+       *[other] nada más en lo que se comprobó.
+    }
     [one] 1 hallazgo más.
     [many] { $findings } hallazgos más.
    *[other] { $findings } hallazgos más.
