@@ -800,6 +800,7 @@ fn markdown(
                         narrative: found.narrative,
                         cites: found.cites,
                         quote: citation_quote(block, found.start, found.end, kind),
+                        quote_unclear: false,
                     });
                 }
                 Found::Problem(problem) => out.problems.push(ScanFinding {
@@ -1377,6 +1378,7 @@ fn latex(tex: &Tex, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Manu
                 narrative: TEX_NARRATIVE.contains(&name),
                 cites,
                 quote: citation_quote(text, start, text.len() - rest.len(), TextKind::Latex),
+                quote_unclear: false,
             });
         }
         at = text.len() - rest.len();
@@ -1719,6 +1721,7 @@ fn typst_text(
                             narrative: false,
                             cites,
                             quote: citation_quote(masked, start, masked.len() - read.rest.len(), TextKind::Typst),
+                            quote_unclear: false,
                         });
                     }
                     at = masked.len() - read.rest.len();
@@ -1760,6 +1763,7 @@ fn typst_text(
                     ..Cite::default()
                 }],
                 quote: citation_quote(masked, start, end, TextKind::Typst),
+                quote_unclear: false,
             });
         }
         at = start + 1 + key.len().max(1).min(masked.len() - start - 1);

@@ -677,7 +677,8 @@ impl Logbook {
         if !planned || busy || edits.iter().flat_map(|edit| &edit.needs).any(missing) {
             return Err(WriteProblem::Changed.into());
         }
-        self.add(id, &said(step, vec![State::Started; edits.len()]), false)?;
+        // On the disk first: after a power cut, "planned" means that nothing was written.
+        self.add(id, &said(step, vec![State::Started; edits.len()]), true)?;
         Ok(permit(id, &record, step, false))
     }
 
@@ -1078,10 +1079,10 @@ fn came(states: &[State], seen: &Seen) -> Vec<State> {
         (State::TakingBack, Now::Before) if all(Now::Before) && seen.marked => State::TakenBack,
         (State::TakingBack, Now::Before) => State::Unknown,
         (State::TakingBack, Now::Changed) => State::Left(Why::Changed),
-        (State::Planned | State::Started, Now::Before) => State::NotDone,
+        (State::Planned, _) | (State::Started, Now::Before) => State::NotDone,
         // The words alone can be someone else's.
-        (State::Planned | State::Started, Now::After) if all(Now::After) && seen.marked => State::Done,
-        (State::Planned | State::Started, _) => State::Unknown,
+        (State::Started, Now::After) if all(Now::After) && seen.marked => State::Done,
+        (State::Started, _) => State::Unknown,
         (state, _) => state.clone(),
     });
     each.collect()

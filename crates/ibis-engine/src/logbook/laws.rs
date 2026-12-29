@@ -464,7 +464,8 @@ fn every_record_prefix() {
     let turning = fs::read(&open).unwrap().len();
     t.book.add(&id, &said(0, vec![TakenBack; 2]), false).unwrap();
     let bytes = fs::read(&open).unwrap();
-    let head = bytes.iter().position(|b| *b == b'\n').unwrap();
+    let ends: Vec<_> = (0..bytes.len()).filter(|n| bytes[*n] == b'\n').collect();
+    let (head, started) = (ends[0], ends[2]); // A line ends the one before it first.
     for n in (0..=bytes.len()).filter(|n| *n + 1 >= head || n % 32 == 0) {
         let back = n > turning;
         let words = if back { s.old.clone() } else { s.added() };
@@ -481,7 +482,13 @@ fn every_record_prefix() {
         drop(t.files.lock().unwrap());
         assert_eq!(s.all(), words, "no replay {why}");
         if n >= head {
-            assert_eq!(t.states(&id), [if back { TakenBack } else { Done }], "claims {why}");
+            // The start is on the disk before a word is written, so without it the words are someone else's.
+            let state = match n {
+                _ if back => TakenBack,
+                _ if n >= started => Done,
+                _ => NotDone,
+            };
+            assert_eq!(t.states(&id), [state], "claims {why}");
             fs::remove_file(t.book.place(&id)).unwrap();
         }
     }
@@ -649,4 +656,30 @@ fn a_stop_between_trades_keeps_the_other_save() {
     stopped(|| staged.replace_only(&aside, seen, |_| false));
     t.twice();
     assert_eq!((s.all(), t.states(&id)), (theirs, vec![NotDone]), "between trades");
+}
+#[test]
+fn an_unstarted_change_cannot_undo_a_coauthors_identical_save() {
+    // The first step of a change, and a later one after a stop between the two.
+    for later in [false, true] {
+        let mut t = trial::<Bib>();
+        if later {
+            let folder = t.sites[0].path.with_file_name("later");
+            fs::create_dir(&folder).unwrap();
+            t.sites.push(Bib::arrange(&folder, 1));
+        }
+        let id = t.book.begin(t.change()).unwrap();
+        if later {
+            let permit = t.book.start(&id, 0).unwrap();
+            t.sites[0].put(&t.sites[0].added());
+            t.book.ended(&permit, Done).unwrap();
+        }
+        let theirs = t.sites.last().unwrap();
+        theirs.put(&theirs.added());
+        t.twice();
+        let _ = t.undo(&id);
+        assert_eq!(theirs.all(), theirs.added(), "later step: {later}");
+        if later {
+            assert_eq!(t.sites[0].all(), t.sites[0].old, "the step that was done");
+        }
+    }
 }

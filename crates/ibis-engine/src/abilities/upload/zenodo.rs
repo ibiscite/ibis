@@ -53,7 +53,9 @@ pub(super) fn draft(sending: &Sending, api: &str, mut files: Files) -> Result<Se
     // Construct the page from the numeric receipt. Never surface response text,
     // credentials, or a service-supplied query in an upload report.
     let link = api.join(&format!("/uploads/{id}")).map_err(|_| refused())?.into();
-    let complete = (|| -> Result<(), EngineError> {
+    let mut unconfirmed: Vec<String> = files.iter().map(|(name, _)| name.clone()).collect();
+    // What went wrong here is told by what stays unconfirmed.
+    let _ = (|| -> Result<(), EngineError> {
         let bucket = same_host(&api, created.pointer("/links/bucket"))?;
         for (name, file) in files {
             let mut target = bucket.clone();
@@ -63,13 +65,18 @@ pub(super) fn draft(sending: &Sending, api: &str, mut files: Files) -> Result<Se
                 .pop_if_empty()
                 .push(&name);
             engine.check_online_actions(cancel)?;
-            answer(http.send("PUT", &target, token, "application/octet-stream", file)?)?;
+            let size = file.metadata().map_err(|_| ErrorCode::Internal)?.len();
+            let receipt = answer(http.send("PUT", &target, token, "application/octet-stream", file)?)?;
+            if receipt["key"] == name.as_str() && receipt["size"] == size {
+                unconfirmed.retain(|waiting| *waiting != name);
+            }
         }
         Ok(())
-    })()
-    .is_ok();
+    })();
+    let complete = unconfirmed.is_empty();
     Ok(Sent {
         complete,
+        unconfirmed,
         message: if complete {
             "upload-made-draft"
         } else {
