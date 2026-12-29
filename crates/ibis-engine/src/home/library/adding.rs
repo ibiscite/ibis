@@ -174,7 +174,7 @@ impl Work {
             .filter(|newest| newest.change == *change)
             .and_then(|_| change::offer(&write::Proposals::beside(&self.settings), change))
             .ok_or_else(|| self.words.error(stale()))?;
-        let pdfs = self
+        let left = self
             .engine
             .undo_change(&self.settings, &offer, &self.cancel)
             .map_err(|error| self.words.problem(error.into()))?;
@@ -187,13 +187,13 @@ impl Work {
             _ => {
                 let said = [
                     Some(self.words.get("picker-online-undone")),
-                    self.words.pdfs_stay(&pdfs),
+                    self.words.left(&left.pdfs, &left.stay),
                 ];
                 (None, said.into_iter().flatten().collect::<Vec<_>>().join(" "))
             }
         };
         Ok(HomeResult::LibraryChanged {
-            problem: !pdfs.is_empty(),
+            problem: !left.pdfs.is_empty() || !left.stay.is_empty(),
             message,
             items: item.into_iter().collect(),
             undo: None,

@@ -2,6 +2,7 @@
 //! the app's settings, as recent citations are. Each file is written whole
 //! and atomically with Unix mode 0600 in a folder with mode 0700. The oldest reviewed records are discarded when the journal fills. A file that cannot be read is left alone and listed as nothing.
 use super::{FORMAT, MAX_PENDING, MAX_PROPOSAL_BYTES, Proposal, Status, Target, WriteError, WriteProblem};
+use crate::logbook::Logbook;
 use crate::service::now_ms;
 use ibis_core::contract::{Fingerprint, Language};
 use ibis_os::atomic_file::{AtomicFile, FileLock, open_private};
@@ -128,17 +129,22 @@ impl Proposals {
         for id in self.notes(super::change::OPEN) {
             super::change::settle(&locked, &id);
         }
+        self.logbook().settle(&locked);
         Ok(locked)
     }
 
     /// Put right what a crash cut short, before a file is only read.
     pub(super) fn settle(&self) {
-        if !self.notes(super::change::OPEN).is_empty() {
+        if !self.notes(super::change::OPEN).is_empty() || self.logbook().is_open() {
             drop(self.lock());
         }
     }
 
-    pub(super) fn new_id(&self) -> String {
+    pub(crate) fn logbook(&self) -> Logbook {
+        Logbook::beside(&self.dir)
+    }
+
+    pub(crate) fn new_id() -> String {
         new_id(&[], 0)
     }
 
@@ -183,12 +189,24 @@ impl Proposals {
             .find(|path| path.exists())?;
         let bytes = fs::read(&path).ok()?;
         serde_json::from_slice(&bytes).ok().or_else(|| {
-            let damaged = path.with_extension("invalid");
-            let file = ("file".to_owned(), super::place(&damaged));
-            self.report(&[("recovered-damaged".into(), vec![file])]).ok()?;
-            fs::rename(path, damaged).ok()?;
+            self.damaged(&path);
             None
         })
+    }
+
+    /// Keep a record that nobody can read, and tell the person where it is.
+    pub(crate) fn damaged(&self, path: &Path) {
+        let damaged = path.with_extension("invalid");
+        let file = ("file".to_owned(), super::place(&damaged));
+        if self.report(&[("recovered-damaged".into(), vec![file])]).is_ok() {
+            let _ = fs::rename(path, damaged);
+        }
+    }
+
+    /// A stop left it open whether Ibis or someone else wrote the entries `keys`.
+    pub(crate) fn unknown(&self, path: &Path, keys: &[&str]) -> Result<(), WriteError> {
+        let args = vec![("file".into(), super::place(path)), ("keys".into(), keys.join(", "))];
+        self.report(&[("recovered-unknown".into(), args)])
     }
 
     /// A note as it is, setting nothing aside. One that can't be read now is an
@@ -232,11 +250,11 @@ impl Proposals {
     /// Tell the person at the next start: a review or a new write may settle a
     /// change before a desktop listens.
     pub(super) fn report(&self, lines: &[Line]) -> Result<(), WriteError> {
-        self.put_note(RECOVERED, &self.new_id(), &lines)
+        self.put_note(RECOVERED, &Self::new_id(), &lines)
     }
 
     pub(crate) fn interrupted(&self, language: Language) -> Option<String> {
-        if !self.dir.is_dir() {
+        if !self.dir.is_dir() && !self.logbook().is_open() {
             return None;
         }
         let _lock = self.lock().ok()?;

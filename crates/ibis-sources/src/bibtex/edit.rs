@@ -213,12 +213,16 @@ impl<'a> BibFile<'a> {
     /// Whether `key` names nothing here yet: it is not taken, and no entry
     /// takes details from an entry under it that is missing.
     pub fn key_unused(&self, key: &str) -> bool {
-        let linked = |entry: &Entry<'a>| {
-            LINKS
-                .iter()
-                .any(|name| entry.written(name).is_some_and(|value| names(value, key)))
-        };
-        !self.key_taken(key) && !self.entries.iter().any(linked)
+        !self.key_taken(key) && !self.takes_from(key, &[])
+    }
+
+    /// Whether an entry, apart from those under `but`, takes details from the
+    /// one under `key`.
+    pub fn takes_from(&self, key: &str, but: &[&str]) -> bool {
+        self.entries.iter().any(|entry| {
+            let linked = |name: &&str| entry.written(name).is_some_and(|value| names(value, key));
+            !but.contains(&entry.key.as_str()) && LINKS.iter().any(linked)
+        })
     }
 
     /// Whether `after` is this file with entries under `keys` added at its end

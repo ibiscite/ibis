@@ -312,8 +312,8 @@ impl Change {
                 undo: change.undo.map(|token| HomeChange::Undo { path, token }),
                 changes: change.changes,
             },
-            (BibResult::Undone { pdfs }, None) => HomeChangeResult::Undone {
-                message: words.pdfs_stay(&pdfs),
+            (BibResult::Undone { pdfs, stay }, None) => HomeChangeResult::Undone {
+                message: words.left(&pdfs, &stay),
             },
             (
                 BibResult::Refused {

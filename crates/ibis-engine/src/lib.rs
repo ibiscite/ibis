@@ -116,6 +116,7 @@ pub mod recents;
 
 pub mod citations;
 pub mod library;
+mod logbook;
 pub mod picker;
 
 /// Library changes agents propose and the person confirms.

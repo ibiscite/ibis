@@ -70,6 +70,8 @@ pub enum WriteProblem {
     NotPutBack,
     /// A merge changed some of its files, and they could not be put back yet.
     MergeHalfway,
+    /// The record of changes is a newer Ibis's, and this one can't follow it.
+    NewerIbis,
 }
 
 impl WriteProblem {
@@ -146,7 +148,7 @@ impl WriteProblem {
             | Self::MergeHalfway
             | Self::ZoteroWrite
             | Self::LookupUnavailable => R::Retry,
-            Self::Decided | Self::Cancelled | Self::FilesReplaced | Self::NoSafeRename => R::Close,
+            Self::Decided | Self::Cancelled | Self::FilesReplaced | Self::NoSafeRename | Self::NewerIbis => R::Close,
             Self::TooLarge | Self::Invalid | Self::LookupNotFound => R::EditInput,
             Self::LookupOff | Self::EditsDisabled => R::ReviewSettings,
             Self::NoTarget

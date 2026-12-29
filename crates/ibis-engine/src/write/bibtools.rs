@@ -48,6 +48,9 @@ pub enum BibResult {
         /// PDFs the change saved, from the file's folder. They stay there.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pdfs: Vec<String>,
+        /// Entries that were changed since, and so stay.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        stay: Vec<String>,
     },
     /// Nothing was written, and why.
     Refused {
@@ -824,7 +827,7 @@ impl Engine {
         path: &Path,
         token: &Fingerprint,
         cancel: &Cancellation,
-    ) -> Result<Vec<String>, WriteError> {
+    ) -> Result<change::Undone, WriteError> {
         change::undo(&self.project_store()?, path, token, cancel)
     }
 
@@ -876,7 +879,7 @@ impl Engine {
                     bib_path(&path)?;
                 }
                 Ok(match self.undo_bib_file(&path, token, cancel) {
-                    Ok(pdfs) => BibResult::Undone { pdfs },
+                    Ok(change::Undone { pdfs, stay }) => BibResult::Undone { pdfs, stay },
                     Err(error) => refused(error),
                 })
             }
@@ -1782,7 +1785,7 @@ mod tests {
                 assert!(change::undo(&store, &path, &undos[earlier], &cancel).is_err());
             }
             let left = change::undo(&store, &path, undo, &cancel).unwrap_or_else(|error| panic!("{at}: {error:?}"));
-            assert_eq!(left, if at == 2 { vec!["free.pdf"] } else { vec![] });
+            assert_eq!(left.pdfs, if at == 2 { vec!["free.pdf"] } else { vec![] });
             assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), texts[at]);
             assert!(dir.join("free.pdf").exists());
             assert_eq!(dir.join("Atlas.pdf").exists(), at > 1);
@@ -1931,7 +1934,7 @@ mod tests {
             path: path.clone(),
             token: applied.undo.unwrap(),
         };
-        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { pdfs }) if pdfs.is_empty()));
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { pdfs, .. }) if pdfs.is_empty()));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
     }
 
