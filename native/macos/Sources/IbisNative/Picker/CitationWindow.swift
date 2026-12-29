@@ -24,6 +24,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private(set) var changedTarget = false
     private(set) var suspended = false
     private var lastSize: PickerSize?
+    private var showingDetails = false
     private var closing: AnyCancellable?
     var pickerIsOpen: Bool { isVisible || opening }
     private(set) var word: AccessibilityWindow.WordDestination?
@@ -59,6 +60,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         let stack = NSStackView(views: [field, menuSearch, bodyView])
         stack.orientation = .vertical
         stack.alignment = .width
+        stack.distribution = .fill
         stack.edgeInsets = NSEdgeInsets(top: 28, left: 18, bottom: 16, right: 18)
         for search in [field, menuSearch] {
             search.controlSize = .large
@@ -66,6 +68,10 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             search.sendsSearchStringImmediately = true
         }
         menuSearch.isHidden = true
+        // Results and the citation scroll inside the space left by the search fields.
+        // Their changing ideal size must not resize the hosting view.
+        bodyView.sizingOptions = []
+        bodyView.widthAnchor.constraint(equalTo: field.widthAnchor).isActive = true
         bodyView.setContentHuggingPriority(.defaultLow, for: .vertical)
         bodyView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         contentView = stack
@@ -252,6 +258,12 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         }
         announcer.update(scene.announcement, query: field.stringValue) { [weak store] in $0.post(in: store) }
         field.placeholderString = scene.field.prompt
+        if case .details = scene.panel {
+            showingDetails = true
+        } else if showingDetails {
+            showingDetails = false
+            focusSearch()
+        }
         if case let .menu(_, _, _, _, _, title) = scene.panel {
             if menuSearch.isHidden {
                 menuSearch.stringValue = ""
