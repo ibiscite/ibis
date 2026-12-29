@@ -340,6 +340,17 @@ pub fn left_mark_at(text: &str, place: Place) -> Option<(Range<usize>, &str)> {
     Some((start..start + length, words))
 }
 
+/// The marks in a line of plain text, such as a paragraph of a Writer document.
+pub fn left_marks_in(line: &str) -> Vec<(Range<usize>, &str)> {
+    let mut found: Vec<(Range<usize>, &str)> = Vec::new();
+    for (start, _) in line.match_indices('[') {
+        if let Some((length, words)) = left_mark(&line[start..]) {
+            found.push((start..start + length, words));
+        }
+    }
+    found
+}
+
 /// The marks in `masked`, outside `code`.
 fn left_marks(masked: &str, code: &[Range<usize>], work: &mut Work<'_>, out: &mut Manuscript) {
     let mut places = Places::new(masked);
