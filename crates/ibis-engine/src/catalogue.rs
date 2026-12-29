@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 pub mod parity;
-pub mod record;
+#[cfg(test)]
+pub(crate) mod record;
 
 /// The English catalogue, as it is bundled into every build: the source every
 /// translation follows message for message, and the one beneath each of them.
@@ -920,12 +921,14 @@ mod tests {
             .collect()
     }
 
-    fn read_record(tag: &str) -> std::collections::BTreeMap<String, String> {
-        folders()
-            .into_iter()
-            .filter_map(|folder| std::fs::read_to_string(folder.join(format!("{tag}.from.json"))).ok())
-            .flat_map(|text| serde_json::from_str::<std::collections::BTreeMap<_, _>>(&text).unwrap_or_default())
-            .collect()
+    fn read_record(tag: &str) -> record::Record {
+        let folders = folders().into_iter();
+        folders.flat_map(|folder| recorded_in(&folder, tag)).collect()
+    }
+
+    fn recorded_in(folder: &std::path::Path, tag: &str) -> record::Record {
+        let text = std::fs::read_to_string(folder.join("from.json"));
+        text.map(|text| record::read(&text, tag)).unwrap_or_default()
     }
 
     /// English speaks plainly, in contractions (couldn’t, can’t, isn’t), as
@@ -995,6 +998,7 @@ mod tests {
     fn translations() -> Result<(), String> {
         let action = std::env::var("IBIS_TRANSLATIONS").unwrap_or_default();
         let mut languages = translations_on_disk();
+        let every: Vec<String> = languages.iter().map(|(tag, _)| tag.clone()).collect();
         if let Ok(only) = std::env::var("IBIS_TRANSLATIONS_LANGUAGE") {
             let tags: Vec<_> = only.split(',').collect();
             for &tag in &tags {
@@ -1033,14 +1037,19 @@ mod tests {
                     };
                     let updated = record::recorded(SOURCE, &translation, &record, &chosen);
                     for folder in folders() {
-                        let Ok(words) = std::fs::read_to_string(folder.join(format!("{tag}.ftl"))) else {
-                            continue;
-                        };
-                        let own = record::ids(&words);
-                        let kept: std::collections::BTreeMap<_, _> =
-                            updated.iter().filter(|(id, _)| own.contains(id)).collect();
-                        let text = serde_json::to_string_pretty(&kept).unwrap() + "\n";
-                        std::fs::write(folder.join(format!("{tag}.from.json")), text).unwrap();
+                        let mut records: std::collections::BTreeMap<_, _> = every
+                            .iter()
+                            .filter(|tag| folder.join(format!("{tag}.ftl")).is_file())
+                            .map(|tag| (tag.clone(), recorded_in(&folder, tag)))
+                            .collect();
+                        let Some(own) = records.get_mut(&tag) else { continue };
+                        let words = std::fs::read_to_string(folder.join(format!("{tag}.ftl"))).unwrap();
+                        let ids = record::ids(&words).into_iter();
+                        *own = ids
+                            .filter_map(|id| updated.get_key_value(&id))
+                            .map(|(id, english)| (id.clone(), english.clone()))
+                            .collect();
+                        std::fs::write(folder.join("from.json"), record::write(&records)).unwrap();
                     }
                     println!("{tag}: recorded {} messages", chosen.len());
                 }
