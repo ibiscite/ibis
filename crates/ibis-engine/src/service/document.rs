@@ -2276,8 +2276,8 @@ pub use pages::{
     UnresolvedReason,
 };
 mod own_bibliography;
-pub(crate) use own_bibliography::sibling_bibliography;
 pub use own_bibliography::{BibliographyName, bibliography_files};
+pub(crate) use own_bibliography::{named_from as bibliography_names, sibling_bibliography};
 mod reference_set;
 mod revision;
 mod written;

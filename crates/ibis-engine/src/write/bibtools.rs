@@ -534,10 +534,9 @@ type Renames = (Vec<(String, String)>, Vec<String>);
 fn renames(path: &Path, file: &BibFile<'_>, style: KeyStyle) -> Result<Renames, EngineError> {
     let records: BTreeMap<String, CitableFields> = records(path)?.into_iter().collect();
     let protected = tools::protected_keys(file);
-    let old: BTreeSet<&str> = file.entries().iter().map(|entry| entry.key.as_str()).collect();
     let mut taken: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
-    for key in old {
-        taken.entry(key.to_lowercase()).or_default().insert(key);
+    for entry in file.entries() {
+        taken.entry(entry.key.to_lowercase()).or_default().insert(&entry.key);
     }
     let mut kept = Vec::new();
     let mut pending = Vec::new();
@@ -556,12 +555,14 @@ fn renames(path: &Path, file: &BibFile<'_>, style: KeyStyle) -> Result<Renames, 
     let mut renames = Vec::new();
     let mut given = BTreeSet::new();
     for (key, fields) in pending {
+        let old = key.to_lowercase();
         let new = style.key(fields, |candidate| {
             let lower = candidate.to_lowercase();
             given.contains(&lower)
                 || taken
                     .get(&lower)
                     .is_some_and(|keys| keys.iter().any(|other| *other != key))
+                || (lower != old && !file.key_unused(candidate))
                 || protected(candidate)
         });
         given.insert(new.to_lowercase());
@@ -715,7 +716,12 @@ fn refused_in(text: &str, error: WriteError) -> BibResult {
         key: None,
         also_take: None,
         line: (error.kind() == WriteProblem::Damaged)
-            .then(|| tools::malformed_lines(text).first().copied())
+            .then(|| {
+                error
+                    .line
+                    .map(|n| n.get() as usize)
+                    .or_else(|| tools::malformed_lines(text).first().copied())
+            })
             .flatten(),
         files: error.files().to_vec(),
         pdfs: error.pdfs().to_vec(),
@@ -1000,7 +1006,13 @@ impl Engine {
         // An entry without a key can't be read, so the rest starts from the file that has them.
         let before = keyed.as_deref().unwrap_or(before);
         let refuse = |error| Ok(Err(refused_in(before, error)));
-        let read = |text: &str| BibFile::read(text).map(|_| ()).map_err(bib::problem);
+        let read = |text: &str| {
+            let file = BibFile::read(text).map_err(bib::problem)?;
+            if matches!(request, BibRequest::Fix { keys: Some(_), .. } | BibRequest::Add { .. }) {
+                bib::check_links(&file)?;
+            }
+            Ok(())
+        };
         if let Err(error) = read(before) {
             return refuse(error);
         }
@@ -1204,6 +1216,9 @@ impl Engine {
         let named = tools::with_keys(text, stand_in);
         let fields: BTreeMap<String, CitableFields> = keyed(&load(&named)?).into_iter().collect();
         let file = BibFile::read(&named);
+        if let Ok(file) = &file {
+            bib::check_links(file)?;
+        }
         Ok(tools::with_keys(text, |index| {
             let empty = CitableFields::new(Default::default());
             let fields = fields.get(&stand_in(index)).unwrap_or(&empty);
