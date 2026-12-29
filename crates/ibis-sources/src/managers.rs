@@ -4,9 +4,9 @@
 //! libraries (`recentDatabases`) in Java's preference store under
 //! `/org/jabref`: an XML file on Linux, a property list on macOS and the
 //! registry on Windows. Ibis only reads them, and never changes JabRef.
-#[cfg(any(target_os = "linux", target_os = "macos", test))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use quick_xml::Reader;
-#[cfg(any(target_os = "linux", target_os = "macos", test))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use quick_xml::events::Event;
 use std::path::{Path, PathBuf};
 
