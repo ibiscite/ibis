@@ -108,7 +108,7 @@ try
     var overview = await engine.HomeOverviewAsync(new(engine.InterfaceLanguage), token);
     if (overview.Path != file)
         throw new Exception("Home did not return the selected library.");
-    string draft = Path.Combine(home.FullName, "draft.md");
+    string draft = Path.Combine(home.FullName, "saved-draft.md");
     File.WriteAllText(draft, "Read [@lantern] and [@invented].\n");
     var draftSaved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
     engine.DocumentSaved += path => draftSaved.TrySetResult(path);
