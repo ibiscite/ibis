@@ -466,13 +466,8 @@ fn status(check: &Value) -> CheckStatus {
 /// and their outcomes: only their kinds, statuses, codes and counts, so no
 /// titles, keys, paths or document text reach it.
 fn report(checks: &Checks, exit_code: ExitCode) -> Result<DispatchResult, Failure> {
-    let outcome = |name, check: &Value| {
-        diagnostics::check(
-            name,
-            status(check),
-            check["code"].as_str().unwrap_or("internal"),
-        )
-    };
+    let outcome =
+        |name, check: &Value| diagnostics::check(name, status(check), check["code"].as_str().unwrap_or("internal"));
     let mut list = vec![
         outcome(CheckName::Settings, &checks.config),
         outcome(CheckName::Libraries, &checks.libraries),
@@ -487,11 +482,9 @@ fn report(checks: &Checks, exit_code: ExitCode) -> Result<DispatchResult, Failur
         .zip(&checks.sources)
         .map(|(looked, checked)| match &looked.library {
             Ok(library) => diagnostics::source(library),
-            Err((kind, _, _)) => diagnostics::unread_source(
-                *kind,
-                status(checked),
-                checked["code"].as_str().unwrap_or("internal"),
-            ),
+            Err((kind, _, _)) => {
+                diagnostics::unread_source(*kind, status(checked), checked["code"].as_str().unwrap_or("internal"))
+            }
         })
         .collect();
     let report = diagnostics::report(diagnostics::Facts {
