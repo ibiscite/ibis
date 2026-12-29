@@ -992,7 +992,9 @@ fn keep_access_list(path: &Path, file: &File, mode: u32, grouped: bool, owner: O
     let mut entries: Vec<_> = list
         .get(4..)
         .ok_or(io::ErrorKind::InvalidData)?
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .map(|e| {
             let tag = u16::from_le_bytes([e[0], e[1]]);
             let may = u16::from_le_bytes([e[2], e[3]]);
