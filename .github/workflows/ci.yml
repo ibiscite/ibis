@@ -104,10 +104,12 @@ jobs:
         if: matrix.part == 'linux'
         run: |
           sudo apt-get update -qq
-          # A package server that stops answering costs three minutes, not the job: fetching again goes on where it stopped.
+          # A package server that stops answering costs three minutes, not the job. The next try goes on
+          # where it stopped, without the runner's nearest server, which once took 28 minutes.
           packages="libgtk-4-dev libadwaita-1-dev libglib2.0-bin dbus-daemon xvfb xauth openbox xdotool \
             xclip x11-utils at-spi2-core python3-pyatspi poppler-utils"
-          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --download-only $packages && break; done
+          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --download-only $packages && break
+            sudo sed -i /azure/d /etc/apt/apt-mirrors.txt; done
           sudo apt-get install -y $packages
           # rust-cache cleans each workspace separately. Keep their dependencies apart
           # while .cargo/config.toml puts both executables in target/debug.
@@ -137,10 +139,12 @@ jobs:
         if: startsWith(matrix.part, 'rust')
         run: |
           sudo apt-get update -qq
-          # A package server that stops answering costs three minutes, not the job: fetching again goes on where it stopped.
+          # A package server that stops answering costs three minutes, not the job. The next try goes on
+          # where it stopped, without the runner's nearest server, which once took 28 minutes.
           packages="pandoc zsh fish strace libreoffice-writer-nogui libreoffice-uiconfig-writer \
             libreoffice-script-provider-python"
-          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --no-install-recommends --download-only $packages && break; done
+          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --no-install-recommends --download-only $packages && break
+            sudo sed -i /azure/d /etc/apt/apt-mirrors.txt; done
           sudo apt-get install -y --no-install-recommends $packages
           python3 scripts/pdfium.py linux-x64 --output "$RUNNER_TEMP/pdfium"
           echo "IBIS_PDFIUM=$RUNNER_TEMP/pdfium/libpdfium.so" >> "$GITHUB_ENV"
