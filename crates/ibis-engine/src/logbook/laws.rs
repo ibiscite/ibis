@@ -608,7 +608,6 @@ fn a_missing_logbook_is_unknown() {
     fs::remove_dir_all(&t.book.dir).unwrap();
     assert!(!t.news().is_empty(), "no warning after removing logbook");
 }
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_stop_between_trades_keeps_the_other_save() {
     let t = trial::<Bib>();

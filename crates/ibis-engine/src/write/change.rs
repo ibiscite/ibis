@@ -9,7 +9,7 @@ use super::{Proposals, Target, WriteError, WriteProblem, bib, saved};
 use crate::Cancellation;
 use crate::logbook::Document;
 use ibis_core::contract::{Fingerprint, ItemRef, Language, LibraryId};
-use ibis_os::atomic_file::{AtomicFile, Replaced, StoredFile, settle_aside, sync_directory};
+use ibis_os::atomic_file::{AtomicFile, OLD, Replaced, StoredFile, settle_aside, sync_directory};
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -830,12 +830,10 @@ pub(crate) fn replace(
     let holds = |file: &Path, text: &Fingerprint| bib::read(file).is_ok_and(|now| print(&now) == *text);
     let (seen, ours) = (|file: &Path| holds(file, before), |file: &Path| holds(file, after));
     // A disk that failed can have kept an earlier try there.
-    if aside.exists() {
-        match settle_aside(&aside, path, seen, ours) {
-            Ok(Replaced::Yes | Replaced::No) => {}
-            Ok(Replaced::Kept(_)) => return Err(WriteProblem::OtherSave.into()),
-            Err(_) => return Err(WriteProblem::NotWritten.into()),
-        }
+    match settle_aside(&aside, path, seen, ours) {
+        Ok(Replaced::Yes | Replaced::No) => {}
+        Ok(Replaced::Kept(_)) => return Err(WriteProblem::OtherSave.into()),
+        Err(_) => return Err(WriteProblem::NotWritten.into()),
     }
     match staged.replace_only(&aside, seen, ours) {
         Ok(Replaced::Yes) => Ok(()),
@@ -874,16 +872,16 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
     };
     // Without its folder or its file there is nothing to say yet.
     for entry in std::fs::read_dir(folder).map_err(failed)?.flatten() {
-        let name = entry.file_name();
-        let Some((before, after)) = name
-            .to_str()
-            .and_then(|name| name.strip_prefix(&start)?.split_once('-'))
+        let entry = entry.file_name();
+        let name = entry.to_str().map(|name| name.strip_suffix(OLD).unwrap_or(name));
+        let Some((name, (before, after))) =
+            name.and_then(|name| Some((name, name.strip_prefix(&start)?.split_once('-')?)))
         else {
             continue;
         };
         let holds = |file: &Path, text: &str| bib::read(file).is_ok_and(|now| short(&print(&now)) == text);
         let kept = settle_aside(
-            &entry.path(),
+            &folder.join(name),
             path,
             |file| holds(file, before),
             |file| holds(file, after),
