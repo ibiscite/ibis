@@ -23,13 +23,9 @@ fn newest(settings: &Path, engine: Option<&crate::Engine>) -> Option<undo::Offer
         && let crate::logbook::Undo::Library(libraries) = store.logbook().record(&last.change)?.change.undo
         && engine.and_then(crate::Engine::library_print) == Some(libraries)
         && undo::still_undoes(&store, &last.file, &last.change)
-        && crate::settings::load(settings).cites().is_ok_and(|saved| {
-            saved
-                .device
-                .writings
-                .iter()
-                .any(|writing| writing.appends() && writing.bibliography.as_ref() == Some(&last.file))
-        })
+        && crate::settings::load(settings)
+            .cites()
+            .is_ok_and(|saved| crate::abilities::changes::project_takes(settings, saved, &last.file))
     {
         return offers.pop();
     }

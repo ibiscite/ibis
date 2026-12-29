@@ -244,6 +244,20 @@ fn not_cancelled(cancel: &Cancellation) -> Result<(), WriteError> {
     Ok(cancel.check().map_err(|_| WriteProblem::Cancelled)?)
 }
 
+/// Compare a logbook target with the saved place, without following a new link.
+/// Windows canonicalizes a drive path with a verbatim prefix.
+pub(crate) fn project_takes(settings: &Path, saved: &settings::Settings, file: &Path) -> bool {
+    use crate::chosen::Chosen;
+    let place = Chosen::saved(file);
+    saved
+        .device
+        .writings
+        .iter()
+        .filter(|p| p.appends())
+        .filter_map(|p| p.bibliography.as_deref())
+        .any(|path| Chosen::saved(&settings::keep_followed(settings, path)) == place)
+}
+
 /// Whether the app that asked may still ask, and its documents still take it.
 fn may(settings: &Path, change: &Change) -> Result<(), WriteError> {
     let loaded = settings::load(settings);
@@ -252,13 +266,7 @@ fn may(settings: &Path, change: &Change) -> Result<(), WriteError> {
     if !agent_access::adding_enabled(saved, app) {
         return Err(WriteProblem::AddingDisabled.into());
     }
-    let taken = |document: &Document| {
-        let mut projects = saved.device.writings.iter().filter(|project| project.appends());
-        projects.any(|project| {
-            let file = project.bibliography.as_deref();
-            file.is_some_and(|file| Some(settings::keep_followed(settings, file).as_path()) == document.file())
-        })
-    };
+    let taken = |document: &Document| document.file().is_some_and(|file| project_takes(settings, saved, file));
     if !change.steps.iter().all(|step| taken(&step.document)) {
         return Err(WriteProblem::NoTarget.into());
     }
