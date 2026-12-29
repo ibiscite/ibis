@@ -13,6 +13,7 @@ test("a changed note stops the batch before the next field and the style", () =>
     const changed = write("Invented.docx", prefs, edits, (source, args) => {
       assert.equal(args[0], "Invented.docx");
       assert.doesNotMatch(source, /\bselect(?:ion)?\b/);
+      assert.doesNotMatch(source, /set d to active document/);
       events.push(args[1]);
       return stop < edits.length && events.length === stop + 1 ? "changed" : "written";
     });

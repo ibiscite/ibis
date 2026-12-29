@@ -127,6 +127,10 @@ impl Survey {
                 .all(|(notes, n)| notes.is_empty() || *n == Some(0))
     }
 
+    pub(super) fn body_only(&self) -> bool {
+        self.notes.iter().all(Vec::is_empty)
+    }
+
     fn snapshot(self, name: String, fields: Vec<DocField>) -> Snapshot {
         Snapshot {
             notes: self.notes.iter().map(Vec::len).sum(),
@@ -266,7 +270,7 @@ fn jobs(facts: &Survey) -> Vec<Field> {
     }
     jobs
 }
-fn fields(s: &Sender, b: &Bound, facts: &Survey) -> Result<Vec<DocField>> {
+fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<DocField>> {
     // None asks for the slower per-field check in this story only.
     let mut plans = [None, None, None];
     for (i, n) in facts.revisions.into_iter().enumerate() {
@@ -314,6 +318,9 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey) -> Result<Vec<DocField>> {
             return Ok(None);
         }
         let at = match (job.story, begin) {
+            // In a single story field order already is document order. The
+            // placement search also measured the caret in these units.
+            (0, _) if ordinal && facts.body_only() => job.index,
             (0, Some(start)) => start,
             (0, None) => s.position(START, &c)?,
             _ => job.at,
@@ -369,10 +376,11 @@ impl Word {
     }
 
     fn reading(&self, width: usize) -> Result<Reading> {
-        let (bound, (facts, fields)) = self.read_bound(width, |s, b| {
+        let ordinal = self.preceding_fields.is_some() && self.body_point().is_some();
+        let (bound, (facts, fields)) = self.read_bound(width, move |s, b| {
             let attempt = |s: &Sender| {
                 let before = survey(s, b)?;
-                let rows = fields(s, b, &before);
+                let rows = fields(s, b, &before, ordinal);
                 before.finish(survey(s, b)?, rows)
             };
             if let Some(ready) = attempt(s)? {
@@ -384,10 +392,12 @@ impl Word {
         Ok(Reading { bound, facts, fields })
     }
 
-    pub(crate) fn read_ahead(&mut self) -> Result<()> {
+    pub(crate) fn read_ahead(&mut self, with_app: bool) -> Result<()> {
         self.bound = Some(self.read_bound(1, |_, _| Ok(()))?.0);
         self.capture(false)?;
-        self.ahead = Some(self.reading(16)?);
+        if with_app {
+            self.ahead = Some(self.reading(16)?);
+        }
         Ok(())
     }
 
@@ -434,7 +444,7 @@ impl Word {
         let Some(last) = &self.last else {
             return Ok(false);
         };
-        if !last.can_reuse() || !last.notes.iter().all(Vec::is_empty) || snapshot.fields.len() != last.fields as usize {
+        if !last.can_reuse() || !last.body_only() || snapshot.fields.len() != last.fields as usize {
             return Ok(false);
         }
         let codes: Vec<_> = snapshot.fields.iter().map(|row| row.code.clone()).collect();
