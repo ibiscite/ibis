@@ -82,7 +82,6 @@ reason-duplicate-record = 随请求发送的两条记录 ID 相同（1 和 "1" �
 reason-rejected-record = 随请求发送的一条记录不是有效的 CSL-JSON，因此 Ibis 不会引用任何记录，以免将其遗漏。
 reason-no-attachment-text = Ibis 无法读取此附件的文本：Zotero 尚未为其建立索引，它是一个链接，或其文件缺失、损坏或无法读取。
 reason-no-pdf-text = 此 PDF 没有可搜索的文本；它可能是需要 OCR 的扫描件。
-reason-pdf-indexing = Ibis 正在准备此 PDF 的文本。请查看 PDF 索引状态，然后重新打开附件。
 reason-import-format = 请选择 BibTeX、RIS 或 EndNote XML 文件。
 reason-no-such-pages = 此附件没有这些页面的文本，或者不知道其页码从何处开始。
 reason-quote-not-found = 在同一 PDF 页面上找不到这些文字。请检查措辞，或在 PDF 中搜索更短的短语。
@@ -341,7 +340,6 @@ picker-choose-library-menu = 选择文献库…
 picker-format-label = 引用格式
 picker-group-library = 群组 { $id }
 picker-project-undo = 撤销对 { $project } 的参考文献追加
-picker-project-undone = 已恢复 { $project } 的参考文献。
 picker-project-missing =
     { $count ->
         [0] “{ $title }”尚未加入 { $project } 的参考文献。
@@ -2682,15 +2680,23 @@ home-library-kind-zotero = Zotero 文献库
 home-library = 文献库
 home-library-kind-file = 文献库文件
 home-library-checked-never = 尚未检查
-home-library-checked-today = 今天已检查
+home-library-checked-today = { $part ->
+    [0] 今天已检查
+   *[other] 今天已检查一部分
+}
 home-library-references = { $count ->
    *[other] { $count } 条参考文献
 }
 home-library-unread = { $count ->
    *[other] { $count } 个条目无法读取
 }
-home-library-checked-days = { $count ->
-   *[other] { $count } 天前已检查
+home-library-checked-days = { $part ->
+    [0] { $count ->
+       *[other] { $count } 天前已检查
+    }
+   *[other] { $count ->
+       *[other] { $count } 天前已检查一部分
+    }
 }
 maintenance-repair-title = 修复 Ibis？
 maintenance-repair-line = Ibis 将执行以下操作：
@@ -2784,7 +2790,10 @@ home-library-checked = { $changes ->
     [0] 没有建议的更改
    *[other] 有 { $changes } 项更改待检查
 }，{ $findings ->
-    [0] 未发现其他问题。
+    [0] { $part ->
+        [0] 未发现其他问题。
+       *[other] 在已检查的部分中未发现其他问题。
+    }
    *[other] 另有 { $findings } 个问题。
 }
 
@@ -3199,8 +3208,6 @@ cli-outline-too-large = 无文本：超过 Ibis 读取上限
 cli-outline-not-yet = 无文本：Ibis 暂时无法读取此文件
 cli-outline-missing = 无文本：文献库指定位置没有文件
 cli-outline-not-local = 无文本：并非本机常规文件，可能是链接或仅联机文件
-cli-outline-cloud-only = 无文本：文件仅在线可用，请下载到本机后重试
-cli-outline-not-downloaded = 无文本：Zotero 尚未下载此文件，请先在 Zotero 中打开一次后重试
 cli-outline-not-pdf = 无文本：文件不是 PDF
 cli-outline-damaged = 无文本：PDF 已损坏
 cli-outline-locked = 无文本：打开 PDF 需要密码
@@ -3247,7 +3254,6 @@ cli-key-empty = 引用键不能为空。
 cli-styles-showing = 显示 { $shown } 种样式，共 { $total } 种。缩小范围：ibis styles WORDS
 cli-project-unreadable = 无法读取 { $name }：{ $reason }。
 cli-project-appended = 已向 { $name } 添加 { $count } 个条目。撤销令牌：{ $undo }
-cli-project-undone = 已将 { $name } 恢复到追加前的状态。
 cli-project-damaged = 无法完整读取 { $name }，请检查第 { $lines } 行。
 cli-warning-text-kept = { $subject } 未能完整转换，Ibis 将使用原文
 cli-warning-date = { $subject } 未能完整转换，文献已保留，请在引用前检查日期

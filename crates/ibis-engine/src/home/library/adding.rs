@@ -2,6 +2,7 @@
 use super::*;
 use crate::write::{self, WriteProblem, change};
 use ibis_core::contract::Fingerprint;
+use ibis_core::contract::write::Became;
 
 /// What Undo takes back, and the words for it, as the open library shows it.
 pub(super) fn offered(settings: &Path, engine: Option<&crate::Engine>, words: Words) -> Option<UndoOffer> {
@@ -174,7 +175,7 @@ impl Work {
             .filter(|newest| newest.change == *change)
             .and_then(|_| change::offer(&write::Proposals::beside(&self.settings), change))
             .ok_or_else(|| self.words.error(stale()))?;
-        let pdfs = self
+        let left = self
             .engine
             .undo_change(&self.settings, &offer, &self.cancel)
             .map_err(|error| self.words.problem(error.into()))?;
@@ -184,16 +185,23 @@ impl Work {
                 Some(item.clone()),
                 self.words.with("home-pdf-detached", &[("file", pdf)]),
             ),
-            _ => {
+            step => {
+                let done = match step {
+                    change::Step::Change | change::Step::Repair { .. } | change::Step::Merge => {
+                        let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
+                        self.words.with("home-change-undone", &[("file", &file)])
+                    }
+                    _ => self.words.get("picker-online-undone"),
+                };
                 let said = [
-                    Some(self.words.get("picker-online-undone")),
-                    self.words.pdfs_stay(&pdfs),
+                    left.claims.is_empty().then_some(done),
+                    self.words.left(&left.pdfs, &left.claims),
                 ];
                 (None, said.into_iter().flatten().collect::<Vec<_>>().join(" "))
             }
         };
         Ok(HomeResult::LibraryChanged {
-            problem: !pdfs.is_empty(),
+            problem: !left.pdfs.is_empty() || !left.claims.iter().all(|claim| claim.is == Became::TakenBack),
             message,
             items: item.into_iter().collect(),
             undo: None,

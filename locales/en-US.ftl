@@ -164,7 +164,7 @@ reason-no-attachment-text = Ibis can’t read this attachment’s text: Zotero h
     .agent = Tell the user; they can add the text in Zotero with Reindex Item. Don’t guess what it says.
 reason-no-pdf-text = This PDF has no text to search; it may be a scan that needs OCR.
 reason-no-pdf-reader = This copy of Ibis lacks the part that reads PDFs, so it can’t read this one. Install Ibis again to bring it back.
-reason-pdf-indexing = Ibis is preparing this PDF’s text. Check PDF indexing status, then open the attachment again.
+reason-pdf-indexing = Ibis is preparing this PDF’s text. Try again a little later.
 reason-import-format = Choose a BibTeX, RIS or EndNote XML file.
 reason-attachment-outside-library = This attachment file is outside the library’s folder and Zotero’s folders. To read or pack it, turn on Read attachment files outside library folders in Ibis Settings › Libraries. You can still open it yourself.
 reason-no-such-pages = This attachment has no text for those pages, or where its pages begin isn’t known.
@@ -436,7 +436,6 @@ refusal-not-written = The file couldn’t be written; nothing was changed.
     .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-files-replaced = Ibis couldn’t check that these files still match the originals. The library is unchanged. Check { $files } before trying again.
     .app = Make sure you can open the original files in the same folder.
-refusal-other-save = This file was saved twice while Ibis was writing. Ibis changed nothing. The second version is in the same folder, with “other save” in its name.
 refusal-no-safe-rename = This drive can’t rename a file without the risk of replacing another one, so nothing was changed.
     .app = Rename the PDFs yourself, or keep them on another drive.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
@@ -444,6 +443,10 @@ refusal-not-put-back = The library file wasn’t changed, but these PDFs no long
 refusal-merge-halfway = A merge stopped halfway, and Ibis couldn’t put it right yet because of these files: { $files }
     .app = Reconnect the drive if needed and close any app that has them open. If someone changed them, check that their citations match your list. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
     .cli = Reconnect the drive if needed. If that can’t be done, use ibis bib undo FILE --keep-files
+refusal-hard-link = This file has more than one name on disk. Choose a separate copy to edit, or remove the extra hard links first.
+refusal-other-save = This file was saved twice while Ibis was writing. Ibis changed nothing. The second version is in the same folder, with “other save” in its name.
+refusal-busy = Another change to this file hasn’t ended yet. Nothing was changed. Try again in a moment.
+refusal-newer-ibis = Another version of Ibis on this computer keeps the record of changes. Update Ibis, then try again. Nothing was changed.
 attachments-written = The entries are in { $file }.
 attachments-unwritten = The entries weren’t added to { $file }. Try adding them again.
 attachments-interrupted = Ibis stopped while adding PDFs to { $file }. Open the library and check the entries before trying again.
@@ -458,6 +461,8 @@ recovered-undo-ready = Undo stopped before changing { $file }. You can try again
 recovered-undo-changed = The library changed after Undo started. Check the entry in { $file }. Ibis won’t retry Undo.
 recovered-rename = Ibis checked the attachment names in { $file } after a rename stopped.
 recovered-other-save = Someone saved { $file } while Ibis was writing. Their version is in { $kept }. Check whether { $file } needs something from it.
+recovered-unknown = Ibis stopped while it changed { $keys } in { $file }, and can’t tell whether that change is in the file. Look there. Ibis won’t add or remove anything.
+recovered-no-logbook = Ibis’s record of its changes is gone. It can’t say or undo what it changed before.
 recovered-damaged = Ibis couldn’t read a recovery note. Check your latest changes and attachments. Ibis kept the note at { $file }.
 failed-pdfs-stay = { $files ->
         [none] The new PDF stays in the folder with its PDFs.
@@ -1633,7 +1638,6 @@ key-remove-from-citation = Remove from Citation
 row-et-al = et al.
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = Undo Bibliography Append for { $project }
-picker-project-undone = Restored the bibliography for { $project }.
 # A citation reached the document. Its references then join the project's .bib;
 # these say when they did not. $count is the number of further references.
 picker-project-missing =
@@ -2102,7 +2106,10 @@ home-library-checked = { $changes ->
     [one] 1 change to review
    *[other] { $changes } changes to review
 }, { $findings ->
-    [0] nothing else found.
+    [0] { $part ->
+        [0] nothing else found.
+       *[other] nothing else found in what was checked.
+    }
     [one] 1 other finding.
    *[other] { $findings } other findings.
 }
@@ -2603,6 +2610,49 @@ picker-online-saved-zotero = Reference saved to Zotero.
 picker-online-saved-pdf = Reference and PDF saved to Zotero.
 picker-online-pdf-failed = Reference saved to Zotero. Zotero didn’t attach the PDF.
 picker-online-undone = Addition undone.
+# What became of parts of a change. $spots are citation keys, $by the file or key that uses them.
+claim-whole-file = the whole file
+claim-done =
+    { $count ->
+        [one] { $spots } is in the document.
+       *[other] These are in the document: { $spots }.
+    }
+claim-not-done =
+    { $count ->
+        [one] { $spots } wasn’t written.
+       *[other] These weren’t written: { $spots }.
+    }
+claim-taken-back = Took back { $spots }.
+claim-folder-asked =
+    { $count ->
+        [one] No text in the file’s folder cites it.
+       *[other] No text in the file’s folder cites them.
+    }
+claim-changed =
+    { $count ->
+        [one] { $spots } stays, because it was changed since.
+       *[other] These stay, because they were changed since: { $spots }.
+    }
+claim-used =
+    { $count ->
+        [one] { $spots } stays, because { $by } still uses it.
+       *[other] These stay, because { $by } still uses them: { $spots }.
+    }
+claim-cant-tell =
+    { $count ->
+        [one] { $spots } stays, because Ibis can’t tell whether something still uses it.
+       *[other] These stay, because Ibis can’t tell whether something still uses them: { $spots }.
+    }
+claim-gone =
+    { $count ->
+        [one] { $spots } was already gone.
+       *[other] These were already gone: { $spots }.
+    }
+claim-unknown =
+    { $count ->
+        [one] Ibis can’t tell what became of { $spots }. Look at it yourself.
+       *[other] Ibis can’t tell what became of these. Look at them yourself: { $spots }.
+    }
 undone-pdfs-stay =
     { $count ->
         [one] The PDF stays at { $file }.
@@ -2938,6 +2988,7 @@ cli-file-name-invalid = can’t open { $path }: its name isn’t valid text; ren
 -cli-name-library = name one with --file PATH, --zotero or --zotero-group ID
 cli-app-settings-timeout = the Ibis app’s settings couldn’t be read in time; try again, or { -cli-name-library }.
 cli-chosen-library-unopened = can’t open the library chosen in { $app }: { $reason } Choose it again there, or { -cli-name-library }.
+cli-preview-library = the app looks for this reference in its own libraries. Name a file with --file, or choose the library in Ibis.
 cli-app-settings-missing = no library is named and the Ibis app has no settings here; { -cli-name-library }.
 cli-app-formats-unreadable = can’t read the formats chosen in { $app }: { $reason }. Open { $app } to repair its settings.
 cli-app-libraries-unreadable = can’t read the libraries chosen in { $app }: { $reason }. { $fix }, or { -cli-name-library }.
@@ -3015,6 +3066,7 @@ cli-writing-saved =
 cli-no-library = No library is open; add --file <library> or --zotero.
 cli-search-no-match-terminal = No references matched. Try a shorter query.
 cli-search-no-match = No references found.
+    .agent = Say so; never cite from memory.
 cli-libraries-empty = No libraries loaded. Open one with --file <library>.
 cli-styles-no-match = No style matches those words.
 cli-share-written =
@@ -3048,14 +3100,15 @@ cli-highlights-more = Showing { $shown } of { $total }. Run again with --from { 
 cli-outline-pages = text, { $count } pages
 cli-outline-printed-pages = text, { $count } pages with printed page numbers
 cli-outline-text = text, pages not known
+    .agent = Read it with offset.
 cli-outline-not-indexed = no text: Zotero hasn’t indexed it
 cli-outline-no-file = no text: a link, with no file
 cli-outline-too-large = no text: larger than Ibis reads
 cli-outline-not-yet = no text: Ibis can’t read this file yet
 cli-outline-missing = no text: no file where the library says
 cli-outline-not-local = no text: not a plain file on this computer, such as a link or an online-only file
-cli-outline-cloud-only = no text: the file is kept online only; download it to this computer, then try again
-cli-outline-not-downloaded = no text: Zotero hasn’t downloaded this file; open it in Zotero once, then try again
+cli-outline-cloud-only = no text: the file is kept online only and has to be downloaded to this computer first
+cli-outline-not-downloaded = no text: Zotero hasn’t downloaded this file; opening it once in Zotero does
 cli-outline-not-pdf = no text: the file isn’t a PDF
 cli-outline-damaged = no text: the PDF is damaged
 cli-outline-locked = no text: the PDF needs a password to open
@@ -3065,6 +3118,7 @@ cli-read-page = [file page { $page }]
 cli-read-printed-page = [file page { $page }, printed page { $label }]
 cli-read-more = More text: { $command }
 cli-find-in-none = No passage holds those words.
+    .agent = Say so; never guess what the attachment says.
 cli-find-in-keyless = this reference has no citation key of its own to hand on; cite the words with: ibis quote
 cli-find-in-unnumbered = note: the PDF doesn’t say which printed page some of these words are on, so their lines have no page
 cli-find-in-more = The first { $count } passages; add words to narrow it.
@@ -3116,7 +3170,6 @@ cli-search-partial = No reference matches every word. Closest matches:
 cli-styles-showing = Showing { $shown } of { $total } styles; narrow it with: ibis styles WORDS
 cli-project-unreadable = Couldn’t read { $name }: { $reason }.
 cli-project-appended = Added { $count } entries to { $name }. Undo token: { $undo }
-cli-project-undone = Restored { $name } to its state before the append.
 cli-project-damaged = Couldn’t read all of { $name }: check line { $lines }.
 cli-warning-text-kept = { $subject } couldn’t be fully converted; Ibis uses the text as written
 cli-warning-date = { $subject } couldn’t be fully converted; Ibis kept the reference; check the date before citing
@@ -3160,6 +3213,7 @@ cli-destination-remote = note: Ibis copies for { $name }, because keystrokes rea
 cli-destination-shortcut = note: Ibis copies for { $name }, because its paste key does something else.
 cli-destination-copy = note: Ibis copies for { $name }.
 cli-doctor-all-good = All good.
+cli-doctor-rest-good = No problems found. Not checked: { $checks }.
 cli-doctor-one-finding = 1 thing to look at.
 cli-doctor-findings = { $count } things to look at.
 cli-doctor-last-read = Last good read: { $age }.
@@ -3903,6 +3957,9 @@ libreoffice-addon-kept-edited = You changed a citation or the bibliography by ha
 libreoffice-addon-restore-edited = You changed a citation or the bibliography by hand, so Ibis left it as it is. Replace your changes with what Ibis writes?
 libreoffice-addon-kept-held = Ibis left a citation or the bibliography as it is, because its text holds a change to accept or reject, a note or a picture. Deal with that first, then choose Update Citations.
 libreoffice-addon-copied = Some text looks like a citation but isn’t live, so Ibis left it as it is. LibreOffice pastes a copied citation as plain text. Where you want a live one, cite the reference again.
+libreoffice-addon-typed-none = No citations with author and year, and no placeholders like [cite: Rivera, marsh maps], found in the main text. Footnotes and endnotes aren’t searched.
+libreoffice-addon-mark-sure = The one clear match in your library
+libreoffice-addon-mark-doubt = Is this the work you meant?
 libreoffice-addon-typed-protected = This citation is in a protected part of the document, so it stays as text.
 libreoffice-addon-file-kept = Ibis couldn’t make the citations in this file live in Writer. Choose Update Citations before you save it in another format.
 libreoffice-addon-word-plain = The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it. If that doesn’t help, save it as .odt, which keeps them live.
@@ -4687,10 +4744,19 @@ home-library-unread = { $count ->
    *[other] { $count } entries can’t be read
 }
 home-library-checked-never = Not checked yet
-home-library-checked-today = Checked today
-home-library-checked-days = { $count ->
-    [one] Checked yesterday
-   *[other] Checked { $count } days ago
+home-library-checked-today = { $part ->
+    [0] Checked today
+   *[other] Partly checked today
+}
+home-library-checked-days = { $part ->
+    [0] { $count ->
+        [one] Checked yesterday
+       *[other] Checked { $count } days ago
+    }
+   *[other] { $count ->
+        [one] Partly checked yesterday
+       *[other] Partly checked { $count } days ago
+    }
 }
 
 ## PDF previews
@@ -4818,6 +4884,7 @@ preview-page-duplicate = { " · " }also PDF page { $page }
 preview-page-pdf-label = From the PDF’s page labels
 preview-page-confirmed-label = From a printed page you confirmed
 preview-error-no-pdf = No PDF for this reference
+preview-error-no-reference = This reference isn’t in your library
 preview-error-missing = Can’t find this PDF
 preview-error-cloud = This PDF isn’t on this computer
 preview-error-password = This PDF is password-protected
@@ -4853,6 +4920,7 @@ home-pdf-detached = { $file } is no longer attached.
 home-pdf-attached-already = { $file } is attached already.
 home-local-undo = Undo { $action }
 home-local-undo-file = Undo Change to { $file }
+home-change-undone = Change to { $file } undone.
 # A merge stopped halfway and can't be put back. This ends it and changes nothing.
 home-let-go = Keep Files as They Are for { $file }
 home-let-go-done = Ibis left the files as they are. Check that the citations in your text match your list.

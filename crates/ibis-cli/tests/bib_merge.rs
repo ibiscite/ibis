@@ -25,10 +25,13 @@ impl Pair {
     }
 
     fn run(&self, args: &[&str]) -> Output {
+        self.start(&[&["bib"], args].concat())
+    }
+
+    fn start(&self, args: &[&str]) -> Output {
         self.0
             .command(env!("CARGO_BIN_EXE_ibis"))
             .current_dir(self.0.path())
-            .arg("bib")
             .args(args)
             .stdin(Stdio::null())
             .output()
@@ -889,6 +892,41 @@ fn a_later_text_only_merge_changes_two_keys_on_one_line_and_undo_leaves_the_bibl
     );
     assert_eq!(pair.read("later.md"), source);
     assert_eq!(pair.read("ours.bib"), library);
+}
+
+/// Undo of the older change would leave the text citing nothing.
+#[test]
+fn an_added_reference_that_a_later_merge_counts_on_is_not_undone_first() {
+    let reeds = |key: &str| {
+        format!("@book{{{key},title={{Reeds}},author={{Vale, Ada}},year={{2020}},doi={{10.5555/reeds}}}}\n")
+    };
+    let pair = Pair::new(CLOUDS, &reeds("old"));
+    pair.write("library.bib", &reeds("reed"));
+    let out = pair.start(&[
+        "project",
+        "ours.bib",
+        "reed",
+        "--append",
+        "--file",
+        "library.bib",
+        "--json",
+    ]);
+    let added: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let added = added["data"]["mutation"]["undo"].as_str().unwrap();
+    pair.write("later.md", "See [@old].\n");
+    let merged = pair.json(&["--document", "later.md", "--change-text", "--yes"]);
+    assert_eq!(pair.read("later.md"), "See [@reed].\n");
+    let with = pair.read("ours.bib");
+    let undo = || pair.start(&["project", "ours.bib", "--undo", added]).status.success();
+    assert!(!undo());
+    assert_eq!(pair.read("ours.bib"), with);
+    assert!(
+        pair.run(&["undo", "later.md", merged["undo"].as_str().unwrap()])
+            .status
+            .success()
+    );
+    assert!(undo());
+    assert!(!pair.read("ours.bib").contains("Reeds"));
 }
 
 #[test]

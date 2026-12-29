@@ -840,3 +840,21 @@ fn marks_are_read_from_prose_only() {
     let typst = "= Title\nOne [cite: Vale] // [cite: hidden]\n";
     assert_eq!(marks(TextKind::Typst, typst), [(2, "Vale".to_owned())]);
 }
+
+#[test]
+fn a_bibliography_name_is_read_from_the_same_commands_as_the_citations() {
+    let text = "% \\bibliography{old}\n\\\\bibliography{no}\n\\url{a\\bibliography{b}}\n\
+        \\bibliographystyle{plain}\n\\bibliography{refs,%\n  more%\n}\n";
+    assert_eq!(
+        latex_bibliography(text),
+        [Ok("refs.bib".to_owned()), Ok("more.bib".to_owned())]
+    );
+    // TeX goes on with a name after a comment, and a later refusal quotes the right line.
+    assert_eq!(
+        latex_bibliography("% note\n\\addbibresource{re% why\n  fs.bib}\n\\addbibresource[location=remote]{x}"),
+        [
+            Ok("refs.bib".to_owned()),
+            Err("\\addbibresource[location=remote]{x}".to_owned())
+        ]
+    );
+}

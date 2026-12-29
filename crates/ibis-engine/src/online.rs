@@ -15,6 +15,7 @@ pub(crate) mod legal;
 pub(crate) mod lookup_input;
 mod medical;
 mod new_works;
+pub(crate) use new_works::today;
 mod place;
 mod providers;
 mod review;

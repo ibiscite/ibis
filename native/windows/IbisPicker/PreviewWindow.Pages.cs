@@ -113,6 +113,7 @@ public sealed partial class PreviewWindow
         info = await engine.Page(doc, number, token);
         token.ThrowIfCancellationRequested();
         pageInfo[number] = info;
+        if (document?.Doc == doc) TakeMenu(info.Menu);
         LayoutPages();
         return info;
     }
@@ -287,7 +288,7 @@ public sealed partial class PreviewWindow
     {
         var info = pageInfo.GetValueOrDefault(number) ?? new WinPreviewPage(number, estimateWidth,
             estimateHeight, 0, null, null, "", Phrase("preview-pdf-page", ("page", Number(number))), "", CiteButton.Content as string ?? Word("preview-cite"),
-            page?.Adds == true);
+            document?.Menu ?? []);
         var visible = RealizePage(info);
         ClearTiles(visible);
         visible.Failed = true;

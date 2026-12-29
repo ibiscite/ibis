@@ -97,7 +97,6 @@ reason-duplicate-record = リクエストの2つのレコードに同じ IDが�
 reason-rejected-record = リクエストに無効なCSL-JSONレコードが含まれています。Ibisは一部のレコードだけを省くことはせず、引用の作成を中止しました。
 reason-no-attachment-text = 添付ファイルのテキストを読み込めません。Zoteroで索引が作成されていない、添付がリンクである、またはファイルがない、破損している、対応形式でない可能性があります。
 reason-no-pdf-text = このPDFに検索できるテキストがありません。スキャン画像の場合は OCRが必要です。
-reason-pdf-indexing = IbisはこのPDFのテキストを準備中です。PDFの索引の状態を確認し、添付ファイルを開き直してください。
 reason-import-format = BibTeX、RIS、EndNote XMLのファイルを選んでください。
 reason-no-such-pages = 指定ページのテキストがないか、ページの開始位置が不明です。
 reason-quote-not-found = PDFの同じページ内に、この語句と完全に一致する箇所がありませんでした。語句を確認するか、語句を短くしてPDFを検索してください。
@@ -1120,7 +1119,6 @@ key-remove-from-citation = 引用から削除
 row-et-al = ほか
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = 「{ $project }」の文献リストへの追加を取り消す
-picker-project-undone = 「{ $project }」の文献リストを復元しました。
 picker-project-missing =
     { $count ->
         [0] 「{ $title }」はまだ「{ $project }」の文献リストにありません。
@@ -2861,15 +2859,23 @@ home-library-kind-zotero = Zoteroライブラリ
 home-library = ライブラリ
 home-library-kind-file = ライブラリファイル
 home-library-checked-never = 未チェック
-home-library-checked-today = 今日チェック済み
+home-library-checked-today = { $part ->
+    [0] 今日チェック済み
+   *[other] 今日一部をチェック済み
+}
 home-library-references = { $count ->
    *[other] 参考文献 { $count } 件
 }
 home-library-unread = { $count ->
    *[other] { $count } 件の項目を読み取れません
 }
-home-library-checked-days = { $count ->
-   *[other] { $count } 日前にチェック済み
+home-library-checked-days = { $part ->
+    [0] { $count ->
+       *[other] { $count } 日前にチェック済み
+    }
+   *[other] { $count ->
+       *[other] { $count } 日前に一部をチェック済み
+    }
 }
 maintenance-repair-title = Ibisを修復しますか？
 maintenance-repair-line = Ibisが次の操作を行います。
@@ -2963,7 +2969,10 @@ home-library-checked = { $changes ->
     [0] 変更の提案はありません
    *[other] 確認する変更は { $changes } 件です
 }。{ $findings ->
-    [0] ほかに問題はありません。
+    [0] { $part ->
+        [0] ほかに問題はありません。
+       *[other] チェックした範囲では、ほかに問題はありません。
+    }
    *[other] ほかに { $findings } 件見つかりました。
 }
 
@@ -3378,8 +3387,6 @@ cli-outline-too-large = テキストなし：Ibisの読み取り上限を超過
 cli-outline-not-yet = テキストなし：Ibisでまだ読み取れないファイル
 cli-outline-missing = テキストなし：ライブラリが示す場所にファイルなし
 cli-outline-not-local = テキストなし：リンクやオンライン専用など、ローカルの通常ファイルではありません
-cli-outline-cloud-only = テキストなし：オンライン専用です。このコンピュータにダウンロードして再試行してください
-cli-outline-not-downloaded = テキストなし：Zoteroで未ダウンロードです。Zoteroで一度開いて再試行してください
 cli-outline-not-pdf = テキストなし：PDF以外のファイル
 cli-outline-damaged = テキストなし：PDFが破損
 cli-outline-locked = テキストなし：PDFを開くにはパスワードが必要
@@ -3426,7 +3433,6 @@ cli-key-empty = 引用キーを空にはできません。
 cli-styles-showing = スタイル { $total } 件中 { $shown } 件を表示。絞り込み：ibis styles WORDS
 cli-project-unreadable = { $name } を読み取れません：{ $reason }。
 cli-project-appended = { $name } に { $count } 件追加しました。取り消しトークン：{ $undo }
-cli-project-undone = { $name } を追加前の状態に戻しました。
 cli-project-damaged = { $name } 全体を読み取れません。{ $lines } 行目を確認してください。
 cli-warning-text-kept = { $subject } を完全には変換できず、原文を使用します
 cli-warning-date = { $subject } を完全には変換できず、文献を保持しました。引用前に日付を確認してください

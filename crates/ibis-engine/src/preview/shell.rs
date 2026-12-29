@@ -4,13 +4,13 @@ use crate::picker::connection::{LibrarySession, Selection as LibrarySelection};
 
 use super::contract::{
     PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewCommand,
-    PreviewCommandNeeds, PreviewDocument as Opened, PreviewEffect as Effect, PreviewFindRequest as Find, PreviewGoTo,
+    PreviewDocument as Opened, PreviewEffect as Effect, PreviewFindRequest as Find, PreviewGoTo,
     PreviewGoToRequest as GoToRequest, PreviewHighlight, PreviewHighlights, PreviewHit, PreviewHits,
     PreviewNext as Next, PreviewOpenRequest as Open, PreviewOutline, PreviewPageChoice, PreviewPageChoices,
-    PreviewPageField, PreviewPageReply, PreviewPageRequest as PageRequest, PreviewPlaceRequest as Place,
-    PreviewPoint as Point, PreviewRecovery, PreviewReply as Reply, PreviewSelectRequest as Select, PreviewSelection,
-    PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
-    PreviewTileRequest as TileRequest, PreviewWords,
+    PreviewPageField, PreviewPageReply, PreviewPageRequest as PageRequest, PreviewPassage,
+    PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewRecovery, PreviewReply as Reply,
+    PreviewSelectRequest as Select, PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage,
+    PreviewTargetRequest as Target, PreviewTile, PreviewTileRequest as TileRequest, PreviewWords,
 };
 use super::*;
 use crate::picker::session::palette::Links;
@@ -171,6 +171,8 @@ struct View {
     cited_from: Option<u32>,
     /// Destination shown on the pages served to the reader.
     adds_to_picker: bool,
+    /// Whether Zotero can show the reference.
+    in_zotero: bool,
     /// A citation that waits for the reference chosen in the link dialog.
     after_link: Option<Act>,
     /// The action that asked for a printed page, independent of live citation previews.
@@ -304,43 +306,37 @@ fn word(id: &str, args: &[(&str, &str)]) -> String {
     catalogue::text(id, None, args).unwrap_or_else(|| id.to_owned())
 }
 
-/// What the Reader's menu offers, wherever it opens. The shells draw it.
-fn commands() -> Vec<PreviewCommand> {
-    use PreviewCommandNeeds as Needs;
+/// The one list of what the Reader's menu offers, and what each row needs selected.
+/// `View::menu` leaves out what the PDF has no use for.
+fn commands() -> impl Iterator<Item = PreviewCommand> {
+    use PreviewPassage::{Area, None, Refused, Text};
+    const WORDS: &[PreviewPassage] = &[Text];
+    const PASSAGE: &[PreviewPassage] = &[Area, Text];
+    const CITES: &[PreviewPassage] = &[None, Area, Text];
+    const ALWAYS: &[PreviewPassage] = &[None, Area, Text, Refused];
     [
-        (Action::Copy, "preview-copy", Needs::Text, false),
-        (
-            Action::CopyWithCitation,
-            "preview-copy-with-citation",
-            Needs::Text,
-            true,
-        ),
-        (Action::StartComparison, "preview-start-comparison", Needs::Text, true),
-        (Action::AddToComparison, "preview-add-to-comparison", Needs::Text, true),
-        (Action::CiteSelection, "preview-cite-selection", Needs::Selection, true),
-        (Action::Add, "key-add-to-citation", Needs::Picker, true),
-        (Action::UseOriginal, "preview-use-original", Needs::Text, false),
-        (
-            Action::CompareTranslation,
-            "preview-compare-translation",
-            Needs::Text,
-            false,
-        ),
-        (Action::CiteThrough, "preview-cite-through-page", Needs::Page, true),
-        (Action::ReadPage, "preview-page-text", Needs::Page, false),
-        (Action::Print, "preview-print", Needs::Page, false),
-        (Action::Share, "preview-share", Needs::Page, false),
-        (Action::Open, "preview-open-in", Needs::Page, false),
-        (Action::Zotero, "preview-open-zotero", Needs::Zotero, false),
+        (Action::Copy, "preview-copy", WORDS),
+        (Action::CopyWithCitation, "preview-copy-with-citation", WORDS),
+        (Action::StartComparison, "preview-start-comparison", WORDS),
+        (Action::AddToComparison, "preview-add-to-comparison", WORDS),
+        (Action::CiteSelection, "preview-cite-selection", PASSAGE),
+        (Action::UseOriginal, "preview-use-original", WORDS),
+        (Action::CompareTranslation, "preview-compare-translation", WORDS),
+        (Action::Add, "key-add-to-citation", CITES),
+        (Action::CiteThrough, "preview-cite-through-page", CITES),
+        (Action::ReadPage, "preview-page-text", ALWAYS),
+        (Action::Print, "preview-print", ALWAYS),
+        // The words, or the whole PDF. An area has nothing to share.
+        (Action::Share, "preview-share", &[None, Text]),
+        (Action::Open, "preview-open-in", ALWAYS),
+        (Action::Zotero, "preview-open-zotero", ALWAYS),
     ]
     .into_iter()
-    .map(|(action, title, needs, cites)| PreviewCommand {
+    .map(|(action, title, with)| PreviewCommand {
         action,
-        title: crate::catalogue::text(title, None, &[]).unwrap_or_default(),
-        needs,
-        cites,
+        title: word(title, &[]),
+        with: with.to_vec(),
     })
-    .collect()
 }
 
 fn words() -> Vec<PreviewCatalogueWord> {
@@ -412,6 +408,7 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-page-pdf-label",
         "preview-page-confirmed-label",
         "preview-error-no-pdf",
+        "preview-error-no-reference",
         "preview-error-missing",
         "preview-error-cloud",
         "preview-error-password",
@@ -467,6 +464,9 @@ fn failure(error: PreviewError) -> &'static str {
         PreviewError::Scan => "preview-error-scan",
         PreviewError::NoPdf | PreviewError::File(F::NoFile) => "preview-error-no-pdf",
         PreviewError::File(F::Missing) => "preview-error-missing",
+        PreviewError::Source(error) if error.code == ErrorCode::NotFound && error.reason.is_none() => {
+            "preview-error-no-reference"
+        }
         PreviewError::File(F::CloudOnly | F::NotDownloaded | F::NotLocal) => "preview-error-cloud",
         PreviewError::File(F::Locked) | PreviewError::Renderer(R::Password) => "preview-error-password",
         PreviewError::File(F::Damaged | F::NotPdf) | PreviewError::Renderer(R::Damaged) => "preview-error-damaged",
@@ -495,7 +495,6 @@ impl Shell {
                 let custom = crate::settings::load(cx.settings).settings.portable.keys_here();
                 return Ok(Reply::Keys {
                     shortcuts: crate::keys::preview_shortcuts(&custom, crate::SYSTEM),
-                    commands: commands(),
                 });
             }
             ShellMethod::PreviewWords => return Ok(Reply::Words { words: words() }),
@@ -1301,7 +1300,7 @@ impl Shell {
                 if let Ok(first) = &info.first {
                     view.keep(first.clone());
                 }
-                let zotero = source
+                view.in_zotero = source
                     .reference
                     .clone()
                     .and_then(|id| {
@@ -1313,6 +1312,7 @@ impl Shell {
                     })
                     .is_some();
                 view.info = Some(info.clone());
+                view.update_destination(cx);
                 let reply = Reply::Open {
                     value: Box::new(Opened {
                         doc: pending.doc,
@@ -1327,8 +1327,6 @@ impl Shell {
                         year: source.year.clone(),
                         reference: source.reference.clone(),
                         link_label: source.reference.is_none().then(|| word("preview-link", &[])),
-                        // Cite starts the link proposal for a loose PDF.
-                        cite_enabled: true,
                         pages: info.pages,
                         first: info
                             .first
@@ -1337,7 +1335,7 @@ impl Shell {
                             .and_then(|p| view.serve(p.page, info.pages, cx).ok()),
                         anchor,
                         peek_open_label: peek.map(|_| word("preview-open", &[])),
-                        zotero,
+                        menu: view.menu(),
                         choose,
                         passage: if view.similar {
                             Some(word("preview-similar-passage", &[]))
@@ -1855,6 +1853,17 @@ impl View {
         Ok(reply)
     }
 
+    /// What this PDF offers now.
+    fn menu(&self) -> Vec<PreviewCommand> {
+        commands()
+            .filter(|command| match command.action {
+                Action::Add => self.adds_to_picker,
+                Action::Zotero => self.in_zotero,
+                _ => true,
+            })
+            .collect()
+    }
+
     fn page(&self, info: &PageInfo, count: u32) -> PreviewPageReply {
         let label = self.label(info.page);
         let page = info.page.to_string();
@@ -1880,7 +1889,7 @@ impl View {
         };
         PreviewPageReply {
             cite_label: cite_label(self.adds_to_picker),
-            adds: self.adds_to_picker,
+            menu: self.menu(),
             reader: self
                 .info
                 .as_ref()
@@ -2015,6 +2024,7 @@ impl View {
     /// The link no longer holds, so the next Cite asks.
     fn unlink(&mut self) -> EngineError {
         self.linked = None;
+        self.in_zotero = false;
         if let Some(info) = &mut self.info {
             Arc::make_mut(info).source.reference = None;
         }
@@ -2051,6 +2061,7 @@ impl View {
             },
             relabeled: Vec::new(),
             selected: selected.map(|s| s.pages.clone()),
+            menu: None,
         }
     }
 
@@ -2187,7 +2198,16 @@ impl View {
                         .clone()
                         .and_then(|id| Links::reveal(engine, &id, &Cancellation::default())),
                 };
-                return ready(effect(uri.map_or(Effect::None {}, |uri| Effect::Uri { uri })));
+                let Some(uri) = uri else {
+                    self.in_zotero = false;
+                    return ready(Reply::Effect {
+                        value: Effect::None {},
+                        relabeled: Vec::new(),
+                        selected: None,
+                        menu: Some(self.menu()),
+                    });
+                };
+                return ready(effect(Effect::Uri { uri }));
             }
             Action::Cite
             | Action::Add
@@ -2440,6 +2460,7 @@ fn effect(value: Effect) -> Reply {
         value,
         relabeled: Vec::new(),
         selected: None,
+        menu: None,
     }
 }
 
@@ -2645,6 +2666,12 @@ fn sentence(raw: &str, found: &[std::ops::Range<usize>], mentions: &[std::ops::R
     words
 }
 
+/// The sentence a match is in, so that two matches of one word can be told apart.
+fn around(raw: &str, found: std::ops::Range<usize>) -> String {
+    let words = sentence(raw, &[found], &[]);
+    words.into_iter().map(|part| part.text).collect()
+}
+
 /// The sentence that a search found a reference by.
 pub(crate) fn said(said: &Said) -> Vec<PreviewWords> {
     sentence(&said.text, &said.place.found, &said.mentions)
@@ -2794,7 +2821,7 @@ fn find_page(query: &str, page: u32, words: &PageText, hits: &mut Vec<PreviewHit
             hits.push(PreviewHit {
                 place: before(page, &rects),
                 rects,
-                snippet: hit.quote,
+                snippet: around(&words.text, hit.chars),
                 sentence: None,
             });
         }
@@ -3279,6 +3306,15 @@ mod tests {
         assert_eq!(last.notice.as_deref(), Some("Couldn’t search PDF page 3"));
     }
 
+    #[test]
+    fn each_match_shows_the_sentence_around_it() {
+        let mut hits = vec![];
+        let page = printed("The foghorn failed.\nNobody heard the foghorn\nin March.");
+        find_page("foghorn", 1, &page, &mut hits);
+        let shown: Vec<_> = hits.iter().map(|hit| hit.snippet.trim()).collect();
+        assert_eq!(shown, ["The foghorn failed.", "Nobody heard the foghorn in March."]);
+    }
+
     fn press_in(
         view: &mut View,
         engine: &Engine,
@@ -3376,8 +3412,31 @@ mod tests {
         assert_eq!(press(&mut picker, "cite", 3), Next::Deliver);
         assert_eq!(cited(&mut picker), "[@tide, p. 43]");
         // Without a picker there is nothing to add to, and nothing is copied instead.
+        let adds = |view: &View| view.menu().iter().any(|row| row.action == Action::Add);
+        assert!(adds(&view));
         let act = json!({"doc":1,"action":"add","page":1});
         assert!(press_in(&mut view, &engine, &settings, None, act).is_err());
+        assert!(!adds(&view));
+    }
+
+    #[test]
+    fn a_menu_row_works_only_with_what_it_acts_on() {
+        use PreviewPassage as P;
+        let works = |passage| {
+            let rows = commands().filter(|row| row.allows(passage));
+            rows.map(|row| row.action).collect::<Vec<_>>()
+        };
+        assert!(commands().all(|row| !row.title.is_empty()));
+        // An unread passage cites nothing and shares nothing, not even the whole PDF instead.
+        assert_eq!(
+            works(P::Refused),
+            [Action::ReadPage, Action::Print, Action::Open, Action::Zotero]
+        );
+        assert_eq!(works(P::Text).len(), commands().count());
+        let quoting = |actions: Vec<Action>| actions.into_iter().any(|a| a.quotes() || a == Action::Copy);
+        assert!(!quoting(works(P::Area)) && !quoting(works(P::None)));
+        assert!(works(P::Area).contains(&Action::CiteSelection));
+        assert!(!works(P::None).contains(&Action::CiteSelection));
     }
 
     #[test]

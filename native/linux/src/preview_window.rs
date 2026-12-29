@@ -10,8 +10,8 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::preview::{
-    PreviewAnchor, PreviewCommand as Command, PreviewCommandNeeds as Needs, PreviewEffect as Effect, PreviewHit as Hit,
-    PreviewNext, PreviewPageReply as PageMeta, PreviewPlace, PreviewRecovery, PreviewRect, PreviewReply as Reply,
+    PreviewAnchor, PreviewCommand as Command, PreviewEffect as Effect, PreviewHit as Hit,
+    PreviewNext, PreviewPageReply as PageMeta, PreviewPassage, PreviewPlace, PreviewRecovery, PreviewRect, PreviewReply as Reply,
     PreviewSelection as Selection, PreviewShortcut as Shortcut,
 };
 use ibis_engine::preview::PageInfo;
@@ -135,7 +135,6 @@ struct Reader {
     retry_page: gtk::Button,
     page_error: Cell<Option<u32>>,
     cite: gtk::Button,
-    can_cite: Cell<bool>,
     link: gtk::Button,
     linking: Cell<bool>,
     reading: tokio::sync::watch::Sender<u64>,
@@ -167,7 +166,8 @@ struct Reader {
     saved: RefCell<Vec<ibis_core::contract::preview::PreviewHighlight>>,
     find_revision: Cell<u64>,
     shortcuts: RefCell<Vec<Shortcut>>,
-    commands: RefCell<Vec<Command>>,
+    /// What this PDF offers, as the engine said last.
+    menu: RefCell<Vec<Command>>,
     scroll_revision: Cell<u64>,
     scale_y: Cell<f64>,
     resize_revision: Cell<u64>,
@@ -392,7 +392,7 @@ pub fn peek(
             ("preview-open-in", Action::Open),
             ("preview-open-zotero", Action::Zotero),
         ] {
-            if matches!(action, Action::Zotero) && !opened.zotero {
+            if matches!(action, Action::Zotero) && !opened.menu.iter().any(|row| row.action == action) {
                 continue;
             }
             let button = gtk::Button::with_label(&word(label));
@@ -506,27 +506,27 @@ impl Drop for PeekDocument {
 }
 
 thread_local! {
-    static PREVIEW_KEYS: RefCell<Option<(Vec<Shortcut>, Vec<Command>)>> = const { RefCell::new(None) };
+    static PREVIEW_KEYS: RefCell<Option<Vec<Shortcut>>> = const { RefCell::new(None) };
 }
 
-/// The Reader's shortcuts and menu commands, which the engine decides.
-async fn read_keys(client: &Client) -> (Vec<Shortcut>, Vec<Command>) {
+/// The Reader's shortcuts, which the engine decides.
+async fn read_keys(client: &Client) -> Vec<Shortcut> {
     if let Some(keys) = PREVIEW_KEYS.with(|slot| slot.borrow().clone()) {
         return keys;
     }
-    let Ok(Reply::Keys { shortcuts, commands }) =
+    let Ok(Reply::Keys { shortcuts }) =
         client.request_preview_keys(&PreviewCatalogueRequest {}, || true).await
     else {
         return Default::default();
     };
-    PREVIEW_KEYS.with(|slot| slot.replace(Some((shortcuts.clone(), commands.clone()))));
-    (shortcuts, commands)
+    PREVIEW_KEYS.with(|slot| slot.replace(Some(shortcuts.clone())));
+    shortcuts
 }
 
 pub fn append_shortcuts(dialog: &adw::ShortcutsDialog) {
     let dialog = dialog.downgrade();
     glib::spawn_future_local(async move {
-        let (shortcuts, _) = read_keys(&Client::standalone()).await;
+        let shortcuts = read_keys(&Client::standalone()).await;
         let Some(dialog) = dialog.upgrade().filter(|_| !shortcuts.is_empty()) else {
             return;
         };
@@ -641,8 +641,8 @@ pub fn open(
         .title(word("preview-window"))
         .build();
     let split = adw::OverlaySplitView::builder()
-        .min_sidebar_width(260.0)
-        .max_sidebar_width(260.0)
+        .min_sidebar_width(300.0)
+        .max_sidebar_width(300.0)
         .show_sidebar(true)
         .build();
     let header = adw::HeaderBar::new();
@@ -858,7 +858,6 @@ pub fn open(
         retry_page: retry_page.clone(),
         page_error: Cell::new(None),
         cite,
-        can_cite: Cell::default(),
         link,
         linking: Cell::new(false),
         reading: tokio::sync::watch::Sender::new(0),
@@ -889,7 +888,7 @@ pub fn open(
         saved: RefCell::default(),
         find_revision: Cell::new(0),
         shortcuts: RefCell::default(),
-        commands: RefCell::default(),
+        menu: RefCell::default(),
         scroll_revision: Cell::new(0),
         scale_y: Cell::new(0.0),
         resize_revision: Cell::new(0),
@@ -1011,9 +1010,7 @@ pub fn open(
     Reader::setup_keys(&reader, &body);
     let keys = reader.clone();
     glib::spawn_future_local(async move {
-        let (shortcuts, commands) = read_keys(&keys.client).await;
-        keys.shortcuts.replace(shortcuts);
-        keys.commands.replace(commands);
+        keys.shortcuts.replace(read_keys(&keys.client).await);
     });
     let weak = Rc::downgrade(&reader);
     reader.scroll.vadjustment().connect_value_changed(move |_| {
@@ -1207,13 +1204,8 @@ impl Reader {
             reader.reference.replace(opened.reference.clone());
             reader.find_button.set_sensitive(true);
             reader.page_count.set(opened.pages);
-            reader.show_reference(
-                &opened.title,
-                opened.authors,
-                opened.year,
-                opened.cite_enabled,
-                opened.zotero,
-            );
+            reader.show_reference(&opened.title, opened.authors, opened.year);
+            reader.take_menu(opened.menu);
             reader.link.set_visible(opened.link_label.is_some());
             reader.pages_field.row.set_visible(true);
             reader.resize();
@@ -1469,7 +1461,17 @@ impl Reader {
         self.highlight_page.set_visible(!marks.is_empty());
     }
 
-    /// The engine's command list as a GTK menu, with what this PDF and selection allow.
+    /// The newest list counts, whichever answer brought it.
+    fn take_menu(&self, menu: Vec<Command>) {
+        self.menu.replace(menu);
+        self.zotero.set_visible(self.offers(Action::Zotero));
+    }
+
+    fn offers(&self, action: Action) -> bool {
+        self.menu.borrow().iter().any(|command| command.action == action)
+    }
+
+    /// The engine's command list as a GTK menu.
     fn command_menu(self: &Rc<Self>) -> gio::Menu {
         let menu = gio::Menu::new();
         let actions = gio::SimpleActionGroup::new();
@@ -1483,19 +1485,15 @@ impl Reader {
         });
         actions.add_action(&go);
         document.append(Some(&word("preview-go-to-page")), Some("reader.page"));
-        for (index, command) in self.commands.borrow().iter().enumerate() {
-            if command.needs == Needs::Zotero && !self.zotero.get_visible()
-                || command.needs == Needs::Picker && !self.page_meta().is_some_and(|page| page.adds)
-            {
-                continue;
-            }
-            let allowed = self.selection.borrow().allows(command, self.can_cite.get());
-            let origin = match command.needs {
-                Needs::Selection | Needs::Text => Origin::Selection,
-                _ => Origin::Bar,
+        let selected = self.selection.borrow().kind();
+        for (index, command) in self.menu.borrow().iter().enumerate() {
+            let (section, origin) = if command.for_passage() {
+                (&passage, Origin::Selection)
+            } else {
+                (&document, Origin::Bar)
             };
             let action = gio::SimpleAction::new(&format!("command{index}"), None);
-            action.set_enabled(allowed && self.doc.get().is_some());
+            action.set_enabled(command.allows(selected));
             let (weak, run) = (Rc::downgrade(self), command.action);
             action.connect_activate(move |_, _| {
                 if let Some(reader) = weak.upgrade() {
@@ -1506,10 +1504,6 @@ impl Reader {
                 }
             });
             actions.add_action(&action);
-            let section = match command.needs {
-                Needs::Selection | Needs::Text => &passage,
-                Needs::Page | Needs::Zotero | Needs::Picker => &document,
-            };
             section.append(Some(&command.title), Some(&format!("reader.command{index}")));
             // The bar's Share button has it beside it, but a narrow window has no such button.
             if matches!(command.action, Action::Share) {
@@ -1525,7 +1519,7 @@ impl Reader {
     }
 
     fn show_commands(self: &Rc<Self>, x: f64, y: f64) {
-        if self.doc.get().is_none() || self.commands.borrow().is_empty() {
+        if self.menu.borrow().is_empty() {
             return;
         }
         let popover = gtk::PopoverMenu::from_model(Some(&self.command_menu()));
@@ -1626,13 +1620,13 @@ impl Reader {
                 Some("add-page")
                     if (reader.editing_page()
                         || reader.scroll.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN))
-                        && reader.page_meta().is_some_and(|page| page.adds) =>
+                        && reader.offers(Action::Add) =>
                 {
                     if !repeated {
                         reader.act(Action::Add)
                     }
                 }
-                Some("cite-through-page") if reader.can_cite.get() => {
+                Some("cite-through-page") if reader.offers(Action::CiteThrough) => {
                     if !repeated {
                         reader.act(Action::CiteThrough)
                     }
@@ -2006,6 +2000,7 @@ impl Reader {
     }
 
     fn add_page(self: &Rc<Self>, meta: PageMeta) {
+        self.take_menu(meta.menu.clone());
         let width = self.flow.borrow().width;
         let points_to_pixels = f64::from(width) / f64::from(meta.width);
         let device = f64::from(self.scroll.scale_factor());
@@ -2587,9 +2582,6 @@ impl Reader {
         if submitting && self.pages_field.submitting.get() == Some(context) {
             return;
         }
-        if action.cites() && !self.can_cite.get() {
-            return;
-        }
         if action == Action::Cite && !self.link.get_visible() {
             if params.page != Some(self.place.get().page) {
                 return;
@@ -2686,7 +2678,11 @@ impl Reader {
                     value,
                     relabeled,
                     selected,
+                    menu,
                 }) => {
+                    if let Some(menu) = menu {
+                        reader.take_menu(menu);
+                    }
                     let passage = selected.is_some();
                     reader.relabel(relabeled, selected);
                     (value, passage)
@@ -2737,7 +2733,6 @@ impl Reader {
                 },
                 Effect::Page { problem } => reader.ask_pages(&problem, true, for_passage),
                 Effect::None {} if matches!(action, Action::Zotero) => {
-                    reader.zotero.set_visible(false);
                     reader.say(&word("preview-error-unavailable"));
                 }
                 Effect::None {} => (),

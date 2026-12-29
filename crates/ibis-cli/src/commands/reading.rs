@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn declare_entry(subcommand: Command) -> Command {
+pub(super) fn declare_entry(_: Method, subcommand: Command) -> Command {
     subcommand
         .about("Print a reference's original BibTeX entry, with what it needs to stand alone")
         .after_help(
@@ -35,7 +35,7 @@ pub(super) fn entry<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     ))))
 }
 
-pub(super) fn declare_outline(subcommand: Command) -> Command {
+pub(super) fn declare_outline(_: Method, subcommand: Command) -> Command {
     subcommand
         .after_help("Example:\n  ibis attachments vale2024lanterns\n  ibis read vale2024lanterns --pages 3-5")
         .args(reference_args())
@@ -202,7 +202,7 @@ pub(super) fn read<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     ))))
 }
 
-pub(super) fn declare_find_in(subcommand: Command) -> Command {
+pub(super) fn declare_find_in(_: Method, subcommand: Command) -> Command {
     subcommand
         .about("Find short passages of an attachment that hold some words")
         .after_help(
