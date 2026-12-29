@@ -185,7 +185,7 @@ impl Session {
             staged::check_directory(stage).map_err(|_| changed())?;
             // Remember what the person agreed to replace before checking the manuscript.
             let target = if let Some(destination) = request.destination.as_deref() {
-                if staged.is_folder() {
+                if staged.is_folder() && request.replace {
                     return Err(bad());
                 }
                 let destination = Path::new(destination);
@@ -244,6 +244,13 @@ impl Session {
                     .ok_or_else(|| error(ErrorCode::TimedOut.into()))
             };
             in_time()?;
+            if staged.is_folder()
+                && let Some((path, _)) = &target
+            {
+                return staged
+                    .save_folder(source, path, || Instant::now() >= until)
+                    .map_err(|e| error(not_created(e)));
+            }
             // Only the bytes verified here can reach Save As. Native delivery checks
             // the same contents as late as possible before returning the path.
             let checked = staged.verify(source, target.is_some(), || Instant::now() >= until);

@@ -241,6 +241,10 @@ pub enum HomeWork {
         /// The system asked, and the person chose to replace the file there.
         replace: bool,
     },
+    ShareCard {
+        source: HomePackSource,
+        style: Option<String>,
+    },
     /// Fill the Share sheet: the preview, and the same rendering ready to copy or save. A later
     /// choice replaces one that is still being prepared.
     PrepareShare {
@@ -468,6 +472,11 @@ pub enum HomeResult {
     /// A card beside the Library list.
     Page {
         card: Box<HomeCard>,
+    },
+    Delivery {
+        action: CardDelivery,
+        title: String,
+        payload: HomeShareHandoff,
     },
     Share {
         share: HomeShare,
@@ -904,12 +913,25 @@ pub struct CardMore {
 /// At most one of each on a card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
+pub enum CardDelivery {
+    Copy,
+    Save,
+    SaveFolder,
+    ShareText,
+    ShareFiles,
+    ShareFolder,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
 pub enum CardRole {
     /// Return presses it.
     Main,
     Back,
     /// Another way on, beside the main one.
     More,
+    /// A further button in the body, above the dialog buttons.
+    Extra,
     /// Escape presses it. It only closes the card, or stops what runs.
     Cancel,
 }

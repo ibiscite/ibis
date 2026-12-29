@@ -4774,6 +4774,7 @@ home-export-short-dates = { $count ->
 home-document-changed = The document changed. Check it again.
 home-reference-changed = “{ $title }” changed in your library. Choose it again.
 home-share-as = As
+home-share-to = Send to
 home-share-format = File Format
 home-share-pdfs = Include PDFs and other attached files
 home-share-files = Include Reference Files
