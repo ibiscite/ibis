@@ -129,13 +129,13 @@ impl<'a> Connection<'a> {
         let explicit = self.selection.as_ref().is_some_and(|selection| selection.explicit);
         // Only confirmation applies the suggested format. A reload keeps
         // the current choice, including a return to the saved default.
-        let document_format = self.active_document.as_ref().and_then(|document| {
-            if opening.reload {
-                self.session.document_format()
-            } else {
-                Some(document.format)
-            }
-        });
+        let document_format = if opening.reload {
+            self.session.document_format()
+        } else {
+            let chosen = self.active_document.as_ref().map(|document| document.format.to_owned());
+            chosen.or_else(|| self.writer_style.clone())
+        }
+        .filter(|_| self.active_document.is_some() || self.writer_style.is_some());
         let (session, engine) = (&mut self.session, &self.engine);
         let mut result = crate::picker::open_result(
             &self.settings,

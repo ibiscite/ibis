@@ -614,7 +614,10 @@ fn requests() -> Option<PathBuf> {
 #[serde(deny_unknown_fields)]
 pub struct Opening {
     token: String,
-    document: PickerHistoryDocument,
+    pub(crate) document: PickerHistoryDocument,
+    /// The numbered properties that hold the document's style.
+    #[serde(default)]
+    properties: Vec<(String, String)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -624,6 +627,16 @@ struct Waiting {
 }
 
 impl Opening {
+    /// The style this document is written in, once it has one.
+    pub(crate) fn style(&self) -> Option<String> {
+        let document = crate::word::Snapshot::new(String::new(), self.properties.clone(), vec![]);
+        crate::Field::document_style(
+            crate::FieldsApp::Libreoffice,
+            document.prefs.as_deref(),
+            std::iter::empty(),
+        )
+    }
+
     /// Writer runs the menu command synchronously. Never wait here for the
     /// picker to read the offer: it may need Writer to answer a selection query,
     /// or another window may handle the launch without opening the picker.
@@ -682,13 +695,13 @@ impl Opening {
     }
 }
 
-pub(crate) fn opened(settings: &Path, token: &str) -> Option<PickerHistoryDocument> {
+pub(crate) fn opened(settings: &Path, token: &str) -> Option<Opening> {
     let folder = settings.parent()?.join("libreoffice");
     ibis_os::paths::private_folder(&folder).ok()?;
     opening_in(&folder, token, now())
 }
 
-fn opening_in(folder: &Path, token: &str, at: u64) -> Option<PickerHistoryDocument> {
+fn opening_in(folder: &Path, token: &str, at: u64) -> Option<Opening> {
     let path = Handoff::new(folder, token)?.request.with_extension("opening");
     let waiting: Waiting = read(&path).ok()?;
     std::fs::remove_file(path).ok()?;
@@ -696,7 +709,7 @@ fn opening_in(folder: &Path, token: &str, at: u64) -> Option<PickerHistoryDocume
     (left <= OPENS_WITHIN.as_millis() as u64
         && waiting.opening.token == token
         && crate::recents::valid_document(&waiting.opening.document))
-    .then_some(waiting.opening.document)
+    .then_some(waiting.opening)
 }
 
 /// The citation waiting for the picker to open on it.
@@ -1239,6 +1252,7 @@ mod tests {
                 identity: "b".repeat(64),
                 name: "Invented.odt".into(),
             },
+            properties: vec![],
         };
         opening
             .launch_beside(&settings, |token| {
@@ -1247,7 +1261,7 @@ mod tests {
             })
             .unwrap();
         // Asynchronous launch: the menu is already free to answer Writer queries.
-        assert_eq!(opened(&settings, &opening.token), Some(opening.document.clone()));
+        assert_eq!(opened(&settings, &opening.token).unwrap().document, opening.document);
         let failure = opening.launch_beside(&settings, |_| Err(ErrorCode::Internal.into()));
         assert!(failure.is_err());
         assert!(opened(&settings, &opening.token).is_none());
@@ -1263,11 +1277,12 @@ mod tests {
                 identity: "b".repeat(64),
                 name: "Invented.odt".into(),
             },
+            properties: vec![],
         };
         let token = opening.offer_in(folder, 100).unwrap();
         assert!(opening.offer_in(folder, 101).is_none());
         assert!(opening_in(folder, &"c".repeat(32), 102).is_none());
-        assert_eq!(opening_in(folder, &token, 102), Some(opening.document.clone()));
+        assert_eq!(opening_in(folder, &token, 102).unwrap().document, opening.document);
         assert!(opening_in(folder, &token, 103).is_none());
         for at in [99, 100 + OPENS_WITHIN.as_millis() as u64 + 1] {
             opening.offer_in(folder, 100).unwrap();

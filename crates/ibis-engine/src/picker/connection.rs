@@ -123,6 +123,8 @@ pub struct Connection<'a> {
     target_identity: Option<String>,
     history_document: Option<PickerHistoryDocument>,
     writer_binding: WriterBinding,
+    /// The style of the Writer document the picker was opened from.
+    writer_style: Option<String>,
     pending_document: Option<(DocumentLibrary, library::Loaded)>,
     active_document: Option<DocumentLibrary>,
     _history_files: Option<watches::Files>,
@@ -228,6 +230,7 @@ impl<'a> Connection<'a> {
             target_identity: None,
             history_document: None,
             writer_binding: WriterBinding::Ordinary,
+            writer_style: None,
             pending_document: None,
             active_document: None,
             _history_files: None,
@@ -1098,13 +1101,18 @@ impl<'a> Connection<'a> {
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
         let foreground = document::foreground_document(&mut request, choice);
+        let mut writer_style = None;
         let writer_binding = request.writer_token.take().map_or(WriterBinding::Ordinary, |token| {
             let fresh = request.summoned.unwrap_or(!request.resume);
             // Only the launch bearing this token can take the add-on's document.
             // A reload may continue it on this connection, never another summon.
             let document = if fresh {
-                crate::libreoffice::opened(&self.settings, &token)
+                crate::libreoffice::opened(&self.settings, &token).map(|opening| {
+                    writer_style = opening.style();
+                    opening.document
+                })
             } else if self.writer_binding.token() == Some(token.as_str()) {
+                writer_style = self.writer_style.take();
                 self.history_document.clone()
             } else {
                 None
@@ -1180,6 +1188,7 @@ impl<'a> Connection<'a> {
                 request.identity,
             )
         };
+        self.writer_style = writer_style.filter(|_| writer_binding.token().is_some());
         self.writer_binding = writer_binding;
         self.history_document = request.history_document;
         self.rows_first = request.rows_first;
