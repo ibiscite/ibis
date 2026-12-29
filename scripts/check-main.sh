@@ -5,7 +5,7 @@
 #   scripts/dev.sh check pull NUMBER     a pull request from this repository, joined
 #                                        with main as GitHub joins it
 # Exit: 0 passed, 1 a test or the build failed, 2 it could not run. Only 0 and 1
-# mark the commit. It takes no lock, so whoever schedules it must.
+# mark the commit.
 set -euo pipefail
 could_not_run() { echo "Could not test ${name:-this}: $1" >&2; exit 2; }
 [[ $(uname -s) == Darwin ]] || could_not_run "this needs a Mac."
