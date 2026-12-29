@@ -194,6 +194,7 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
             edits: edits.into(),
             relies: vec![],
             created: None,
+            staged: None,
             mark: Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes()),
         };
         Site {
@@ -255,7 +256,7 @@ impl Carrier for Memory<'_> {
     fn carry_out(
         &self,
         order: &Order<'_>,
-        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+        check: &dyn Fn(Option<Staged>) -> Result<(), WriteError>,
     ) -> Result<(), WriteError> {
         check(None)?;
         let moves = order.moves(&Document::Invented { path: self.0.into() })?;
@@ -349,7 +350,7 @@ impl Carrier for Watch<'_> {
     fn carry_out(
         &self,
         order: &Order<'_>,
-        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+        check: &dyn Fn(Option<Staged>) -> Result<(), WriteError>,
     ) -> Result<(), WriteError> {
         self.at("carry");
         let done = self.1.carry_out(order, &|file| {
