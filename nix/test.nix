@@ -50,7 +50,7 @@ pkgs.testers.runNixOSTest {
     with subtest("the package carries the PDFium library and notices"):
         engine = machine.succeed("dirname $(readlink -f $(command -v ibis))").strip()
         machine.succeed(f"test -s {engine}/notices/pdfium/combined.txt")
-        machine.succeed(f"test -s ${package}/libexec/ibis/notices/native-licences.json")
+        machine.succeed("test -s ${package}/libexec/ibis/notices/native-licences.json")
         machine.succeed(f"${pkgs.python3}/bin/python3 -c 'from ctypes import CDLL; CDLL(\"{engine}/libpdfium.so\").FPDF_LoadDocument'")
 
     with subtest("Nix, not Ibis, updates this copy"):
