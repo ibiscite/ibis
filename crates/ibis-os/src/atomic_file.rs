@@ -684,10 +684,15 @@ fn replace_keeping(from: &Path, to: &Path, old: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED};
     use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
+    let flags = if has_lists(to)? {
+        0
+    } else {
+        windows_sys::Win32::Storage::FileSystem::REPLACEFILE_IGNORE_ACL_ERRORS
+    };
     let [from, to, old] = [from, to, old].map(|path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>());
     let none = std::ptr::null();
     // SAFETY: the paths are NUL-terminated and outlive the call, and the last two must be null.
-    if unsafe { ReplaceFileW(to.as_ptr(), from.as_ptr(), old.as_ptr(), 0, none, none) } != 0 {
+    if unsafe { ReplaceFileW(to.as_ptr(), from.as_ptr(), old.as_ptr(), flags, none, none) } != 0 {
         return Ok(());
     }
     let error = io::Error::last_os_error();
@@ -918,11 +923,15 @@ fn keep_access(path: &Path, file: &File, old: &fs::Metadata) -> io::Result<Permi
     let new = file.metadata()?;
     let grouped = new.gid() == old.gid() || fchown(file, None, Some(old.gid())).is_ok();
     let owner = (new.uid() != old.uid()).then_some(old.uid());
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     if owner.is_some() {
         fchown(file, owner, None)?;
     }
     let mode = old.permissions().mode();
+    #[cfg(target_os = "macos")]
+    if owner.is_some() {
+        return Ok(Permissions::from_mode(access(0o600 | mode & 0o077, grouped)));
+    }
     #[cfg(target_os = "linux")]
     if let Some(mode) = keep_access_list(path, file, mode, grouped, owner)? {
         return Ok(Permissions::from_mode(mode));
@@ -957,6 +966,15 @@ fn keep_access_list(path: &Path, file: &File, mode: u32, grouped: bool, owner: O
                 Ok(()) | Err(Errno::NODATA | Errno::OPNOTSUPP) => Ok(None),
                 Err(error) => Err(error.into()),
             };
+        }
+        Err(Errno::OPNOTSUPP) => {
+            // No lists on this drive. Keep the owner if their access would shrink.
+            let kept = access(mode, grouped);
+            let rights = kept >> 6 & 7;
+            if rights & (kept >> 3) & kept != rights {
+                std::os::unix::fs::fchown(file, owner, None)?;
+            }
+            return Ok(None);
         }
         Err(Errno::NODATA) => {
             let group = (mode >> 3 & 7) as u16;
@@ -1030,40 +1048,133 @@ fn access_list(entries: &[(u16, u16, u32)]) -> Vec<u8> {
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 fn copy_access(path: &Path, file: &File) -> io::Result<()> {
-    use std::ffi::c_void;
-    use std::os::fd::AsRawFd;
-    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     unsafe extern "C" {
-        fn acl_get_fd(fd: i32) -> *mut c_void;
-        fn acl_init(count: i32) -> *mut c_void;
-        fn acl_set_fd(fd: i32, acl: *mut c_void) -> i32;
-        fn acl_free(acl: *mut c_void) -> i32;
+        fn mbr_uid_to_uuid(uid: u32, uuid: *mut u8) -> i32;
     }
     let old = File::options()
         .read(true)
         .custom_flags(nix::libc::O_NONBLOCK)
         .open(path)?;
-    // SAFETY: both descriptors stay open and the list is freed once after use.
-    unsafe {
-        let mut list = acl_get_fd(old.as_raw_fd());
+    let meta = old.metadata()?;
+    let owner = if meta.uid() == file.metadata()?.uid() {
+        None
+    } else {
+        let mut uuid = [0; 16];
+        // SAFETY: uuid has room for all sixteen bytes.
+        let error = unsafe { mbr_uid_to_uuid(meta.uid(), uuid.as_mut_ptr()) };
+        if error != 0 {
+            return Err(io::Error::from_raw_os_error(error));
+        }
+        Some((uuid, meta.mode()))
+    };
+    mac_access(&old, file, owner)
+}
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn mac_access(old: &File, file: &File, owner: Option<([u8; 16], u32)>) -> io::Result<()> {
+    use std::ffi::c_void;
+    use std::os::fd::AsRawFd;
+    type Acl = *mut c_void;
+    unsafe extern "C" {
+        fn acl_get_fd(fd: i32) -> Acl;
+        fn acl_init(count: i32) -> Acl;
+        fn acl_set_fd(fd: i32, acl: Acl) -> i32;
+        fn acl_free(acl: Acl) -> i32;
+        fn acl_create_entry(acl: *mut Acl, entry: *mut Acl) -> i32;
+        fn acl_set_tag_type(entry: Acl, tag: i32) -> i32;
+        fn acl_set_qualifier(entry: Acl, qualifier: *const u8) -> i32;
+        fn acl_set_permset_mask_np(entry: Acl, mask: u64) -> i32;
+    }
+    let get = |file: &File| {
+        // SAFETY: the descriptor stays open through this call.
+        let list = unsafe { acl_get_fd(file.as_raw_fd()) };
         if list.is_null() {
             let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::NotFound {
+            if !matches!(error.raw_os_error(), Some(nix::libc::ENOENT | nix::libc::ENOTSUP)) {
                 return Err(error);
             }
-            list = acl_init(0);
+        }
+        Ok(list)
+    };
+    let mut list = get(old)?;
+    // SAFETY: both descriptors stay open. Each allocated list is freed
+    // once and the entry belongs to its list throughout.
+    unsafe {
+        if list.is_null() {
+            if owner.is_none() {
+                let inherited = get(file)?;
+                if inherited.is_null() {
+                    // No list to set or to clear, also on exFAT.
+                    return Ok(());
+                }
+                acl_free(inherited);
+            }
+            list = acl_init(1);
             if list.is_null() {
                 return Err(io::Error::last_os_error());
             }
         }
-        let result = if acl_set_fd(file.as_raw_fd(), list) == 0 {
+        let result = (|| {
+            if let Some((uuid, mode)) = owner {
+                const ALLOW: i32 = 1;
+                let mut entry = std::ptr::null_mut();
+                let mut rights = 0;
+                if mode & 0o400 != 0 {
+                    rights |= 1 << 1;
+                }
+                if mode & 0o200 != 0 {
+                    rights |= (1 << 2) | (1 << 5);
+                }
+                if mode & 0o100 != 0 {
+                    rights |= 1 << 3;
+                }
+                // Append after the original denials so they still take precedence.
+                if acl_create_entry(&mut list, &mut entry) != 0
+                    || acl_set_tag_type(entry, ALLOW) != 0
+                    || acl_set_qualifier(entry, uuid.as_ptr()) != 0
+                    || acl_set_permset_mask_np(entry, rights) != 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            if acl_set_fd(file.as_raw_fd(), list) != 0 {
+                return Err(io::Error::last_os_error());
+            }
             Ok(())
-        } else {
-            Err(io::Error::last_os_error())
-        };
+        })();
         acl_free(list);
         result
     }
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn has_lists(path: &Path) -> io::Result<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
+    const FILE_PERSISTENT_ACLS: u32 = 8;
+    let file = File::open(path)?;
+    let mut flags = 0;
+    // SAFETY: flags is the only requested output and the handle stays open.
+    let ok = unsafe {
+        GetVolumeInformationByHandleW(
+            file.as_raw_handle(),
+            null_mut(),
+            0,
+            null_mut(),
+            null_mut(),
+            &mut flags,
+            null_mut(),
+            0,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(flags & FILE_PERSISTENT_ACLS != 0)
 }
 
 #[cfg(windows)]
@@ -1079,6 +1190,9 @@ fn copy_access(path: &Path, file: &File) -> io::Result<()> {
         },
         Storage::FileSystem::READ_CONTROL,
     };
+    if !has_lists(path)? {
+        return Ok(());
+    }
     let old = File::options().access_mode(READ_CONTROL).open(path)?;
     let mut descriptor = null_mut();
     let mut list = null_mut();
@@ -1298,6 +1412,21 @@ mod tests {
             (32, 0, none),
         ]);
         assert_eq!(kept[..size], expected);
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn another_owner_keeps_read_and_write_on_the_mac() -> io::Result<()> {
+        use std::process::Command;
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("invented.bib");
+        let staged = directory.path().join("new");
+        fs::write(&path, "seen")?;
+        mac_access(&File::open(path)?, &create_private(&staged)?, Some(([7; 16], 0o600)))?;
+        let shown = Command::new("/bin/ls").arg("-le").arg(&staged).output()?.stdout;
+        let list = String::from_utf8_lossy(&shown);
+        assert!(list.contains("allow read,write,append"), "{list}");
         Ok(())
     }
 
