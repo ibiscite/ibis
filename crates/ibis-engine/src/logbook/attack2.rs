@@ -126,6 +126,7 @@ fn plan(steps: Vec<Step>) -> Change {
         answers: None,
         yes: Fingerprint::of_bytes(b"shown"),
         renamed: vec![],
+        undo: Undo::Here,
         steps,
     }
 }

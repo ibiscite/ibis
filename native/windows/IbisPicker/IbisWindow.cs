@@ -491,7 +491,6 @@ public sealed partial class IbisWindow : Window
                     return;
                 var report = result.Report;
                 bool warning = report.Saved is null || report.Findings.Length > 0;
-                if (!warning && (Problem.IsOpen || WarningOpen)) return;
                 SaveReceipt.Title = report.Message;
                 SaveReceipt.Message = string.Join("\n", report.Findings.Select(row => row.Text));
                 SaveReceipt.Severity = warning ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
@@ -920,7 +919,6 @@ public sealed partial class IbisWindow : Window
 
     private async void Present(InfoBar bar, int seconds)
     {
-        if (seconds > 0 && (Problem.IsOpen || WarningOpen)) return;
         ClearNotices();
         int version = noticeVersion;
         bar.IsOpen = true;
@@ -936,7 +934,6 @@ public sealed partial class IbisWindow : Window
 
     private void ShowLibraryStatus(string message, UndoOffer? undo = null, bool problem = false, string? file = null)
     {
-        if (!problem && (Problem.IsOpen || WarningOpen)) return;
         LibraryStatus.Content = file is null ? null : FileActions(file);
         LibraryStatus.Message = message;
         AutomationProperties.SetName(LibraryStatus, message);

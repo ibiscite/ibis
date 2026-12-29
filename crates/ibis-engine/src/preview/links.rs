@@ -2,35 +2,17 @@
 //! this device, in a small private file beside the settings: neither the path
 //! nor the file goes into a reference.
 use super::*;
-use crate::private_list::PrivateList;
-use crate::write::{AddOutcome, Proposal, Receipt, Review, WriteProblem};
+use crate::logbook::{Link as Entry, Logbook};
+use crate::write::{AddOutcome, AddedTo, ReferenceRequest, Review, WriteProblem};
 use crate::{picker::connection::Publication, service::verification::ConfirmedWork};
 use ibis_core::contract::{Csl, ErrorCode, ErrorReason, SnapshotObject};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Saved {
     write: String,
     item: ItemRef,
     work: ConfirmedWork,
-}
-
-/// One answer: the place of the PDF, its contents, and what was said.
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Entry {
-    attachment: String,
-    revision: String,
-    item: String,
-}
-
-const LIST: PrivateList = PrivateList {
-    version: 1,
-    max_bytes: 8 * 1024 * 1024,
-    max_entries: 10_000,
-};
-
-fn file(settings: &Path) -> PathBuf {
-    settings.with_file_name("reader-links.json")
 }
 
 fn unavailable(_: impl std::fmt::Debug) -> EngineError {
@@ -51,7 +33,10 @@ fn answers(entries: &[Entry], revision: &Fingerprint) -> Answers {
 }
 
 pub(super) fn read(settings: &Path, revision: &Fingerprint) -> Result<Answers, EngineError> {
-    Ok(answers(&LIST.read(&file(settings)).map_err(unavailable)?, revision))
+    Ok(answers(
+        &Logbook::beside(settings).links().map_err(unavailable)?,
+        revision,
+    ))
 }
 
 /// Why an answer no longer holds, and the title it was given for. Ask again,
@@ -128,12 +113,12 @@ pub(super) fn changed() -> EngineError {
 fn create(engine: &Engine, settings: &Path, fields: Csl, cancel: &Cancellation) -> Result<ItemRef, EngineError> {
     let library = engine.add_library().ok_or(WriteProblem::NoTarget)?;
     let target = engine.add_destination(settings, Some(&library))?;
-    let proposal = Proposal::by_person(target, fields.to_map());
+    let proposal = ReferenceRequest::by_person(target, fields.to_map());
     Ok(match engine.add(settings, proposal, Review::None, None, cancel)? {
         AddOutcome::Existing(record) => record.id,
         AddOutcome::Added { proposal, record, .. } => match (record, proposal.receipt) {
             (Some(record), _) => record.id,
-            (None, Some(Receipt::Zotero { key, .. })) => ItemRef { library, key },
+            (None, Some(AddedTo::Zotero { key, .. })) => ItemRef { library, key },
             _ => return Err(ErrorCode::SourceUnavailable.into()),
         },
         AddOutcome::Preview(_) => return Err(changed()),
@@ -190,24 +175,25 @@ pub(super) fn save(
         .map_err(unavailable)?,
     };
     let mut refused = Some(changed());
-    LIST.update(&file(settings), |entries: &mut Vec<Entry>| {
-        if answers(entries, &doc.revision) != *prior {
-            return false;
-        }
-        // Past this point the link is saved, and the answer has to say so.
-        if stopped() {
-            refused = Some(ErrorCode::Cancelled.into());
-            return false;
-        }
-        refused = None;
-        entries.retain(|old| (&old.attachment, &old.revision) != (&entry.attachment, &entry.revision));
-        if entries.len() >= LIST.max_entries {
-            entries.remove(0);
-        }
-        entries.push(entry);
-        true
-    })
-    .map_err(unavailable)?;
+    Logbook::beside(settings)
+        .link(|entries: &mut Vec<Entry>| {
+            if answers(entries, &doc.revision) != *prior {
+                return false;
+            }
+            // Past this point the link is saved, and the answer has to say so.
+            if stopped() {
+                refused = Some(ErrorCode::Cancelled.into());
+                return false;
+            }
+            refused = None;
+            entries.retain(|old| (&old.attachment, &old.revision) != (&entry.attachment, &entry.revision));
+            if entries.len() >= 10_000 {
+                entries.remove(0);
+            }
+            entries.push(entry);
+            true
+        })
+        .map_err(unavailable)?;
     if let Some(refused) = refused {
         return Err(refused);
     }

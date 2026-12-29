@@ -123,14 +123,14 @@ impl Engine {
             bib::check_write(&file, &before, cancel)?;
             let target = Destination::Bibtex { file };
             if let Some(same) = entries.iter().find(|other| {
-                other.status == Status::Pending
+                other.status == ReviewState::Pending
                     && other.source.as_ref() == Some(&source)
                     && other.target == target
                     && other.edit.as_ref() == Some(&edit)
             }) {
                 return Ok(same.id.clone());
             }
-            let mut proposal = Proposal::by_person(target, Map::new());
+            let mut proposal = ReferenceRequest::by_person(target, Map::new());
             proposal.edit = Some(edit);
             proposal.source = Some(source);
             Ok(store.create(proposal, entries)?.id)
@@ -139,7 +139,7 @@ impl Engine {
     }
 
     /// The caller holds the journal lock from the decision through publication.
-    pub(super) fn decide_edit(
+    pub(in crate::write) fn decide_edit(
         &self,
         store: &Locked,
         settings: &Path,
@@ -160,7 +160,7 @@ impl Engine {
         }
         let before = bib::read(&file.path)?;
         let status = if let Some(confirm) = confirm {
-            if row.status != Status::Pending || row.edit_confirm().as_ref() != Some(&confirm) {
+            if row.status != ReviewState::Pending || row.edit_confirm().as_ref() != Some(&confirm) {
                 return Err(WriteProblem::Decided.into());
             }
             bib::sound(file, &before)?;
@@ -175,30 +175,23 @@ impl Engine {
             if current != *edit {
                 return Err(WriteProblem::Changed.into());
             }
-            let mut writing = row.clone();
-            writing.status = Status::Writing;
-            writing.receipt = Some(Receipt::Bibtex {
-                key: edit.key.clone(),
-                pdf: None,
-                change: None,
-            });
             let step = crate::logbook::bib::step(&file.resolved, Some(&before), &after)?;
             let mut plan = bib::plan(("edit-field", "home-review-changes"), vec![step])?;
-            writing.answer(&mut plan);
+            row.answer(&mut plan);
             let made = settings::with_delivery_settings(settings, |saved| {
                 permitted(saved, &source.app, file)?;
-                store.save(&writing)?;
-                bib::publish(store, file, &before, plan, cancel, || Ok(())).inspect_err(|_| {
-                    let _ = store.save(&row);
-                })
+                bib::publish(store, file, &before, plan, cancel, || Ok(()))
             })
             .map_err(|_| WriteProblem::EditsDisabled)??;
-            writing.changed(&made);
-            row = writing;
-            Status::Applied
+            row.receipt = Some(AddedTo::Bibtex {
+                key: edit.key.clone(),
+                pdf: None,
+                change: Some(made),
+            });
+            ReviewState::Applied
         } else {
             // Undo is the person's own action, even after disconnecting the app.
-            if row.status != Status::Applied {
+            if row.status != ReviewState::Applied {
                 return Err(WriteProblem::Decided.into());
             }
             let change = row.change().ok_or(WriteProblem::Decided)?;
@@ -213,7 +206,7 @@ impl Engine {
                 Ok::<_, WriteError>(())
             })
             .map_err(|_| WriteProblem::NotOpen)??;
-            Status::Undone
+            ReviewState::Undone
         };
         row.status = status;
         row.decided_ms = Some(crate::service::now_ms());
@@ -223,13 +216,13 @@ impl Engine {
     }
 }
 
-impl Proposal {
-    pub(super) fn edit_confirm(&self) -> Option<Fingerprint> {
+impl ReferenceRequest {
+    pub(in crate::write) fn edit_confirm(&self) -> Option<Fingerprint> {
         Some(Fingerprint::of_bytes(&serde_json::to_vec(self).ok()?))
     }
 
     /// Whether the library has what an edit wrote, whatever changed around it.
-    pub(super) fn edit_stands(&self, bib: &BibFile<'_>) -> Option<bool> {
+    pub(crate) fn edit_stands(&self, bib: &BibFile<'_>) -> Option<bool> {
         let edit = self.edit.as_ref()?;
         let written = |entry: &ibis_sources::bibtex_edit::Entry<'_>| {
             let now = entry.written(&edit.change.field);

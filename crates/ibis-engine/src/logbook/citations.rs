@@ -6,10 +6,10 @@
 //! the file holds it, because no later check of the document finds one that is
 //! only missing from the `.bib`. The rows are the only memory of what is
 //! missing, also across a crash, and what the person sees and decides on.
+use super::{Logbook, Undo};
 use crate::ProjectRead;
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
-use crate::private_list::PrivateList;
 use crate::service::PreparedCitation;
 use crate::settings::{self, Settings, writings::Writing};
 use crate::write::project::{self, Unsettled};
@@ -18,12 +18,13 @@ use ibis_core::citable::CitableFields;
 use ibis_core::contract::events::{Event, ProjectNotice};
 use ibis_core::contract::home::UndoOffer;
 use ibis_core::contract::picker::{DeliveryId, ProjectOpenReference, ProjectReferenceAction, ProjectReferenceDecision};
+use ibis_core::contract::write::WriteTarget;
 use ibis_core::contract::{
     CitationError, CitationKey, CitationKeySource, EngineError, ErrorCode, Fingerprint, ItemRef, Language, LibraryId,
     Record,
 };
 use ibis_core::model::strip_markup;
-use ibis_os::{atomic_file::store, panic_guard, sync::MutexExt};
+use ibis_os::{panic_guard, sync::MutexExt};
 use ibis_sources::project::{another_work, other_doi};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -36,17 +37,11 @@ use std::time::{Duration, Instant};
 const MAX_FILES: usize = 4;
 /// Quitting waits this long. What is left has its row and joins at the next start.
 const QUIT_WAIT: Duration = Duration::from_secs(2);
-const LIST: PrivateList = PrivateList {
-    version: 1,
-    max_bytes: 16 * 1024 * 1024,
-    max_entries: usize::MAX,
-};
-
 /// One cited reference on its way to a project's `.bib`. It holds no more of
 /// the reference than its entry will.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Row {
+pub(super) struct Row {
     delivery: DeliveryId,
     project: String,
     /// The place of the `.bib` the project had when the paper was cited.
@@ -217,7 +212,10 @@ impl State {
 
 impl Additions {
     pub fn new(settings: PathBuf) -> Self {
-        let rows = LIST.read(&list(&settings)).unwrap_or_default();
+        let rows = Logbook::beside(&settings)
+            .deliveries()
+            .map(|d| d.rows)
+            .unwrap_or_default();
         Self(Arc::new(Shared {
             settings,
             rows: Mutex::new(rows),
@@ -259,6 +257,7 @@ impl Additions {
     pub fn owe(
         &self,
         delivery: &DeliveryId,
+        target: WriteTarget,
         writing: &Writing,
         citation: &PreparedCitation,
     ) -> Result<Owed, EngineError> {
@@ -294,8 +293,11 @@ impl Additions {
             granted: false,
         };
         let mut refused = None;
-        self.0
-            .change(false, |rows| {
+        let mut cache = self.0.rows.recover_lock();
+        let mut next = Vec::new();
+        Logbook::beside(&self.0.settings)
+            .dispatch(|held| {
+                let rows = &held.rows;
                 let taken = cited.iter().any(|(record, new)| {
                     rows.iter()
                         .filter(|row| row.file == file && row.key == new.key)
@@ -306,14 +308,18 @@ impl Additions {
                 });
                 if taken {
                     refused = Some(EngineError::citation(CitationError::ConflictingKey));
-                } else if rows.iter().any(|row| row.delivery == *delivery) {
+                } else if rows.iter().any(|row| row.delivery == *delivery) || !held.reserve(delivery, target) {
                     refused = Some(ErrorCode::AlreadyDelivered.into());
                 } else {
-                    rows.extend(cited.into_iter().map(|(_, row)| row));
+                    held.cited(file, delivery.clone());
+                    held.rows.extend(cited.into_iter().map(|(_, row)| row));
                 }
+                next.clone_from(&held.rows);
                 refused.is_none()
             })
             .map_err(|_| ErrorCode::SourceUnavailable)?;
+        *cache = next;
+        drop(cache);
         owed.written = refused.is_none();
         if owed.written {
             // This citation may rest on the entry that Undo would take out again.
@@ -354,7 +360,7 @@ impl Additions {
             self.0.state.recover_lock().asked.push((rows.clone(), added));
         }
         self.0
-            .change(true, |open| {
+            .change(|open| {
                 match &path {
                     None => open.retain(|row| !rows.contains(&row.id())),
                     Some(path) => {
@@ -379,6 +385,14 @@ impl Additions {
         let state = self.0.state.recover_lock();
         let undo = state.undo.as_ref().filter(|undo| undo.offer.change == *change);
         undo.map(|undo| undo.project.clone())
+    }
+
+    pub fn still_undoes(&self, token: &Fingerprint) -> bool {
+        let store = Proposals::beside(&self.0.settings);
+        let Some(offer) = crate::write::undo::offer(&store, token) else {
+            return false;
+        };
+        crate::write::undo::still_undoes(&store, &offer.file, token)
     }
 
     pub fn undone(&self, token: &Fingerprint) {
@@ -412,12 +426,13 @@ impl Additions {
 
     pub fn listen(&self, desktop: &Arc<Subscription>, language: Language) {
         let loaded = settings::load(&self.0.settings);
-        let _ = self.0.change(false, |rows| {
+        let _ = self.0.change(|rows| {
             let before = rows.len();
             rows.retain(|row| row.matters(loaded.cites().ok()));
             rows.len() < before
         });
         let mut rows = self.0.rows.recover_lock().clone();
+        let restored = self.0.last(loaded.cites().ok(), language);
         let first = {
             let mut state = self.0.state.recover_lock();
             state.desktops.retain(|desktop| desktop.strong_count() > 0);
@@ -427,6 +442,7 @@ impl Additions {
             if first {
                 // What an earlier app was told is shown, not said again.
                 let told: Vec<_> = rows.iter().filter(|row| row.trouble.is_some()).cloned().collect();
+                state.undo = restored;
                 state.open = view(&told, &[], loaded.cites().ok(), language);
                 state.notice = None;
             }
@@ -468,20 +484,65 @@ impl Additions {
     }
 }
 
+impl super::delivery::Deliveries {
+    fn cited(&mut self, file: Fingerprint, delivery: DeliveryId) {
+        self.latest.retain(|(path, _)| path != &file);
+        self.latest.push((file, delivery));
+        if self.latest.len() > super::delivery::MAX_KEPT {
+            self.latest.remove(0);
+        }
+    }
+}
+
 impl Shared {
-    /// Change the rows on disk, where another engine may have changed them too.
-    /// `flush` waits for the disk once the next citation can have its turn.
-    fn change(&self, flush: bool, change: impl FnOnce(&mut Vec<Row>) -> bool) -> io::Result<()> {
+    fn last(&self, settings: Option<&Settings>, language: Language) -> Option<LastAddition> {
+        let store = Proposals::beside(&self.settings);
+        let book = store.logbook();
+        let held = book.deliveries().ok()?;
+        let (change, record) = book
+            .undoable()
+            .into_iter()
+            .rev()
+            .find(|(_, record)| matches!(record.change.undo, Undo::Picker { .. }))?;
+        let Undo::Picker { project, delivery } = record.change.undo else {
+            return None;
+        };
+        let file = record.change.steps.first()?.document.file()?.to_owned();
+        let writing = settings?.device.writings.iter().find(|w| w.name == project)?;
+        if writing.bibliography.as_ref() != Some(&file)
+            || !held.latest.contains(&(place(&file), delivery))
+            || !crate::write::undo::still_undoes(&store, &file, &change)
+        {
+            return None;
+        }
+        let label = catalogue::text_in(language, "picker-project-undo", None, &[("project", &project)])?;
+        Some(LastAddition {
+            offer: UndoOffer { change, label },
+            project,
+            file,
+        })
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Vec<Row>) -> bool) -> io::Result<()> {
         let mut rows = self.rows.recover_lock();
         let mut now = Vec::new();
-        LIST.update(&list(&self.settings), |saved: &mut Vec<Row>| {
-            let changed = change(saved);
-            now.clone_from(saved);
-            changed
+        Logbook::beside(&self.settings).dispatch(|held| {
+            now = std::mem::take(&mut held.rows);
+            let was: std::collections::HashSet<_> =
+                now.iter().map(|row| (row.file.clone(), row.delivery.clone())).collect();
+            if !change(&mut now) {
+                return false;
+            }
+            for row in &now {
+                if !was.contains(&(row.file.clone(), row.delivery.clone())) {
+                    held.cited(row.file.clone(), row.delivery.clone());
+                }
+            }
+            held.rows.clone_from(&now);
+            true
         })?;
         *rows = now;
-        drop(rows);
-        if flush { store(&list(&self.settings)) } else { Ok(()) }
+        Ok(())
     }
 
     fn kept(&self, path: &Path) -> Option<ProjectRead> {
@@ -562,7 +623,7 @@ impl Shared {
         let file = place(path);
         if real != path {
             // The file was away when it was cited for. Now its real place is known.
-            let _ = self.change(false, |rows| {
+            let _ = self.change(|rows| {
                 for row in rows.iter_mut().filter(|row| row.file == file) {
                     row.file = place(&real);
                 }
@@ -570,7 +631,7 @@ impl Shared {
             });
             return self.want(&real);
         }
-        let _ = self.change(false, |_| false);
+        let _ = self.change(|_| false);
         let mut rows = self.rows.recover_lock().clone();
         let loaded = settings::load_at_once(&self.settings);
         // Another project may still use the file this one had.
@@ -584,9 +645,6 @@ impl Shared {
                 self.keep(path, &read);
                 seen = Some(read);
             }
-        } else {
-            // The citations did not wait for the disk, and the file may be slow.
-            let _ = store(&list(&self.settings));
         }
         // Projects can share a file. Undo takes back what one of them added.
         while let Some(project) = rows.first().map(|row| row.project.clone()) {
@@ -617,8 +675,16 @@ impl Shared {
             let saved = settings::load_at_once(&self.settings);
             saved.cites().is_ok_and(|saved| !rows[0].moved(Some(saved)))
         };
+        let undo = if rows.iter().all(|row| row.delivery == rows[0].delivery) {
+            Undo::Picker {
+                project: rows[0].project.clone(),
+                delivery: rows[0].delivery.clone(),
+            }
+        } else {
+            Undo::Here
+        };
         let settled = panic_guard::attempt(|| {
-            project::settle(&proposals, path, previous.as_ref(), &records, &stands, |read| {
+            project::settle(&proposals, path, previous.as_ref(), &records, undo, &stands, |read| {
                 self.keep(path, read);
                 *seen = Some(read.clone());
             })
@@ -626,7 +692,7 @@ impl Shared {
         let stands = stands();
         // After a crash of its own, the rows stay for the next time.
         if let Ok(settled) = settled {
-            let _ = self.change(true, |open| {
+            let _ = self.change(|open| {
                 open.retain_mut(|row| {
                     let id = row.id();
                     let Some(place) = rows.iter().position(|tried| tried.id() == id && row.file == file) else {
@@ -649,29 +715,25 @@ impl Shared {
                 });
                 true
             });
-            // Another citation from this file may rest on the same entry.
-            if let Some(undo) = settled
-                .undo
-                .filter(|_| rows.iter().all(|row| row.delivery == rows[0].delivery))
-            {
-                let mut state = self.state.recover_lock();
-                // Under this lock: a citation that is written down later takes the offer away again.
-                let waiting = |row: &Row| row.file == file && row.trouble.is_none();
-                if self.rows.recover_lock().iter().any(waiting) {
-                    return;
+            if let Some(change) = settled.undo {
+                let loaded = settings::load_at_once(&self.settings);
+                let language = self.state.recover_lock().language;
+                if let Some(last) = self.last(loaded.cites().ok(), language)
+                    && last.offer.change == change
+                {
+                    let mut state = self.state.recover_lock();
+                    if !self
+                        .rows
+                        .recover_lock()
+                        .iter()
+                        .any(|row| row.file == file && row.trouble.is_none())
+                    {
+                        state.undo = Some(last);
+                    }
                 }
-                let project = rows[0].project.clone();
-                let label =
-                    crate::catalogue::text_in(state.language, "picker-project-undo", None, &[("project", &project)]);
-                let label = label.unwrap_or_default();
-                state.undo = Some(LastAddition {
-                    offer: UndoOffer { change: undo, label },
-                    project,
-                    file: path.to_path_buf(),
-                });
             }
         } else {
-            let _ = self.change(true, |open| {
+            let _ = self.change(|open| {
                 for row in open
                     .iter_mut()
                     .filter(|row| rows.iter().any(|tried| tried.id() == row.id()))
@@ -689,7 +751,7 @@ impl Shared {
         let Some(read) = read.filter(|_| !rows.is_empty()) else {
             return;
         };
-        let _ = self.change(false, |open| {
+        let _ = self.change(|open| {
             open.retain_mut(|row| {
                 if !rows.iter().any(|compared| compared.id() == row.id()) {
                     return true;
@@ -756,7 +818,7 @@ impl Owed {
         self.granted = true;
         let shared = &self.additions.0;
         // Not saved, the row says that nobody knows: still in sight.
-        let _ = shared.change(false, |rows| {
+        let _ = shared.change(|rows| {
             for row in rows.iter_mut().filter(|row| row.delivery == self.delivery) {
                 row.wanted = true;
             }
@@ -774,7 +836,7 @@ impl Drop for Owed {
     fn drop(&mut self) {
         let shared = &self.additions.0;
         if self.written && !self.granted {
-            let _ = shared.change(false, |rows| {
+            let _ = shared.change(|rows| {
                 rows.retain(|row| row.delivery != self.delivery);
                 true
             });
@@ -784,10 +846,6 @@ impl Drop for Owed {
             shared.refresh();
         }
     }
-}
-
-fn list(settings: &Path) -> PathBuf {
-    settings.with_file_name("cited-references.json")
 }
 
 /// A project's file by its place, which settings keep resolved: no disk is asked.
@@ -921,4 +979,53 @@ fn title(title: Option<&Value>, key: &str) -> String {
         return title;
     }
     format!("{}…", title.chars().take(MOST - 1).collect::<String>().trim_end())
+}
+
+#[test]
+fn project_undo_survives_a_restart_until_the_next_citation() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let path = root.join("project.bib");
+    std::fs::write(&path, "% Invented\n")?;
+    let settings = root.join("settings.json");
+    std::fs::write(
+        &settings,
+        serde_json::json!({
+            "schema_version":2,
+            "writings":[{"name":"Invented atlas","format":"pandoc","bibliography":path}]
+        })
+        .to_string(),
+    )?;
+    let cite = |seed: &str| -> io::Result<()> {
+        let delivery = DeliveryId::try_from(seed.repeat(32)).map_err(io::Error::other)?;
+        let worker = Additions::new(settings.clone());
+        worker.0.change(|rows| {
+            rows.push(Row {
+                delivery,
+                project: "Invented atlas".into(),
+                file: place(&path),
+                key: "oak".into(),
+                fields: Map::from_iter([
+                    ("type".into(), "book".into()),
+                    ("title".into(), "Invented trees".into()),
+                ]),
+                add: true,
+                wanted: true,
+                trouble: None,
+            });
+            true
+        })?;
+        worker.0.settle(&path);
+        Ok(())
+    };
+    let offer = || {
+        Additions::new(settings.clone())
+            .0
+            .last(settings::load_at_once(&settings).cites().ok(), Language::English)
+    };
+    cite("a")?;
+    assert!(offer().is_some());
+    cite("b")?;
+    assert!(offer().is_none());
+    Ok(())
 }

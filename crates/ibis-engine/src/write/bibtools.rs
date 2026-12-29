@@ -1330,7 +1330,11 @@ impl Engine {
                         },
                     ];
                 }
-                let plan = bib::plan(action, vec![step])?;
+                let mut change = bib::plan(action, vec![step])?;
+                if !plan.inputs.is_empty() {
+                    change.undo = logbook::Undo::Copy;
+                }
+                let plan = change;
                 let store = store.lock()?;
                 if create {
                     bib::create_plan(&store, &target.resolved, plan, || {

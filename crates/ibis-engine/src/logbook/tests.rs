@@ -57,6 +57,7 @@ impl Tried {
             answers: None,
             yes: Fingerprint::of_bytes(b"shown"),
             renamed: vec![],
+            undo: Undo::Here,
             steps: vec![self.step.clone()],
         }
     }

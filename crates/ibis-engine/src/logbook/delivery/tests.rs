@@ -5,8 +5,8 @@ fn id(seed: char) -> DeliveryId {
     DeliveryId::try_from(seed.to_string().repeat(32)).unwrap_or_else(|error| panic!("{error}"))
 }
 
-fn deliveries_in(directory: &tempfile::TempDir) -> Deliveries {
-    Deliveries::beside(&directory.path().join("settings.json"))
+fn deliveries_in(directory: &tempfile::TempDir) -> Logbook {
+    Logbook::beside(&directory.path().join("settings.json"))
 }
 
 #[test]
@@ -33,22 +33,23 @@ fn an_unreadable_file_lets_nothing_paste_until_it_is_replaced() -> io::Result<()
     let directory = tempfile::tempdir()?;
     let deliveries = deliveries_in(&directory);
     assert!(deliveries.claim(&id('a'), WriteTarget::Clipboard)?);
-    fs::write(directory.path().join("deliveries.json"), "not json\n")?;
+    fs::write(directory.path().join("logbook/deliveries"), "not json\n")?;
     assert!(deliveries.claim(&id('a'), WriteTarget::Clipboard).is_err());
     assert!(deliveries.claim(&id('d'), WriteTarget::Clipboard).is_err());
     // A file that cannot be written refuses the claim, so nothing pastes.
-    let blocked = Deliveries::open(directory.path().join("blocked.json"));
-    fs::create_dir(directory.path().join("blocked.json"))?;
-    assert!(blocked.claim(&id('e'), WriteTarget::Clipboard).is_err());
+    let blocked = tempfile::tempdir()?;
+    fs::create_dir_all(blocked.path().join("logbook/deliveries"))?;
+    assert!(deliveries_in(&blocked).claim(&id('e'), WriteTarget::Clipboard).is_err());
     Ok(())
 }
 
 #[test]
-fn a_file_a_power_cut_damaged_does_not_stop_later_deliveries() -> io::Result<()> {
+fn a_cut_record_holds_back_an_old_draft_but_allows_a_new_delivery() -> io::Result<()> {
     for cut in ["", "\0\0\0\0", "{\"version\":2,\"entries\":[{\"own"] {
         let directory = tempfile::tempdir()?;
         let deliveries = deliveries_in(&directory);
-        fs::write(directory.path().join("deliveries.json"), cut)?;
+        fs::create_dir(directory.path().join("logbook"))?;
+        fs::write(directory.path().join("logbook/deliveries"), cut)?;
         assert!(!deliveries.contains(&id('a')));
         // What it said is unknown, also once a new file has begun. What is collected later is not.
         let mark = Fingerprint::of_bytes(b"collected");
@@ -71,14 +72,14 @@ fn the_file_keeps_only_recent_ids() -> io::Result<()> {
         let id = DeliveryId::try_from(format!("{n:032x}")).map_err(io::Error::other)?;
         assert!(deliveries.claim(&id, WriteTarget::Clipboard)?);
     }
-    let text = fs::read_to_string(directory.path().join("deliveries.json"))?;
+    let text = fs::read_to_string(directory.path().join("logbook/deliveries"))?;
     let file: serde_json::Value = serde_json::from_str(&text)?;
     assert_eq!(file["entries"].as_array().map(Vec::len), Some(MAX_KEPT));
     assert_eq!(file["entries"][0]["outcome"]["operation"], format!("{:032x}", 1));
     // An hour-old claim is forgotten.
     let mut old = file;
     old["entries"][0]["at_ms"] = 1.into();
-    fs::write(directory.path().join("deliveries.json"), format!("{old}\n"))?;
+    fs::write(directory.path().join("logbook/deliveries"), format!("{old}\n"))?;
     assert!(deliveries.claim(&id('b'), WriteTarget::Clipboard)?);
     assert!(deliveries.claim(&format!("{:032x}", 1).try_into().unwrap(), WriteTarget::Clipboard)?);
     Ok(())
@@ -133,7 +134,7 @@ fn only_a_citation_that_may_be_in_a_document_is_held_back() -> io::Result<()> {
     let held = |seed| deliveries.whereabouts(&mark(seed), before) == Whereabouts::Sent;
     assert!(deliveries.claim(&id('d'), WriteTarget::Document)?);
     assert!(!held('d'));
-    deliveries.send(&id('d'), Some(mark('d')))?;
+    deliveries.sending(&id('d'), Some(mark('d')))?;
     assert!(held('d'));
     // What was collected and saved after it is another citation, even with the same papers.
     let later = SystemTime::now() + Duration::from_secs(1);
