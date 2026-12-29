@@ -1083,9 +1083,9 @@ impl crate::Engine {
         cancel: &Cancellation,
     ) -> Result<CollectionReport, WriteError> {
         let settings = self.write_settings()?;
-        let destination = self.zotero_destination(&settings, Some(library))?;
+        let destination = self.add_destination(&settings, Some(library))?;
         let Destination::Zotero { zotero, ref route, .. } = destination else {
-            return Err(WriteProblem::LibraryKind.into());
+            return Err(WriteProblem::CollectionNeedsZotero.into());
         };
         let authorize = || connect(&settings, &self.zotero_root(), route, zotero);
         let client = authorize()?;
