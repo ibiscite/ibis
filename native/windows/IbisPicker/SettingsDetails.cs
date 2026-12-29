@@ -268,8 +268,8 @@ public sealed partial class SettingsWindow
                 case SettingsDetailControlText text:
                     Task Send(string typed) => perform(new SettingsDetailActionChange(
                         new SettingsChangeRequestEnter(text.Entry, typed), text.ReturnToParent));
-                    controls.Children.Add(text.Secret ? Entry(text, row.Label, Send)
-                        : TextEntry(text.Label, row.Label, text.Value, text.Placeholder, Send));
+                    controls.Children.Add(text.Typed == SettingsTextKind.Secret ? Entry(text, row.Label, Send)
+                        : TextEntry(text.Label, row.Label, text.Value, text.Placeholder, text.Typed, Send));
                     break;
             }
         }
@@ -310,12 +310,13 @@ public sealed partial class SettingsWindow
         }
     }
 
-    private static StackPanel TextEntry(string title, string label, string name, string placeholder, Func<string, Task> submit)
+    private static StackPanel TextEntry(string title, string label, string name, string placeholder,
+        SettingsTextKind typing, Func<string, Task> submit)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
         var button = new Button { Content = title, IsEnabled = false };
         AutomationProperties.SetName(button, $"{title} · {label}");
-        var field = new TextBox { Text = name, PlaceholderText = placeholder, MinWidth = 240 };
+        var field = new TextBox { Text = name, PlaceholderText = placeholder, MinWidth = 240, InputScope = SettingsRows.Keys(typing) };
         AutomationProperties.SetName(field, label);
         field.TextChanged += (_, _) => button.IsEnabled = field.Text.Trim() is { Length: > 0 } typed && typed != name;
         field.KeyDown += async (_, e) =>

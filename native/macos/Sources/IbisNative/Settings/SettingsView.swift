@@ -612,7 +612,7 @@ struct SettingsRowView: View {
                     Text(PickerWords.text(.resetConfirmLine))
                 }
             }
-        case let .text(entry, placeholder):
+        case let .text(entry, placeholder, _):
             SettingsTextRow(saved: model.saved?.rowStates?.first { $0.row == row.id }?.text ?? "",
                             placeholder: placeholder.map { SettingsDeclaration.text($0) } ?? "",
                             submit: { model.enter(entry, $0) }, focus: focus, id: row.id) { label }

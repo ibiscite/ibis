@@ -5,7 +5,7 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 use ibis_core::contract::settings::{
     SettingsChangeRequest as Change, SettingsDetailAction as Effect, SettingsDetailControl as Control,
-    SettingsDetailRequest, SettingsDetailTarget as Target, SettingsFileKind, SettingsFilePicker,
+    SettingsDetailRequest, SettingsDetailTarget as Target, SettingsFileKind, SettingsFilePicker, SettingsTextKind,
 };
 use ibis_engine::settings::declaration::Declaration;
 use ibis_engine::settings::detail::SettingsDetailRow;
@@ -281,7 +281,7 @@ impl Content {
                     value,
                     placeholder,
                     label,
-                    secret,
+                    typed,
                     entry: of,
                     return_to_parent,
                 } => {
@@ -297,7 +297,7 @@ impl Content {
                             });
                         }
                     };
-                    if secret {
+                    if typed == SettingsTextKind::Secret {
                         let field = adw::PasswordEntryRow::builder()
                             .title(&placeholder)
                             .use_markup(false)
@@ -327,6 +327,7 @@ impl Content {
                         .use_markup(false)
                         .text(&value)
                         .show_apply_button(!adds)
+                        .input_purpose(super::input_purpose(typed))
                         .build();
                     let save = move |field: &adw::EntryRow| send(field.text().trim().to_owned());
                     if adds {

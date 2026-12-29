@@ -11,8 +11,8 @@ use ibis_core::contract::diagnostics::FeedbackKind;
 use ibis_core::contract::picker::{PickerFix, TrayLibrary, TrayLibraryAction, TrayLibraryCommand, TrayPaste};
 use ibis_core::contract::settings::{
     Accent, Appearance, BibliographyFormat, Density, InterfaceLanguage, OpeningPlacement, OptionLabel, PickerSize,
-    Preference, SearchIcon, SettingsDetailTarget as Detail, SettingsEntry, SettingsLibrarySourceId, TextSize,
-    WritingPlace,
+    Preference, SearchIcon, SettingsDetailTarget as Detail, SettingsEntry, SettingsLibrarySourceId, SettingsTextKind,
+    TextSize, WritingPlace,
 };
 pub use ibis_core::contract::settings::{OnboardingMomentId, OnboardingPlaceId, PracticeProgress};
 use schemars::JsonSchema;
@@ -130,6 +130,7 @@ pub enum Control {
     /// A line of text the person types.
     Text {
         placeholder: Option<&'static str>,
+        typed: SettingsTextKind,
         entry: SettingsEntry,
     },
     /// A button that runs the row's action.
@@ -1424,6 +1425,7 @@ fn unpaywall_email_row() -> Row {
             "settings-unpaywall-email-line",
             Control::Text {
                 placeholder: Some("settings-unpaywall-email-placeholder"),
+                typed: SettingsEntry::UnpaywallEmail {}.typed(),
                 entry: SettingsEntry::UnpaywallEmail {},
             },
             Binding::Control,
