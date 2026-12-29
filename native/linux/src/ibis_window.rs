@@ -152,8 +152,6 @@ struct Home {
     section: Cell<HomeSection>,
     document: RefCell<Option<HomeDocument>>,
     evidence: Cell<Option<usize>>,
-    /// The page corrections ticked in the review with this offer. Drawing it again keeps them.
-    ticked: RefCell<Option<(HomeOffer, HashSet<String>)>>,
     bibliographies: RefCell<[Option<Bibliography>; SECTIONS.len()]>,
     styles: RefCell<[Option<String>; SECTIONS.len()]>,
     pending_add: Cell<bool>,
@@ -380,7 +378,6 @@ impl IbisWindow {
             library: library::Browser::default(),
             document: RefCell::default(),
             evidence: Cell::default(),
-            ticked: RefCell::default(),
             bibliographies: RefCell::default(),
             styles: RefCell::default(),
             reports: RefCell::default(),
@@ -1445,9 +1442,7 @@ impl Home {
             HomeResult::Report { report }
                 if matches!(
                     work,
-                    HomeWork::ExportDocument { .. }
-                        | HomeWork::FinishDocument { .. }
-                        | HomeWork::SaveCorrections { .. }
+                    HomeWork::ExportDocument { .. } | HomeWork::FinishDocument { .. } | HomeWork::Card { .. }
                 ) =>
             {
                 self.output_reports.borrow_mut()[slot(destination)] = Some(report);
@@ -1505,6 +1500,11 @@ impl Home {
                     self.copy(&text, html.as_deref(), rtf.as_deref(), &done, destination);
                 } else {
                     self.bibliographies.borrow_mut()[slot(destination)] = Some(Bibliography { text, html, rtf });
+                }
+            }
+            HomeResult::Card { card } if destination == HomeSection::ThisDocument => {
+                if let Some(report) = &mut self.reports.borrow_mut()[slot(destination)] {
+                    report.card = Some(card);
                 }
             }
             HomeResult::Card { card } => self.show_card(*card),

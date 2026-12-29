@@ -269,8 +269,8 @@ private struct HomeDocumentView: View {
                         }
                     }
                     if let form = report.form { HomeReportForm(store: store, form: form).id(form) }
-                    if let corrections = report.corrections {
-                        HomeCorrectionsSection(store: store, corrections: corrections).id(corrections.offer)
+                    if let card = report.card {
+                        HomeCardSheet(store: store, card: store.reportCard ?? card, inline: true)
                     }
                     if !report.findings.isEmpty {
                         Section {
@@ -353,41 +353,6 @@ private struct HomeReportForm: View {
         store.run(.answered(offer: form.offer, values: form.fields.map {
             RecordValue(id: $0.id, value: values[$0.id] ?? $0.value)
         }))
-    }
-}
-
-/// Page corrections to tick one by one, and the copy that gets the ticked ones.
-private struct HomeCorrectionsSection: View {
-    @ObservedObject var store: HomeStore
-    let corrections: HomeCorrections
-    @State private var chosen: Set<String> = []
-
-    var body: some View {
-        Section(corrections.title) {
-            ForEach(corrections.rows, id: \.id) { row in
-                Toggle(isOn: Binding(get: { chosen.contains(row.id) }, set: { on in
-                    if on { chosen.insert(row.id) } else { chosen.remove(row.id) }
-                })) {
-                    VStack(alignment: .leading) {
-                        Text(row.text)
-                        Text("− " + row.line.before).font(.callout.monospaced()).foregroundStyle(.secondary)
-                        Text("+ " + row.line.after).font(.callout.monospaced())
-                        Text(row.location).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .toggleStyle(.checkbox)
-                .accessibilityIdentifier("home-correction-\(row.id)")
-            }
-            Button(corrections.save) {
-                store.saveCorrections(corrections, chosen: corrections.rows.map(\.id).filter(chosen.contains))
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(chosen.isEmpty)
-            .accessibilityIdentifier("home-corrections-save")
-            .accessibilityHint(corrections.help)
-            .help(corrections.help)
-        }
-        .disabled(store.busy)
     }
 }
 

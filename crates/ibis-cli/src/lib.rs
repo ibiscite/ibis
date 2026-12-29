@@ -365,7 +365,9 @@ pub fn command() -> Command {
         }
     }
     for ability in ibis_engine::abilities::ALL {
-        root = root.subcommand(commands::abilities::declare(ability));
+        if ability.mode.is_none() {
+            root = root.subcommand(commands::abilities::declare(ability));
+        }
     }
     root = root
         .subcommand(
@@ -1227,9 +1229,10 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         return Ok(Execution::Result(local(result), None));
     }
     if name == Method::Check.as_str()
-        && let Some(doi) = args.get_one::<String>("free-copy")
+        && let Some(ability) = ibis_engine::abilities::for_quotation()
+        && let Some(doi) = args.get_one::<String>(ability.id)
     {
-        return commands::documents::free_copy(engine, doi, args, input);
+        return commands::documents::check_quotation(engine, ability.id, doi, args, input);
     }
     // `check --online WHAT` is one of the engine's online checks.
     let name = if name == Method::Check.as_str() {
@@ -1679,6 +1682,8 @@ fn open_libraries_using(
             .subcommand_matches("reference-set")
             .is_some_and(|args| args.contains_id("collection") || args.contains_id("cited"))
         || command_method(name).is_ok_and(Method::reads_app)
+            && !ibis_engine::abilities::find(name)
+                .is_some_and(|ability| ability.reads == ibis_engine::abilities::Reads::Nothing)
         || (!transient && called.is_some_and(Method::reads_app));
     // Checking references online needs no library, so with none chosen only
     // the online services are asked. Settings that exist but fail still stop it.

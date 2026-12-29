@@ -10,6 +10,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 pub(super) static ABILITY: Ability = Ability {
+    mode: None,
     id: "reading-week",
     docs: "Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark.",
     help: include_str!("help.md"),
@@ -19,6 +20,7 @@ pub(super) static ABILITY: Ability = Ability {
     asks: &[],
     offer_if: None,
     online: Online::Never,
+    lookup: None,
     for_apps: None,
     run: Run::Plan(|known| Ok(week(known, jiff::Timestamp::now().as_second())?.map(Answer::Rows))),
 };

@@ -446,7 +446,6 @@ pub enum Reply {
     Undone(crate::online::Undone),
     Retractions(crate::online::RetractionResult),
     Links(crate::online::LinkResult),
-    Archive(crate::online::ArchiveResult),
     Carry(crate::write::carry::CarryResult),
     OpenAccess(crate::online::OpenAccessResult),
     Changes(crate::online::Suggestions),

@@ -270,7 +270,6 @@ fn writes(work: &HomeWork) -> bool {
         | ExportDocument { .. }
         | FinishDocument { .. }
         | SaveRevision { .. }
-        | SaveCorrections { .. }
         | ExportReferences { .. }
         | Send { .. }
         | Offered { .. } => true,
@@ -454,7 +453,7 @@ impl Session {
         }
         let words = Words(request.language);
         let target = match &request.work {
-            Offered { offer } | Answered { offer, .. } | SaveRevision { offer, .. } | SaveCorrections { offer, .. } => {
+            Offered { offer } | Answered { offer, .. } | SaveRevision { offer, .. } => {
                 state.memory.find(*offer).map(|(_, target)| target.clone())
             }
             _ => None,
@@ -465,16 +464,9 @@ impl Session {
             // Only a form on screen can be answered, so nothing leaves that the person hasn't seen.
             Answered { .. } => matches!(
                 target,
-                Some(
-                    Target::Ability { shown: Some(_), .. }
-                        | Target::Carry { .. }
-                        | Target::FreeQuote { confirm: Some(_), .. }
-                        | Target::ChooseMark(_)
-                )
+                Some(Target::Ability { shown: Some(_), .. } | Target::Carry { .. } | Target::ChooseMark(_))
             ),
             SaveRevision { .. } => matches!(target, Some(Target::SaveRevision { .. })),
-            // Only a review on screen has rows to tick.
-            SaveCorrections { .. } => matches!(target, Some(Target::PageCorrections { .. })),
             ExportDocument { path, .. } => saves.is_some_and(|(checked, _)| checked == path),
             FinishDocument { path, .. } => saves.is_some_and(|(checked, finish)| checked == path && *finish),
             _ => true,
@@ -540,6 +532,13 @@ impl Session {
             fingerprint: Default::default(),
             works: Default::default(),
             card: self.card.clone(),
+            pages_card: state
+                .memory
+                .document
+                .as_ref()
+                .filter(|_| matches!(request.work, HomeWork::Card { .. }))
+                .map(|report| report.pages.clone())
+                .unwrap_or_default(),
             recent: self.checked_documents.paths(),
             revision: id,
             offers: offers::revision()?,
@@ -717,6 +716,7 @@ struct Work {
     /// The works the document cites, as this check read them.
     works: std::cell::RefCell<Vec<(ItemRef, ConfirmedWork)>>,
     card: card::Pending,
+    pages_card: card::Pages,
     /// Documents checked lately, the newest first.
     recent: Vec<String>,
     checked_path: std::cell::Cell<Option<String>>,
@@ -746,6 +746,7 @@ impl Work {
             fingerprint: Default::default(),
             works: Default::default(),
             card: Default::default(),
+            pages_card: Default::default(),
             recent: Vec::new(),
             revision: 0,
             offers: 0,
@@ -811,6 +812,7 @@ impl Work {
                 .as_ref()
                 .filter(|tools| !tools.exports.is_empty())
                 .map(|tools| (tools.path.clone(), tools.finish.is_some())),
+            pages: self.pages_card,
             engine: (!library).then_some(self.engine),
         }
     }
@@ -879,7 +881,6 @@ impl Work {
             }
         }
         if !matches!(work, ChooseDocument { .. } | CompareReply { .. })
-            && !matches!(target, Some(Target::Archive { .. } | Target::FreeQuote { .. }))
             && !matches!(&target, Some(Target::Ability { request, .. })
                 if crate::abilities::find(&request.id).is_some_and(|ability| ability.reads == Reads::Nothing))
         {
@@ -901,14 +902,13 @@ impl Work {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
                 } => names_own(path),
-                Offered { .. } | Answered { .. } | SaveCorrections { .. } => {
+                Offered { .. } | Answered { .. } => {
                     matches!(
                         &target,
                         Some(
                             Target::CompareSet { path, .. }
                                 | Target::BackToCheck { path }
                                 | Target::PageReview { path }
-                                | Target::PageCorrections { path }
                                 | Target::Carry { path, .. }
                                 | Target::ChooseMark(Mark { path, .. })
                                 | Target::FillMark(Mark { path, .. }, _)
@@ -916,6 +916,7 @@ impl Work {
                     ) || matches!(&target, Some(Target::Ability { request, .. })
                     if request.document.as_deref().and_then(Path::to_str).is_some_and(names_own))
                 }
+                Card { revision, .. } => self.page_path(*revision).as_deref().is_some_and(names_own),
                 UndoRename { .. } => true,
                 _ => false,
             };
@@ -959,25 +960,12 @@ impl Work {
                 Some(Target::Rename(rename)) => self.rename_key(rename),
                 Some(Target::ChooseMark(mark)) => self.choose_mark(mark),
                 Some(Target::FillMark(mark, shown)) => self.fill_mark(&mark, &shown),
-                Some(Target::FreeQuote {
-                    path,
-                    doi,
-                    quote,
-                    confirm: None,
-                }) => self.free_quote(path, doi, quote, None),
                 Some(Target::BackToCheck { path }) => self.check(self.standing(&path)?, false),
-                Some(Target::Archive { url }) => self.archive(url),
                 Some(Target::Ability { request, .. }) => self.run_on_document(request, None),
                 Some(Target::Carry { path, from, confirm }) => self.carry(path, from, confirm),
                 _ => Err(self.words.get("home-report-changed")),
             },
             Answered { values, .. } => match target {
-                Some(Target::FreeQuote {
-                    path,
-                    doi,
-                    quote,
-                    confirm: Some(confirm),
-                }) if values.is_empty() => self.free_quote(path, doi, quote, Some(confirm)),
                 Some(Target::Ability {
                     request,
                     shown: Some(shown),
@@ -1010,13 +998,6 @@ impl Work {
             } => self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
                 self.finish(path.clone(), to, style, saved)
             }),
-            // Corrections always create a new copy, even if the save dialog approved replacement.
-            SaveCorrections {
-                chosen, destination, ..
-            } => match target {
-                Some(Target::PageCorrections { path }) => self.save_pages(path, chosen, destination),
-                _ => Err(self.words.get("home-report-changed")),
-            },
             CopyCitation { items, app } => self.copy(items, app, saved),
             ReviewBibliography { items, style, .. } => self.bibliography(items, style, saved),
             OpenReference { item } => self.open_reference(item),

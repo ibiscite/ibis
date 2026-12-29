@@ -2,7 +2,6 @@
 export const deadlineMs = {
   "ability": 900000,
   "add": 20000,
-  "archive-link": 20000,
   "attachments": 10000,
   "authorities": 10000,
   "bib": 20000,

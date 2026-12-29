@@ -4,7 +4,6 @@ pub(crate) mod cases;
 pub mod catalogue_search;
 mod download;
 pub(crate) mod find;
-mod free_copy;
 pub(crate) mod grant;
 pub(crate) mod http;
 mod integrate;
@@ -42,7 +41,8 @@ use std::time::{Duration, Instant};
 use url::Url;
 
 pub(crate) use download::pdf as download_pdf;
-pub use free_copy::{FreeCopyCheck, FreeCopyOutcome, MAX_FREE_QUOTE_CHARS};
+#[allow(unused_imports, reason = "an ability may be removed")]
+pub(crate) use download::snapshot as snapshot_pdf;
 pub use grant::GrantMatch;
 use http::{Http, location};
 pub use ibis_core::contract::picker::CopyLink;
@@ -56,7 +56,10 @@ pub(crate) use lookup_input::{Disclosure, accepts_text, outgoing, say_sent, say_
 pub(crate) use lookup_input::{local_pdf_reference, pdf_draft, pdf_identifier};
 #[allow(unused_imports, reason = "abilities stand on it, and any of them can go")]
 pub(crate) use lookup_openalex::overlap;
-pub(crate) use lookup_wayback::archive;
+#[allow(unused_imports, reason = "an ability may be removed")]
+pub(crate) use lookup_unpaywall::check as check_unpaywall;
+#[allow(unused_imports, reason = "an ability may be removed")]
+pub(crate) use lookup_wayback::{Publication, closest, publish};
 pub(crate) use place::may_leave;
 pub(crate) use providers::person;
 pub(crate) use providers::search_works;
@@ -242,34 +245,6 @@ pub struct CheckIdentifiersRequest {
 #[serde(deny_unknown_fields)]
 pub struct CheckOnlineRequest {
     pub target: CheckScope,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ArchiveRequest {
-    pub url: String,
-    /// Explicitly allow Wayback to take a public snapshot if none exists.
-    #[serde(default)]
-    pub save: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum ArchiveStatus {
-    Existing,
-    NoSnapshot,
-    Saved,
-    Requested,
-    /// The request went out, and no usable answer came back. The page may be public.
-    Unknown,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct ArchiveResult {
-    pub status: ArchiveStatus,
-    pub snapshot_url: Option<String>,
-    /// The day Wayback captured the snapshot, as YYYY-MM-DD.
-    pub snapshot_date: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, JsonSchema)]
