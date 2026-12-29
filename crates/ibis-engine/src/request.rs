@@ -217,18 +217,12 @@ pub struct RecordItem {
     pub suppress_author: bool,
 }
 
-/// Exact keys to check or append in one project's own `.bib`.
+/// Exact keys to check in one project's own `.bib`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectRequest {
     pub path: PathBuf,
-    #[serde(default)]
     pub keys: Vec<String>,
-    /// Append missing entries from the open libraries in one write.
-    #[serde(default)]
-    pub append: bool,
-    /// Undo the latest append only if the file still matches that write.
-    pub undo: Option<ibis_core::contract::Fingerprint>,
 }
 
 /// Shells return the line id. The command accepts its readable name.
@@ -281,6 +275,10 @@ pub enum BibRequest {
         /// them: DOIs, ISBNs, links and fuller names.
         #[serde(default)]
         set: Vec<EntryFields>,
+        /// Give each entry without a citation key one in the file's own
+        /// pattern. Until then it is left out of the library. Not with `keys`.
+        #[serde(default)]
+        missing_keys: bool,
         #[serde(default)]
         apply: Option<Fingerprint>,
     },
@@ -582,6 +580,26 @@ pub struct OutputsRequest {}
 pub struct AbilityRequest {
     /// The ability's name, such as its command.
     pub id: String,
+    /// A saved project's name, or the path of a `.bib`, for an ability that takes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// The references, for an ability that takes them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ItemSelector>,
+    /// The `yes` of the change that was shown. Without it, a change is only shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yes: Option<ibis_core::contract::Fingerprint>,
+}
+
+impl AbilityRequest {
+    pub fn of(id: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            project: None,
+            items: Vec::new(),
+            yes: None,
+        }
+    }
 }
 
 /// What the `choices` method answers for.

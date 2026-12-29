@@ -131,6 +131,7 @@ impl Work {
         let shares = matches!(work, PrepareShare { .. });
         let (items, path): (&mut [ItemRef], _) = match work {
             CopyCitation { items, .. }
+            | Ability { items, .. }
             | ReviewBibliography { items, .. }
             | ExportReferences { items, .. }
             | PrepareShare {

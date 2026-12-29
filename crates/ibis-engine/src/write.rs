@@ -3,6 +3,7 @@
 mod batch;
 pub(crate) mod bib;
 pub mod bibtools;
+pub(crate) mod carry;
 pub(crate) mod change;
 mod citation_keys;
 mod edit;
@@ -125,7 +126,6 @@ impl Target {
 pub enum Destination {
     Bibtex {
         file: Target,
-        project: Option<String>,
     },
     Zotero {
         library: LibraryId,
@@ -138,9 +138,6 @@ pub enum Destination {
 impl Destination {
     pub fn name(&self) -> &str {
         match self {
-            Self::Bibtex {
-                project: Some(project), ..
-            } => project,
             Self::Bibtex { file, .. } => file.path.file_name().and_then(|name| name.to_str()).unwrap_or("BibTeX"),
             Self::Zotero { name, .. } => name,
         }
@@ -155,13 +152,7 @@ impl Destination {
     /// written, since two can share a name and a link can carry any.
     pub fn place(&self) -> String {
         match self {
-            Self::Bibtex { file, project } => {
-                let place = place(&file.resolved);
-                match project {
-                    Some(project) => format!("{project} ({place})"),
-                    None => place,
-                }
-            }
+            Self::Bibtex { file } => place(&file.resolved),
             Self::Zotero { name, .. } => name.clone(),
         }
     }
@@ -291,7 +282,6 @@ impl Proposal {
     /// this does not attempt a write or contact an external provider.
     pub fn outcome(&self) -> Option<WriteOutcome> {
         let target = match &self.target {
-            Destination::Bibtex { project: Some(_), .. } => WriteTarget::Project,
             Destination::Bibtex { .. } => WriteTarget::Bibtex,
             Destination::Zotero { .. } => WriteTarget::Zotero,
         };
@@ -366,16 +356,10 @@ impl Proposal {
 }
 
 /// Requests for new references from an AI connection.
-pub enum AddReference {
-    Library {
-        library: Option<LibraryId>,
-        identifier: Option<String>,
-        fields: Map<String, Value>,
-    },
-    Project {
-        project: String,
-        item: ItemRef,
-    },
+pub struct AddReference {
+    pub library: Option<LibraryId>,
+    pub identifier: Option<String>,
+    pub fields: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -539,14 +523,6 @@ fn permission(saved: Option<&settings::Settings>, app: &str) -> Result<(), Write
         .ok_or(WriteProblem::AddingDisabled)
 }
 
-fn project_file(saved: &settings::Settings, name: &str) -> Option<PathBuf> {
-    settings::writings::find(saved, name)
-        .ok()
-        .filter(|project| project.appends())?
-        .bibliography
-        .clone()
-}
-
 /// Where a file is, as the person reads it: `~/thesis/refs.bib`.
 pub(crate) fn place(path: &Path) -> String {
     let real = ibis_sources::plain_path(path);
@@ -601,8 +577,22 @@ fn own_or_only(
         .map(|(id, ..)| id)
 }
 
+/// Who asks. Without a connection of its own, an app's name is only what it says.
+pub fn source(app: Option<&str>, claimed_name: &str) -> Source {
+    let app = app.unwrap_or(agent_access::MANUAL);
+    let name = match app {
+        "codex" if claimed_name.eq_ignore_ascii_case("chatgpt") => "ChatGPT".into(),
+        "codex" => "Codex".into(),
+        _ => crate::agent_apps::label(app).map(str::to_owned).unwrap_or_else(|| {
+            let name = clean_label(claimed_name);
+            if name.is_empty() { "AI app".into() } else { name }
+        }),
+    };
+    Source { app: app.into(), name }
+}
+
 impl Engine {
-    /// Configuration may nominate an open library or an append-enabled project.
+    /// Configuration may nominate an open library.
     /// The application name in an MCP message never grants write access.
     pub fn add_from_ai(
         &self,
@@ -617,58 +607,10 @@ impl Engine {
         let loaded = settings::load(settings_path);
         let saved = loaded.cites().ok();
         permission(saved, app)?;
-        let name = match app {
-            "codex" if claimed_name.eq_ignore_ascii_case("chatgpt") => "ChatGPT".into(),
-            "codex" => "Codex".into(),
-            _ => crate::agent_apps::label(app).map(str::to_owned).unwrap_or_else(|| {
-                let name = clean_label(claimed_name);
-                if name.is_empty() { "AI app".into() } else { name }
-            }),
-        };
-        let source = Source { app: app.into(), name };
-        let (target, explicit, fields, key) = match request {
-            AddReference::Library {
-                library,
-                identifier,
-                fields,
-            } => (
-                self.add_destination(settings_path, library.as_ref())?,
-                identifier,
-                checked_fields(fields)?,
-                None,
-            ),
-            AddReference::Project { project, item } => {
-                let path = saved
-                    .and_then(|saved| project_file(saved, &project))
-                    .ok_or(WriteProblem::NoTarget)?;
-                let path = settings::keep_followed(settings_path, &path);
-                let file = Target::of(Chosen::saved(&path))?;
-                let snapshot = self.snapshot().map_err(|_| WriteProblem::UnknownReference)?;
-                let record = snapshot
-                    .get(&item)
-                    .and_then(|object| object.object.as_record())
-                    .ok_or(WriteProblem::UnknownReference)?;
-                let key = record
-                    .citation_key()
-                    .ok()
-                    .flatten()
-                    .filter(|key| snapshot.unique_key_owner(key).is_some())
-                    .map(str::to_owned);
-                let identifier = identifier::of_record(record)
-                    .into_iter()
-                    .find(authority)
-                    .and_then(|id| id.public_link());
-                (
-                    Destination::Bibtex {
-                        file,
-                        project: Some(project),
-                    },
-                    identifier,
-                    CitableFields::for_shared_file(record.csl.to_map()).plain().clone(),
-                    key,
-                )
-            }
-        };
+        let source = source(Some(app), claimed_name);
+        let target = self.add_destination(settings_path, request.library.as_ref())?;
+        let explicit = request.identifier;
+        let fields = checked_fields(request.fields)?;
         let engine = self.clone().with_online_settings(settings_path.to_path_buf());
         let (fields, unverified) =
             resolve(&engine, fields, explicit.as_deref(), cancel).map_err(|error| match explicit.as_deref() {
@@ -686,7 +628,7 @@ impl Engine {
             target,
             fields,
             edit: None,
-            preferred_key: key,
+            preferred_key: None,
             unverified,
             status: Status::Pending,
             decided_ms: None,
@@ -906,7 +848,7 @@ impl Engine {
         if file.library != info.id {
             return Err(WriteProblem::LinkMoved.into());
         }
-        Ok(Destination::Bibtex { file, project: None })
+        Ok(Destination::Bibtex { file })
     }
 
     /// Whether a new entry can go into this library file as it is now.
@@ -1304,14 +1246,6 @@ fn permit_commit<T>(
     if let Some(source) = &proposal.source {
         return settings::with_delivery_settings(path, |saved| {
             permission(saved, &source.app)?;
-            if let Destination::Bibtex {
-                file,
-                project: Some(name),
-            } = &proposal.target
-                && saved.and_then(|saved| project_file(saved, name)).as_ref() != Some(&file.path)
-            {
-                return Err(WriteProblem::NotOpen.into());
-            }
             apply(proposal)
         })
         .map_err(|_| WriteProblem::AddingDisabled)?;

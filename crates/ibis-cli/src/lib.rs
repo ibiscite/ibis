@@ -362,7 +362,7 @@ pub fn command() -> Command {
         }
     }
     for ability in ibis_engine::abilities::ALL {
-        root = root.subcommand(Command::new(ability.id).about(ability.docs));
+        root = root.subcommand(commands::abilities::declare(ability));
     }
     root = root
         .subcommand(
@@ -1604,7 +1604,7 @@ fn open_libraries_using(
     // with part of it; the others can't, or they would leave papers out or cite the wrong one.
     if !named
         && !matches.get_flag("app-libraries")
-        && let Some((verb @ ("check" | "pack" | "upload" | "new-works" | "grant-report" | "correct-pages"), args)) = matches.subcommand()
+        && let Some((verb @ ("check" | "pack" | "upload" | "new-works" | "grant-report" | "carry" | "correct-pages"), args)) = matches.subcommand()
         // Beside the real manuscript, wherever the person's link to it is.
         && let Some(document) = commands::chosen(args, "document")?
     {

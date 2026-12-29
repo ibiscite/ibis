@@ -1,7 +1,10 @@
 //! Window jobs publish progress and results on their owning connection.
 //! Workers have no authority to publish after replacement or disconnect.
 
+mod ability;
 mod card;
+#[path = "../write/carry/window.rs"]
+mod carry;
 mod checked_documents;
 mod cloud;
 pub(crate) mod document;
@@ -31,9 +34,11 @@ pub(crate) use references::clear_old_packs;
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::recents::SessionReferences;
+use crate::request::{AbilityRequest, ItemSelector};
 use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteProblem, bibtools::BibResult};
 use crate::{Cancellation, Engine, settings};
+use ibis_core::contract::ability::AbilityAnswer;
 use ibis_core::contract::home::*;
 use ibis_core::contract::write::Claim;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef, Language, Problem};
@@ -465,6 +470,7 @@ impl Session {
                 Some(
                     Target::NewWorks { shown: true, .. }
                         | Target::GrantReport { shown: true, .. }
+                        | Target::Carry { .. }
                         | Target::FreeQuote { confirm: Some(_), .. }
                         | Target::ChooseMark(_)
                 )
@@ -537,6 +543,7 @@ impl Session {
             fingerprint: Default::default(),
             works: Default::default(),
             card: self.card.clone(),
+            recent: self.checked_documents.paths(),
             revision: id,
             offers: offers::revision()?,
             targets: Default::default(),
@@ -713,6 +720,8 @@ struct Work {
     /// The works the document cites, as this check read them.
     works: std::cell::RefCell<Vec<(ItemRef, ConfirmedWork)>>,
     card: card::Pending,
+    /// Documents checked lately, the newest first.
+    recent: Vec<String>,
     checked_path: std::cell::Cell<Option<String>>,
     sources: std::cell::Cell<Option<live::Sources>>,
     // All rename previews use the same bytes. Only the fingerprint survives the job.
@@ -740,6 +749,7 @@ impl Work {
             fingerprint: Default::default(),
             works: Default::default(),
             card: Default::default(),
+            recent: Vec::new(),
             revision: 0,
             offers: 0,
             targets: Default::default(),
@@ -846,7 +856,7 @@ impl Work {
         }
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
         // A library switch must never turn a request for the local Zotero into an online read.
-        if let Ability { id } = &work
+        if let Ability { id, .. } = &work
             && !crate::abilities::find(id).is_some_and(|ability| {
                 ability
                     .reads
@@ -903,6 +913,7 @@ impl Work {
                             | Target::PageReview { path }
                             | Target::PageCorrections { path }
                             | Target::GrantReport { path, .. }
+                            | Target::Carry { path, .. }
                             | Target::ChooseMark(Mark { path, .. })
                             | Target::FillMark(Mark { path, .. }, _)
                     ) if names_own(path)
@@ -935,11 +946,7 @@ impl Work {
             *items = self.listed()?;
         }
         match work {
-            Ability { id } => {
-                let shown = self.engine.ability(&id, self.words.0, &self.cancel);
-                let rows = shown.map_err(|error| self.words.error(error))?.value;
-                Ok(HomeResult::Rows { rows })
-            }
+            Ability { id, items } => self.run_ability(id, items),
             LibraryChange { change } => self.change_library(change),
             Card { revision, act, typed } => self.answer_card(revision, act, &typed),
             ChooseDocument { path } => Ok(HomeResult::Document {
@@ -966,6 +973,7 @@ impl Work {
                     path, dois, unresolved, ..
                 }) => self.ask_new_works(path, dois, unresolved, None),
                 Some(Target::GrantReport { path, .. }) => self.ask_grant(path, None),
+                Some(Target::Carry { path, from, confirm }) => self.carry(path, from, confirm),
                 _ => Err(self.words.get("home-report-changed")),
             },
             Answered { values, .. } => match target {
@@ -982,6 +990,7 @@ impl Work {
                     shown: true,
                 }) => self.new_works(path, dois, unresolved, &values),
                 Some(Target::GrantReport { path, shown: true }) => self.compare_grant(path, &values),
+                Some(Target::Carry { path, .. }) => self.carry_from(path, &values),
                 Some(Target::ChooseMark(mark)) => self.search_mark(mark, &values),
                 _ => Err(self.words.get("home-report-changed")),
             },

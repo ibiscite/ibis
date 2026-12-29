@@ -536,8 +536,8 @@ fn make(home: &Home, given: &str, command: Command) -> Answer {
 
 fn append(home: &Home, mut command: Command) -> Command {
     let library = home.0.path().join("Library.bib");
-    command.arg("project").arg(bib(home));
-    command.args(["beacon", "--append", "--file"]).arg(library);
+    command.arg(crate::changes_a_project().unwrap().id).arg(bib(home));
+    command.args(["beacon", "--yes", "--file"]).arg(library);
     command
 }
 
@@ -549,6 +549,9 @@ fn library(home: &Home) {
 
 #[test]
 fn a_reference_added_to_a_project() {
+    if crate::changes_a_project().is_none() {
+        return;
+    }
     Save {
         arrange: |home| {
             library(home);
@@ -562,15 +565,18 @@ fn a_reference_added_to_a_project() {
 
 #[test]
 fn an_undo_of_a_reference_added_to_a_project() {
+    if crate::changes_a_project().is_none() {
+        return;
+    }
     Save {
         arrange: |home| {
             library(home);
             let done = append(home, alone(home)).arg("--json").output().unwrap();
             let said: Value = serde_json::from_slice(&done.stdout).unwrap();
-            said["data"]["mutation"]["undo"].as_str().unwrap().to_owned()
+            said["data"]["made"].as_str().unwrap().to_owned()
         },
-        save: |home, undo, mut command| {
-            command.arg("project").arg(bib(home)).args(["--undo", undo]);
+        save: |_, undo, mut command| {
+            command.args(["undo", undo, "--yes"]);
             run(command)
         },
         look: text,

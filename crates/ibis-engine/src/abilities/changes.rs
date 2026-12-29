@@ -1,0 +1,365 @@
+//! From an ability's plan to a change: shown whole, agreed to by a person, made.
+//! Nothing here knows which ability planned it.
+use super::{Ability, Answer, Plan};
+use crate::catalogue::text_in;
+use crate::logbook::waiting::{Became, Waiting};
+use crate::logbook::{Change, Document, Record, State, Step, Text};
+use crate::request::AbilityRequest;
+use crate::settings::{self, agent_access};
+use crate::write::{Proposals, Source, WriteError, WriteProblem, project};
+use crate::{Cancellation, Engine};
+use ibis_core::contract::ability::{ShownChange, ShownDocument, ShownEdit};
+use ibis_core::contract::system_actions::{AiAddition, AiAdditionConfirmation, AiAdditionDecision, AiReviewChoice};
+use ibis_core::contract::write::Claim;
+use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, Language};
+use serde::Serialize;
+use std::path::Path;
+
+/// What an AI app hears of a change it asked for.
+#[derive(Debug, Clone, Serialize)]
+pub struct Asked {
+    /// None when nothing had to be asked.
+    pub addition: Option<Fingerprint>,
+    pub status: AskedStatus,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AskedStatus {
+    /// It is so already.
+    Nothing,
+    Pending,
+    Applied,
+    /// Look in the document: Ibis can't tell.
+    Unknown,
+    Rejected,
+    Undone,
+}
+
+fn name(document: &Document) -> String {
+    let file = document.file().map(crate::service::project_name);
+    file.unwrap_or_else(|| document.place())
+}
+
+/// The places a change touches, by name. A change of a whole document has only that.
+fn spots(documents: &[ShownDocument]) -> String {
+    let named = documents.iter().flat_map(|document| {
+        let edits = document.edits.iter();
+        edits.map(|edit| {
+            if edit.spot.is_empty() {
+                &document.name
+            } else {
+                &edit.spot
+            }
+        })
+    });
+    named.map(String::as_str).collect::<Vec<_>>().join(", ")
+}
+
+fn documents(steps: &[Step]) -> Vec<ShownDocument> {
+    let side = |text: &Option<Text>| {
+        let text = text.as_ref()?.text.as_deref()?;
+        Some(text.trim().to_owned())
+    };
+    let shown = |step: &Step| {
+        let edits = step.edits.iter().map(|edit| ShownEdit {
+            spot: edit.spot.clone(),
+            before: side(&edit.before),
+            after: side(&edit.after),
+        });
+        ShownDocument {
+            name: name(&step.document),
+            edits: edits.collect(),
+        }
+    };
+    steps.iter().map(shown).collect()
+}
+
+/// Everything a change does, as text: `+` is new, `-` goes. It names the real
+/// file, since two can share a name.
+fn told(change: &Change) -> String {
+    let mut lines = Vec::new();
+    for (step, document) in change.steps.iter().zip(documents(&change.steps)) {
+        lines.push(step.document.place());
+        for edit in document.edits {
+            for (sign, text) in [("-", edit.before), ("+", edit.after)] {
+                let text = text.unwrap_or_default();
+                lines.extend(text.lines().map(|line| format!("{sign} {line}")));
+            }
+        }
+    }
+    lines.join("\n")
+}
+
+impl Engine {
+    pub(super) fn shown_or_made(
+        &self,
+        plan: Plan,
+        yes: Option<&Fingerprint>,
+        cancel: &Cancellation,
+    ) -> Result<ShownChange, EngineError> {
+        let mut shown = ShownChange {
+            title: plan.title,
+            notices: plan.notices,
+            yes: None,
+            made: None,
+            documents: documents(&plan.steps),
+        };
+        if plan.steps.is_empty() {
+            // Someone else did it since it was shown.
+            return match yes {
+                Some(_) => Err(WriteProblem::Changed.into()),
+                None => Ok(shown),
+            };
+        }
+        let change = Change::by_person(plan.steps)?;
+        match yes {
+            None => shown.yes = Some(change.yes),
+            Some(yes) if *yes == change.yes => {
+                let store = self.project_store()?.lock()?;
+                shown.made = Some(project::make(&store, change, &|| not_cancelled(cancel))?);
+            }
+            Some(_) => return Err(WriteProblem::Changed.into()),
+        }
+        Ok(shown)
+    }
+
+    /// Run an ability for an AI app. A change waits for a person.
+    pub fn ability_for_app(
+        &self,
+        ability: &'static Ability,
+        request: &AbilityRequest,
+        source: Source,
+        cancel: &Cancellation,
+    ) -> Result<Asked, EngineError> {
+        if ability.for_apps.is_none() || request.id != ability.id || request.yes.is_some() {
+            return Err(ErrorCode::BadInput.into());
+        }
+        let settings = self.write_settings()?;
+        let loaded = settings::load(&settings);
+        let allowed = loaded
+            .cites()
+            .is_ok_and(|saved| agent_access::adding_enabled(saved, &source.app));
+        if !allowed {
+            return Err(WriteProblem::AddingDisabled.into());
+        }
+        let answer = self.run_ability(request, crate::catalogue::language(), Some(&source.app), cancel)?;
+        // What an ability reads never goes to an app this way.
+        let Answer::Change(plan) = answer.value else {
+            return Err(ErrorCode::BadInput.into());
+        };
+        let title = plan.title;
+        if plan.steps.is_empty() {
+            return Ok(Asked {
+                addition: None,
+                status: AskedStatus::Nothing,
+                title: plan.notices.join(" "),
+            });
+        }
+        let mut change = Change::by_person(plan.steps)?;
+        change.proposed_by = Some(source.app);
+        not_cancelled(cancel)?;
+        let logbook = Proposals::beside(&settings).logbook();
+        Ok(Asked {
+            addition: Some(logbook.propose(source.name, title.clone(), change)?),
+            status: AskedStatus::Pending,
+            title,
+        })
+    }
+
+    /// What a person decides about a change an app asked for. None when `id` is no such change.
+    pub(crate) fn decide_change(
+        &self,
+        settings: &Path,
+        id: &str,
+        decision: Decision,
+        cancel: &Cancellation,
+    ) -> Option<Result<(), WriteError>> {
+        let id: Fingerprint = serde_json::from_value(id.into()).ok()?;
+        Proposals::beside(settings).logbook().asked(&id)?;
+        Some(self.decide_asked(settings, &id, decision, cancel))
+    }
+
+    fn decide_asked(
+        &self,
+        settings: &Path,
+        id: &Fingerprint,
+        decision: Decision,
+        cancel: &Cancellation,
+    ) -> Result<(), WriteError> {
+        let store = Proposals::beside(settings).lock()?;
+        let logbook = store.logbook();
+        let waiting = logbook.asked(id).ok_or(WriteProblem::UnknownProposal)?;
+        match (decision, waiting.became) {
+            (Decision::No, Became::Undecided) => logbook.decide(id, Became::Declined),
+            (Decision::Yes, Became::Undecided) => {
+                let change = Change {
+                    answers: Some(id.clone()),
+                    ..waiting.change
+                };
+                let check = || {
+                    not_cancelled(cancel)?;
+                    may(settings, &change)
+                };
+                check()?;
+                let change = project::make(&store, change.clone(), &check)?;
+                // The logbook has it, also where this can't be noted now.
+                let _ = logbook.decide(id, Became::Made { change, seen: false });
+                Ok(())
+            }
+            (Decision::Keep, Became::Made { change, .. }) => logbook.decide(id, Became::Made { change, seen: true }),
+            (Decision::TakeBack, Became::Made { change, .. }) => {
+                drop(store);
+                let offer = crate::write::change::offer(&Proposals::beside(settings), &change);
+                let offer = offer.ok_or(WriteProblem::Changed)?;
+                let undone = self.undo_change(settings, &offer, cancel)?;
+                // It stays where a person sees it, so they hear that it did.
+                if undone.refused() {
+                    return Err(WriteProblem::Changed.into());
+                }
+                Ok(())
+            }
+            _ => Err(WriteProblem::Decided.into()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Decision {
+    Yes,
+    No,
+    Keep,
+    TakeBack,
+}
+
+fn not_cancelled(cancel: &Cancellation) -> Result<(), WriteError> {
+    Ok(cancel.check().map_err(|_| WriteProblem::Cancelled)?)
+}
+
+/// Whether the app that asked may still ask, and its documents still take it.
+fn may(settings: &Path, change: &Change) -> Result<(), WriteError> {
+    let loaded = settings::load(settings);
+    let saved = loaded.cites().map_err(|_| WriteProblem::AddingDisabled)?;
+    let app = change.proposed_by.as_deref().ok_or(WriteProblem::Invalid)?;
+    if !agent_access::adding_enabled(saved, app) {
+        return Err(WriteProblem::AddingDisabled.into());
+    }
+    let taken = |document: &Document| {
+        let mut projects = saved.device.writings.iter().filter(|project| project.appends());
+        projects.any(|project| {
+            let file = project.bibliography.as_deref();
+            file.is_some_and(|file| Some(settings::keep_followed(settings, file).as_path()) == document.file())
+        })
+    };
+    if !change.steps.iter().all(|step| taken(&step.document)) {
+        return Err(WriteProblem::NoTarget.into());
+    }
+    Ok(())
+}
+
+/// The questions apps have asked and nobody has answered, for the window where
+/// a person answers all of them.
+pub(crate) fn confirmations(settings: &Path, language: Language) -> Vec<AiAdditionConfirmation> {
+    let word = |id, args: &[(&str, &str)]| text_in(language, id, None, args).unwrap_or_default();
+    let waiting = Proposals::beside(settings).logbook().waiting();
+    let open = waiting
+        .into_iter()
+        .filter(|(_, asked)| asked.became == Became::Undecided);
+    open.map(|(id, asked)| {
+        let id = id.as_str().to_owned();
+        let mut choices = vec![AiReviewChoice {
+            label: word("ai-change-no", &[]),
+            decision: AiAdditionDecision::DontAdd { id: id.clone() },
+        }];
+        if may(settings, &asked.change).is_ok() {
+            choices.push(AiReviewChoice {
+                label: word("ai-change-yes", &[]),
+                decision: AiAdditionDecision::Add { id: id.clone() },
+            });
+        }
+        AiAdditionConfirmation {
+            id,
+            title: word("ai-change-title", &[("app", &asked.app)]),
+            explanation: word(
+                "ai-change-message",
+                &[("title", &asked.title), ("change", &told(&asked.change))],
+            ),
+            choices,
+        }
+    })
+    .collect()
+}
+
+/// Those a person said yes to and has not looked at since, the newest first.
+pub(crate) fn to_review(settings: &Path) -> Vec<AiAddition> {
+    let logbook = Proposals::beside(settings).logbook();
+    let made = logbook.waiting().into_iter().rev();
+    made.filter(|(_, asked)| matches!(asked.became, Became::Made { seen: false, .. }))
+        .filter(|(_, asked)| logbook.made(asked).is_some_and(|record| record.undoable()))
+        .map(|(id, asked)| AiAddition {
+            id: id.as_str().to_owned(),
+            title: spots(&documents(&asked.change.steps)),
+            detail: format!("{} · {}", asked.app, asked.title),
+        })
+        .collect()
+}
+
+/// What became of everything `app` asked for, the newest first.
+pub fn asked_by(settings: &Path, app: &str) -> Vec<Asked> {
+    let logbook = Proposals::beside(settings).logbook();
+    let mine = logbook.waiting().into_iter().rev();
+    mine.filter(|(_, waiting)| waiting.change.proposed_by.as_deref() == Some(app))
+        .map(|(addition, waiting)| Asked {
+            addition: Some(addition),
+            status: status(&waiting, logbook.made(&waiting).map(|record| record.states)),
+            title: waiting.title,
+        })
+        .collect()
+}
+
+fn status(waiting: &Waiting, states: Option<Vec<Vec<State>>>) -> AskedStatus {
+    match (&waiting.became, states) {
+        (Became::Undecided, _) => AskedStatus::Pending,
+        (Became::Declined, _) => AskedStatus::Rejected,
+        (Became::Made { .. }, Some(states)) => {
+            let all = |is: fn(&State) -> bool| states.iter().flatten().all(is);
+            if all(|state| matches!(state, State::Done | State::Left(_))) {
+                AskedStatus::Applied
+            } else if all(|state| matches!(state, State::TakenBack | State::Gone)) {
+                AskedStatus::Undone
+            } else {
+                AskedStatus::Unknown
+            }
+        }
+        // So old that the logbook let go of it.
+        (Became::Made { .. }, None) => AskedStatus::Applied,
+    }
+}
+
+/// What `undo` of this change takes back, and from which documents.
+pub fn undoes(settings: &Path, id: &str) -> Option<(String, String)> {
+    let id = serde_json::from_value(id.into()).ok()?;
+    let store = Proposals::beside(settings);
+    // A crash can have stopped an earlier try.
+    store.settle();
+    let record = store.logbook().record(&id).filter(Record::undoable)?;
+    let documents = documents(&record.change.steps);
+    let names: Vec<_> = documents.iter().map(|document| document.name.as_str()).collect();
+    Some((spots(&documents), names.join(", ")))
+}
+
+/// Take a change back by its record alone, and say what became of each place.
+/// None when the logbook has no such change to take back.
+pub(crate) fn undo(
+    engine: &Engine,
+    settings: &Path,
+    id: &str,
+    cancel: &Cancellation,
+) -> Option<Result<Vec<Claim>, WriteError>> {
+    undoes(settings, id)?;
+    let id = serde_json::from_value(id.into()).ok()?;
+    let store = Proposals::beside(settings);
+    let offer = crate::write::change::offer(&store, &id)?;
+    Some(engine.undo_change(settings, &offer, cancel).map(|undone| undone.claims))
+}

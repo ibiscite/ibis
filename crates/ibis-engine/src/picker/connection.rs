@@ -1068,7 +1068,7 @@ impl<'a> Connection<'a> {
             return;
         };
         let store = crate::write::Proposals::beside(&self.settings);
-        files.bind([store.dir().to_owned()], true);
+        files.bind([store.dir().to_owned(), store.logbook().dir().to_owned()], true);
         self.read_additions();
     }
 

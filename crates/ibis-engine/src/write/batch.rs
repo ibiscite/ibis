@@ -287,6 +287,7 @@ impl Engine {
             store.lock().and_then(|store| {
                 let undone = change::undo_locked(&store, &offer.file, &offer.change, cancel);
                 match &undone {
+                    Ok(undone) if undone.can_pass() => {}
                     Ok(undone) if undone.refused() => change::refused(&store, &offer.change),
                     Ok(_) => {
                         for added in store.list().unwrap_or_default() {

@@ -9,7 +9,7 @@ pub(super) fn offered(settings: &Path, engine: Option<&crate::Engine>, words: Wo
     let store = write::Proposals::beside(settings);
     let open = engine.and_then(crate::Engine::add_library);
     let belongs = |offer: &change::Offer| match &offer.step {
-        change::Step::Repair { .. } => true,
+        change::Step::Repair { .. } | change::Step::Carry { .. } => true,
         // Its list may be what can't be opened.
         _ if offer.stuck && open.is_none() => true,
         change::Step::Zotero { library, .. } => Some(library) == open.as_ref(),
@@ -29,7 +29,7 @@ fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) ->
         return words.with("home-let-go", &[("file", &file)]);
     }
     let action = match &offer.step {
-        Change | Repair { .. } => return words.with("home-local-undo-file", &[("file", &file)]),
+        Change | Repair { .. } | Carry { .. } => return words.with("home-local-undo-file", &[("file", &file)]),
         Merge => return words.with("home-merge-undo", &[("file", &file)]),
         Attach { .. } => "home-attach-pdf",
         Zotero { ids, .. } if ids.len() > 1 => "home-local-import",
@@ -42,7 +42,11 @@ fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) ->
     };
     let name = engine.and_then(|engine| engine.picker_library_name(&library));
     let action = words.get(action);
-    let action = format!("{} · {}", action.trim_end_matches('…'), name.unwrap_or_default());
+    let action = format!(
+        "{} · {}",
+        action.trim_end_matches('…'),
+        name.unwrap_or(file.into_owned())
+    );
     words.with("home-local-undo", &[("action", &action)])
 }
 
@@ -160,7 +164,7 @@ impl Work {
     }
 
     /// The Undo of the change just made.
-    pub(super) fn undoable(&self, change: &Fingerprint) -> Option<UndoOffer> {
+    pub(in crate::home) fn undoable(&self, change: &Fingerprint) -> Option<UndoOffer> {
         let offer = change::offer(&write::Proposals::beside(&self.settings), change)?;
         Some(UndoOffer {
             change: change.clone(),
@@ -170,10 +174,18 @@ impl Work {
 
     fn take_back(&self, change: &Fingerprint) -> Result<HomeResult, String> {
         // Only the newest: an older one may stand on what a newer one wrote.
+        let store = write::Proposals::beside(&self.settings);
         let newest = offered(&self.settings, Some(&self.engine), self.words);
-        let offer = newest
-            .filter(|newest| newest.change == *change)
-            .and_then(|_| change::offer(&write::Proposals::beside(&self.settings), change))
+        // A project's file is not the open library, so its own newest counts.
+        let project = |offer: &change::Offer| {
+            matches!(offer.step, change::Step::Add)
+                && change::offers(&store)
+                    .into_iter()
+                    .rfind(|other| other.file == offer.file)
+                    .is_some_and(|newest| newest.change == offer.change)
+        };
+        let offer = change::offer(&store, change)
+            .filter(|offer| newest.is_some_and(|newest| newest.change == *change) || project(offer))
             .ok_or_else(|| self.words.error(stale()))?;
         let left = self
             .engine

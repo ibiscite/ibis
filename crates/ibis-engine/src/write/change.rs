@@ -46,6 +46,10 @@ pub(crate) enum Step {
     Repair {
         key: String,
     },
+    /// Copied lines in a document, and the references they brought to the list.
+    Carry {
+        document: PathBuf,
+    },
     /// References added to Zotero, which has their changes, by journal ID.
     Zotero {
         library: LibraryId,
@@ -73,6 +77,8 @@ pub(super) struct Plan {
     pub pdfs: Vec<NewPdf>,
     /// The one entry it gets, which Undo takes out also after other edits.
     pub entry: Option<Entry>,
+    /// Documents the person named for it, whether or not it writes to them.
+    pub read: Vec<PathBuf>,
     pub step: Step,
 }
 
@@ -151,6 +157,9 @@ struct Change {
     /// Files it leaves as they are but counts on, such as a list that has the
     /// keys already.
     relies: Vec<(PathBuf, Fingerprint)>,
+    /// Documents the person named for it. Undo doesn't mind what they say now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    read: Vec<PathBuf>,
     renamed: Vec<(RenamedFile, Traits)>,
     /// New PDFs, from the list's folder. Undo leaves them.
     pdfs: BTreeMap<String, Fingerprint>,
@@ -631,6 +640,7 @@ pub(super) fn write(
         renamed,
         pdfs,
         entry,
+        read,
         step,
     } = plan;
     let mut change = Change {
@@ -638,6 +648,7 @@ pub(super) fn write(
         list: edits.first().ok_or(WriteProblem::Invalid)?.target.resolved.clone(),
         texts: Vec::new(),
         relies: Vec::new(),
+        read,
         renamed,
         pdfs: (pdfs.iter()).map(|(to, pdf, _)| (to.clone(), pdf.clone())).collect(),
         entry,
@@ -1105,6 +1116,7 @@ pub(super) fn keep_zotero(
         list: PathBuf::new(),
         texts: Vec::new(),
         relies: Vec::new(),
+        read: Vec::new(),
         renamed: Vec::new(),
         pdfs: BTreeMap::new(),
         entry: None,
@@ -1151,6 +1163,13 @@ pub(crate) struct Undone {
 }
 
 impl Undone {
+    /// Whether nothing was taken back only because nobody can tell who needs it
+    /// now. A draft that is away comes back.
+    pub fn can_pass(&self) -> bool {
+        let standing = self.claims.iter().filter(|claim| claim.is != Became::Gone);
+        self.refused() && standing.into_iter().all(|claim| claim.is == Became::CantTell)
+    }
+
     /// Whether nothing was taken back, although something still stands.
     pub fn refused(&self) -> bool {
         self.claims.iter().any(|claim| claim.is != Became::Gone) && Claim::none_back(&self.claims)
@@ -1251,6 +1270,7 @@ pub(crate) fn documents_of(store: &Proposals, path: &Path) -> Vec<PathBuf> {
         let texts = change.texts.into_iter().map(|text| text.path);
         texts
             .chain(change.relies.into_iter().map(|(path, _)| path))
+            .chain(change.read)
             .collect::<Vec<_>>()
     });
     documents.filter(|document| document != path).collect()
@@ -1331,6 +1351,7 @@ pub(super) mod tests {
             list: list.into(),
             texts: Vec::new(),
             relies: Vec::new(),
+            read: Vec::new(),
             renamed: renamed.to_vec(),
             pdfs: pdfs.into(),
             entry: None,
