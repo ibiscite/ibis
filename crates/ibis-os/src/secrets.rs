@@ -6,6 +6,7 @@
 
 use crate::atomic_file::{AtomicFile, FileLock};
 use crate::paths;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::{collections::BTreeMap, fs, io::Read, time::Duration};
 
 /// The native identity is stable even when labels or languages change.
@@ -49,9 +50,14 @@ fn kept(account: Account<'_>) -> Account<'_> {
 }
 
 /// Also a marked folder that may go online (`IBIS_TEST_PROFILE=0`): its keys
-/// never reach the person's store.
+/// never reach the person's store, not even once the folder is cleared away
+/// under a running Ibis.
 fn in_test_profile() -> bool {
-    paths::test_profile() || paths::marked_config().is_some()
+    static SEEN: AtomicBool = AtomicBool::new(false);
+    if paths::test_profile() || paths::maybe_test_config() {
+        SEEN.store(true, Relaxed);
+    }
+    SEEN.load(Relaxed)
 }
 
 /// The secret kept for `account`, or `None` when there is none.
@@ -262,29 +268,38 @@ mod tests {
                 assert_eq!(delete(account), Ok(()));
                 assert_eq!(read(account), Ok(None));
                 assert!(matches!(read(ibis("other")), Ok(Some(s)) if s == "invented"));
+                fs::remove_file(paths::config_dir().unwrap().join(".ibis-test-profile"))?;
+                assert!(in_test_profile(), "the folder was cleared away");
+                assert_eq!(write(account, "invented"), Err(SecretError::Unavailable));
             }
             return Ok(());
         }
         let temp = tempfile::tempdir()?;
         let root = temp.path().canonicalize()?;
         let config = root.join("config");
-        let run = |step, mode| -> std::io::Result<()> {
+        // As the person's own build runs, which may use an unmarked folder.
+        let run_in = |config: &std::path::Path, step, mode| -> std::io::Result<()> {
             assert!(
                 std::process::Command::new(std::env::current_exe()?)
                     .arg("test_keys_stay_in_one_marked_profile")
                     .env("IBIS_TRAP_CHILD", step)
                     .env_remove("IBIS_TEST_ROOT")
-                    .env("IBIS_CONFIG_DIR", &config)
+                    .env("IBIS_OWN_LIBRARY", "1")
+                    .env("IBIS_CONFIG_DIR", config)
                     .env("IBIS_TEST_PROFILE", mode)
                     .status()?
                     .success()
             );
             Ok(())
         };
+        let run = |step, mode| run_in(&config, step, mode);
         fs::create_dir(&config)?;
         run("refused", "1")?;
         fs::File::create_new(config.join(".ibis-test-profile"))?;
         run("save", "1")?;
+        let demo = config.join("IbisDemo-1");
+        fs::create_dir(&demo)?;
+        run_in(&demo, "refused", "0")?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::{PermissionsExt, symlink};
@@ -294,13 +309,16 @@ mod tests {
             fs::rename(&config, &real)?;
             symlink(&real, &config)?;
             run("refused", "1")?;
+            run("refused", "0")?;
             fs::remove_file(&config)?;
             fs::rename(real, &config)?;
         }
         let marker = config.join(".ibis-test-profile");
         fs::remove_file(&marker)?;
         run("normal", "0")?;
-        fs::File::create_new(&marker)?;
+        fs::write(&marker, "not empty")?;
+        run("refused", "0")?;
+        fs::write(&marker, "")?;
         run("forget", "0")
     }
 
