@@ -6,7 +6,7 @@ use gtk::{
     prelude::{DisplayExtManual, EventControllerExt, GtkWindowExt, WidgetExt},
 };
 use ibis_core::contract::home::{HomeCommand, HomeShortcut};
-use ibis_core::contract::picker::{KeyModifier, PickerActionId, PickerKeyChord};
+use ibis_core::contract::picker::{KeyModifier, PickerKeyChord};
 use ibis_core::destination::System;
 use ibis_engine::keys::Binding;
 use std::cell::RefCell;
@@ -39,18 +39,6 @@ pub fn home_command(key: gdk::Key, code: u32, modifiers: gdk::ModifierType) -> O
         })
     })
 }
-
-/// Engine commands this picker runs from a key, and the action each runs: the picker window's (`win`) or the application's (`app`).
-pub const ACTIONS: [(PickerActionId, &str); 8] = [
-    (PickerActionId::Actions, "win.actions"),
-    (PickerActionId::Peek, "win.peek"),
-    (PickerActionId::LargerText, "win.larger-text"),
-    (PickerActionId::SmallerText, "win.smaller-text"),
-    (PickerActionId::ResetTextSize, "win.reset-text-size"),
-    (PickerActionId::Settings, "app.settings"),
-    (PickerActionId::ChooseLibrary, "win.choose-library"),
-    (PickerActionId::KeyboardHelp, "app.shortcuts"),
-];
 
 /// Escape closes this window, as it closes a dialog. Call it before adding other
 /// keys: the last added sees Escape first.
@@ -148,11 +136,6 @@ pub fn binding(key: gdk::Key, modifiers: gdk::ModifierType) -> String {
 
 pub fn matches(keys: &[Binding], key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
     Binding::parse(&binding(key, modifiers)).is_some_and(|pressed| keys.contains(&pressed))
-}
-
-/// GNOME's dedicated Menu key invokes the same enabled command as Shift+F10.
-pub fn matches_command(id: PickerActionId, keys: &[Binding], key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
-    (id == PickerActionId::RowMenu && key == gdk::Key::Menu && modifiers.is_empty()) || matches(keys, key, modifiers)
 }
 
 /// The same label GTK uses for its accelerators.
@@ -294,36 +277,6 @@ mod tests {
             let key = gdk::Key::from_name(name).unwrap_or_else(|| panic!("{name}"));
             assert_eq!(key.to_unicode().map(String::from).as_deref(), Some(symbol), "{name}");
         }
-    }
-
-    #[test]
-    fn footer_and_row_menu_keys_do_not_add_a_reference() {
-        use PickerActionId::{FocusFooter, RowMenu};
-        use ibis_core::destination::System;
-        let defaults = |id| {
-            ibis_engine::keys::defaults(id, System::Linux)
-                .iter()
-                .map(|key| Binding::parse(key).unwrap())
-                .collect::<Vec<_>>()
-        };
-        let plain = gdk::ModifierType::empty();
-        let shift = gdk::ModifierType::SHIFT_MASK;
-        let add = [Binding::parse("Shift+Return").unwrap()];
-        assert!(!matches_command(
-            FocusFooter,
-            &defaults(FocusFooter),
-            gdk::Key::Tab,
-            plain
-        ));
-        for key in [gdk::Key::Tab, gdk::Key::ISO_Left_Tab] {
-            assert!(matches_command(FocusFooter, &defaults(FocusFooter), key, shift));
-            assert!(!matches(&add, key, plain) && !matches(&add, key, shift));
-        }
-        let menu = defaults(RowMenu);
-        assert!(matches_command(RowMenu, &menu, gdk::Key::F10, shift));
-        assert!(matches_command(RowMenu, &menu, gdk::Key::Menu, plain));
-        assert!(!matches_command(RowMenu, &menu, gdk::Key::Menu, shift));
-        assert!(!matches_command(RowMenu, &menu, gdk::Key::F10, plain));
     }
 
     #[test]

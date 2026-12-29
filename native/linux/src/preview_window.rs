@@ -8,7 +8,7 @@ use crate::{
 };
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use ibis_core::contract::picker::PickerIntent;
+use ibis_core::contract::picker::PickerReaderPage;
 use ibis_core::contract::preview::{
     PreviewAnchor, PreviewCommand as Command, PreviewCommandNeeds as Needs, PreviewEffect as Effect, PreviewHit as Hit,
     PreviewNext, PreviewPageReply as PageMeta, PreviewPlace, PreviewRecovery, PreviewRect, PreviewReply as Reply,
@@ -584,12 +584,11 @@ pub fn picker_changed() {
     });
 }
 
-pub fn active_page() -> Option<PickerIntent> {
+pub fn active_page() -> Option<PickerReaderPage> {
     let reader = find_reader(|reader| reader.window.upgrade().is_some_and(|window| window.is_active()))?;
     reader.doc.get()?;
     let page = reader.page_meta()?.reader?;
-    (reader.reference.borrow().as_ref() == Some(&page.item))
-        .then_some(PickerIntent::SuggestReaderPage { reader: *page })
+    (reader.reference.borrow().as_ref() == Some(&page.item)).then_some(*page)
 }
 
 fn find_reader(matches: impl Fn(&Rc<Reader>) -> bool) -> Option<Rc<Reader>> {
@@ -632,7 +631,7 @@ pub fn open(
     library_file: Option<String>,
     location: Location,
     picker_updated: impl Fn(PreviewNext) + 'static,
-) {
+) -> tokio::sync::oneshot::Receiver<()> {
     let resolve_before_presenting = find_reader(|_| true).is_some();
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -1062,7 +1061,11 @@ pub fn open(
     if !resolve_before_presenting {
         window.present();
     }
-    reader.load(target, library_file, location);
+    // A picker Read task completes only when the document is open. Dropping
+    // the sender on cancellation or failure reports that it did not open.
+    let (ready, opened) = tokio::sync::oneshot::channel();
+    reader.load(target, library_file, location, Some(ready));
+    opened
 }
 
 impl Reader {
@@ -1105,7 +1108,13 @@ impl Reader {
         self.window.set(None);
     }
 
-    fn load(self: &Rc<Self>, target: PreviewTargetRequest, library_file: Option<String>, location: Location) {
+    fn load(
+        self: &Rc<Self>,
+        target: PreviewTargetRequest,
+        library_file: Option<String>,
+        location: Location,
+        ready: Option<tokio::sync::oneshot::Sender<()>>,
+    ) {
         self.indicator.set_text(&word("preview-loading"));
         self.scroll.set_child(gtk::Widget::NONE);
         let Some(mut candidate) = self.window.upgrade() else {
@@ -1145,7 +1154,7 @@ impl Reader {
                         };
                         reader.open_error(&message, recovery, retry && !quote, move |reader| {
                             if let Some(target) = &reusable {
-                                reader.load(target.clone(), library_file.clone(), location.clone());
+                                reader.load(target.clone(), library_file.clone(), location.clone(), None);
                             }
                         });
                     }
@@ -1194,6 +1203,9 @@ impl Reader {
                         }
                     }
                     existing.focus_request(location, opened.anchor, opened.passage);
+                    if let Some(ready) = ready {
+                        let _ = ready.send(());
+                    }
                     reader.client.close(opened.doc).await;
                     return;
                 }
@@ -1240,6 +1252,9 @@ impl Reader {
                 reader.choose_page(found);
             }
             reader.focus_request(location, opened.anchor, opened.passage);
+            if let Some(ready) = ready {
+                let _ = ready.send(());
+            }
         });
     }
 

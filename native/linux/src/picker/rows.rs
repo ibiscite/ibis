@@ -2,39 +2,9 @@
 
 use super::*;
 
-#[derive(PartialEq)]
-pub(super) struct SectionHead {
-    pub index: usize,
-    pub kind: PickerSectionKind,
-    pub title: Option<String>,
-    pub word: Option<(String, String)>,
-    pub more: Option<String>,
-}
-
-pub(super) fn section_rows(sections: Vec<PickerSection>, query: &str) -> (Vec<Row>, Vec<SectionHead>) {
-    let mut rows = Vec::new();
-    let mut heads = Vec::new();
-    for section in sections.into_iter().filter(|section| !section.rows.is_empty()) {
-        // The engine says which sections stand under a heading.
-        if section.heading {
-            heads.push(SectionHead {
-                index: rows.len(),
-                kind: section.kind,
-                title: section.title,
-                word: section.word.map(|word| (query.to_owned(), word)),
-                more: section.more,
-            });
-        }
-        rows.extend(section.rows);
-    }
-    (rows, heads)
-}
-
-pub(super) fn section_header(kind: PickerSectionKind, title: Option<&str>, palette: bool) -> gtk::Label {
-    // The engine names a command group; otherwise the palette lists actions, not matches.
+pub(super) fn section_header(kind: PickerSectionKind, title: Option<&str>) -> gtk::Label {
     let label = match kind {
         _ if title.is_some() => title.unwrap_or_default().to_owned(),
-        _ if palette => word("palette-actions-title"),
         PickerSectionKind::Chosen => word("picker-chosen-references"),
         PickerSectionKind::Best => word("picker-best-matches"),
         PickerSectionKind::Closest => word("picker-closest-matches"),
@@ -56,21 +26,12 @@ pub(super) fn section_header(kind: PickerSectionKind, title: Option<&str>, palet
         .build()
 }
 
-pub(super) fn command_row(row: &Row, actions: &[PickerAction]) -> gtk::ListBoxRow {
+pub(super) fn command_row(row: &Row) -> gtk::ListBoxRow {
     let line = gtk::Box::builder()
         .spacing(design::GAP_GROUP)
         .margin_start(design::GAP_GROUP)
         .margin_end(design::GAP_GROUP)
         .build();
-    if let Some(action) = actions.iter().find(|a| Some(a.id) == row.command) {
-        let icon = gtk::Image::from_icon_name(if action.checked == Some(true) {
-            "object-select-symbolic"
-        } else {
-            &action.symbol
-        });
-        icon.set_accessible_role(gtk::AccessibleRole::Presentation);
-        line.append(&icon);
-    }
     line.append(
         &gtk::Label::builder()
             .label(&row.title)
@@ -224,7 +185,11 @@ pub(crate) fn reference_row(
         .valign(gtk::Align::Center)
         .hexpand(true)
         .build();
-    text.append(&label(headline, &[headline], 2, &["ibis-row-title"]));
+    let title = label(headline, &[headline], 2, &["ibis-row-title"]);
+    if let Some(markup) = row.citation.as_ref().and_then(|tree| display_markup(tree, headline)) {
+        title.set_markup(&markup);
+    }
+    text.append(&title);
     if sentence.is_some() {
         text.append(&label(&row.title, &[&row.title], 1, &["dim-label", "ibis-row-byline"]));
     }
@@ -294,40 +259,6 @@ pub(crate) fn reference_row(
     (view, trailing)
 }
 
-pub(crate) fn row_action(icon: &str, label: &str) -> gtk::Button {
-    let button = gtk::Button::builder()
-        .icon_name(icon)
-        .tooltip_text(label)
-        .focus_on_click(false)
-        .css_classes(["flat"])
-        .build();
-    button.update_property(&[gtk::accessible::Property::Label(label)]);
-    button
-}
-
-/// Shows Alt+1 to 9 on `numbered`, in order, and hides every other row's keycap.
-pub(super) fn show_row_numbers(results: &gtk::ListBox, numbered: &[gtk::ListBoxRow]) {
-    let keycap = |row: &gtk::ListBoxRow| {
-        row.child()
-            .and_downcast::<gtk::Overlay>()
-            .and_then(|overlay| overlay.last_child())
-            .and_downcast::<gtk::Label>()
-    };
-    for row in std::iter::successors(results.first_child(), |row| row.next_sibling())
-        .filter_map(|row| row.downcast::<gtk::ListBoxRow>().ok())
-    {
-        let Some(label) = keycap(&row) else { continue };
-        match numbered.iter().position(|shown| *shown == row) {
-            Some(index) => {
-                let digit = gdk::Key::from_name((index + 1).to_string()).unwrap_or(gdk::Key::_1);
-                label.set_text(&gtk::accelerator_get_label(digit, gdk::ModifierType::ALT_MASK));
-                label.set_visible(true);
-            }
-            None => label.set_visible(false),
-        }
-    }
-}
-
 /// Pango markup for a rich citation, or None when its runs do not spell the plain text.
 pub(crate) fn display_markup(display: &DisplayTree, text: &str) -> Option<String> {
     let runs = || display.nodes.iter().flat_map(|node| &node.content);
@@ -358,15 +289,4 @@ pub(crate) fn runs_markup<'a>(runs: impl Iterator<Item = &'a ibis_core::contract
         markup
     })
     .collect()
-}
-
-pub(super) fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: usize) -> usize {
-    previous
-        .get(index)
-        .and_then(|selected| {
-            entries.iter().position(|entry| {
-                entry.row.id == selected.row.id && entry.edit_target.occurrence == selected.edit_target.occurrence
-            })
-        })
-        .unwrap_or_else(|| index.min(entries.len().saturating_sub(1)))
 }
