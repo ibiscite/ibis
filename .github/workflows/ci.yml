@@ -104,10 +104,12 @@ jobs:
         if: matrix.part == 'linux'
         run: |
           sudo apt-get update -qq
-          # A package server that stops answering costs three minutes, not the job: fetching again goes on where it stopped.
+          # A package server that stops answering costs three minutes, not the job. The next try goes on
+          # where it stopped, without the runner's nearest server, which once took 28 minutes.
           packages="libgtk-4-dev libadwaita-1-dev libglib2.0-bin dbus-daemon xvfb xauth openbox xdotool \
             xclip x11-utils at-spi2-core python3-pyatspi poppler-utils"
-          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --download-only $packages && break; done
+          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --download-only $packages && break
+            sudo sed -i /azure/d /etc/apt/apt-mirrors.txt; done
           sudo apt-get install -y $packages
           # rust-cache cleans each workspace separately. Keep their dependencies apart
           # while .cargo/config.toml puts both executables in target/debug.
@@ -137,10 +139,12 @@ jobs:
         if: startsWith(matrix.part, 'rust')
         run: |
           sudo apt-get update -qq
-          # A package server that stops answering costs three minutes, not the job: fetching again goes on where it stopped.
+          # A package server that stops answering costs three minutes, not the job. The next try goes on
+          # where it stopped, without the runner's nearest server, which once took 28 minutes.
           packages="pandoc zsh fish strace libreoffice-writer-nogui libreoffice-uiconfig-writer \
             libreoffice-script-provider-python"
-          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --no-install-recommends --download-only $packages && break; done
+          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --no-install-recommends --download-only $packages && break
+            sudo sed -i /azure/d /etc/apt/apt-mirrors.txt; done
           sudo apt-get install -y --no-install-recommends $packages
           python3 scripts/pdfium.py linux-x64 --output "$RUNNER_TEMP/pdfium"
           echo "IBIS_PDFIUM=$RUNNER_TEMP/pdfium/libpdfium.so" >> "$GITHUB_ENV"
@@ -225,7 +229,9 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: shell-replies-${{ github.run_attempt }}
+          # A name that isn't there yet is reported as a failure, a pattern isn't.
+          pattern: shell-replies-${{ github.run_attempt }}
+          merge-multiple: true
           path: target/shell-replies
       - name: Run GTK tests on a disposable desktop
         if: "!cancelled() && matrix.part == 'linux'"
@@ -291,13 +297,16 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: shell-replies-${{ github.run_attempt }}
+          pattern: shell-replies-${{ github.run_attempt }}
+          merge-multiple: true
           path: ${{ runner.temp }}/shell-replies
       - name: Decode engine replies in the Mac client
         timeout-minutes: 10
         env:
-          IBIS_SHELL_REPLIES_DIR: ${{ steps.shell-replies.outcome == 'success' && steps.shell-replies.outputs.download-path || '' }}
-        run: python3 scripts/why.py scripts/dev.sh check native --replay-shell-replies
+          FETCHED: ${{ steps.shell-replies.outcome == 'success' && steps.shell-replies.outputs.download-path || '' }}
+        run: |
+          if [[ $FETCHED && -s $FETCHED/settings-read.json ]]; then export IBIS_SHELL_REPLIES_DIR=$FETCHED; fi
+          python3 scripts/why.py scripts/dev.sh check native --replay-shell-replies
 
   # Beside the app and not after it: in one job they took 24 minutes, and compiled
   # the same code three times.
