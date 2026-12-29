@@ -3,7 +3,7 @@ use ibis_os::atomic_file::open_private;
 use nix::poll::{PollFd, PollFlags, poll};
 use nix::sys::socket::{self, AddressFamily, SockFlag, SockType, UnixAddr};
 use nix::unistd::{Uid, geteuid};
-use std::fs::{self, File, TryLockError};
+use std::fs;
 use std::io;
 use std::net::Shutdown;
 use std::os::fd::{AsFd, AsRawFd};
@@ -69,18 +69,14 @@ impl Address {
         Ok(())
     }
 
-    pub fn lock(&self, kind: &str) -> io::Result<Option<File>> {
+    pub fn lock(&self, kind: &str) -> io::Result<Option<super::FileLock>> {
         let path = self.0.with_extension(kind);
         let lock = open_private(&path)?;
         let metadata = lock.metadata()?;
         if !metadata.is_file() || metadata.uid() != geteuid().as_raw() || metadata.mode() & 0o077 != 0 {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        match lock.try_lock() {
-            Ok(()) => Ok(Some(lock)),
-            Err(TryLockError::WouldBlock) => Ok(None),
-            Err(TryLockError::Error(error)) => Err(error),
-        }
+        super::try_lock(lock)
     }
 
     fn check_socket(&self) -> io::Result<()> {
@@ -310,6 +306,19 @@ mod tests {
         let until = Instant::now() + Duration::from_millis(100);
         let error = send_value_by(&mut client, &message, until).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn a_forked_helper_cannot_prolong_a_finished_word_delivery() {
+        let root = tempfile::tempdir().unwrap();
+        let address = Address(root.path().join("invented.sock"));
+        let delivery = address.lock("delivery").unwrap().unwrap();
+        // As between fork and exec, two descriptors share the same open file.
+        let inherited = delivery.file().try_clone().unwrap();
+        assert!(address.lock("delivery").unwrap().is_none());
+        drop(delivery);
+        assert!(address.lock("delivery").unwrap().is_some());
+        drop(inherited);
     }
 
     #[test]
