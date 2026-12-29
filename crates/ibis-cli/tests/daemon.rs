@@ -497,9 +497,6 @@ fn stalled_turn(quit: bool) {
         assert_eq!(message["id"], 7);
         peer.writer.write_all(b"Content-Length: 200\r\n").unwrap();
         stalled.send(()).unwrap();
-        // Longer than the link itself waits before it gives up.
-        let wait = ibis_link::Deadline::Read.duration() + READINESS_TIMEOUT;
-        peer.reader.get_mut().set_read_timeout(Some(wait)).unwrap();
         assert_eq!(peer.reader.read(&mut [0]).unwrap(), 0);
     });
     let link = endpoint.picker().unwrap();
@@ -519,6 +516,8 @@ fn stalled_turn(quit: bool) {
         }
         assert!(!link.is_open());
     });
+    // Windows lets go of the pipe only here.
+    link.close();
     peer.join().unwrap();
 }
 
