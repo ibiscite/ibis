@@ -9,9 +9,9 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{
-    HomeAction, HomeChange, HomeChangeResult, HomeCommand, HomeDocument, HomeExport, HomeFinding, HomeJobState, HomeLibraryListId,
-    HomeLibraryOverview, HomeModel, HomeOffer, HomePackSource, HomeReport, HomeResult, HomeSection, HomeTarget,
-    HomeWords, HomeWork,
+    HomeAction, HomeChange, HomeChangeResult, HomeCommand, HomeDocument, HomeExport, HomeFinding, HomeJobState,
+    HomeLibraryListId, HomeLibraryOverview, HomeModel, HomeOffer, HomePackSource, HomeReport, HomeResult, HomeSection,
+    HomeTarget, HomeWords, HomeWork,
 };
 use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::system_actions::{AiAdditionDecision, SystemReferenceChange};
@@ -414,6 +414,10 @@ impl IbisWindow {
             generation: Cell::new(0),
             turn: tokio::sync::Semaphore::new(1),
         });
+        let details = word("home-local-details");
+        home.details.set_tooltip_text(Some(&details));
+        home.details
+            .update_property(&[gtk::accessible::Property::Label(&details)]);
         home.build(quote);
         Self(home)
     }
@@ -2404,6 +2408,10 @@ mod tests {
     #[ignore = "requires a disposable GTK display"]
     fn the_library_keeps_typed_words_and_its_buttons_stay_in_place() {
         let (app, home) = test_home("org.ibiscite.Test.Library");
+        assert!(gtk::test_accessible_has_property(
+            &home.details,
+            gtk::AccessibleProperty::Label
+        ));
         home.toast_message("Invented missing PDF", None, 0);
         home.say("Copied", None);
         assert!(home.warning.borrow().is_some());
@@ -2484,7 +2492,10 @@ mod tests {
             ];
             // Documents has no use for the Library's own.
             let library = section == HomeSection::Library;
-            assert_eq!(buttons.map(|button| button.is_visible()), [true, library, library, true]);
+            assert_eq!(
+                buttons.map(|button| button.is_visible()),
+                [true, library, library, true]
+            );
             assert!(!home.details.is_sensitive());
         }
         // A close hands back the same window exactly once.

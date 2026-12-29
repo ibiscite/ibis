@@ -77,6 +77,11 @@ impl Work {
         };
         if agreed {
             *self.card.recover_lock() = None;
+            if held.request.project.is_some()
+                && let Some(made) = &change.made
+            {
+                self.remember_project(made);
+            }
             let whole = Claim::all_done(&change.claims);
             return Ok(HomeResult::LibraryChanged {
                 problem: !whole,

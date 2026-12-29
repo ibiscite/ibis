@@ -9,6 +9,7 @@ pub fn layout(
     pages: adw::ViewStack,
     targets: Vec<Target>,
     declaration: Rc<Declaration>,
+    grants: &gtk::Box,
 ) -> adw::NavigationSplitView {
     let split = adw::NavigationSplitView::builder()
         .min_sidebar_width(f64::from(SETTINGS_SIDEBAR))
@@ -21,7 +22,7 @@ pub fn layout(
         .width_chars(12)
         .build();
     entry.update_property(&[gtk::accessible::Property::Label(&label)]);
-    entry.set_key_capture_widget(Some(window));
+    entry.set_key_capture_widget(Some(&split));
     entry.connect_search_started(|entry| {
         entry.grab_focus();
     });
@@ -210,7 +211,20 @@ pub fn layout(
             }
         }
     ));
+    // The library names arrive after Settings opens, sometimes during a search.
+    let children = grants.observe_children();
+    children.connect_items_changed(glib::clone!(
+        #[weak]
+        entry,
+        move |_, _, _, _| {
+            if !entry.text().is_empty() {
+                entry.emit_by_name::<()>("changed", &[]);
+            }
+        }
+    ));
     entry.connect_changed(glib::clone!(
+        #[strong]
+        children,
         #[weak]
         split,
         #[weak]
@@ -244,10 +258,25 @@ pub fn layout(
             page_title.set_title(&catalogue::say(None, "settings-matching", &[("value", query)]));
             let no_results = catalogue::text("settings-no-results", None, &[("query", query)]).unwrap_or_default();
             empty.set_text(&no_results);
-            for hit in declaration.search(query) {
-                let Some((_, page, title, row)) = targets.iter().find(|(id, _, _, _)| *id == hit) else {
-                    continue;
-                };
+            let declared = declaration
+                .search(query)
+                .into_iter()
+                .filter_map(|hit| targets.iter().find(|(id, _, _, _)| *id == hit).cloned());
+            let mut found: Vec<_> = declared.collect();
+            if let Some((hit, page, _, _)) = targets.iter().find(|(id, _, _, _)| id.row == RowId::SearchLibrary)
+                && let Some(list) = children.item(0).and_downcast::<gtk::ListBox>()
+            {
+                let fold = ibis_core::search::normalize;
+                let query = fold(query);
+                for row in (0..).map_while(|i| list.row_at_index(i).and_downcast::<adw::SwitchRow>()) {
+                    let title = row.title().to_string();
+                    let label = fold(&title);
+                    if query.split_whitespace().all(|word| label.contains(word)) {
+                        found.push((*hit, page.clone(), title, row.upcast()));
+                    }
+                }
+            }
+            for (_, page, title, row) in found {
                 let result = adw::ActionRow::builder()
                     .title(title.as_str())
                     .subtitle(page.title())
@@ -379,8 +408,6 @@ pub fn layout(
     narrow.add_setter(&side_header, "show-end-title-buttons", Some(&true.to_value()));
     split.connect_collapsed_notify(glib::clone!(
         #[weak]
-        window,
-        #[weak]
         entry,
         #[weak]
         side_page,
@@ -402,7 +429,7 @@ pub fn layout(
                 content.remove(&matches);
                 &side_body
             } else {
-                entry.set_key_capture_widget(Some(&window));
+                entry.set_key_capture_widget(Some(split));
                 side_body.set_visible_child(&categories);
                 side_body.remove(&matches);
                 if split.shows_content() && !entry.text().is_empty() {
