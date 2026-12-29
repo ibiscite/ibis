@@ -8,11 +8,23 @@ use ibis_core::contract::write::Became;
 pub(super) fn offered(settings: &Path, engine: Option<&crate::Engine>, words: Words) -> Option<UndoOffer> {
     let store = write::Proposals::beside(settings);
     let open = engine.and_then(crate::Engine::add_library);
+    let saved = std::cell::LazyCell::new(|| crate::settings::load(settings));
+    // Add to Project writes the project's file, leaving the source library open.
+    let project = |file: &Path| {
+        saved.cites().is_ok_and(|settings| {
+            settings
+                .device
+                .writings
+                .iter()
+                .any(|writing| writing.appends() && writing.bibliography.as_deref() == Some(file))
+        })
+    };
     let belongs = |offer: &change::Offer| match &offer.step {
         change::Step::Repair { .. } | change::Step::Carry { .. } => true,
         // Its list may be what can't be opened.
         _ if offer.stuck && open.is_none() => true,
         change::Step::Zotero { library, .. } => Some(library) == open.as_ref(),
+        change::Step::Add if project(&offer.file) => true,
         _ => Some(ibis_sources::library_id(&offer.file)) == open,
     };
     let offer = change::offers(&store).into_iter().rfind(belongs)?;

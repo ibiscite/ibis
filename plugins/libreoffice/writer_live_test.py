@@ -530,6 +530,90 @@ class WriterLiveTest(unittest.TestCase):
         self.assertIn("Lanterns", self.listed())
         self.assertNotIn("Clouds", self.listed())
 
+    def check_moved_paper(self, path):
+        self.save()
+        self.assertEqual(self.document.getUndoManager().getCurrentUndoActionTitle(), self.words["step-refresh"])
+        self.document.close(True)
+        self.open(path.as_uri())
+        self.files.shown(self.context, self.document)
+        self.assertEqual([self.mark(i).getString() for i in range(2)], ["[1]", "[2]"])
+        codes = self.names_in_order()
+        self.assertIn("Clouds", codes[0])
+        self.assertIn("Lanterns", codes[1])
+        self.assertLess(self.listed().index("Clouds"), self.listed().index("Lanterns"))
+        self.assertIn("My last words.", self.body.getString())
+
+    def names_in_order(self):
+        return [field["code"] for field in self.writer.Writer(self.document).read()["fields"]
+                if field["code"].startswith(self.writer.CITATION)]
+
+    def test_save_after_cut_save_paste_and_undo(self):
+        self.numbered_list()
+        path = self.save_as("cut.odt")
+        self.view().gotoRange(self.mark(), False)
+        self.dispatch(".uno:Cut")
+        self.save()
+        self.assertNotIn("Lanterns", self.listed())
+        self.view().gotoRange(self.within(self.body, self.body.String.index("My last")), False)
+        self.dispatch(".uno:Paste")
+        undo = self.document.getUndoManager()
+        undo.undo()
+        self.assertEqual(self.document.getReferenceMarks().Count, 1)
+        undo.redo()
+        self.check_moved_paper(path)
+
+    def test_save_after_dragging_a_citation_before_another(self):
+        self.numbered_list()
+        path = self.save_as("moved.odt")
+        # Move Writer's selection by its transferable, without a trip through the clipboard.
+        controller = self.document.getCurrentController()
+        self.view().gotoRange(self.mark(1), False)
+        selection = controller.getTransferable()
+        self.body.createTextCursorByRange(self.mark(1)).setString("")
+        self.view().gotoRange(self.body.getStart(), False)
+        controller.insertTransferable(selection)
+        self.check_moved_paper(path)
+
+    def test_a_foreign_mark_waits_for_explicit_update(self):
+        self.numbered_list()
+        self.save_as("foreign.odt")
+        foreign = self.names_in_order()[0][:-10] + "0123456789"
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        self.save()
+        cursor = self.body.createTextCursor()
+        cursor.setString("[1]")
+        self.writer.Writer(self.document).attach(cursor, foreign, False)
+        before = self.body.String
+        with patch.object(self.session, "save_plan") as plan:
+            self.save()
+            plan.assert_not_called()
+        self.assertEqual(self.body.String, before)
+        self.assertNotIn("Lanterns", self.listed())
+
+    def silent_helper(self):
+        silent = self.folder / "slow-save"
+        silent.write_text("#!/usr/bin/python3\nimport time\ntime.sleep(5)\n")
+        silent.chmod(0o755)
+        return str(silent)
+
+    def test_save_does_not_wait_for_a_missing_or_silent_ibis(self):
+        self.numbered_list()
+        path = self.save_as("silent.odt")
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        for command in (None, self.silent_helper()):
+            with self.subTest(command=command), patch.object(self.session, "ibis_command", return_value=command):
+                self.type(" Kept.")
+                before = self.body.String
+                start = time.monotonic()
+                self.save()
+                self.assertLess(time.monotonic() - start, 2)
+                self.assertFalse(self.document.isModified())
+                self.assertEqual(self.body.String, before)
+                self.assertEqual(self.mark().String, "[2]")
+        self.document.close(True)
+        self.open(path.as_uri())
+        self.assertEqual(self.body.String, before)
+
     def test_save_skips_delayed_updates_and_an_edited_list(self):
         self.numbered_list()
         self.restyle(delay_updates=True)
@@ -1656,6 +1740,27 @@ class WriterLiveTest(unittest.TestCase):
         if path.suffix == ".rtf":
             return path.read_bytes().count(b"ZOTERO_ITEM")
         return ZipFile(path).read("word/document.xml").count(b"ZOTERO_ITEM")
+
+    def test_a_word_file_waits_for_a_cold_ibis_and_a_silent_one_keeps_the_live_file(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        path = self.save_as("slow.docx")
+        cold = self.folder / "cold"
+        cold.write_text(f'#!/bin/sh\nsleep 2\nexec {shlex.quote(IBIS)} "$@"\n')
+        cold.chmod(0o755)
+        with patch.object(self.session, "ibis_command", return_value=str(cold)):
+            self.assertIsNone(self.save())
+        self.assertEqual(self.live(path), 1)
+        self.type(" More.")
+        with patch.object(self.session, "ibis_command", return_value=self.silent_helper()), \
+                patch.dict(self.session.SAVE_WAIT, {"to-word": (0.5, 1)}):
+            start = time.monotonic()
+            self.assertTrue(self.save())
+            self.assertLess(time.monotonic() - start, 2)
+        self.assertIn(b"More.", ZipFile(path).read("word/document.xml"))
+        kept = [file for file in self.folder.glob("slow*.docx") if file != path]
+        self.assertEqual([self.live(file) for file in kept], [1])
+        self.assertIn(kept[0].name, self.said[-1])
 
     def test_a_save_that_ibis_cannot_finish_leaves_the_last_live_file(self):
         self.type("Claim.")

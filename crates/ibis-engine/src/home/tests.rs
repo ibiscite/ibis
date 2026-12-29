@@ -223,6 +223,9 @@ fn a_change_waits_on_a_card_for_the_project_and_the_yes_and_can_be_undone() {
     assert_eq!(words(&fixture)[0].id, ability.id);
 
     let item = fixture.rows().rows[0].item.clone();
+    let mut reopened = Fixture::new();
+    reopened.settings = fixture.settings.clone();
+    reopened.library = fixture.library.clone();
     let mut run = |work| {
         let settings = fixture.settings.clone();
         let engine = move || Ok(Fixture::engine()?.with_online_settings(settings));
@@ -277,8 +280,11 @@ fn a_change_waits_on_a_card_for_the_project_and_the_yes_and_can_be_undone() {
     assert!(fs::read_to_string(&files[1]).unwrap().contains(&shown.details[0]));
     assert_eq!(fs::read_to_string(&files[0]).unwrap(), "% Invented\n");
     assert!(run(answer(&second, press())).is_err(), "one yes made two changes");
+    // The Library refresh and a new window both get Undo from the browse reply.
+    assert_eq!(reopened.rows().undo, Some(undo.clone()));
     let change = HomeLibraryChange::Undo { change: undo.change };
     assert!(run(HomeWork::LibraryChange { change }).is_ok());
+    assert!(reopened.rows().undo.is_none());
     assert_eq!(fs::read_to_string(&files[1]).unwrap(), "% Invented\n");
 }
 

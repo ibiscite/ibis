@@ -16,7 +16,7 @@ import unohelper
 from com.sun.star.lang import XServiceInfo
 from com.sun.star.task import XJob
 from ibis_build import FORMATS, WORDS
-from ibis_session import Lent, message_box, once, remember_list, run, update_list
+from ibis_session import Lent, message_box, once, remember_list, run, update_list, watch_front
 from ibis_writer import Writer, from_word, has_marks, says_marks
 
 NAME = "org.ibiscite.ibis.Files"
@@ -28,8 +28,11 @@ def shown(context, document):
     if document.isReadonly() or document.getUndoManager().isUndoPossible():
         return
     if not from_word(document):
-        remember_list(document)
+        if remember_list(document):
+            # Even without a menu command, retire the fingerprints on unload.
+            watch_front(context, document)
         return
+    watch_front(context, document)
     # Opening is no change of the person's to save or undo.
     modified = document.isModified()
     _, failed = run(Writer(document), "to-writer")
