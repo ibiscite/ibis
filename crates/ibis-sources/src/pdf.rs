@@ -674,6 +674,7 @@ pub struct LocalPdf {
     file: std::fs::File,
     stamp: PdfStamp,
     pdf: bool,
+    document: bool,
 }
 impl std::fmt::Debug for LocalPdf {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -695,6 +696,7 @@ impl LocalPdf {
 
     fn opened(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>, pdf: bool) -> Result<Self, Refusal> {
         use crate::zotero_local::closed::with_local_file;
+        let document = crate::file::document_extension(path);
         with_local_file(path, cancelled, DEADLINE, move |mut file| {
             let metadata = if pdf {
                 checked_metadata(&mut file)?
@@ -702,14 +704,58 @@ impl LocalPdf {
                 sized_metadata(&file)?
             };
             let stamp = handle_stamp(&file, &metadata).ok_or(Refusal::NotLocal)?;
-            Ok(Self { file, stamp, pdf })
+            #[cfg(unix)]
+            let document = {
+                use std::os::unix::fs::PermissionsExt;
+                document && metadata.permissions().mode() & 0o111 == 0
+            };
+            Ok(Self {
+                file,
+                stamp,
+                pdf,
+                document,
+            })
         })?
         .ok_or(Refusal::Missing)?
+    }
+
+    /// Only a document, never an executable marked as one, may be handed
+    /// to the system for opening from the attachment chooser.
+    pub fn can_open_as_document(&self) -> bool {
+        self.document
     }
 
     /// Identity and version to compare if the path is reopened.
     pub fn stamp(&self) -> PdfStamp {
         self.stamp
+    }
+
+    /// The bytes of the file at `path` while it is still the one `expected`
+    /// names, else [`Refusal::Missing`]. Checking and reading share the bounded
+    /// worker that opens it, so they never fetch a cloud file.
+    pub fn bytes_at(
+        path: &Path,
+        expected: PdfStamp,
+        max_bytes: u64,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<u8>, Refusal> {
+        use crate::zotero_local::closed::with_local_file;
+        if expected.bytes > max_bytes {
+            return Err(Refusal::TooLarge);
+        }
+        let stop = cancelled.clone();
+        let started = Instant::now();
+        with_local_file(path, cancelled, DEADLINE, move |mut file| {
+            if stamp_of(&mut file, false)? != expected {
+                return Err(Refusal::Missing);
+            }
+            let bytes = read_exact_size(&mut file, expected.bytes, &|| stop() || started.elapsed() >= DEADLINE)?;
+            if stamp_of(&mut file, false)? != expected {
+                return Err(Refusal::Missing);
+            }
+            Ok(bytes)
+        })?
+        .ok_or(Refusal::Missing)?
     }
 
     /// Copy the bytes it held when opened to `out`; a file that changed
@@ -1003,19 +1049,18 @@ mod tests {
     #[test]
     fn bytes_are_read_only_from_the_file_that_was_opened() {
         let folder = tempfile::tempdir().unwrap();
-        let path = crate::plain_path(&folder.path().canonicalize().unwrap()).join("notes.pdf");
-        let bytes = b"%PDF-1.7 Invented tides.";
-        std::fs::write(&path, bytes).unwrap();
+        let path = crate::plain_path(&folder.path().canonicalize().unwrap()).join("notes.txt");
+        std::fs::write(&path, "Invented tides.").unwrap();
         let go: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(|| false);
-        let mut pdf = LocalPdf::open(&path, go.clone()).unwrap();
-        let size = pdf.stamp().bytes;
-        assert_eq!(whole(&mut pdf.file, size, &|| false).unwrap().1, bytes);
-        assert_eq!(whole(&mut pdf.file, size - 1, &|| false).err(), Some(Refusal::TooLarge));
-        assert_eq!(whole(&mut pdf.file, size, &|| true).err(), Some(Refusal::TimedOut));
-        std::fs::write(&path, "%PDF-1.7 Another edition of the tides.").unwrap();
-        assert_eq!(pdf.copy_to(&mut Vec::new()).err(), Some(Refusal::NotLocal));
+        let stamp = LocalPdf::open_any(&path, go.clone()).unwrap().stamp();
+        let read = |max, stop| LocalPdf::bytes_at(&path, stamp, max, stop);
+        assert_eq!(read(15, go.clone()).unwrap(), b"Invented tides.");
+        assert_eq!(read(14, go.clone()).err(), Some(Refusal::TooLarge));
+        assert_eq!(read(15, Arc::new(|| true)).err(), Some(Refusal::TimedOut));
+        std::fs::write(&path, "Another edition of the tides.").unwrap();
+        assert_eq!(read(100, go.clone()).err(), Some(Refusal::Missing));
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(LocalPdf::open(&path, go.clone()).err(), Some(Refusal::Missing));
+        assert_eq!(read(100, go.clone()).err(), Some(Refusal::Missing));
         let private = path.with_file_name(ibis_os::secrets::TEST_KEYS);
         std::fs::create_dir(&private).unwrap();
         std::fs::write(private.join("store"), "invented").unwrap();
