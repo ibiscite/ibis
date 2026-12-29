@@ -321,6 +321,9 @@ impl Picker {
                 }
             }
             Ok(Reply::Diagnostics(text)) => {
+                let Some(_write) = self.delivery.clipboard.write.try_lock() else {
+                    return self.failed();
+                };
                 if let Some(settings) = self.settings.get().filter(|s| s.is_visible()) {
                     settings.copy_diagnostics(&text);
                 } else if self.search.is_mapped() {

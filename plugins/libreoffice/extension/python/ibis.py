@@ -480,8 +480,7 @@ def insert(*args, opening=None):
         edit("insert", token)
         return
     document = writer_document()
-    saved = saved_document(document)
-    if saved and front.opening == (opening, document.RuntimeUID, saved):
+    if active_model(document) and front.opening == (opening, document.RuntimeUID, saved_document(document)):
         edit("insert", token, document=document)
 
 
@@ -586,14 +585,20 @@ def save_for_word(*_):
         say(failed or WORDS["unfinished" if unfinished else "word-held"])
 
 
-def saved_document(document):
-    """Never infer a file from a title or the only window left open."""
+def active_model(document):
+    """Bind even an untitled paper to the same open Writer model."""
     try:
-        if document is None or not document.hasLocation() or not document.RuntimeUID:
-            return None
         frame = XSCRIPTCONTEXT.getDesktop().getActiveFrame()  # noqa: F821
         controller = frame.getController() if frame else None
-        if not controller or controller.getModel() != document:
+        return bool(document and document.RuntimeUID and controller and controller.getModel() == document)
+    except (AttributeError, DisposedException):
+        return False
+
+
+def saved_document(document):
+    """Only a saved local file can supply a history scope."""
+    try:
+        if not document.hasLocation():
             return None
         location = urlsplit(document.getLocation())
         if (location.scheme != "file" or location.netloc or location.query or location.fragment
@@ -620,15 +625,15 @@ def add_citation(*_):
         return
     front = watch_front(XSCRIPTCONTEXT.getComponentContext(), document)  # noqa: F821
     front.opening = None
+    if not active_model(document):
+        say(WORDS["open-first"])
+        return
     saved = saved_document(document)
-    if saved:
-        token = secrets.token_hex(16)
-        front.document = document.RuntimeUID
-        front.opening = (token, front.document, saved)
-        properties = read_prefs(document.getDocumentProperties().getUserDefinedProperties())
-        open_picker({"token": token, "document": saved, "properties": properties})
-    else:
-        open_picker()
+    token = secrets.token_hex(16)
+    front.document = document.RuntimeUID
+    front.opening = (token, front.document, saved)
+    properties = read_prefs(document.getDocumentProperties().getUserDefinedProperties())
+    open_picker({"token": token, "document": saved, "properties": properties})
 
 
 def open_picker(opening=None):

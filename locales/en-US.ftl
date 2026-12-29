@@ -1638,6 +1638,8 @@ key-add-to-citation = Add to Citation
 key-remove-from-citation = Remove from Citation
 row-et-al = et al.
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
+# A desktop notification. No titles, keys, project names or file names.
+picker-project-notice = Open Ibis for an update about your bibliography.
 picker-project-undo = Undo Bibliography Append for { $project }
 # A citation reached the document. Its references then join the project's .bib;
 # these say when they did not. $count is the number of further references.

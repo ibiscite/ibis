@@ -198,6 +198,12 @@ impl Focus {
         self.target.borrow().is_some()
     }
 
+    /// An editor can change documents without changing its window ID.
+    /// Only a new summon from the destination can bind it again.
+    pub fn forget_target(&self) {
+        self.target.take();
+    }
+
     pub fn handoff(&self) {
         self.at_spi.take();
         if let Some(windows) = self.kwin.get() {
