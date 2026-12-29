@@ -89,6 +89,7 @@ impl Desk {
                     }
                 }
                 Out::Paper(..)
+                | Out::Read(..)
                 | Out::Stage(..)
                 | Out::SaveEntry(..)
                 | Out::Open(..)
@@ -116,7 +117,7 @@ impl Desk {
 
     fn answer(&mut self, at: usize) {
         let (job, question) = self.jobs.remove(at);
-        let answer = known::answer(&self.engine, &mut self.drawn, &question, &Cancellation::default());
+        let answer = known::answer(&self.engine, &mut self.drawn, &question, None, &Cancellation::default());
         self.input(Input::Answer {
             job,
             answer: Box::new(answer),
@@ -255,7 +256,7 @@ fn run(seed: u64) -> usize {
                     Question::Citation(_) => {
                         Answer::Citation(Err(crate::picker::refresh_failed(Language::English, None)))
                     }
-                    _ => known::answer(&desk.engine, &mut desk.drawn, &question, &Cancellation::default()),
+                    _ => known::answer(&desk.engine, &mut desk.drawn, &question, None, &Cancellation::default()),
                 };
                 desk.input(Input::Answer {
                     job,
@@ -312,7 +313,7 @@ fn run(seed: u64) -> usize {
                     (6, _, Some(Token::Added(occurrence))) => Press::Reorder(occurrence, dice.roll(3) as i32 - 1),
                     (7, ..) => Press::Undo,
                     (8, ..) => Press::Redo,
-                    (9, _, Some(Token::Added(occurrence))) => Press::AcceptChanged(occurrence),
+                    (9, _, Some(token)) => Press::OpenDetails(token),
                     (10, Some(row), _) => Press::CiteRow(row.clone(), Way::Main),
                     (11, ..) => Press::Cite(Way::Copy),
                     (12, ..) => Press::Cite(Way::Bibliography),
@@ -343,7 +344,7 @@ fn run(seed: u64) -> usize {
                     }),
                     _ => None,
                 };
-                allowed = matches!(press, Press::Add)
+                allowed = matches!(press, Press::Add | Press::OpenDetails(_))
                     .then(|| screen.shown.offer.clone())
                     .flatten();
                 let brings_back = matches!(press, Press::Undo | Press::Redo);
@@ -431,4 +432,141 @@ fn run(seed: u64) -> usize {
 fn nothing_goes_wrong_in_random_sessions() {
     let added: usize = (1..=40).map(run).sum();
     assert!(added > 60, "the sessions hardly added anything: {added}");
+}
+
+/// An independent list of occurrences. Undo changes membership and order,
+/// while a page belongs to its occurrence even after removal and restoration.
+#[test]
+fn edits_keep_each_occurrence_and_its_page() {
+    let mut desk = Desk::new("@book{tide,title={Tide Tables},author={Vale, Ann},year={2024}}");
+    let mut dice = Dice(0x771a);
+    let mut names = Vec::new();
+    let mut pages = HashMap::new();
+    let mut undo = Vec::new();
+    let mut redo = Vec::new();
+    for step in 0..100 {
+        let before = names.clone();
+        let at = dice.roll(names.len().max(1));
+        let mut edit = true;
+        let press = match dice.roll(7) {
+            0 if !undo.is_empty() => {
+                edit = false;
+                redo.push(before.clone());
+                names = undo.pop().unwrap();
+                Press::Undo
+            }
+            1 if !redo.is_empty() => {
+                edit = false;
+                undo.push(before.clone());
+                names = redo.pop().unwrap();
+                Press::Redo
+            }
+            _ if names.is_empty() => {
+                let shown = desk.search("tide");
+                assert_eq!(shown.citation.len(), 1);
+                Press::Add
+            }
+            2 if at > 0 => {
+                let id = names[at];
+                names.swap(at, at - 1);
+                Press::Reorder(id, -1)
+            }
+            3 | 4 => Press::Remove(Token::Added(names.remove(at))),
+            5 if names.len() < 5 => Press::Repeat(names[at]),
+            _ => {
+                edit = false;
+                let id = names[at];
+                use ibis_core::contract::{Locator, LocatorTerm, picker::PickerDetailControl};
+                let page = LocatorTerm::Page;
+                let details = PickerDetails {
+                    prefix: Some(format!("see {step}")),
+                    locator: Some(Locator {
+                        term: page,
+                        value: (step + 1).to_string(),
+                    }),
+                    ..Default::default()
+                };
+                pages.insert(id, details.clone());
+                desk.press(Press::OpenDetails(Token::Added(id)));
+                desk.press(Press::ChangeDetails(
+                    id,
+                    PickerDetailControl::Prefix,
+                    page,
+                    details.clone(),
+                ));
+                desk.press(Press::ChangeDetails(
+                    id,
+                    PickerDetailControl::LocatorValue,
+                    page,
+                    details,
+                ));
+                Press::Escape
+            }
+        };
+        let insert = matches!(press, Press::Add | Press::Repeat(_));
+        let after = desk.press(press);
+        if insert {
+            let new = *after.shown.added.last().unwrap();
+            assert!(pages.insert(new, PickerDetails::default()).is_none());
+            names.push(new);
+        }
+        if edit {
+            undo.push(before);
+            redo.clear();
+        }
+        assert_eq!(after.shown.added, names, "step {step}");
+        assert!(desk.orders.is_empty());
+        for (cite, id) in after.citation.iter().zip(&names) {
+            assert_eq!(cite.details, pages[id], "step {step}, occurrence {id}");
+        }
+    }
+    let saved = desk.saved.clone().unwrap();
+    desk.restart();
+    desk.input(Input::Restore(saved));
+    let restored = desk.settle();
+    assert_eq!(restored.citation.len(), names.len());
+    for (cite, id) in restored.citation.iter().zip(names) {
+        assert_eq!(cite.details, pages[&id]);
+    }
+    assert!(desk.orders.is_empty());
+}
+
+#[test]
+fn delayed_adds_never_take_an_unseen_passage_and_choosing_one_supplies_no_page() {
+    let sentence = "Nesting gulls shelter from winter storms.";
+    let query = "The gull nests were sheltered during the winter gales";
+    let (_home, engine) = crate::picker::tests::indexed_birds(sentence);
+    let request = serde_json::from_value(serde_json::json!({"query":"nesting gulls shelter"})).unwrap();
+    let exact = engine.command_search(&request, &Cancellation::default()).unwrap();
+    assert_eq!(exact.hits.len(), 1);
+    assert!(exact.passage_query("nesting gulls shelter").is_none());
+    let mut desk = Desk::new("@book{test,title={Invented}}");
+    desk.engine = engine;
+    desk.input(Input::Library(Some(known::Library { reading: 2 })));
+    desk.settle();
+    desk.type_only(query);
+    desk.answer(0);
+    let early = desk.screen();
+    assert!(
+        early.shown.picks.is_empty(),
+        "rows {:?}, jobs {}",
+        early.shown.picks.iter().map(|p| &p.row.title).collect::<Vec<_>>(),
+        desk.jobs.len()
+    );
+    let result = desk.press(Press::QuickAdd);
+    assert!(result.citation.is_empty());
+    assert!(result.marked.is_none());
+    assert!(desk.shelf().is_empty());
+    let row = &result.shown.picks[0];
+    assert!(row.passage.is_some());
+    assert_eq!(row.row.sentence.as_ref().unwrap().words[0].text, sentence);
+    assert!(desk.session.passage(result.shown.number, &row.row.id, query).is_some());
+    let chosen = desk.press(Press::Choose(row.row.id.clone()));
+    assert_eq!(chosen.citation.len(), 1);
+    assert!(chosen.citation[0].details.locator.is_none());
+    let staged = desk.press(Press::Add);
+    assert_eq!(staged.citation.len(), 1);
+    assert!(staged.citation[0].row.sentence.is_none());
+    assert!(staged.citation[0].details.locator.is_none());
+    assert!(desk.orders.is_empty());
 }

@@ -67,30 +67,21 @@ final class EngineClient: @unchecked Sendable {
     /// For Copy Diagnostics: why the last connection failed, and the latest deliveries.
     private var lastConnectionError: String?
     private var deliveries = Diagnostics.DeliveryLog()
-    private let beforeGrant: @Sendable () -> Void
     /// What sends the paste a granted delivery wrote: the system's, or the Demo's own document.
     private let nativePaste: NativePaste
-    private let frontApp: @MainActor @Sendable () -> String?
-    private let insertWord: (@Sendable (PickerWordCitation, String?) -> WordInsertion)?
 
     init(binary: URL, configuration: URL? = nil, nativePaste: @escaping NativePaste = NativeDelivery.paste,
-         frontApp: @escaping @MainActor @Sendable () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier },
-         insertWord: (@Sendable (PickerWordCitation, String?) -> WordInsertion)? = nil,
-         beforeGrant: @escaping @Sendable () -> Void = {}, relay: EngineRelay? = nil) {
+         relay: EngineRelay? = nil) {
         self.binary = binary
         self.configuration = configuration
-        self.beforeGrant = beforeGrant
         self.nativePaste = nativePaste
-        self.frontApp = frontApp
-        self.insertWord = insertWord
         self.relay = relay ?? EngineRelay(binary: binary, configuration: configuration)
         subscribes = relay == nil
     }
 
     /// An independent session on this app's relay.
     func separateConnection() -> EngineClient {
-        EngineClient(binary: binary, configuration: configuration, nativePaste: nativePaste, frontApp: frontApp,
-                     insertWord: insertWord, relay: relay)
+        EngineClient(binary: binary, configuration: configuration, nativePaste: nativePaste, relay: relay)
     }
 
     /// What files dropped on Ibis are for.
@@ -506,7 +497,7 @@ final class EngineClient: @unchecked Sendable {
 
     /// Reads the Word document while the person chooses, so Return waits less.
     @MainActor func readAhead(_ destination: AccessibilityWindow.WordDestination) {
-        if insertWord == nil { destination.readAhead(binary, configuration) }
+        destination.readAhead(binary, configuration)
     }
 
     func insertCitation(_ word: PickerWordCitation, into target: AccessibilityWindow.WordDestination) async -> (DeliveryEffect, WordInsertion?) {
@@ -515,12 +506,12 @@ final class EngineClient: @unchecked Sendable {
                 guard let socket = self.socket, socket.peerIsOpen,
                       case let .inFront(destination) = Self.settled(ask: { DispatchQueue.main.sync { target.answer } })
                 else { return (.stopped, nil) }
-                let insertion = WordPane.insert(word, binary: self.binary, configuration: self.configuration,
-                                                destination: destination, until: .now + .seconds(20),
+                let insertion = WordPane.insert(word, destination: destination, until: .now + .seconds(20),
                                                 authorize: { target.active != nil })
                 switch insertion {
                 case .written, .writtenWithWarning: return (.wordInserted, insertion)
                 case .unconfirmed, .trackingOff: return (.unknown(uncertainty: .wordField), insertion)
+                case .damaged, .refused: return (.writeFailed, insertion)
                 default: return (.stopped, insertion)
                 }
             }

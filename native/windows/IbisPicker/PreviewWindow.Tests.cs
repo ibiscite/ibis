@@ -37,7 +37,7 @@ public sealed partial class PreviewWindow
             engine = replies,
             writeCopy = (text, _, _) => { copies.Add(text); return true; },
             document = new(replies, 1, "tides", "one", "Tides", null, null, 2, null, null,
-                new("tides", "fixture"), new(new(1, 0), "one"), null, [], null),
+                new("tides", "fixture"), new(new(1, 0), "one"), [], null),
             page = new(1, 600000, 800000, 0, "41", null, "41", "41", "41", "41", []),
         };
         try

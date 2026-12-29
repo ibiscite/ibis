@@ -877,12 +877,7 @@ impl<'a> Connection<'a> {
         }
     }
 
-    /// `asked` is a citation of the open Writer document, to be changed.
-    fn open_on(
-        &mut self,
-        mut request: PickerOpenRequest,
-        asked: Option<crate::Asked>,
-    ) -> Result<PickerOpenResult, EngineError> {
+    pub(super) fn open(&mut self, mut request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
         if let Some(practice) = request.practice.take() {
             let samples = super::practice::samples()?;
             let _speaking = self.speak_as(request.language)?;
@@ -919,8 +914,14 @@ impl<'a> Connection<'a> {
             self.library_for_picker(true);
             return Ok(result);
         }
+        // A reload is still the same opening. Losing or changing its Writer
+        // token must not turn an edit into a paste or retarget its field.
+        if (request.reload || request.summoned == Some(false))
+            && self.writer_binding.token() != request.writer_token.as_deref()
+        {
+            return Err(ErrorCode::Usage.into());
+        }
         // Refuse unsupported openings before touching the current target or its orders.
-        let elsewhere = |app: &AppId| !delivery::is_writer(app) && ibis_core::destination::lookup(app).is_some();
         if request.editor.is_some()
             && (request.presentation.is_some()
                 || request.choose.is_some()
@@ -928,7 +929,6 @@ impl<'a> Connection<'a> {
                 || request.app.is_some()
                 || request.writer_token.is_some()
                 || request.site.is_some())
-            || (asked.is_some() && !super::open_destination(&request).as_ref().is_some_and(elsewhere))
         {
             return Err(ErrorCode::Usage.into());
         }
@@ -936,19 +936,24 @@ impl<'a> Connection<'a> {
         let choice = saved.cites().ok();
         let mut writer_style = None;
         let writer_binding = request.writer_token.take().map_or(WriterBinding::Ordinary, |token| {
-            let fresh = request.summoned.unwrap_or(!request.resume);
+            let fresh = !request.reload && request.summoned.unwrap_or(!request.resume);
             // Only the launch bearing this token can take the add-on's document.
             // A reload may continue it on this connection, never another summon.
             // The opening token binds a live model. The optional file only scopes history.
-            let document = if fresh {
+            let (document, correction) = if fresh {
                 let Some(opening) = crate::libreoffice::opened(&self.settings, &token) else {
                     return WriterBinding::Unverified;
                 };
                 writer_style = opening.style();
-                opening.document
-            } else if self.writer_binding.token() == Some(token.as_str()) {
-                writer_style = self.writer_style.take();
-                self.history_document.clone()
+                (opening.document, opening.correction.map(Box::new))
+            } else if let WriterBinding::Verified {
+                token: original,
+                correction,
+            } = &self.writer_binding
+                && *original == token
+            {
+                writer_style = self.writer_style.clone();
+                (self.history_document.clone(), correction.clone())
             } else {
                 return WriterBinding::Unverified;
             };
@@ -964,8 +969,7 @@ impl<'a> Connection<'a> {
             {
                 return WriterBinding::Unverified;
             }
-            if asked.is_some()
-                || !choice.is_some_and(|saved| saved.portable.word_fields())
+            if !choice.is_some_and(|saved| saved.portable.word_fields())
                 || captured
                     .as_ref()
                     .zip(document.as_ref())
@@ -975,7 +979,7 @@ impl<'a> Connection<'a> {
             }
             request.history_document =
                 document.filter(|_| choice.is_some_and(|saved| saved.portable.recent_citations()));
-            WriterBinding::Verified(token)
+            WriterBinding::Verified { token, correction }
         });
         let selection = super::open_library_setting(&request, choice)?.map(|source| {
             let mut selection = Selection::new(source, choice);
@@ -1008,6 +1012,13 @@ impl<'a> Connection<'a> {
         self.writer_style = writer_style.filter(|_| writer_binding.token().is_some());
         self.sample = false;
         self.choose = request.choose;
+        // A settings refresh can reopen the same window without reloading the library.
+        // A new Writer command always has a different one-use token.
+        let same_document = match &writer_binding {
+            WriterBinding::Verified { token, .. } => self.writer_binding.token() == Some(token),
+            WriterBinding::Ordinary => request.reload,
+            WriterBinding::Unverified => false,
+        };
         self.writer_binding = writer_binding;
         self.history_document = request.history_document;
 
@@ -1020,7 +1031,12 @@ impl<'a> Connection<'a> {
             self.stop_loading();
         }
         let library = selection.as_ref().map(|selection| selection.source.clone());
-        let continuing = library == self.citing && (request.resume || request.reload);
+        let continuing = library == self.citing
+            && (request.resume || request.reload)
+            && self
+                .runner
+                .as_ref()
+                .is_none_or(|r| r.session.refused.is_none() || r.session.correction.is_some());
         self.citing = library;
         let library = if join {
             Library::Loading
@@ -1028,6 +1044,7 @@ impl<'a> Connection<'a> {
             self.read_library(selection.as_ref(), request.reload)?
         };
         let mut opening = Opening {
+            same_document,
             language: request.language,
             presentation: request.presentation,
             reload: request.reload

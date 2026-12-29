@@ -76,19 +76,11 @@ internal static class PickerKeys
     internal static bool Has(IEnumerable<PickerKeyChord>? keys, string pressed, StringComparison comparison = StringComparison.Ordinal) =>
         keys?.Any(key => string.Equals(Written(key), pressed, comparison)) == true;
 
-    /// <summary>A command's primary key as Windows writes it, or null when it has none.</summary>
-    internal static string? Shown(PickerAction? action) =>
-        action?.Keys.FirstOrDefault() is { } primary ? Shown(primary) : null;
-
     /// <summary>Keys that only modify another wait for the key they modify.</summary>
     internal static bool IsModifier(VirtualKey key) => key is VirtualKey.Shift or VirtualKey.Control or VirtualKey.Menu
         or VirtualKey.LeftShift or VirtualKey.RightShift or VirtualKey.LeftControl or VirtualKey.RightControl
         or VirtualKey.LeftMenu or VirtualKey.RightMenu or VirtualKey.LeftWindows or VirtualKey.RightWindows
         or VirtualKey.CapitalLock;
-
-    /// <summary>A Return still held from before a question opened never answers it: only a new press does.</summary>
-    internal static void AnswerOnlyNewReturn(Microsoft.UI.Xaml.UIElement question) => question.PreviewKeyDown += (_, args) =>
-        args.Handled |= args.Key == VirtualKey.Enter && args.KeyStatus.WasKeyDown;
 
     internal static bool IsDown(VirtualKey key) =>
         Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);

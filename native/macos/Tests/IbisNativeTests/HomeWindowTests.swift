@@ -906,7 +906,13 @@ final class HomeWindowTests: XCTestCase {
             let result = try await home.requestSystemAction(.init(action: .recent(copy: copy.action),
                                                            file: fixture.library.path, language: .enUS))
             guard case let .citation(content) = result else { return XCTFail("Expected a citation") }
-            XCTAssertEqual(content.text, copy.action.bibliography ? preview.entry?.text : preview.text)
+            if copy.action.bibliography {
+                XCTAssertTrue(content.text.contains("Invented lanterns of North Quay"))
+                XCTAssertTrue(content.text.contains("Vale"))
+                XCTAssertNotEqual(content.text, reply.citation?.text)
+            } else {
+                XCTAssertEqual(content.text, reply.citation?.text)
+            }
         }
 
         let settings = try Data(contentsOf: fixture.settings)

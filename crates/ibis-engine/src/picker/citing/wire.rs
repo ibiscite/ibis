@@ -17,6 +17,64 @@ fn key(key: &str, modifiers: Vec<KeyModifier>) -> Vec<PickerKeyChord> {
 }
 
 impl Session {
+    pub(in crate::picker) fn drag(
+        &self,
+        engine: &crate::Engine,
+        scene: u64,
+        row: Option<usize>,
+    ) -> Option<std::sync::Arc<crate::service::PreparedCitation>> {
+        let shown = self.screens.back()?;
+        if shown.number != scene
+            || self.known.front.pane
+            || self.correction.is_some()
+            || self.refused.is_some()
+            || self.menu.is_some()
+            || self.paper.is_some()
+            || self.panel.is_some()
+            || self.review.is_some()
+            || self.known.searching(&self.person, self.language)
+            || self.sent().is_some()
+            || shown.typing != self.person.field.number()
+            || self.offer() != shown.offer
+        {
+            return None;
+        }
+        if let Some(at) = row {
+            let row = &shown.picks.get((*shown.rows.get(at)?)?)?.row;
+            let cites = self.citation();
+            let mut matching = cites.iter().filter(|c| c.row.id == row.id);
+            let details = match (matching.next(), matching.next()) {
+                (Some(c), None) => c.details.clone(),
+                _ => Default::default(),
+            };
+            let current = engine.snapshot().ok()?;
+            let now = crate::picker::row(current.get(&row.id)?, self.language, self.controls.details)?;
+            if now.cite != row.cite {
+                return None;
+            }
+            let mut draft = crate::picker::citation_draft([(row, &details)], self.current_style()?, false);
+            draft.output_locale = self.known.front.locale.clone();
+            let request = crate::citations::draft_request(draft).ok()?;
+            let prepared = engine
+                .prepare_picker_citation(&request, None, &crate::Cancellation::default())
+                .ok()?;
+            Some(std::sync::Arc::new(prepared))
+        } else {
+            let offer = shown.offer.as_ref()?;
+            offer.arrives.as_ref()?;
+            let preview = &self.known.citation_now()?.shown;
+            let prepared = engine
+                .citations()
+                .prepared(
+                    crate::citations::SessionId::PICKER,
+                    &preview.ticket,
+                    &preview.content_hash,
+                )
+                .ok()?;
+            Some(prepared)
+        }
+    }
+
     pub(in crate::picker) fn language(&self) -> Language {
         self.language
     }
@@ -143,6 +201,7 @@ impl Session {
             says.push(PickerSay {
                 outside: (text == say("picker-delivery-no-answer")
                     || text == say("picker-delivery-stopped")
+                    || text == say("picker-delivery-sent-copy-failed")
                     || text == say("picker-delivery-write-failed"))
                 .then(|| text.clone()),
                 id,
@@ -152,6 +211,17 @@ impl Session {
                 close: None,
             });
         };
+        if let Some(reason) = self.refused {
+            message(say(reason), vec![]);
+        } else if let Some(change) = &self.correction {
+            let (plan, live) =
+                self.known
+                    .front
+                    .plan(language, self.known.citation_now().is_some_and(|c| c.editable), false);
+            if !screen.writing && !screen.searching && !change.permits(plan.action, live) {
+                message(say("picker-document-unavailable"), vec![]);
+            }
+        }
         if let Some(text) = &self.notice {
             message(text.clone(), vec![]);
         }
@@ -246,7 +316,7 @@ impl Session {
             if ready.is_some() {
                 main = Some(enter);
             }
-            if !front.pane && front.editor.is_none() && ready.is_some() {
+            if self.correction.is_none() && !front.pane && front.editor.is_none() && ready.is_some() {
                 button(
                     "copy",
                     say("picker-native-copy"),
@@ -329,6 +399,7 @@ impl Session {
                             on,
                             Press::Paper(item.clone(), paper.cite.clone()),
                         ),
+                        button("read-paper", say("preview-open"), vec![], on, Press::Read(at)),
                         button(
                             "open-paper",
                             say("palette-open-reference"),
@@ -352,6 +423,15 @@ impl Session {
             }
         }
         let mut references = Vec::new();
+        let mut typed = screen.citation.iter().filter(|c| c.occurrence().is_none());
+        let replace = match (typed.next(), typed.next()) {
+            (Some(c), None) if self.correction.is_some() && ready.is_some() => Some(crate::catalogue::say(
+                language,
+                "picker-replace-reference",
+                &[("title", c.row.title.as_str())],
+            )),
+            _ => None,
+        };
         for (reference, cite) in screen.citation.iter().enumerate() {
             let on = Some(PickerSpot::Reference { reference });
             let mut actions = vec![
@@ -373,7 +453,10 @@ impl Session {
             let mut problem = None;
             let mut locator_kind = crate::picker::details::locator_kind(&cite.row, &cite.details);
             let id = if let Some(id) = cite.occurrence() {
-                if ready.is_some() && !front.pane {
+                if let Some(label) = &replace {
+                    actions.push(button("replace", label.clone(), vec![], on, Press::Replace(id)));
+                }
+                if ready.is_some() && !front.pane && self.correction.is_none() {
                     actions.push(button(
                         "repeat",
                         say("picker-native-repeat-reference"),
@@ -449,7 +532,9 @@ impl Session {
         // to take that occurrence out without losing the rest of the shelf.
         for item in &self.person.draft.items {
             let token = Token::Added(item.occurrence);
-            if s.tokens.contains(&token) {
+            // The old work is deliberately absent while typing a replacement.
+            // Only a work without a row needs an extra removal control.
+            if s.tokens.contains(&token) || self.shelf_row(item).is_some() {
                 continue;
             }
             let reference = references.len();
@@ -501,7 +586,10 @@ impl Session {
                 display: screen.written.as_ref().map(|w| w.display.clone()),
                 writing: screen.writing,
                 add_page,
-                replaces: None,
+                replaces: self
+                    .correction
+                    .as_ref()
+                    .map(|c| crate::catalogue::say(language, "picker-replaces", &[("citation", c.text())])),
                 left_out: ready.and_then(|a| a.left_out.clone()),
                 count: None,
             }

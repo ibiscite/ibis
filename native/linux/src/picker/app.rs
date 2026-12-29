@@ -942,6 +942,13 @@ impl PickerApplication {
         from_shortcut: bool,
         source: Source,
     ) {
+        // The desktop launcher doubles as a shortcut. Read the active
+        // page before either a new or a reused picker takes the focus.
+        let page = if file.is_none() && matches!(source, Source::Desktop) {
+            preview_window::active_page()
+        } else {
+            None
+        };
         let (editor, desktop_query, writer_token) = match source {
             Source::Desktop => (None, None, None),
             Source::Editor(id) => (Some(id), None, None),
@@ -992,18 +999,8 @@ impl PickerApplication {
                         from_shortcut && window.picker.can_suggest_manuscript.get(),
                     );
                 }
-                // When the shortcut is pressed over the reader the page belongs
-                // to the existing session. Capture both targets before moving focus.
-                if from_shortcut
-                    && editor.is_none()
-                    && desktop_query.is_none()
-                    && let Some(page) = preview_window::active_page()
-                    && let Some(at) = window.picker.drawn()
-                {
-                    window.picker.press(at, PickerTouch::Page { page });
-                }
                 window.present(token);
-                window.picker.summoned();
+                window.picker.summoned(page);
             }
             _ => {
                 self.close();
@@ -1096,7 +1093,7 @@ impl PickerApplication {
                 } else {
                     window.present(token);
                 }
-                window.picker.start(true);
+                window.picker.summoned(page);
             }
         }
         if let Some(query) = desktop_query

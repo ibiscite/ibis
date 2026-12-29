@@ -31,6 +31,7 @@ pub(crate) mod commands;
 pub mod connection;
 pub(crate) mod correction;
 pub(crate) mod delivery;
+mod written;
 pub use delivery::{DocumentEnd, disconnected_receipt};
 pub mod design;
 mod draft;
@@ -401,6 +402,8 @@ fn native_message(language: Language, message: &Message) -> Option<String> {
 }
 
 pub(crate) struct PickerSearchResult {
+    passages: Option<(crate::service::PassageRequest, u64)>,
+    sample: Option<near::Sample>,
     /// No complete match. The person must choose before citing a suggestion.
     pub near: bool,
     pub sections: Vec<PickerSection>,
@@ -455,13 +458,16 @@ enum WriterBinding {
     #[default]
     Ordinary,
     Unverified,
-    Verified(String),
+    Verified {
+        token: String,
+        correction: Option<Box<crate::Asked>>,
+    },
 }
 
 impl WriterBinding {
     fn token(&self) -> Option<&str> {
         match self {
-            Self::Verified(token) => Some(token),
+            Self::Verified { token, .. } => Some(token),
             _ => None,
         }
     }
@@ -1466,6 +1472,7 @@ pub(crate) fn search(
         }
         segments.push(finished);
     }
+    let mut passages = None;
     let mut empty_search = None;
     let mut hint = None;
     let mut words = query.to_owned();
@@ -1514,6 +1521,9 @@ pub(crate) fn search(
         }
         if let Some(read) = &result.shorthand {
             words.clone_from(&read.search);
+        }
+        if hidden.is_none() && result.text_generation != 0 {
+            passages = result.passage_query(query).map(|q| (q, result.text_generation));
         }
         if result.hits.is_empty() {
             empty_search = crate::no_matches_unread(&result.unread, language);
@@ -1605,6 +1615,8 @@ pub(crate) fn search(
     };
     status.extend(source_status(health, language));
     let mut found = PickerSearchResult {
+        passages,
+        sample: None,
         near,
         sections,
         empty_search,
@@ -1616,7 +1628,12 @@ pub(crate) fn search(
         evidence,
     };
     if let Some(request) = sample {
-        request.read(engine, language, details, sort, cancel)?.apply(&mut found);
+        let sample = request.read(engine, language, details, sort, cancel)?;
+        if found.passages.is_some() && found.sections.iter().all(|s| s.rows.is_empty()) {
+            found.sample = Some(sample);
+        } else {
+            sample.apply(&mut found);
+        }
     }
     Ok(found)
 }

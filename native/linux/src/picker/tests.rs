@@ -299,6 +299,105 @@ fn a_click_finishing_after_a_redraw_names_its_own_scene() {
 
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
+fn dragging_from_the_list_and_citation_uses_the_drawing_at_pointer_down() {
+    let PickerWindow { window, picker } = window("PickerDrag");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    picker.draw(Arc::new(scene(1, 2)));
+    window.present();
+    settle();
+    let drag = |widget: &gtk::Widget| {
+        widget
+            .observe_controllers()
+            .iter::<glib::Object>()
+            .filter_map(|c| c.ok()?.downcast::<gtk::GestureDrag>().ok())
+            .find(|c| c.propagation_phase() == gtk::PropagationPhase::Capture)
+            .unwrap()
+    };
+    let list = drag(picker.results.upcast_ref());
+    let row = picker.results.row_at_index(1).unwrap();
+    let y = f64::from(row.compute_bounds(&picker.results).unwrap().y()) + 5.;
+    list.emit_by_name::<()>("drag-begin", &[&5., &y]);
+    picker.draw(Arc::new(scene(2, 1)));
+    list.emit_by_name::<()>("drag-update", &[&1., &1.]);
+    assert!(rx.try_recv().is_err());
+    list.emit_by_name::<()>("drag-update", &[&90., &0.]);
+    list.emit_by_name::<()>("drag-update", &[&110., &0.]);
+    let Ok(Message::Press(PickerPress {
+        scene: 1,
+        what: PickerTouch::Drag {
+            row: Some(1),
+            provider: first,
+        },
+        ..
+    })) = rx.try_recv()
+    else {
+        panic!("a drag must name the row that was there at the start")
+    };
+    list.emit_by_name::<()>("drag-end", &[&110., &0.]);
+    let line = drag(&picker.shelf_home.first_child().unwrap().first_child().unwrap());
+    line.emit_by_name::<()>("drag-begin", &[&5., &5.]);
+    line.emit_by_name::<()>("drag-update", &[&90., &0.]);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            scene: 2,
+            what: PickerTouch::Drag { row: None, provider },
+            ..
+        })) if provider != first
+    ));
+    line.emit_by_name::<()>("drag-end", &[&90., &0.]);
+    assert!(rx.try_recv().is_err());
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn a_reader_page_goes_once_to_the_first_ready_drawing_of_its_own_opening() {
+    let PickerWindow { window, picker } = window("PickerReader");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    picker.draw(Arc::new(scene(6, 1)));
+    window.present();
+    settle();
+    let page = PickerReaderPage {
+        item: invented_row("2026").id,
+        attachment: ibis_core::contract::Fingerprint::of_bytes(b"lantern.pdf"),
+        page: 17,
+        printed: Some("xii".into()),
+        snapshot: ibis_core::contract::Fingerprint::of_bytes(b"lantern library"),
+    };
+    picker.open_with_page(true, false, Some(page.clone()));
+    let Ok(Message::Native(Turn::Open { .. }, request)) = rx.try_recv() else {
+        panic!("the reader must open the picker before sending its page")
+    };
+    picker.begin_opening(9, request);
+    picker.draw(Arc::new(scene(7, 1)));
+    let mut loading = scene(1, 0);
+    loading.opening = 9;
+    loading.searching = true;
+    picker.draw(Arc::new(loading));
+    assert!(rx.try_recv().is_err());
+    for number in [2, 3] {
+        let mut next = scene(number, 1);
+        next.opening = 9;
+        picker.draw(Arc::new(next));
+    }
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            opening: 9,
+            scene: 2,
+            what: PickerTouch::Page { page: sent },
+            ..
+        })) if sent == page
+    ));
+    assert!(rx.try_recv().is_err());
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
 fn typing_and_preedit_survive_a_late_field_assignment() {
     let PickerWindow { window, picker } = window("PickerPreedit");
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

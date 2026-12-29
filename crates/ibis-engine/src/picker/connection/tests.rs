@@ -196,7 +196,7 @@ struct Switcher<'a> {
 
 impl Switcher<'_> {
     fn call(&mut self, method: ShellMethod, args: Value) -> Value {
-        self.reply(method, args).unwrap()
+        self.reply(method, args).unwrap_or_else(|e| panic!("{method:?}: {e:?}"))
     }
 
     fn reply(&mut self, method: ShellMethod, args: Value) -> Result<Value, ShellError> {
@@ -214,7 +214,9 @@ impl Switcher<'_> {
         self.open_with(json!({"language":"en-US","reload":reload}))
     }
     fn open_with(&mut self, params: Value) -> u64 {
-        self.call(ShellMethod::ChangesSubscribe, json!({}));
+        if self.picker.changes.is_none() {
+            self.call(ShellMethod::ChangesSubscribe, json!({}));
+        }
         let reply = self.call(ShellMethod::Open, params);
         assert!(reply.get("state").is_none());
         let opening: PickerOpenResult = serde_json::from_value(reply).unwrap();
@@ -499,7 +501,51 @@ fn changing_the_text_or_starting_composition_releases_a_waiting_key() {
     p.type_in(opening, 3, "tide, p. 4");
     p.press(&tide, button("cite"), 7);
     p.press(&tide, json!({"touch":"composing"}), 8);
+    let current = p.scene();
+    assert!(current.citation.is_some());
+    p.type_in(opening, 4, "tide, p. 42");
+    p.press(&current, button("cite"), 9);
+    p.press(&current, json!({"touch":"drag","provider":"stale","row":0}), 10);
     assert!(p.scene().citation.is_some());
+}
+
+#[test]
+fn typing_during_a_grant_survives_the_receipt_even_if_the_new_text_names_the_same_work() {
+    for effect in [
+        DeliveryEffect::Stopped {},
+        DeliveryEffect::Copied { reason: None },
+        DeliveryEffect::WriteFailed {},
+    ] {
+        for (query, label) in [("tide, p. 4", "Tide Tables"), ("atlas, p. 4", "Island Atlas")] {
+            let rig = Switching::new();
+            let mut p = books(&rig);
+            let open = p.open(false);
+            p.type_in(open, 1, "atlas, p. 2");
+            let shown = p.scene();
+            p.press(&shown, button("copy"), 7);
+            let (_, tasks) = p.settle();
+            let [task] = tasks.as_slice() else { panic!() };
+            let PickerTask::Deliver { delivery } = &task.task else {
+                panic!()
+            };
+            assert_eq!(
+                Some(delivery.text.as_str()),
+                shown.citation.as_ref().unwrap().text.as_deref()
+            );
+            p.type_in(open, 2, query);
+            p.scene();
+            p.call(
+                ShellMethod::Done,
+                json!({"id":task.id,"outcome":{"outcome":"delivered","effect":effect}}),
+            );
+            let after = p.scene();
+            assert_eq!(after.field.typed, 2);
+            assert!(after.field.set.is_none());
+            let entry = &after.citation.as_ref().unwrap().references[0];
+            assert_eq!(entry.label, label);
+            assert_eq!(entry.details.locator.as_ref().unwrap().value, "4");
+        }
+    }
 }
 
 #[test]
@@ -930,4 +976,517 @@ fn changing_libraries_searches_the_visible_words_alongside_the_new_shelf() {
             .iter()
             .any(|r| r.label == "Island Atlas")
     );
+}
+
+fn editing(rig: &Switching) -> Switcher<'_> {
+    std::fs::write(&rig.settings, r#"{"paste":true,"word_fields":true}"#).unwrap();
+    let mut p = books(rig);
+    p.picker.access = Access::Private { paste: true };
+    p
+}
+
+#[test]
+fn correcting_at_the_caret_or_over_a_selection_preserves_the_whole_citation() {
+    let text = "[see @atlas, p. 3; @tide]";
+    for (before, after, selected) in [
+        ("Tides 🌊 [see @at", "las, p. 3; @tide] rise", None),
+        ("Tides 🌊 ", " rise", Some(text)),
+    ] {
+        let rig = Switching::new();
+        let mut p = editing(&rig);
+        p.open_with(
+            json!({"language":"en-US","app":"com.apple.TextEdit","presentation":{"paste_ready":true,
+            "document":{"kind":"text","before":before,"after":after,"selected":selected}}}),
+        );
+        let scene = p.scene();
+        assert_eq!(
+            scene.citation.as_ref().and_then(|c| c.text.as_deref()),
+            Some(text),
+            "{}",
+            json!(scene.says)
+        );
+        p.press(&scene, button("cite"), 0);
+        let (scene, tasks) = p.settle();
+        assert_eq!(tasks.len(), 1, "{}", json!(scene.says));
+        let PickerTask::Deliver { delivery } = &tasks[0].task else {
+            panic!()
+        };
+        assert_eq!(delivery.action, DeliveryAction::Paste);
+        let over = delivery.over.as_ref().unwrap();
+        assert_eq!(over.text, text);
+        assert_eq!(over.before, if selected.is_some() { 0 } else { 8 });
+        assert_eq!(over.after, if selected.is_some() { 0 } else { text.len() - 8 });
+        assert_eq!(delivery.text, text);
+    }
+}
+
+#[test]
+fn correcting_never_falls_through_to_a_fresh_insertion() {
+    for document in [
+        json!({"kind":"unavailable"}),
+        json!({"kind":"word","citation":"broken"}),
+        json!({"kind":"text","before":"[@go","after":"ne]"}),
+    ] {
+        let rig = Switching::new();
+        let mut p = editing(&rig);
+        let opening = p.open_with(json!({"language":"en-US","app":"com.apple.TextEdit",
+            "presentation":{"paste_ready":true,"document":document}}));
+        p.type_in(opening, 1, "atlas");
+        let scene = p.scene();
+        assert!(!scene.says.is_empty());
+        p.press(&scene, button("cite"), 0);
+        assert!(p.settle().1.is_empty());
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[test]
+fn correcting_word_previews_its_style_and_returns_each_original_reference() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let item =
+        json!({"type":"book","title":"Lost Lanterns","author":[{"family":"Fen"}],"issued":{"date-parts":[[1999]]}});
+    let code = json!({"citationID":"invented","properties":{"noteIndex":0},"ibisManaged":true,"citationItems":[
+        {"uris":["urn:ibis:gone"],"itemData":item,"locator":"17","label":"page","prefix":"see "},
+        {"uris":["urn:ibis:gone"],"itemData":item,"locator":"42","label":"page"}]});
+    let asked = crate::Asked {
+        document: "Invented.docx".into(),
+        id: "b1".into(),
+        code: format!(" ADDIN ZOTERO_ITEM CSL_CITATION {code} "),
+        text: "(see Fen 1999)".into(),
+        style: Some("apa".into()),
+        among: None,
+    };
+    let word = if cfg!(target_os = "macos") {
+        "com.microsoft.Word"
+    } else {
+        "winword.exe"
+    };
+    p.open_with(json!({"language":"en-US","app":word,"presentation":{"paste_ready":true,
+        "document":{"kind":"word","style":"apa","citation":serde_json::to_string(&asked).unwrap()}}}));
+    let s = p.scene();
+    let preview = s.citation.as_ref().and_then(|c| c.text.as_deref()).unwrap_or_default();
+    assert!(
+        preview.contains("1999") && preview.contains("17") && preview.contains("42"),
+        "{preview} {}",
+        json!(s.says)
+    );
+    p.press(&s, button("cite"), 0);
+    let (scene, tasks) = p.settle();
+    assert_eq!(tasks.len(), 1, "{}", json!(scene.says));
+    let PickerTask::Deliver { delivery } = &tasks[0].task else {
+        panic!()
+    };
+    let field = delivery.word.as_ref().unwrap();
+    assert_eq!(field.style, "apa");
+    let change: crate::Corrected = serde_json::from_str(field.change.as_ref().unwrap()).unwrap();
+    assert_eq!(change.asked, asked);
+    assert_eq!(change.cites.len(), 2);
+    for (i, cite) in change.cites.iter().enumerate() {
+        let crate::CorrectedCite::Kept { index, was, now } = cite else {
+            panic!()
+        };
+        assert_eq!(*index, i);
+        assert_eq!(was, now);
+    }
+}
+
+#[test]
+fn correcting_one_work_keeps_prefix_and_page_and_undo_restores_the_original() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let opening = p.open_with(
+        json!({"language":"en-US","app":"com.apple.TextEdit","presentation":{"paste_ready":true,
+        "document":{"kind":"text","before":"[see @at","after":"las, p. 3]"}}}),
+    );
+    let original = p.scene();
+    p.type_in(opening, 1, "tide");
+    p.press(&original, button("cite"), 0);
+    let changed = p.scene();
+    assert_eq!(
+        changed.citation.as_ref().unwrap().text.as_deref(),
+        Some("[see @tide, p. 3]")
+    );
+    let references = &changed.citation.as_ref().unwrap().references;
+    assert_eq!(references.len(), 1);
+    assert!(references[0].problem.is_none());
+    p.press(&changed, button("add"), 1);
+    let shelf = p.scene();
+    assert_eq!(shelf.citation.as_ref().unwrap().references.len(), 1);
+    p.press(&shelf, button("undo"), 1);
+    let restored = p.scene();
+    assert_eq!(
+        restored.citation.as_ref().unwrap().text.as_deref(),
+        Some("[see @atlas, p. 3]")
+    );
+    p.type_in(opening, 2, "tide, p. 41");
+    let changed = p.scene();
+    p.press(&changed, button("cite"), 2);
+    let (_, tasks) = p.settle();
+    let PickerTask::Deliver { delivery } = &tasks[0].task else {
+        panic!()
+    };
+    assert_eq!(delivery.over.as_ref().unwrap().text, "[see @atlas, p. 3]");
+    assert_eq!(delivery.text, "[see @tide, p. 41]");
+}
+
+#[test]
+fn dragging_a_row_or_the_shelf_carries_exactly_the_references_on_that_drawing() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "atlas");
+    let one = p.scene();
+    p.press(&one, button("add"), 1);
+    p.scene();
+    p.type_in(opening, 2, "tide");
+    let two = p.scene();
+    p.press(&two, json!({"touch":"drag","provider":"row","row":0}), 2);
+    let (current, tasks) = p.settle();
+    let PickerTask::Drag { content, provider } = &tasks[0].task else {
+        panic!()
+    };
+    assert_eq!(provider, "row");
+    let row = content.text.clone();
+    p.press(&current, json!({"touch":"drag","provider":"shelf"}), 3);
+    let (current, tasks) = p.settle();
+    let PickerTask::Drag { content, .. } = &tasks[0].task else {
+        panic!()
+    };
+    assert_eq!(
+        Some(content.text.as_str()),
+        two.citation.as_ref().unwrap().text.as_deref()
+    );
+    assert_ne!(row, content.text);
+    p.press(&current, button("undo"), 4);
+    p.press(&two, json!({"touch":"drag","provider":"late","row":0}), 5);
+    let last = p.scene();
+    assert_eq!(Some(row.as_str()), last.citation.as_ref().unwrap().text.as_deref());
+}
+
+#[test]
+fn correcting_writer_keeps_a_separate_draft_and_preserves_a_second_reference() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "tide, p. 90");
+    let first = p.scene();
+    p.press(&first, button("add"), 0);
+    p.scene();
+    let item =
+        json!({"type":"book","title":"Lost Lanterns","author":[{"family":"Fen"}],"issued":{"date-parts":[[1999]]}});
+    let code = json!({"citationID":"invented","properties":{"noteIndex":0,"unsorted":true},"ibisManaged":true,"citationItems":[
+        {"uris":["urn:ibis:gone"],"itemData":item,"locator":"17","label":"page","prefix":"see "},
+        {"uris":["urn:ibis:gone"],"itemData":item,"locator":"42","label":"page"}]});
+    let asked = crate::Asked {
+        document: "Invented.odt".into(),
+        id: "b1".into(),
+        code: format!(" ADDIN ZOTERO_ITEM CSL_CITATION {code} "),
+        text: "(see Fen 1999)".into(),
+        style: Some("apa".into()),
+        among: None,
+    };
+    let offer: crate::libreoffice::Opening = serde_json::from_value(json!({
+        "token":"a".repeat(32), "correction":asked
+    }))
+    .unwrap();
+    let token = offer.offer_beside(&rig.settings).unwrap();
+    let app = if cfg!(target_os = "macos") {
+        "org.libreoffice.script"
+    } else {
+        "soffice.bin"
+    };
+    let request = serde_json::from_value(json!({"language":"en-US","resume":true,"summoned":true,
+        "app":app,"writer_token":token,"presentation":{"paste_ready":true}}))
+    .unwrap();
+    let result = p.picker.open(request).unwrap();
+    if result.libraries[0].condition == PickerLibraryCondition::Loading {
+        p.picker
+            .complete_library(p.loaded.recv_timeout(Duration::from_secs(5)).unwrap())
+            .unwrap();
+    }
+    let scene = p.scene();
+    assert_eq!(scene.citation.as_ref().unwrap().references.len(), 2);
+    p.press(
+        &scene,
+        json!({"touch":"button","id":"details","on":{"at":"reference","reference":0}}),
+        1,
+    );
+    let edit = p.scene();
+    p.press(&edit,json!({"touch":"details","reference":0,"control":"locator-value","locator_kind":"page","details":{"locator":{"term":"page","value":"27"}}}),1);
+    let editing = p.scene();
+    p.press(&editing, button("escape"), 1);
+    let changed = p.scene();
+    let preview = changed.citation.as_ref().unwrap().text.as_deref().unwrap();
+    assert!(
+        preview.contains("27") && preview.contains("42") && preview.contains("see"),
+        "{preview}"
+    );
+    let session = &p.picker.runner.as_ref().unwrap().session;
+    let stub = serde_json::from_value(json!({"identity":"urn:ibis:item","item_data":"{}"})).unwrap();
+    let corrected = session.corrected(vec![stub; 2]).unwrap();
+    assert_eq!(corrected.asked, asked);
+    assert!(corrected.unsorted);
+    for (i, cite) in corrected.cites.iter().enumerate() {
+        let crate::CorrectedCite::Kept { index, was, now } = cite else {
+            panic!()
+        };
+        assert_eq!(*index, i);
+        assert_eq!(was.prefix, now.prefix);
+        assert_eq!(now.locator.as_ref().unwrap().value, ["27", "42"][i]);
+    }
+    for reload in [false, true] {
+        p.open_with(
+            json!({"language":"en-US","resume":true,"reload":reload,"summoned":false,
+            "app":app,"writer_token":token,"presentation":{"paste_ready":true}}),
+        );
+        let refreshed = p.scene();
+        assert_eq!(refreshed.citation.as_ref().unwrap().text.as_deref(), Some(preview));
+    }
+    for missing in [Value::Null, json!("b".repeat(32))] {
+        let reload = serde_json::from_value(json!({"language":"en-US","resume":true,"reload":true,
+            "app":app,"writer_token":missing,"presentation":{"paste_ready":true}}))
+        .unwrap();
+        assert!(p.picker.open(reload).is_err());
+    }
+    p.open_with(json!({"language":"en-US","resume":true}));
+    let resumed = p.scene();
+    let refs = &resumed.citation.as_ref().unwrap().references;
+    assert_eq!(refs.len(), 1);
+    assert_eq!(refs[0].details.locator.as_ref().unwrap().value, "90");
+}
+
+#[test]
+fn an_old_place_or_a_partial_selection_never_authorizes_a_replacement() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let open = |before: &str, selected: &str, after: &str| {
+        json!({"language":"en-US","app":"com.apple.TextEdit","presentation":{
+        "paste_ready":true,"document":{"kind":"text","before":before,"after":after,"selected":selected}}})
+    };
+    p.open_with(open("", "[@atlas]", ""));
+    let first = p.scene();
+    p.open_with(open("", "[@tide]", ""));
+    let second = p.scene();
+    p.press(&first, button("cite"), 1);
+    p.press(&second, json!({"touch":"cursor","before":"[@at","after":"las]"}), 2);
+    let still = p.scene();
+    assert_eq!(still.citation.as_ref().unwrap().text.as_deref(), Some("[@tide]"));
+    let open = p.open_with(open("[see ", "@atlas", "; @tide]"));
+    p.type_in(open, 1, "tide");
+    let partial = p.scene();
+    assert!(!partial.says.is_empty());
+    assert!(partial.main.is_none());
+    p.press(&partial, button("cite"), 3);
+    assert!(p.settle().1.is_empty());
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[test]
+fn the_first_new_word_preview_uses_the_document_style_and_refusal_keeps_the_text() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let word = if cfg!(target_os = "macos") {
+        "com.microsoft.Word"
+    } else {
+        "winword.exe"
+    };
+    let opening = p.open_with(json!({"language":"en-US","app":word,"presentation":{"paste_ready":true,
+        "document":{"kind":"word","style":"apa"}}}));
+    p.type_in(opening, 1, "atlas, p. 23");
+    let original = p.scene();
+    let preview = original.citation.as_ref().unwrap().text.as_deref().unwrap();
+    assert!(preview.contains("Vale") && preview.contains("2021") && preview.contains("23"));
+    p.press(&original, button("cite"), 7);
+    let (_, tasks) = p.settle();
+    let PickerTask::Deliver { delivery } = &tasks[0].task else {
+        panic!()
+    };
+    let field = delivery.word.as_ref().unwrap();
+    assert_eq!(delivery.text, preview);
+    assert!(field.change.is_none());
+    assert_eq!(field.style, "apa");
+    p.call(
+        ShellMethod::Done,
+        json!({"id":tasks[0].id,"outcome":{"outcome":"delivered","effect":DeliveryEffect::WriteFailed{},
+        "word":{"outcome":"refused","reason":"changed"}}}),
+    );
+    let kept = p.scene();
+    assert!(kept.field.set.is_none());
+    assert_eq!(kept.citation.as_ref().unwrap().text.as_deref(), Some(preview));
+    p.press(&original, button("cite"), 8);
+    assert!(p.settle().1.is_empty());
+}
+
+#[test]
+fn replacing_one_work_in_a_group_preserves_the_other_and_the_original_page() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    p.choose(&rig.file(
+        "three.bib",
+        "@book{atlas,title={Island Atlas}}\n@book{tide,title={Tide Tables}}\n@book{moon,title={Moon Rise}}",
+    ));
+    let opening = p.open_with(
+        json!({"language":"en-US","app":"com.apple.TextEdit","presentation":{"paste_ready":true,
+        "document":{"kind":"text","before":"[see @at","after":"las, p. 3; @tide]"}}}),
+    );
+    p.type_in(opening, 1, "moon");
+    let three = p.scene();
+    p.press(
+        &three,
+        json!({"touch":"button","id":"replace","on":{"at":"reference","reference":0}}),
+        1,
+    );
+    let changed = p.scene();
+    assert_eq!(
+        changed.citation.as_ref().unwrap().text.as_deref(),
+        Some("[see @moon, p. 3; @tide]")
+    );
+    p.press(&changed, button("undo"), 2);
+    let original = p.scene();
+    assert_eq!(
+        original.citation.as_ref().unwrap().text.as_deref(),
+        Some("[see @atlas, p. 3; @tide]")
+    );
+}
+
+#[test]
+fn reading_a_pdf_stages_the_reviewed_page_once_and_never_delivers_on_its_own() {
+    let rig = Switching::new();
+    let mut p = rig.picker();
+    rig.file("first.pdf", "%PDF-1.7\nfirst");
+    p.choose(&rig.file(
+        "reader.bib",
+        "@book{vale,title={Imaginary lanterns},file={:first.pdf:PDF}}",
+    ));
+    let open = p.open(false);
+    p.type_in(open, 1, "lanterns, p. 14");
+    let scene = p.scene();
+    p.press(&scene, button("cmd-QuickLookPdf"), 1);
+    let (_, tasks) = p.settle();
+    let [task] = tasks.as_slice() else {
+        panic!("Expected a reader")
+    };
+    let PickerTask::Read { item, printed, words } = &task.task else {
+        panic!()
+    };
+    assert_eq!(printed.as_deref(), Some("14"));
+    assert!(words.is_none());
+    let locator = crate::picker::page_locator("19");
+    let session = &mut p.picker.runner.as_mut().unwrap().session;
+    let engine = &p.picker.engine;
+    let (_, text) = session.preview_citation(engine, item, locator.clone()).unwrap();
+    assert!(text.contains("19"));
+    assert_eq!(session.citation()[0].details.locator.as_ref().unwrap().value, "14");
+    session
+        .stage_preview(engine, item, locator, ibis_core::contract::preview::PreviewNext::Search)
+        .unwrap();
+    p.picker.reader_changed();
+    let staged = p.scene();
+    let line = staged.citation.as_ref().unwrap();
+    assert_eq!(line.references.len(), 1);
+    assert!(line.references[0].added);
+    assert_eq!(line.references[0].details.locator.as_ref().unwrap().value, "19");
+    assert_eq!(line.text.as_deref(), Some(text.as_str()));
+}
+
+#[test]
+fn a_reader_clue_only_carries_a_printed_label_and_must_still_name_the_opened_file() {
+    use crate::preview::PreviewTarget;
+    use crate::request::ItemSelector;
+    for (printed, expected, changed) in [
+        (Some("ix"), Some("ix"), false),
+        (None, None, false),
+        (Some("bad label"), None, false),
+        (Some("ix"), None, true),
+    ] {
+        let rig = Switching::new();
+        let mut p = rig.picker();
+        rig.file("first.pdf", "%PDF-1.7\nfirst");
+        p.choose(&rig.file(
+            "reader.bib",
+            "@book{vale,title={Imaginary lanterns},file={:first.pdf:PDF}}",
+        ));
+        p.open(false);
+        let first = p.scene();
+        let target = PreviewTarget::Item {
+            item: ItemSelector::Key("vale".into()),
+            attachment: None,
+        };
+        let (source, revision, _) = p
+            .picker
+            .engine
+            .preview_snapshot(target, &crate::Cancellation::default())
+            .unwrap();
+        let page = source.reader_page(&revision, 17, printed).unwrap();
+        p.press(&first, json!({"touch":"page","page":page}), 1);
+        let clue = p.scene();
+        assert!(clue.clue.is_some());
+        if changed {
+            rig.file("first.pdf", "%PDF-1.7\nchanged");
+        }
+        p.press(&clue, button("use-page"), 2);
+        let added = p.scene();
+        if changed {
+            assert!(added.citation.is_none());
+            continue;
+        }
+        let line = added.citation.as_ref().unwrap();
+        assert!(line.references[0].added);
+        assert_eq!(
+            line.references[0].details.locator.as_ref().map(|l| l.value.as_str()),
+            expected
+        );
+    }
+}
+
+#[test]
+fn a_drag_checks_the_project_and_source_again_for_both_the_row_and_the_citation() {
+    let rig = Switching::new();
+    let app = ibis_core::destination::AppId::named("com.invented.writer", crate::SYSTEM);
+    let project = rig.file("project.bib", "% Original\n");
+    let path = rig.file("source.bib", "@book{atlas,title={Island Atlas},doi={10.5555/atlas}}");
+    let settings = |file: &str| {
+        let saved = json!({"schema_version":2,
+            "writings":[{"name":"Paper","format":"pandoc","bibliography":file}],
+            "writing_apps":{(crate::app_context::app_key(&app)):"Paper"}});
+        std::fs::write(&rig.settings, saved.to_string()).unwrap();
+    };
+    settings(&project);
+    let mut p = rig.picker();
+    let opening = p.open_with(json!({"language":"en-US","file":path,"app":app.id}));
+    p.type_in(opening, 1, "atlas");
+    let mut scene = p.scene();
+    assert_eq!(scene.citation.as_ref().unwrap().text.as_deref(), Some("[@atlas]"));
+    for changed in 0..4 {
+        match changed {
+            1 => std::fs::write(&project, "@book{shore,ids={atlas},title={Shore},doi={10.5555/shore}}").unwrap(),
+            2 => settings(&rig.file("second.bib", "% New\n")),
+            3 => {
+                settings(&project);
+                std::fs::write(&project, "% Original\n").unwrap();
+                std::fs::write(&path, "@book{atlas,title={Other book}}").unwrap();
+            }
+            _ => (),
+        }
+        for row in [Some(0), None] {
+            p.press(&scene, json!({"touch":"drag","provider":"held","row":row}), 1);
+            let (next, tasks) = p.settle();
+            assert_eq!(tasks.len(), usize::from(changed == 0), "case {changed}, row {row:?}");
+            scene = next;
+        }
+    }
+}
+
+#[test]
+fn an_expired_writer_menu_command_cannot_offer_a_fresh_insertion_or_drag() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let opening = p.open_with(json!({"language":"en-US","app":"soffice.bin",
+      "writer_token":"f".repeat(32),"summoned":true,"presentation":{"paste_ready":true}}));
+    p.type_in(opening, 1, "atlas");
+    let shown = p.scene();
+    assert!(p.picker.runner.as_ref().unwrap().session.refused.is_some());
+    p.press(&shown, button("cite"), 1);
+    assert!(p.settle().1.is_empty());
 }

@@ -18,7 +18,9 @@ impl Picker {
                 card.add_css_class("ibis-shelf");
                 card.set_margin_top(design::GAP_TIGHT);
                 card.set_margin_bottom(design::GAP_TIGHT);
-                card.append(&column());
+                let preview = column();
+                self.bind_drag(&preview);
+                card.append(&preview);
                 let strip = bar();
                 self.bind_strip(&strip);
                 card.append(
@@ -99,7 +101,7 @@ impl Picker {
     }
 
     fn bind_strip(self: &Rc<Self>, strip: &gtk::Box) {
-        // Drag only within this strip. Never offer reference data to a different app.
+        // Only the preview drags out. Moving a chip reorders the strip.
         let drag = gtk::GestureDrag::new();
         drag.set_propagation_phase(gtk::PropagationPhase::Capture);
         let start = Rc::new(Cell::new(None));

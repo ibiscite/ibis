@@ -49,7 +49,9 @@ final class Fixture {
         EngineClient(binary: binary ?? self.binary, configuration: configuration)
     }
 
-    var opening: PickerOpenRequest {
+    var opening: PickerOpenRequest { request(for: library) }
+
+    func request(for library: URL) -> PickerOpenRequest {
         PickerOpenRequest(app: "com.apple.TextEdit", appRun: nil, choose: nil, editor: nil, file: library.path, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
                           presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil, writerToken: nil)
     }
@@ -135,6 +137,13 @@ extension EngineClient {
     func press(_ id: String, in scene: PickerScene, on spot: PickerSpot? = nil) async throws {
         try await pickerInput(PickerPressMethod.self, .init(clipboardGuard: 7, opening: scene.opening,
                                                             scene: scene.number, what: .button(id: id, on: spot)))
+    }
+
+    func nextTask(in opening: UInt64) async throws -> PickerTaskNews {
+        for await event in pickerChanges.stream {
+            if case let .task(news) = event, news.opening == opening { return news }
+        }
+        throw LinkError.changed
     }
 
     // The test supplies an invented receipt. No native clipboard operation.

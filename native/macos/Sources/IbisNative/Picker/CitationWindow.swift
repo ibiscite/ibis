@@ -6,6 +6,8 @@ import Combine
 final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     let store: SceneDriver
     let chooseLibrary: (URL?) -> Void
+    var openReader: ((PreviewOpenRequest) -> Void)?
+    weak var companion: PreviewReader?
     var openSettings: (() -> Void)?
     var openHome: (([ItemRef]) -> Void)?
     var choosingLibrary = false
@@ -79,10 +81,11 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     func summon(takeFocus: Bool = true, writerToken: String? = nil, shortcut: Bool = false,
-                choose: PickerChoose? = nil, practice: PickerPracticeOpenRequest? = nil, editor: String? = nil) {
+                choose: PickerChoose? = nil, practice: PickerPracticeOpenRequest? = nil, editor: String? = nil, essay: NSRunningApplication? = nil) {
         guard !store.isDelivering else { return }
         placeTask?.cancel()
         announcer.cancel()
+        companion = nil
         opening = true
         changedTarget = false
         suspended = false
@@ -93,6 +96,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
                   app.bundleIdentifier != "com.apple.loginwindow" else { return nil }
             return app
         }
+        if let essay, target != essay { opening = false; return }
+        word?.stopReading()
         word = target.flatMap { AccessibilityWindow.WordDestination($0) }
         if let word { store.engine.readAhead(word) }
         assign("", selected: false)
@@ -176,7 +181,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
 
     func chooseReferencesForHome() { summon(choose: .many) }
     func summonPractice(_ setup: WelcomeSetup) {
-        summon(practice: PickerPracticeOpenRequest(language: PickerWords.language, output: nil, words: setup.practiceWords))
+        summon(practice: PickerPracticeOpenRequest(language: PickerWords.language, output: setup.output, words: setup.practiceWords))
     }
 
     func stepAsideForLibraryCheck() { checkingLibrary = true; orderOut(nil) }
@@ -189,6 +194,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
 
     func dismiss(forDelivery: Bool = false) {
         opening = false
+        companion = nil
         placeTask?.cancel()
         announcer.cancel()
         if !forDelivery, let scene = store.scene { store.press(.leave, on: scene) }
@@ -198,6 +204,19 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        if let companion {
+            // Becoming key and resigning key are two notifications. Let the
+            // reader finish taking focus before deciding to close the picker.
+            let opening = store.openingGeneration
+            Task { @MainActor [weak self] in
+                guard let self, opening == store.openingGeneration, !isKeyWindow,
+                      (NSApp.keyWindow as? PreviewNativeWindow)?.reader !== companion else { return }
+                dismissAfterResigning()
+            }
+        } else { dismissAfterResigning() }
+    }
+
+    private func dismissAfterResigning() {
         if isVisible, !store.isDelivering, !checkingLibrary, !choosingLibrary,
            store.scene?.stays != true, attachedSheet == nil { dismiss() }
     }
@@ -247,7 +266,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             return
         }
         let flags = event.modifierFlags.intersection([.control, .command, .shift, .option])
-        let key = event.charactersIgnoringModifiers?.lowercased()
+        let key = event.shortcutCharacter?.lowercased()
         var touch: PickerTouch?
         if event.keyCode == 53 { touch = .button(id: "escape", on: nil) }
         else if case let .menu(_, groups, marked, _, _) = scene.panel {

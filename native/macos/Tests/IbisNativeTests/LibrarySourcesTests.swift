@@ -13,8 +13,8 @@ final class LibrarySourcesTests: XCTestCase {
         var state = StatusItemMenu.State(libraries: libraries)
         _ = try await libraries.replace(with: .file(fixture.library), using: engine)
 
-        let request = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
-                                        presentation: nil, reload: true, resume: nil, rowsFirst: nil, site: nil, summoned: false, writerToken: nil)
+        let request = PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
+                                        practice: nil, presentation: nil, reload: true, resume: nil, site: nil, summoned: false, writerToken: nil)
         state.opened(try await engine.openWhenRead(request))
         XCTAssertEqual(libraries.opened?.libraries.first?.condition, .ready)
 
@@ -26,10 +26,11 @@ final class LibrarySourcesTests: XCTestCase {
         let reloaded = try await engine.openWhenRead(request)
         state.opened(reloaded)
         XCTAssertEqual(libraries.opened?.libraries.first?.condition, .ready, "A warm picker can keep using its last good library.")
-        let refreshNotice = try XCTUnwrap(reloaded.state.screen.notice)
-        XCTAssertEqual(refreshNotice.kind, .problem)
-        XCTAssertEqual(refreshNotice.status?.cause, .libraryRefreshFailed)
-        XCTAssertEqual(refreshNotice.status?.fix, .reloadLibrary)
+        let refreshNotice = try XCTUnwrap(reloaded.status.first { $0.cause == .libraryRefreshFailed })
+        let scene = try await engine.draw(in: reloaded.revision) { $0.says.contains { $0.text == refreshNotice.text } }
+        XCTAssertEqual(scene.says.first?.kind, .problem)
+        XCTAssertEqual(refreshNotice.cause, .libraryRefreshFailed)
+        XCTAssertEqual(refreshNotice.fix, .reloadLibrary)
         XCTAssertEqual(state.library?.summary, fixture.library.lastPathComponent)
         XCTAssertEqual(state.library?.actions.first?.command, .open)
 
@@ -37,8 +38,8 @@ final class LibrarySourcesTests: XCTestCase {
         let cold = try await fixture.client().openWhenRead(request)
         state.opened(cold)
         XCTAssertEqual(libraries.opened?.libraries.first?.condition, .unreadable)
-        XCTAssertEqual(cold.state.screen.empty?.kind, .unreadable)
-        XCTAssertEqual(cold.state.screen.empty?.primary?.id, .chooseLibrary)
+        XCTAssertEqual(cold.status.first?.cause, .libraryUnreadable)
+        XCTAssertEqual(cold.status.first?.fix, .chooseLibrary)
     }
 
     @MainActor
@@ -50,8 +51,8 @@ final class LibrarySourcesTests: XCTestCase {
         var state = StatusItemMenu.State(libraries: libraries)
         _ = try await libraries.replace(with: .file(fixture.library), using: engine)
 
-        let request = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
-                                        presentation: nil, reload: true, resume: nil, rowsFirst: nil, site: nil, summoned: false, writerToken: nil)
+        let request = PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
+                                        practice: nil, presentation: nil, reload: true, resume: nil, site: nil, summoned: false, writerToken: nil)
         state.opened(try await engine.openWhenRead(request))
         XCTAssertEqual(libraries.opened?.libraries.first?.condition, .ready)
 

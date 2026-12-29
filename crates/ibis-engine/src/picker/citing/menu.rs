@@ -120,7 +120,7 @@ impl Session {
                     existing = Some("add");
                     Some(Press::QuickAdd)
                 }
-                Copy if !pane => {
+                Copy if !pane && self.correction.is_none() => {
                     existing = Some("copy");
                     ready.then_some(Press::Cite(Way::Copy))
                 }
@@ -146,6 +146,7 @@ impl Session {
                         .filter(|_| shown.words.is_empty() && shown.added.is_empty())
                         .map(Press::Reopen)
                 }
+                QuickLookPdf if !pane && !screen.searching => shown.marked.map(Press::Read),
                 Peek if !pane && !screen.searching => shown
                     .marked
                     .and_then(|at| shown.picks.get(at))
@@ -188,7 +189,7 @@ impl Session {
                 }
                 Settings | OpenIbisWindow | ChooseLibrary | ResetPosition if !pane => Some(Press::Command(id)),
                 WhyFormat if self.held_style().is_some() || self.why.is_some() => Some(Press::Command(id)),
-                DeliverBibliography if !pane => (ready
+                DeliverBibliography if !pane && self.correction.is_none() => (ready
                     && self.known.citation_now().is_some_and(|c| c.bibliography.is_some()))
                 .then_some(Press::Cite(Way::Bibliography)),
                 _ => continue,
@@ -197,7 +198,9 @@ impl Session {
                 checked = Some(*sort == self.person.sort)
             }
             let key = existing.map(str::to_owned).unwrap_or_else(|| format!("cmd-{id:?}"));
-            let label = say(if id == ReferenceList {
+            let label = say(if id == QuickLookPdf {
+                "preview-open"
+            } else if id == ReferenceList {
                 "picker-stage-list"
             } else {
                 spec.label
@@ -253,7 +256,7 @@ impl Session {
                 && id != Deliver
                 && label.to_lowercase().contains(&filter.to_lowercase())
             {
-                let group = if matches!(id, Peek | OpenReference | OpenAtPage) {
+                let group = if matches!(id, Peek | QuickLookPdf | OpenReference | OpenAtPage) {
                     shown.marked.map(|at| shown.picks[at].row.title.clone())
                 } else {
                     (!spec.group.is_empty()).then(|| say(spec.group))

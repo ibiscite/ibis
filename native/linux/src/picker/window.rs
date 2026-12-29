@@ -150,6 +150,8 @@ impl Picker {
             delivery: delivery::Delivery::default(),
             clipboard_changes: Rc::default(),
             tasks: RefCell::default(),
+            pending_drag: RefCell::default(),
+            reader_page: RefCell::default(),
             process: RefCell::default(),
             sender: RefCell::default(),
             closed: Cell::default(),

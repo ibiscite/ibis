@@ -608,12 +608,14 @@ fn requests() -> Option<PathBuf> {
     Some(folder)
 }
 
-/// Add Citation passes only these values through the CLI's standard input.
+/// Add Citation and Edit Citation pass the opening through the CLI's standard input.
 /// A launch that closes the picker must never scope the next shortcut.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Opening {
     token: String,
+    /// Only this opening can retrieve its field. An ordinary launch has none.
+    pub(crate) correction: Option<Asked>,
     // The add-on holds the model identity even without a saved file.
     pub(crate) document: Option<PickerHistoryDocument>,
     /// The numbered properties that hold the document's style.
@@ -628,6 +630,10 @@ struct Waiting {
 }
 
 impl Opening {
+    pub fn can_correct(field: &Asked) -> bool {
+        crate::picker::correction::readable(&field.code)
+    }
+
     /// The style this document is written in, once it has one.
     pub(crate) fn style(&self) -> Option<String> {
         let document = crate::word::Snapshot::new(String::new(), self.properties.clone(), vec![]);
@@ -680,15 +686,16 @@ impl Opening {
         if !self.document.as_ref().is_none_or(crate::recents::valid_document) {
             return None;
         }
-        let mut file = create_private(&path).ok()?;
-        serde_json::to_writer(
-            &mut file,
-            &Waiting {
-                opening: self.clone(),
-                until_ms: at + OPENS_WITHIN.as_millis() as u64,
-            },
-        )
+        let bytes = serde_json::to_vec(&Waiting {
+            opening: self.clone(),
+            until_ms: at + OPENS_WITHIN.as_millis() as u64,
+        })
         .ok()?;
+        if bytes.len() as u64 > ibis_os::paths::MAX_SETTINGS_BYTES {
+            return None;
+        }
+        let mut file = create_private(&path).ok()?;
+        file.write_all(&bytes).ok()?;
         Some(self.token.clone())
     }
 }
@@ -714,47 +721,8 @@ fn opening_in(folder: &Path, token: &str, at: u64) -> Option<Opening> {
     .then_some(waiting.opening)
 }
 
-/// The citation waiting for the picker to open on it.
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Question {
-    asked: Asked,
-    until_ms: u64,
-}
-
-const QUESTION: &str = "correct.json";
 /// An app that has to start first takes this long at most.
 const OPENS_WITHIN: Duration = Duration::from_secs(20);
-
-/// Have the picker open on this citation the next time it opens, which is now.
-pub fn ask(asked: Asked) -> Result<(), ErrorCode> {
-    if !crate::picker::correction::readable(&asked.code) {
-        return Err(ErrorCode::BadInput);
-    }
-    let folder = requests().ok_or(ErrorCode::Internal)?;
-    ask_in(&folder, asked, OPENS_WITHIN).map_err(|_| ErrorCode::Internal)
-}
-
-fn ask_in(folder: &Path, asked: Asked, within: Duration) -> io::Result<()> {
-    let question = Question {
-        asked,
-        until_ms: now() + within.as_millis() as u64,
-    };
-    leave(&folder.join(QUESTION), &question)
-}
-
-/// The citation to open on, once.
-pub(crate) fn asked() -> Option<Asked> {
-    asked_in(&requests()?)
-}
-
-fn asked_in(folder: &Path) -> Option<Asked> {
-    let path = folder.join(QUESTION);
-    let question: Question = read(&path).ok()?;
-    std::fs::remove_file(&path).ok()?;
-    let left = question.until_ms.checked_sub(now())?;
-    (left <= OPENS_WITHIN.as_millis() as u64).then_some(question.asked)
-}
 
 /// What waits for Writer: the citation the picker chose.
 #[derive(Serialize, Deserialize)]
@@ -1246,6 +1214,7 @@ mod tests {
         std::fs::write(&settings, r#"{"recent_citations":true,"word_fields":true}"#).unwrap();
         let opening = Opening {
             token: "a".repeat(32),
+            correction: None,
             document: Some(PickerHistoryDocument {
                 identity: "b".repeat(64),
                 name: "Invented.odt".into(),
@@ -1271,6 +1240,7 @@ mod tests {
         let folder = folder.path();
         let mut opening = Opening {
             token: "a".repeat(32),
+            correction: None,
             document: Some(PickerHistoryDocument {
                 identity: "b".repeat(64),
                 name: "Invented.odt".into(),
@@ -1294,27 +1264,30 @@ mod tests {
     }
 
     #[test]
-    fn the_picker_opens_on_a_citation_once_and_soon() {
+    fn only_the_opening_for_a_correction_can_take_its_field() {
         let folder = tempfile::tempdir().unwrap();
-        let asked = |id: &str| Asked {
-            document: "invented".into(),
-            id: id.into(),
-            code: String::new(),
-            text: String::new(),
-            style: None,
-            among: None,
+        let opening = |token: char, id: &str| Opening {
+            token: token.to_string().repeat(32),
+            document: None,
+            properties: vec![],
+            correction: Some(Asked {
+                document: "invented".into(),
+                id: id.into(),
+                code: String::new(),
+                text: String::new(),
+                style: None,
+                among: None,
+            }),
         };
-        assert_eq!(asked_in(folder.path()), None);
-        // The latest question is the one that counts.
-        ask_in(folder.path(), asked("b1"), OPENS_WITHIN).unwrap();
-        ask_in(folder.path(), asked("b2"), OPENS_WITHIN).unwrap();
-        assert_eq!(asked_in(folder.path()), Some(asked("b2")));
-        assert_eq!(asked_in(folder.path()), None);
-        // The picker never opened, or the clock was set back since.
-        for within in [Duration::ZERO, OPENS_WITHIN * 9] {
-            ask_in(folder.path(), asked("b3"), within).unwrap();
-            std::thread::sleep(Duration::from_millis(5));
-            assert_eq!(asked_in(folder.path()), None);
+        let first = opening('a', "b1");
+        let next = opening('b', "b2");
+        for wanted in [&first, &next] {
+            wanted.offer_in(folder.path(), 100).unwrap();
+        }
+        for wanted in [first, next] {
+            let take = || opening_in(folder.path(), &wanted.token, 101);
+            assert_eq!(take().unwrap().correction, wanted.correction);
+            assert!(take().is_none());
         }
     }
 

@@ -70,12 +70,7 @@ final class DemoSession: ObservableObject {
         let document = DemoDocument()
         self.document = document
         // The document takes the citation itself, so the system's paste never runs.
-        let engine = EngineClient(binary: binary, configuration: folder, nativePaste: { _, _, _ in .pasteSent },
-                                  insertWord: { citation, _ in
-            WordPane.insert(citation, binary: binary, configuration: folder,
-                            destination: .init(path: wordDocument.path, title: nil),
-                            until: .now + .milliseconds(PickerDoneMethod.deadlineMs)) ?? .refused(reason: .failed)
-        })
+        let engine = EngineClient(binary: binary, configuration: folder, nativePaste: { _, _, _ in .pasteSent })
         self.engine = engine
         let receiver = DemoReceiver()
         let store = SceneDriver(engine: engine, writeCitation: { grant in receiver.receive(grant) })
@@ -176,9 +171,8 @@ final class DemoSession: ObservableObject {
         if let word = foregroundWord {
             if panel.pickerIsOpen { panel.dismiss() }
             deliveringToWord = true
-            let name = word.localizedName ?? wordDocument.lastPathComponent
-            panel.pinned = (app: DemoExternal.word, name: name, screen: PickerPlacement.targetScreen(for: word))
-            panel.summon()
+            panel.pinned = nil
+            panel.summon(essay: word)
             return
         }
         guard let tab = document.selectedTab, let app = tab.app else { return }

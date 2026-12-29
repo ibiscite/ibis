@@ -18,6 +18,7 @@ pub(in crate::picker) struct Front {
     pub pastes: bool,
     /// Citations in Word and Writer stay editable.
     pub fields: bool,
+    pub correcting: bool,
     pub pane: bool,
     /// Writer's add-on puts it in, without a paste.
     pub writer: bool,
@@ -127,6 +128,9 @@ impl Session {
     }
 
     pub(super) fn send(&mut self, way: Way, out: &mut Vec<Out>) {
+        if self.correction.is_some() && way != Way::Main {
+            return;
+        }
         let Some(offer) = self.offer() else { return };
         let (Some(arrives), Some(citation)) = (&offer.arrives, self.known.citation_now()) else {
             return;
@@ -180,6 +184,9 @@ impl Session {
     }
 
     fn arrived(&mut self, sent: &Sent, out: &mut Vec<Out>) {
+        if self.correction.is_some() {
+            self.refused = Some("picker-corrected");
+        }
         if self.person.draft.apply(Edit::Take(sent.added.clone())).is_some() {
             self.save(out);
         }

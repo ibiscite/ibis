@@ -269,6 +269,7 @@ impl Stream {
         foreground_document: Option<String>,
     ) -> io::Result<PickerOpenResult> {
         let presentation = editor.is_none().then_some(PickerPresentation {
+            document: None,
             foreground_document,
             copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
             paste_ready,

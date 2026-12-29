@@ -332,8 +332,11 @@ impl Steps<'_, '_> {
             Command::Refresh | Command::RefreshFromLibrary => self.refresh(&snapshot),
             Command::Correct(crate::Corrected { asked, cites, unsorted }) => {
                 let field = snapshot
-                    .find_asked(&asked)
+                    .find_asked(self.app, &asked)
                     .ok_or(Problem::Refused("citation-changed".into()))?;
+                if field.text != asked.text {
+                    return Err(Problem::Refused("kept-edited".into()));
+                }
                 let set = FieldSet::Correct { cites, unsorted };
                 let (answer, _) = self.ask_or_adopt(&snapshot, Some((&field.id, &set)))?;
                 store(self.document, &snapshot, &answer, None)

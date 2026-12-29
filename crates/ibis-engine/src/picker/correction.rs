@@ -76,3 +76,208 @@ fn shown_as_held(cited: &[crate::service::CitedInField]) -> Option<(Snapshot, Ve
     let snapshot = Snapshot::new(read.records.into_iter().map(LibraryObject::Record).collect()).ok()?;
     Some((snapshot, names))
 }
+
+use super::citing::Session;
+use super::draft::{KeptItem, PickerDraft};
+use super::written::Found;
+use ibis_core::contract::picker::{DeliveryAction, PickerDetails, PickerDocument, PickerOver, PickerWordReference};
+use std::sync::Arc;
+
+pub(super) enum Correction {
+    Field {
+        asked: Asked,
+        snapshot: Arc<Snapshot>,
+        originals: Vec<(u64, PickerDetails)>,
+    },
+    Text(PickerOver),
+}
+
+impl Correction {
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Field { asked, .. } => &asked.text,
+            Self::Text(over) => &over.text,
+        }
+    }
+
+    pub fn permits(&self, action: DeliveryAction, live: bool) -> bool {
+        action == DeliveryAction::Paste && live == matches!(self, Self::Field { .. })
+    }
+}
+
+impl Session {
+    /// Bind the opening before preparing tickets. An unreadable field is never an insertion.
+    pub(super) fn document(&mut self, engine: &crate::Engine, fact: PickerDocument, writer: bool) {
+        if self.correction.is_some() || self.refused.is_some() {
+            return;
+        }
+        if let Err(reason) = self.read_document(engine, fact, writer) {
+            self.refused = Some(reason);
+        }
+    }
+
+    fn read_document(
+        &mut self,
+        engine: &crate::Engine,
+        fact: PickerDocument,
+        writer: bool,
+    ) -> Result<(), &'static str> {
+        const UNAVAILABLE: &str = "picker-document-unavailable";
+        const FIELD: &str = "picker-citation-not-read";
+        const TEXT: &str = "picker-text-citation-not-read";
+        let front = &self.known.front;
+        if front.editor.is_some() || front.pane {
+            return Err(UNAVAILABLE);
+        }
+        match fact {
+            PickerDocument::Unavailable {} => return Err(UNAVAILABLE),
+            PickerDocument::Word { style, citation } => {
+                if !writer
+                    && !front
+                        .app
+                        .as_ref()
+                        .is_some_and(ibis_core::destination::takes_word_fields)
+                {
+                    return Err(UNAVAILABLE);
+                }
+                let asked = citation
+                    .map(|text| serde_json::from_str::<Asked>(&text))
+                    .transpose()
+                    .map_err(|_| FIELD)?;
+                let embedded = asked.as_ref().and_then(|a| a.style.clone());
+                if style.is_some() && embedded.is_some() && style != embedded {
+                    return Err(FIELD);
+                }
+                if let Some(style) = style.or(embedded) {
+                    if !crate::outputs::find(&style)
+                        .is_some_and(|f| matches!(f.output, ibis_core::contract::OutputSpec::Csl { .. }))
+                    {
+                        return Err(UNAVAILABLE);
+                    }
+                    self.known.front.format = Some(style);
+                    self.fixed_style = true;
+                }
+                let Some(asked) = asked else { return Ok(()) };
+                if asked.id.is_empty() || asked.document.is_empty() {
+                    return Err(FIELD);
+                }
+                let cited = Field::cited(&asked.code).ok_or(FIELD)?;
+                let (snapshot, names) = shown_as_held(&cited).ok_or(FIELD)?;
+                let items = names
+                    .iter()
+                    .zip(&cited)
+                    .map(|(id, cite)| {
+                        let row = super::row(snapshot.get(id)?, self.language(), self.controls.details)?;
+                        Some(KeptItem::new(&row, &cite.details, false))
+                    })
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or(FIELD)?;
+                self.restore_correction(PickerDraft {
+                    items,
+                    keep_order: Field::unsorted(&asked.code),
+                    ..Default::default()
+                });
+                let originals = self
+                    .person
+                    .draft
+                    .order()
+                    .into_iter()
+                    .zip(cited.into_iter().map(|c| c.details))
+                    .collect();
+                self.correction = Some(Correction::Field {
+                    asked,
+                    snapshot: Arc::new(snapshot),
+                    originals,
+                });
+            }
+            PickerDocument::Text {
+                before,
+                after,
+                selected,
+            } => {
+                if front
+                    .app
+                    .as_ref()
+                    .and_then(ibis_core::destination::citation_host)
+                    .is_some()
+                {
+                    return Ok(());
+                }
+                let found = if let Some(text) = &selected {
+                    let first = text.chars().next().map_or(0, char::len_utf8);
+                    self.find_written(
+                        engine,
+                        &format!("{before}{}", &text[..first]),
+                        &format!("{}{after}", &text[first..]),
+                    )
+                } else {
+                    self.find_written(engine, &before, &after)
+                };
+                let (mut over, format) = match found {
+                    Found::Nothing
+                        if selected
+                            .as_deref()
+                            .is_some_and(|t| t.contains('@') || t.contains("\\cite")) =>
+                    {
+                        return Err(TEXT);
+                    }
+                    Found::Nothing => return Ok(()),
+                    Found::Unread => return Err(TEXT),
+                    Found::Citation(over, format) => (over, format),
+                };
+                if let Some(text) = selected {
+                    if over.text != text {
+                        return Err(TEXT);
+                    }
+                    over.before = 0;
+                    over.after = 0;
+                }
+                let (rows, _) = self.read_written(engine, &over.text, &format).ok_or(TEXT)?;
+                let items = rows.iter().map(|(row, d)| KeptItem::new(row, d, false)).collect();
+                self.restore_correction(PickerDraft {
+                    items,
+                    ..Default::default()
+                });
+                self.known.front.format = Some(format);
+                self.correction = Some(Correction::Text(over));
+            }
+        }
+        self.fixed_style = true;
+        self.last = None;
+        self.list = None;
+        Ok(())
+    }
+
+    pub(super) fn corrected(&self, new: Vec<PickerWordReference>) -> Option<Corrected> {
+        let Correction::Field { asked, originals, .. } = self.correction.as_ref()? else {
+            return None;
+        };
+        let entries = self.citation();
+        if entries.len() != new.len() {
+            return None;
+        }
+        let cites = entries
+            .into_iter()
+            .zip(new)
+            .map(|(entry, new)| {
+                match originals
+                    .iter()
+                    .enumerate()
+                    .find(|(_, (id, _))| Some(*id) == entry.occurrence())
+                {
+                    Some((index, (_, was))) => crate::CorrectedCite::Kept {
+                        index,
+                        was: was.clone(),
+                        now: entry.details,
+                    },
+                    None => crate::CorrectedCite::New(new),
+                }
+            })
+            .collect();
+        Some(Corrected {
+            asked: asked.clone(),
+            cites,
+            unsorted: self.person.draft.keep_order,
+        })
+    }
+}

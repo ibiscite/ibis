@@ -1,3 +1,8 @@
 # What one system still lacks that another has. One line per gap:
 # system, surface, item. Close a gap by building it, then delete its line.
 # crates/ibis-engine/tests/parity.rs keeps this list exact; it is empty before a release.
+gnome picker browser-clue
+gnome picker correct-at-caret
+gnome picker selected-text
+windows picker correct-at-caret
+windows picker correct-in-word

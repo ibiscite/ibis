@@ -11,7 +11,7 @@ pub(super) enum Message {
     },
     Press(PickerPress),
     Done(PickerDone),
-    Native(Turn, u64),
+    Native(Turn, Request),
     Preview(
         &'static str,
         serde_json::Value,
@@ -25,9 +25,8 @@ enum Incoming {
     Failed(String),
 }
 
-#[derive(Clone, Copy)]
-enum Request {
-    Open,
+pub(super) enum Request {
+    Open(Option<Box<PickerReaderPage>>),
     Practice,
     Library,
     Settings,
@@ -40,9 +39,10 @@ enum Request {
 }
 
 impl Request {
-    fn of(turn: &Turn) -> Self {
+    fn of(turn: &Turn, clipboard: u64) -> Self {
         match turn {
-            Turn::Open { .. } => Self::Open,
+            Turn::Open { .. } => Self::Open(None),
+            Turn::CopyRecent(..) => Self::Recent(clipboard),
             Turn::Practice(_) => Self::Practice,
             Turn::ChooseLibrary(_)
             | Turn::ChooseZotero
@@ -84,16 +84,11 @@ async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: U
             }
             Message::Press(press) => stream.request_picker_press(&press),
             Message::Done(done) => stream.request_picker_done(&done),
-            Message::Native(turn, count) => {
-                let kind = if matches!(turn, Turn::CopyRecent(..)) {
-                    Request::Recent(count)
-                } else {
-                    Request::of(&turn)
-                };
+            Message::Native(turn, kind) => {
                 let result = stream.turn(turn);
                 if let Ok(Reply::Opened(opened, _)) = &result {
                     opening = Some(opened.revision);
-                } else if matches!(kind, Request::Open | Request::Practice | Request::Library) {
+                } else if matches!(kind, Request::Open(_) | Request::Practice | Request::Library) {
                     opening = None;
                 }
                 if tx.send(Incoming::Native(result, kind)).is_err() {
@@ -115,7 +110,7 @@ async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: U
 }
 
 impl Picker {
-    pub(super) fn start(self: &Rc<Self>, summoned: bool) {
+    pub(super) fn start(self: &Rc<Self>, summoned: bool, page: Option<PickerReaderPage>) {
         let Ok((process, stream)) = Process::start_picker() else {
             return self.disconnected();
         };
@@ -180,7 +175,7 @@ impl Picker {
                 picker.disconnected();
             }
         });
-        self.open(summoned, false);
+        self.open_with_page(summoned, false, page);
         self.native(Turn::ReadSettings);
     }
 
@@ -191,6 +186,7 @@ impl Picker {
     fn disconnected(&self) {
         self.sender.take();
         self.process.take();
+        self.reader_page.take();
         self.opening.set(None);
         self.scene.take();
         self.cancel_speech();
@@ -212,16 +208,20 @@ impl Picker {
         self.send(Message::Press(at.press(what)));
     }
 
-    pub(super) fn summoned(self: &Rc<Self>) {
+    pub(super) fn summoned(self: &Rc<Self>, page: Option<PickerReaderPage>) {
         if self.process.borrow().is_none() {
-            self.start(true);
+            self.start(true, page);
         } else {
-            self.open(true, false);
+            self.open_with_page(true, false, page);
         }
     }
 
     pub(super) fn open(&self, summoned: bool, reload: bool) {
-        self.native(Turn::Open {
+        self.open_with_page(summoned, reload, None);
+    }
+
+    pub(super) fn open_with_page(&self, summoned: bool, reload: bool, page: Option<PickerReaderPage>) {
+        let turn = Turn::Open {
             foreground_document: self.delivery.focus.take_document(),
             editor: self.editor.borrow().clone(),
             writer_token: self.writer_token.borrow().clone(),
@@ -230,7 +230,8 @@ impl Picker {
             summoned,
             paste_ready: self.paste_ready(),
             app: self.delivery.focus.app(),
-        });
+        };
+        self.request(turn, Request::Open(page.map(Box::new)));
     }
 
     pub(super) fn practice(&self) {
@@ -262,14 +263,20 @@ impl Picker {
     }
 
     pub(super) fn native(&self, turn: Turn) {
-        if matches!(Request::of(&turn), Request::Open | Request::Practice | Request::Library) {
+        let kind = Request::of(&turn, self.clipboard_changes.get());
+        self.request(turn, kind);
+    }
+
+    fn request(&self, turn: Turn, kind: Request) {
+        if matches!(kind, Request::Open(_) | Request::Practice | Request::Library) {
+            self.reader_page.take();
             self.opening.set(None);
             self.fields.set_sensitive(true);
             self.cancel_speech();
             self.typed.set(0);
             self.assigned.borrow_mut().clear();
         }
-        self.send(Message::Native(turn, self.clipboard_changes.get()));
+        self.send(Message::Native(turn, kind));
     }
 
     fn reply(self: &Rc<Self>, result: io::Result<Reply>, kind: Request) {
@@ -294,12 +301,13 @@ impl Picker {
                     return;
                 };
                 self.forms.replace(opened.forms);
-                self.opening.set(Some(opened.revision));
+                self.begin_opening(opened.revision, kind);
                 view.window().set_transient_for(None::<&gtk::Window>);
                 window.set_transient_for(Some(view.window()));
                 window.set_modal(true);
             }
             Ok(Reply::Opened(opened, saved)) => {
+                self.begin_opening(opened.revision, kind);
                 if let Some(saved) = saved {
                     self.file.take();
                     self.settings_saved(&saved);
@@ -378,7 +386,7 @@ impl Picker {
                         self.show_library_problem(&text);
                         self.open(false, false);
                     }
-                    Request::Open => {
+                    Request::Open(_) => {
                         self.scene.take();
                         self.fields.set_sensitive(false);
                         self.above.set_visible(false);
@@ -399,8 +407,15 @@ impl Picker {
         }
     }
 
+    pub(super) fn begin_opening(&self, opening: u64, request: Request) {
+        self.opening.set(Some(opening));
+        self.reader_page.replace(match request {
+            Request::Open(page) => page,
+            _ => None,
+        });
+    }
+
     fn opened(self: &Rc<Self>, opened: PickerOpenResult, completing: bool) {
-        self.opening.set(Some(opened.revision));
         self.delivery.enabled.set(opened.paste_enabled);
         self.placement.preference.set(Some(opened.picker_placement));
         self.apply_picker_preferences(opened.picker_size, opened.search_icon);

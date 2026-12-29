@@ -2021,6 +2021,10 @@ impl Field {
         items.collect::<Option<Vec<_>>>().filter(|items| !items.is_empty())
     }
 
+    pub(crate) fn unsorted(code: &str) -> bool {
+        matches!(Read::parse(code), Some(Read::Citation { json, .. }) if is_unsorted(&json))
+    }
+
     /// Whether two codes are one citation with the same references, however it
     /// was numbered or drawn in between. Writer's own mark goes with it: one
     /// pasted from a copy has another.

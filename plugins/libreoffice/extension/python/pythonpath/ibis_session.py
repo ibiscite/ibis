@@ -338,6 +338,8 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
                 break
             elif "done" in message:
                 done = {**message["done"], "corrected": message.get("corrected"), "told": message.get("told")}
+                if command == "change":
+                    done["correction"] = message.get("correction")
                 break
             watchdog = wait()
         else:

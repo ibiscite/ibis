@@ -76,6 +76,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let panel = CitationWindow(store: store, chooseLibrary: { [weak self] missing in
             self?.chooseLibrary(missing: missing, fromPicker: true)
         }, defaults: OwnPreferences.store)
+        panel.openReader = { [weak self] request in self?.showPreview(request, fromPicker: true) }
         panel.openSettings = { [weak self] in self?.showSettings() }
         panel.openHome = { [weak self] references in self?.showHome(references: references) }
         store.didDeliver = { [weak self] in
@@ -223,6 +224,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             guard let self, store.practiceDestination != nil else { return }
             panel.dismiss()
         }
+        store.practiceProgress = { [weak window] in window?.practiceProgress($0) }
         store.practiceCompleted = { [weak self, weak window] citation, items in
             // Queue the citation before returning focus can cancel practice.
             if let window, window.window?.isVisible == true { window.completePractice(citation, items) }
@@ -687,10 +689,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             connectedPicker: fromPicker ? store.previewConnection : { false })
         reader.citeAdded = { [weak self, weak reader] next in
             guard let self else { return }
+            guard panel.isVisible else { return }
             if next == .deliver { previewWindows.values.first { $0.reader === reader }?.close() }
+            panel.makeKeyAndOrderFront(nil)
             panel.focusSearch()
         }
         if fromPicker {
+            panel.companion = reader
             reader.pickerUpdates = store.$scene.map { $0?.number }.removeDuplicates().dropFirst()
                 .sink { [weak reader] _ in reader?.refreshCitation() }
         }
@@ -706,6 +711,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 $0.key != identifier && $0.value.reader.document?.matches(document) == true
             })?.value {
                 existing.reuse(from: preview, fromPicker: fromPicker)
+                if fromPicker { self.panel.companion = existing.reader }
             }
             self.recordPreview(key, document: document)
         }

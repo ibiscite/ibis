@@ -28,6 +28,7 @@ pub(in crate::picker) enum Edit {
     /// Each at its place, in order.
     Insert(Vec<(usize, Item)>),
     Take(Vec<u64>),
+    Replace(Vec<u64>, Box<Edit>),
     Order {
         order: Vec<u64>,
         keep: bool,
@@ -48,6 +49,7 @@ impl Edit {
                 names.retain(|name| !gone.contains(name));
                 !names.is_empty()
             }
+            Self::Replace(names, _) => !names.iter().any(|id| gone.contains(id)),
             Self::Order { .. } | Self::Style(_) => true,
         }
     }
@@ -70,6 +72,14 @@ impl Draft {
     /// Make the edit and give the one that takes it back. None when it changes nothing.
     pub fn apply(&mut self, edit: Edit) -> Option<Edit> {
         Some(match edit {
+            Edit::Replace(names, insert) => {
+                let before = self.apply(Edit::Take(names))?;
+                let Some(Edit::Take(added)) = self.apply(*insert) else {
+                    self.apply(before);
+                    return None;
+                };
+                Edit::Replace(added, Box::new(before))
+            }
             Edit::Insert(items) => {
                 let names = items.iter().map(|(_, item)| item.occurrence).collect::<Vec<_>>();
                 for (at, item) in items {

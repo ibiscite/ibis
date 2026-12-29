@@ -22,17 +22,6 @@ public sealed partial record HomeLibraryQuery
 
 // The contract types are generated in EngineContract.g.cs. The engine owns
 // ordering, highlighting and citation text, including the opaque ItemRef.
-public sealed partial record PickerScreen
-{
-    internal PickerAction Action(PickerActionId id) => Actions.First(action => action.Id == id);
-}
-
-public sealed partial record PickerState
-{
-    public PickerRow[] Rows => Screen.Sections.SelectMany(section => section.Rows).ToArray();
-    internal IEnumerable<PickerRow> References => Rows.Where(row => row.IsReference);
-}
-
 public sealed partial record PickerRow
 {
     internal bool IsReference => Command is null && Citation is null;
@@ -113,10 +102,6 @@ internal sealed class DesktopQuotes
 // peer authentication and the build handshake in Rust on both pipe and socket.
 internal sealed class PickerEngine : IDisposable
 {
-    /// <summary>The receipt for a paste held for Word: nothing was written yet, and the citation goes in as a live
-    /// field after delivery.</summary>
-    internal const uint WordHeld = uint.MaxValue;
-
     private static readonly object Gate = new();
     private static Relay? shared;
     private readonly Relay relay;
@@ -133,8 +118,6 @@ internal sealed class PickerEngine : IDisposable
     private readonly Dictionary<ulong, TaskCompletionSource<PreviewWireReply>> previewJobs = [];
     private IOException? changeFailure;
     internal event Action<Event>? Changed;
-    private readonly string program;
-    private readonly bool useDaemon;
 
     internal Task<PreviewWireReply> PreviewCompletion(ulong job)
     {
@@ -183,14 +166,11 @@ internal sealed class PickerEngine : IDisposable
     internal event Action<string>? DocumentSaved;
     internal Language InterfaceLanguage { get; }
     private int nextId;
-    private Language language = Language.EnUS;
     private bool greeted;
 
     public PickerEngine(string program, bool useDaemon, Language interfaceLanguage = Language.EnUS)
     {
         InterfaceLanguage = interfaceLanguage;
-        this.program = program;
-        this.useDaemon = useDaemon;
         lock (Gate)
         {
             relay = useDaemon ? shared ??= new Relay(program, true) : new Relay(program, false);
@@ -214,7 +194,7 @@ internal sealed class PickerEngine : IDisposable
         private readonly Dictionary<long, PickerEngine> clients = [];
         private long nextChannel;
         private sealed record Packet(long Id, byte[] Body, TaskCompletionSource? Flushed);
-        private readonly Channel<Packet> writes = Channel.CreateBounded<Packet>(64);
+        private readonly Channel<Packet> writes = Channel.CreateBounded<Packet>(256);
 
         internal Relay(string program, bool app)
         {
@@ -367,10 +347,9 @@ internal sealed class PickerEngine : IDisposable
         string? editor = null, PickerPresentation? presentation = null, PickerHistoryDocument? historyDocument = null,
         string? writerToken = null)
     {
-        this.language = language;
         return this.LibraryOpenAsync(new PickerOpenRequest(Language: language, App: app, AppRun: editor is null ? AppRun : null, Editor: editor, File: file, Identity: identity,
             HistoryDocument: editor is null ? historyDocument : null, WriterToken: editor is null ? writerToken : null, Presentation: presentation,
-            Reload: reload, Resume: resume, RowsFirst: true, Site: site, Summoned: summoned), cancellation);
+            Reload: reload, Resume: editor is null && resume, Site: site, Summoned: summoned), cancellation);
     }
 
     private volatile bool desktopSubscribed;
@@ -436,210 +415,6 @@ internal sealed class PickerEngine : IDisposable
         }
     }
 
-    /// <summary>
-    /// Ask the engine for the citation, let the shell write it (<paramref name="write"/> returns a receipt, 0 on
-    /// failure or null for cancellation), and run a granted paste before the acknowledgement: the engine and the relay hold the
-    /// delivery until then. Return the engine's receipt for a native delivery.
-    /// </summary>
-    /// <remarks>Held frees the RPC turn while the relay keeps the restart fence until the receipt.</remarks>
-    public async Task<DeliveryReceipt?> DeliverAsync(PickerDelivery press, CopyReason? refusal,
-        Func<PickerDeliverResult, bool> current,
-        Func<PickerDeliverResult, CancellationToken, Task<uint?>> write,
-        Func<uint, Task<DeliveryEffect>> pasteWritten, Func<uint, bool> copyCurrent, CancellationToken cancellation,
-        Func<PickerDeliverResult, CancellationToken, Task<WordInsertion?>>? wordHeld = null, long? started = null)
-    {
-        started ??= TimingStart();
-        await GreetAsync(cancellation);
-        var request = new PickerDeliverRequest(ContentHash: press.ContentHash, Delivery: Guid.NewGuid().ToString("N"),
-            Intent: press.Intent, Refusal: refusal, Ticket: press.Ticket);
-        var lookup = new WriteLookup(request.Delivery);
-        uint published = 0;
-        DeliveryReceipt LostCopy() =>
-            DeliveryReceipt.Disconnected(new DeliveryEffectCopied(CopyReason.ClipboardChanged), false)
-                with { Effect = new DeliveryEffectWriteFailed(), KeepDraft = true };
-        DeliveryReceipt DisconnectedReceipt(DeliveryEffect effect, bool held) =>
-            effect is DeliveryEffectCopied && !copyCurrent(published) ? LostCopy() : DeliveryReceipt.Disconnected(effect, held);
-        async Task<DeliveryReceipt?> RecoverAsync()
-        {
-            // Whoever knows the id of a delivery can read its receipt, also on a new relay.
-            try
-            {
-                using var recovery = new PickerEngine(program, useDaemon, language);
-                var reply = await recovery.WriteLookupAsync(lookup, cancellation);
-                return reply.Receipt?.Effect is DeliveryEffectCopied && !copyCurrent(published) ? LostCopy() : reply.Receipt;
-            }
-            catch (Exception error) when (error is IOException or Win32Exception) { return null; }
-        }
-        DeliveryEffect effect = new DeliveryEffectWriteFailed();
-        bool held = false;
-        long heldAt = 0;
-        long? effectAt = null;
-        async Task<PickerDeliverResult> GrantAsync(CancellationToken token)
-        {
-            var result = await ExchangeAsync(EngineMethods.PickerDeliver, request, token);
-            if (result.AuthorizeSend == true && current(result))
-            {
-                Task<JsonElement> response;
-                int turn;
-                lock (Gate)
-                {
-                    token.ThrowIfCancellationRequested();
-                    turn = nextId;
-                    response = Expect(turn, EngineMethods.PickerDeliver.Name);
-                    relay.Send(channel, JsonSerializer.SerializeToUtf8Bytes(DeliveryAck.Held, EngineContractJson.Default.DeliveryAck));
-                }
-                result = Read(ReplyResult(await response.WaitAsync(token), turn), EngineMethods.PickerDeliver.Reply)
-                    ?? throw InvalidResponse("empty-result");
-            }
-            Timing("return-to-grant", started, result.Word is not null);
-            bool pasting = result.Plan.Action == DeliveryAction.Paste;
-            uint receipt = 0;
-            token.ThrowIfCancellationRequested();
-            if (result.AuthorizeSend == true || !current(result))
-                effect = new DeliveryEffectStopped();
-            else if ((!pasting || (refusal is null && press.Intent is DeliveryIntentReturn { Shown: DeliveryAction.Paste }
-                    or DeliveryIntentReturnBibliography { Shown: DeliveryAction.Paste })) &&
-                !string.IsNullOrEmpty(result.Text) && !result.Text.Contains('\0'))
-            {
-                if (await write(result, token) is uint written)
-                    receipt = written;
-                else
-                    effect = new DeliveryEffectStopped();
-            }
-
-            held = receipt == WordHeld;
-            if (held && (result.Word is null || result.Editor is not null || wordHeld is null))
-                throw InvalidResponse("word-grant");
-            if (receipt != 0 && !held)
-                effect = pasting ? await pasteWritten(receipt) : new DeliveryEffectCopied();
-            if (result.Editor is null && effect is DeliveryEffectCopied copied)
-            {
-                published = receipt;
-                await Task.Yield();
-                if (copied.Reason == CopyReason.ClipboardChanged || !copyCurrent(receipt))
-                {
-                    receipt = 0;
-                    effect = new DeliveryEffectCopied(CopyReason.ClipboardChanged);
-                }
-            }
-            if (result.DestinationSend is { } destinationSend)
-                effect = new DeliveryEffectDestinationSent(Copied: receipt != 0, Send: destinationSend);
-            if (!held) effectAt = TimingStart();
-            var ack = effect is DeliveryEffectStopped ? DeliveryAck.Stopped :
-                held ? DeliveryAck.Held : receipt == 0 ? DeliveryAck.Declined : DeliveryAck.Written;
-            if (held) heldAt = Stopwatch.GetTimestamp();
-            var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            Task<JsonElement>? confirmation;
-            int id;
-            lock (Gate)
-            {
-                token.ThrowIfCancellationRequested();
-                id = nextId;
-                // Written itself sends the citation to an editor. Recheck after the clipboard wait.
-                if (result.Editor is not null && !current(result))
-                {
-                    effect = new DeliveryEffectStopped();
-                    ack = DeliveryAck.Stopped;
-                }
-                confirmation = result.Editor is null ? null : Expect(id, EngineMethods.PickerDeliver.Name);
-                relay.Send(channel, JsonSerializer.SerializeToUtf8Bytes(ack, EngineContractJson.Default.DeliveryAck), flushed);
-            }
-            // Held must reach the engine before Word may insert a field.
-            if (await Task.WhenAny(flushed.Task, Disconnected).WaitAsync(token) != flushed.Task)
-                throw new IOException(SettingsDeclaration.Text("disconnected"));
-            await flushed.Task;
-            if (confirmation is not null)
-            {
-                if (ReplyResult(await confirmation.WaitAsync(token), id).ValueKind != JsonValueKind.True)
-                    throw new IOException(SettingsDeclaration.Text("editorDeliveryUnconfirmed"));
-            }
-            return result;
-        }
-
-        PickerDeliverResult grant;
-        try
-        {
-            grant = await WithinAsync(EngineMethods.PickerDeliver.DeadlineMs, cancellation, GrantAsync);
-        }
-        catch (IOException) when (held && !cancellation.IsCancellationRequested)
-        {
-            // Without an acknowledgement the held Word insertion never started.
-            return DeliveryReceipt.Disconnected(effect, held);
-        }
-        catch (PickerRequestException error) when (effect is DeliveryEffectStopped && !error.ClosesConnection)
-        {
-            throw;
-        }
-        catch (IOException) when (effect is not DeliveryEffectWriteFailed && !cancellation.IsCancellationRequested)
-        {
-            return await RecoverAsync() ?? DisconnectedReceipt(effect, held);
-        }
-        catch (IOException error) when (!cancellation.IsCancellationRequested &&
-            error is not PickerRequestException { ClosesConnection: false })
-        {
-            // No grant came, but the engine may already have sent the citation into an app.
-            if (await RecoverAsync() is { } recorded)
-                return recorded;
-            throw;
-        }
-        if (grant.Editor is not null)
-            return null;
-
-        try
-        {
-            return await WithinAsync(EngineMethods.PickerDeliveryReceipt.DeadlineMs, cancellation, async token =>
-            {
-                WordInsertion? word = null;
-                if (held)
-                {
-                    effect = new DeliveryEffectUnknown(PasteUncertainty.WordField);
-                    word = await wordHeld!(grant, token);
-                    effect = word switch
-                    {
-                        null => new DeliveryEffectStopped(),
-                        WordInsertionWritten or WordInsertionWrittenWithWarning => new DeliveryEffectWordInserted(),
-                        WordInsertionRefused or WordInsertionDamaged => new DeliveryEffectWriteFailed(),
-                        _ => effect,
-                    };
-                    effectAt = TimingStart();
-                    token.ThrowIfCancellationRequested();
-                }
-                var receipt = await ExchangeAsync(EngineMethods.PickerDeliveryReceipt, new PickerDeliveryReceiptRequest(request.Delivery, effect, word), token);
-                Timing("effect-to-receipt", effectAt, held);
-                if (receipt.Effect is DeliveryEffectCopied && !copyCurrent(published))
-                {
-                    var changed = new DeliveryEffectCopied(CopyReason.ClipboardChanged);
-                    try
-                    {
-                        return await ExchangeAsync(EngineMethods.PickerDeliveryReceipt,
-                            new PickerDeliveryReceiptRequest(request.Delivery, changed, null), token);
-                    }
-                    catch (IOException)
-                    {
-                        return LostCopy();
-                    }
-                }
-                return receipt;
-            }, held ? heldAt : null);
-        }
-        catch (IOException) when (!cancellation.IsCancellationRequested)
-        {
-            return await RecoverAsync() ?? DisconnectedReceipt(effect, held);
-        }
-    }
-
-    private static readonly bool TimingEnabled = Environment.GetEnvironmentVariable("IBIS_PICKER_TIMING") == "1";
-
-    internal static long? TimingStart() => TimingEnabled ? Stopwatch.GetTimestamp() : null;
-
-    internal static void Timing(string phase, long? start, bool word)
-    {
-        if (!TimingEnabled || start is not long timestamp || phase is not ("return-to-grant" or "effect-to-receipt" or "input-to-rows")) return;
-        var lane = word ? "word" : "standard";
-        var elapsed = (long)Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds;
-        Console.Error.WriteLine($$"""{"event":"picker-timing","lane":"{{lane}}","phase":"{{phase}}","ms":{{elapsed}}}""");
-    }
-
     private async Task GreetAsync(CancellationToken cancellation)
     {
         if (greeted || InterfaceLanguage == Language.EnUS)
@@ -657,9 +432,9 @@ internal sealed class PickerEngine : IDisposable
     }
 
     private async Task<T> WithinAsync<T>(int milliseconds, CancellationToken cancellation,
-        Func<CancellationToken, Task<T>> work, long? start = null)
+        Func<CancellationToken, Task<T>> work)
     {
-        long started = start ?? Stopwatch.GetTimestamp();
+        long started = Stopwatch.GetTimestamp();
         var budget = TimeSpan.FromMilliseconds(milliseconds);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         using var abort = deadline.Token.Register(Stop);
@@ -711,9 +486,34 @@ internal sealed class PickerEngine : IDisposable
             ?? throw InvalidResponse("empty-result");
     }
 
+    /// <summary>What was typed or pressed goes out at once, in order, whatever is still being answered. Its own
+    /// deadline starts when the engine has answered what came before it.</summary>
+    internal Task TellAsync<TParams>(EngineMethod<TParams, PickerHeard> method, TParams parameters, CancellationToken cancellation)
+    {
+        Task before;
+        Task<JsonElement> reply;
+        int id;
+        lock (Gate)
+        {
+            before = Task.WhenAll(pending.Values.Select(turn => turn.Reply.Task));
+            id = ++nextId;
+            reply = Expect(id, method.Name);
+            relay.Send(channel, Request(method, id, parameters));
+        }
+        return HeardAsync();
+
+        async Task HeardAsync()
+        {
+            try { await before.WaitAsync(cancellation); }
+            catch (Exception error) when (error is IOException or TaskCanceledException && !cancellation.IsCancellationRequested) { }
+            await WithinAsync(method.DeadlineMs, cancellation, async token =>
+                Read(ReplyResult(await reply.WaitAsync(token), id), method.Reply) ?? throw InvalidResponse("empty-result"));
+        }
+    }
+
     private Task<JsonElement> Expect(int id, string method)
     {
-        if (closed || pending.Count >= 2) throw InvalidResponse("channel-closed");
+        if (closed || pending.Count >= 256) throw InvalidResponse("channel-closed");
         var completion = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         pending.Add(id, new(method, completion));
         return completion.Task;
@@ -827,7 +627,7 @@ internal sealed class PickerEngine : IDisposable
             case EventJob update:
                 home?.Writer.TryWrite(update.Job);
                 break;
-            case EventPeek or EventSuggestion or EventPreview or EventPicker:
+            case EventScene or EventTask or EventPreview:
                 PublishChange(change);
                 break;
         }

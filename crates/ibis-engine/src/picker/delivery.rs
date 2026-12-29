@@ -653,6 +653,34 @@ pub(super) fn resolve_write(
     Ok(WriteResolution { outcome, receipt })
 }
 
+/// Return and drag share the same project grant. Read outside the settings
+/// lease, then check the project and the file again before releasing content.
+pub(super) fn checked_project(
+    additions: &crate::additions::Additions,
+    writing: Option<&settings::writings::Writing>,
+    citation: Option<&crate::service::PreparedCitation>,
+) -> Result<Option<crate::ProjectRead>, SessionError> {
+    let project = if let Some(citation) = citation.filter(|c| c.uses_citation_keys())
+        && let Some(path) = writing.and_then(|w| w.bibliography.as_deref())
+    {
+        let read = additions.current(path);
+        if !citation.project_evidence(&read, |_, _| {}).can_copy() {
+            return Err(ibis_core::contract::CitationError::ConflictingKey.into());
+        }
+        if !read.current_complete() {
+            return Err(ErrorCode::SourceUnavailable.into());
+        }
+        Some(read)
+    } else {
+        None
+    };
+    Ok(project)
+}
+
+pub(super) fn same_project(writing: Option<&settings::writings::Writing>, saved: Option<&settings::Settings>) -> bool {
+    writing.is_none_or(|opened| saved.and_then(|s| settings::writings::find(s, &opened.name).ok()) == Some(opened))
+}
+
 /// The transport holds this turn through the acknowledgement. The leases
 /// order format, library publication, and app policy with the native effect.
 /// Check the project's file before the grant. [`crate::additions`] appends
@@ -703,29 +731,12 @@ pub(super) fn deliver(
     // live fields and can only edit its document, never a project file.
     let sidebar = context.word_pane && context.destination.is_none();
     let writing = context.project.filter(|_| !sidebar);
-    // A changed file takes a fresh read. Keep that wait outside the
-    // settings lease so even a change during the read invalidates the offer.
-    let project = if let Some(citation) = citation.filter(|c| c.uses_citation_keys())
-        && let Some(path) = writing.and_then(|w| w.bibliography.as_deref())
-    {
-        let read = context.additions.current(path);
-        if !citation.project_evidence(&read, |_, _| {}).can_copy() {
-            return Err(ibis_core::contract::CitationError::ConflictingKey.into());
-        }
-        if !read.current_complete() {
-            return Err(ErrorCode::SourceUnavailable.into());
-        }
-        Some(read)
-    } else {
-        None
-    };
+    let project = checked_project(context.additions, writing, citation)?;
     settings::with_delivery_settings(settings_path, |saved| {
         if !format_is_current(saved) {
             return Err(SessionError::SnapshotChanged);
         }
-        if let Some(opened) = writing
-            && saved.and_then(|s| settings::writings::find(s, &opened.name).ok()) != Some(opened)
-        {
+        if !same_project(writing, saved) {
             return Err(SessionError::SnapshotChanged);
         }
         let _publication = engine.lock_picker_delivery(&items)?;
@@ -746,7 +757,7 @@ pub(super) fn deliver(
         let writer_copy = match context.writer_binding {
             WriterBinding::Ordinary => false,
             WriterBinding::Unverified => true,
-            WriterBinding::Verified(_) => !context.promised_editable || request.intent.bibliography(),
+            WriterBinding::Verified { .. } => !context.promised_editable || request.intent.bibliography(),
         };
         let (copy, reason) = match request.intent {
             _ if context.editor.is_some() || context.word_pane => (true, None),
@@ -816,11 +827,17 @@ pub(super) fn deliver(
                     inserts_in_writer(app, saved.and_then(|settings| settings.portable.paste))
                 }));
         let action = if inserts { DeliveryAction::Paste } else { plan.action };
+        if context.corrected.is_some() && (!word_fields || action != DeliveryAction::Paste) {
+            return Err(EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NotTaken).into());
+        }
         let route = if citation.is_some() {
             context.write_plan(action, request.intent, word_fields)
         } else {
             Write::Clipboard
         };
+        if route == Write::Writer && context.corrected.is_some() && context.writer_binding.token().is_none() {
+            return Err(EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NotTaken).into());
+        }
         let word = (bibliography.is_none() && matches!(route, Write::Word | Write::Pane { fields: true }))
             .then(|| {
                 let mut word = citation?.word_citation()?;
@@ -1456,8 +1473,20 @@ mod tests {
     fn a_changed_citation_goes_into_its_document_or_nowhere() {
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
-        std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
-        for (serial, shown) in [DeliveryAction::Paste, DeliveryAction::Copy].into_iter().enumerate() {
+        std::fs::write(&settings_path, r#"{"paste":true,"word_fields":true}"#).unwrap();
+        let app = AppId::named("soffice.exe", System::Windows);
+        let opened = WriterBinding::Verified {
+            token: "a".repeat(32),
+            correction: None,
+        };
+        for (serial, (shown, binding)) in [
+            (DeliveryAction::Paste, &opened),
+            (DeliveryAction::Copy, &opened),
+            (DeliveryAction::Paste, &WriterBinding::Ordinary),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let (preview, _draft) = tests::reviewed(&engine, "apa");
             let request = PickerDeliverRequest {
                 ticket: preview.ticket,
@@ -1467,6 +1496,11 @@ mod tests {
                 delivery: serial.to_string().repeat(32).try_into().unwrap(),
             };
             let context = Context {
+                system: app.system,
+                destination: Some((&app, None)),
+                refusal: Some(CopyReason::PasteUnavailable),
+                promised_editable: true,
+                writer_binding: binding,
                 // The document does not take it.
                 corrected: Some(&|_| None),
                 ..Context::default()
@@ -1482,9 +1516,13 @@ mod tests {
             ));
             let write = crate::delivered::Deliveries::beside(&settings_path)
                 .lookup(&lookup)
-                .unwrap()
                 .unwrap();
-            assert_eq!(write.effect, Some(DeliveryEffect::Stopped {}));
+            if shown == DeliveryAction::Paste && binding.token().is_some() {
+                assert_eq!(write.unwrap().effect, Some(DeliveryEffect::Stopped {}));
+            } else {
+                // A copy or an unbound replacement is refused before claiming a write.
+                assert!(write.is_none());
+            }
         }
     }
 

@@ -956,9 +956,27 @@ pub enum WordRefusal {
     Failed,
 }
 
+/// Captured before the opening. A refusal cannot become a fresh insertion.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum PickerDocument {
+    Word {
+        style: Option<String>,
+        citation: Option<String>,
+    },
+    Text {
+        before: String,
+        after: String,
+        selected: Option<String>,
+    },
+    Unavailable {},
+}
+
 #[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerPresentation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document: Option<PickerDocument>,
     /// A file URL from the focused window on a native shortcut. Consumed
     /// only at opening, for a choice remembered with citation history.
     #[serde(skip_serializing_if = "Option::is_none")]

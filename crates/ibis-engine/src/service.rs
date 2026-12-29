@@ -37,7 +37,7 @@ mod prepared;
 mod receipt;
 mod search_content;
 pub use prepared::{CitationCommitError, PreparedCitation};
-pub(crate) use search_content::{observe_library, pdf_search_changed};
+pub(crate) use search_content::{PassageRequest, observe_library, pdf_search_changed};
 pub(crate) mod accounts;
 pub(crate) mod answers;
 pub use answers::MethodSchema;

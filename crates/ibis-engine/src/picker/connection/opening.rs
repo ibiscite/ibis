@@ -6,6 +6,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Opening {
     pub(super) language: Language,
+    pub(super) same_document: bool,
     pub(super) presentation: Option<PickerPresentation>,
     pub(super) reload: bool,
     pub(super) restore: bool,
@@ -38,15 +39,6 @@ impl<'a> Connection<'a> {
                 Some(Opened::Ready { library, references })
             }
         }
-    }
-
-    pub(super) fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
-        // Writer asks for its citations in the picker itself, never in a pane or for an editor.
-        let pane = request.presentation.as_ref().is_some_and(|shown| shown.word_pane);
-        let asked = (request.writer_token.is_none() && request.editor.is_none() && !pane && !self.memory_only_draft)
-            .then(crate::libreoffice::asked)
-            .flatten();
-        self.open_on(request, asked)
     }
 
     pub(super) fn opening_paste_refusal(&self, enabled: bool) -> Option<CopyReason> {

@@ -393,6 +393,14 @@ impl Additions {
         self.0.state.recover_lock().awaiting_confirmation = count;
     }
 
+    /// An external edit can move the project while its old file is being read.
+    /// Once settings are readable again, ask before writing to the new file.
+    pub(crate) fn settings_changed(&self) {
+        if !self.0.rows.recover_lock().is_empty() {
+            self.0.refresh();
+        }
+    }
+
     pub fn listen(&self, desktop: &Arc<Subscription>, language: Language) {
         let loaded = settings::load(&self.0.settings);
         let _ = self.0.change(false, |rows| {

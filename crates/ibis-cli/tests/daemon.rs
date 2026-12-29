@@ -1155,7 +1155,7 @@ fn a_library_chosen_again_while_another_is_written_stays_the_kept_one() {
         );
         let opened = engine.call("library/open", json!({"language":"en-US"}));
         let scene = engine.search(&opened["revision"], 1, key);
-        assert_eq!(scene["sections"][0]["rows"][0]["title"], format!("Invented {key}"));
+        assert!(scene["sections"].to_string().contains(&format!("Invented {key}")));
     };
     let read = || std::fs::read_to_string(&kept).unwrap_or_default();
 

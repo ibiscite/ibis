@@ -545,14 +545,21 @@ impl Owner {
     /// Without a watcher the files are looked at every few seconds, so switching the citation
     /// history off outside Ibis still clears it.
     pub fn watch(&self, edited: impl Fn(u64, Loaded) + Send + Sync + 'static) -> Option<Watching> {
-        self.watch_with(edited, |folder, relevant, signal| {
-            use notify::Watcher;
-            let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                signal_edit(event, &relevant, &signal);
-            })?;
-            watcher.watch(folder, notify::RecursiveMode::NonRecursive)?;
-            Ok(watcher)
-        })
+        let additions = self.additions.clone();
+        self.watch_with(
+            move |receipt, loaded| {
+                edited(receipt, loaded);
+                additions.settings_changed();
+            },
+            |folder, relevant, signal| {
+                use notify::Watcher;
+                let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                    signal_edit(event, &relevant, &signal);
+                })?;
+                watcher.watch(folder, notify::RecursiveMode::NonRecursive)?;
+                Ok(watcher)
+            },
+        )
     }
     fn watch_with(
         &self,

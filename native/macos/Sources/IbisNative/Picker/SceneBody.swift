@@ -8,6 +8,7 @@ struct SceneBody: View {
         Group {
             if let scene = driver.scene {
                 VStack(alignment: .leading, spacing: 10) {
+                    if let hint = scene.hint { Text(verbatim: hint).foregroundStyle(.secondary).lineLimit(3) }
                     ForEach(scene.says, id: \.id) { notice in
                         HStack {
                             Text(verbatim: notice.text)
@@ -93,14 +94,16 @@ struct SceneBody: View {
             if let toggle = place?.toggle { button(toggle, in: scene, on: .row(row: index)) }
         }.padding(8).background(scene.marked == index ? Color.accentColor.opacity(0.16) : .clear,
                                 in: RoundedRectangle(cornerRadius: 8))
+            .onDrag { driver.citationDrag(scene, row: index) }
             .contextMenu { buttons(place?.groups.flatMap(\.buttons) ?? [], in: scene, on: .row(row: index)) }
     }
 
     private func shelf(_ line: PickerCitationLine, in scene: PickerScene) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let replaces = line.replaces { Text(verbatim: replaces).foregroundStyle(.secondary) }
             if let tree = line.display {
-                Text(CitationText.styled(tree, fallback: line.text ?? "", scale: scale))
-            } else if let text = line.text { Text(verbatim: text).textSelection(.enabled) }
+                Text(CitationText.styled(tree, fallback: line.text ?? "", scale: scale)).onDrag { driver.citationDrag(scene) }
+            } else if let text = line.text { Text(verbatim: text).textSelection(.enabled).onDrag { driver.citationDrag(scene) } }
             if let page = line.addPage { button(page.button, in: scene) }
             if let loss = line.leftOut { Text(verbatim: loss).foregroundStyle(.secondary) }
             ScrollView {

@@ -26,7 +26,6 @@ public sealed partial class WelcomeWindow : Window
     private Style Look(string key) => (Style)Layout.Resources[key];
     private readonly WelcomeSession session;
     private readonly Action enableShortcut;
-    private readonly Action tryPractice;
     private readonly Action<SettingsRows, SettingsChangeRequest> submit;
     private readonly SemaphoreSlim turns = new(1);
     private readonly CancellationTokenSource closing = new();
@@ -45,13 +44,12 @@ public sealed partial class WelcomeWindow : Window
     private WelcomeState State { get; set; } = null!;
     private OnboardingPlace Place => Words.Places.First(p => p.Id == State.Place);
     private OnboardingMoment Moment => Words.Moments.First(m => m.Id == State.Moment);
+    internal Action<PickerPracticeOpenRequest>? Practice { get; set; }
     internal bool WaitingForShortcut => !navigating && session.State is { Instruction: PracticeProgress.Opened } && !Rows.Recording;
-    internal PickerPracticeOpenRequest Practice => new(SettingsDeclaration.Language, State.Output,
-        Moment.Instructions.FirstOrDefault(i => i.Event == PracticeProgress.Typed)?.Key);
 
     internal WelcomeWindow(WelcomeSession session, bool firstRun,
         Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, SettingsLibrarySourceId> chooseFile,
-        Action reloadLibrary, OpeningShortcutHost opening, Action enableShortcut, Action tryPractice)
+        Action reloadLibrary, OpeningShortcutHost opening, Action enableShortcut)
     {
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
@@ -60,7 +58,6 @@ public sealed partial class WelcomeWindow : Window
         this.firstRun = firstRun;
         this.submit = submit;
         this.enableShortcut = enableShortcut;
-        this.tryPractice = tryPractice;
         Setup.Resources["SettingsCardWrapThreshold"] = LayoutTokens.WelcomeWidth / 2 * system.TextScaleFactor;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening)
         {
@@ -87,7 +84,7 @@ public sealed partial class WelcomeWindow : Window
 
     private async void Step(WelcomeAction action, bool fromPicker = false)
     {
-        if (Rows.IsClosed || saving || (!fromPicker && navigating))
+        if (Rows.IsClosed || saving || (!fromPicker && (navigating || !Content.IsHitTestVisible)))
             return;
         if (!fromPicker)
             navigating = true;
@@ -132,7 +129,8 @@ public sealed partial class WelcomeWindow : Window
         switch (reply.Effect)
         {
             case WelcomeEffect.Practice:
-                tryPractice();
+                Practice?.Invoke(new(SettingsDeclaration.Language, Output: State.Output,
+                    Words: Moment.Instructions.FirstOrDefault(i => i.Event == PracticeProgress.Typed)?.Key));
                 return;
             case WelcomeEffect.Finish:
                 saving = true;
@@ -356,6 +354,11 @@ public sealed partial class WelcomeWindow : Window
 
     private void WelcomeKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        if (!Content.IsHitTestVisible)
+        {
+            args.Handled = true;
+            return;
+        }
         if (Rows.LibraryMenuOpen || Rows.DialogOpen || Rows.Recording || Styles.IsDropDownOpen)
             return;
         if (args.Key == VirtualKey.Escape)

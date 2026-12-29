@@ -37,6 +37,8 @@ use std::sync::Arc;
 const SCREENS: usize = 64;
 
 pub(crate) struct Session {
+    pub(super) correction: Option<super::correction::Correction>,
+    pub(super) refused: Option<&'static str>,
     pub(in crate::picker) paper: Option<(ItemRef, ibis_core::contract::picker::PickerPeek)>,
     pub(in crate::picker) why: Option<String>,
     fact: Option<known::Fact>,
@@ -49,6 +51,8 @@ pub(crate) struct Session {
     pub opening: u64,
     language: Language,
     pub(super) person: Person,
+    parked: Option<Person>,
+    single: Option<u64>,
     pub(super) known: Known,
     screens: VecDeque<Shown>,
     next_screen: u64,
@@ -88,6 +92,7 @@ struct Held {
 }
 
 pub(super) enum Input {
+    Drag,
     Reader,
     /// The search field, and the app's number for this typing.
     Typed {
@@ -121,6 +126,8 @@ pub(super) enum Input {
 pub(super) enum Press {
     RetrySave,
     Repeat(u64),
+    Replace(u64),
+    Read(usize),
     Paper(ItemRef, ibis_core::contract::Fingerprint),
     Fact(known::Fact),
     Selection(String),
@@ -149,7 +156,6 @@ pub(super) enum Press {
     KeepOrder(bool),
     Style(Option<String>),
     /// The record behind a reference is another one now, and is meant.
-    AcceptChanged(u64),
     Undo,
     Redo,
     Sort(PickerSort),
@@ -179,6 +185,12 @@ pub(super) enum Press {
 
 /// What the caller does.
 pub(super) enum Out {
+    Read(
+        ItemRef,
+        ibis_core::contract::Fingerprint,
+        Option<String>,
+        Option<String>,
+    ),
     Paper(ItemRef, ibis_core::contract::Fingerprint),
     Stage(known::Fact, ItemRef, ibis_core::contract::Fingerprint),
     SaveEntry(known::Entry, Option<ibis_core::contract::Fingerprint>),
@@ -204,6 +216,10 @@ impl Session {
         Self {
             opening,
             language,
+            correction: None,
+            parked: None,
+            single: None,
+            refused: None,
             person: Person::default(),
             known: Known::new(recent),
             screens: VecDeque::new(),
@@ -256,13 +272,51 @@ impl Session {
         draft
     }
 
-    pub(in crate::picker) fn resume(&mut self, earlier: &mut Self) {
+    pub(in crate::picker) fn resume(&mut self, earlier: &mut Self, reload: bool) {
+        if reload && earlier.correction.is_some() {
+            self.correction = earlier.correction.take();
+            self.parked = earlier.parked.take();
+            self.single = earlier.single;
+            self.refused = earlier.refused;
+            self.fixed_style = true;
+            self.known.front.correcting = true;
+            self.known.front.format = earlier.known.front.format.take();
+        } else if earlier.correction.is_some() {
+            self.person = earlier.parked.take().unwrap_or_default();
+            self.person.field.restart();
+            return;
+        }
         self.person = std::mem::take(&mut earlier.person);
         self.person.field.restart();
         self.unsaved = earlier.unsaved;
         self.last_order = earlier.last_order;
         self.delivery = std::mem::take(&mut earlier.delivery);
         self.known.spent = earlier.known.spent;
+    }
+
+    pub(super) fn accepts_document(&self, scene: u64) -> bool {
+        self.screens.iter().any(|s| s.number == scene)
+            && self.correction.is_none()
+            && self.refused.is_none()
+            && self.sent().is_none()
+            && self.unknown().is_none()
+    }
+
+    /// Keep a warm citation separate from a correction. Only typing in this opening can join it.
+    pub(super) fn restore_correction(&mut self, draft: PickerDraft) {
+        let mut earlier = std::mem::take(&mut self.person);
+        if earlier.field.number() != 0 {
+            self.person.field = std::mem::take(&mut earlier.field);
+        }
+        self.parked = Some(earlier);
+        self.person.draft.restore(draft);
+        if let [one] = self.person.draft.items.as_slice() {
+            self.single = Some(one.occurrence);
+        }
+        self.known.front.correcting = true;
+        self.held = None;
+        self.panel = None;
+        self.menu = None;
     }
 
     pub(super) fn step(&mut self, input: Input) -> Vec<Out> {
@@ -309,6 +363,7 @@ impl Session {
                     self.choose_first();
                 }
             }
+            Input::Drag => (),
             Input::Reader => self.add_reader(&mut out),
             Input::Library(library) => {
                 self.paper = None;
@@ -493,6 +548,33 @@ impl Session {
             return;
         }
         match press {
+            Press::Replace(id) => {
+                if self.correction.is_none()
+                    || screen.spent != self.known.spent
+                    || self.sent().is_some()
+                    || !screen
+                        .offer
+                        .as_ref()
+                        .is_some_and(|offer| self.stands(&Press::Add, offer))
+                {
+                    return;
+                }
+                let Some(at) = self.person.draft.items.iter().position(|item| item.occurrence == id) else {
+                    return;
+                };
+                let mut typed = self.citation().into_iter().filter(|c| c.occurrence().is_none());
+                let (Some(mut new), None) = (typed.next(), typed.next()) else {
+                    return;
+                };
+                new.replacing(self.person.draft.items[at].kept.details.clone());
+                let item = Item {
+                    occurrence: self.person.draft.next_occurrence(),
+                    kept: KeptItem::new(&new.row, &new.details, false),
+                    row: Some(new.row),
+                };
+                self.edit(Edit::Replace(vec![id], Box::new(Edit::Insert(vec![(at, item)]))), out);
+                self.clear_search(out);
+            }
             Press::Repeat(id) => {
                 if screen.added.contains(&id)
                     && screen.offer.as_ref().is_some_and(|o| self.stands(&Press::Add, o))
@@ -503,6 +585,38 @@ impl Session {
                     item.kept.page_proposed = false;
                     self.edit(Edit::Insert(vec![(self.person.draft.items.len(), item)]), out);
                 }
+            }
+            Press::Read(at) => {
+                if screen.typing != self.person.field.number()
+                    || self.known.front.pane
+                    || self.known.front.editor.is_some()
+                {
+                    return;
+                }
+                let Some(pick) = screen.picks.get(at) else { return };
+                let Some(rows) = self.known.rows_now(&self.person) else {
+                    return;
+                };
+                if !rows
+                    .picks
+                    .iter()
+                    .any(|p| view::Work::of(&p.row) == view::Work::of(&pick.row))
+                {
+                    return;
+                }
+                let cites = self.citation();
+                let mut matches = cites.iter().filter(|c| c.row.id == pick.row.id);
+                let printed = match (matches.next(), matches.next()) {
+                    (Some(c), None) => c
+                        .details
+                        .locator
+                        .as_ref()
+                        .filter(|l| l.term == ibis_core::contract::LocatorTerm::Page)
+                        .map(|l| l.value.clone()),
+                    _ => None,
+                };
+                let words = (printed.is_none() && pick.row.sentence.is_some()).then(|| screen.words.clone());
+                out.push(Out::Read(pick.row.id.clone(), pick.row.cite.clone(), printed, words));
             }
             Press::Paper(item, cite) => out.push(Out::Paper(item, cite)),
             Press::Fact(fact) => {
@@ -654,8 +768,9 @@ impl Session {
             Press::AcceptRecord(id, print) => {
                 if let Some(Standing::Changed(row)) = self.known.standing_of(id)
                     && row.cite == print
+                    && self.person.draft.accept(id, &row.clone())
                 {
-                    self.press(screen, Press::AcceptChanged(id), out);
+                    self.save(out);
                 }
             }
             Press::Escape => {
@@ -774,13 +889,6 @@ impl Session {
                     self.edit(Edit::Style(style), out)
                 }
             }
-            Press::AcceptChanged(occurrence) => {
-                if let Some(Standing::Changed(row)) = self.known.standing_of(occurrence)
-                    && self.person.draft.accept(occurrence, &row.clone())
-                {
-                    self.save(out);
-                }
-            }
             Press::Undo => {
                 if let Some(edit) = self.person.undo.pop()
                     && let Some(back) = self.person.draft.apply(edit)
@@ -834,7 +942,12 @@ impl Session {
         }
         if !new.is_empty() {
             let at = self.person.draft.items.len();
-            self.edit(Edit::Insert(new.into_iter().map(|item| (at, item)).collect()), out);
+            let insert = Edit::Insert(new.into_iter().map(|item| (at, item)).collect());
+            let edit = match self.single {
+                Some(id) if self.person.draft.order() == [id] => Edit::Replace(vec![id], Box::new(insert)),
+                _ => insert,
+            };
+            self.edit(edit, out);
         } else if changed {
             self.save(out);
         }

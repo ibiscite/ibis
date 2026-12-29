@@ -35,21 +35,19 @@ mod tests {
     #[test]
     fn the_word_pane_reads_only_what_the_picker_sends() {
         let schema = serde_json::to_value(schemars::schema_for!(PickerScene)).unwrap();
-        let fields = |of: &serde_json::Value| of["properties"].as_object().unwrap().clone();
+        let sent = schema["properties"].as_object().unwrap();
         let page = concat!(
             include_str!("../../../../plugins/word/taskpane.mjs"),
             include_str!("../../../../plugins/word/session.mjs")
         );
-        for (name, sent, least) in [("scene", fields(&schema), 4)] {
-            let chains = page.split(|char: char| !(char.is_alphanumeric() || "_.?".contains(char)));
-            let read: std::collections::BTreeSet<_> = chains
-                .flat_map(|chain| chain.split('.').zip(chain.split('.').skip(1)))
-                .filter(|(object, _)| object.trim_end_matches('?') == name)
-                .map(|(_, field)| field.trim_end_matches('?'))
-                .collect();
-            assert!(read.len() >= least, "{name}: {read:?}");
-            let gone: Vec<_> = read.into_iter().filter(|field| !sent.contains_key(*field)).collect();
-            assert_eq!(gone, Vec::<&str>::new(), "the pane reads these from {name}");
-        }
+        let chains = page.split(|char: char| !(char.is_alphanumeric() || "_.?".contains(char)));
+        let read: std::collections::BTreeSet<_> = chains
+            .flat_map(|chain| chain.split('.').zip(chain.split('.').skip(1)))
+            .filter(|(object, _)| object.trim_end_matches('?') == "scene")
+            .map(|(_, field)| field.trim_end_matches('?'))
+            .collect();
+        assert!(read.len() >= 4, "scene: {read:?}");
+        let gone: Vec<_> = read.into_iter().filter(|field| !sent.contains_key(*field)).collect();
+        assert_eq!(gone, Vec::<&str>::new(), "the pane reads these from scene");
     }
 }

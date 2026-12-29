@@ -166,11 +166,11 @@ impl Picker {
                 }
                 self.delivery.available()
             }
+            PickerTask::Drag { provider, content } => self.start_drag(provider, content),
             PickerTask::Permission { .. }
             | PickerTask::Capture { .. }
             | PickerTask::CheckDocument {}
-            | PickerTask::Chosen { .. }
-            | PickerTask::Drag { .. } => false,
+            | PickerTask::Chosen { .. } => false,
         };
         if ok {
             PickerOutcome::Done {}

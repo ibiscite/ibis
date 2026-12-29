@@ -4,6 +4,17 @@ use crate::{Cancellation, Engine};
 use ibis_core::contract::{CitationRequest, EngineError, ErrorCode, Locator, picker::PickerRow, preview::PreviewNext};
 
 impl Session {
+    pub(crate) fn passage(&self, number: u64, id: &ItemRef, words: &str) -> Option<ibis_core::search::Passage> {
+        self.screens
+            .iter()
+            .find(|s| s.number == number && s.words == words)?
+            .picks
+            .iter()
+            .find(|p| &p.row.id == id)?
+            .passage
+            .clone()
+    }
+
     pub(crate) fn check_row(&self, number: u64, id: &ItemRef) -> Result<(), EngineError> {
         self.screens
             .iter()
@@ -18,15 +29,23 @@ impl Session {
         item: &ItemRef,
         locator: Option<Locator>,
     ) -> Result<(PickerRow, PickerDetails), EngineError> {
+        if self.correction.is_some()
+            || self.refused.is_some()
+            || self.sent().is_some()
+            || self.unknown().is_some()
+            || self.known.searching(&self.person, self.language)
+        {
+            return Err(ErrorCode::BadInput.into());
+        }
         let snapshot = engine.snapshot()?;
         let source = snapshot.get(item).ok_or(ErrorCode::NotFound)?;
         let row = crate::picker::row(source, self.language, self.controls.details).ok_or(ErrorCode::NotFound)?;
-        let mut details = self
-            .citation()
-            .into_iter()
-            .find(|c| &c.row.id == item)
-            .map(|c| c.details)
-            .unwrap_or_default();
+        let mut entries = self.citation().into_iter().filter(|c| &c.row.id == item);
+        let first = entries.next();
+        if entries.next().is_some() || first.as_ref().is_some_and(|c| c.row.cite != row.cite) {
+            return Err(ErrorCode::BadInput.into());
+        }
+        let mut details = first.map(|c| c.details).unwrap_or_default();
         details.locator = locator;
         Ok((row, details))
     }
@@ -84,6 +103,11 @@ impl Session {
         let Some((row, details)) = self.reader.take() else {
             return;
         };
+        // Commit the occurrence the reader just reviewed. Otherwise the
+        // typed page would immediately override the page it supplied.
+        if !self.person.field.is_empty() && self.citation().iter().any(|c| c.row.id == row.id) {
+            self.add(out);
+        }
         if let Some(id) = self
             .person
             .draft

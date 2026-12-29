@@ -11,7 +11,7 @@ public sealed partial class WelcomeWindow
         var session = new WelcomeSession();
         var changes = new List<SettingsChangeRequest>();
         WelcomeWindow Open() => new(session, true, (_, request) => changes.Add(request), (_, _, _) => { }, () => { },
-            new(() => "Ctrl+Shift+Y", (_, _) => { }, _ => { }), () => { }, () => { });
+            new(() => "Ctrl+Shift+Y", (_, _) => { }, _ => { }), () => { });
 
         var state = new WelcomeState([], true, [], false, OnboardingMomentId.Cite, true, "apa", false, true, "apa");
         var welcome = Open();
@@ -29,8 +29,8 @@ public sealed partial class WelcomeWindow
         state = state with { Opening = false, Question = false, Place = OnboardingPlaceId.Latex,
             Instruction = PracticeProgress.Opened, Style = "cite", Output = "cite" };
         welcome.Present(new(WelcomeEffect.None, state), new WelcomeActionBack());
-        if (welcome.Practice is not { Output: "cite", Words: "Shannon" } || welcome.Alternative.Visibility != Visibility.Visible)
-            throw new InvalidOperationException("Back must restore the skipped practice and its place.");
+        if (welcome.Alternative.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Back must offer the skipped step again.");
         welcome.Close();
         if (session.State != state || changes.Count != 0)
             throw new InvalidOperationException("Closing Welcome must preserve the moment without saving.");

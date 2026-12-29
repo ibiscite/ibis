@@ -530,11 +530,41 @@ export function mountPane(page, office, word, host, platform) {
     const input = box.control;
     const clear = box.querySelector("fluent-button");
     let scene, pendingInput;
+    const filter = element("input", "picker-filter");
+    filter.type = "search";
+    filter.hidden = true;
+    box.after(filter);
+    filter.addEventListener("input", event => {
+      if (!event.isComposing) void press({touch: "filter", text: filter.value});
+    });
+    filter.addEventListener("keydown", event => {
+      if (event.isComposing || event.keyCode === 229 || scene?.panel?.panel !== "menu") return;
+      if (!["Enter", "Escape", "ArrowDown", "ArrowUp"].includes(event.key)) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (event.key === "Enter") return void click(scene.panel.marked);
+      if (event.key === "Escape") return void click("escape");
+      const enabled = scene.panel.groups.flatMap(group => group.buttons)
+        .filter(id => scene.buttons.some(b => b.id === id && !b.off));
+      const at = enabled.indexOf(scene.panel.marked) + (event.key === "ArrowUp" ? -1 : 1);
+      if (enabled[at]) void press({touch: "mark", id: enabled[at]});
+    });
     const rows = () => scene?.sections.flatMap(section => section.rows) ?? [];
     const press = (what, drawn = scene) => session.press(drawn, what).catch(showError);
     const click = (id, on, drawn = scene) => id && press({touch:"button", id, on}, drawn);
     function draw(next) {
       scene = next;
+      const menu = scene.panel?.panel === "menu";
+      if (menu && filter.hidden) {
+        filter.value = "";
+        filter.hidden = false;
+        filter.setAttribute("aria-label", scene.panel.title);
+        filter.placeholder = scene.panel.title;
+        filter.focus();
+      } else if (!menu && !filter.hidden) {
+        filter.hidden = true;
+        input.focus();
+      }
       if (pendingInput !== undefined) {
         void session.type(pendingInput).catch(showError);
         pendingInput = undefined;
@@ -569,7 +599,7 @@ export function mountPane(page, office, word, host, platform) {
         }
         return group;
       }));
-      list.hidden = !index;
+      list.hidden = menu || !index;
       input.setAttribute("aria-expanded", String(Boolean(index)));
       input.removeAttribute("aria-activedescendant");
       if (scene.marked != null) input.setAttribute("aria-activedescendant",list.id+"-"+scene.marked);
@@ -579,7 +609,12 @@ export function mountPane(page, office, word, host, platform) {
     }
     session.watch({
       draw, write, failed:showError,
-      assign: set => {box.value=set.text;clear.hidden=!set.text;if(set.selected) input.select();},
+      assign: set => {
+        if (composing() || pendingInput !== undefined) return;
+        box.value = set.text;
+        clear.hidden = !set.text;
+        if (set.selected) input.select();
+      },
       choose: works => {
         const row=rows().find(r=>sameItem(r.id,works[0]?.item) && r.cite===works[0].cite);
         if (row && works.length===1) choose?.(row);
@@ -796,11 +831,6 @@ export function mountPane(page, office, word, host, platform) {
     };
     return Object.keys(details).length ? details : null;
   }
-  function clearDetails() {
-    for (const id of ["prefix", "suffix"]) get(id).value = "";
-    citeLocator.set(null);
-    omitAuthor.checked = false;
-  }
   // The engine's citation: what Return cites, and the references added to it.
   const preview = get("preview");
   const notes = get("picker-notes");
@@ -827,17 +857,39 @@ export function mountPane(page, office, word, host, platform) {
       }
       return line;
     }));
+    function action(id) {
+      const spec = scene.buttons.find(b => b.id === id);
+      if (!spec) return;
+      const control = button("subtle", spec.label, () => library.click(id, undefined, scene));
+      control.type = "button";
+      control.disabled = !!spec.off;
+      control.title = spec.off ?? spec.description ?? spec.label;
+      if (id === scene.panel?.marked) control.setAttribute("appearance", "primary");
+      notes.append(control);
+    }
+    if (scene.panel?.panel === "menu") {
+      for (const group of scene.panel.groups) {
+        if (group.label) notes.append(element("div", "section-heading", group.label));
+        group.buttons.forEach(action);
+      }
+      action("escape");
+    } else if (!scene.panel) {
+      scene.footer.filter(id => id !== "add").forEach(action);
+    }
+    notes.hidden = !notes.childElementCount;
     const index=scene.panel?.panel==="details"?scene.panel.reference:null;
     const ref=refs[index];
     if(ref && edited!==ref.id) {
       get("prefix").value=ref.details.prefix??"";
       get("suffix").value=ref.details.suffix??"";
       omitAuthor.checked=ref.details.form==="year-only";
+      citeLocator.label(ref.label);
       citeLocator.set(ref.details.locator ?? {term:ref.locator_kind,value:""});
     }
     edited=ref?.id;
     options.hidden=!ref;
-    more.disabled=!refs.length;
+    get("locator").hidden = !ref;
+    more.disabled = !refs.length || (!!scene.panel && !ref);
     more.setAttribute("aria-expanded",String(!!ref));
     insert.disabled=!scene.main || !!scene.panel;
     addButton.disabled=!scene.buttons.some(b=>b.id==="add"&&!b.off);
