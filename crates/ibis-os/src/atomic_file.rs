@@ -159,6 +159,8 @@ impl AtomicFile {
         if let Some(old) = permissions(&self.path)? {
             #[cfg(unix)]
             let existing = keep_group(file, &old)?;
+            #[cfg(target_os = "linux")]
+            let existing = keep_access_list(&self.path, file, &old, existing)?;
             #[cfg(not(unix))]
             let existing = old.permissions();
             set(file, existing)?;
@@ -892,6 +894,33 @@ fn keep_group(file: &File, old: &fs::Metadata) -> io::Result<Permissions> {
     Ok(Permissions::from_mode(mode & (!0o070 | ((mode & 0o007) << 3))))
 }
 
+/// Give the new file the old one's access list, or none, and say which mode goes
+/// with it. With a list, the mode's group bits are its mask: the most a name on it
+/// may do. Alone they would let the whole group in, so without the list they go.
+#[cfg(target_os = "linux")]
+fn keep_access_list(path: &Path, file: &File, old: &fs::Metadata, mode: Permissions) -> io::Result<Permissions> {
+    use rustix::fs::{XattrFlags, fremovexattr, fsetxattr, lgetxattr};
+    use rustix::io::Errno;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    const LIST: &str = "system.posix_acl_access";
+    let mut list = vec![0; 64 * 1024]; // The most Linux keeps under one name.
+    let kept = match lgetxattr(path, LIST, &mut list) {
+        Ok(size) => {
+            file.metadata()?.gid() == old.gid() && fsetxattr(file, LIST, &list[..size], XattrFlags::empty()).is_ok()
+        }
+        // The folder can have given the new file a list of its own.
+        Err(Errno::NODATA | Errno::OPNOTSUPP) => {
+            matches!(fremovexattr(file, LIST), Ok(()) | Err(Errno::NODATA | Errno::OPNOTSUPP))
+        }
+        Err(_) => false,
+    };
+    Ok(if kept {
+        mode
+    } else {
+        Permissions::from_mode(mode.mode() & !0o070)
+    })
+}
+
 /// Create a new file with Unix mode 0600 and otherwise default security.
 /// Refuse every existing entry.
 pub fn create_private(path: &Path) -> io::Result<File> {
@@ -1043,6 +1072,72 @@ pub fn sync_directory(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A list is a version, then a tag, what it may do and an id for each entry.
+    #[cfg(target_os = "linux")]
+    fn access_list(entries: &[(u16, u16, u32)]) -> Vec<u8> {
+        let mut list = 2u32.to_le_bytes().to_vec();
+        for (tag, may, id) in entries {
+            list.extend([tag.to_le_bytes(), may.to_le_bytes()].concat());
+            list.extend(id.to_le_bytes());
+        }
+        list
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_replacement_lets_nobody_new_read_the_file() -> io::Result<()> {
+        use rustix::fs::{XattrFlags, lgetxattr, setxattr};
+        use std::os::unix::fs::PermissionsExt;
+        const NOBODY: u32 = u32::MAX;
+        let read = |path: &Path| {
+            let mut list = vec![0; 1024];
+            lgetxattr(path, "system.posix_acl_access", &mut list).map(|size| list[..size].to_vec())
+        };
+        // The owner writes, account 12345 reads, the group gets nothing.
+        let list = access_list(&[
+            (1, 6, NOBODY),
+            (2, 4, 12345),
+            (4, 0, NOBODY),
+            (16, 4, NOBODY),
+            (32, 0, NOBODY),
+        ]);
+        for listed in [true, false] {
+            for trade in [true, false] {
+                let directory = tempfile::tempdir()?;
+                let path = directory.path().join("invented.bib");
+                fs::write(&path, "seen")?;
+                fs::set_permissions(&path, Permissions::from_mode(0o640))?;
+                let (file, name) = if listed {
+                    (path.as_path(), "system.posix_acl_access")
+                } else {
+                    // The folder hands its list to every new file in it.
+                    (directory.path(), "system.posix_acl_default")
+                };
+                setxattr(file, name, &list, XattrFlags::empty())?;
+                let staged = AtomicFile::new(&path, b"ours")?.stored()?;
+                if trade {
+                    let holds =
+                        |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
+                    let aside = directory.path().join("aside");
+                    assert!(matches!(
+                        staged.replace_only(&aside, holds("seen"), holds("ours"))?,
+                        Replaced::Yes
+                    ));
+                } else {
+                    staged.replace()?;
+                }
+                assert_eq!(fs::read(&path)?, b"ours");
+                assert_eq!(
+                    read(&path).ok(),
+                    listed.then(|| list.clone()),
+                    "listed {listed}, trade {trade}"
+                );
+                assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o640);
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_different_stage_never_takes_the_name() -> io::Result<()> {
