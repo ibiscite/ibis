@@ -3,7 +3,7 @@ use ibis_os::atomic_file::open_private;
 use nix::poll::{PollFd, PollFlags, poll};
 use nix::sys::socket::{self, AddressFamily, SockFlag, SockType, UnixAddr};
 use nix::unistd::{Uid, geteuid};
-use std::fs::{self, File, TryLockError};
+use std::fs;
 use std::io;
 use std::net::Shutdown;
 use std::os::fd::{AsFd, AsRawFd};
@@ -69,18 +69,14 @@ impl Address {
         Ok(())
     }
 
-    pub fn lock(&self, kind: &str) -> io::Result<Option<File>> {
+    pub fn lock(&self, kind: &str) -> io::Result<Option<super::FileLock>> {
         let path = self.0.with_extension(kind);
         let lock = open_private(&path)?;
         let metadata = lock.metadata()?;
         if !metadata.is_file() || metadata.uid() != geteuid().as_raw() || metadata.mode() & 0o077 != 0 {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        match lock.try_lock() {
-            Ok(()) => Ok(Some(lock)),
-            Err(TryLockError::WouldBlock) => Ok(None),
-            Err(TryLockError::Error(error)) => Err(error),
-        }
+        super::try_lock(lock)
     }
 
     fn check_socket(&self) -> io::Result<()> {
@@ -313,56 +309,27 @@ mod tests {
     }
 
     #[test]
-    fn losing_the_daemon_does_not_release_a_held_word_write() {
-        use super::super::{Endpoint, Framed, picker::Relay, relay_picker};
-        use serde_json::{Value, json};
-
+    fn a_forked_helper_cannot_prolong_a_finished_word_delivery() {
         let root = tempfile::tempdir().unwrap();
         let address = Address(root.path().join("invented.sock"));
-        let endpoint = Endpoint(address.clone());
-        let pair = || {
-            let (a, b) = UnixStream::pair().unwrap();
-            (Framed::new(Stream(a)).unwrap(), Framed::new(Stream(b)).unwrap())
-        };
-        let (mut picker, shell) = pair();
-        let (mut daemon, engine) = pair();
-        let relay = std::thread::spawn(move || relay_picker(Relay::new(engine, shell.reader, shell.writer), endpoint));
-        let id = "c".repeat(32);
-        picker
-            .send(&json!({"jsonrpc":"2.0","id":1,"method":"picker/deliver","params":{"delivery":id}}))
-            .unwrap();
-        assert_eq!(daemon.receive::<Value>().unwrap()["id"], 1);
-        daemon
-            .send(&json!({"jsonrpc":"2.0","id":1,"result":{"word":{}}}))
-            .unwrap();
-        assert!(picker.receive::<Value>().unwrap()["result"]["word"].is_object());
-        picker.send(&json!("held")).unwrap();
-        assert_eq!(daemon.receive::<Value>().unwrap(), "held");
-        let changed = json!({"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"opened"}});
-        daemon.send(&changed).unwrap();
-        assert_eq!(picker.receive::<Value>().unwrap(), changed);
+        let delivery = address.lock("delivery").unwrap().unwrap();
+        // As between fork and exec, two descriptors share the same open file.
+        let inherited = delivery.file().try_clone().unwrap();
         assert!(address.lock("delivery").unwrap().is_none());
-        drop(daemon);
-
-        // Word still owns permission to write. Even after the relay notices
-        // the loss, an unrelated receipt must not let a successor through.
-        let mut document = Vec::new();
-        for (turn, delivery) in [(2, "d".repeat(32)), (3, id.clone()), (4, id)] {
-            assert!(address.lock("delivery").unwrap().is_none());
-            if turn == 4 {
-                document.push("Vale");
-            }
-            let effect = if turn == 3 { "paste-sent" } else { "word-inserted" };
-            picker
-                .send(&json!({"jsonrpc":"2.0","id":turn,"method":"picker/delivery-receipt",
-                                "params":{"delivery":delivery,"effect":{"outcome":effect}}}))
-                .unwrap();
-            let reply = picker.receive::<Value>().unwrap();
-            assert_eq!(reply["error"]["data"]["code"], "source-unavailable");
-        }
-        assert!(relay.join().unwrap().is_err());
+        drop(delivery);
         assert!(address.lock("delivery").unwrap().is_some());
-        assert_eq!(document, ["Vale"]);
+        drop(inherited);
+    }
+
+    #[test]
+    fn only_one_native_task_can_own_the_delivery_fence() {
+        let root = tempfile::tempdir().unwrap();
+        let address = Address(root.path().join("run/invented.sock"));
+        address.prepare().unwrap();
+        let fence = address.lock("delivery").unwrap().unwrap();
+        assert!(address.lock("delivery").unwrap().is_none());
+        drop(fence);
+        assert!(address.lock("delivery").unwrap().is_some());
     }
 
     #[test]

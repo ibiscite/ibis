@@ -1,24 +1,20 @@
 //! A native picker's ordered RPC turns, over the daemon's socket or, with no
 //! daemon, over the standard streams of an engine the shell started for
-//! itself. A delivery turn ends at the acknowledgement. A Held Word write
-//! keeps its restart fence until its receipt, expiry or disconnect.
+//! itself. Each reply precedes its changes. A native task owns the delivery
+//! fence until its receipt, expiry or disconnect.
 use super::{
     Endpoint, FrameSize, Framed, Stream, decode as decode_frame, read_frame_by, read_started, remaining, send_value_by,
 };
 use crate::rpc;
-use ibis_core::contract::{ErrorCode, events as changes, picker::DeliveryAck};
+use ibis_core::contract::{ErrorCode, events as changes};
 use ibis_engine::picker::connection::{self, Connection, LibraryCompletion, Services, Turned};
-use ibis_engine::{Deadline, ShellMethod, Turn, protocol};
+use ibis_engine::{Deadline, ShellMethod, protocol};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, Instant};
-
-/// How long a shell sends nothing before its pending citation is formatted. A
-/// key waiting in the shell arrives sooner, so fast typing never waits on one.
-const PREVIEW_QUIET: Duration = Duration::from_millis(15);
+use std::time::Instant;
 
 fn frame_limit(start: Instant, limit: Option<Instant>) -> Instant {
     let until = start + Deadline::Read.duration();
@@ -80,11 +76,6 @@ fn started_by(start: Option<Instant>, limit: Option<Instant>) -> Option<Instant>
     start.map(|begin| frame_limit(begin, limit)).or(limit)
 }
 
-fn decode_ack(frame: Option<Value>) -> io::Result<DeliveryAck> {
-    let frame = frame.ok_or(io::ErrorKind::UnexpectedEof)?;
-    serde_json::from_value(frame).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-}
-
 /// A writer worker keeps the turn deadline even when stdout is full.
 struct WriteRequest {
     message: Value,
@@ -127,10 +118,9 @@ impl Pipes {
         Self { writes, channel: None }
     }
 
-    fn incoming(&self, events: &mpsc::Receiver<Event>, lost: bool, limit: Option<Instant>) -> io::Result<Event> {
+    fn incoming(&self, events: &mpsc::Receiver<Event>, limit: Option<Instant>) -> io::Result<Event> {
         loop {
             match next(events, limit)? {
-                Event::Engine(_) if lost => {}
                 Event::Engine(Ok(Some(frame))) if frame.get("id").is_none() && frame["method"] == "ibis/changed" => {
                     self.send(&frame, frame_limit(Instant::now(), limit))?;
                 }
@@ -197,52 +187,10 @@ pub(super) fn private(host: &crate::headless::Host, profile: &str, paste: bool) 
     )
 }
 
-/// An RPC turn can finish while the native write is still outstanding.
-/// Both the warm relay and a private picker own the same endpoint fence.
-#[derive(Default)]
-pub(super) struct Lease {
-    pending: Option<(Value, Instant, bool, Option<std::fs::File>)>,
-}
-
-impl Lease {
-    pub(super) fn limit(&self) -> Option<Instant> {
-        self.pending.as_ref().map(|(_, until, ..)| *until)
-    }
-
-    pub(super) fn deadline(&self, start: Instant, class: Deadline) -> Instant {
-        let until = start + class.duration();
-        self.limit().map_or(until, |limit| limit.min(until))
-    }
-
-    pub(super) fn hold(&mut self, id: Value, field: bool, lock: Option<std::fs::File>) {
-        let until = Instant::now() + ShellMethod::DeliveryReceipt.deadline().duration();
-        self.pending = Some((id, until, field, lock));
-    }
-
-    pub(super) fn matches(&self, method: ShellMethod, params: &Value) -> bool {
-        method == ShellMethod::DeliveryReceipt
-            && self.pending.as_ref().is_some_and(|(id, _, field, _)| {
-                *id == params["delivery"]
-                    && serde_json::from_value::<ibis_core::contract::picker::PickerDeliveryReceiptRequest>(
-                        params.clone(),
-                    )
-                    .is_ok_and(|request| connection::held_effect(*field, request.effect))
-            })
-    }
-
-    pub(super) fn finish(&mut self) {
-        self.pending = None;
-    }
-}
-
 /// Who answers a picker connection, and whether its delivery may paste.
 pub(crate) enum Access<'a> {
     /// The shell's own engine on its standard streams.
     Private { paste: bool },
-    /// The warm daemon. A delivery turn holds its connection's `turn` lock,
-    /// so a drain waits for the shell's acknowledgement. Only a shell that
-    /// holds the endpoint's `delivery` fence through the turn may be granted
-    /// a paste; with no fence the connection copies only.
     Warm {
         turn: &'a Mutex<()>,
         paste: Option<&'a Endpoint>,
@@ -288,27 +236,26 @@ fn serve(
     } else {
         None
     };
-    let mut lease = Lease::default();
-    let unfenced = match &access {
-        Access::Warm {
-            paste: Some(endpoint), ..
-        } => Some(move || endpoint.0.lock("delivery").map(|lock| lock.is_some())),
-        _ => None,
+    let lock_at = match &access {
+        Access::Warm { paste, .. } => *paste,
+        Access::Private { .. } => endpoint.as_ref(),
     };
+    let lock = lock_at.map(|at| move || at.0.lock("delivery"));
     let access = match access {
         Access::Private { paste } => connection::Access::Private { paste },
         Access::Warm { turn, .. } => connection::Access::Warm {
             turn,
             draining,
             editors: &host.editors,
-            unfenced: unfenced
-                .as_ref()
-                .map(|check| check as &(dyn Fn() -> io::Result<bool> + Sync)),
+            paste: lock_at.is_some(),
         },
     };
     let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
     let settings = config.join(profile).join("settings.json");
     let mut picker = Connection::new(services, access, settings).map_err(|_| io::Error::other("engine unavailable"))?;
+    if let Some(lock) = &lock {
+        picker.delivery_fence = Some(lock);
+    }
     let mut deferred = Vec::new();
     let mut start = None;
     while !draining.load(Ordering::Acquire) {
@@ -320,34 +267,28 @@ fn serve(
                 };
                 send(
                     &crate::server::changed(&opened),
-                    lease.deadline(Instant::now(), Deadline::Read),
+                    Instant::now() + Deadline::Read.duration(),
                 )?;
             }
         }
-        // Never put notifications between a grant and its acknowledgement
-        // or spend a held write's receipt budget on them.
-        let free = lease.limit().is_none() && start.is_none();
+        let free = start.is_none();
         if free {
             for change in picker.drain_changes() {
                 send(
                     &crate::server::changed(&change),
-                    lease.deadline(Instant::now(), Deadline::Read),
+                    Instant::now() + Deadline::Read.duration(),
                 )?;
             }
         }
-        let preview = picker.owes_preview().then(|| Instant::now() + PREVIEW_QUIET);
-        let event = if free && let Some(due) = preview.into_iter().chain(picker.suggestion_deadline()).min() {
+        let event = if free && let Some(due) = picker.suggestion_deadline() {
             match events.recv_timeout(due.saturating_duration_since(Instant::now())) {
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    if preview == Some(due) {
-                        picker.send_preview();
-                    }
                     continue;
                 }
                 event => event.map_err(|_| io::ErrorKind::BrokenPipe)?,
             }
         } else {
-            next(&events, started_by(start, lease.limit()))?
+            next(&events, started_by(start, None))?
         };
         let frame = match event {
             Event::Changes => continue,
@@ -366,7 +307,7 @@ fn serve(
             Event::Engine(_) => unreachable!(),
         };
         let start = start.take().ok_or(io::ErrorKind::InvalidData)?;
-        remaining(frame_limit(start, lease.limit()))?;
+        remaining(frame_limit(start, None))?;
         let request = match rpc::parse_message(&frame, ShellMethod::parse) {
             rpc::Message::Request(request) => request,
             // A frame the table cannot answer is refused in the shell's words too.
@@ -374,57 +315,20 @@ fn serve(
                 let code =
                     serde_json::from_value(reply["error"]["data"]["code"].clone()).unwrap_or(ErrorCode::BadInput);
                 reply["error"]["data"] = serde_json::to_value(picker.refusal(code.into()))?;
-                send(&reply, lease.deadline(start, Deadline::Read))?;
+                send(&reply, start + Deadline::Read.duration())?;
                 continue;
             }
             _ => continue,
         };
         let Some(id) = request.id else { continue };
-        let mut until = lease.deadline(start, request.method.deadline());
+        let until = start + request.method.deadline().duration();
         remaining(until)?;
-        let mut fence = None;
-        if request.method.turn() == Turn::Held
-            && let Some(endpoint) = &endpoint
-        {
-            fence = endpoint.0.lock("delivery")?;
-            if fence.is_none() {
-                send(
-                    &rpc::shell_failure(Some(&id), &picker.refusal(ErrorCode::Cancelled.into())),
-                    until,
-                )?;
-                continue;
-            }
-        }
-        let receipt = lease.matches(request.method, request.params);
-        let turned = picker.answer(request.method, request.params, until, |grant| {
-            send(&rpc::success(&id, serde_json::to_value(grant)?), until)?;
-            let ack_until = Instant::now() + Deadline::Ack.duration();
-            if !grant.authorize_send {
-                until = ack_until;
-            }
-            let ack = loop {
-                match next(&events, Some(ack_until.min(until)))? {
-                    Event::Changes | Event::Start(_) => continue,
-                    Event::Shell(frame) => break decode_ack(frame?)?,
-                    // Applying a completion would change the session during the grant.
-                    Event::Library(completion) => deferred.push(*completion),
-                    Event::Engine(_) => unreachable!(),
-                }
-            };
-            if ack == DeliveryAck::Held && !grant.authorize_send {
-                lease.hold(request.params["delivery"].clone(), grant.word.is_some(), fence.take());
-            }
-            Ok(ack)
-        })?;
-        match turned {
+        match picker.answer(request.method, request.params, until)? {
             Turned::Reply(Ok(value)) => {
                 send(&rpc::success(&id, value), until)?;
-                if receipt {
-                    lease.finish();
-                }
             }
             Turned::Reply(Err(error)) => send(&rpc::shell_failure(Some(&id), &error), until)?,
-            Turned::Delivered => {}
+
             Turned::Draining => return Ok(()),
         }
     }
@@ -432,8 +336,7 @@ fn serve(
 }
 
 /// Only the app's own stdio carries channel numbers. Each channel owns
-/// its authenticated picker connection, including the untagged delivery
-/// acknowledgement. A blocked editor wait cannot hold another window's turn.
+/// its authenticated picker connection. Each channel has its own replies.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Packet {
@@ -535,7 +438,6 @@ pub(super) struct Relay {
     queued: VecDeque<Event>,
     shell: Pipes,
     engine: Stream,
-    pub(super) lost: bool,
 }
 
 impl Relay {
@@ -565,7 +467,6 @@ impl Relay {
             queued: VecDeque::new(),
             shell,
             engine: writer,
-            lost: false,
         }
     }
 
@@ -574,9 +475,6 @@ impl Relay {
     }
 
     pub(super) fn forward(&mut self, message: &Value, until: Instant) -> io::Result<()> {
-        if self.lost {
-            return Err(io::ErrorKind::BrokenPipe.into());
-        }
         send_value_by(&mut self.engine, message, until)
     }
 
@@ -585,7 +483,7 @@ impl Relay {
         loop {
             let event = match self.queued.pop_front() {
                 Some(event) => event,
-                None => self.shell.incoming(&self.events, self.lost, started_by(start, limit))?,
+                None => self.shell.incoming(&self.events, started_by(start, limit))?,
             };
             match event {
                 Event::Start(begin) => start = Some(begin),
@@ -596,7 +494,6 @@ impl Relay {
                     return Ok(Some((start, frame)));
                 }
                 Event::Engine(Ok(Some(_))) => return Err(io::ErrorKind::InvalidData.into()),
-                Event::Engine(_) if limit.is_some() => self.lost = true,
                 Event::Engine(frame) => return frame.map(|_| None),
                 Event::Changes | Event::Library(_) => unreachable!(),
             }
@@ -605,17 +502,15 @@ impl Relay {
 
     pub(super) fn reply(&mut self, until: Instant) -> io::Result<Value> {
         loop {
-            match self.shell.incoming(&self.events, self.lost, Some(until))? {
+            match self.shell.incoming(&self.events, Some(until))? {
                 Event::Engine(frame) => return frame?.ok_or(io::ErrorKind::UnexpectedEof.into()),
                 Event::Shell(Ok(None)) if self.shell.channel.is_some() => return Err(io::ErrorKind::BrokenPipe.into()),
-                event if self.queued.len() < 2 => self.queued.push_back(event),
+                // A change is two frames (start, body). Typing and presses
+                // can already be queued while the previous reply travels.
+                event if self.queued.len() < 256 => self.queued.push_back(event),
                 _ => return Err(io::ErrorKind::InvalidData.into()),
             }
         }
-    }
-
-    pub(super) fn acknowledgement(&mut self, until: Instant) -> io::Result<DeliveryAck> {
-        decode_ack(self.request(Some(until))?.map(|(_, frame)| frame))
     }
 }
 
@@ -631,24 +526,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_disconnected_relay_keeps_the_original_limit_until_a_complete_receipt() {
-        let mut lease = Lease::default();
-        let id = json!("a".repeat(32));
-        lease.hold(id.clone(), true, None);
-        let until = lease.limit().unwrap();
-        let receipt = json!({"delivery":id,
-                             "effect":{"outcome":"word-inserted"}});
-        for invalid in [
-            json!({"delivery":id}),
-            json!({"delivery":id,"effect":{"outcome":"paste-sent"}}),
-        ] {
-            assert!(!lease.matches(ShellMethod::DeliveryReceipt, &invalid));
-            assert_eq!(lease.deadline(until, Deadline::Read), until);
-        }
-        assert!(lease.matches(ShellMethod::DeliveryReceipt, &receipt));
-    }
-
-    #[test]
     fn relay_preserves_changes_during_a_request_and_while_idle() {
         let (sender, events) = mpsc::sync_channel(4);
         let (reader, _input) = io::pipe().unwrap();
@@ -661,12 +538,12 @@ mod tests {
             sender.send(Event::Engine(Ok(frame))).unwrap();
         }
         let until = Instant::now() + Deadline::Read.duration();
-        let Event::Engine(Ok(Some(response))) = pipes.incoming(&events, false, Some(until)).unwrap() else {
+        let Event::Engine(Ok(Some(response))) = pipes.incoming(&events, Some(until)).unwrap() else {
             panic!("missing reply");
         };
         pipes.send(&response, until).unwrap();
         assert!(matches!(
-            pipes.incoming(&events, false, None).unwrap(),
+            pipes.incoming(&events, None).unwrap(),
             Event::Engine(Ok(None))
         ));
         drop(pipes);

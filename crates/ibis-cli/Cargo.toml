@@ -96,3 +96,6 @@ name = "source_adapters"
 path = "tests/source_adapters.rs"
 harness = false
 
+[[test]]
+name = "typing"
+path = "tests/typing.rs"

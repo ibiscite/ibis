@@ -7,13 +7,13 @@ import UniformTypeIdentifiers
 final class HomeStore: ObservableObject {
     @Published private(set) var readingSize: TextSize = .default
 
-    func followSettings(of picker: PickerStore) {
+    func followSettings(of picker: SceneDriver) {
         picker.$textSize.removeDuplicates().assign(to: &$readingSize)
         picker.$homeShortcuts.assign(to: &$shortcuts)
     }
 
-    var reviewSidebar: [PickerStore.Anchor: CGRect] = [:]
-    var reviewSheet: [PickerStore.Anchor: CGRect] = [:]
+    var reviewSidebar: [ReviewAnchor: CGRect] = [:]
+    var reviewSheet: [ReviewAnchor: CGRect] = [:]
     var didShowAction: ((HomeAction, @escaping () -> Void) -> Void)?
     @Published private(set) var model: HomeModel?
     @Published private(set) var section: HomeSection = .library

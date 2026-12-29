@@ -7,7 +7,6 @@ namespace IbisPicker;
 public sealed partial class IbisWindow
 {
     private HomeLibraryOverview? overview;
-    private string? pickerLibraryFile;
     private bool readingAgain;
     private string libraryReportTitle = "";
 
@@ -16,7 +15,6 @@ public sealed partial class IbisWindow
 
     internal void LibrarySourcesChanged()
     {
-        pickerLibraryFile = null;
         libraryGeneration++;
         libraryDialog?.Hide();
         libraryShareDialog?.Hide();
@@ -101,7 +99,7 @@ public sealed partial class IbisWindow
         var sourceGeneration = libraryGeneration;
         try
         {
-            var loaded = await client.HomeOverviewAsync(new(client.InterfaceLanguage, Again: again, LibraryFile: pickerLibraryFile), closing.Token);
+            var loaded = await client.HomeOverviewAsync(new(client.InterfaceLanguage, Again: again), closing.Token);
             closing.Token.ThrowIfCancellationRequested();
             if (sourceGeneration != libraryGeneration) return;
             overview = loaded;
@@ -123,20 +121,6 @@ public sealed partial class IbisWindow
         DrawSelection();
         if (overview.ReadAgainMs is { } wait)
             _ = ReadLibraryAgainAsync(client, wait);
-    }
-
-    internal void CheckLibraryFromPicker(string? file)
-    {
-        var source = libraryGeneration;
-        RunWhenReady(async (client, _) =>
-        {
-            if (source != libraryGeneration) return;
-            Navigation.SelectedItem = LibraryItem;
-            pickerLibraryFile = file;
-            await ReadLibraryAsync(client);
-            if (source == libraryGeneration && overview?.Actions.FirstOrDefault(action => action.Target is HomeTargetCheckLibrary) is { } check)
-                await CheckLibraryAsync(client, check.Label);
-        });
     }
 
     private async Task CheckLibraryAsync(PickerEngine client, string title)

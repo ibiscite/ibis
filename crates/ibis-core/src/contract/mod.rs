@@ -22,6 +22,7 @@ pub mod model;
 mod picker_commands;
 
 pub mod picker;
+pub mod picking;
 pub mod preview;
 pub mod settings;
 pub mod system_actions;

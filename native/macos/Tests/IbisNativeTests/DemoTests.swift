@@ -46,13 +46,13 @@ final class DemoTests: XCTestCase {
                 }
                 controller.summon()
                 let store = session.store
-                try await eventually { store.libraryReady && store.settled }
+                try await eventually { store.catalog != nil && store.settled }
                 store.type("zzqxv")
                 store.type("turing")
-                try await eventually {
-                    store.settled && store.rows.contains { $0.title.localizedCaseInsensitiveContains("Computing Machinery") }
+                try await eventually(details: "The Demo never offered the work in \(tab.id).") {
+                    store.settled && store.scene?.main != nil && store.references.contains { $0.title.localizedCaseInsensitiveContains("Computing Machinery") }
                 }
-                store.deliver()
+                store.pressButton(try XCTUnwrap(store.scene?.main))
                 try await eventually { !store.isDelivering && text.string != before }
                 XCTAssertTrue(text.string.hasPrefix(before))
             }

@@ -207,17 +207,6 @@ cause-value = un valor no se puede leer tal como está escrito
 
 app-window-picker = Selector de Ibis
 app-window-settings = Ajustes de Ibis
-picker-attachment-read = Leer
-picker-reading-title = Vista de lectura
-picker-reading-text-only = Solo texto. Abre el original para ver el diseño, las imágenes y el contenido omitido.
-picker-reading-position = Parte { $part } de { $count }
-picker-reading-previous = Parte anterior
-picker-reading-next = Parte siguiente
-picker-reading-open = Abrir original
-picker-reading-changed = El archivo se ha movido o ha cambiado. Vuelve a elegirlo en Adjuntos.
-picker-reading-empty = Ibis no encontró texto en este archivo.
-picker-reading-too-large = El archivo es demasiado grande para leerlo aquí.
-picker-reading-unavailable = Ibis no pudo leer el texto de este archivo.
 picker-native-settings-paste-access = Permiso para pegar
 picker-native-settings-give-back = Restaurar el portapapeles después de pegar
 picker-native-settings-give-back-description = Un segundo después de pegar, Ibis restaura lo que habías copiado{ $platform ->
@@ -892,18 +881,6 @@ output-name-gb-numeric = GB/T 7714 (numérico)
 output-name-gb-author-date = GB/T 7714 (autor-fecha)
 output-name-gb-note = GB/T 7714 (notas)
 
-# Quiet feedback, counted on this device only.
-delight-library100 = 100 referencias. Un buen comienzo.
-delight-library1000 = 1000 referencias. Una biblioteca sólida.
-delight-library10000 = 10 000 referencias. Una biblioteca notable.
-delight-loading = Tu biblioteca sigue abierta.
-delight-citation = { $count ->
-    [1] Primera cita
-    [one] Cita { $count }
-    [many] Cita { $count }
-   *[other] Cita { $count }
-    }
-
 general-small-surprises-label = Pequeñas sorpresas
 general-small-surprises-description = Muestra una nota breve cuando alcances un hito.
 settings-surprises-words = sorpresa hito divertido
@@ -916,20 +893,16 @@ general-show-copied-text-label = Mostrar texto copiado
 general-show-copied-text-description = El aviso de copia muestra la cita copiada.
 settings-copied-text-words = aviso copia confirmación portapapeles
 
-undo-removed = Eliminado { $reference }
-
 choice-use-zotero = Usar Zotero
 choice-library-file = Elegir archivo de biblioteca…
 
 ## The picker, setup, menus, notices and receipts.
 
-reader-page-in-view = Página visible
 reader-thumbnails = Páginas
 reader-selection = Texto seleccionado
 reader-region = Páginas de { $title }
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = Página { $index } de { $count } del PDF
-reader-page-unavailable = La página { $index } del PDF no está disponible.
 reader-printed-page = Número de página impreso
 reader-printed-tip = Introduce el número impreso en la página
 reader-no-matches = No hay coincidencias
@@ -944,7 +917,6 @@ key-source-csl-json = Archivo CSL-JSON
 key-source-zotero = Campo de clave de cita de Zotero
 key-source-zotero-extra = Campo Extra de Zotero
 key-source-better-bibtex = Better BibTeX
-picker-key-origin = { $key } · { $sources }
 picker-checked-documents = Citado en documentos revisados
 locator-act = Acto
 locator-appendix = Apéndice
@@ -1005,8 +977,6 @@ locator-short-timestamp = en
 locator-short-title-locator = tít.
 locator-short-version = ver.
 locator-short-act = acto
-picker-order-style = En el orden del estilo
-picker-order-kept = Se conserva tu orden
 citation-details-prefix = Texto anterior a la cita
 citation-details-suffix = Texto posterior a la cita
 citation-details-form = Mostrar como
@@ -1026,8 +996,6 @@ demo-line = Prueba Ibis con referencias de muestra. La demostración no cambia t
 # Present mode's slides: each scene opens on one, before the live window.
 # Each tab's starting text; the citation goes in where the cursor is.
 # $value is how many steps are done and $count how many there are.
-setup-own-library = Usar tu propia biblioteca
-setup-empty-line = Añade referencias o elige otra biblioteca.
 setup-open-file-help = Ver el archivo en su app
 setup-try-again = Volver a intentar
 session-remove = Quitar
@@ -1035,21 +1003,8 @@ session-copy = Copiar bibliografía
 writing-cancel = Cancelar
 picker-open-zotero = Abrir Zotero
 picker-search-label = Buscar referencias
-picker-first-return = Retorno cita y Mayús+Retorno añade otra referencia
-picker-first-enter = Intro cita y Mayús+Intro añade otra referencia
 picker-apply = Aplicar
 # $word: a word that finds the person’s own cited reference, never a sample one.
-picker-tip-page = La próxima vez, pulsa { $key } para editar la página.
-picker-tip-add = La próxima vez, pulsa { $key } para añadir una referencia.
-picker-tip-actions = La próxima vez, pulsa { $key } para abrir { -commands-name }.
-picker-tip-card-commands = Escribe lo que quieres hacer, como «Ajustes». Los comandos aparecen debajo de tus referencias.
-picker-tip-card-peek = La vista rápida muestra los detalles de la referencia y el PDF junto al selector.
-picker-tip-card-details = Haz clic en la cita para añadir una página o texto antes o después.
-picker-tip-card-lookup = Pega un DOI o un enlace para añadir una referencia que no tienes.
-picker-tip-card-drag = Arrastra el pico junto a la cita hasta tu documento.
-picker-tip-card-bibliography = En Comandos, elige “Copiar bibliografía” para copiar la lista de referencias.
-picker-tip-card-verify = Usa «{ verify-command }» para contrastar las citas copiadas con tu biblioteca.
-picker-tip-card-fields = Escribe a:Vale o y:2021 para buscar un autor o un año.
 # $citation: exactly what Enter would paste.
 picker-copied = Copiado
 picker-key-formats = Formatos de clave
@@ -1057,10 +1012,7 @@ picker-formatted-styles = Estilos de cita
 picker-format-active-project = Proyecto · { $name }
 picker-share-formats = Compartir referencias
 picker-formats-more = Más
-picker-format-remembered = Guardado para { $app }.
-picker-format-suggested = Sugerido para { $app }.
 picker-format-held = Se usará { $format } solo esta vez.
-picker-pick-heading-default = Formato por omisión
 picker-citation-details = Detalles de la cita
 picker-details = Detalles
 picker-undo = Deshacer
@@ -1074,31 +1026,6 @@ picker-native-read-date = leído el { $date }
 picker-add-named = Añadir { $name } a la cita
 picker-remove-named = Eliminar { $name } de la cita
 picker-cited-heading = Citado en este documento
-picker-cited-now = ahora mismo
-picker-cited-works =
-    { $count ->
-        [one] { $title } y 1 más
-        [many] { $title } y { $count } más
-       *[other] { $title } y { $count } más
-    }
-picker-cited-minutes =
-    { $count ->
-        [one] hace 1 minuto
-        [many] hace { $count } minutos
-       *[other] hace { $count } minutos
-    }
-picker-cited-hours =
-    { $count ->
-        [one] hace 1 hora
-        [many] hace { $count } horas
-       *[other] hace { $count } horas
-    }
-picker-cited-days =
-    { $count ->
-        [one] hace 1 día
-        [many] hace { $count } días
-       *[other] hace { $count } días
-    }
 picker-best-matches = Mejores coincidencias
 picker-pasted-list = lista pegada
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
@@ -1119,9 +1046,6 @@ picker-clues-matched = Coincide con { $clues }
 picker-clues-missing = Falta: { $clues }
 picker-spelling-match = coincidencia ortográfica
 picker-no-matches = No hay referencias coincidentes
-picker-no-matches-for = No hay coincidencias para “{ $query }”
-picker-no-matches-in-library = No hay coincidencias en «{ $name }». Busca en línea o prueba con menos palabras.
-picker-no-matches-sends = No hay coincidencias en «{ $name }». { picker-online-sends }
 picker-clear-search = Borrar búsqueda
 picker-use-style-order = Usar el orden del estilo
 picker-keep-my-order = Respetar mi orden
@@ -1172,7 +1096,6 @@ picker-project-moved =
        *[other] { $project } ya no usa la bibliografía que tenía cuando citaste «{ $title }» y { $count } referencias más, así que no se añadieron.
     }
 # Why a project bibliography could not be read, after picker-project-failed.
-picker-editor-waiting = Preparando la cita para tu editor en { $format }. Pulsa Esc para cancelar.
 # The header names the format an editor asked for; this line says only who asked.
 picker-delivery-editor = Editor
 picker-open-library = Abrir biblioteca
@@ -1224,8 +1147,6 @@ picker-result-count =
        *[other] { $count } resultados
     }
 library-reloading-unnamed = Volviendo a cargar la biblioteca…
-library-reloaded = Se ha vuelto a cargar { $name }
-library-empty-title = No hay referencias en { $name }
 library-checking = Revisando la biblioteca…
 library-none-chosen = Ninguna biblioteca elegida
 library-references =
@@ -1333,8 +1254,6 @@ picker-delivery-ctrl-held = Ibis ha enviado el comando Pegar. Pulsa y suelta Ctr
 picker-delivery-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta V y borra la «v» que aparezca.
 picker-delivery-ctrl-and-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl y después V. Borra la «v» que aparezca.
 picker-delivery-write-failed = El portapapeles no aceptó la cita. Inténtalo de nuevo.
-picker-delivery-not-taken = No se insertó. { $app } no respondió. La cita sigue en el selector.
-picker-delivery-waiting = Esperando a { $app }…
 picker-word-inserted = Se insertó una cita editable en Word.
 picker-word-insert-failed = No se insertó. Word no pudo añadir la cita. Sigue en el selector.
 picker-damaged-kept = No se pudo leer la cita { $position } «{ $text }» y quedó intacta — revísala antes de actualizar.
@@ -1374,9 +1293,6 @@ library-entries-to-check =
        *[other] { $count } entradas para comprobar
     }
 
-citations-unlisted = Formato personalizado
-
-picker-format-suggestion = Sugerido hasta que elijas un formato.
 ## The Ibis window
 
 home-open = Abrir la ventana de Ibis
@@ -1481,7 +1397,6 @@ home-share-pack = Compartir
 home-open-document = Abrir documento
 home-reveal-file = Mostrar archivo
 home-edit-there = Edita esta referencia en { $library }.
-home-copy-file = Copiar archivo
 home-copy-pack = Copiar
 home-list-copied = Se ha copiado la lista de lectura. Pégala en un chat o correo electrónico.
 home-open-reference = Abrir referencia
@@ -1725,12 +1640,8 @@ palette-ibis = Ibis
 palette-word = Este documento de Word
 picker-online-lookup = Buscar en línea
 picker-online-enable-lookup = Activar y buscar
-picker-online-confirm-lookup = ¿Quieres activar las acciones en línea para añadir referencias? Las consultas en línea envían el identificador, la URL o las palabras que introduzcas. Ibis interpreta en este equipo las citas jurídicas que pegues.
 picker-online-sends = La búsqueda en línea envía «{ $query }» a { $to }.
-picker-online-confirm-sends = ¿Quieres activar las acciones en línea para añadir referencias? Esta consulta envía «{ $query }» a { $to }.
-picker-online-confirm-pdf = ¿Buscar { $query } en línea? Ibis envía a { $to } el identificador que ha leído en el PDF.
 picker-online-longer = { $start }… y { $count } caracteres más
-picker-online-save-to-stage = Guardar esta referencia para añadirla a un borrador
 # A search result's flag from the last online check, shown as a card while the row is selected.
 picker-flag-unfinished = Referencia incompleta
 picker-flag-needs-title = Esta referencia necesita un título.
@@ -1754,56 +1665,29 @@ picker-online-bibtex = Guardar en BibTeX
 picker-online-zotero = Guardar en Zotero
 picker-online-undo = Deshacer la incorporación de la referencia
 picker-online-copy = Copiar resultado en línea
-picker-online-open-pdf = Abrir PDF gratuito
-picker-online-choose-bibtex = Elegir archivo .bib…
 picker-online-attachment = PDF
 picker-online-confirm-save = Guardar referencia
-picker-online-cancel-save = Cancelar
-picker-online-cite-existing = Citar la referencia existente
 picker-online-saved-bibtex = Referencia guardada en BibTeX.
 picker-online-saved-zotero = Referencia guardada en Zotero.
-picker-online-saved-pdf = Referencia y PDF guardados en Zotero.
 picker-online-pdf-failed = Referencia guardada en Zotero. Zotero no adjuntó el PDF.
 picker-online-undone = Se ha deshecho la incorporación de la referencia.
 palette-peek = Mostrar la vista rápida de la referencia
 picker-word-bibliography = Insertar bibliografía
 picker-word-refresh = Actualizar citas
 picker-word-restyle = Cambiar el estilo del documento
-picker-word-restyle-named = Cambiar el estilo del documento a { $format }
 palette-actions-title = { -commands-name }
-palette-search-actions = Buscar comandos
 picker-add-reference = Añadir referencia…
 picker-cited-since-opening = Referencias citadas desde que se abrió Ibis
 picker-switch-library = Cambiar biblioteca…
-picker-open-named-source = Abrir { $name }
 picker-commands = Comandos
-picker-keys-navigation = Navegación
 picker-keys-search = Buscar
-picker-keys-deliver = Pegar o copiar
-palette-no-actions = No hay comandos coincidentes
-palette-running = { $action }…
 palette-added = Referencia añadida.
-palette-removed = Referencia eliminada.
-palette-style-order = Se usa el orden de referencias que determina el formato.
-palette-your-order = Se respeta el orden en que has elegido las referencias.
-palette-undone = Se ha deshecho el cambio en la cita.
-palette-redone = Se ha rehecho el cambio en la cita.
-palette-started-over = Cita borrada.
-palette-cleared = Búsqueda borrada.
-palette-dismissed = Se ha cerrado el aviso.
 palette-open-reference = Abrir referencia
 palette-open-at-page = Abrir en la página
 palette-reveal-in-zotero = Mostrar en Zotero
-palette-page-example = Selecciona una referencia de PDF y luego escribe abrir en la página 42.
 palette-search-formats = Buscar formatos
 palette-no-formats = No hay formatos coincidentes
-picker-format-pin = Fijar formato
-picker-format-unpin = Dejar de fijar el formato
 picker-format-remember-app = Usar por omisión para esta app
-picker-format-options = Opciones de formato
-picker-format-back-to-references = Volver a las referencias
-palette-words-peek = detalles vista previa vista rápida información
-palette-words-settings = ajustes opciones preferencias configurar
 reason-strict-citation = El modo estricto requiere una cita completa sin pérdidas ni problemas de fuentes.
     .app = Comprueba las opciones de fuente y cita antes de volver a intentarlo.
 
@@ -1991,7 +1875,6 @@ picker-native-open = Abrir Ibis
 picker-native-reset-position = Restablecer posición del selector
 picker-native-quit = Salir de Ibis
 picker-native-allow-paste = Permitir el pegado…
-picker-native-use-references = Usar referencias
 picker-native-check-document = Comprobar { $name }…
 picker-native-bibliography-copied = Bibliografía copiada.
 picker-native-bibliography-saved = Bibliografía guardada.
@@ -2000,19 +1883,10 @@ picker-native-open-library = Abrir biblioteca
 picker-native-shortcut-unavailable = El atajo de Ibis no está disponible.
 picker-native-shortcut-not-saved = Ibis no pudo confirmar que se guardó el atajo.
 picker-native-start-over = Empezar de nuevo
-picker-native-resumed-now = Donde lo dejaste, justo ahora
-picker-native-resumed-minutes =
-    { $count ->
-        [one] Donde lo dejaste, hace 1 minuto
-        [many] Donde lo dejaste, hace { $count } minutos
-       *[other] Donde lo dejaste, hace { $count } minutos
-    }
 picker-native-format = Formato
 picker-native-cite-highlight = Citar esta página
 picker-missing-style = Falta el estilo
-picker-native-format-value = Formato, { $format }
 picker-native-search-hint = Busca en tu biblioteca por cualquier dato de la referencia.
-picker-native-resumed-other-app = Tu borrador está abierto en una app diferente.
 picker-citation-missing =
     { $count ->
         [one] 1 artículo no está en la biblioteca abierta.
@@ -2020,43 +1894,18 @@ picker-citation-missing =
        *[other] { $count } artículos no están en la biblioteca abierta.
     }
 picker-chosen-references = Referencias elegidas
-picker-chosen-count = Selección: { $count }
 picker-keyboard-help = Atajos de teclado
-picker-key-move = Mover la selección
-picker-key-run-action = Ejecutar comando
-picker-key-next-control = Control siguiente
-picker-key-previous-control = Control anterior
 picker-key-close = Borrar la búsqueda o cerrar
-picker-key-remove-last = Eliminar la última referencia
-picker-key-deliver-by-number = Pegar o copiar por número
-picker-key-move-token = Moverse entre fichas
 picker-reopen-last = Reutilizar la última cita
 picker-row-menu = Acciones de la referencia
 picker-row-files = Archivos
 picker-peek-named = Mostrar la vista rápida de { $name }
 picker-format-current = Formato actual
-picker-row-copy-doi = Copiar DOI
 picker-row-copy-bibtex = Copiar BibTeX
-picker-row-copy-link = Copiar enlace
-picker-row-copy-at-timestamp = Copiar enlace en { $time }
-picker-row-copy-selection = Copiar como { $name }
-picker-selection-unavailable = No se ha copiado nada. Revisa los campos que tu plantilla requiere para esta referencia.
 picker-row-copy-ris = Copiar RIS
 picker-row-copy-csl-json = Copiar CSL-JSON
 picker-row-open-link = Abrir enlace
-picker-row-open-at-timestamp = Abrir en { $time }
-picker-row-open-pdf = Abrir PDF
-picker-row-open-pdf-in-zotero = Abrir PDF en Zotero
-picker-row-reveal-pdf = Mostrar PDF en el Finder
-picker-row-reveal-pdf-windows = Mostrar PDF en el Explorador de archivos
-picker-row-reveal-pdf-linux = Mostrar PDF en la carpeta
-picker-row-copy-pdf-path = Copiar ruta del PDF
-picker-row-save-pdf-copy = Guardar PDF como…
-picker-row-pdf-copy-saved = Se guardó una copia del PDF.
-picker-row-show-in-bibdesk = Mostrar en BibDesk
 picker-row-quick-look-pdf = Ver PDF en Vista rápida
-picker-row-no-local-pdf = Esta referencia no tiene un PDF local que se pueda previsualizar.
-picker-row-no-local-pdf-open = Esta referencia no tiene un PDF local para abrir.
 picker-deliver-entry = Pegar o copiar entrada bibliográfica
 picker-tray-recent-citations = Citas recientes
 picker-tray-recent-bibliography = Copiar entrada bibliográfica · { $citation }
@@ -2071,66 +1920,38 @@ picker-shortcuts-library = Permitir que Atajos use estas referencias
 picker-shortcuts-named-library = Permitir que Atajos use { $name }
 picker-shortcuts-explanation = Atajos puede buscar, citar y comprobar con estas referencias en este Mac. Si se desactiva, ningún atajo puede usarlas.
 picker-larger-picker = Selector más grande
-picker-sort = Ordenar resultados
 picker-sort-relevance = Relevancia
 picker-sort-year = Año
 picker-sort-date-added = Fecha de incorporación
-picker-remove-filter = Quitar { $filter }
-picker-copy-instead = Copiar en vez de pegar
 picker-copy-entry = Copiar entrada bibliográfica
 picker-preview-note = Nota
 picker-native-choose-title = Elige una biblioteca
-picker-native-sample-intro = Prueba a citar aquí antes de elegir una biblioteca.
-picker-sample-card-title = Prueba Ibis con referencias de muestra
-picker-sample-card-line = Escribe { $words } y pulsa Intro.
-picker-sample-card-line-mac = Escribe { $words } y pulsa Retorno.
-picker-sample-card-more = Pulsa Intro para citarlo o escribe darwin para añadir otro.
-picker-sample-card-more-mac = Pulsa Retorno para citarlo o escribe darwin para añadir otro.
-picker-use-own-library = Usar tu propia biblioteca…
-picker-native-practice-confirm = Cita de práctica
-picker-native-practice-result = Tu cita de práctica
-picker-native-login-offer = ¿Abrir Ibis al iniciar sesión?
-picker-native-login-offer-turn-on = Activar
-picker-native-login-offer-not-now = Ahora no
-picker-native-notice-restart = Una actualización de Ibis está lista.
 picker-native-notice-restart-action = Reiniciar para actualizar
-picker-native-notice-crash = Ibis se cerró inesperadamente la última vez.
-picker-native-notice-crash-action = Copiar informe
 picker-native-notice-dismiss = Descartar aviso
 picker-native-focus-footer = Llevar el foco al pie del selector
 local-key = Clave de cita
 local-venue = Publicación
 local-origin = Fuente
 picker-native-choose-hint = Se quedan donde las guardas.
-picker-native-choose-to-search = Elige una biblioteca para buscar
 picker-native-use-previous-zotero = Usar la biblioteca de Zotero de la versión Nightly anterior
 picker-native-previous-zotero-unreadable = Ibis no pudo leer los ajustes de biblioteca de la versión Nightly anterior. Elige una biblioteca en la que buscar.
 picker-native-settings-read-failed = Ibis no pudo leer tus ajustes.
-picker-native-settings-replace-library = Reemplazar biblioteca…
 picker-native-settings-paste-ready = Permitido
 picker-native-settings-paste-access-needed = Sin permiso · Ibis copia la cita
 picker-native-settings-paste-limited = Solo en las apps seleccionadas · En las demás, Ibis copia la cita
 picker-native-library-loading = Abriendo { $name }…
 picker-native-library-loading-hint = Una biblioteca grande puede tardar un minuto en abrirse por primera vez.
 picker-native-library-missing = No se encuentra { $name }
-picker-native-library-missing-hint = Es posible que se haya movido o haya cambiado de nombre.
 picker-library-gone = El archivo de la biblioteca se ha trasladado o eliminado. Aún puedes citar sus referencias.
 picker-zotero-closed = Zotero se ha cerrado. Ibis muestra las referencias que leyó cuando Zotero estaba abierto.
 picker-native-library-unreadable = No se puede leer { $name }
 picker-native-locate-file = Buscar archivo…
-# $reason is a complete explanation without its final period.
-picker-native-library-unreadable-detail = { $reason }.
-picker-native-library-unreadable-hint = Elige otro archivo de biblioteca o conecta Zotero.
-picker-native-zotero-sharing-off = En Zotero, ve a Ajustes › Avanzado y activa “Permitir que otras aplicaciones de este equipo se comuniquen con Zotero”. Ibis volverá a intentarlo cada vez que se abra.
 picker-native-select-reference = Selecciona una referencia primero.
 picker-native-no-citation = Selecciona una referencia para citar.
 picker-native-order-unavailable = Para conservar tu orden, añade al menos dos referencias y elige un estilo de cita.
 picker-native-nothing-to-undo = No hay nada que deshacer.
 picker-native-nothing-to-redo = No hay nada que rehacer.
 picker-native-no-draft = No hay nada que empezar de nuevo.
-picker-native-no-missing-file = No falta ningún archivo de biblioteca por localizar.
-picker-native-text-limit = El texto del selector ya está en el límite de tamaño.
-picker-native-no-notice = No hay ningún aviso que requiera una acción.
 picker-native-no-search = El campo de búsqueda ya está vacío.
 picker-native-citation-unavailable = Ibis no pudo preparar esta cita. Consulta las referencias y el formato seleccionados.
 picker-native-find-library = Localizar { $name }…
@@ -2140,12 +1961,10 @@ picker-native-cited = En la cita
 picker-native-journal-article = artículo de revista
 picker-native-other-reference = Referencia
 picker-native-author-others = { $author } { row-et-al }
-picker-token-two-authors = { $first } & { $last }
 picker-native-unmatched-segment = Elige una referencia para “{ $query }”.
 picker-native-token = Cita: { $citation }
 picker-native-locator-type = Tipo de localizador
 picker-native-edit-page = Editar página o localizador
-picker-native-return = Retorno
 picker-native-open-source = Abrir la fuente
 picker-native-text-larger = Texto más grande
 picker-native-text-smaller = Texto más pequeño
@@ -2157,31 +1976,20 @@ picker-native-photo-check = Comprueba el número de página sugerido o escribe e
 picker-native-photo-page = Página impresa
 picker-native-photo-copy = Copiar selección con página
 picker-native-photo-invalid = Escribe un número de página y selecciona las palabras que quieras copiar.
-picker-native-photo-unreadable = Ibis no pudo leer esta página. Elige una foto nítida de una sola página en formato JPEG o PNG.
-picker-native-photo-reader = Para leer una página desde una foto, instala Tesseract (el paquete tesseract-ocr) y sus datos de idioma para inglés.
-picker-native-photo-language = Instala el reconocimiento de texto para tu idioma en la configuración de Windows y vuelve a intentarlo.
 picker-native-photo-prefix = p.
 picker-native-search-from-screen = Buscar texto de la pantalla
-picker-native-snip-no-text = No se encontró texto en esa área.
 # Windows: the snipping overlay would not open.
 picker-native-ocr-language = Instala el reconocimiento de texto para tu idioma en Configuración de Windows o escribe tu búsqueda.
 picker-native-ocr-unavailable = Windows no pudo leer esta imagen. Escribe tu búsqueda.
 picker-native-suggest-clipboard = Buscar una referencia en el portapapeles
 picker-native-snip-unavailable = Windows no pudo abrir Recortes. Copia una captura con Impr Pant y elige «Usar captura de pantalla copiada».
-picker-native-screen-recording-required = Para delimitar un área, autoriza a Ibis en «Grabación de pantalla y del audio del sistema» en Ajustes del Sistema. También puedes copiar una captura con Control+Mayúsculas+Comando+4, volver a elegir «Buscar texto de la pantalla» y seleccionar «Usar captura de pantalla copiada».
 picker-allow-screen-recording = Abrir ajustes de grabación de pantalla
 picker-use-copied-screenshot = Usar captura de pantalla copiada
-# macOS: Screen Recording was just allowed; the system applies it only after Ibis restarts.
-picker-native-screen-recording-restart = Después de autorizar a Ibis en «Grabación de pantalla y del audio del sistema», reinícialo para que macOS le permita ver la pantalla.
-picker-native-restart-ibis = Reiniciar Ibis
 # macOS: open Privacy & Security → Automation so Ibis may control Word.
 picker-allow-automation = Abrir los ajustes de Automatización
 # macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
 picker-allow-file-access = Abrir los ajustes de Archivos y carpetas
 picker-settings-unreadable = Ibis no pudo leer su archivo de ajustes
-picker-settings-unreadable-hint = Abre Ajustes para revisar el problema o restablecer los ajustes. Tu biblioteca no ha cambiado.
-picker-native-copied-screenshot = De la captura de pantalla que has copiado.
-picker-native-reading-screen-text = Leyendo el texto de la pantalla…
 picker-allow-paste = Activar el pegado…
 picker-native-secure-input-shortcut = “Entrada de teclado segura” está activada. Es posible que el atajo no funcione.
 picker-native-access-title = Permitir que { $app } pegue
@@ -2191,18 +1999,8 @@ picker-native-access-readd = Si { $app } ya está activado, selecciónalo en la 
 picker-native-move-earlier = Mover a una posición anterior
 picker-native-main-menu = Menú principal
 picker-native-move-later = Mover a una posición posterior
-picker-native-reference-count = Selección: { $count }
-picker-native-read-locator = { $term } { $value }
-picker-native-read-prefix = Texto anterior a la cita: «{ $text }»
-picker-native-read-more =
-    { $count ->
-        [one] luego 1 referencia más
-        [many] luego { $count } referencias más
-       *[other] luego { $count } referencias más
-    }
 picker-native-engine-disconnected = El motor de Ibis se ha detenido. Inténtalo de nuevo.
 picker-native-engine-invalid = El motor de Ibis ha enviado una respuesta no válida.
-picker-native-editor-delivery-unconfirmed = Ibis no pudo confirmar que el editor recibiera la cita.
 picker-native-engine-launch = Ibis no pudo arrancar su motor local.
 picker-native-engine-changed = La cita ha cambiado. Revísala antes de volver a intentarlo.
 picker-native-request-failed = Ibis no pudo finalizar esta solicitud. Inténtalo de nuevo.
@@ -2210,37 +2008,19 @@ picker-native-before-example = ver
 picker-native-after-example = énfasis añadido
 picker-native-form-narrative = Nombre en el texto
 picker-native-copy-citation = Copiar cita
-picker-native-copy-key = Copiar clave de cita
-picker-native-window-share = Compartir
 picker-native-copy-references = Copiar referencias
 picker-native-paste-reference-list = Pegar lista de referencias
-picker-native-copy-reference-list = Copiar lista de referencias
-picker-native-reference-list-detail =
-    { $count ->
-        [one] La referencia que has citado en { $app } desde que abriste Ibis
-        [many] Las { $count } referencias que has citado en { $app } desde que abriste Ibis
-       *[other] Las { $count } referencias que has citado en { $app } desde que abriste Ibis
-    }
-picker-native-format-preview = Vista previa
-picker-native-format-preview-unavailable = No hay vista previa disponible
 picker-why-format = ¿Por qué este formato?
 picker-why-documents = documentos
 picker-why-keys = claves de cita
-picker-why-this-app = esta app
-picker-why-in-use = En uso
-picker-why-alternative = Otro formato
-picker-why-yours-label = Tu formato habitual para { $kind }
 picker-why-suggested-label = Formato sugerido
 picker-why-project = { $project } utiliza { $format } como formato.
 picker-why-remembered = Ibis tiene guardado { $format } para { $app }.
 picker-why-yours = { $format } es tu formato habitual para { $kind }.
 picker-why-suggestion = Ibis sugiere { $format } para { $kind }.
-picker-why-held = Elegiste { $format } para esta cita. { $reason }
 picker-why-use-once = Usar una vez
 picker-why-show-preview = Mostrar vista previa
-picker-why-make-default = Usar por omisión
 picker-why-make-default-for = Usar por omisión para { $app }
-picker-peek-heading = Vista previa en { $format }
 picker-sample-sentence = Los pueblos costeros siguieron usando sus propias tablas de mareas mucho después de que aparecieran los almanaques impresos
 picker-sample-sentence-end = .
 picker-sample-heading-references = Referencias
@@ -2249,16 +2029,8 @@ picker-sample-heading-works-cited = Obras citadas
 picker-peek-key = Clave
 picker-peek-citation = Cita
 picker-peek-entry = Entrada bibliográfica
-picker-peek-choose-format = Elige un formato de cita para ver el resultado.
 picker-peek-no-entry = Con este formato, la app donde escribes genera la bibliografía.
-picker-peek-numbered = El documento determina el número de la cita en el texto.
-picker-peek-unavailable = No se pudo preparar la vista previa.
 picker-native-paste-short = Pegar
-picker-native-linux-paste-destination = la app anterior
-
-picker-native-format-project = Proyecto: { $name }
-picker-native-use-usual = Volver a usar { $format }
-picker-native-forget-format = Borrar el formato guardado para { $app }
 
 # Settings navigation and preferences
 settings-libraries = Bibliotecas
@@ -2423,11 +2195,6 @@ ai-apps-granted-settings = Has concedido este permiso en los ajustes de Ibis.
 ai-apps-granted-cli = Has concedido este permiso desde la línea de comandos.
 ai-apps-propose-outputs = Proponer inserciones y exportaciones
 ai-apps-propose-outputs-line = En el selector, revisa las citas propuestas y elige dónde guardar las exportaciones.
-picker-assistant-output = { $app } propuso { $title }.
-picker-assistant-output-more = { $app } propuso { $title } y { $count } más.
-picker-assistant-insert = Revisar cita
-picker-assistant-export = Guardar exportación…
-picker-assistant-export-done = Se guardó la exportación propuesta.
 settings-library-include = Incluir en la búsqueda del selector
 settings-library-include-line = Busca en esta biblioteca guardada al abrir Ibis.
 
@@ -2995,13 +2762,10 @@ maintenance-step-cache-remove = Eliminar los datos descargados que Ibis puede vo
 maintenance-step-failed = { $step } no se completó. { $detail }
 picker-flag-zotero-line = Zotero indica que este trabajo se ha retractado. Lee el aviso antes de citarlo.
 picker-online-free-copy = Buscar copia gratuita
-picker-online-held = Ya está en { $library }
 picker-online-held-unnamed = Ya está en tu biblioteca
-picker-online-not-held = Aún no está en tus bibliotecas
 picker-online-choose = Encontradas en línea. Elige la que buscas.
 picker-word-done = Listo en Word.
 picker-word-not-done = Word no realizó la acción.
-picker-native-cite-selection = Citar selección
 picker-row-drag-file = Arrastrar archivo
 picker-sort-by-relevance = Ordenar por relevancia
 picker-sort-by-year = Ordenar por año
@@ -3011,19 +2775,6 @@ picker-native-screen-capture-unavailable = El escritorio no permitió a Ibis hac
 picker-native-screen-reader-missing = Para leer texto en pantalla, instala Tesseract (paquete tesseract-ocr) y vuelve a intentarlo.
 picker-native-screen-area = Arrastra sobre el texto que quieras leer. Pulsa Esc para cancelar.
 picker-native-repeat-reference = Volver a citar esta referencia
-picker-reference-already-added = Esta obra ya está en la cita. Elige «{ picker-native-repeat-reference }» para añadirla de nuevo.
-picker-native-paste-reference-bibtex = Pegar BibTeX de las referencias citadas
-picker-native-copy-reference-bibtex = Copiar BibTeX de las referencias citadas
-picker-suggestion-zotero-selection = { $count ->
-    [one] 1 referencia seleccionada en Zotero
-    [many] { $count } referencias seleccionadas en Zotero
-   *[other] { $count } referencias seleccionadas en Zotero
-}
-picker-native-reference-bibtex-detail = { $count ->
-    [one] BibTeX para tu archivo .bib de la referencia que citaste en { $app } desde que abriste Ibis
-    [many] BibTeX para tu archivo .bib de las { $count } referencias que citaste en { $app } desde que abriste Ibis
-   *[other] BibTeX para tu archivo .bib de las { $count } referencias que citaste en { $app } desde que abriste Ibis
-}
 reason-token-refused = El servicio rechazó el token de acceso. Crea otro con los permisos que indica Ibis y vuelve a añadirlo.
 reason-attachment-outside-library = Este adjunto está fuera de las carpetas de la biblioteca y de Zotero. Para leerlo o empaquetarlo, activa «Leer adjuntos fuera de las carpetas de las bibliotecas» en Ajustes de Ibis › Bibliotecas. Puedes abrirlo por tu cuenta.
 reason-settings-invalid = Ibis no pudo leer el archivo de ajustes. Abre Ajustes para ver el problema o restablecerlos. La biblioteca no cambió.

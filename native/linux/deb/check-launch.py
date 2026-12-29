@@ -151,8 +151,7 @@ def first_run(desktop, title, selection):
 
 
 def wait_for_search_focus(frame):
-    check.wait(lambda: (search := shown(frame, check.say("picker-search-label")))
-               and search.getState().contains(pyatspi.STATE_FOCUSED), "search did not receive focus")
+    check.wait(lambda: check.search_field(frame), "search did not receive focus")
 
 
 def paste_in_editor(expected):
@@ -175,13 +174,13 @@ def cite_from_picker(desktop, title):
     window, pid, frame = launch(desktop, title)
     wait_for_search_focus(frame)
     reference = "Lantern gardens and the rhythm of imaginary cities"
+    subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"installed clipboard sentinel",
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5)
     check.type_text("vale2024lanterns")
     check.wait(lambda: check.selected(frame, reference), "the invented entry was not selected")
     expected = b"(Vale, 2024)"
-    check.wait(lambda: shown(frame, expected.decode()), "the engine preview was absent")
+    check.wait(lambda: check.preview(frame, expected.decode()), "the engine preview was absent")
     check.output("import", "-window", window, str(Path(evidence) / "installed-picker.png"))
-    subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"installed clipboard sentinel",
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5)
     check.key("Return")
     check.wait(lambda: check.clipboard() == expected, "clipboard did not match the expected UTF-8 bytes")
     # A copy puts the picker away, as on the Mac and in check-picker.py.
@@ -191,8 +190,7 @@ def cite_from_picker(desktop, title):
     # Opening it again shows the same picker with an empty search.
     _, again, frame = launch(desktop, title)
     assert again == pid, "opening again started a second picker"
-    check.wait(lambda: (search := shown(frame, check.say("picker-search-label")))
-               and search.queryText().getText(0, -1) == "", "the picker reopened with the old search")
+    check.wait(lambda: check.query(frame) == "", "the picker reopened with the old search")
     quit_picker(pid)
 
 
@@ -201,7 +199,8 @@ def recover_missing_library(desktop, title, selection):
     _, pid, frame = launch(desktop, title)
     warning = check.say("picker-native-library-missing", name=selection.stem)
     check.wait(lambda: shown(frame, warning), "the missing saved library was not reported")
-    choose_library(desktop, frame, check.click, "picker-native-locate-file", fixture)
+    check.command(frame, check.say("picker-choose-library-menu"))
+    choose_library(desktop, frame, check.take_way, "choice-library-file", fixture)
     check.wait(lambda: not shown(frame, warning), "the old library warning stayed visible")
     wait_for_search_focus(frame)
     quit_picker(pid)

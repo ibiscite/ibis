@@ -260,7 +260,7 @@ private struct DemoRoot: View {
         .navigationSubtitle(document.presenting ? "" : text(session.usesSamples ? declaration.library : declaration.libraryCopy))
         .onChange(of: document.scale, initial: true) { old, new in
             if new != .actual, new.rawValue >= old.rawValue { fit(new) }
-            if new == .actual { session.store.resetSize() } else { session.store.changeSize(2) }
+            session.store.textSize = new == .actual ? .default : .larger
         }
         .onChange(of: document.presenting) { _, presenting in
             if !presenting {

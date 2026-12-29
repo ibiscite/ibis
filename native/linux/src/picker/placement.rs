@@ -50,7 +50,7 @@ impl PickerWindow {
         };
 
         picker.fit_frame();
-        let size = picker.screen_size.get().unwrap_or_else(|| picker.picker_size.get());
+        let size = picker.picker_size.get();
         let original = self.window.default_size();
         let weak = Rc::downgrade(self);
         let token = token.map(str::to_owned);

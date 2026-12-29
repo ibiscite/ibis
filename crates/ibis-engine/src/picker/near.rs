@@ -1,11 +1,15 @@
 //! A short sample of the searches the person can try instead.
 use super::*;
+#[derive(Clone)]
+pub(super) struct Picked {
+    pub item: ItemRef,
+    pub group: Option<String>,
+}
 use crate::service::SearchResult;
 use ibis_core::search::{
     normalize,
     query::{ParsedQuery, filter_tokens},
 };
-use std::sync::mpsc;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// How many papers are offered when none matches the whole search.
@@ -17,7 +21,7 @@ pub(super) fn together(hit: &crate::service::SearchHit) -> bool {
 }
 
 /// Keeps the first `count` rows, and the one the person chose among them.
-pub(super) fn limit(rows: &mut Vec<PickerRow>, count: usize, picked: Option<&session::Picked>) {
+pub(super) fn limit(rows: &mut Vec<PickerRow>, count: usize, picked: Option<&Picked>) {
     if let Some(picked) = picked
         && let Some(index) = rows.iter().position(|row| row.id == picked.item)
         && index >= count
@@ -30,10 +34,10 @@ pub(super) fn limit(rows: &mut Vec<PickerRow>, count: usize, picked: Option<&ses
 pub(super) struct Request {
     filters: String,
     words: Vec<String>,
-    picked: Option<session::Picked>,
+    picked: Option<Picked>,
 }
 
-pub(super) fn request(words: &str, result: &SearchResult, picked: Option<&session::Picked>) -> Option<Request> {
+pub(super) fn request(words: &str, result: &SearchResult, picked: Option<&Picked>) -> Option<Request> {
     if words.len() > 512 || !crate::online::lookup_input::by_word(words) {
         return None;
     }
@@ -57,49 +61,6 @@ pub(super) fn request(words: &str, result: &SearchResult, picked: Option<&sessio
         words,
         picked: picked.cloned(),
     })
-}
-
-/// The search owns its reader. New typing drops it without waiting.
-pub(super) struct Work {
-    received: mpsc::Receiver<Sample>,
-    cancel: Cancellation,
-}
-
-impl Drop for Work {
-    fn drop(&mut self) {
-        self.cancel.cancel();
-    }
-}
-
-impl Work {
-    pub(super) fn start(
-        engine: Engine,
-        request: Request,
-        language: Language,
-        details: RowDetails,
-        sort: PickerSort,
-        wake: Arc<dyn Fn() + Send + Sync>,
-    ) -> Option<Self> {
-        let (send, received) = mpsc::channel();
-        let cancel = Cancellation::default();
-        let worker = cancel.clone();
-        std::thread::Builder::new()
-            .name("ibis-picker-words".into())
-            .spawn(crate::catalogue::carried(move || {
-                if let Ok(sample) = request.read(&engine, language, details, sort, &worker)
-                    && send.send(sample).is_ok()
-                    && !worker.is_cancelled()
-                {
-                    wake();
-                }
-            }))
-            .ok()?;
-        Some(Self { received, cancel })
-    }
-
-    pub(super) fn take(&self) -> Option<Sample> {
-        self.received.try_recv().ok()
-    }
 }
 
 #[derive(Default)]
@@ -186,7 +147,7 @@ impl Request {
     }
 }
 
-fn trim(groups: &mut Vec<PickerSection>, picked: Option<&session::Picked>) {
+fn trim(groups: &mut Vec<PickerSection>, picked: Option<&Picked>) {
     // Keep the choice in its group, even if another word now matches it too.
     if let Some(picked) = picked {
         let has = |group: &PickerSection| group.rows.iter().any(|row| row.id == picked.item);

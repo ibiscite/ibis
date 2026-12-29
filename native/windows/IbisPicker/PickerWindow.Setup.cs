@@ -29,11 +29,10 @@ public sealed partial class PickerWindow
         forceForeground |= fromShortcut || pickerLink is not null;
         if (welcomeWindow is { } welcome)
         {
-            // Welcome's practice pages: the real shortcut opens the practice picker over sample papers.
-            if (fromShortcut && welcome.WaitingForShortcut)
-            {
+            if (practice is not null)
+                BringForward(this, true);
+            else if (fromShortcut && welcome.WaitingForShortcut)
                 welcome.PracticeFromShortcut();
-            }
             else
                 BringForward(welcome, forceForeground);
             return;
@@ -68,7 +67,7 @@ public sealed partial class PickerWindow
                 // UI continuation if settings have already arrived.
                 var known = savedSettings?.Preferences;
                 var placement = query is null && known is not null && settingsWindow is null &&
-                    (!AppWindow.IsVisible || fromShortcut && !reviewingAddition && !OwnWindowActive(foreground)) &&
+                    (!AppWindow.IsVisible || fromShortcut && !OwnWindowActive(foreground)) &&
                     foreground != 0 && foreground == GetForegroundWindow()
                     ? OpeningFrame(client, known, foreground) : null;
                 var state = await client.SettingsReadAsync(new SettingsReadRequestRead(), closing.Token);
@@ -88,15 +87,14 @@ public sealed partial class PickerWindow
                         ? placement.Result : null;
                     ShowSavedLibrary(forceForeground, pressedIn, frame, writerToken, fromShortcut);
                 }
-                else if (editorRequest is null && !composing && !formatOpen)
+                else if (editorRequest is null && !composing)
                 {
                     CancelScreenSearch();
                     ShowPopup(forceForeground: true);
                     // The queued library open restores its draft first. Typing wins.
-                    long input = inputRevision;
                     Enqueue(_ =>
                     {
-                        if (AppWindow.IsVisible && Search.IsEnabled && input == inputRevision)
+                        if (AppWindow.IsVisible && Search.Text.Length == 0)
                             Search.Text = query;
                         return Task.CompletedTask;
                     });
@@ -148,28 +146,83 @@ public sealed partial class PickerWindow
 
         offeredWelcome = true;
         var window = new WelcomeWindow(welcomeSession, firstRun, SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost,
-            EnableWelcomeShortcut, WelcomePractice);
+            EnableWelcomeShortcut);
         window.Rows.ZoteroWeb = () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb());
         welcomeWindow = window;
+        window.Practice = StartPractice;
         window.Activated += (_, change) =>
         {
-            if (change.WindowActivationState != WindowActivationState.Deactivated && practiceOwner == window)
-                HidePopup();
             if (change.WindowActivationState != WindowActivationState.Deactivated)
                 DiscoverLibraries();
         };
         ApplyAppearance(window);
         window.Closed += (_, _) =>
         {
-            if (practiceOwner == window)
-                HidePopup();
             welcomeWindow = null;
+            if (practice is not null)
+            {
+                practice = null;
+                HidePopup();
+                ResetScene();
+            }
             // Skipping the practice page must not leave the shortcut off.
             if (!closing.IsCancellationRequested)
                 EnableWelcomeShortcut();
         };
         UpdateSettingsRows(discovered: libraryDiscovery is not null);
         BringForward(window, fromShortcut);
+    }
+
+    private PickerPracticeOpenRequest? practice;
+    private bool practiceTyped;
+
+    private void StartPractice(PickerPracticeOpenRequest request)
+    {
+        if (practice is not null || welcomeWindow is not { } welcome || !EnsureEngine()) return;
+        practice = request;
+        practiceTyped = false;
+        welcome.Content.IsHitTestVisible = false;
+        openedLibrary = null;
+        capture = openedFor = null;
+        editorRequest = null;
+        PresentPopup(WinRT.Interop.WindowNative.GetWindowHandle(welcome), openLibrary: false);
+        BringForward(this, true);
+        FocusPicker();
+        BeginLibraryOpen();
+        Enqueue(async client =>
+        {
+            if (!ReferenceEquals(practice, request)) return;
+            try
+            {
+                var opened = await client.LibraryOpenAsync(new PickerOpenRequest(Language: request.Language, Practice: request), closing.Token);
+                if (!ReferenceEquals(practice, request)) return;
+                opening = false;
+                catalog = opened;
+                ApplyLook(opened.TextSize, opened.Density);
+                ShowSearchMark(opened.SearchIcon);
+                showItemType = opened.ShowItemType;
+                welcome.Progress(new WelcomeActionOpened());
+                Opened(client, opened.Revision);
+            }
+            catch (Exception error) when (IsEngineError(error))
+            {
+                if (ReferenceEquals(practice, request)) EndPractice();
+                throw;
+            }
+        });
+    }
+
+    private bool EndPractice(PickerTaskPracticeComplete? completed = null)
+    {
+        if (practice is null || welcomeWindow is not { } welcome) return false;
+        practice = null;
+        HidePopup(forDelivery: true);
+        ResetScene();
+        welcome.Content.IsHitTestVisible = true;
+        welcome.Progress(completed is null ? new WelcomeActionCancelPractice() :
+            new WelcomeActionLand(completed.Items.Select(item => new CitationItem(Item: item)).ToArray(), completed.Citation));
+        BringForward(welcome, true);
+        return true;
     }
 
     internal void ShowUpdateSettings() => ShowSettingsPage(SettingsPageId.General);
@@ -191,7 +244,7 @@ public sealed partial class PickerWindow
             {
                 // A screen reader can queue a press just before the last proposal disappears.
                 if (additionsLabel is not null)
-                    Execute(PickerActionId.ReviewAiAdditions);
+                    OpenIbisWindow()?.ReviewAiAdditions();
             });
         window.ShowAiAdditions(additionsLabel);
         window.Rows.Quit = Close;
@@ -255,6 +308,9 @@ public sealed partial class PickerWindow
         {
             if (EnsureEngine() && engine is { } client)
             {
+                // The connection was lost with the picker open, so it opens again on the new one.
+                if (AppWindow.IsVisible && session == 0 && !opening)
+                    OpenForTarget(summoned: false);
                 await client.Disconnected;
                 if (client == engine) ShowFailure();
             }
@@ -330,7 +386,7 @@ public sealed partial class PickerWindow
 
     private void LibrarySettingsChanged()
     {
-        if (!Practicing && !opening && !choosingLibraryFile && AppWindow.IsVisible &&
+        if (!opening && !choosingLibraryFile && AppWindow.IsVisible &&
             settingsReadProblem is null && openedLibrary is { File: { } file } opened &&
             savedSettings?.Libraries.FirstOrDefault() is { } saved && saved.File == file &&
             saved.Missing != (opened.Condition == PickerLibraryCondition.Missing))
@@ -467,12 +523,6 @@ public sealed partial class PickerWindow
                 // The new line replaced the one whose found words were marked.
                 MarkFound(((Results.ContainerFromItem(row) as ListViewItem)?.ContentTemplateRoot as FrameworkElement)?.FindName("RowByline"));
             }
-        }
-        if (previewPanel != state.Preferences.PreviewPanel)
-        {
-            previewPanel = state.Preferences.PreviewPanel;
-            peekOverride = null;
-            UpdatePeek();
         }
         if (!state.FirstRun || openingTried || ShortcutRegistered || (AppWindow.IsVisible && welcomeWindow is null))
             UseOpeningShortcut(state.Shortcut ?? OpeningShortcut.Default);
@@ -691,20 +741,19 @@ public sealed partial class PickerWindow
         else if (ReferenceEquals(owner, ibisWindow))
             ibisWindow?.ShowProblem(problem);
         else if (AppWindow.IsVisible)
-            SetNoticeBar(problem, InfoBarSeverity.Warning);
+            SetStatus(problem);
         else
-            notificationArea?.Notify(problem);
+            notificationArea?.Notify(SettingsDeclaration.Text("requestFailed"));
     }
 
     private bool CanChooseLibraryFile => !choosingLibraryFile && !opening && engine is not null &&
         settingsReadProblem is null && !closing.IsCancellationRequested;
 
-    private bool CanDropFiles => CanChooseLibraryFile && AppWindow.IsVisible && !menuOpen &&
-        !Practicing && !editorDelivering;
+    private bool CanDropFiles => !draggingOut && practice is null && CanChooseLibraryFile && AppWindow.IsVisible && !menuOpen;
 
     private void FilesDragOver(object sender, DragEventArgs args)
     {
-        if (args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (!args.Handled && (args.DataView.Contains(StandardDataFormats.StorageItems) || args.DataView.Contains(StandardDataFormats.Text)))
         {
             args.AcceptedOperation = CanDropFiles ? DataPackageOperation.Copy : DataPackageOperation.None;
             args.Handled = true;
@@ -713,10 +762,20 @@ public sealed partial class PickerWindow
 
     private async void FilesDropped(object sender, DragEventArgs args)
     {
-        if (!CanDropFiles)
-            return;
-
+        if (!CanDropFiles || args.Handled && !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var at = Drawn();
         args.Handled = true;
+        if (!args.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            if (!args.DataView.Contains(StandardDataFormats.Text)) return;
+            try
+            {
+                var text = await args.DataView.GetTextAsync().AsTask(closing.Token);
+                if (CanDropFiles) Press(at, new PickerTouchDrop(new PickerDroppedText(text)));
+            }
+            catch (Exception error) when (IsShellError(error)) { SetStatus(SettingsDeclaration.Text("requestFailed")); }
+            return;
+        }
         // Escape takes the drop back, also when the picker is open again by the time an answer comes.
         long drop = showing;
         var (paths, _) = await DroppedPaths.ReadAsync(args);
@@ -724,7 +783,7 @@ public sealed partial class PickerWindow
             return;
         if (paths is null)
         {
-            SetNoticeBar(SettingsDeclaration.Text("requestFailed"), InfoBarSeverity.Warning);
+            SetStatus(SettingsDeclaration.Text("requestFailed"));
             return;
         }
         ShowPopup(forceForeground: true);
@@ -740,46 +799,14 @@ public sealed partial class PickerWindow
                         ? new SettingsChangeRequestChooseFile(library.Path) : null);
                     break;
                 case DroppedFilesLookUpPdf pdf:
-                    LookUp(new PickerIntentLookupPdf(pdf.Path));
+                    Press(at, new PickerTouchDrop(new PickerDroppedFile(pdf.Path)));
                     break;
                 case DroppedFilesOpenDocument document:
                     OpenIbisWindow()?.OpenDocument(document.Path);
                     break;
                 case DroppedFilesRefused refused:
-                    SetNoticeBar(refused.Text, InfoBarSeverity.Warning);
+                    SetStatus(refused.Text);
                     break;
-            }
-        });
-    }
-
-    private void ChooseManuscript()
-    {
-        if (!CanChooseLibraryFile || catalog is not { } opened)
-            return;
-        long showingAtStart = showing;
-        choosingLibraryFile = true;
-        Enqueue(async _ =>
-        {
-            try
-            {
-                await Task.Yield();
-                if (!AppWindow.IsVisible || showing != showingAtStart || !ReferenceEquals(catalog, opened))
-                    return;
-                string? path = LibraryFilePicker.Pick(this, opened.ManuscriptExtensions, null,
-                    button: Action(PickerActionId.ChooseManuscript)?.Label);
-                if (path is not null && AppWindow.IsVisible && showing == showingAtStart && ReferenceEquals(catalog, opened))
-                {
-                    highlightCardHidden = false;
-                    SubmitAct(new PickerIntentSuggestDocument(path));
-                }
-            }
-            catch (Exception error) when (IsShellError(error))
-            {
-                TellLibraryProblem(this, null, SettingsDeclaration.Text("requestFailed"));
-            }
-            finally
-            {
-                choosingLibraryFile = false;
             }
         });
     }
@@ -805,7 +832,7 @@ public sealed partial class PickerWindow
                 if (choose() is { } request && !ChoiceClosed(owner, origin))
                 {
                     // What is typed from here on is a search in the chosen library.
-                    if (picker && !formatOpen)
+                    if (picker)
                         Search.Text = "";
                     problem = await ApplySettingsChange(client, request, showPicker: picker);
                     changed = true;
@@ -854,7 +881,7 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (!ChoosesLibrary(request) || closing.IsCancellationRequested)
+        if (practice is not null || !ChoosesLibrary(request) || closing.IsCancellationRequested)
             return null;
 
         // Escape while the choice was being saved: the library opens, the picker stays away.
@@ -864,12 +891,12 @@ public sealed partial class PickerWindow
         {
             ShowPopup(forceForeground: true, openLibrary: false);
             // Only a summon searches what is selected in the app behind.
-            capture = capture is null ? null : capture with { Selection = null, Clue = null };
+            capture = capture is null ? null : capture with { Selection = null };
             OpenForTarget();
         }
         else
         {
-            if (showPicker && !formatOpen)
+            if (showPicker)
                 BeginLibrarySwitch(Search.Text);
             else
                 BeginLibraryOpen();

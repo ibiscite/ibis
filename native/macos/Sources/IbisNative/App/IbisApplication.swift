@@ -71,35 +71,19 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                                                        open: { [weak self] in self?.openFromSystem($0) == true })
     private lazy var systemIngress = SystemIngress(actions: systemActions)
     private lazy var loginItem = LoginItem()
-    private lazy var store = PickerStore(engine: engine, file: launch.file, loginOffer: LoginOffer(loginItem: loginItem),
-                                         openPicker: ReviewState.pickerOpen(using: engine))
-    private lazy var panel: PickerPanel = {
-        let panel = PickerPanel(store: store, chooseLibrary: { [weak self] missing in
+    private lazy var store = SceneDriver(engine: engine, file: launch.file)
+    private lazy var panel: CitationWindow = {
+        let panel = CitationWindow(store: store, chooseLibrary: { [weak self] missing in
             self?.chooseLibrary(missing: missing, fromPicker: true)
         }, defaults: OwnPreferences.store)
-        panel.dropped = { [weak self] in _ = self?.use($0, onPicker: true) }
+        panel.openReader = { [weak self] request in self?.showPreview(request, fromPicker: true) }
+        panel.showShortcuts = { [weak self] in
+            self?.activateAppWindow()
+            self?.settings.show(.shortcuts)
+        }
+        panel.reviewAdditions = { [weak self] in self?.showHome(list: .addedByAi) }
         panel.openSettings = { [weak self] in self?.showSettings() }
-        panel.openList = { [weak self] list in self?.showHome(list: list) }
-        panel.addReference = { [weak self] in self?.addReference() }
         panel.openHome = { [weak self] references in self?.showHome(references: references) }
-        panel.checkLibrary = { [weak self] in self?.showHome(checkLibrary: true) }
-        panel.openHomeDraft = { [weak self] references in self?.showHome(references: references, shareDraft: true) }
-        panel.openPreview = { [weak self] request in
-            guard let self else { return }
-            let title: String
-            if case .item(_, .id(let item)) = request.target {
-                title = self.store.references.first(where: { $0.id == item })?.title ?? ""
-            } else {
-                title = ""
-            }
-            self.showPreview(request, title: title, fromPicker: true, beside: self.panel.text)
-        }
-        panel.checkDocument = { [weak self] file in
-            self?.showHome(section: .thisDocument)
-            self?.homeWindow?.store.open(file, checkOnline: true)
-        }
-        panel.checkClipboardCitations = { [weak self] in self?.checkClipboardCitations($0) }
-        store.needsPasteAccess = { PermissionHelper.shared.requestOnce() }
         store.didDeliver = { [weak self] in
             guard let self else { return }
             if store.smallSurprises { statusMenu.dip() }
@@ -110,7 +94,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 statusMenu.update()
             }
         }
-        store.birdLooksUp = { [weak self] in self?.statusMenu.lookUp() }
         store.didReceiveDelivery = { text, effect in
             guard case .writeFailed = effect, Bundle.main.bundleURL.pathExtension == "app" else {
                 NoticeHUD.shared.show(text)
@@ -132,19 +115,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 }
             }
         }
-        store.didSaveSettings = { [weak self] saved in
-            guard let self else { return }
-            libraries.read(saved)
-            settingsWindow?.didSave(saved)
-            menuState.appliedSettings(saved)
-            statusMenu.update()
-        }
-        store.performNoticeOffer = { [weak self] prompt in
-            switch prompt {
-            case .restartToUpdate: self?.restartFromNotice()
-            default: break
-            }
-        }
         return panel
     }()
     private var settingsWindow: NativeSettingsWindow?
@@ -160,10 +130,14 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             homeWindow?.store.quoteAction = quoteOffers.action
         }
     }
-    private lazy var editorRequests = EditorRequests(engine: engine.separateConnection(), open: { [weak self] request in
-        guard let self, !updates.restarting else { return false }
-        return panel.summonForEditor(request)
-    }, ended: { [weak self] request in self?.panel.editorRequestEnded(request) })
+    private lazy var editorRequests = EditorRequests(engine: engine.separateConnection(), open: { [weak self] id in
+        guard let self, !updates.restarting, !store.isDelivering, !panel.choosingLibrary else { return false }
+        panel.summon(editor: id)
+        return true
+    }, ended: { [weak self] id in
+        guard let self, store.editor == id else { return }
+        panel.dismiss(forDelivery: true)
+    })
 
     private var settings: NativeSettingsWindow {
         if let settingsWindow { return settingsWindow }
@@ -255,13 +229,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             guard let self, store.practiceDestination != nil else { return }
             panel.dismiss()
         }
-        store.practiceChooseLibrary = { [weak self, weak window] in
-            self?.panel.dismiss()
-            guard let window, window.window?.isVisible == true, window.setup.practising else { return }
-            window.setup.send(.skip)
-            window.window?.makeKey()
-        }
-        store.practiceProgress = { [weak window] progress in window?.practiceProgress(progress) }
+        store.practiceProgress = { [weak window] in window?.practiceProgress($0) }
         store.practiceCompleted = { [weak self, weak window] citation, items in
             // Queue the citation before returning focus can cancel practice.
             if let window, window.window?.isVisible == true { window.completePractice(citation, items) }
@@ -449,14 +417,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             IntegrationPane.start(engine: engine.separateConnection(), binary: engineBinary)
             WordPane.shared.start(binary: engineBinary)
             GoogleDocs.start(binary: engineBinary)
-            store.offerCrashReport(CrashReports.latest())
         }
     }
 
     /// The menus follow the updater, and a staged update offers one picker notice.
     private func updateChanged() {
         statusMenu.update()
-        store.offerUpdate(updates.status?.isReady == true)
     }
 
     /// Restart in the picker's notice: the picker closes first, and the update
@@ -546,11 +512,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     private func lookUpReference(_ text: String) -> Bool {
         guard !updates.restarting else { return false }
-        return panel.beginLookup(.lookupText(text: text))
+        return panel.lookup(text)
     }
 
     private func openFromSystem(_ opening: MacSystemActions.Opening) -> Bool {
-        guard !updates.restarting, !panel.choosingLibrary, !store.isDelivering, !store.isCapturingScreen else { return false }
+        guard !updates.restarting, !panel.choosingLibrary, !store.isDelivering else { return false }
         if launchToggleRequests != nil {
             launchSystemOpening = opening
             return true
@@ -589,7 +555,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     /// The engine says what files dropped on the picker or the bird, or opened with Ibis, are for.
     @discardableResult
     private func use(_ files: [URL], onPicker: Bool = false) -> Bool {
-        guard !updates.restarting, !panel.choosingLibrary, !store.isDelivering, !store.isCapturingScreen else { return false }
+        guard !updates.restarting, !panel.choosingLibrary, !store.isDelivering else { return false }
         route(files, onPicker: onPicker)
         return true
     }
@@ -605,7 +571,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 guard !takenBack else { return }
                 switch dropped {
                 case let .openLibrary(path): useLibrary(.file(URL(fileURLWithPath: path)), fromSettings: false)
-                case let .lookUpPdf(path): _ = panel.beginLookup(.lookupPdf(path: path))
+                case let .lookUpPdf(path): _ = panel.lookup(path)
                 case let .openDocument(path): showHome(document: URL(fileURLWithPath: path))
                 case let .refused(text): panel.refuse(text)
                 case .`import`: throw LinkError.invalidFrame
@@ -728,12 +694,14 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             connectedPicker: fromPicker ? store.previewConnection : { false })
         reader.citeAdded = { [weak self, weak reader] next in
             guard let self else { return }
-            panel.focusSearch()
+            guard panel.isVisible else { return }
             if next == .deliver { previewWindows.values.first { $0.reader === reader }?.close() }
-            store.refreshAfterPreviewCitation(next: next)
+            panel.makeKeyAndOrderFront(nil)
+            panel.focusSearch()
         }
         if fromPicker {
-            reader.pickerUpdates = store.$state.map { $0?.revision }.removeDuplicates().dropFirst()
+            panel.companion = reader
+            reader.pickerUpdates = store.$scene.map { $0?.number }.removeDuplicates().dropFirst()
                 .sink { [weak reader] _ in reader?.refreshCitation() }
         }
         let preview = PreviewWindow(reader: reader) { [weak self] in
@@ -748,6 +716,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 $0.key != identifier && $0.value.reader.document?.matches(document) == true
             })?.value {
                 existing.reuse(from: preview, fromPicker: fromPicker)
+                if fromPicker { self.panel.companion = existing.reader }
             }
             self.recordPreview(key, document: document)
         }
@@ -820,8 +789,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             defer { reloadingLibrary = false }
             do {
                 let refreshed = try await connection.openWhenRead(PickerOpenRequest(
-                    app: nil, appRun: nil, editor: nil, file: file?.path, historyDocument: nil, identity: nil,
-                    language: PickerWords.language, presentation: nil, reload: true, resume: false, rowsFirst: nil, site: nil,
+                    app: nil, appRun: nil, choose: nil, editor: nil, file: file?.path, historyDocument: nil, identity: nil,
+                    language: PickerWords.language, practice: nil, presentation: nil, reload: true, resume: false, site: nil,
                     summoned: false, writerToken: nil
                 ))
                 guard !panel.pickerIsOpen, !libraries.isReplacing,
@@ -866,7 +835,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             self?.panel.chooseReferencesForHome()
         }, useLibrary: { [weak self] file in
             self?.useLibrary(.file(file), fromSettings: true)
-        }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) })
+        }, dropPDF: { [weak self] in _ = self?.panel.lookup($0) })
         home.startReferences = { [weak self] window in self?.startLibraryFile(in: window) }
         home.followSettings(of: store)
         home.quoteAction = quoteOffers.action
@@ -880,7 +849,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private func showHome(document: URL? = nil, references: [ItemRef] = [], section: HomeSection? = nil,
                           list: HomeLibraryListId? = nil, shareDraft: Bool = false, checkLibrary: Bool = false) {
         guard !updates.restarting else { return }
-        let draft = store.citation.filter(\.added).map { $0.row.id }
+        let draft = store.citation.filter(\.added).map { $0.item }
         if checkLibrary {
             panel.stepAsideForLibraryCheck()
             activateTitledWindow()
@@ -943,7 +912,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         statusMenu.projectReferences = open
         guard let notice, notice.id > projectNotice else { return }
         projectNotice = notice.id
-        NoticeHUD.shared.show(notice.text)
+        NoticeHUD.shared.show(SettingsDeclaration.text("picker-project-notice"))
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
@@ -980,8 +949,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         switch action {
         case .open: toggle()
         case .searchFromScreen:
-            guard !updates.restarting, store.canBeginLookup else { return }
-            panel.searchFromScreen()
+            guard !updates.restarting, !store.isDelivering else { return }
+            summonPicker()
         case .addReference: addReference()
         case .openHome: showHome()
         case .openPreview: choosePreview()
@@ -1007,22 +976,23 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             case .choose: chooseLibrary(missing: nil)
             case .locate:
                 if let file = library.file { chooseLibrary(missing: URL(fileURLWithPath: file)) }
-            case .allowFileAccess: PickerStore.openPrivacy("Privacy_FilesAndFolders")
+            case .allowFileAccess: NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")!)
             }
         case let .copyRecent(copy):
             let token = ibis_native_begin(false)
             Task {
                 do {
                     let content = try await systemActions.citation(.recent(copy: copy))
-                    if content.copy(using: token) { NoticeHUD.shared.show(content.text) }
+                    if content.copy(using: token) { NoticeHUD.shared.show(PickerWords.text(.copied)) }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case let .undoProjectAppend(append):
             Task {
                 do {
                     let result = try await engine.requestPickerProjectUndo(.init(language: PickerWords.language, undo: append.change))
-                    NoticeHUD.shared.show(result.message)
-                } catch { NoticeHUD.shared.show(pickerError(error)) }
+                    NoticeHUD.shared.show(result.undone ? SettingsDeclaration.text("picker-online-undone")
+                                                        : SettingsDeclaration.text("picker-project-notice"))
+                } catch { NoticeHUD.shared.show(SettingsDeclaration.text("picker-project-notice")) }
             }
         case let .decideProject(request):
             // Adding answers with a notice of its own.
@@ -1031,7 +1001,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     if let query = try await engine.requestPickerProjectDecide(request).query {
                         _ = openFromSystem(.picker(query))
                     }
-                } catch { NoticeHUD.shared.show(pickerError(error)) }
+                } catch { NoticeHUD.shared.show(SettingsDeclaration.text("picker-project-notice")) }
             }
         case .allowPaste:
             PermissionHelper.shared.show(ifEnabled: menuState.paste?.enabled == true)

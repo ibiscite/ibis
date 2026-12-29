@@ -8,10 +8,9 @@ const SIDEBAR: &str = include_str!("../../../../../plugins/google-docs/sidebar.h
 const SERVER: &str = include_str!("../../../../../plugins/google-docs/Code.js");
 const MANIFEST: &str = include_str!("../../../../../plugins/google-docs/appsscript.json");
 /// In the order they use each other. Each has only named exports.
-const MODULES: [&str; 6] = [
+const MODULES: [&str; 5] = [
     include_str!("../../../../../plugins/word/deadlines.generated.mjs"),
     include_str!("../../../../../plugins/word/client.mjs"),
-    include_str!("../../../../../plugins/word/picker-inputs.generated.mjs"),
     include_str!("../../../../../plugins/word/session.mjs"),
     include_str!("../../../../../plugins/google-docs/gdocs.mjs"),
     include_str!("../../../../../plugins/google-docs/sidebar.mjs"),
@@ -85,7 +84,7 @@ mod tests {
     fn the_sidebar_is_one_page_with_every_label_in_each_language() {
         for language in Language::ALL {
             let pane = ibis_engine::picker::google_docs_words(language);
-            for (source, marker) in [(SIDEBAR, "data-word=\""), (MODULES[5], "words.")] {
+            for (source, marker) in [(SIDEBAR, "data-word=\""), (MODULES[MODULES.len() - 1], "words.")] {
                 for rest in source.split(marker).skip(1) {
                     let key = rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap();
                     assert!(pane.words.contains_key(key), "{language:?}: {key}");

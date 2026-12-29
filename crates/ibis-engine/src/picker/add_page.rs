@@ -47,7 +47,7 @@ pub(super) fn find(
         label: say("picker-add-page"),
         after,
         description: say("picker-add-page-description"),
-        target: last.edit_target.clone(),
+        button: "page".into(),
     })
 }
 

@@ -5,7 +5,8 @@
    icons.rs adds the sizes that scale with the text size, the dark mark, dimming and the accent. */
 
 /* The flat bird takes the brand scarlet: Scarlet 600 on light (Scarlet 400 on dark in icons.rs). */
-.ibis-mark, .ibis-quote { color: #C23A1C; }
+.ibis-mark, .ibis-quote, .ibis-search-bird > image.left { color: #C23A1C; }
+.ibis-search-bird > image.left { -gtk-icon-size: var(--ibis-gap-page); }
 
 /* The citation shelf: a clickable libadwaita card inset like the rows, its text read as text, not a label. */
 .ibis-shelf label { font-weight: normal; }
@@ -15,6 +16,9 @@
 /* The native navigation sidebar owns selection, hover and focus. */
 .ibis-results { background: none; }
 .ibis-results > row { padding: 0; }
+/* A transparent row only invalidates the measured ink. When the count appears,
+   hinting can leave the top pixel of the old title behind. Paint the full row. */
+.ibis-results > row:not(:selected):not(:hover):not(:active) { background-color: var(--window-bg-color); }
 .ibis-row-title { font-weight: 600; }
 /* A row's buttons fade in on it, in the space kept for them. */
 .ibis-row-actions { opacity: 0; transition: opacity 150ms; }

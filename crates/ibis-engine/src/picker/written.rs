@@ -3,7 +3,7 @@
 //! Ibis has understood one only if it would write the same characters again. LaTeX
 //! has several ways to write a page, and there the same page is enough.
 
-use super::session::PickerSession;
+use super::citing::Session;
 use crate::{Cancellation, Engine, outputs};
 use ibis_core::contract::document::{Cite, TextKind};
 use ibis_core::contract::picker::{PickerDetails, PickerOver, PickerRow};
@@ -34,12 +34,15 @@ fn kind(format: &str) -> Option<TextKind> {
     FORMATS.iter().find(|(id, _)| *id == format).map(|(_, kind)| *kind)
 }
 
-impl PickerSession {
+impl Session {
     /// The citation the cursor stands in. The format in use here is tried first: some
     /// citations look the same in two.
     pub(super) fn find_written(&self, engine: &Engine, before: &str, after: &str) -> Found {
         let line = format!("{before}{after}");
-        let now = self.format().filter(|format| kind(format).is_some());
+        let now = self
+            .current_style()
+            .map(str::to_owned)
+            .filter(|format| kind(format).is_some());
         let others = FORMATS.iter().map(|(id, _)| (*id).to_owned());
         let mut found = Found::Nothing;
         let mut unread: Vec<std::ops::Range<usize>> = Vec::new();
@@ -94,7 +97,7 @@ impl PickerSession {
         let rows = cited
             .cites
             .iter()
-            .map(|cite| super::row(named(&library, &cite.key)?, self.language(), self.choices().details))
+            .map(|cite| super::row(named(&library, &cite.key)?, self.language(), self.controls.details))
             .collect::<Option<Vec<_>>>()?;
         let forms = &outputs::find(format)?.forms;
         let written = cited.narrative.then_some(CitationForm::Narrative);
@@ -120,7 +123,7 @@ impl PickerSession {
 
     /// What Return would write for these.
     fn writes(&self, engine: &Engine, entries: &[(PickerRow, PickerDetails)], format: &str) -> Option<String> {
-        let draft = self.picker_draft(entries.iter().map(|(row, details)| (row, details)), format, false);
+        let draft = super::citation_draft(entries.iter().map(|(row, details)| (row, details)), format, false);
         let request = crate::citations::draft_request(draft).ok()?;
         let prepared = engine
             .prepare_picker_citation(&request, None, &Cancellation::default())

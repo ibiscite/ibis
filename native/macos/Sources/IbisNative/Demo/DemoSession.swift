@@ -18,8 +18,8 @@ final class DemoSession: ObservableObject {
     private var sceneRevision = 0
     let document: DemoDocument
     let tour = DemoTour()
-    let panel: PickerPanel
-    var store: PickerStore { panel.store }
+    let panel: CitationWindow
+    var store: SceneDriver { panel.store }
     let usesSamples: Bool
     private let profile: DemoProfile
     private var folder: URL { profile.folder }
@@ -70,27 +70,18 @@ final class DemoSession: ObservableObject {
         let document = DemoDocument()
         self.document = document
         // The document takes the citation itself, so the system's paste never runs.
-        let engine = EngineClient(binary: binary, configuration: folder, nativePaste: { _, _, _ in .pasteSent },
-                                  insertWord: { citation, _ in
-            WordPane.insert(citation, binary: binary, configuration: folder,
-                            destination: .init(path: wordDocument.path, title: nil),
-                            until: .now + .milliseconds(PickerDeliveryReceiptMethod.deadlineMs)) ?? .refused(reason: .failed)
-        })
+        let engine = EngineClient(binary: binary, configuration: folder, nativePaste: { _, _, _ in .pasteSent })
         self.engine = engine
         let receiver = DemoReceiver()
-        let store = PickerStore(engine: engine, writeCitation: { grant in receiver.receive(grant) },
-                                nativePasteDecision: { _, _ in .pasteSent })
-        panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        let store = SceneDriver(engine: engine, writeCitation: { grant in receiver.receive(grant) })
+        panel = CitationWindow(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         receiver.receive = { [weak self] grant in self?.insert(grant) ?? 0 }
         store.didReceiveDelivery = { [weak self] text, effect in
             if effect == .pasteSent || effect == .wordInserted { NoticeHUD.shared.show(text, kind: .confirmation) }
             else if self?.deliveringToWord == true { NoticeHUD.shared.show(text) }
         }
-        store.$state.sink { [weak self] state in
+        store.$scene.sink { [weak self] state in
             Task { @MainActor in self?.observe(state) }
-        }.store(in: &observers)
-        store.$peek.sink { [weak self] peek in
-            if peek != nil { Task { @MainActor in self?.tour.record(.peek) } }
         }.store(in: &observers)
     }
 
@@ -180,10 +171,8 @@ final class DemoSession: ObservableObject {
         if let word = foregroundWord {
             if panel.pickerIsOpen { panel.dismiss() }
             deliveringToWord = true
-            let name = word.localizedName ?? wordDocument.lastPathComponent
-            store.pinnedDestination = (name: name, decision: .pasteSent)
-            panel.pinned = (app: DemoExternal.word, name: name, screen: PickerPlacement.targetScreen(for: word))
-            panel.summon()
+            panel.pinned = nil
+            panel.summon(essay: word)
             return
         }
         guard let tab = document.selectedTab, let app = tab.app else { return }
@@ -191,7 +180,6 @@ final class DemoSession: ObservableObject {
         deliveringToWord = false
         let name = SettingsDeclaration.text(tab.title)
         document.target = tab.id
-        store.pinnedDestination = (name: name, decision: .pasteSent)
         panel.pinned = (app: app, name: name, screen: window?.screen)
         panel.summon()
     }
@@ -302,10 +290,10 @@ final class DemoSession: ObservableObject {
         }
     }
 
-    private func observe(_ state: PickerState?) {
+    private func observe(_ state: PickerScene?) {
         guard let state else { return }
-        if state.palette != nil { tour.record(.commands) }
-        guard let format = state.format else { return }
+        if case .menu = state.panel { tour.record(.commands) }
+        let format = state.format
         let generation = store.openingGeneration
         if let openedFormat, openedFormat.generation == generation {
             if openedFormat.format != format { tour.record(.format) }
@@ -315,11 +303,11 @@ final class DemoSession: ObservableObject {
     }
 
     /// A granted delivery: the citation, or a bibliography entry, goes in where the cursor is.
-    private func insert(_ grant: PickerDeliverResult) -> UInt32 {
+    private func insert(_ grant: PickerHandOver) -> UInt32 {
         // Only the checked Word field operation may write the live document.
         guard !deliveringToWord else { return 0 }
-        let entry = store.state?.screen.preview?.entry?.text
-        let bibliography = entry != nil && grant.text == entry
+        let entry = store.scene?.citation?.text
+        let bibliography = entry != nil && grant.text != entry
         guard document.insert(grant, asEntry: bibliography) else { return 0 }
         if bibliography {
             tour.record(.bibliography)
@@ -365,8 +353,8 @@ private final class DemoProfile: Sendable {
 /// Hands a granted delivery to the session once it exists.
 @MainActor
 private final class DemoReceiver {
-    var receive: ((PickerDeliverResult) -> UInt32)?
-    func receive(_ grant: PickerDeliverResult) -> UInt32 { receive?(grant) ?? 0 }
+    var receive: ((PickerHandOver) -> UInt32)?
+    func receive(_ grant: PickerHandOver) -> UInt32 { receive?(grant) ?? 0 }
 }
 
 /// The tour's ticks: each step's event, once the picker has done it.

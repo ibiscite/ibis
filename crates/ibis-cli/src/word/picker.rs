@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::{Duration, Instant};
 
-use ibis_core::contract::picker::{DeliveryAck, PickerPickRequest, PickerPickResult};
+use ibis_core::contract::picker::{PickerPickRequest, PickerPickResult};
 use ibis_engine::{ShellMethod, protocol::PipeClient};
 use serde_json::{Value, json};
 
@@ -22,7 +22,6 @@ const LOOK: Duration = Duration::from_secs(30);
 struct Shell {
     child: Arc<Mutex<Child>>,
     pipe: PipeClient,
-    grant: Option<Instant>,
     changes: Option<mpsc::Receiver<Value>>,
     /// Held by the stream of a pane that is still open.
     followed: Weak<()>,
@@ -85,7 +84,7 @@ impl Shell {
             .stderr(Stdio::null())
             .spawn()?;
         let child = Arc::new(Mutex::new(child));
-        let (send, changes) = mpsc::sync_channel(8);
+        let (send, changes) = mpsc::sync_channel(64);
         let mut notify = Some(send);
         let pipe = PipeClient::observing(child.clone(), move |mut frame| {
             if frame.get("id").is_some() {
@@ -94,7 +93,7 @@ impl Shell {
             // Only forward the pane's own view, never preferences.
             if frame["method"] == "ibis/changed" {
                 let change = &mut frame["params"];
-                if matches!(change["kind"].as_str(), Some("opened" | "picker" | "word-suggestion"))
+                if matches!(change["kind"].as_str(), Some("opened" | "scene" | "task"))
                     && notify.as_ref().is_some_and(|tx| tx.try_send(change.take()).is_err())
                 {
                     notify = None;
@@ -108,32 +107,22 @@ impl Shell {
             changes: Some(changes),
             followed: Weak::new(),
             used: Instant::now(),
-            grant: None,
         };
         let request = serde_json::json!({"jsonrpc":"2.0","id":0,"method":"changes/subscribe","params":{}});
-        if !shell
-            .turn(request, true)
-            .is_some_and(|reply| reply["result"].is_object())
-        {
+        if !shell.turn(request).is_some_and(|reply| reply["result"].is_object()) {
             return Err(std::io::ErrorKind::InvalidData.into());
         }
         Ok(shell)
     }
 
-    fn turn(&mut self, frame: Value, answered: bool) -> Option<Value> {
+    fn turn(&mut self, frame: Value) -> Option<Value> {
         self.used = Instant::now();
         let method = frame.get("method").and_then(Value::as_str).and_then(ShellMethod::parse);
-        let until = match method {
-            Some(method) => self.used + method.deadline().duration(),
-            None => self.grant.take()?,
-        };
+        let until = self.used + method?.deadline().duration();
         let id = frame["id"].clone();
-        let reply = self.pipe.turn(frame, answered, until).ok()?;
-        if answered && method.is_some() && (reply["id"] != id || reply["jsonrpc"] != "2.0") {
+        let reply = self.pipe.turn(frame, true, until).ok()?;
+        if reply["id"] != id || reply["jsonrpc"] != "2.0" {
             return None;
-        }
-        if method == Some(ShellMethod::Deliver) && reply.get("result").is_some() {
-            self.grant = Some(until);
         }
         Some(reply)
     }
@@ -166,31 +155,12 @@ impl Shells {
         }
     }
 
-    /// A pane only operates its own picker and holds a grant for Office.
-    /// The engine rechecks the highlighted item and offered row command.
-    /// A `frame` receives a reply. A Held acknowledgement keeps the restart
-    /// fence for the later Word receipt. `None` tells the pane to open again.
     pub fn call(&self, params: &Value) -> Option<Value> {
         let session = params.get("session").and_then(Value::as_str).filter(|id| valid(id))?;
-        let (frame, answered) = match (params.get("frame"), params.get("acknowledge")) {
-            (Some(frame), None) if allowed(frame) => (frame.clone(), true),
-            (None, Some(ack)) if *ack == json!(DeliveryAck::Held) => (ack.clone(), false),
-            _ => return None,
-        };
-        let opening = frame["method"] == "library/open";
-        let open_pdf = frame["params"]["intent"] == "row-action" && frame["params"]["action"] == "open-pdf";
-        let shell = self.shell(session, opening)?;
+        let frame = params.get("frame").filter(|frame| allowed(frame))?.clone();
+        let shell = self.shell(session, frame["method"] == "library/open")?;
         let started = crate::mcp::operation_start();
-        let mut reply = shell.lock().ok()?.turn(frame, answered);
-        // The webview never supplies a path or receives a file URI. Launch
-        // only the local PDF returned by this session for this explicit turn.
-        if open_pdf
-            && let Some(effect) = reply.as_mut().and_then(|reply| reply.pointer_mut("/result/effect"))
-            && effect["effect"] == "open"
-        {
-            let opened = effect["uri"].as_str().and_then(pdf_path).is_some_and(launch_pdf);
-            *effect = if opened { json!({"effect":"open"}) } else { Value::Null };
-        }
+        let reply = shell.lock().ok()?.turn(frame);
         crate::mcp::operation_status(
             started,
             "picker",
@@ -272,81 +242,51 @@ fn allowed(frame: &Value) -> bool {
                     "history_document",
                     "writer_token",
                     "app_run",
+                    "practice",
                 ]
                 .iter()
                 .all(|key| p[*key].is_null())
         }
-        Some(ShellMethod::Act) => match p["intent"].as_str() {
-            Some("presentation") => p["presentation"] == json!({"word_pane":true}),
-            Some("enter") => p["run_action"] == false,
+        Some(ShellMethod::Type) => true,
+        Some(ShellMethod::Press) => matches!(
+            p["what"]["touch"].as_str(),
             Some(
-                "type"
-                | "move"
-                | "highlight"
-                | "clear-search"
-                | "start-over"
-                | "add"
-                | "remove"
-                | "details"
-                | "use-format"
-                | "row-action"
-                | "cite-suggestion"
-                | "online"
-                | "confirm-lookup"
-                | "cancel-lookup-preview",
-            ) => true,
-            _ => false,
-        },
-        Some(ShellMethod::Deliver) => p["intent"]["action"] == "return",
-        Some(ShellMethod::DeliveryReceipt) => {
-            p["word"].is_null()
-                && serde_json::from_value(p["effect"].clone()).is_ok_and(|effect| {
-                    [false, true]
-                        .into_iter()
-                        .any(|field| ibis_engine::picker::connection::held_effect(field, effect))
-                })
+                "document-style"
+                    | "passage"
+                    | "button"
+                    | "mark"
+                    | "filter"
+                    | "move"
+                    | "row"
+                    | "backspace"
+                    | "reorder"
+                    | "details"
+                    | "leave"
+                    | "composing"
+            )
+        ),
+        Some(ShellMethod::Done) => {
+            p["outcome"]["word"].is_null()
+                && (p["outcome"]["outcome"] == "done"
+                    || p["outcome"]["outcome"] == "delivered"
+                        && serde_json::from_value::<ibis_core::contract::picker::DeliveryEffect>(
+                            p["outcome"]["effect"].clone(),
+                        )
+                        .is_ok_and(|effect| {
+                            matches!(
+                                effect,
+                                ibis_core::contract::picker::DeliveryEffect::WordInserted {}
+                                    | ibis_core::contract::picker::DeliveryEffect::PasteSent {}
+                                    | ibis_core::contract::picker::DeliveryEffect::Stopped {}
+                                    | ibis_core::contract::picker::DeliveryEffect::WriteFailed {}
+                                    | ibis_core::contract::picker::DeliveryEffect::Unknown { .. }
+                            )
+                        }))
         }
         _ => false,
     }
 }
 
-fn pdf_path(uri: &str) -> Option<PathBuf> {
-    let url = url::Url::parse(uri).ok()?;
-    if url.scheme() != "file" || url.host().is_some() || url.query().is_some() || url.fragment().is_some() {
-        return None;
-    }
-    let path = url.to_file_path().ok()?;
-    path.extension()?.eq_ignore_ascii_case("pdf").then_some(path)
-}
-
-#[cfg(windows)]
-fn launch_pdf(path: PathBuf) -> bool {
-    use windows::{Storage::StorageFile, System::Launcher, core::HSTRING};
-    StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str()))
-        .and_then(|load| load.join())
-        .and_then(|file| Launcher::LaunchFileAsync(&file))
-        .and_then(|launch| launch.join())
-        .unwrap_or(false)
-}
-
-#[cfg(not(windows))]
-fn launch_pdf(path: PathBuf) -> bool {
-    #[cfg(target_os = "macos")]
-    let mut command = Command::new("/usr/bin/open");
-    #[cfg(not(target_os = "macos"))]
-    let mut command = {
-        let mut gio = Command::new("gio");
-        gio.arg("open");
-        gio
-    };
-    command
-        .arg(path)
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
-/// A pane's own random id: letters, digits and dashes, 16 to 64 of them.
 /// The citation a Google document asks for. The person picks it in Ibis's own
 /// window, so the document's script never sees a search or its results.
 pub(super) struct Picks {
@@ -381,7 +321,7 @@ impl Picks {
         }
         let frame = json!({"jsonrpc":"2.0", "id":1, "method":ShellMethod::Pick.as_str(), "params":ask});
         let result = open.as_mut().and_then(|(_, shell)| {
-            let mut reply = shell.turn(frame, true)?;
+            let mut reply = shell.turn(frame)?;
             serde_json::from_value(reply["result"].take()).ok()
         });
         if result != Some(PickerPickResult::Waiting {}) {
@@ -408,22 +348,6 @@ fn valid(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_local_pdf_results_can_launch() {
-        for uri in [
-            "https://example.org/a.pdf",
-            "file://remote/a.pdf",
-            "file:///a.exe",
-            "file:///a.pdf?x",
-        ] {
-            assert!(pdf_path(uri).is_none());
-        }
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("An invented + atlas.PDF");
-        let uri = url::Url::from_file_path(&path).unwrap();
-        assert_eq!(pdf_path(uri.as_str()), Some(path));
-    }
 
     #[test]
     fn revocation_after_enqueue_blocks_dispatch_only_for_the_revoked_grant() {

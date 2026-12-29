@@ -24,67 +24,51 @@ final class LibraryEvidenceTests: XCTestCase {
         """.write(to: library, atomically: true, encoding: .utf8)
 
         try fixture.identifyDaemon()
-        let picker = PickerStore(engine: fixture.client(), file: library)
-        picker.present(app: nil)
-        defer { picker.dismiss() }
-        try await eventually { picker.libraryReady }
-        picker.type("Invented Atlas")
-        try await eventually { picker.settled && picker.highlight != nil }
-        let item = try XCTUnwrap(picker.highlight)
-        let target = CitationTarget(item: item, occurrence: nil)
-        picker.changeDetails(target, to: picker.details(for: target).with(locator: Locator(term: .page, value: "2")),
-                             keepSearch: true)
-        // The page added the reference, so the search target no longer names it.
-        try await eventually { picker.settled && picker.details(for: item).locator?.value == "2" }
-        picker.togglePeek()
-        try await eventually { picker.settled && picker.renderedPeek != nil }
-
-        let panel = PeekPane(frame: CGRect(x: 0, y: 0, width: 380, height: 432))
-        defer { panel.hide() }
-        panel.show(try XCTUnwrap(picker.peekRow), rendered: picker.renderedPeek, textSize: .default, store: picker)
-        try await eventually { panel.hasReader }
-        var handoff: PreviewOpenRequest?
-        panel.expandPreview = { handoff = $0 }
-        panel.openReader()
-        let request = try XCTUnwrap(handoff)
-        let anchor = try XCTUnwrap(request.handoff)
+        let engine = fixture.client()
+        let readerClient = PreviewClient(engine: engine)
+        let opened = try await engine.openWhenRead(fixture.request(for: library))
+        let scene = try await engine.find("Invented Atlas, p. 2", in: opened.revision)
+        let reference = try XCTUnwrap(scene.citation?.references.first)
+        let preview = PreviewOpenRequest(target: .item(reference.item), printed: reference.details.locator?.value,
+                                         libraryFile: library.path, peek: scene.number)
+        let peek = try await readerClient.open(preview)
+        let anchor = try XCTUnwrap(peek.anchor)
+        await readerClient.close(peek.doc)
         XCTAssertEqual(anchor.place.page, 3)
-        let reader = try await picker.previewClient.open(request)
-        await picker.previewClient.close(reader.doc)
+        let request = PreviewOpenRequest(target: .item(reference.item), libraryFile: library.path, peek: scene.number, handoff: anchor)
+        let reader = try await readerClient.open(request)
+        await readerClient.close(reader.doc)
         XCTAssertEqual(reader.anchor, anchor)
         XCTAssertEqual(reader.openAt.page, 3)
-        XCTAssertEqual(picker.query, "Invented Atlas")
+        XCTAssertEqual(reference.details.locator?.value, "2")
     }
 
     @MainActor
     func testDraggingAResultOffersOnlyThatReferenceAtTheShownRevision() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let picker = PickerStore(engine: fixture.client(), file: fixture.library)
-        picker.present(app: fixture.opening.app)
-        defer { picker.dismiss() }
-        try await eventually { picker.settled && picker.libraryReady }
-        picker.useFormatOnce("chicago-notes-bibliography")
+        let (fixture, panel) = try await pickerWindow()
+        defer { panel.dismiss(); withExtendedLifetime(fixture) {} }
+        let picker = panel.store
         picker.type("north")
-        picker.add()
+        try await eventually { picker.settled && picker.scene?.main != nil }
+        picker.pressButton("add")
+        try await eventually { picker.settled && picker.citation.first?.added == true }
         picker.type("bridges")
-        try await eventually { picker.settled && picker.added.count == 1 && picker.highlight != nil }
-        let id = try XCTUnwrap(picker.highlight)
-        let revision = try XCTUnwrap(picker.state?.revision)
-        let row = picker.citationDrag(item: id, revision: revision)
-        let shelf = picker.citationDrag(revision: revision)
+        try await eventually { picker.settled && picker.citation.count == 2 && picker.scene?.main != nil }
+        let scene = try XCTUnwrap(picker.scene)
+        let row = picker.citationDrag(scene, row: try XCTUnwrap(scene.marked))
+        let rowText = try await plainText(row)
+        let shelf = picker.citationDrag(try XCTUnwrap(picker.scene))
+        let shelfText = try await plainText(shelf)
         for drag in [row, shelf] {
             XCTAssertTrue(drag.hasItemConformingToTypeIdentifier(UTType.html.identifier))
             XCTAssertTrue(drag.hasItemConformingToTypeIdentifier(UTType.rtf.identifier))
         }
-        picker.add()
-        try await eventually { picker.settled && picker.added.count == 2 }
-        XCTAssertTrue(picker.citationDrag(item: id, revision: revision).registeredTypeIdentifiers.isEmpty)
-        let rowText = try await plainText(row)
-        let shelfText = try await plainText(shelf)
-        XCTAssertTrue(rowText.contains("Fen"))
-        XCTAssertFalse(rowText.contains("Vale"))
-        XCTAssertTrue(shelfText.contains("Vale"))
+        picker.pressButton("add")
+        try await eventually { picker.settled && picker.citation.filter(\.added).count == 2 }
+        XCTAssertTrue(picker.citationDrag(scene).registeredTypeIdentifiers.isEmpty)
+        XCTAssertTrue(rowText.lowercased().contains("fen"))
+        XCTAssertFalse(rowText.lowercased().contains("vale"))
+        XCTAssertTrue(shelfText.lowercased().contains("vale"))
     }
 
     @MainActor

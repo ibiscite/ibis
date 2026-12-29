@@ -36,18 +36,6 @@ test("GTK takes both types from the engine row and never sends a held turn as an
   assert.throws(() => gtkRequests([row, { ...row, method: "sample/read_page" }]), /read-page.*read_page/);
 });
 
-test("the disconnected receipt uses the engine's word for each observed effect", () => {
-  const rows = [{ ...method("picker/delivery-receipt"), minimum: [
-    [{ outcome: "unknown", uncertainty: "ctrl-held" }, "releaseControl", false],
-    [{ outcome: "destination-sent", send: "unconfirmed", copied: false }, "checkDocument", false],
-    [{ outcome: "stopped" }, "stopped", true],
-  ] }];
-  assert.match(swiftBindings(rows, {}, [], []), /unknown\(\.ctrlHeld\).*releaseControl/);
-  assert.match(swiftBindings(rows, {}, [], []), /case \.stopped: true/);
-  assert.match(csharpBindings(rows, [], []), /effect is DeliveryEffectStopped, true/);
-  assert.match(csharpBindings(rows, [], []), /DestinationSend.Unconfirmed.*false.*checkDocument/);
-});
-
 test("preview requests wait for the scoped completion on each desktop", () => {
   const row = { ...method("preview/page", { ...empty, title: "PreviewWireReply" }), rust: "PreviewPage" };
   assert.match(gtkRequests([row]), /impl crate::preview_client::Client/);

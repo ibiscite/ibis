@@ -18,7 +18,7 @@ export class TimedOut extends Error {
 /** The response body belongs to the turn too. Abort a stalled fetch even
  * when the server sent headers or trickles out the JSON one byte at a time. */
 export async function engineCall(method, params, send, unavailable, budget) {
-  const name = method === "picker" ? params.frame?.method ?? "picker/deliver"
+  const name = method === "picker" ? params.frame?.method
     : ["edit", "field-review", "disconnect"].includes(method) ? "fields" : method;
   const ms = budget ?? deadlineMs[name];
   if (ms === undefined) throw new Error(unavailable);
@@ -216,6 +216,7 @@ export async function desktop(adapter) {
         return snapshot;
       },
       apply(snapshot, answer) {
+        if (adapter.apply) return adapter.apply(snapshot, answer);
         const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
         const texts = new Map(snapshot.fields.map(({ id, text }) => [id, text]));
         const edits = answer.edits.map((edit) => desktopEdit(edit, texts.get(edit.id) ?? ""));

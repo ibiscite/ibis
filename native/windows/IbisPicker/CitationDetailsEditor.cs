@@ -13,40 +13,53 @@ internal sealed class CitationDetailsEditor
     private readonly ComboBox form = new() { DisplayMemberPath = nameof(PickerForm.Name), Visibility = Visibility.Collapsed };
     private readonly TextBox before;
     private readonly TextBox after;
-    private readonly Action<PickerDetails> changed;
+    private readonly Action<PickerDetailControl, LocatorTerm, PickerDetails> changed;
     private PickerDetails details;
     private bool showingForms;
 
-    internal PickerEditTarget Target { get; }
+    private readonly ulong place;
+    private readonly string id;
+    // What the fields showed at first and everything typed since.
+    private readonly List<(PickerDetails Details, LocatorTerm Kind)> pending;
+    private LocatorTerm kindTerm;
+    internal bool Composing { get; private set; }
+    private readonly TextBlock example = new() { TextWrapping = TextWrapping.Wrap };
     internal StackPanel Content { get; } = new() { Width = 300, Spacing = DesignTokens.GapRelated };
 
-    internal CitationDetailsEditor(PickerEntry entry, PickerLocator[] locators, bool showItemType, Action<PickerDetails> changed)
+    internal CitationDetailsEditor(ulong place, PickerReference reference, PickerRow? row, PickerLocator[] locators,
+        bool showItemType, Action<PickerDetailControl, LocatorTerm, PickerDetails> changed, Action composing)
     {
-        Target = entry.EditTarget;
-        details = entry.Details;
+        this.place = place;
+        id = reference.Id;
+        details = reference.Details;
+        kindTerm = reference.LocatorKind;
+        pending = [(details, kindTerm)];
         this.changed = changed;
 
-        var title = new TextBlock { Text = entry.Row.Title, TextWrapping = TextWrapping.Wrap, MaxLines = 2 };
+        var title = new TextBlock { Text = reference.Label, TextWrapping = TextWrapping.Wrap, MaxLines = 2 };
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
         Content.Children.Add(title);
-        var kind = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapTight };
-        if (showItemType)
+        if (row is not null)
         {
-            var icon = new FontIcon { Glyph = CommandGlyphs.ForType(entry.Row.Kind, entry.Row.ItemType), FontSize = DesignTokens.IconControl };
-            AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
-            kind.Children.Add(icon);
+            var kind = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapTight };
+            if (showItemType)
+            {
+                var icon = new FontIcon { Glyph = CommandGlyphs.ForType(row.Kind, row.ItemType), FontSize = DesignTokens.IconControl };
+                AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+                kind.Children.Add(icon);
+            }
+            var type = Themed.SecondaryText("CaptionTextBlockStyle");
+            type.Text = row.KindLabel;
+            kind.Children.Add(type);
+            Content.Children.Add(kind);
         }
-        var type = Themed.SecondaryText("CaptionTextBlockStyle");
-        type.Text = entry.Row.KindLabel;
-        kind.Children.Add(type);
-        Content.Children.Add(kind);
 
         locatorKind.ItemsSource = locators;
-        locatorKind.SelectedItem = locators.FirstOrDefault(option => option.Term == entry.LocatorKind);
+        locatorKind.SelectedItem = locators.FirstOrDefault(option => option.Term == reference.LocatorKind);
         AutomationProperties.SetName(locatorKind, SettingsDeclaration.Text("locatorType"));
         locatorValue.Text = details.Locator?.Value ?? "";
         SetLocatorName();
-        var locator = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
+        var locator = new PickerFooter();
         locator.Children.Add(locatorKind);
         locator.Children.Add(locatorValue);
         Content.Children.Add(locator);
@@ -58,20 +71,38 @@ internal sealed class CitationDetailsEditor
         form.Header = SettingsDeclaration.Text("showAs");
         AutomationProperties.SetName(form, (string)form.Header);
         Content.Children.Add(form);
+        Content.Children.Add(example);
 
         locatorKind.SelectionChanged += (_, _) =>
         {
             SetLocatorName();
-            ChangeLocator();
+            ChangeLocator(PickerDetailControl.LocatorKind);
         };
-        locatorValue.TextChanged += (_, _) => ChangeLocator();
-        before.TextChanged += (_, _) => Update(details with { Prefix = OptionalText(before.Text) });
-        after.TextChanged += (_, _) => Update(details with { Suffix = OptionalText(after.Text) });
+        Watch(locatorValue, () => ChangeLocator(PickerDetailControl.LocatorValue));
+        Watch(before, () => Update(PickerDetailControl.Prefix, details with { Prefix = OptionalText(before.Text) }));
+        Watch(after, () => Update(PickerDetailControl.Suffix, details with { Suffix = OptionalText(after.Text) }));
+
+        void Watch(TextBox box, Action send)
+        {
+            box.TextCompositionStarted += (_, _) => { Composing = true; composing(); };
+            box.TextCompositionEnded += (_, _) => { Composing = false; send(); };
+            box.TextChanging += (_, _) => { if (!Composing) send(); };
+        }
         form.SelectionChanged += (_, _) =>
         {
             if (!showingForms && form.SelectedItem is PickerForm choice)
-                Update(details with { Form = choice.Form == CitationForm.Normal ? null : choice.Form });
+                Update(PickerDetailControl.ShowAs, details with { Form = choice.Form == CitationForm.Normal ? null : choice.Form });
         };
+    }
+
+    /// <summary>Whether these fields still say what the scene says, or are ahead of it.</summary>
+    internal bool Shows(ulong shown, PickerReference reference)
+    {
+        if (shown != place || reference.Id != id) return false;
+        int at = pending.IndexOf((reference.Details, reference.LocatorKind));
+        if (at < 0) return Composing;
+        pending.RemoveRange(0, at);
+        return true;
     }
 
     internal bool Tab(Control origin, PickerDetailControl[] order, bool backwards, Func<bool> close)
@@ -95,8 +126,10 @@ internal sealed class CitationDetailsEditor
 
     internal void FocusLocator() => locatorValue.Focus(FocusState.Programmatic);
 
-    internal void ShowForms(PickerForm[] choices)
+    internal void ShowForms(PickerForm[] choices, FormDetails? examples)
     {
+        example.Text = examples?.Forms.FirstOrDefault(option => option.Form == (details.Form ?? CitationForm.Normal))?.Example ?? "";
+        example.Visibility = example.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (form.ItemsSource is PickerForm[] shown && shown.SequenceEqual(choices))
             return;
 
@@ -130,18 +163,20 @@ internal sealed class CitationDetailsEditor
         }
     }
 
-    private void ChangeLocator()
+    private void ChangeLocator(PickerDetailControl control)
     {
         if (locatorKind.SelectedItem is PickerLocator option)
-            Update(details with { Locator = locatorValue.Text.Length == 0 ? null : new Locator(option.Term, locatorValue.Text) });
+            Update(control, details with { Locator = locatorValue.Text.Length == 0 ? null : new Locator(option.Term, locatorValue.Text) }, option.Term);
     }
 
-    private void Update(PickerDetails next)
+    private void Update(PickerDetailControl control, PickerDetails next, LocatorTerm? term = null)
     {
-        if (details == next)
-            return;
+        var kind = term ?? kindTerm;
+        if (details == next && kind == kindTerm) return;
         details = next;
-        changed(next);
+        kindTerm = kind;
+        pending.Add((next, kind));
+        changed(control, kind, next);
     }
 
     private static string? OptionalText(string text) => text.Length == 0 ? null : text;

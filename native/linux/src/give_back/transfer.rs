@@ -25,6 +25,14 @@ struct Watch {
     x: RustConnection,
     destination: u32,
     receipt: Receipt,
+    progress: Progress,
+    plain: bool,
+}
+
+#[derive(Default)]
+struct Progress {
+    written: bool,
+    deleted: bool,
 }
 
 impl Watch {
@@ -40,15 +48,21 @@ impl Watch {
         if matches!(self.receipt, Receipt::Refused) {
             return Some(());
         }
-        match self.x.get_atom_name(request.target).ok()?.reply().ok()?.name.as_slice() {
-            b"TARGETS" | b"TIMESTAMP" | b"SAVE_TARGETS" => return Some(()),
+        let mime = self.x.get_atom_name(request.target).ok()?.reply().ok()?.name;
+        if matches!(mime.as_slice(), b"TARGETS" | b"TIMESTAMP" | b"SAVE_TARGETS") {
+            return Some(());
+        }
+        if !crate::desktop_focus::same_x11_client(&self.x, self.destination, request.requestor).ok()? {
+            // An unrelated read cannot release this paste or allow restoration.
+            self.plain = false;
+            return Some(());
+        }
+        match mime.as_slice() {
             b"UTF8_STRING" | b"text/plain;charset=utf-8" | b"text/plain" => (),
+            b"text/html" | b"text/rtf" | b"application/rtf" => self.plain = false,
             _ => return None,
         }
-        if request.property == x11rb::NONE
-            || !matches!(self.receipt, Receipt::Waiting)
-            || !crate::desktop_focus::same_x11_client(&self.x, self.destination, request.requestor).ok()?
-        {
+        if request.property == x11rb::NONE || !matches!(self.receipt, Receipt::Waiting) {
             return None;
         }
         self.x
@@ -63,24 +77,30 @@ impl Watch {
         Some(())
     }
 
-    fn completed(&self) -> Option<bool> {
+    fn completed(&mut self) -> Option<bool> {
         let Receipt::Reading(request) = self.receipt else {
             return None;
         };
         // Drain through a round trip and reject a vanished requestor.
         self.x.get_window_attributes(request.requestor).ok()?.reply().ok()?;
-        acknowledged(request, || self.x.poll_for_event().ok())
+        let done = acknowledged(request, &mut self.progress, || self.x.poll_for_event().ok());
+        if done.is_none() {
+            self.receipt = Receipt::Refused;
+        }
+        done
     }
 }
 
-fn acknowledged(request: Request, mut poll: impl FnMut() -> Option<Option<Event>>) -> Option<bool> {
-    let mut written = false;
-    let mut deleted = false;
+fn acknowledged(
+    request: Request,
+    progress: &mut Progress,
+    mut poll: impl FnMut() -> Option<Option<Event>>,
+) -> Option<bool> {
     for _ in 0..32 {
         let e = match poll()? {
             Some(Event::PropertyNotify(e)) => e,
             Some(_) => return None,
-            None => return Some(deleted),
+            None => return Some(progress.deleted),
         };
         if e.window != request.requestor || e.response_type & 0x80 != 0 {
             return None;
@@ -89,8 +109,8 @@ fn acknowledged(request: Request, mut poll: impl FnMut() -> Option<Option<Event>
             continue;
         }
         match e.state {
-            Property::NEW_VALUE if !written => written = true,
-            Property::DELETE if written && !deleted => deleted = true,
+            Property::NEW_VALUE if !progress.written => progress.written = true,
+            Property::DELETE if progress.written && !progress.deleted => progress.deleted = true,
             _ => return None,
         }
     }
@@ -98,7 +118,7 @@ fn acknowledged(request: Request, mut poll: impl FnMut() -> Option<Option<Event>
 }
 
 pub(super) struct Transfer {
-    subscription: ibis_selection_request::Subscription,
+    _subscription: ibis_selection_request::Subscription,
     watch: Arc<Mutex<Watch>>,
 }
 
@@ -109,6 +129,8 @@ impl Transfer {
             x: super::connect(display.upcast_ref())?,
             destination,
             receipt: Receipt::Waiting,
+            progress: Progress::default(),
+            plain: true,
         }));
         let observer = Arc::clone(&watch);
         let subscription = ibis_selection_request::connect(
@@ -123,12 +145,20 @@ impl Transfer {
                 }
             },
         )?;
-        Some(Self { subscription, watch })
+        Some(Self {
+            _subscription: subscription,
+            watch,
+        })
     }
 
-    pub(super) fn completed(self) -> bool {
-        drop(self.subscription);
-        self.watch.lock().ok().and_then(|watch| watch.completed()) == Some(true)
+    pub(super) fn completed(&self) -> bool {
+        self.watch.lock().is_ok_and(|mut watch| watch.completed() == Some(true))
+    }
+
+    pub(super) fn restorable(&self) -> bool {
+        self.watch
+            .lock()
+            .is_ok_and(|mut watch| watch.plain && watch.completed() == Some(true))
     }
 }
 
@@ -154,7 +184,7 @@ mod tests {
         };
         let confirmed = |events: Vec<Event>| {
             let mut events = events.into_iter();
-            acknowledged(request, || Some(events.next())) == Some(true)
+            acknowledged(request, &mut Progress::default(), || Some(events.next())) == Some(true)
         };
         let write = || event(request.property, Property::NEW_VALUE);
         let delete = || event(request.property, Property::DELETE);
@@ -165,5 +195,10 @@ mod tests {
         assert!(!confirmed(vec![delete(), write()]));
         assert!(!confirmed(vec![write(), delete(), write()]));
         assert!(confirmed(vec![formats(), write(), read_formats(), delete()]));
+        let mut progress = Progress::default();
+        for (event, done) in [(write(), false), (delete(), true)] {
+            let mut next = Some(event);
+            assert_eq!(acknowledged(request, &mut progress, || Some(next.take())), Some(done));
+        }
     }
 }

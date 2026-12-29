@@ -610,13 +610,16 @@ fn requests() -> Option<PathBuf> {
     Some(folder)
 }
 
-/// Add Citation passes only these values through the CLI's standard input.
+/// Add Citation and Edit Citation pass the opening through the CLI's standard input.
 /// A launch that closes the picker must never scope the next shortcut.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Opening {
     token: String,
-    pub(crate) document: PickerHistoryDocument,
+    /// Only this opening can retrieve its field. An ordinary launch has none.
+    pub(crate) correction: Option<Asked>,
+    // The add-on holds the model identity even without a saved file.
+    pub(crate) document: Option<PickerHistoryDocument>,
     /// The numbered properties that hold the document's style.
     #[serde(default)]
     properties: Vec<(String, String)>,
@@ -629,6 +632,10 @@ struct Waiting {
 }
 
 impl Opening {
+    pub fn can_correct(field: &Asked) -> bool {
+        crate::picker::correction::readable(&field.code)
+    }
+
     /// The style this document is written in, once it has one.
     pub(crate) fn style(&self) -> Option<String> {
         let document = crate::word::Snapshot::new(String::new(), self.properties.clone(), vec![]);
@@ -644,24 +651,20 @@ impl Opening {
     /// or another window may handle the launch without opening the picker.
     pub fn launch(
         &self,
-        toggle: impl FnOnce(Option<&str>) -> Result<(), ibis_core::contract::EngineError>,
+        toggle: impl FnOnce(&str) -> Result<(), ibis_core::contract::EngineError>,
     ) -> Result<(), ibis_core::contract::EngineError> {
-        let Some(settings) = ibis_os::paths::settings_file() else {
-            return toggle(None);
-        };
+        let settings = ibis_os::paths::settings_file().ok_or(ErrorCode::SourceUnavailable)?;
         self.launch_beside(&settings, toggle)
     }
 
     fn launch_beside(
         &self,
         settings: &Path,
-        toggle: impl FnOnce(Option<&str>) -> Result<(), ibis_core::contract::EngineError>,
+        toggle: impl FnOnce(&str) -> Result<(), ibis_core::contract::EngineError>,
     ) -> Result<(), ibis_core::contract::EngineError> {
-        let token = self.offer_beside(settings);
-        let launched = toggle(token.as_deref());
-        if launched.is_err()
-            && let Some(token) = token
-        {
+        let token = self.offer_beside(settings).ok_or(ErrorCode::SourceUnavailable)?;
+        let launched = toggle(&token);
+        if launched.is_err() {
             let _ = std::fs::remove_file(settings.with_file_name("libreoffice").join(format!("{token}.opening")));
         }
         launched
@@ -671,28 +674,30 @@ impl Opening {
         let folder = settings.parent()?.join("libreoffice");
         let settings = crate::settings::load(settings);
         let saved = settings.cites().ok()?;
-        if !saved.portable.recent_citations() || !saved.portable.word_fields() {
-            return None;
-        }
         ibis_os::paths::private_folder(&folder).ok()?;
         sweep(&folder);
-        self.offer_in(&folder, now())
+        let mut offer = self.clone();
+        if !saved.portable.recent_citations() || !saved.portable.word_fields() {
+            offer.document = None;
+        }
+        offer.offer_in(&folder, now())
     }
 
     fn offer_in(&self, folder: &Path, at: u64) -> Option<String> {
         let path = Handoff::new(folder, &self.token)?.request.with_extension("opening");
-        if !crate::recents::valid_document(&self.document) {
+        if !self.document.as_ref().is_none_or(crate::recents::valid_document) {
+            return None;
+        }
+        let bytes = serde_json::to_vec(&Waiting {
+            opening: self.clone(),
+            until_ms: at + OPENS_WITHIN.as_millis() as u64,
+        })
+        .ok()?;
+        if bytes.len() as u64 > ibis_os::paths::MAX_SETTINGS_BYTES {
             return None;
         }
         let mut file = create_private(&path).ok()?;
-        serde_json::to_writer(
-            &mut file,
-            &Waiting {
-                opening: self.clone(),
-                until_ms: at + OPENS_WITHIN.as_millis() as u64,
-            },
-        )
-        .ok()?;
+        file.write_all(&bytes).ok()?;
         Some(self.token.clone())
     }
 }
@@ -710,63 +715,16 @@ fn opening_in(folder: &Path, token: &str, at: u64) -> Option<Opening> {
     let left = waiting.until_ms.checked_sub(at)?;
     (left <= OPENS_WITHIN.as_millis() as u64
         && waiting.opening.token == token
-        && crate::recents::valid_document(&waiting.opening.document))
+        && waiting
+            .opening
+            .document
+            .as_ref()
+            .is_none_or(crate::recents::valid_document))
     .then_some(waiting.opening)
 }
 
-/// The citation waiting for the picker to open on it.
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Question {
-    asked: Asked,
-    until_ms: u64,
-}
-
-const QUESTION: &str = "correct.json";
 /// An app that has to start first takes this long at most.
 const OPENS_WITHIN: Duration = Duration::from_secs(20);
-
-/// Have the picker open on this citation the next time it opens, which is now.
-pub fn ask(asked: Asked) -> Result<(), ErrorCode> {
-    if !crate::picker::correction::readable(&asked.code) {
-        return Err(ErrorCode::BadInput);
-    }
-    let folder = requests().ok_or(ErrorCode::Internal)?;
-    ask_in(&folder, asked, OPENS_WITHIN).map_err(|_| ErrorCode::Internal)
-}
-
-fn ask_in(folder: &Path, asked: Asked, within: Duration) -> io::Result<()> {
-    let question = Question {
-        asked,
-        until_ms: now() + within.as_millis() as u64,
-    };
-    leave(&folder.join(QUESTION), &question)
-}
-
-/// The citation to open on, once.
-pub(crate) fn asked() -> Option<Asked> {
-    asked_in(&requests()?)
-}
-
-fn asked_in(folder: &Path) -> Option<Asked> {
-    let path = folder.join(QUESTION);
-    let question: Question = read(&path).ok()?;
-    std::fs::remove_file(&path).ok()?;
-    let left = question.until_ms.checked_sub(now())?;
-    (left <= OPENS_WITHIN.as_millis() as u64).then_some(question.asked)
-}
-
-/// Writer as the picker knows it, when it could not see which app is in front.
-pub(crate) fn app() -> ibis_core::destination::AppId {
-    ibis_core::destination::AppId {
-        system: crate::SYSTEM,
-        id: if cfg!(target_os = "macos") {
-            "org.libreoffice.script".into()
-        } else {
-            "soffice.bin".into()
-        },
-    }
-}
 
 /// What waits for Writer: the citation the picker chose.
 #[derive(Serialize, Deserialize)]
@@ -897,18 +855,6 @@ pub fn script(function: &str) -> String {
 /// Whether this Ibis's own add-on is in LibreOffice, so a citation can go straight in.
 pub(crate) fn ready() -> bool {
     program().is_some() && installed().is_some_and(|installed| installed == version())
-}
-
-/// Have an open Writer load the add-on before it is needed. The first command
-/// after LibreOffice starts loads Python, which takes longer than a citation
-/// waits to be claimed. `insert` without a token does nothing. Only Linux is
-/// known to pass this on without bringing LibreOffice to the front.
-pub(crate) fn warm() {
-    if cfg!(target_os = "linux")
-        && let Some(program) = program()
-    {
-        run(&program, &[script("insert()").as_str()]);
-    }
 }
 
 /// A claim alone is never proof of a write. Keep the claim file in place
@@ -1244,21 +1190,42 @@ mod tests {
     }
 
     #[test]
+    fn an_unsaved_writer_opening_is_bound_even_without_history() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = folder.path().join("settings.json");
+        std::fs::write(&settings, r#"{"recent_citations":false,"word_fields":true}"#).unwrap();
+        let token = "a".repeat(32);
+        let opening: Opening = serde_json::from_value(serde_json::json!({
+            "token": token, "document": null, "properties": []
+        }))
+        .unwrap();
+        opening
+            .launch_beside(&settings, |seen| {
+                assert_eq!(seen, token);
+                Ok(())
+            })
+            .unwrap();
+        assert!(opened(&settings, &token).is_some());
+        assert!(opened(&settings, &token).is_none());
+    }
+
+    #[test]
     fn writer_launch_returns_before_the_picker_reads_the_offer() {
         let folder = tempfile::tempdir().unwrap();
         let settings = folder.path().join("settings.json");
         std::fs::write(&settings, r#"{"recent_citations":true,"word_fields":true}"#).unwrap();
         let opening = Opening {
             token: "a".repeat(32),
-            document: PickerHistoryDocument {
+            correction: None,
+            document: Some(PickerHistoryDocument {
                 identity: "b".repeat(64),
                 name: "Invented.odt".into(),
-            },
+            }),
             properties: vec![],
         };
         opening
             .launch_beside(&settings, |token| {
-                assert_eq!(token, Some(opening.token.as_str()));
+                assert_eq!(token, opening.token);
                 Ok(())
             })
             .unwrap();
@@ -1270,15 +1237,32 @@ mod tests {
     }
 
     #[test]
+    fn unsaved_writer_opening_still_requires_its_token_without_history() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = folder.path().join("settings.json");
+        std::fs::write(&settings, r#"{"recent_citations":false,"word_fields":true}"#).unwrap();
+        let opening = Opening {
+            token: "a".repeat(32),
+            correction: None,
+            document: None,
+            properties: vec![],
+        };
+        let token = opening.offer_beside(&settings).unwrap();
+        assert!(opened(&settings, &token).unwrap().document.is_none());
+        assert!(opened(&settings, &token).is_none());
+    }
+
+    #[test]
     fn writer_opening_is_private_to_one_launch_and_expires() {
         let folder = tempfile::tempdir().unwrap();
         let folder = folder.path();
         let mut opening = Opening {
             token: "a".repeat(32),
-            document: PickerHistoryDocument {
+            correction: None,
+            document: Some(PickerHistoryDocument {
                 identity: "b".repeat(64),
                 name: "Invented.odt".into(),
-            },
+            }),
             properties: vec![],
         };
         let token = opening.offer_in(folder, 100).unwrap();
@@ -1290,35 +1274,38 @@ mod tests {
             opening.offer_in(folder, 100).unwrap();
             assert!(opening_in(folder, &token, at).is_none());
         }
-        opening.document.name = "folder/Invented.odt".into();
+        opening.document.as_mut().unwrap().name = "folder/Invented.odt".into();
         assert!(opening.offer_in(folder, 100).is_none());
-        opening.document.name = "Invented.odt".into();
+        opening.document.as_mut().unwrap().name = "Invented.odt".into();
         opening.token = "../invented".into();
         assert!(opening.offer_in(folder, 100).is_none());
     }
 
     #[test]
-    fn the_picker_opens_on_a_citation_once_and_soon() {
+    fn only_the_opening_for_a_correction_can_take_its_field() {
         let folder = tempfile::tempdir().unwrap();
-        let asked = |id: &str| Asked {
-            document: "invented".into(),
-            id: id.into(),
-            code: String::new(),
-            text: String::new(),
-            style: None,
-            among: None,
+        let opening = |token: char, id: &str| Opening {
+            token: token.to_string().repeat(32),
+            document: None,
+            properties: vec![],
+            correction: Some(Asked {
+                document: "invented".into(),
+                id: id.into(),
+                code: String::new(),
+                text: String::new(),
+                style: None,
+                among: None,
+            }),
         };
-        assert_eq!(asked_in(folder.path()), None);
-        // The latest question is the one that counts.
-        ask_in(folder.path(), asked("b1"), OPENS_WITHIN).unwrap();
-        ask_in(folder.path(), asked("b2"), OPENS_WITHIN).unwrap();
-        assert_eq!(asked_in(folder.path()), Some(asked("b2")));
-        assert_eq!(asked_in(folder.path()), None);
-        // The picker never opened, or the clock was set back since.
-        for within in [Duration::ZERO, OPENS_WITHIN * 9] {
-            ask_in(folder.path(), asked("b3"), within).unwrap();
-            std::thread::sleep(Duration::from_millis(5));
-            assert_eq!(asked_in(folder.path()), None);
+        let first = opening('a', "b1");
+        let next = opening('b', "b2");
+        for wanted in [&first, &next] {
+            wanted.offer_in(folder.path(), 100).unwrap();
+        }
+        for wanted in [first, next] {
+            let take = || opening_in(folder.path(), &wanted.token, 101);
+            assert_eq!(take().unwrap().correction, wanted.correction);
+            assert!(take().is_none());
         }
     }
 

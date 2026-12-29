@@ -3,7 +3,7 @@
 
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::open_private;
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, File};
 use std::future::{Future, poll_fn};
 use std::io;
 use std::os::windows::ffi::OsStrExt;
@@ -81,13 +81,9 @@ impl Address {
         fs::create_dir_all(self.runtime_dir())
     }
 
-    pub fn lock(&self, kind: &str) -> io::Result<Option<File>> {
+    pub fn lock(&self, kind: &str) -> io::Result<Option<super::FileLock>> {
         let lock = open_private(&self.locks.join(kind))?;
-        match lock.try_lock() {
-            Ok(()) => Ok(Some(lock)),
-            Err(TryLockError::WouldBlock) => Ok(None),
-            Err(TryLockError::Error(error)) => Err(error),
-        }
+        super::try_lock(lock)
     }
 
     pub fn connect(&self) -> io::Result<Stream> {

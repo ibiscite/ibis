@@ -108,20 +108,32 @@ def engine_call(installed, configuration, *calls):
         timer.start()
         results = []
         try:
-            for index, (method, params) in enumerate(calls, 1):
+            for index, (method, params) in enumerate((("changes/subscribe", {}), *calls)):
+                if method == "scene":
+                    while True:
+                        event = receive()["params"]
+                        if event["kind"] == "scene" and params(event["scene"]):
+                            results.append(event["scene"])
+                            break
+                    continue
                 if callable(params):
                     params = params(results[-1])
                 body = json.dumps(dict(jsonrpc="2.0", id=index, method=method, params=params)).encode()
                 process.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
                 process.stdin.flush()
                 response = receive()
+                while response.get("method") == "ibis/changed":
+                    response = receive()
                 assert response["id"] == index and "result" in response, response
                 result = response["result"]
                 if method == "library/open" and result["libraries"][0]["condition"] == "loading":
                     change = receive()
+                    while change["params"]["kind"] != "opened":
+                        change = receive()
                     assert change["params"]["opening"]["revision"] == result["revision"]
-                    result = change["params"]
-                results.append(result)
+                    result = change["params"]["opening"]
+                if index:
+                    results.append(result)
             process.stdin.close()
             assert process.wait(timeout=MAX_WAIT) == 0
         finally:
@@ -135,38 +147,36 @@ def seed_draft(installed, configuration):
     settings.parent.mkdir(parents=True)
     settings.write_text(json.dumps(
         {"schema_version": 2, "library": {"bibtex": str(library)}, "appearance": "dark", "text_size": "larger"}))
-    _, _, selected = engine_call(
+    def press(scene, button):
+        return {"opening": scene["opening"], "scene": scene["number"], "what": {"touch": "button", "id": button}}
+
+    *_, draft = engine_call(
         installed, configuration,
         ("library/open", {"language": "en-US"}),
-        ("picker/act", {"intent": "type", "query": "shorelines"}),
-        ("picker/act", {"intent": "add"}),
+        ("picker/typed", lambda opened: {"opening": opened["revision"], "number": 1, "text": "shorelines, p. 7"}),
+        ("scene", lambda s: s["field"]["typed"] == 1 and s.get("main")),
+        ("picker/press", lambda s: press(s, "add")),
+        ("scene", lambda s: s.get("main") and s["citation"]["references"][0]["added"]),
     )
-    locator = {"term": "page", "value": "7"}
-    _, draft = engine_call(
-        installed, configuration,
-        ("library/open", {"language": "en-US", "resume": True}),
-        ("picker/act", lambda opened: {"intent": "details", "target": opened["state"]["citation"][0]["edit_target"],
-                                       "details": {"locator": locator}}),
-    )
-    assert draft["citation"][0]["row"]["id"] == selected["citation"][0]["row"]["id"]
-    assert draft["citation"][0]["details"]["locator"] == locator, draft
-    assert draft["screen"]["preview"]["text"].endswith(", p. 7)"), draft
+    assert draft["citation"]["references"][0]["details"]["locator"] == {"term": "page", "value": "7"}, draft
+    assert draft["citation"]["text"].endswith(", p. 7)"), draft
     return draft
 
 
 def verify_draft(installed, configuration, before):
-    opened, = engine_call(
+    opened, restored = engine_call(
         installed, configuration,
         ("library/open", {"language": "en-US", "resume": True}),
+        ("scene", lambda s: s.get("main")),
     )
     assert opened["appearance"] == "dark" and opened["text_size"] == "larger", opened
     assert opened["libraries"][0]["name"] == "Review.csljson", opened
-    restored = opened["state"]
-    assert len(restored["citation"]) == 1 and restored["citation"][0]["added"], restored
-    assert restored["citation"][0]["row"]["id"] == before["citation"][0]["row"]["id"], restored
-    assert restored["citation"][0]["details"] == before["citation"][0]["details"], restored
-    assert restored["screen"]["preview"]["text"] == before["screen"]["preview"]["text"], restored
-    print(f"resumed draft from bundled engine: {restored['screen']['preview']['text']}", flush=True)
+    reference, = restored["citation"]["references"]
+    assert reference["added"]
+    for key in ("item", "details"):
+        assert reference[key] == before["citation"]["references"][0][key], restored
+    assert restored["citation"]["text"] == before["citation"]["text"], restored
+    print(f"resumed draft from bundled engine: {restored['citation']['text']}", flush=True)
 
 
 def await_result(app, case, events, ready):

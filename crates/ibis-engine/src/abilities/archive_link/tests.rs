@@ -111,46 +111,6 @@ fn a_wayback_check_never_sends_private_hostnames() {
     assert!(server.requests.lock().unwrap().is_empty());
 }
 
-/// A copy at the Wayback Machine is public, and an address can hold a key of its own.
-#[test]
-fn a_public_copy_is_requested_only_for_the_address_that_was_shown() {
-    use ibis_core::contract::{
-        Language,
-        picker::{PickerActionId, PickerIntent},
-    };
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
-    let mut picker = crate::picker::PickerSession::default();
-    let format = crate::picker::read_format(&owner, None, None).unwrap();
-    let opening = crate::picker::PickerOpening::default();
-    picker.open(&engine, opening, format, Vec::new(), Language::English, None);
-    let mut act = |intent| picker.act(&engine, intent).unwrap().screen.notice;
-    let command = PickerActionId::SaveArchiveLink;
-    let save = || PickerIntent::Online { command, sends: None };
-    let saves = || {
-        let requests = server.requests.lock().unwrap();
-        requests
-            .iter()
-            .filter(|request| request.line.contains("/save/"))
-            .count()
-    };
-    let (first, second) = ("https://example.invalid/new?key=vale", "https://example.invalid/new");
-    for url in [first, second] {
-        act(PickerIntent::Type { query: url.into() });
-        let asked = act(save()).unwrap();
-        assert!(asked.text.contains(url), "{}", asked.text);
-        assert_eq!(asked.command, Some(command));
-        assert_eq!(saves(), 0);
-    }
-    assert!(act(save()).is_some());
-    assert_eq!(saves(), 1);
-    // The next copy is asked about again.
-    act(save());
-    assert_eq!(saves(), 1);
-}
-
 #[test]
 fn archive_link_never_publishes_for_an_app_or_contacts_a_disabled_service() {
     let server = Server::new();
