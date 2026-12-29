@@ -919,7 +919,11 @@ impl TextRow {
         }
         let saved = state.row_state(self.id);
         if self.saved.borrow().as_deref() != saved {
-            self.entry.set_text(saved.unwrap_or_default());
+            // A fresh snapshot can arrive while the person is editing.
+            // Only replace the text we last put in the entry ourselves.
+            if self.entry.text().as_str() == self.saved.borrow().as_deref().unwrap_or_default() {
+                self.entry.set_text(saved.unwrap_or_default());
+            }
             self.saved.replace(saved.map(str::to_owned));
             self.row.set_subtitle(&self.help);
         }

@@ -17,9 +17,15 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 use transport::{Endpoint, Framed, Stream, frame_error, read_started, remaining, send_value_by};
 
+/// A persistent observer waits between failed attempts. Never queue an
+/// action for the successor while the current connection is down.
+pub const RECONNECT_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+
 pub enum Kind {
     /// The installed engine executable and, for isolated shells, a profile root.
     Picker { program: PathBuf, config: Option<PathBuf> },
+    /// GTK installs the command and the window executable together.
+    Adjacent,
     /// A pane hosted in the command itself.
     Pane,
 }
@@ -60,6 +66,7 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 pub fn open(kind: Kind) -> io::Result<Link> {
     let (program, config) = match kind {
         Kind::Picker { program, config } => (program, config),
+        Kind::Adjacent => (std::env::current_exe()?.with_file_name("ibis"), None),
         Kind::Pane => (std::env::current_exe()?, None),
     };
     let config = config.as_deref();
@@ -159,10 +166,10 @@ impl Link {
             remaining(until)?;
             bytes
         })();
-        drop(writer);
         if result.is_err() {
             self.cancel();
         }
+        drop(writer);
         result
     }
 
@@ -170,6 +177,13 @@ impl Link {
     /// disconnects the reply waiter, including on a completely idle peer.
     pub fn cancel(&self) {
         lock(&self.state).stop(io::ErrorKind::Interrupted.into());
+    }
+
+    /// Release an owned Rust callback without joining its thread on the UI
+    /// thread. Foreign callbacks must use close and keep their context alive.
+    pub fn detach(self) {
+        self.cancel();
+        lock(&self.reader).take();
     }
 
     /// No callback can be in flight on return.
