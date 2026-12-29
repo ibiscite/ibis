@@ -165,13 +165,14 @@ jobs:
         env:
           IBIS_TEST_PART: ${{ github.event.pull_request.draft && 'all' || matrix.part }}
         run: python3 scripts/why.py scripts/dev.sh check after-replies --profile quick
-      # The stand-in alone doesn't see what the pane itself sends.
+      # The stand-in alone doesn't see what the pane itself sends. Built as in the step before, or Cargo
+      # compiles the core a second time.
       - name: Try the Word pane in a browser
         if: "!cancelled() && matrix.part == 'rust-cli'"
         run: |
           npm install --prefix "$RUNNER_TEMP/pane" --ignore-scripts --no-audit --no-fund playwright-core@1.63.0
           export PLAYWRIGHT="$RUNNER_TEMP/pane/node_modules/playwright-core" CHROMIUM="$(command -v google-chrome)"
-          python3 scripts/why.py cargo nextest run --locked --workspace --run-ignored only -E 'test(=plugins::word_pane)'
+          python3 scripts/why.py cargo nextest run --locked --test all --run-ignored only -E 'test(=plugins::word_pane)'
       # The suite has no licence, so it is fetched and never kept in the repository.
       - name: Test citations against the CSL project's own suite
         if: matrix.part == 'rust'
@@ -387,7 +388,7 @@ jobs:
           jq 'map_values(.result)' <<< "$NEEDS"
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
             jq -e '.scope.outputs.swift == "true" and .mac.result == "abandoned"' <<< "$NEEDS" > /dev/null; then
-            echo "::error::No Mac was free, and this changes the Mac app, so it must build there. Retry Mac asks again by itself, twice. Our own Mac can do it: scripts/dev.sh check pull NUMBER."
+            echo "::error::No Mac was free, and this changes the Mac app, so it must build there. Run scripts/dev.sh check pull NUMBER on our own Mac."
             exit 1
           fi
           jq -e '(.scope.outputs | {mac, "mac-core"} | map_values(. == "false")) as $unneeded | to_entries | all(.value.result == "success"
