@@ -67,13 +67,7 @@ impl Desk {
     }
 
     pub fn item(&self, key: &str) -> ItemRef {
-        let snapshot = self.engine.snapshot().unwrap();
-        let mut records = snapshot.objects().iter().filter_map(|object| object.object.as_record());
-        records
-            .find(|record| record.citation_keys.iter().any(|own| own.value == key))
-            .unwrap()
-            .id
-            .clone()
+        self.engine.snapshot().unwrap().unique_key_owner(key).unwrap().clone()
     }
 
     pub fn input(&mut self, input: Input) {
@@ -91,24 +85,10 @@ impl Desk {
                         self.late.push(self.jobs.remove(i));
                     }
                 }
-                Out::Recover(_)
-                | Out::Inspect(_)
-                | Out::Paper(..)
-                | Out::File(..)
-                | Out::One(..)
-                | Out::Read(..)
-                | Out::Stage(..)
-                | Out::Enable(..)
-                | Out::SaveKeys(..)
-                | Out::SaveEntry(..)
-                | Out::Open(..)
-                | Out::Formats(_)
-                | Out::ResizeText(..)
-                | Out::ChangeFormat(_)
-                | Out::Task(_) => panic!("unexpected external action"),
                 Out::Save(kept) => self.saved = Some(kept),
                 Out::Deliver(order) => self.orders.push(order),
                 Out::SetField { text, replaces } => assert!(text.is_empty() && replaces == self.typed),
+                _ => panic!("unexpected external action"),
             }
         }
     }
@@ -167,13 +147,9 @@ impl Desk {
     }
 
     /// A press on the last screen that was drawn, with no answer since.
-    pub fn press_unsettled(&mut self, what: Press) -> Arc<Screen> {
+    pub fn press(&mut self, what: Press) -> Arc<Screen> {
         self.press_on(self.last, what);
         self.settle()
-    }
-
-    pub fn press(&mut self, what: Press) -> Arc<Screen> {
-        self.press_unsettled(what)
     }
 
     fn shelf(&self) -> Vec<u64> {

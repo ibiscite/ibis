@@ -140,7 +140,6 @@ pub struct Connection<'a> {
     preview_picker_open: bool,
     spotlight: crate::system_actions::Spotlight,
     before_practice: Option<Box<BeforePractice>>,
-    choose: Option<ibis_core::contract::picking::PickerChoose>,
     /// The sample references, kept while the practice sheet changes style.
     samples: Option<Engine>,
     /// The language the shell speaks: the one it named in `picker/hello`, else
@@ -152,8 +151,6 @@ pub struct Connection<'a> {
     drafts: Drafts,
     /// The library the session's citation belongs to: the one last asked for, also when it could not be read.
     citing: Option<settings::LibrarySetting>,
-    /// The Word pane keeps its citation on this connection only.
-    memory_only_draft: bool,
     /// The check an opening started on the open library, still running or done.
     check: Option<(Cancellation, JoinHandle<()>)>,
     /// When a check may next read this whole Zotero selection again.
@@ -199,7 +196,6 @@ impl<'a> Connection<'a> {
             access,
             drafts: Drafts::beside(&settings),
             citing: None,
-            memory_only_draft: false,
             settings,
             selection: None,
             looked: None,
@@ -224,7 +220,6 @@ impl<'a> Connection<'a> {
             preview_picker_open: false,
             spotlight: crate::system_actions::Spotlight::default(),
             before_practice: None,
-            choose: None,
             samples: None,
             language: Language::default(),
             greeted: false,
@@ -905,7 +900,6 @@ impl<'a> Connection<'a> {
                 }));
             }
             self.engine = samples;
-            self.choose = None;
             self.target = None;
             self.site = None;
             self.writer_style = None;
@@ -1045,7 +1039,6 @@ impl<'a> Connection<'a> {
             request.identity,
         );
         self.writer_style = writer_style.filter(|_| writer_binding.token().is_some());
-        self.choose = request.choose;
         // A settings refresh can reopen the same window without reloading the library.
         // A new Writer command always has a different one-use token.
         let same_document = match &writer_binding {
@@ -1056,11 +1049,6 @@ impl<'a> Connection<'a> {
         self.writer_binding = writer_binding;
         self.history_document = request.history_document;
 
-        self.memory_only_draft = self.editor.is_some()
-            || request
-                .presentation
-                .as_ref()
-                .is_some_and(|presentation| presentation.word_pane);
         if !join {
             self.stop_loading();
         }
@@ -1079,6 +1067,7 @@ impl<'a> Connection<'a> {
         };
         let mut opening = Opening {
             practice_words: None,
+            choose: request.choose,
             returning,
             suggested,
             manuscript,

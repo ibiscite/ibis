@@ -444,7 +444,6 @@ fn link_without_a_runtime_shares_one_private_engine_and_releases_it() {
 
 #[test]
 fn link_lost_before_receipt_never_replays_a_delivery_on_the_replacement() {
-    use ibis_engine::delivered::Deliveries;
     use ibis_link::Frame;
     let home = Home::new();
     let mut daemon = Process(home.command().arg("daemon").spawn().unwrap());
@@ -491,9 +490,12 @@ fn link_lost_before_receipt_never_replays_a_delivery_on_the_replacement() {
     linked_call(&link, 4, "picker/press", press_button(&scene, "copy"));
     let task = next("task")["task"].take();
     assert_eq!(task["task"]["delivery"]["action"], "copy");
-    let id = serde_json::from_value(task["id"].clone()).unwrap();
-    let journal = Deliveries::beside(&home.config().join(PICKER_PROFILE).join("settings.json"));
-    assert!(journal.contains(&id));
+    let recorded = |link: &ibis_link::Link| {
+        let id = task["id"].as_str().unwrap();
+        let reply = linked_call(link, 7, "write/lookup", json!({"operation":id}));
+        assert_eq!(reply["result"]["outcome"]["operation"], id);
+    };
+    recorded(&link);
     daemon.0.kill().unwrap();
     daemon.0.wait().unwrap();
     let done = json!({"jsonrpc":"2.0","id":5,"method":"picker/done","params":receipt(&task,"copied")});
@@ -501,7 +503,7 @@ fn link_lost_before_receipt_never_replays_a_delivery_on_the_replacement() {
     link.close();
     let fresh = endpoint.picker().unwrap();
     assert!(!fresh.is_private());
-    assert!(journal.contains(&id));
+    recorded(&fresh);
     // An old scene cannot issue a second grant on the new session.
     assert!(linked_call(&fresh, 4, "picker/press", press_button(&scene, "copy"))["error"].is_object());
     assert!(linked_call(&fresh, 6, "changes/subscribe", json!({}))["result"].is_object());

@@ -149,7 +149,7 @@ impl Context<'_> {
         Some(Press::Command(self.id))
     }
     fn library(&self) -> Option<Press> {
-        (self.s.can_use_library && self.s.correction.is_none()).then_some(Press::Command(self.id))
+        (self.s.desktop() && self.s.correction.is_none()).then_some(Press::Command(self.id))
     }
     fn online(&self) -> Option<Press> {
         if self.screen.searching || !self.s.online {

@@ -2,7 +2,7 @@
 use super::Session;
 use super::delivery::Arrives;
 use super::field::{Choice, Pick};
-use super::known::{Asked, CitationAsked, Found, Rows, Standing};
+use super::known::{CitationAsked, Found, Rows, Standing};
 use ibis_core::contract::picker::{PickerDetails, PickerPreviewResult, PickerRow, PickerSection, PickerStatus};
 use ibis_core::contract::{Fingerprint, ItemRef};
 use std::sync::Arc;
@@ -393,7 +393,7 @@ impl Session {
         Some(CitationAsked {
             lookup: self.unsaved_hit.clone(),
             page_at: self.page_offer(&cites),
-            cites: cites.into_iter().map(Asked).collect(),
+            cites,
             format: self.current_style()?.to_owned(),
             form: front.form,
             locale: front.locale.clone(),

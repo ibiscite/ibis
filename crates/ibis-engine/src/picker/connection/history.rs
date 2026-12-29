@@ -355,14 +355,10 @@ impl Connection<'_> {
 
     /// Every work must still match, including the validity of its saved page.
     /// The press only stages the group. Return needs the resulting preview.
-    pub(super) fn repeats(&self) -> Vec<(String, Arc<PickerDraft>)> {
+    pub(super) fn repeats(&self, session: &crate::picker::citing::Session) -> Vec<(String, Arc<PickerDraft>)> {
         use crate::picker::draft::{KeptItem, RepeatOf};
         let history = self.history();
-        if self.before_practice.is_some()
-            || self.choose.is_some()
-            || self.memory_only_draft
-            || !history.enabled(&self.settings)
-        {
+        if !session.desktop() || !history.enabled(&self.settings) {
             return vec![];
         }
         let Some(scope) = self.document_scope() else {
