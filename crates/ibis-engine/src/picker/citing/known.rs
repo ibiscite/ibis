@@ -856,13 +856,22 @@ pub(in crate::picker) fn answer(
     }
 }
 
-pub(in crate::picker) fn reader_locator(page: &ibis_core::contract::picker::PickerReaderPage) -> Result<Option<Locator>, ()> {
+pub(in crate::picker) fn reader_locator(
+    page: &ibis_core::contract::picker::PickerReaderPage,
+) -> Result<Option<Locator>, ()> {
     use ibis_core::contract::LocatorTerm;
     match &page.typed {
-        Some(typed) => ibis_core::locator::read_field(LocatorTerm::Page, typed).ok()
-            .filter(|locator| locator.term == LocatorTerm::Page).map(Some).ok_or(()),
-        None => Ok(page.printed.as_deref().and_then(ibis_sources::pdf::citable_label)
-            .as_deref().and_then(crate::picker::page_locator)),
+        Some(typed) => ibis_core::locator::read_field(LocatorTerm::Page, typed)
+            .ok()
+            .filter(|locator| locator.term == LocatorTerm::Page)
+            .map(Some)
+            .ok_or(()),
+        None => Ok(page
+            .printed
+            .as_deref()
+            .and_then(ibis_sources::pdf::citable_label)
+            .as_deref()
+            .and_then(crate::picker::page_locator)),
     }
 }
 
@@ -870,7 +879,11 @@ pub(in crate::picker) fn clue(engine: &Engine, fact: &Fact, language: Language, 
     let row = match fact {
         Fact::Page(page) => {
             if reader_locator(page).is_err() {
-                return Some(Hint::Message(crate::catalogue::say(language,"preview-page-not-citable",&[])));
+                return Some(Hint::Message(crate::catalogue::say(
+                    language,
+                    "preview-page-not-citable",
+                    &[],
+                )));
             }
             if !engine.matches_reader_page(page, cancel) {
                 return None;

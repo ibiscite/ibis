@@ -894,11 +894,15 @@ impl Session {
         match request {
             Press::Lookup(query, token) => {
                 let (q, d) = self.known.rows_now(&self.person)?.disclosure.as_ref()?;
-                (q == query && d.token() == *token).then(||d.say(self.language, "picker-online-confirm-sends", &[]))
+                (q == query && d.token() == *token).then(|| d.say(self.language, "picker-online-confirm-sends", &[]))
             }
             Press::CheckPdf(pdf) if self.person.field.is_empty() => {
-                let known::Hint::NewPdf(current) = self.known.hint(self.fact.as_ref()?, self.language)? else { return None };
-                (current == pdf.as_ref()).then(||current.sends.as_ref().map(|(_,s)|s.clone())).flatten()
+                let known::Hint::NewPdf(current) = self.known.hint(self.fact.as_ref()?, self.language)? else {
+                    return None;
+                };
+                (current == pdf.as_ref())
+                    .then(|| current.sends.as_ref().map(|(_, s)| s.clone()))
+                    .flatten()
             }
             _ => None,
         }
@@ -915,8 +919,12 @@ impl Session {
             self.excerpt = None;
         }
         if let Some((request, question)) = self.enable.take() {
-            if screen.typing == self.person.field.number() && self.save_entry && !self.online
-                && press == Press::Enable(question) && self.disclosure(&request).is_some() {
+            if screen.typing == self.person.field.number()
+                && self.save_entry
+                && !self.online
+                && press == Press::Enable(question)
+                && self.disclosure(&request).is_some()
+            {
                 out.push(Out::Enable(Box::new(request)));
             }
             return;
@@ -1164,8 +1172,11 @@ impl Session {
             }
             Press::Enable(..) => (),
             Press::CheckPdf(_) | Press::Lookup(..) => {
-                if self.save_entry && self.lookup.is_none() && screen.typing == self.person.field.number()
-                    && self.disclosure(&press).is_some() {
+                if self.save_entry
+                    && self.lookup.is_none()
+                    && screen.typing == self.person.field.number()
+                    && self.disclosure(&press).is_some()
+                {
                     if self.online {
                         self.enabled(press, out);
                     } else {

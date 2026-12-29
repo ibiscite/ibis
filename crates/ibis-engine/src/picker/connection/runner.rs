@@ -213,7 +213,16 @@ impl Runner {
         }
         // A file picker can outlive the proposal. Even clearing newly typed
         // words must not revive a save that belonged to an earlier screen.
-        if matches!(input, Input::Typed { .. } | Input::Library(_) | Input::Front(_) | Input::Press { what: Press::Escape, .. }) {
+        if matches!(
+            input,
+            Input::Typed { .. }
+                | Input::Library(_)
+                | Input::Front(_)
+                | Input::Press {
+                    what: Press::Escape,
+                    ..
+                }
+        ) {
             self.exporting = None;
         }
         let out = self.session.step(input);
@@ -473,7 +482,9 @@ impl Runner {
                 }
                 Out::Enable(request) => {
                     let current = match request.as_ref() {
-                        Press::Lookup(query, token) => crate::online::Disclosure::new(&cx.engine, query).is_some_and(|d| d.token() == *token),
+                        Press::Lookup(query, token) => {
+                            crate::online::Disclosure::new(&cx.engine, query).is_some_and(|d| d.token() == *token)
+                        }
                         // CheckPdf reads the file again and checks both hash and disclosure before sending.
                         Press::CheckPdf(_) => true,
                         _ => false,

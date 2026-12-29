@@ -929,8 +929,7 @@ impl Session {
         } else if let Some(known::Hint::NewPdf(pdf)) = hint {
             let mut actions = vec![];
             if self.save_entry {
-                if let Some((_, sends)) = &pdf.sends
-                {
+                if let Some((_, sends)) = &pdf.sends {
                     actions.push(button(
                         "lookup-pdf",
                         sends.clone(),
@@ -1011,7 +1010,10 @@ impl Session {
             let (label, detail) = match fact {
                 known::Fact::Page(page) => (
                     say("picker-native-cite-highlight"),
-                    page.typed.clone().or_else(|| page.printed.clone()).unwrap_or_else(|| page.page.to_string()),
+                    page.typed
+                        .clone()
+                        .or_else(|| page.printed.clone())
+                        .unwrap_or_else(|| page.page.to_string()),
                 ),
                 known::Fact::CheckPdf(_)
                 | known::Fact::Online(..)
@@ -1570,7 +1572,11 @@ impl Session {
         {
             // A question has no default answer. Only a press on its own
             // button can allow a write or disclose the displayed text.
-            scene.main = if matches!(scene.panel, Some(PickerPanel::Ask { .. })) { None } else { Some(escape.clone()) };
+            scene.main = if matches!(scene.panel, Some(PickerPanel::Ask { .. })) {
+                None
+            } else {
+                Some(escape.clone())
+            };
             scene.buttons.retain(|button| {
                 button.id == escape
                     || matches!(

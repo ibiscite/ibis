@@ -330,7 +330,9 @@ impl Session {
                     };
                     let Some(key) = target else { continue };
                     // A generic notice key is never consent to an assistant's proposal.
-                    if key == "assistant-review" { continue; }
+                    if key == "assistant-review" {
+                        continue;
+                    }
                     if let Some(button) = scene.buttons.iter_mut().find(|b| b.id == *key && b.keys.is_empty()) {
                         button.keys = self.controls.keys.get(&id).map_or_else(
                             || crate::keys::default_chords(id, crate::SYSTEM),

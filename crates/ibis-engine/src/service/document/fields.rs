@@ -1928,14 +1928,14 @@ fn takes_over(entry: &Value, new: &BTreeMap<String, ConfirmedWork>) -> bool {
 /// The URI a citation item's work is known by: its first, as Zotero matches them.
 fn needs_adoption(json: &Map<String, Value>) -> bool {
     json.get("ibisManaged") != Some(&Value::Bool(true))
-            && json
-                .get("citationItems")
-                .and_then(Value::as_array)
-                .is_some_and(|items| {
-                    items
-                        .iter()
-                        .any(|item| first_uri(item).is_some_and(|uri| !uri.starts_with("urn:ibis:")))
-                })
+        && json
+            .get("citationItems")
+            .and_then(Value::as_array)
+            .is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| first_uri(item).is_some_and(|uri| !uri.starts_with("urn:ibis:")))
+            })
 }
 
 fn first_uri(entry: &Value) -> Option<String> {
