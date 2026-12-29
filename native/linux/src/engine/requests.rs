@@ -25,6 +25,15 @@ impl Stream {
     pub fn request_picker_practice_paper(&mut self, params: &<PracticePaper as ShellRow>::Params) -> io::Result<<PracticePaper as ShellRow>::Result> {
         self.call::<PracticePaper>(params)
     }
+    pub fn request_picker_typed(&mut self, params: &<Type as ShellRow>::Params) -> io::Result<<Type as ShellRow>::Result> {
+        self.call::<Type>(params)
+    }
+    pub fn request_picker_press(&mut self, params: &<Press as ShellRow>::Params) -> io::Result<<Press as ShellRow>::Result> {
+        self.call::<Press>(params)
+    }
+    pub fn request_picker_done(&mut self, params: &<Done as ShellRow>::Params) -> io::Result<<Done as ShellRow>::Result> {
+        self.call::<Done>(params)
+    }
     pub fn request_picker_act(&mut self, params: &<Act as ShellRow>::Params) -> io::Result<<Act as ShellRow>::Result> {
         self.call::<Act>(params)
     }

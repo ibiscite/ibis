@@ -23,6 +23,7 @@ use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::events::{Subscribe, Subscribed};
 use ibis_core::contract::home::*;
 use ibis_core::contract::picker::*;
+use ibis_core::contract::picking::{PickerDone, PickerHeard, PickerPress, PickerTyped};
 use ibis_core::contract::settings::*;
 use ibis_core::contract::system_actions::*;
 use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, FormDetails};
@@ -1036,6 +1037,12 @@ rows! {
         Practice "picker/practice": PickerPracticeRequest => PickerPracticeResult { action: Practice, turn: Change, deadline: Change }
         /// The practice sheet's citations and reference list in one output.
         PracticePaper "picker/practice-paper": PickerPracticePaperRequest => PickerPracticePaper { action: PracticePaper, turn: Read, deadline: Read }
+        /// The search field changed. The next scene answers.
+        Type "picker/typed": PickerTyped => PickerHeard { turn: Change, deadline: Change }
+        /// Something was pressed on a scene. The next scene answers.
+        Press "picker/press": PickerPress => PickerHeard { turn: Change, deadline: Change }
+        /// What became of a task.
+        Done "picker/done": PickerDone => PickerHeard { turn: Change, deadline: Change }
         /// One intent to the picker session.
         Act "picker/act": PickerIntent => PickerState { turn: Change, deadline: Change }
         /// The session again, with the format scope its destination has now.

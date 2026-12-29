@@ -664,6 +664,7 @@ impl<'a> Connection<'a> {
                 };
                 super::practice::paper(samples, request)
             }),
+            ShellMethod::Type | ShellMethod::Press | ShellMethod::Done => Err(ErrorCode::Usage.into()),
             ShellMethod::Act => answer::<shell_methods::Act>(params, |intent| self.act_announced(intent)),
             ShellMethod::Format => answer::<shell_methods::Format>(params, |_| {
                 let mut state = self.read_format()?;

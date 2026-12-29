@@ -27,10 +27,13 @@ struct Listener {
 
 impl Listener {
     /// A newer event replaces the waiting one of its kind, so the queue is
-    /// never longer than the kinds there are. How each job ended stays.
+    /// never longer than the kinds there are. How each job ended
+    /// and every task stay.
     fn push(&mut self, event: Event) {
         self.pending.retain(|old| {
-            matches!(old, Event::Job { job } if !job.running) || discriminant(old) != discriminant(&event)
+            matches!(old, Event::Job { job } if !job.running)
+                || matches!(old, Event::Task { .. })
+                || discriminant(old) != discriminant(&event)
         });
         self.pending.push_back(event);
         (self.wake)();

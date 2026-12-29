@@ -2106,7 +2106,7 @@ pub struct PickerEnterPage {
 
 /// A page issued by Preview. The picker can resolve the same attachment
 /// in its own library without accepting a file path from the window.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerReaderPage {
     pub item: ItemRef,

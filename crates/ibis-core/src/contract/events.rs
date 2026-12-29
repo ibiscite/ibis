@@ -3,6 +3,7 @@
 //! change, in order.
 use super::home::HomeJobState;
 use super::picker::{PickerOpenResult, PickerState};
+use super::picking::{PickerScene, PickerTaskNews};
 use super::settings::Preferences;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -86,6 +87,14 @@ pub enum Event {
     /// shell has sent nothing for a moment. Draw it as a newer reply.
     Picker {
         state: Arc<PickerState>,
+    },
+    /// The picker as it is now. Draw it in place of the one before.
+    Scene {
+        scene: Arc<PickerScene>,
+    },
+    /// Do this once and answer with `picker/done`. None is ever skipped.
+    Task {
+        task: Arc<PickerTaskNews>,
     },
 }
 
