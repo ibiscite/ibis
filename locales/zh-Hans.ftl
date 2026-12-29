@@ -413,10 +413,8 @@ picker-delivery-uncertain =
        *[partial-input] Ibis 未能完成发送粘贴。{ picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = 已在应用中插入引用。Ibis 未能拷贝引用。
-picker-delivery-app-unconfirmed-copy-failed = 已发送引用。请检查文稿。Ibis 未能拷贝引用。
 picker-delivery-app-unconfirmed-generic = 已发送引用。重试前请检查文稿。
 picker-delivery-app-confirmed-generic = 已在应用中插入引用。
-picker-delivery-partial-input = Ibis 未能完成粘贴。重试前请检查文稿。
 picker-delivery-no-answer = Ibis 无法确定引用是否已插入。请检查文稿。
 picker-delivery-ctrl-held = Ibis 已发送粘贴。请先按下并松开 Ctrl 再输入。
 picker-delivery-v-held = Ibis 已发送粘贴。请按下并松开 V，然后删除输入的 v。
