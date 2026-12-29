@@ -66,16 +66,67 @@ enum Kind {
 
 /// Files whose words never say who cites: lists, what LaTeX makes from the
 /// texts, an editor's older copy, pictures and packed files.
-const NO_TEXT: [&str; 26] = [
-    "bib", "aux", "bbl", "bcf", "blg", "log", "toc", "lof", "lot", "bak", "pdf", "ps", "eps", "png", "jpg", "jpeg",
-    "gif", "tif", "tiff", "webp", "heic", "zip", "gz", "mp3", "mp4", "mov",
+const NO_TEXT: &[&str] = &[
+    "bib",
+    "aux",
+    "bbl",
+    "bcf",
+    "blg",
+    "log",
+    "toc",
+    "lof",
+    "lot",
+    "bak",
+    "pdf",
+    "ps",
+    "eps",
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "tif",
+    "tiff",
+    "webp",
+    "heic",
+    "heif",
+    "avif",
+    "bmp",
+    "ico",
+    "psd",
+    "svg",
+    "raw",
+    "jxl",
+    "zip",
+    "gz",
+    "mp3",
+    "mp4",
+    "mov",
+    "db",
+    "db3",
+    "sqlite",
+    "sqlite3",
+    "mdb",
+    "accdb",
+    "db-wal",
+    "db-shm",
+    "db-journal",
+    "sqlite-wal",
+    "sqlite-shm",
+    "sqlite-journal",
+    "sqlite3-wal",
+    "sqlite3-shm",
+    "sqlite3-journal",
 ];
 
 impl Kind {
     fn of(path: &Path) -> Option<Self> {
         let name = path.file_name()?.to_str()?;
-        // Word's note that a document is open, and what a Mac adds on foreign drives.
-        if name.starts_with("~$") || name.starts_with("._") && added_by_a_mac(path) {
+        // Desktop metadata, Word's lock file and AppleDouble sidecars.
+        if name.eq_ignore_ascii_case(".DS_Store")
+            || name.eq_ignore_ascii_case("desktop.ini")
+            || name.starts_with("~$")
+            || name.starts_with("._") && added_by_a_mac(path)
+        {
             return None;
         }
         let office = || document::Kind::of(path).map(|_| Self::Office);
@@ -240,18 +291,45 @@ fn words(bytes: &[u8]) -> Option<String> {
     }
 }
 
+/// Metadata, databases, images and archives also turn up without their
+/// usual names. Some contain filenames in UTF-16.
+fn binary_format(bytes: &[u8]) -> bool {
+    const HEADERS: &[&[u8]] = &[
+        b"\0\0\0\x01Bud1",
+        b"bplist00",
+        b"SQLite format 3\0",
+        b"\x89PNG\r\n\x1a\n",
+        b"\xff\xd8\xff",
+        b"GIF87a",
+        b"GIF89a",
+        b"II*\0",
+        b"MM\0*",
+        b"8BPS",
+        b"%PDF-",
+        b"PK\x03\x04",
+        b"\x1f\x8b",
+        b"7z\xbc\xaf\x27\x1c",
+        b"Rar!\x1a\x07",
+    ];
+    HEADERS.iter().any(|header| bytes.starts_with(header))
+        || bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")
+        || bytes.get(4..8) == Some(b"ftyp")
+        || bytes.starts_with(b"BM") && bytes.get(6..10) == Some(&[0; 4])
+}
+
 /// A text of a kind Ibis can't scan: a key in it can be a citation or not.
 fn other(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Said> {
     let bytes = document::read(path, MAX_TEXT_BYTES as u64, Arc::new(stop.clone())).ok()?;
     let marked = matches!(bytes.get(..2), Some([0xff, 0xfe] | [0xfe, 0xff]));
-    // Two successive characters with alternating zeros can be unmarked UTF-16.
-    // Don't discard that draft as a binary file.
-    let binary = !marked && bytes.iter().take(8_000).any(|byte| *byte == 0);
-    let said = if binary {
-        if bytes
-            .windows(4)
-            .any(|s| matches!(s, [0, a, 0, b] | [a, 0, b, 0] if *a != 0 && *b != 0))
-        {
+    let said = if binary_format(&bytes) {
+        String::new()
+    } else if !marked && bytes.contains(&0) {
+        // Alternating zeros alone are common in binary data. A letter
+        // beside one more code unit can be part of an unmarked draft.
+        if bytes.windows(4).any(|s| {
+            matches!(s, [0, a, 0, b] | [a, 0, b, 0]
+            if *a != 0 && *b != 0 && (a.is_ascii_alphabetic() || b.is_ascii_alphabetic()))
+        }) {
             return None;
         }
         String::new()

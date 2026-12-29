@@ -1,6 +1,6 @@
 //! A `.bib` as a document of the logbook. A spot is a citation key, an
 //! `@string{name}`, or the whole file for a change that can't be told by those.
-use super::{Carrier, Document, Edit, Move, Now, Order, Review, Seen, Step, Text, Why, file, needed};
+use super::{Carrier, Document, Edit, Move, Now, Order, Review, Seen, Staged, Step, Text, Why, file, needed};
 use crate::write::{self, Locked, Proposals, Target, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
 use ibis_sources::bibtex_edit::{BibFile, EditProblem, Name, Piece};
@@ -19,14 +19,9 @@ pub(super) struct Input {
 }
 
 impl Input {
-    /// An editor can replace the file to change other words. An exact copy
-    /// under a different identity gives no evidence of such an edit.
-    pub fn belongs(&self, step: &Step) -> bool {
-        step.created
-            .as_ref()
-            .is_some_and(|id| *id == self.file || step.mark != self.print)
-    }
-
+    // After a completed edit, the path and the unchanged entry survive
+    // a restore or an editor's replacement. During this write the file
+    // reviewed must be the very one that comes out of the exchange.
     fn unchanged(&self, path: &Path, file: &Path) -> bool {
         file::identity(file).as_ref() == Some(&self.file)
             && (file != path || self.drafts.as_ref().is_none_or(|drafts| drafts.unchanged(path)))
@@ -79,6 +74,7 @@ pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Ste
         relies: vec![],
         mark: print(after),
         created: None,
+        staged: None,
     };
     if let Some(text) = before {
         let old = List::read(text)?;
@@ -671,7 +667,7 @@ impl Carrier for Bib<'_> {
     fn carry_out(
         &self,
         order: &Order<'_>,
-        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+        check: &dyn Fn(Option<Staged>) -> Result<(), WriteError>,
     ) -> Result<(), WriteError> {
         let moves = order.moves(&Document::Bib { path: self.0.into() })?;
         if let [m] = moves
@@ -719,16 +715,17 @@ impl Carrier for Bib<'_> {
             return Err(WriteProblem::Changed.into());
         }
         let staged = file::staged(self.0, after.as_bytes(), &input, &next)?;
-        if back {
-            check(None)?;
-        } else {
-            check(Some(
-                file::identity(staged.staged_path()).ok_or(WriteProblem::NotWritten)?,
-            ))?;
-        }
+        let old = file::identity(self.0).ok_or(WriteProblem::Changed)?;
+        check(Some(Staged {
+            file: file::identity(staged.staged_path()).ok_or(WriteProblem::NotWritten)?,
+            replaces: Some(old.clone()),
+        }))?;
         write::bib::check_same(&Target::real(self.0), &input, &Default::default())?;
         file::replace_if(self.0, staged, &input, &next, |file| {
-            order.input.as_ref().is_none_or(|seen| seen.unchanged(self.0, file))
+            order.input.as_ref().map_or_else(
+                || file::identity(file).as_ref() == Some(&old),
+                |seen| seen.unchanged(self.0, file),
+            )
         })
     }
 }

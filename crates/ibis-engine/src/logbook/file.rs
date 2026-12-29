@@ -153,11 +153,14 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
 pub(super) fn create(
     path: &Path,
     text: &str,
-    check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+    check: &dyn Fn(Option<super::Staged>) -> Result<(), WriteError>,
 ) -> Result<(), WriteError> {
     let after = Fingerprint::of_bytes(text.as_bytes());
     let (staged, id) = stage_creation(path, text, &after)?;
-    check(Some(id.clone()))?;
+    check(Some(super::Staged {
+        file: id.clone(),
+        replaces: None,
+    }))?;
     publish_creation(path, staged, &after, &id)
 }
 
