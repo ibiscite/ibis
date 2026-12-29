@@ -1353,6 +1353,10 @@ title for an anonymous work. A reference that needs review has a `doubt` of
 `unread`, `several`, `no-list`, `not-listed`, `spelling`, `letter`, `page-or-year`,
 `differs`, `ambiguous`, `quoted` or `not-in-library`.
 
+With `"marks": true` the reply also has each `[cite: words]` mark left for a
+citation, with `"mark": true`. Its words are a search in the library, so the
+document's reference list plays no part.
+
 ### Resolving typed citation clues
 
 Run `ibis call clues --stdin` or use RPC with these parameters.
