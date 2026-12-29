@@ -383,6 +383,7 @@ fn extension() -> Vec<u8> {
         ("unlink-confirm", "word-pane-unlink-confirm"),
         ("step-typed", "word-pane-find-typed"),
         ("typed-none", "word-pane-typed-none"),
+        ("typed-no-library", "word-pane-no-library"),
         ("typed-notes", "word-pane-action-typed-notes"),
         ("typed-changed", "word-pane-action-typed-changed"),
         ("typed-work-changed", "word-pane-action-typed-work-changed"),

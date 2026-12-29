@@ -141,6 +141,10 @@ pub(super) fn repair<R: BufRead, W: Write>(
     if rows.is_empty() {
         return Err(refused("typed-none"));
     }
+    let unknown = |reference: &TypedReference| reference.doubt == Some(TypedDoubt::NotInLibrary);
+    if rows.iter().all(|row| row.citation.references.iter().all(unknown)) && libraries.none_open() {
+        return Err(refused("typed-no-library"));
+    }
     let mut ask = |snapshot: &Snapshot, sets: BTreeMap<String, FieldSet>, order: Option<Vec<Field>>, adopt| {
         let mut all = order.unwrap_or_else(|| snapshot.fields().collect());
         for field in &mut all {
