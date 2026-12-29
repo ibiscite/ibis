@@ -3,6 +3,8 @@
 
 mod ability;
 mod card;
+#[path = "../write/carry/window.rs"]
+mod carry;
 mod checked_documents;
 mod cloud;
 pub(crate) mod document;
@@ -468,6 +470,7 @@ impl Session {
                 Some(
                     Target::NewWorks { shown: true, .. }
                         | Target::GrantReport { shown: true, .. }
+                        | Target::Carry { .. }
                         | Target::FreeQuote { confirm: Some(_), .. }
                         | Target::ChooseMark(_)
                 )
@@ -540,6 +543,7 @@ impl Session {
             fingerprint: Default::default(),
             works: Default::default(),
             card: self.card.clone(),
+            recent: self.checked_documents.paths(),
             revision: id,
             offers: offers::revision()?,
             targets: Default::default(),
@@ -716,6 +720,8 @@ struct Work {
     /// The works the document cites, as this check read them.
     works: std::cell::RefCell<Vec<(ItemRef, ConfirmedWork)>>,
     card: card::Pending,
+    /// Documents checked lately, the newest first.
+    recent: Vec<String>,
     checked_path: std::cell::Cell<Option<String>>,
     sources: std::cell::Cell<Option<live::Sources>>,
     // All rename previews use the same bytes. Only the fingerprint survives the job.
@@ -743,6 +749,7 @@ impl Work {
             fingerprint: Default::default(),
             works: Default::default(),
             card: Default::default(),
+            recent: Vec::new(),
             revision: 0,
             offers: 0,
             targets: Default::default(),
@@ -906,6 +913,7 @@ impl Work {
                             | Target::PageReview { path }
                             | Target::PageCorrections { path }
                             | Target::GrantReport { path, .. }
+                            | Target::Carry { path, .. }
                             | Target::ChooseMark(Mark { path, .. })
                             | Target::FillMark(Mark { path, .. }, _)
                     ) if names_own(path)
@@ -965,6 +973,7 @@ impl Work {
                     path, dois, unresolved, ..
                 }) => self.ask_new_works(path, dois, unresolved, None),
                 Some(Target::GrantReport { path, .. }) => self.ask_grant(path, None),
+                Some(Target::Carry { path, from, confirm }) => self.carry(path, from, confirm),
                 _ => Err(self.words.get("home-report-changed")),
             },
             Answered { values, .. } => match target {
@@ -981,6 +990,7 @@ impl Work {
                     shown: true,
                 }) => self.new_works(path, dois, unresolved, &values),
                 Some(Target::GrantReport { path, shown: true }) => self.compare_grant(path, &values),
+                Some(Target::Carry { path, .. }) => self.carry_from(path, &values),
                 Some(Target::ChooseMark(mark)) => self.search_mark(mark, &values),
                 _ => Err(self.words.get("home-report-changed")),
             },

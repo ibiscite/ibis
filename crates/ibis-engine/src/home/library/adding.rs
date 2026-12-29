@@ -9,7 +9,7 @@ pub(super) fn offered(settings: &Path, engine: Option<&crate::Engine>, words: Wo
     let store = write::Proposals::beside(settings);
     let open = engine.and_then(crate::Engine::add_library);
     let belongs = |offer: &change::Offer| match &offer.step {
-        change::Step::Repair { .. } => true,
+        change::Step::Repair { .. } | change::Step::Carry { .. } => true,
         // Its list may be what can't be opened.
         _ if offer.stuck && open.is_none() => true,
         change::Step::Zotero { library, .. } => Some(library) == open.as_ref(),
@@ -29,7 +29,7 @@ fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) ->
         return words.with("home-let-go", &[("file", &file)]);
     }
     let action = match &offer.step {
-        Change | Repair { .. } => return words.with("home-local-undo-file", &[("file", &file)]),
+        Change | Repair { .. } | Carry { .. } => return words.with("home-local-undo-file", &[("file", &file)]),
         Merge => return words.with("home-merge-undo", &[("file", &file)]),
         Attach { .. } => "home-attach-pdf",
         Zotero { ids, .. } if ids.len() > 1 => "home-local-import",

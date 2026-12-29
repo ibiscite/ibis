@@ -641,6 +641,9 @@ impl Work {
             }));
         }
         report.actions.extend(new_works.map(|target| self.action(target)));
+        report
+            .actions
+            .extend(self.offers_carry(&document.path).map(|target| self.action(target)));
         let grant = (read.complete && !comments).then(|| self.offers_grant(&document.path));
         report.actions.extend(grant.flatten().map(|target| self.action(target)));
         report.tools = Some(Box::new(tools));
@@ -751,20 +754,24 @@ impl Work {
         use crate::write::change;
         let store = self.engine.project_store().ok()?;
         let real = std::fs::canonicalize(document).ok()?;
-        let (change, key) = change::offers(&store)
+        let name = document.file_name().unwrap_or_default().to_string_lossy();
+        let (offer, label) = change::offers(&store)
             .into_iter()
             .rev()
             .find_map(|offer| match &offer.step {
-                change::Step::Repair { key } if offer.file == real => Some((offer.change, key.clone())),
+                change::Step::Repair { key } if offer.file == real => {
+                    let args = [("document", &*name), ("key", key.as_str())];
+                    let label = self.words.with("home-fix-renamed", &args);
+                    Some((offer, label))
+                }
+                change::Step::Carry { document } if *document == real => {
+                    let label = self.words.with("home-carry-done", &[("document", &name)]);
+                    Some((offer, label))
+                }
                 _ => None,
             })?;
-        change::can_undo(&store, document, &change).then(|| {
-            let name = document.file_name().unwrap_or_default().to_string_lossy();
-            let label = self
-                .words
-                .with("home-fix-renamed", &[("document", &name), ("key", &key)]);
-            Box::new(UndoOffer { change, label })
-        })
+        let change = offer.change;
+        change::can_undo(&store, &offer.file, &change).then(|| Box::new(UndoOffer { change, label }))
     }
 
     pub(super) fn undo_rename(&self, change: &ibis_core::contract::Fingerprint) -> Result<HomeResult, String> {
@@ -775,7 +782,11 @@ impl Work {
         }
         let undo = |store: crate::write::Proposals| {
             let offer = change::offer(&store, change).ok_or(WriteProblem::Changed)?;
-            change::undo(&store, &offer.file, change, &self.cancel).map(|_| offer.file)
+            change::undo(&store, &offer.file, change, &self.cancel)?;
+            Ok(match offer.step {
+                change::Step::Carry { document } => document,
+                _ => offer.file,
+            })
         };
         let path = self
             .engine
