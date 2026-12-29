@@ -79,6 +79,7 @@ impl Desk {
         match answer?.value {
             AbilityAnswer::Change(change) => Ok(change),
             AbilityAnswer::Rows(rows) => panic!("{rows:?}"),
+            AbilityAnswer::Send(send) => panic!("{send:?}"),
         }
     }
 
