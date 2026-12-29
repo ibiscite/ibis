@@ -2951,7 +2951,6 @@ home-uploaded-gist = Se creó un Gist secreto con { $files } archivos. No aparec
 home-upload-draft = Crear borrador en { $account }
 home-upload-gist = Crear Gist secreto
 home-review-gist = { $account } recibirá los archivos de texto que figuran a continuación. Los Gists no admiten PDF. Cualquiera con el enlace puede leer este Gist no listado.
-home-review-draft = { $account } recibirá un borrador sin publicar. Solo tú puedes verlo hasta que lo publiques. Incluye solo archivos que tengas permiso para compartir.
 home-upload-open = Abrir en el servicio
 home-upload-unknown = Ibis no pudo confirmar la subida. Revisa tus borradores o Gists antes de iniciar otra. Ibis no volverá a intentarlo.
 home-upload-partial = Zenodo creó el borrador, pero Ibis no pudo confirmar todos los archivos. Ábrelo y revisa su contenido antes de continuar.

@@ -1,6 +1,6 @@
 //! One-shot upload of a reviewed pack. Keep the renderer's text and stamped
 //! attachment handles, never a shell-supplied path or credential.
-use super::{Content, PackFile, PackReview, READING_LIST, health, write_content, written};
+use super::{Content, PackFile, PackReview, READING_LIST, health, sizes, write_content, written};
 use crate::home::Words;
 use crate::online::{gist, zenodo};
 use crate::request::{UploadRequest, UploadTo};
@@ -339,8 +339,9 @@ impl Engine {
         };
         let words = Words(ibis_core::contract::Language::default());
         let mut review = PackReview::default();
-        let health::Checked { value, source_health } =
-            self.share_with_review(&request.pack, cancel, Some(&mut review))?;
+        let source_health = self
+            .share_with_review(&request.pack, cancel, Some(&mut review))?
+            .source_health;
         let mut plan = review.upload;
         let only = |account: Account| {
             let named = accounts::UPLOADS
@@ -352,7 +353,8 @@ impl Engine {
             .review(self.online_actions_enabled(), words, only)?
             .pop()
             .ok_or(ErrorCode::Internal)?;
-        let mut files: Vec<PackFile> = value.files;
+        // The reading lists are written again for an upload, so their sizes are taken here.
+        let mut files = sizes(&plan.files);
         if request.to == UploadTo::Gist {
             files.retain(|file| {
                 plan.selected(true)

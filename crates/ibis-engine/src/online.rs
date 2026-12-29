@@ -256,6 +256,8 @@ pub enum ArchiveStatus {
     NoSnapshot,
     Saved,
     Requested,
+    /// The request went out, and no usable answer came back. The page may be public.
+    Unknown,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]

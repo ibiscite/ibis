@@ -2853,7 +2853,6 @@ home-uploaded-gist = ファイル { $files } 件を含むシークレットGist�
 home-upload-draft = { $account } で下書きを作成
 home-upload-gist = シークレット Gist を作成
 home-review-gist = { $account } には以下のテキストファイルを送信します。Gist に PDF は含められません。この Gist は一覧に表示されませんが、リンクを知っている人なら誰でも読めます。
-home-review-draft = { $account } に未公開の下書きを送信します。公開するまでは自分だけが閲覧できます。共有の許可を得たファイルだけを含めてください。
 home-upload-open = サービスで開く
 home-upload-unknown = アップロードを確認できませんでした。再度アップロードする前に、下書きや Gist を確認してください。Ibis は自動で再試行しません。
 home-upload-partial = Zenodo に下書きが作成されましたが、すべてのファイルを確認できませんでした。続行する前に下書きを開いて内容を確認してください。

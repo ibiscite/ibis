@@ -321,6 +321,20 @@ struct AttachedPath {
     name: Option<String>,
 }
 
+/// Each file of a pack with its size.
+fn sizes(files: &[(String, Content)]) -> Vec<PackFile> {
+    files
+        .iter()
+        .map(|(path, content)| PackFile {
+            path: path.clone(),
+            bytes: match content {
+                Content::Bytes(bytes) => bytes.len() as u64,
+                Content::Pdf(pdf) => pdf.stamp.bytes(),
+            },
+        })
+        .collect()
+}
+
 impl Engine {
     /// The local PDF the person opens from a reference: its first, in the
     /// library's order, when it has several.
@@ -740,16 +754,7 @@ impl Engine {
                 .map(|(_, (index, _))| *index)
                 .collect()
         };
-        let packed: Vec<PackFile> = files
-            .iter()
-            .map(|(path, content)| PackFile {
-                path: path.clone(),
-                bytes: match content {
-                    Content::Bytes(bytes) => bytes.len() as u64,
-                    Content::Pdf(pdf) => pdf.stamp.bytes(),
-                },
-            })
-            .collect();
+        let packed = sizes(&files);
         let total_bytes = packed.iter().map(|file| file.bytes).sum();
         if total_bytes > MAX_PACK_BYTES || packed.len() > MAX_PACK_FILES {
             return Err(error(ErrorCode::ResourceLimit));

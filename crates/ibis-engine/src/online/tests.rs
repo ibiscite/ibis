@@ -504,6 +504,7 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             "Location: https://invented@web.archive.org/web/20250102030405/https://example.invalid/unsafe\r\n",
             "",
         ),
+        "/save/https://example.invalid/lost" => return request,
         "/save/https://example.invalid/pending" => ("202 Accepted", "", ""),
         path if path.starts_with("/save/") => (
             "302 Found",
@@ -2057,7 +2058,7 @@ fn wayback_never_attributes_another_page_or_an_impossible_capture_to_a_link() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
-    for path in ["existing?edition=2", "invalid-day", "wrong-save", "unsafe"] {
+    for path in ["existing?edition=2", "invalid-day"] {
         let url = format!("https://example.invalid/{path}");
         let result = engine.dispatch(
             Method::ArchiveLink,
@@ -2065,6 +2066,14 @@ fn wayback_never_attributes_another_page_or_an_impossible_capture_to_a_link() {
             &Cancellation::default(),
         );
         assert!(result.is_err(), "{url}");
+        assert!(engine.online_status().unwrap().links.is_empty());
+    }
+    // Asked for, and answered with nothing usable or not at all: a copy may be public.
+    for path in ["wrong-save", "unsafe", "lost"] {
+        let url = format!("https://example.invalid/{path}");
+        let unknown = dispatch(&engine, Method::ArchiveLink, json!({"url":url,"save":true}));
+        assert_eq!(unknown["status"], "unknown", "{url}");
+        assert!(unknown["snapshot_url"].is_null());
         assert!(engine.online_status().unwrap().links.is_empty());
     }
     let pending = dispatch(
@@ -2075,7 +2084,7 @@ fn wayback_never_attributes_another_page_or_an_impossible_capture_to_a_link() {
     assert_eq!(pending["status"], "requested");
     assert!(engine.online_status().unwrap().links.is_empty());
     let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.iter().filter(|r| r.line.contains("/save/")).count(), 3);
+    assert_eq!(requests.iter().filter(|r| r.line.contains("/save/")).count(), 4);
 }
 
 #[test]
@@ -3481,6 +3490,7 @@ fn an_upload_from_a_command_needs_the_review_a_person_answered() {
     assert!(shown.message.contains("fen MY PRIVATE NOTES.pdf"), "{}", shown.message);
     assert!(!shown.message.contains(&*folder.path().to_string_lossy()));
     assert!(shown.message.contains("draft.pdf?token=invented"), "{}", shown.message);
+    assert!(shown.message.contains("the draft’s description"), "{}", shown.message);
     let gist = review("gist", Some("invented-token")).preview;
     assert!(!gist.message.contains("PRIVATE NOTES") && gist.files.iter().all(|file| !file.path.ends_with(".pdf")));
 
@@ -3492,9 +3502,20 @@ fn an_upload_from_a_command_needs_the_review_a_person_answered() {
     assert!(replaced.send_with(&engine, &cancel, with("invented-token")).is_err());
     assert_eq!(sent(), 0);
 
-    let done = review("zenodo", Some("invented-token"))
-        .send_with(&engine, &cancel, with("invented-token"))
-        .unwrap();
+    let asked = review("zenodo", Some("invented-token"));
+    let list = asked
+        .preview
+        .files
+        .iter()
+        .find(|file| file.path.ends_with("Reading list.html"));
+    let shown_size = list.unwrap().bytes;
+    let done = asked.send_with(&engine, &cancel, with("invented-token")).unwrap();
+    let requests = server.requests.lock().unwrap();
+    let list = requests
+        .iter()
+        .find(|request| request.line.contains("Reading%20list.html"));
+    assert_eq!(list.unwrap().body.len() as u64, shown_size);
+    drop(requests);
     assert_eq!(done.state, crate::service::UploadState::Complete);
     assert_eq!(done.link, "https://zenodo.org/uploads/77");
     let partial = review("zenodo-sandbox", Some("partial-token"))
@@ -3506,6 +3527,61 @@ fn an_upload_from_a_command_needs_the_review_a_person_answered() {
         .send_with(&engine, &cancel, with("lost-gist"))
         .unwrap();
     assert_eq!(unknown.state, crate::service::UploadState::Unknown);
+}
+
+/// Whatever happens to an upload, nothing Ibis says holds the token, and a
+/// file changed after the yes stays here.
+#[test]
+fn no_answer_about_an_upload_holds_its_token() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let pdf = folder.path().join("fen.pdf");
+    let shown = b"%PDF-1.7\ninvented one\n";
+    std::fs::write(&pdf, shown).unwrap();
+    let library = folder.path().join("refs.bib");
+    let entry = "@article{fen2026lanterns, author={Fen, Rui}, title={Invented lanterns}, file={fen.pdf}}";
+    std::fs::write(&library, entry).unwrap();
+    let engine = server.engine(folder.path(), true);
+    dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
+    let cancel = Cancellation::default();
+    let attempt = |engine: &Engine, to: &str, token: &str, change: bool| {
+        let params = json!({"pack": {"items": [{"by": "key", "value": "fen2026lanterns"}], "pdfs": true}, "to": to});
+        let request = serde_json::from_value(params).unwrap();
+        let review = engine
+            .review_upload_with(&request, &cancel, |_| Ok(Some(token.to_owned())))
+            .unwrap();
+        let mut said = format!("{:?} {}", review.preview, json!(review.preview));
+        if change {
+            // The same length: only what the file system knows gives it away.
+            std::fs::write(&pdf, b"%PDF-1.7\ninvented two\n").unwrap();
+        }
+        match review.send_with(engine, &cancel, |_| Ok(Some(token.to_owned()))) {
+            Ok(sent) => said.push_str(&format!("{sent:?}")),
+            Err(error) => said.push_str(&format!("{error:?} {}", json!(error))),
+        }
+        assert!(!said.contains(token), "{said}");
+    };
+    for (to, token) in [
+        ("zenodo", "invented-token"),
+        ("zenodo", "stale-token"),
+        ("zenodo-sandbox", "partial-token"),
+        ("gist", "lost-gist"),
+        ("gist", "stale-token"),
+        ("gist", "invented-gist-token"),
+    ] {
+        attempt(&engine, to, token, false);
+        attempt(&engine.for_ai_app(), to, token, false);
+    }
+    let sent = server.requests.lock().unwrap().len();
+    assert!(sent > 0);
+    attempt(&engine, "zenodo", "invented-token", true);
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), sent);
+    assert!(
+        !requests
+            .iter()
+            .any(|request| request.body.windows(12).any(|part| part == b"invented two"))
+    );
 }
 
 /// `\nocite{*}` means the bibliography the document names, never the rest of

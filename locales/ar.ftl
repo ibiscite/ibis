@@ -3004,7 +3004,6 @@ home-uploaded-gist = أُنشئ Gist سرّي يضم { $files } من الملف�
 home-upload-draft = إنشاء مسودة على { $account }
 home-upload-gist = إنشاء Gist سرّي
 home-review-gist = سيتلقى { $account } الملفات النصية أدناه. لا يمكن تضمين ملفات PDF في Gist. يمكن لأي شخص لديه الرابط قراءة هذا الـ Gist غير المدرج.
-home-review-draft = سيتلقى { $account } مسودة غير منشورة. لن يراها سواك حتى تنشرها. أدرج فقط الملفات المسموح لك بمشاركتها.
 home-upload-open = فتح في الخدمة
 home-upload-unknown = تعذر على Ibis تأكيد الرفع. راجع مسوداتك أو ملفات Gist قبل بدء رفع آخر. لن يعيد Ibis المحاولة تلقائيًا.
 home-upload-partial = أنشأ Zenodo المسودة، لكن تعذر على Ibis تأكيد كل الملفات. افتح المسودة وراجع محتواها قبل المتابعة.
