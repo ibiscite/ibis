@@ -137,6 +137,12 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
         .subcommand(refresh)
         .subcommand(
             Command::new("steps")
+                .arg(
+                    Arg::new("mac-writer")
+                        .long("mac-writer")
+                        .hide(true)
+                        .action(ArgAction::SetTrue),
+                )
                 .hide(true)
                 .about(
                     "Change a document that another program holds, one step at a time, over standard input and output",
@@ -199,6 +205,22 @@ pub(super) fn run(
     let test_certificate = (name == "serve")
         .then(|| action.get_one::<PathBuf>("test-certificate"))
         .flatten();
+    #[cfg(target_os = "macos")]
+    if matches!(name, "insert" | "bibliography" | "refresh") || name == "steps" && action.get_flag("mac-writer") {
+        let folder = folder()?;
+        return ibis_os::paths::private_folder(&folder)
+            .and_then(|()| ibis_os::atomic_file::open_private(&folder.join("word-writer.lock")))
+            .and_then(|lock| {
+                ibis_sources::adapter::with_writer_lock(lock, || {
+                    if name == "steps" {
+                        plugin_write(input).map_err(|p| unavailable(&p.sentence()))
+                    } else {
+                        edit(engine, matches, args, defaults, matches.get_flag("json"), input, output)
+                    }
+                })
+            })
+            .map_err(|_| unavailable(&Problem::Changed.sentence()))?;
+    }
     if name == "steps" {
         return steps(&Libraries::new(engine, matches, defaults), input, output);
     }
@@ -241,7 +263,7 @@ pub(super) fn run(
             report(status, None, json, output)?;
             Ok(ExitCode::Ok)
         }
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(windows)]
         "insert" | "bibliography" | "refresh" => edit(engine, matches, args, defaults, json, input, output),
         "serve" => {
             // The pane is interface, so it speaks the app's language; the
@@ -300,6 +322,41 @@ pub(crate) fn set_up_again() -> Result<(), Failure> {
 #[cfg(not(any(target_os = "macos", windows)))]
 pub(crate) fn set_up_again() -> Result<(), Failure> {
     Ok(())
+}
+
+/// The Mac checks use the very same writer as insertion and refresh.
+#[cfg(target_os = "macos")]
+fn plugin_write(input: &mut impl BufRead) -> Result<ExitCode, Problem> {
+    use document::Document;
+    #[derive(serde::Deserialize)]
+    struct Batch {
+        name: String,
+        prefs: Option<String>,
+        edits: Vec<(ibis_engine::FieldEdit, String)>,
+    }
+    let batch: Batch = serde_json::from_reader(input).map_err(|_| Problem::Changed)?;
+    let mut word = desktop::Word::front(None, None)?;
+    word.begin()?;
+    let doc = word.read()?;
+    if doc.name != batch.name {
+        return Err(Problem::Switched);
+    }
+    let edits = batch
+        .edits
+        .iter()
+        .map(|(edit, text)| {
+            if !doc
+                .fields
+                .iter()
+                .any(|f| f.id == edit.id && f.code == edit.expect && &f.text == text)
+            {
+                return Err(Problem::Changed);
+            }
+            Ok(document::Edit::new(edit, text))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    word.write(batch.prefs.as_deref().map(document::pref_pieces).as_deref(), &edits)?;
+    Ok(ExitCode::Ok)
 }
 
 /// One JSON message on each line, as the pane sends them, and one answer.
@@ -400,31 +457,37 @@ fn edit(
     use ibis_engine::{FieldCite, request::ItemSelector};
     let mut style = action.get_one::<String>("style").cloned();
     let with_app = name == "insert" && action.get_flag("with-app");
+    let offered = with_app && action.get_flag("offer-citation");
     let target = with_app.then(|| action.get_one::<PathBuf>("document")).flatten();
     #[cfg(target_os = "macos")]
     let style_window = (name == "refresh")
         .then(|| action.get_one::<PathBuf>("style-window"))
         .flatten();
     #[cfg(target_os = "macos")]
-    let mut word = desktop::Word::front(
+    let word = desktop::Word::front(
         target.map(PathBuf::as_path),
         with_app
             .then(|| action.get_one::<String>("window-title").map(String::as_str))
             .flatten(),
     );
+    #[cfg(target_os = "macos")]
+    let mut word = word.and_then(|mut word| {
+        word.begin()?;
+        Ok(word)
+    });
     // Capture once, before reading the picker's reply. A failed opening must
     // never be retried against wherever the cursor happens to be on Return.
     #[cfg(target_os = "macos")]
     if name == "insert" {
         word = word.and_then(|mut word| {
-            word.read_ahead(with_app)?;
+            word.read_ahead(offered)?;
             Ok(word)
         });
     }
     let command = match name {
         "insert" if with_app => {
             let mut text = String::new();
-            if action.get_flag("offer-citation") {
+            if offered {
                 #[cfg(target_os = "macos")]
                 let (here, document_style) = word.as_ref().map(desktop::Word::offer).unwrap_or_default();
                 #[cfg(windows)]
@@ -452,7 +515,14 @@ fn edit(
             style = Some(citation.style);
             match citation.change {
                 Some(change) => {
-                    let change = serde_json::from_str(&change).map_err(|_| EngineError::new(ErrorCode::Usage))?;
+                    let change: ibis_engine::Corrected =
+                        serde_json::from_str(&change).map_err(|_| EngineError::new(ErrorCode::Usage))?;
+                    #[cfg(target_os = "macos")]
+                    if let Ok(opened) = &word
+                        && opened.offer().0.as_ref() != Some(&change.asked)
+                    {
+                        word = Err(Problem::Changed);
+                    }
                     Command::Correct(change)
                 }
                 None => Command::InsertResolved(citation.references),

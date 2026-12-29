@@ -165,7 +165,7 @@ fn placement(at: &WordPlacement, insert: WordInsertion) -> Result<Vec<WordStep>,
 }
 
 /// The space these steps put before the field.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(windows)]
 fn space(steps: &[WordStep]) -> String {
     let texts = steps.iter().filter_map(|step| match step {
         WordStep::InsertText { text } => Some(text.as_str()),
@@ -398,11 +398,13 @@ mod mac {
         story: String,
         hit: Option<String>,
         preceding_fields: Option<i64>,
+        offered: bool,
         selection: Option<(Selection, WordPlacement)>,
         /// The citations a restyle would move, and what their notes said.
         moving: Vec<(CitationPlace, String)>,
         /// The space Ibis put before the new field.
         space: String,
+        after: String,
     }
 
     impl Word {
@@ -423,9 +425,11 @@ mod mac {
                 story: String::new(),
                 hit: None,
                 preceding_fields: None,
+                offered: false,
                 selection: None,
                 moving: Vec::new(),
                 space: String::new(),
+                after: String::new(),
             })
         }
     }
@@ -442,6 +446,64 @@ mod mac {
                     .is_some_and(|id| id.to_string().eq_ignore_ascii_case("com.microsoft.Word"))
             });
             if word { Ok(()) } else { Err(Problem::Switched) }
+        }
+
+        // A killed helper cannot run its cleanup. Recover before reading the
+        // snapshot, especially before treating a copied ID as a new citation.
+        fn recover(&mut self, pending: Vec<(String, String)>) -> Result<(), Problem> {
+            if pending
+                .iter()
+                .any(|(name, value)| name == "IBIS_TRACK" && value == "on")
+                && self.track(Some(true)) != Ok(true)
+            {
+                return Err(Problem::TrackingOff);
+            }
+            for (name, value) in pending {
+                let (script, args) = match name.as_str() {
+                    "IBIS_TRACK" => continue,
+                    "IBIS_EDIT" => {
+                        let parts = value.split(moves::UNIT).collect::<Vec<_>>();
+                        let [id, expect, text, code] = parts.as_slice() else {
+                            return Err(Problem::Changed);
+                        };
+                        let field = field_ref(id).ok_or(Problem::Changed)?;
+                        let citation =
+                            |s: &str| s.trim_start().trim_start_matches("ADDIN ").starts_with("ZOTERO_ITEM ");
+                        if !citation(expect) || !citation(code) {
+                            return Err(Problem::Changed);
+                        }
+                        (
+                            RECOVER_EDIT.replace("@field", &field),
+                            vec![expect.to_string(), text.to_string(), code.to_string()],
+                        )
+                    }
+                    "IBIS_MOVE" => {
+                        let args = value.splitn(6, ':').map(str::to_owned).collect::<Vec<_>>();
+                        if args.len() != 6
+                            || !matches!(args[0].as_str(), "b" | "n" | "e")
+                            || !args[5].contains("ZOTERO_ITEM ")
+                        {
+                            return Err(Problem::Changed);
+                        }
+                        (
+                            format!(
+                                "{BOOKMARKS}{REVISION_COUNT}{MOVE_HELPERS}{BOOKMARK_ACCESS}{PLAIN_RANGES}{RECOVER_MOVE}"
+                            ),
+                            args,
+                        )
+                    }
+                    _ => continue,
+                };
+                self.untracked(|word| {
+                    word.on_document(
+                        SCRIPT_TIMEOUT,
+                        &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{script}"),
+                        &args,
+                        ScriptKind::Change,
+                    )
+                })?;
+            }
+            Ok(())
         }
 
         /// Turns Track Changes on or off, or leaves it, and says whether it is on.
@@ -482,7 +544,7 @@ mod mac {
                 Ok(())
             };
             let done = off.and_then(|()| work(self));
-            if (tracked || done.is_err()) && !(0..2).any(|_| self.track(Some(tracked)) == Ok(tracked)) {
+            if tracked && !(0..2).any(|_| self.track(Some(true)) == Ok(true)) {
                 return Err(Problem::TrackingOff);
             }
             done
@@ -649,7 +711,13 @@ on run argv
   tell application "Microsoft Word"
     set d to document docName
     my checkBoundDocument(d, expectedPath)
-    if wanted is not "" then set track revisions of d to (wanted is "1")
+    if wanted is "0" and (track revisions of d) then
+      make new variable at d with properties {name:"IBIS_TRACK", variable value:"on"}
+      set track revisions of d to false
+    else if wanted is "1" then
+      set track revisions of d to true
+      if track revisions of d then delete variable "IBIS_TRACK" of d
+    end if
     if track revisions of d then return "1"
   end tell
   return ""
@@ -815,11 +883,16 @@ on locationData(argv)
     set prefixEnd to selectionEnd
     set out to "T" & unitSep & storyID & recordSep
     set enclosing to 0
-    -- Find the first field whose closing mark can reach this point.
+    -- Closing positions are ordered only outside fields. Inside one,
+    -- count every enclosing field, even across an earlier nested result.
+    set checking to text object of selection
+    if storyID is "" then set checking to create range d start selectionEnd end selectionEnd
+    set withinField to ((get range information checking information type in field code) as text) is "true" or ((get range information checking information type in field result) as text) is "true"
+    set followingText to ""
     set totalFields to count of fields of bucket
     set lo to 1
     set hi to totalFields + 1
-    if totalFields > 0 and (start of content of field code of field 1 of bucket) > selectionEnd then set hi to 1
+    if withinField or (totalFields > 0 and (start of content of field code of field 1 of bucket) > selectionEnd) then set hi to 1
     repeat while lo < hi
       set midIndex to (lo + hi) div 2
       if (end of content of result range of field midIndex of bucket) + 1 < selectionEnd then
@@ -832,6 +905,9 @@ on locationData(argv)
     repeat with k from lo to totalFields
       set f to field k of bucket
       set codeStart to start of content of field code of f
+      if codeStart is selectionEnd + 1 or (codeStart ≤ selectionEnd and (start of content of result range of f) is selectionEnd) then
+        if (content of field code of f) contains "ZOTERO_ITEM" and (superscript of font object of result range of f) is true then set followingText to string id 2
+      end if
       if codeStart > selectionEnd then exit repeat
       set resultEnd to end of content of result range of f
       if selectionEnd = resultEnd + 1 then set precedingFields to k
@@ -855,6 +931,7 @@ on locationData(argv)
         end if
       end if
     end repeat
+    set out to out & "A" & unitSep & followingText & recordSep
     set out to out & "O" & unitSep & precedingFields & recordSep
     set out to out & "E" & unitSep & enclosing & recordSep
     set out to out & "S" & unitSep & selectionStart & unitSep & selectionEnd & unitSep & my beforePoint(d, bucket, storyID, hereStart, prefixEnd) & recordSep
@@ -965,7 +1042,28 @@ end paragraphData"#;
       else if op is "insert-text" then
         set gapText to arg1
       else if op is "insert-field" then
+        set suffixGap to ""
+        if i + 3 ≤ (count of argv) and item (i + 3) of argv is "insert-text" then set suffixGap to item (i + 4) of argv
+        -- In a note, Word counts an empty field and the next result
+        -- as one character. Put their separator at the known edge first.
+        if suffixGap is not "" and storyID is not "" then
+          set body to text object of (my noteOf(d, character 1 of storyID, text 2 thru -1 of storyID))
+          set k to my noteOffset(body, p)
+          if k is 0 then
+            if (start of content of body) is not p then error number -128
+            insert text suffixGap at before character 1 of body
+          else
+            if (end of content of character k of body) is not p then error number -128
+            insert text suffixGap at after character k of body
+          end if
+        end if
         set placed to my insertField(d, p, storyID, arg1, arg2, gapText, readyText)
+        if suffixGap is not "" and storyID is "" then
+          set f to field ((text 2 thru -1 of placed) as integer) of d
+          if not my isSame(content of field code of f, arg1) then error number -2700
+          set q to (end of content of result range of f) + 1
+          set content of (create range d start q end q) to suffixGap
+        end if
         if readyText is not "" then
           if lastPref > 9 then my writePreferences(d, items 10 thru lastPref of argv)
         end if
@@ -1416,6 +1514,97 @@ on run argv
   return out
 end run"#;
 
+    const RECOVER_EDIT: &str = r#"
+on run argv
+  set d to my editableDocument(argv)
+  set {expect, txt, code} to items 4 thru 6 of argv
+  tell application "Microsoft Word"
+    -- Complete just the pair we interrupted. If the user has since
+    -- changed the result, leave it for the normal manual-edit check.
+    if my isSame(content of field code of @field, expect) and my isSame(my shownText(content of result range of @field), txt) then
+      set content of field code of @field to code
+      if not my isSame(content of field code of @field, code) then error number -2700
+    end if
+    delete variable "IBIS_EDIT" of d
+  end tell
+  return ""
+end run"#;
+
+    const RECOVER_MOVE: &str = r#"
+-- Counts identify a possible interruption, never permission to delete.
+on unfinishedCopy(noteKind, added, delta)
+  if noteKind is "b" and added is 0 and delta is 1 then return "note"
+  if noteKind is not "b" and added > 0 and delta is 0 then return "text"
+  if added is 0 and delta is 0 then return ""
+  if noteKind is "b" and added is -1 and delta is 1 then return ""
+  if noteKind is not "b" and added > 0 and delta is -1 then return ""
+  error number -2700
+end unfinishedCopy
+
+on matchingCopy(f, original)
+  tell application "Microsoft Word"
+    set shown to my shownText(content of result range of f)
+    if shown is not "" and not my isSame(shown, my shownText(content of result range of original)) then error number -2700
+    if field type of f is field auto text list then
+      if (content of field code of f) does not start with " AUTOTEXTLIST " then error number -2700
+    else if not my isSame(content of field code of f, content of field code of original) then
+      error number -2700
+    end if
+    return shown
+  end tell
+end matchingCopy
+
+on run argv
+  set d to my editableDocument(argv)
+  set {noteKind, j, oldFields, oldNotes, pos, said} to items 4 thru 9 of argv
+  set j to j as integer
+  set pos to pos as integer
+  tell application "Microsoft Word"
+    set added to (count of fields of d) - (oldFields as integer)
+    set totalNotes to count of footnotes of d
+    if noteKind is "e" then set totalNotes to count of endnotes of d
+    set delta to totalNotes - (oldNotes as integer)
+    set unfinished to my unfinishedCopy(noteKind, added, delta)
+    if unfinished is "note" then
+      set original to field j of d
+      if not my isSame(my fieldState(original), said) or (end of content of result range of original) + 1 is not pos then error number -2700
+      set idx to entry_index of footnote 1 of (create range d start pos end (pos + 1))
+      set h to footnote idx of d
+      if (start of content of note reference of h) is not pos or not my freeNote(h) then error number -2700
+      set body to text object of h
+      set shown to my shownText(content of body)
+      if (count of fields of body) is 1 then
+        set copied to my matchingCopy(field 1 of body, original)
+        if not my isSame(shown, copied) and not my isSame(shown, (string id 2) & copied) then error number -2700
+      else if (count of fields of body) is not 0 or shown is not in {"", "No Reference", string id 2} then
+        error number -2700
+      end if
+      if not my isSame(my fieldState(original), said) or not my isSame(my shownText(content of body), shown) then error number -2700
+      delete h
+    else if unfinished is "text" then
+      set h to my noteOf(d, noteKind, j)
+      if not my isSame(my noteState(h), said) or not my freeNote(h) then error number -2700
+      set hi to start of content of note reference of h
+      set copiedRange to create range d start pos end hi
+      if not my plainRange(copiedRange) or (count of fields of copiedRange) is not added or (count of inline shapes of copiedRange) > 0 then error number -2700
+      set expectedText to ""
+      set p to pos
+      repeat with k from 1 to added
+        set f to field k of copiedRange
+        set gapSize to (start of content of field code of f) - 1 - p
+        if gapSize is 1 then set expectedText to expectedText & " "
+        if gapSize < 0 or gapSize > 1 then error number -2700
+        set expectedText to expectedText & (my matchingCopy(f, field k of text object of h))
+        set p to (end of content of result range of f) + 1
+      end repeat
+      if p is not hi or not my isSame(my noteState(h), said) or not my isSame(my shownText(content of copiedRange), expectedText) then error number -2700
+      set content of copiedRange to ""
+    end if
+    delete variable "IBIS_MOVE" of d
+  end tell
+  return ""
+end run"#;
+
     // `to-note`, a field of the text and the text to take away before it, or
     // `to-text`, a note, its state when measured, how many citations leave
     // it, and each one's text before and field number.
@@ -1453,6 +1642,12 @@ on moveToNote(d, n, gapText, said)
     set shown to my shownText(content of result range of f)
     set q to (end of content of result range of f) + 1
     my checkUnchanged(my fieldState(f), said)
+    set moveRecord to "b:" & n & ":" & (count of fields of d) & ":" & (count of footnotes of d) & ":" & q
+    set moveRecord to moveRecord & ":" & said
+    make new variable at d with properties {name:"IBIS_MOVE", variable value:moveRecord}
+    if not my isSame(variable value of variable "IBIS_MOVE" of d, moveRecord) then error number -2700
+    my checkUnchanged(my fieldState(f), said)
+    if (end of content of result range of f) + 1 is not q then error number -128
     set placed to my insertField(d, q, "", code, "1", "", shown)
     set AppleScript's text item delimiters to "."
     set j to (text 2 thru -1 of (text item 1 of placed)) as integer
@@ -1473,6 +1668,7 @@ on moveToNote(d, n, gapText, said)
       my checkCopy(my fieldState(field 1 of originalRange), said)
       my checkCopy(my shownText(content of originalRange), gapText & shown)
       set content of originalRange to ""
+      delete variable "IBIS_MOVE" of d
     on error why number failureNumber
       -- A refusal after copying can leave the same citation in two stories.
       -- Withdraw only an untouched copy, while the original still stands.
@@ -1515,6 +1711,12 @@ on moveToText(d, kind, j, said, citations)
     set holder to my noteOf(d, kind, j)
     my checkUnchanged(my noteState(holder), said)
     if not my freeNote(holder) then error number -128
+    set totalNotes to count of footnotes of d
+    if kind is "e" then set totalNotes to count of endnotes of d
+    set moveRecord to kind & ":" & j & ":" & (count of fields of d) & ":" & totalNotes & ":" & (start of content of note reference of holder)
+    set moveRecord to moveRecord & ":" & said
+    make new variable at d with properties {name:"IBIS_MOVE", variable value:moveRecord}
+    if not my isSame(variable value of variable "IBIS_MOVE" of d, moveRecord) then error number -2700
     try
       repeat with i from 1 to (count of citations) by 2
         set gapText to item i of citations
@@ -1534,16 +1736,17 @@ on moveToText(d, kind, j, said, citations)
       -- Words added to the note meanwhile stay, and the person hears of it.
       my checkCopy(my noteState(holder), said)
       delete holder
+      delete variable "IBIS_MOVE" of d
     on error why number failureNumber
       if failureNumber is not -1712 and placedFields is not {} then
         try
           my checkCopy(my noteState(holder), said)
           set hi to start of content of note reference of holder
           set lo to my checkCopies(d, placedFields, hi)
-          set copies to create range d start lo end hi
-          if (count of fields of copies) is (count of placedFields) then
+          set copiedRange to create range d start lo end hi
+          if (count of fields of copiedRange) is (count of placedFields) then
             my checkCopy(my noteState(holder), said)
-            if (start of content of note reference of holder) is hi then set content of copies to ""
+            if (start of content of note reference of holder) is hi then set content of copiedRange to ""
           end if
         end try
       end if
@@ -1584,7 +1787,7 @@ end checkCopies"#;
     // its place, or that someone wrote in meanwhile, stays.
     const REMOVE: &str = r#"
 on run argv
-  set {docName, which, code, expectedPath, gapText, storyID} to argv
+  set {docName, which, code, expectedPath, gapText, storyID, suffixGap} to argv
   tell application "Microsoft Word"
     set d to document docName
     my checkBoundDocument(d, expectedPath)
@@ -1604,6 +1807,10 @@ on run argv
         if storyID is not "" then
           set p to (start of content of field code of f) - 1
           delete f
+          if suffixGap is not "" then
+            set k to (my noteOffset(bucket, p)) + 1
+            if k ≤ (count of characters of bucket) and my isSame(content of character k of bucket, suffixGap) then delete character k of bucket
+          end if
           if gapText is not "" then
             set k to my noteOffset(bucket, p)
             if k > 0 and my isSame(content of character k of bucket, gapText) then delete character k of bucket
@@ -1616,8 +1823,9 @@ on run argv
           set lo to p - (length of gapText)
           if my isSame(content of (create range d start lo end p), gapText) then set p to lo
         end if
+        if suffixGap is not "" then set q to q + (length of suffixGap)
         set emptyRange to create range d start p end q
-        if (count of fields of emptyRange) is 1 and my isSame(my shownText(content of emptyRange), gapText) then set content of emptyRange to ""
+        if (count of fields of emptyRange) is 1 and my isSame(my shownText(content of emptyRange), gapText & suffixGap) then set content of emptyRange to ""
       end if
     else
       set AppleScript's text item delimiters to "."
@@ -1712,6 +1920,7 @@ on writeField{index}(d, args)
       set content of field code of {field} to code
       return
     end if
+    set paired to false
     if expect ends with " {{}}" or expect ends with " {{}} " then
       -- A new citation is never seen without its reference.
       set content of field code of {field} to code
@@ -1721,6 +1930,15 @@ on writeField{index}(d, args)
     else
       -- Undo takes back one of these at a time, the last first: once the old
       -- text shows again, its code must be back too.
+      set paired to expect contains "ZOTERO_ITEM " and code contains "ZOTERO_ITEM " and not my isSame(expect, code) and not my isSame(oldText, txt)
+      if paired then
+        set sep to (string id 31) & "ibis" & (string id 31)
+        if expect contains sep or txt contains sep or code contains sep then error number -128
+        set pairRecord to "{id}" & sep & expect & sep & txt & sep & code
+        make new variable at d with properties {{name:"IBIS_EDIT", variable value:pairRecord}}
+        if not my isSame(variable value of variable "IBIS_EDIT" of d, pairRecord) then error number -2700
+        my checkField{index}(d, expect, oldText, codeOnly)
+      end if
       set content of result range of {field} to txt
       try
         if not my isSame(content of field code of {field}, expect) then error number 9003
@@ -1735,6 +1953,7 @@ on writeField{index}(d, args)
     if not my isSame(content of field code of {field}, code) then error number 9003
     set r to result range of {field}
     if not my isSame(my shownText(content of r), txt) then error number 9003
+    if paired then delete variable "IBIS_EDIT" of d
     if spans is not "" then set base to start of content of r
     my resetFont(r)
     if leftIndent is not "" then
@@ -1842,7 +2061,14 @@ on run argv
                 *footnote = false;
             }
             let steps = placement(&at, insert)?;
-            self.space = space(&steps);
+            self.space = match steps.first() {
+                Some(WordStep::InsertText { text }) => text.clone(),
+                _ => String::new(),
+            };
+            self.after = match steps.last() {
+                Some(WordStep::InsertText { text }) => text.clone(),
+                _ => String::new(),
+            };
             let arguments = steps
                 .into_iter()
                 .flat_map(|step| match step {
@@ -1916,6 +2142,7 @@ on run argv
             for record in reply.split(moves::RECORD).filter(|record| !record.is_empty()) {
                 let mut parts = record.splitn(4, moves::UNIT);
                 match (parts.next(), parts.next(), parts.next(), parts.next()) {
+                    (Some("A"), Some(text), None, None) => at.following = text.into(),
                     (Some("O"), Some(n), None, None) => self.preceding_fields = Some(position(n)?),
                     (Some("I"), Some(id), None, None) => self.hit = Some(id.into()),
                     (Some("T"), Some(story), None, None) => self.story = story.into(),
@@ -1984,6 +2211,9 @@ on run argv
         }
 
         fn selected_citation(&self, snapshot: &Snapshot) -> Result<Option<String>, Problem> {
+            if !self.offered {
+                return Ok(None);
+            }
             let selection = &self.selection.as_ref().ok_or(Problem::Selection)?.0;
             let Some(before) = selection.citation() else {
                 return Ok(None);
@@ -2041,7 +2271,15 @@ on run argv
             self.untracked(|word| {
                 osascript(
                     &format!("{PLAIN}{BOUND_DOCUMENT}{MOVE_HELPERS}{INSERT_FIELD}{REMOVE}"),
-                    &[&name, id, code, &word.expected_path, &word.space, &word.story],
+                    &[
+                        &name,
+                        id,
+                        code,
+                        &word.expected_path,
+                        &word.space,
+                        &word.story,
+                        &word.after,
+                    ],
                     ScriptKind::Change,
                 )
                 .map(drop)
@@ -2165,6 +2403,31 @@ end run"#,
             Ok(self.moving.iter().map(|(place, _)| place.clone()).collect())
         }
 
+        fn check_places(&self, snapshot: &Snapshot) -> Result<(), Problem> {
+            for (place, state) in &self.moving {
+                let field = |id: &str| snapshot.fields.iter().find(|f| f.id == id).ok_or(Problem::Changed);
+                if let [id] = &place.ids[..]
+                    && id.starts_with('b')
+                {
+                    let f = field(id)?;
+                    if *state != format!("{}\n{}", f.code, f.text) {
+                        return Err(Problem::Changed);
+                    }
+                } else if place.outside.is_some() {
+                    // noteState ends in every field code, in order. A note
+                    // containing any other fields cannot move as a unit.
+                    let mut rest = state.as_str();
+                    for id in place.ids.iter().rev() {
+                        rest = rest
+                            .strip_suffix(&field(id)?.code)
+                            .and_then(|s| s.strip_suffix('\n'))
+                            .ok_or(Problem::Changed)?;
+                    }
+                }
+            }
+            Ok(())
+        }
+
         fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem> {
             // Apple Events are slow, so a long document goes in parts. The last
             // places move first, so the rest keep their numbers.
@@ -2263,6 +2526,14 @@ end run"#,
             word.bound = Some(read::Bound::invented());
             word.track(None).unwrap();
             sent("Track Changes");
+            let _ = word.recover(vec![
+                ("IBIS_MOVE".into(), "b:1:1:0:10: ADDIN ZOTERO_ITEM ".into()),
+                (
+                    "IBIS_EDIT".into(),
+                    ["b1", "ZOTERO_ITEM a", "text", "ZOTERO_ITEM b"].join(moves::UNIT),
+                ),
+            ]);
+            sent("recovery");
             assert!(word.capture(false).is_err());
             sent("the place of the cursor");
             word.opening = Some("invented".into());
@@ -2380,6 +2651,74 @@ end run"#
     }
 
     #[test]
+    fn recovering_an_interruption_checks_both_stories_and_the_whole_field() {
+        let (counts, _) = RECOVER_MOVE.split_once("on matchingCopy").unwrap();
+        let script = r#"
+on run argv
+  if my unfinishedCopy("b", 0, 0) is not "" then error number -1
+  if my unfinishedCopy("b", 0, 1) is not "note" then error number -2
+  if my unfinishedCopy("b", -1, 1) is not "" then error number -3
+  if my unfinishedCopy("n", 2, 0) is not "text" then error number -4
+  if my unfinishedCopy("e", 2, -1) is not "" then error number -5
+  my unfinishedCopy("b", 1, 1)
+end run"#;
+        assert_eq!(
+            osascript(&format!("{counts}{script}"), &[], ScriptKind::Change),
+            Err(Problem::Word(Some(-2700)))
+        );
+        let paired = edit_handler(0, "b1").unwrap();
+        let (_, started) = paired.split_once("make new variable").unwrap();
+        let (writes, _) = started.split_once("delete variable").unwrap();
+        assert!(writes.contains("my checkField0"));
+        assert!(writes.contains("set content of result range"));
+        assert!(writes.contains("set content of field code"));
+        assert!(!writes.contains("active document"));
+        assert!(TRACK.find("make new variable").unwrap() < TRACK.find("to false").unwrap());
+        assert!(TRACK.find("to true").unwrap() < TRACK.find("delete variable").unwrap());
+    }
+
+    #[test]
+    fn a_raised_mark_ahead_survives_the_trip_to_the_spacing_plan() {
+        let (u, r) = (moves::UNIT, moves::RECORD);
+        let mut word = Word::front(None, None).unwrap();
+        word.remember(format!("A{u}\u{2}{r}E{u}0{r}S{u}5{u}5{u}Words{r}"))
+            .unwrap();
+        let (_, place) = word.selection.unwrap();
+        let steps = placement(
+            &place,
+            WordInsertion::Citation {
+                code: "ADDIN".into(),
+                footnote: false,
+                raised: true,
+            },
+        )
+        .unwrap();
+        assert!(matches!(steps.last(), Some(WordStep::InsertText { text }) if text == " "));
+    }
+
+    #[test]
+    fn a_new_occupant_cannot_inherit_a_measured_move() {
+        for id in ["b1", "n1.1"] {
+            let mut word = Word::front(None, None).unwrap();
+            let field = DocField {
+                id: id.into(),
+                code: "old".into(),
+                text: "shown".into(),
+                ..DocField::default()
+            };
+            let snapshot = Snapshot::new("Invented".into(), vec![], vec![field]);
+            let place = CitationPlace {
+                ids: vec![id.into()],
+                outside: Some(String::new()),
+                ..CitationPlace::default()
+            };
+            word.moving
+                .push((place, if id == "b1" { "new\nshown" } else { "shown\nnew" }.into()));
+            assert_eq!(word.check_places(&snapshot), Err(Problem::Changed));
+        }
+    }
+
+    #[test]
     fn a_body_without_notes_orders_the_caret_and_fields_by_number() {
         let (u, r) = (moves::UNIT, moves::RECORD);
         let mut word = Word::front(None, None).unwrap();
@@ -2405,6 +2744,8 @@ end run"#
             let id = format!("{story}.1");
             let reply = format!("T{u}{story}{r}I{u}{id}{r}F{u}10{u}80{u}94{u}Vale{r}E{u}1{r}S{u}82{u}82{u}Words{r}");
             word.remember(reply).unwrap();
+            assert_eq!(word.selected_citation(&snapshot), Ok(None));
+            word.offered = true;
             assert_eq!(word.selected_citation(&snapshot), Ok(Some(id)));
             assert_eq!(word.body_point(), None);
         }

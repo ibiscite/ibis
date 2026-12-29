@@ -12,6 +12,61 @@ use nix::errno::Errno;
 use nix::fcntl::{FcntlArg, OFlag, fcntl};
 use nix::poll::{PollFd, PollFlags, poll};
 
+thread_local! {
+    static WRITER: std::cell::RefCell<Option<std::fs::File>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Hold a separate lock for the actual writer, independent of the UI lease.
+/// Rely on last-close (not explicit unlock) so an orphan script stays fenced.
+pub fn with_writer_lock<T>(file: std::fs::File, work: impl FnOnce() -> T) -> io::Result<T> {
+    file.try_lock()?;
+    struct Release;
+    impl Drop for Release {
+        fn drop(&mut self) {
+            WRITER.take();
+        }
+    }
+    WRITER.set(Some(file));
+    let _release = Release;
+    Ok(work())
+}
+
+pub(super) fn inherit_writer(command: &mut Command) {
+    WRITER.with_borrow(|lock| {
+        if let Some(file) = lock {
+            let fd = file.as_raw_fd();
+            // SAFETY: the lock outlives spawn. After the general descriptor
+            // restriction, change only its flag with async-signal-safe fcntl.
+            unsafe {
+                command.pre_exec(move || {
+                    if nix::libc::fcntl(fd, nix::libc::F_SETFD, 0) == -1 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
+        }
+    });
+}
+
+#[test]
+fn a_second_writer_waits_for_the_first() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let open = || file.reopen().unwrap();
+    let mut writer = with_writer_lock(open(), || {
+        assert!(open().try_lock().is_err());
+        let mut command = Command::new("/bin/cat");
+        crate::pdf::inheritance::restrict(&mut command).unwrap();
+        inherit_writer(&mut command);
+        command.stdin(Stdio::piped()).spawn().unwrap()
+    })
+    .unwrap();
+    // The parent has left its scope. Only the script is still running.
+    assert!(open().try_lock().is_err());
+    writer.wait().unwrap();
+    assert!(open().try_lock().is_ok());
+}
+
 static TERMINATING: AtomicI32 = AtomicI32::new(0);
 static WAKE: AtomicI32 = AtomicI32::new(-1);
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
