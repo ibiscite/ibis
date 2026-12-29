@@ -12,7 +12,7 @@ pub(crate) mod library;
 mod live;
 mod offers;
 mod pack_scope;
-mod references;
+pub(crate) mod references;
 mod review;
 mod saving;
 mod share;
@@ -256,26 +256,8 @@ fn writes(work: &HomeWork) -> bool {
     match work {
         LibraryChange { change } => crate::abilities::window::writes(change),
         Card { act, .. } => card::writes(act),
-        UndoRename { .. }
-        | ExportDocument { .. }
-        | FinishDocument { .. }
-        | SaveRevision { .. }
-        | ExportReferences { .. }
-        | Send { .. }
-        | Offered { .. } => true,
-        ChooseDocument { .. }
-        | OpenDocument { .. }
-        | CheckDocument { .. }
-        | CheckDocumentLocal { .. }
-        | RecheckDocument { .. }
-        | CheckDocumentForShortcut { .. }
-        | CopyCitation { .. }
-        | ReviewBibliography { .. }
-        | OpenReference { .. }
-        | PrepareShare { .. }
-        | AcknowledgeShare { .. }
-        | Answered { .. }
-        | Ability { .. } => false,
+        UndoRename { .. } | SaveRevision { .. } | Send { .. } | Offered { .. } => true,
+        _ => crate::abilities::window::task(work).is_some_and(|task| task.writes),
     }
 }
 
@@ -1090,36 +1072,6 @@ impl Work {
                 self.check(opened.map_or_else(|| self.document(path), Ok)?, false)
             }
             UndoRename { change } => self.undo_rename(&change),
-            ExportDocument {
-                path,
-                format,
-                destination,
-                style,
-                replace,
-            } => self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
-                self.export_document(path.clone(), format, to, style, saved)
-            }),
-            FinishDocument {
-                path,
-                destination,
-                style,
-                replace,
-            } => self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
-                self.finish(path.clone(), to, style, saved)
-            }),
-            CopyCitation { items, app } => self.copy(items, app, saved),
-            ReviewBibliography { items, style, .. } => self.bibliography(items, style, saved),
-            OpenReference { item } => self.open_reference(item),
-            ExportReferences {
-                items,
-                format,
-                destination,
-                style,
-                replace,
-                ..
-            } => self.save(destination, replace, source.as_ref(), None, |to| {
-                self.export_references(items, format, to, style, saved)
-            }),
             PrepareShare { source, choice } => self.prepare_share(source, choice, saved),
             AcknowledgeShare { .. } | Send { .. } => Err(self.words.get("send-changed")),
             SaveRevision { destination, .. } => {
@@ -1145,6 +1097,11 @@ impl Work {
                     )),
                     _ => Err(self.words.get("revision-unavailable-now")),
                 }
+            }
+            input => {
+                let task =
+                    crate::abilities::window::task(&input).ok_or_else(|| self.words.get("home-report-changed"))?;
+                (task.run)(self, input, saved, source.as_ref())
             }
         }
     }

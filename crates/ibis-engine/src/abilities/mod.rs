@@ -125,6 +125,10 @@ pub(crate) enum Run {
         missing: fn(&Path, &str, &[crate::Finding]) -> Option<bib::Missing>,
         command: &'static bib::Command,
     },
+    /// Review the complete read, including links and open marks.
+    Manuscript(fn(&crate::home::Work, window::Manuscript) -> Result<ibis_core::contract::home::HomeResult, String>),
+    /// An operation invoked directly by a system control.
+    Window(window::Task),
     /// A typed library form, file selection or drop. Undo belongs to the logbook.
     Library(window::Library),
     /// Adds buttons to the checked document or to particular findings.

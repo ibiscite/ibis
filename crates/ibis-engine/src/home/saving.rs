@@ -106,7 +106,7 @@ fn replaceable(
 impl Work {
     /// Run a job that writes a new file. Over an existing one the job writes elsewhere first, so
     /// the old file stays until the new one is whole.
-    pub(super) fn save(
+    pub(crate) fn save(
         &self,
         destination: String,
         replace: bool,

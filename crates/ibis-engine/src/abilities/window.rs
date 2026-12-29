@@ -108,3 +108,45 @@ pub(crate) fn library(work: &Work, change: &HomeLibraryChange) -> Result<HomeRes
         })
         .unwrap_or_else(|| Err(work.words.get("home-report-changed")))
 }
+
+/// A system control supplies the typed input directly. Selection checks,
+/// cancellation and destination replacement stay with the window session.
+pub(crate) struct Task {
+    pub accepts: fn(&HomeWork) -> bool,
+    pub writes: bool,
+    pub run: fn(
+        &Work,
+        HomeWork,
+        &crate::settings::Settings,
+        Option<&crate::settings::LibrarySetting>,
+    ) -> Result<HomeResult, String>,
+}
+
+pub(crate) fn task(work: &HomeWork) -> Option<&'static Task> {
+    ALL.iter().find_map(|ability| match &ability.run {
+        Run::Window(task) if (task.accepts)(work) => Some(task),
+        _ => None,
+    })
+}
+
+pub(crate) struct Manuscript<'a> {
+    pub document: HomeDocument,
+    pub comparison: Option<(&'a std::path::Path, &'a str)>,
+    pub allow_online: bool,
+    pub check: crate::service::DocumentCheck,
+    pub reviews: Vec<crate::request::AbilityRequest>,
+    pub carry: Option<Target>,
+}
+
+impl Manuscript<'_> {
+    pub fn report(self, work: &Work) -> Result<HomeResult, String> {
+        let run = ALL
+            .iter()
+            .find_map(|ability| match ability.run {
+                Run::Manuscript(run) => Some(run),
+                _ => None,
+            })
+            .ok_or_else(|| work.words.get("home-report-changed"))?;
+        run(work, self)
+    }
+}

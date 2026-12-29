@@ -1,18 +1,10 @@
-use super::references::record_title;
 use super::{Target, Words, Work};
 use crate::abilities::bib;
 use crate::chosen::{self, Chosen};
-use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteError, WriteProblem};
-use crate::{
-    CheckResult, DocumentProblem, ExportRequest, ExportResult, Finding, FormatIssueKind, FormatRefusal, FormatRequest,
-    FormatResult, PagesRequest, PagesResult, UnresolvedPage, online, outputs, settings,
-};
+use crate::{DocumentProblem, Finding, PagesRequest, PagesResult, UnresolvedPage, outputs, settings};
 use ibis_core::contract::home::*;
-use ibis_core::contract::{
-    CitationResult, ErrorCode, ItemOutcome, ItemRef, LibraryObject, OutputSpec, Place,
-};
-use ibis_core::identifier::{public_doi, record_doi};
+use ibis_core::contract::{CitationResult, ErrorCode, OutputSpec, Place};
 use ibis_core::syntax::manuscript::comments::Source;
 use ibis_sources::document::{Kind, Refusal};
 use std::path::{Path, PathBuf};
@@ -110,7 +102,7 @@ pub(crate) const FORMATS: &[Format] = &[
     ),
 ];
 
-pub(super) fn exports(words: Words, document: Option<&Path>) -> Vec<HomeExport> {
+pub(crate) fn exports(words: Words, document: Option<&Path>) -> Vec<HomeExport> {
     let references = words.get("home-references-filename");
     let stem = document
         .and_then(Path::file_stem)
@@ -209,7 +201,7 @@ impl Work {
     }
 
     /// Where a new file the person named goes.
-    pub(super) fn destination(&self, path: &str) -> Result<PathBuf, String> {
+    pub(crate) fn destination(&self, path: &str) -> Result<PathBuf, String> {
         let real = chosen::destination(absolute(path, self.words)?);
         real.map(PathBuf::from).map_err(|error| self.words.error(error))
     }
@@ -249,391 +241,30 @@ impl Work {
                 crate::abilities::reviews(engine, path, set, check, &self.cancel)
             })
             .map_err(|error| self.words.error(error))?;
-        let crate::service::DocumentCheck {
-            result,
-            online: links,
-            citations: cited,
-            additions_file,
-            marks,
-        } = check;
-        let CheckResult::Checked(checked) = result else {
-            let CheckResult::Refused { reason, file } = result else {
-                unreachable!()
-            };
-            if file == crate::Which::Set
-                && let Some((_, unreadable)) = comparison
-            {
-                return Err(self.words.get(unreadable));
-            }
-            return Err(self.words.document_refusal(reason));
-        };
-        if let Some(links) = &links
+        if let Some(links) = &check.online
             && let Some(hash) = &links.fingerprint
         {
             let _ = self.fingerprint.set((hash.clone(), links.unresolved));
         }
-        let read = checked.read;
-        let comments = read.kind == crate::service::ManuscriptKind::Comments;
-        // Only a complete Office scan whose markers resolve can be formatted.
-        // Notes are left as they are, so nothing in them stands in the way.
-        // Checking the source text, DOIs or links does not change whether the markers resolve.
-        let finish = match read.kind {
-            crate::service::ManuscriptKind::Docx => Some("docx"),
-            crate::service::ManuscriptKind::Odt => Some("odt"),
-            _ => None,
+        let report = crate::abilities::window::Manuscript {
+            carry: self.offers_carry(&document.path),
+            comparison,
+            allow_online,
+            check,
+            reviews,
+            document: document.clone(),
         }
-        .filter(|_| {
-            // A set can resolve keys that formatting would not find.
-            set.is_none()
-                && read.live == 0
-                && cited.iter().any(|citation| !citation.place.aside)
-                && read.findings.iter().all(|finding| {
-                    finding.place.is_some_and(|place| place.aside)
-                        || (finding.problem != DocumentProblem::QuoteWithoutLocator
-                            && matches!(finding_kind(finding.problem), HomeFindingKind::Quote))
-                })
-        })
-        .map(|extension| HomeSave {
-            basename: format!(
-                "{}-{}",
-                path.file_stem().unwrap_or_default().to_string_lossy(),
-                self.words.get("home-finished-suffix")
-            ),
-            extension: extension.into(),
-        });
-        let mut seen = std::collections::HashSet::new();
-        let items: Vec<_> = cited
-            .iter()
-            .flat_map(|citation| &citation.items)
-            .filter(|item| seen.insert(*item))
-            .cloned()
-            .collect();
-        // Every reference the document cites; the ones no library has are named below.
-        let references = items.len().max(read.keys);
-        let summary = if read.citations == 0 {
-            self.words.get("home-document-no-citations")
-        } else {
-            self.words.counted("home-library-references", &[("count", references)])
-        };
-        let additions = bib::missing(additions_file.as_deref(), &document.path, &read.findings);
-        let snapshot = links
-            .as_ref()
-            .filter(|_| read.unread_bibliography.is_empty())
-            .map(|links| links.snapshot.as_ref());
-        // Bind each offer to the very record and quotation read for this report.
-        // Never guess which DOI to send for a group of references.
-        let mut quotes = std::collections::BTreeMap::new();
-        if let Some(ability) = crate::abilities::for_quotation()
-            && cited.iter().any(|citation| citation.quote.is_some())
-            && self.engine.online_for(ability.online, &self.cancel).is_ok()
-        {
-            for citation in &cited {
-                // A place shared with even an ineligible citation is ambiguous.
-                let candidate = match (citation.items.as_slice(), citation.quote.as_deref()) {
-                    ([item], Some(quote)) if quote.chars().count() <= crate::abilities::MAX_QUOTATION_CHARS => snapshot
-                        .and_then(|snapshot| snapshot.get(item)?.object.as_record())
-                        .and_then(ibis_core::identifier::record_doi)
-                        .map(|doi| (doi, quote)),
-                    _ => None,
-                };
-                quotes
-                    .entry(citation.place)
-                    .and_modify(|value| *value = None)
-                    .or_insert(candidate);
-            }
-        }
-        let mut buttons = crate::abilities::window::Checked {
-            work: self,
-            document: &document,
-            read: &read,
-            snapshot,
-            marks: &marks,
-            actions: Vec::new(),
-            fixes: Default::default(),
-        };
-        buttons.offer()?;
-        let crate::abilities::window::Checked { actions, fixes, .. } = buttons;
-        let mut findings = self.findings(&document, read.findings, &additions, &quotes, &fixes);
-        if let Some(links) = &links {
-            for object in links.snapshot.objects() {
-                self.cancel.check().map_err(|error| self.words.error(error))?;
-                if let LibraryObject::Record(record) = &object.object
-                    && links.items.contains(&record.id)
-                    && record
-                        .csl
-                        .get("DOI")
-                        .and_then(serde_json::Value::as_str)
-                        .is_some_and(|doi| !doi.is_empty() && public_doi(doi).is_none())
-                {
-                    let key = record.citation_key().ok().flatten().unwrap_or(&record.id.key);
-                    let text = self.words.with("home-check-doi", &[("key", key)]);
-                    findings.push(self.finding(&document, text, None, HomeFindingKind::Link));
-                }
-            }
-        }
-        // Trial registration numbers of the wrong length, as `ibis trials` finds them:
-        // journals look each one up, so a missing digit is caught before submission.
-        if !comments
-            && let Ok(text) = self
-                .engine
-                .plain_lines(Path::new(&document.path), crate::trials::MAX_TEXT, &self.cancel)
-        {
-            for trial in crate::trials::read(text.lines.iter().map(String::as_str)) {
-                let Some(digits) = trial.expected_digits else {
-                    continue;
-                };
-                let text = self.words.with(
-                    "home-check-trial",
-                    &[("number", trial.text.as_str()), ("digits", &digits.to_string())],
-                );
-                let place = trial.places.first().map(|&line| Place {
-                    aside: false,
-                    line,
-                    column: 1,
-                });
-                findings.push(self.finding(&document, text, place, HomeFindingKind::Identifier));
-            }
-        }
-        let checked_snapshot = links.as_ref().map(|links| links.snapshot.clone());
-        let offered = if read.complete && !comments {
-            self.for_document(&document.path, links.as_ref())?
-        } else {
-            Vec::new()
-        };
-        let cites_more = links.as_ref().is_some_and(|links| links.cites_more);
-        let mut caveat = (!read.complete).then(|| self.words.get("home-incomplete-check"));
-        if read.complete
-            && let Some(links) = links
-        {
-            if allow_online && self.engine.online_actions_enabled() {
-                self.phase("home-checking-online")?;
-                // Where the document first cites a work.
-                let place_of = |is: &dyn Fn(&ItemRef) -> bool| {
-                    cited
-                        .iter()
-                        .find(|citation| citation.items.iter().any(is))
-                        .map(|citation| citation.place)
-                };
-                let links_to = |item: &ItemRef, url: &str| {
-                    links
-                        .snapshot
-                        .get(item)
-                        .and_then(|found| found.object.as_record())
-                        .and_then(|record| online::public_link(record.csl.get("URL")?.as_str()?))
-                        .is_some_and(|link| link == url)
-                };
-                match online::check_document_links(&self.engine, &links, &self.cancel) {
-                    Ok(online::DocumentChecks {
-                        cases,
-                        needs_court_token,
-                        urls,
-                        dois,
-                        later,
-                    }) => {
-                        if needs_court_token {
-                            caveat = Some(self.words.get("home-check-case-token"));
-                        }
-                        findings.extend(cases.into_iter().filter_map(|check| {
-                            let (text, link) = self.words.case(&check)?;
-                            let place = place_of(&|item| *item == check.item);
-                            let mut finding = self.finding(&document, text, place, HomeFindingKind::Identifier);
-                            finding.action = link.map(|url| self.action(Target::OpenLink { url }));
-                            Some(finding)
-                        }));
-                        findings.extend(urls.into_iter().filter_map(|check| {
-                            let text = self.words.link(&check)?;
-                            let place = place_of(&|item| links_to(item, &check.url));
-                            let mut finding = self.finding(&document, text, place, HomeFindingKind::Link);
-                            if check.status == online::LinkStatus::Dead
-                                && crate::actions::home::web_link(&check.url)
-                                && let Some(ability) = crate::abilities::for_link()
-                            {
-                                finding.action = Some(self.action(Target::Ability {
-                                    request: crate::request::AbilityRequest::link(ability, check.url),
-                                    shown: None,
-                                }));
-                            }
-                            Some(finding)
-                        }));
-                        findings.extend(dois.into_iter().filter_map(|check| {
-                            let kind = if check.updates.is_empty() {
-                                HomeFindingKind::Link
-                            } else {
-                                HomeFindingKind::Retraction
-                            };
-                            self.words
-                                .doi(&check)
-                                .map(|text| self.finding(&document, text, None, kind))
-                        }));
-                        findings.extend(later.into_iter().map(|later| {
-                            let cites = |item: &ItemRef| {
-                                links
-                                    .snapshot
-                                    .get(item)
-                                    .and_then(|found| found.object.as_record())
-                                    .and_then(record_doi)
-                                    .is_some_and(|doi| doi.eq_ignore_ascii_case(&later.doi))
-                            };
-                            let place = place_of(&cites);
-                            let text = later.message(|id, args| self.words.with(id, args));
-                            self.finding(&document, text, place, HomeFindingKind::Retraction)
-                        }));
-                    }
-                    Err(error) if error.code == ErrorCode::Cancelled => return Err(self.words.error(error)),
-                    Err(error) => caveat = Some(self.words.error(error)),
-                }
-            } else {
-                // What was found online before still stands, so the list keeps it.
-                let dois = online::remembered_updates(&self.settings, &links, &self.cancel)
-                    .map_err(|error| self.words.error(error))?;
-                findings.extend(dois.into_iter().filter_map(|check| {
-                    let text = self.words.doi(&check)?;
-                    Some(self.finding(&document, text, None, HomeFindingKind::Retraction))
-                }));
-                caveat = Some(self.words.get(if self.engine.online_actions_enabled() {
-                    "home-local-first"
-                } else {
-                    "home-local-check"
-                }));
-            }
-        }
-        let mut notes = Vec::new();
-        if comments {
-            notes.push(self.words.get("check-comment-markers"));
-        }
-        if !read.unread_bibliography.is_empty() {
-            notes.push(self.words.with(
-                "check-unread-bibliography",
-                &[("files", &read.unread_bibliography.join(", "))],
-            ));
-        }
-        if !read.bibliography.is_empty() {
-            notes.push(
-                self.words
-                    .with("home-check-bibliography", &[("files", &read.bibliography.join(", "))]),
-            );
-        } else if read.unread_bibliography.is_empty() {
-            notes.push(self.words.get("home-check-open-library"));
-        }
-        if !read.unread_files.is_empty() {
-            let files = read.unread_files.join(", ");
-            notes.push(
-                crate::catalogue::count_with(
-                    self.words.0,
-                    "check-unread-files",
-                    read.unread_files.len(),
-                    &[("files", &files)],
-                )
-                .unwrap_or_else(|| "check-unread-files".to_owned()),
-            );
-        }
-        if let Some(set) = set {
-            let file = set.file_name().unwrap_or_default().to_string_lossy();
-            notes.push(self.words.with("home-compared-set", &[("file", &file)]));
-        }
-        if cites_more {
-            notes.push(self.words.get("check-nocite-left"));
-        }
-        if let Some(caveat) = caveat {
-            notes.push(caveat);
-        }
-        // Later checks can contribute earlier evidence. Keep ties in scan
-        // order, with findings that have no document location at the end.
-        findings.sort_by_key(|row| {
-            row.place
-                .as_ref()
-                .map_or((true, usize::MAX, 0), |p| (p.aside, p.line, p.column))
-        });
-        // A missing PDF is no fault of the document: it stands last and counts for nothing.
-        let faults = findings.len();
-        findings.extend(self.without_pdf(&document, &checked.without_pdf));
-        let tools = HomeDocumentTools {
-            pack: (!comments && !items.is_empty()).then(|| HomePackSource::CheckedDocument {
-                path: document.path.clone(),
-            }),
-            review: self.words.review(
-                &findings,
-                faults,
-                read.complete && !read.cites_everything && !items.is_empty(),
-            ),
-            path: document.path.clone(),
-            summary,
-            exports: if comments || items.is_empty() {
-                Vec::new()
-            } else {
-                exports(self.words, Some(path))
-            },
-            items,
-            finish,
-        };
-        let summary = self
-            .words
-            .counted("home-checked", &[("citations", read.citations), ("findings", faults)]);
-        let snapshot = match checked_snapshot {
-            Some(snapshot) => snapshot,
-            None => self.engine.snapshot().map_err(|error| self.words.error(error))?,
-        };
-        for item in &tools.items {
-            if let Some(record) = snapshot.get(item).and_then(|r| r.object.as_record()) {
-                self.shown.record(record);
-                self.works
-                    .borrow_mut()
-                    .push((record.id.clone(), ConfirmedWork::read(record)));
-            }
-        }
-        let citations = cited
-            .into_iter()
-            .enumerate()
-            .map(|(index, cited)| HomeCitation {
-                revisions: checked
-                    .cited
-                    .get(index)
-                    .filter(|group| !group.scan && group.live.is_none())
-                    .into_iter()
-                    .flat_map(|group| &group.cites)
-                    .filter_map(|cite| {
-                        let revision = checked.revisions.get(&cite.key)?;
-                        let detail = revision.message(str::to_owned, |id, args| self.words.with(id, args));
-                        Some(
-                            self.words
-                                .with("revision-entry", &[("key", &cite.key), ("detail", &detail)]),
-                        )
-                    })
-                    .collect(),
-                text: cited.text,
-                place: self.place(cited.paragraphs, &cited.place),
-                works: cited
-                    .items
-                    .iter()
-                    .filter_map(|item| record_title(&snapshot, item))
-                    .collect(),
-                items: cited.items,
-            })
-            .collect();
-        let HomeResult::Report { mut report } = report(summary, findings, None) else {
-            unreachable!()
-        };
-        report
-            .actions
-            .extend(actions.into_iter().map(|target| self.action(target)));
-        report.actions.extend(
-            reviews
-                .into_iter()
-                .map(|request| self.action(Target::Ability { request, shown: None })),
-        );
-        report
-            .actions
-            .extend(self.offers_carry(&document.path).map(|target| self.action(target)));
-        report
-            .actions
-            .extend(offered.into_iter().map(|target| self.action(target)));
-        report.tools = Some(Box::new(tools));
-        report.citations = citations;
-        report.note = (!notes.is_empty()).then(|| notes.join(" "));
-        report.batch = additions.batch.map(|target| Box::new(self.action(target)));
-        report.undo = self.undo_offer(Path::new(&document.path));
+        .report(self)?;
         self.checked_path.set(Some(document.path));
-        Ok(HomeResult::Report { report })
+        Ok(report)
+    }
+
+    pub(crate) fn remember_cited(&self, record: &ibis_core::contract::Record) {
+        self.shown.record(record);
+        self.works.borrow_mut().push((
+            record.id.clone(),
+            crate::service::verification::ConfirmedWork::read(record),
+        ));
     }
 
     /// The report after a change to the document, with its one undo.
@@ -651,7 +282,7 @@ impl Work {
 
     /// The repaired or filled citation in this document that Undo can still take back,
     /// whichever window made it.
-    fn undo_offer(&self, document: &Path) -> Option<Box<UndoOffer>> {
+    pub(crate) fn undo_offer(&self, document: &Path) -> Option<Box<UndoOffer>> {
         use crate::write::undo;
         let store = self.engine.project_store().ok()?;
         let real = std::fs::canonicalize(document).ok()?;
@@ -707,7 +338,7 @@ impl Work {
 
     /// The references of the `.bib` files the document names, or `None` where it names none.
     /// Without one of them, another paper with the same key could go out in its place.
-    pub(super) fn named_bibliography(&self, document: &Path) -> Result<Option<crate::Engine>, String> {
+    pub(crate) fn named_bibliography(&self, document: &Path) -> Result<Option<crate::Engine>, String> {
         let own = self
             .engine
             .own_bibliography_engine(document, &self.cancel)
@@ -717,161 +348,6 @@ impl Work {
         }
         let files = beside(document, &own.failed);
         Err(self.words.with("home-bib-unopened", &[("files", &files)]))
-    }
-
-    pub(super) fn export_document(
-        &self,
-        path: String,
-        format: HomeExportFormat,
-        destination: String,
-        selected: Option<String>,
-        saved: &settings::Settings,
-    ) -> Result<HomeResult, String> {
-        let document = self.standing(&path)?;
-        self.phase("home-exporting")?;
-        let output = export_output(format, selected, saved);
-        let list = matches!(output, OutputSpec::Csl { .. });
-        let own = self.named_bibliography(Path::new(&document.path))?;
-        let engine = own.as_ref().unwrap_or(&self.engine);
-        let result = engine
-            .export_document(
-                &ExportRequest {
-                    output_locale: saved.portable.citation_locale.clone(),
-                    document: document.path.clone().into(),
-                    output,
-                    destination: (!list).then(|| self.destination(&destination)).transpose()?,
-                },
-                &self.cancel,
-            )
-            .map_err(|error| self.words.error(error))?;
-        match result.value {
-            ExportResult::Refused { reason, .. } => Err(self.words.document_refusal(reason)),
-            ExportResult::Exported {
-                read,
-                records,
-                mut written,
-            } => {
-                if list
-                    && let Some(records) = &records
-                    && records
-                        .outcomes
-                        .iter()
-                        .any(|outcome| matches!(outcome, ItemOutcome::Rendered { .. }))
-                {
-                    self.write_new(&destination, export_text(format, records).as_bytes())?;
-                    written = true;
-                }
-                let full = read.settled()
-                    && records.as_ref().is_some_and(|records| {
-                        records
-                            .outcomes
-                            .iter()
-                            .all(|outcome| matches!(outcome, ItemOutcome::Rendered { .. }))
-                    });
-                let summary = self.words.get(if !written {
-                    "home-export-empty"
-                } else if full {
-                    "home-exported"
-                } else {
-                    "home-export-partial"
-                });
-                let summary = match records.filter(|_| written) {
-                    Some(records) => export_summary(self.words, summary, &records),
-                    None => summary,
-                };
-                Ok(report(
-                    summary,
-                    self.findings(
-                        &document,
-                        read.findings,
-                        &Default::default(),
-                        &Default::default(),
-                        &Default::default(),
-                    ),
-                    written.then_some(destination),
-                ))
-            }
-        }
-    }
-
-    pub(super) fn finish(
-        &self,
-        path: String,
-        destination: String,
-        selected_style: Option<String>,
-        saved: &settings::Settings,
-    ) -> Result<HomeResult, String> {
-        let document = self.standing(&path)?;
-        self.phase("home-finishing")?;
-        let result = self
-            .engine
-            .format_document(
-                &FormatRequest {
-                    document: document.path.clone().into(),
-                    output: self.destination(&destination)?,
-                    style: selected_style.unwrap_or_else(|| style(saved)),
-                    output_locale: saved.portable.citation_locale.clone(),
-                },
-                &self.cancel,
-            )
-            .map_err(|error| self.words.error(error))?;
-        match result {
-            FormatResult::Written(written) => {
-                let summary = written.summary(self.words.0);
-                let findings = written
-                    .left
-                    .into_iter()
-                    .map(|place| {
-                        self.finding(
-                            &document,
-                            self.words.get("home-finish-left"),
-                            Some(crate::service::document::place(&place)),
-                            HomeFindingKind::Document,
-                        )
-                    })
-                    .collect();
-                Ok(report(summary, findings, Some(destination)))
-            }
-            FormatResult::Refused(FormatRefusal::Markers(issues)) => {
-                let findings = issues
-                    .into_iter()
-                    .map(|issue| {
-                        let (text, kind) = match issue.issue {
-                            FormatIssueKind::Document(_) => {
-                                (self.words.get("home-check-marker"), HomeFindingKind::Document)
-                            }
-                            FormatIssueKind::Key { key, problem } => {
-                                (self.words.finding(problem, &key, None, None), finding_kind(problem))
-                            }
-                            FormatIssueKind::Citation { key, .. } | FormatIssueKind::LocatorNotPrinted { key } => (
-                                self.words.with("home-check-review", &[("key", &key)]),
-                                HomeFindingKind::Citation,
-                            ),
-                        };
-                        self.finding(
-                            &document,
-                            text,
-                            Some(crate::service::document::place(&issue.place)),
-                            kind,
-                        )
-                    })
-                    .collect();
-                Ok(report(self.words.get("home-finish-markers"), findings, None))
-            }
-            FormatResult::Refused(refusal) => Err(match refusal {
-                FormatRefusal::Document(reason) => self.words.document_refusal(reason),
-                FormatRefusal::LiveCitations => self.words.get("home-finish-live"),
-                FormatRefusal::NoMarkers => self.words.get("home-finish-no-markers"),
-                FormatRefusal::NoteStyle | FormatRefusal::StyleCannotWrite => self.words.get("home-finish-style"),
-                FormatRefusal::OutputExists | FormatRefusal::SameFile => {
-                    self.words.error(ibis_core::contract::EngineError::because(
-                        ErrorCode::BadInput,
-                        ibis_core::contract::ErrorReason::DestinationExists,
-                    ))
-                }
-                _ => self.words.get("home-finish-destination"),
-            }),
-        }
     }
 
     pub(crate) fn pages(
@@ -924,7 +400,7 @@ impl Work {
         }
     }
 
-    fn finding(
+    pub(crate) fn finding(
         &self,
         document: &HomeDocument,
         text: String,
@@ -966,48 +442,6 @@ impl Work {
         super::live::Sources::new(&document.path, files)
     }
 
-    /// One line for the cited references without a PDF: found in Zotero in one
-    /// press, or looked for online when they come from one `.bib`.
-    fn without_pdf(&self, document: &HomeDocument, missing: &[crate::service::WithoutPdf]) -> Option<HomeFinding> {
-        const NAMED: usize = 5;
-        let library = &missing.first()?.item.library;
-        let mut keys = (missing.iter().take(NAMED))
-            .map(|work| work.key.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        if missing.len() > NAMED {
-            keys.push('…');
-        }
-        let text = crate::catalogue::count_with(
-            self.words.0,
-            "home-check-without-pdf",
-            missing.len(),
-            &[("keys", &keys)],
-        )?;
-        let target = if missing.iter().any(|work| work.item.library != *library) {
-            None
-        } else if let Ok(Some(path)) = self.engine.file_path(library) {
-            (self.engine.online_actions_enabled()
-                && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")))
-            .then(|| bib::offer(bib::Offer::MissingPdf, &path, vec![]))
-            .flatten()
-        } else {
-            self.engine
-                .zotero_links(missing.iter().map(|work| &work.item), &self.cancel)
-                .map(|url| Target::OpenLink { url })
-        };
-        let mut finding = self.finding(document, text, None, HomeFindingKind::Document);
-        finding.action = target.map(|target| {
-            let zotero = matches!(target, Target::OpenLink { .. });
-            let mut action = self.action(target);
-            if zotero {
-                action.label = self.words.get("palette-reveal-in-zotero");
-            }
-            action
-        });
-        Some(finding)
-    }
-
     /// “Paragraph 5” in Word and OpenDocument, “Line 5” in text files.
     pub(crate) fn place(&self, paragraphs: bool, place: &Place) -> String {
         let id = if place.aside {
@@ -1022,7 +456,7 @@ impl Work {
 
     /// Each finding in words, and a missing key the library clearly has
     /// with the fix that adds it to the manuscript's own `.bib`.
-    fn findings(
+    pub(crate) fn findings(
         &self,
         document: &HomeDocument,
         findings: Vec<Finding>,
@@ -1107,7 +541,7 @@ pub(crate) fn excerpt(line: &str, at: usize, length: usize) -> String {
     text
 }
 
-pub(super) fn export_summary(words: Words, mut summary: String, records: &CitationResult) -> String {
+pub(crate) fn export_summary(words: Words, mut summary: String, records: &CitationResult) -> String {
     let count = records
         .losses
         .iter()
@@ -1154,7 +588,7 @@ pub(super) fn absolute(path: &str, words: Words) -> Result<&Path, String> {
     }
 }
 
-pub(super) fn export_output(
+pub(crate) fn export_output(
     format: HomeExportFormat,
     selected: Option<String>,
     saved: &settings::Settings,
@@ -1174,7 +608,7 @@ pub(super) fn export_output(
     }
 }
 
-pub(super) fn export_text(format: HomeExportFormat, result: &CitationResult) -> std::borrow::Cow<'_, str> {
+pub(crate) fn export_text(format: HomeExportFormat, result: &CitationResult) -> std::borrow::Cow<'_, str> {
     match format {
         HomeExportFormat::ReadingListHtml => result.html.as_ref().map_or_else(
             || result.text.as_str().into(),
@@ -1204,7 +638,7 @@ pub(super) fn export_text(format: HomeExportFormat, result: &CitationResult) -> 
     }
 }
 
-fn finding_kind(problem: DocumentProblem) -> HomeFindingKind {
+pub(crate) fn finding_kind(problem: DocumentProblem) -> HomeFindingKind {
     use DocumentProblem::*;
     match problem {
         TooLong
@@ -1286,83 +720,5 @@ impl Words {
             return finding;
         }
         self.with("home-check-hint", &[("finding", &finding), ("hint", &hints.join(" "))])
-    }
-
-    fn link(self, check: &online::LinkCheck) -> Option<String> {
-        use online::LinkStatus::*;
-        let id = match check.status {
-            Alive | Redirected => return None,
-            Dead => "home-check-link-dead",
-            CouldNotCheck => "home-check-link-unavailable",
-            InvalidUrl => "home-check-link-refused",
-        };
-        Some(self.with(id, &[("url", &check.url)]))
-    }
-
-    /// What to look at in a cited case, and the page that shows it.
-    fn case(self, check: &online::CaseCheck) -> Option<(String, Option<String>)> {
-        use online::cases::{Holds::*, Parties};
-        let citation = check.case.citation.as_str();
-        let decided = |year: &i32| {
-            self.with(
-                "home-check-case-year",
-                &[("citation", citation), ("year", &year.to_string())],
-            )
-        };
-        Some(match &check.holds {
-            Case { decided: None }
-            | Several {
-                parties: Parties::Cited,
-                decided: None,
-                ..
-            } => return None,
-            Case { decided: Some(year) }
-            | Several {
-                parties: Parties::Cited,
-                decided: Some(year),
-                ..
-            } => (decided(year), None),
-            Unclear { name, link, .. } => (
-                self.with("home-check-case-unsure", &[("citation", citation), ("name", name)]),
-                link.clone(),
-            ),
-            Another { name, link, .. } => (
-                self.with("home-check-case-another", &[("citation", citation), ("name", name)]),
-                link.clone(),
-            ),
-            Several { links, parties, .. } => (
-                self.with(
-                    if *parties == Parties::Unknown {
-                        "home-check-case-unclear"
-                    } else {
-                        "home-check-case-several"
-                    },
-                    &[("citation", citation)],
-                ),
-                links.first().cloned(),
-            ),
-            Nothing => (self.with("home-check-case-missing", &[("citation", citation)]), None),
-            Unanswered => (
-                self.with("home-check-case-unavailable", &[("citation", citation)]),
-                None,
-            ),
-        })
-    }
-
-    fn doi(self, check: &online::RetractionCheck) -> Option<String> {
-        use online::RetractionStatus::*;
-        let id = match check.status {
-            NoUpdatesListed => return None,
-            UpdatesListed => "home-check-doi-update",
-            NoCrossrefRecord => "home-check-doi-not-found",
-            CouldNotCheck | InvalidDoi => "home-check-doi-unavailable",
-        };
-        let updates = check
-            .updates
-            .iter()
-            .map(|update| self.get(online::update_word(update.kind)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        Some(self.with(id, &[("doi", &check.doi), ("update", &updates)]))
     }
 }
