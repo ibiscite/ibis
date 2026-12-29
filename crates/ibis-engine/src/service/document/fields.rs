@@ -786,11 +786,10 @@ fn refresh(
     if (request.current_library && count != 0) || (review && count != 1) {
         return Err(error(ErrorCode::BadInput));
     }
-    if let Some(field) = request
-        .fields
-        .iter()
-        .find(|field| field.set.is_some() && !field.text.is_empty() && field.placeholder())
-    {
+    // Writer puts a new citation's mark around typed words, as the person asked.
+    if let Some(field) = request.fields.iter().find(|field| {
+        request.app != FieldsApp::Libreoffice && field.set.is_some() && !field.text.is_empty() && field.placeholder()
+    }) {
         return Ok(Err(FieldsRefusal::KeptEdited(field.id.clone())));
     }
     let codes = request.fields.iter().map(|field| field.code.as_str());
@@ -1303,7 +1302,7 @@ fn refresh(
                     let swap = matches!(field.set, Some(FieldSet::Citation(_))) && Read::parse(&field.code).is_none();
                     let fresh = swap
                         || field.set == Some(FieldSet::Restore)
-                        || new && (inserting || field.text == plain && field.repaired());
+                        || new && (inserting || field.placeholder() || field.text == plain && field.repaired());
                     kept_reason(&old, &field.text, fresh)
                 };
                 // Only a new placeholder has no previous reference to protect.
