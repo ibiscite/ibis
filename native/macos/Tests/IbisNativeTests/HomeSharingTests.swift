@@ -244,6 +244,7 @@ final class HomeSharingTests: XCTestCase {
         let home = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
                              useLibrary: { _ in }, dropPDF: { _ in })
         await home.load()
+        try await eventually { !home.busy && !home.libraryLoading && !home.libraryRows.isEmpty }
         home.share([row.id])
         return home
     }
