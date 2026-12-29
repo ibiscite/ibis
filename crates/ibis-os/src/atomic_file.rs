@@ -920,7 +920,9 @@ fn keep_access_list(path: &Path, file: &File, mode: u32, grouped: bool) -> Optio
         let (Some(group), Some(others)) = (group, others) else {
             return owner_only;
         };
-        list[others] &= list[group];
+        // The mask, which chmod can empty, held the old group back too. The new
+        // group gets nothing, even where its members could read as others.
+        list[others] &= list[group] & (mode >> 3 & 0o007) as u8;
         list[group] = 0;
         mode = mode & !0o007 | u32::from(list[others]);
     }
@@ -1135,12 +1137,12 @@ mod tests {
         const NOBODY: u32 = u32::MAX;
         const LIST: &str = "system.posix_acl_access";
         // Everyone reads but account 12345 and the group.
-        let list = |group, others| {
+        let list = |group, mask, others| {
             let entries = [
                 (1, 6, NOBODY),
                 (2, 0, 12345),
                 (4, group, NOBODY),
-                (16, 4, NOBODY),
+                (16, mask, NOBODY),
                 (32, others, NOBODY),
             ];
             access_list(&entries)
@@ -1149,12 +1151,16 @@ mod tests {
         let [path, new] = ["invented.bib", "new"].map(|name| directory.path().join(name));
         fs::write(&path, "seen")?;
         let file = create_private(&new)?;
-        for (group, others, mode) in [(4, 4, 0o644), (0, 0, 0o640)] {
-            setxattr(&path, LIST, &list(group, 4), XattrFlags::empty())?;
-            assert_eq!(access(&path, &file, 0o644, false), mode);
+        for (group, mask, others, old, new) in [
+            (4, 4, 4, 0o644, 0o644),
+            (0, 4, 0, 0o644, 0o640),
+            (4, 0, 0, 0o604, 0o600),
+        ] {
+            setxattr(&path, LIST, &list(group, mask, 4), XattrFlags::empty())?;
+            assert_eq!(access(&path, &file, old, false), new);
             let mut kept = vec![0; 1024];
             let size = fgetxattr(&file, LIST, &mut kept)?;
-            assert_eq!(kept[..size], list(0, others));
+            assert_eq!(kept[..size], list(0, mask, others));
         }
         // A new file that can't have the list is its owner's alone.
         let fixed = File::open("/proc/self/status")?;
