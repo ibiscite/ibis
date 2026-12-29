@@ -1931,14 +1931,30 @@ fn beginning(book: &PreparedText, quote: &str, cancel: &Cancellation) -> Result<
     Ok(None)
 }
 
+/// The result of looking for a quotation in a single PDF.
+#[allow(dead_code, reason = "an ability may be removed")]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "outcome", rename_all = "kebab-case")]
+pub(crate) enum PassageVerdict {
+    Unchecked,
+    Inconclusive,
+    NotFound,
+    /// Only printed labels, never a PDF's physical page numbers.
+    Found {
+        pages: Option<String>,
+    },
+    Multiple,
+}
+
 /// Use the manuscript check's normalization, omissions and page boundaries.
 /// Missing text rules out a negative verdict, even if other pages were readable.
+#[allow(dead_code, reason = "an ability may be removed")]
 pub(crate) fn check_passage(
     text: &DocumentText,
     quote: &str,
     cancel: &Cancellation,
-) -> Result<crate::online::FreeCopyOutcome, EngineError> {
-    use crate::online::FreeCopyOutcome::*;
+) -> Result<PassageVerdict, EngineError> {
+    use PassageVerdict::*;
     let book = PreparedText::new(text, cancel)?;
     let matches = quote_matches(&book, quote, cancel)?;
     Ok(match matches.as_slice() {

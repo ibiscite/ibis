@@ -1,7 +1,9 @@
 //! The engine's card, drawn once for every kind. The dialog, its rows and its
 //! place stay while the engine answers.
 use super::*;
-use ibis_core::contract::home::{CardAct, CardButton, CardRole, CardRow, CardTyped, HomeCard, HomeLibraryChange};
+use ibis_core::contract::home::{
+    CardAct, CardAsk, CardButton, CardRole, CardRow, CardTick, CardTyped, HomeCard, HomeLibraryChange,
+};
 
 pub(super) struct Sheet {
     dialog: adw::Dialog,
@@ -23,7 +25,93 @@ pub(super) struct Sheet {
     typed: RefCell<std::collections::BTreeMap<String, String>>,
 }
 
+fn check(row: &CardRow, tick: CardTick, answer: impl Fn(CardAct) + 'static) -> gtk::CheckButton {
+    let check = gtk::CheckButton::new();
+    let mut text = row.title.clone().unwrap_or_default();
+    if let Some(line) = &row.line {
+        text.push_str(&format!(
+            "\n− {}\n+ {}\n{}",
+            line.before,
+            line.after,
+            row.details.join("\n")
+        ));
+    }
+    let title = label(&text);
+    title.set_selectable(false);
+    check.set_child(Some(&title));
+    check.update_property(&[gtk::accessible::Property::Label(&text)]);
+    check.set_active(tick.on);
+    check.set_sensitive(tick.enabled);
+    let id = row.id.clone();
+    check.connect_toggled(move |check| {
+        if check.is_active() != tick.on {
+            check.set_active(tick.on);
+            answer(CardAct::Set {
+                row: id.clone(),
+                on: !tick.on,
+            });
+        }
+    });
+    check
+}
+
 impl Home {
+    pub(super) fn inline_card(self: &Rc<Self>, card: &HomeCard) -> gtk::Box {
+        let part = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+        let heading = label(&card.heading);
+        heading.add_css_class("heading");
+        part.append(&heading);
+        let revision = card.revision;
+        for row in &card.rows {
+            if let Some(tick) = row.tick {
+                let home = Rc::downgrade(self);
+                let control = check(row, tick, move |act| {
+                    if let Some(home) = home.upgrade() {
+                        home.run(HomeWork::Card {
+                            revision,
+                            act,
+                            typed: vec![],
+                        });
+                    }
+                });
+                if !self.busy.get() && card.focus.as_ref() == Some(&row.id) {
+                    let weak = control.downgrade();
+                    glib::idle_add_local_once(move || {
+                        if let Some(control) = weak.upgrade()
+                            && control.is_mapped()
+                        {
+                            control.grab_focus();
+                        }
+                    });
+                }
+                part.append(&control);
+            }
+        }
+        for shown in &card.buttons {
+            if let Some(CardAsk::Save { file, help }) = &shown.ask {
+                let save = button(&shown.label, true);
+                save.set_sensitive(shown.enabled);
+                save.set_halign(gtk::Align::Start);
+                save.set_tooltip_text(Some(help));
+                save.update_property(&[gtk::accessible::Property::Description(help)]);
+                let name = format!("{}.{}", file.basename, file.extension);
+                let button = shown.role;
+                self.on_click(&save, move |home| {
+                    home.save(name.clone(), move |file, _| HomeWork::Card {
+                        revision,
+                        act: CardAct::Press {
+                            button,
+                            file: Some(file),
+                        },
+                        typed: vec![],
+                    });
+                });
+                part.append(&save);
+            }
+        }
+        part
+    }
+
     pub(super) fn dismiss_card(&self) {
         let sheet = self.library.card.take();
         if let Some(sheet) = sheet {
@@ -255,35 +343,24 @@ impl Sheet {
                 }
             }
         };
-        let title = row.title.as_deref().map(label);
         if let Some(tick) = row.tick {
-            let check = gtk::CheckButton::new();
-            if let Some(title) = &title {
-                title.set_selectable(false);
-                check.set_child(Some(title));
-            }
-            check.update_property(&[gtk::accessible::Property::Label(
-                row.title.as_deref().unwrap_or_default(),
-            )]);
-            check.set_active(tick.on);
-            check.set_sensitive(tick.enabled);
+            let (weak, owner) = (Rc::downgrade(self), Rc::downgrade(home));
+            let check = check(row, tick, move |act| {
+                if let (Some(sheet), Some(home)) = (weak.upgrade(), owner.upgrade()) {
+                    sheet.answer(&home, act);
+                }
+            });
             if tick.enabled && row.input.is_none() {
                 self.focus_row(&row.id, &check);
             }
-            let answer = answer(|row| CardAct::Tick { row });
-            check.connect_toggled(move |check| {
-                if check.is_active() != tick.on {
-                    // Only an answer changes the tick.
-                    check.set_active(tick.on);
-                    answer();
-                }
-            });
             part.append(&check);
-        } else if let Some(title) = &title {
-            part.append(title);
+        } else if let Some(title) = &row.title {
+            part.append(&label(title));
         }
-        for text in &row.details {
-            part.append(&dim(text));
+        if row.line.is_none() {
+            for text in &row.details {
+                part.append(&dim(text));
+            }
         }
         if let Some(input) = &row.input {
             let typed = self.typed.borrow().get(&row.id).cloned();
@@ -332,11 +409,11 @@ impl Sheet {
         let weak = Rc::downgrade(self);
         home.on_click(&press, move |home| {
             let Some(sheet) = weak.upgrade() else { return };
-            if shown.extensions.is_empty() {
+            let Some(CardAsk::Open { extensions }) = &shown.ask else {
                 return sheet.press(home, shown.role, None);
-            }
+            };
             let (weak, revision, role) = (Rc::downgrade(&sheet), sheet.revision.get(), shown.role);
-            home.pick_local_file(&shown.label, &shown.extensions, move |home, file| {
+            home.pick_local_file(&shown.label, extensions, move |home, file| {
                 if let Some(sheet) = weak.upgrade()
                     && revision == sheet.revision.get()
                 {
@@ -465,7 +542,7 @@ mod tests {
             role,
             label: label.into(),
             enabled,
-            extensions: vec![],
+            ask: None,
         };
         let mut rows = vec![told("clash-0", Some("Fen"), &["Clouds", "Mist"])];
         rows.extend((0..5000).map(|id| tick(id, true)));
@@ -481,6 +558,37 @@ mod tests {
                 role(CardRole::Main, "Take these", true),
             ],
         };
+        let mut review = card.clone();
+        review.rows = vec![CardRow {
+            line: Some(ibis_core::contract::home::HomeLineChange {
+                before: "p. 8".into(),
+                after: "p. 12".into(),
+            }),
+            details: vec!["Line 3".into()],
+            ..tick(0, false)
+        }];
+        let mut save = role(CardRole::Main, "Save", false);
+        save.ask = Some(CardAsk::Save {
+            file: ibis_core::contract::home::HomeSave {
+                basename: "draft-pages".into(),
+                extension: "md".into(),
+            },
+            help: "Write a copy".into(),
+        });
+        review.buttons = vec![save];
+        let inline = home.inline_card(&review);
+        let check = inline
+            .first_child()
+            .unwrap()
+            .next_sibling()
+            .and_downcast::<gtk::CheckButton>()
+            .unwrap();
+        assert!(!check.is_active());
+        let text = check.child().and_downcast::<gtk::Label>().unwrap();
+        assert!(text.text().contains("− p. 8\n+ p. 12\nLine 3"));
+        let save = inline.last_child().unwrap();
+        assert!(!save.is_sensitive());
+        assert_eq!(save.tooltip_text().as_deref(), Some("Write a copy"));
         home.show_card(card.clone());
         let sheet = home.library.card.borrow().clone().unwrap();
         let mut unchanged = card.clone();

@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 pub(super) static ABILITY: Ability = Ability {
+    mode: None,
     id: "grant-report",
     docs: "Papers that name a grant and are missing from a report on it.",
     help: include_str!("help.md"),
@@ -36,6 +37,7 @@ pub(super) static ABILITY: Ability = Ability {
     }],
     offer_if: None,
     online: Online::Asks(&[OnlineService::Crossref]),
+    lookup: None,
     for_apps: None,
     run: Run::Plan(|known| {
         let grant = match Grant::parse(known.answer("grant")) {

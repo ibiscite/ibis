@@ -8,7 +8,7 @@ pub(super) const SOURCE: Catalogue =
 
 /// The original and capture date are part of the replay URL. Never infer
 /// them from a page's metadata or from the date we ran a check.
-pub(super) struct Capture {
+pub(crate) struct Capture {
     pub original: Url,
     pub snapshot: Url,
     pub date: Date,
@@ -46,7 +46,7 @@ impl Capture {
 }
 
 /// Wayback's closest snapshot of `url`, if it has one.
-pub(super) fn closest(http: &Http, url: &Url) -> Result<Option<Capture>, EngineError> {
+pub(crate) fn closest(http: &Http, url: &Url) -> Result<Option<Capture>, EngineError> {
     let mut available = http.endpoint("https://archive.org/wayback/available")?;
     available.query_pairs_mut().append_pair("url", url.as_str());
     let reply = metadata(http, &available, JSON)?;
@@ -69,67 +69,40 @@ pub(super) fn closest(http: &Http, url: &Url) -> Result<Option<Capture>, EngineE
     Ok(Some(capture))
 }
 
-pub(crate) fn archive(engine: &Engine, request: ArchiveRequest, cancel: &Cancellation) -> Answer<ArchiveResult> {
-    let http = &engine.online_http(cancel)?;
-    http.require(OnlineService::Wayback)?;
-    let settings = engine.online_permission(cancel)?;
-    let url = http.link_to_name(&request.url)?;
-    let (status, capture) = if let Some(capture) = closest(http, &url)? {
-        (ArchiveStatus::Existing, Some(capture))
-    } else if request.save {
-        cancel.check()?;
-        let save = http.endpoint("https://web.archive.org/save/")?;
-        let target = Url::parse(&format!("{save}{url}")).map_err(|_| input())?;
-        match http.get(&target, "*/*") {
-            Ok(response) => {
-                let capture = ["content-location", "location"]
-                    .into_iter()
-                    .filter_map(|name| location(&response, name, &save))
-                    .find_map(|link| Capture::for_page(link.as_str(), url.as_str()));
-                match (response.status().as_u16(), capture) {
-                    (200..=299 | 301 | 302 | 303 | 307 | 308, Some(capture)) => (ArchiveStatus::Saved, Some(capture)),
-                    (202, None) => (ArchiveStatus::Requested, None),
-                    (400..=499, _) => return Err(service()),
-                    _ => (ArchiveStatus::Unknown, None),
-                }
+/// A snapshot request may have reached Wayback even when its reply was lost.
+#[allow(dead_code, reason = "an ability may be removed")]
+pub(crate) enum Publication {
+    Saved(Capture),
+    Requested,
+    Unknown,
+}
+
+#[allow(dead_code, reason = "an ability may be removed")]
+pub(crate) fn publish(http: &Http, url: &Url) -> Result<Publication, EngineError> {
+    let save = http.endpoint("https://web.archive.org/save/")?;
+    let target = Url::parse(&format!("{save}{url}")).map_err(|_| input())?;
+    match http.get(&target, "*/*") {
+        Ok(response) => {
+            let capture = ["content-location", "location"]
+                .into_iter()
+                .filter_map(|name| location(&response, name, &save))
+                .find_map(|link| Capture::for_page(link.as_str(), url.as_str()));
+            match (response.status().as_u16(), capture) {
+                (200..=299 | 301 | 302 | 303 | 307 | 308, Some(capture)) => Ok(Publication::Saved(capture)),
+                (202, None) => Ok(Publication::Requested),
+                (400..=499, _) => Err(service()),
+                _ => Ok(Publication::Unknown),
             }
-            // A lost answer is not evidence that Wayback did nothing.
-            Err(error)
-                if matches!(
-                    error.reason,
-                    Some(ErrorReason::OnlineService | ErrorReason::OnlineOffline)
-                ) =>
-            {
-                (ArchiveStatus::Unknown, None)
-            }
-            Err(error) => return Err(error),
         }
-    } else {
-        (ArchiveStatus::NoSnapshot, None)
-    };
-    let (snapshot_url, snapshot_date) = capture.map(|c| (c.snapshot.to_string(), c.date.to_string())).unzip();
-    let text = if let (Some(snapshot), Some(date)) = (&snapshot_url, &snapshot_date) {
-        status::update(settings, |kept| {
-            let entry = kept.links.entry(url.to_string()).or_default();
-            entry.snapshot_url.clone_from(&snapshot_url);
-            entry.snapshot_date.clone_from(&snapshot_date);
-        });
-        format!("{snapshot} ({date})")
-    } else {
-        let key = match status {
-            ArchiveStatus::Requested => "online-archive-requested",
-            ArchiveStatus::Unknown => "online-archive-unknown",
-            _ => "home-no-snapshot",
-        };
-        crate::catalogue::say(None, key, &[])
-    };
-    answer(
-        ArchiveResult {
-            status,
-            snapshot_url,
-            snapshot_date,
-        },
-        text,
-        !matches!(status, ArchiveStatus::Existing | ArchiveStatus::Saved),
-    )
+        // A lost answer is not evidence that Wayback did nothing.
+        Err(error)
+            if matches!(
+                error.reason,
+                Some(ErrorReason::OnlineService | ErrorReason::OnlineOffline)
+            ) =>
+        {
+            Ok(Publication::Unknown)
+        }
+        Err(error) => Err(error),
+    }
 }

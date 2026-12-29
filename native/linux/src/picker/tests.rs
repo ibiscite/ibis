@@ -142,6 +142,7 @@ fn scene(number: u64, count: usize) -> PickerScene {
     };
     use ibis_core::contract::picker::KeyModifier::{Alt, Shift};
     PickerScene {
+        pane: None,
         opening: 8,
         number,
         field: PickerFieldText {

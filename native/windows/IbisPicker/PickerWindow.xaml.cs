@@ -123,6 +123,7 @@ public sealed partial class PickerWindow : Window
     {
         CancelDelivery();
         closing.Cancel();
+        refreshing?.TrySetResult(false);
         CancelResultAnnouncement();
         appearance.TextScaleFactorChanged -= TextScaleChanged;
         appearance.ColorValuesChanged -= ContrastChanged;
@@ -384,6 +385,7 @@ public sealed partial class PickerWindow : Window
                 || opened.Revision != revision || catalog?.Revision != revision)
                 return;
             ConfirmOpening(opened);
+            ShowProgress();
             UpdateSettingsRows();
             if (welcomeWindow is not null || settingsWindow is not null)
                 Enqueue(ReadSetupSettings);
@@ -418,13 +420,32 @@ public sealed partial class PickerWindow : Window
         Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned, writerToken: writerToken, shortcut: shortcut));
     }
 
-    private void ReloadLibrary()
-    {
-        if (practice is not null || opening || !EnsureEngine())
-            return;
+    private TaskCompletionSource<bool>? refreshing;
 
-        BeginLibraryOpen();
-        Enqueue(client => OpenLibrary(client, reload: true, summoned: false));
+    private void ReloadLibrary() => _ = TryReloadLibrary();
+
+    private Task<bool> TryReloadLibrary()
+    {
+        if (practice is not null || opening || composing || closing.IsCancellationRequested || !EnsureEngine())
+            return Task.FromResult(false);
+
+        BeginLibrarySwitch(Search.Text);
+        var result = refreshing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Enqueue(async client =>
+        {
+            if (result != refreshing) return;
+            try
+            {
+                await OpenLibrary(client, reload: true, summoned: false);
+                result.TrySetResult(result == refreshing && catalog is not null);
+            }
+            finally
+            {
+                result.TrySetResult(false);
+                if (result == refreshing) refreshing = null;
+            }
+        });
+        return result.Task;
     }
 
     /// <summary>The search stays open meanwhile, and what is typed is sent once the engine names the opening.</summary>
@@ -432,6 +453,7 @@ public sealed partial class PickerWindow : Window
     {
         ResetScene();
         opening = true;
+        ShowProgress();
         libraryRevision++;
         Search.Text = "";
         SetStatus("");
@@ -631,6 +653,8 @@ public sealed partial class PickerWindow : Window
 
     private void ResetScene()
     {
+        refreshing?.TrySetResult(false);
+        refreshing = null;
         session = typed = 0;
         opening = false;
         scene = null;

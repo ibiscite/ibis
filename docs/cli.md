@@ -406,7 +406,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `undo` | — |
 | `retraction-check` | `retraction_check` |
 | `dead-link-check` | `dead_link_check` |
-| `archive-link` | `archive_link` |
 | `carry` | — |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
@@ -541,13 +540,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `ADDITION` | The change to undo, as Ibis printed it |
 | `--yes` | Undo the change without asking |
-
-**`ibis archive-link`**: Find a Wayback snapshot, or explicitly ask Wayback to save the link
-
-| Option | Does |
-| --- | --- |
-| `URL` | The link to find or save a snapshot of |
-| `--save` | Explicitly allow Wayback to take a public snapshot if none exists. |
 
 **`ibis carry`**: Bring along the papers a paragraph copied from another text cites, and settle keys that mean two papers
 
@@ -832,6 +824,13 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `PROJECT` | A project saved in Ibis, or its .bib file |
 | `KEY…` | Citation keys from the open libraries |
 | `--yes` | Make the change without asking |
+
+**`ibis archive-link`**: Find a Wayback snapshot, or explicitly ask Wayback to save the link.
+
+| Option | Does |
+| --- | --- |
+| `URL` | The link to find or save a snapshot of |
+| `--save` | Explicitly allow Wayback to take a public snapshot if none exists. |
 
 **`ibis grant-report`**: Papers that name a grant and are missing from a report on it.
 
@@ -1149,6 +1148,35 @@ is already there, also with the same DOI under another key, stays as it is. Noth
 file changes.
 `ibis undo` with the token it prints takes the new entries out again, as long as nobody
 changed or cited them.
+
+#### About `ibis archive-link`
+
+```sh
+ibis archive-link https://example.com/
+ibis archive-link https://example.com/ --save
+```
+
+Wayback gets the public URL. With `--json`, the result provides `data.snapshot_url`
+and `data.snapshot_date` when it has a snapshot. Only `--save` asks Wayback to
+make a public snapshot if the check finds none. The `archive_link` AI tool can
+only look up an existing snapshot.
+
+#### About `ibis check --free-copy`
+
+With online actions and Unpaywall enabled and your email set, read a quotation
+of up to 1,024 characters from standard input. The first command shows what
+would be sent. Replace TOKEN with the value from that preview to proceed.
+
+```sh
+ibis check --free-copy 10.5555/invented.1 < quotation.txt
+ibis check --free-copy 10.5555/invented.1 --confirm-free-copy TOKEN < quotation.txt
+```
+
+The preview is specific to the DOI, email address and quotation. Only the DOI
+and email go to Unpaywall. Ibis fetches an available PDF from its host,
+checks the quotation locally and discards the file. Compare page numbers
+with your edition. A partial match is inconclusive. The preview and a match
+exit with 0. A missing, ambiguous or unchecked quotation exits with 1.
 
 #### About `ibis grant-report`
 
@@ -1505,8 +1533,6 @@ ibis check --online retractions --item DOI
 ibis check --online retractions --library --file references.bib
 ibis check --online links --item https://example.com/
 ibis check manuscript.md --online links --file references.bib
-ibis archive-link https://example.com/
-ibis archive-link https://example.com/ --save
 ibis check --online open-access --item DOI
 ibis check --online identifiers --library --file references.bib
 ibis check --online names --library --file references.bib --json
@@ -1551,10 +1577,8 @@ doesn't mean there is no such citation. Zotero's own retraction marks aren't
 used here, and `ibis check` without `--online` doesn't look for this.
 
 A link check reports whether a public link is alive, redirected, dead, or
-could not be checked. With `--json`, a Wayback result provides `data.snapshot_url` and `data.snapshot_date` when it has a
-snapshot. With Wayback on, a link check also looks up a snapshot for each
-dead link. Save asks Wayback to make a public snapshot only if the check
-finds none.
+could not be checked. With Wayback on, a link check also looks up a snapshot for each
+dead link.
 
 What these checks find is kept for a while beside the settings: search
 results then carry `updates` for a work Crossref lists as retracted or
@@ -1879,23 +1903,6 @@ hand, and one whose style doesn't print the page last are only listed. Files the
 manuscript includes are not reviewed. Keep the copy beside the original, as its
 links to other files stay as they are. In the Ibis window, check the document
 and choose **Review Moved Pages…**.
-
-### Check a quotation against a free copy
-
-With online actions and Unpaywall enabled and your email set, read a quotation
-of up to 1,024 characters from standard input. The first command shows what
-would be sent. Replace TOKEN with the value from that preview to proceed.
-
-```sh
-ibis check --free-copy 10.5555/invented.1 < quotation.txt
-ibis check --free-copy 10.5555/invented.1 --confirm-free-copy TOKEN < quotation.txt
-```
-
-The preview is specific to the DOI, email address and quotation. Only the DOI
-and email go to Unpaywall. Ibis fetches an available PDF from its host,
-checks the quotation locally and discards the file. Compare page numbers
-with your edition. A partial match is inconclusive. The preview and a match
-exit with 0. A missing, ambiguous or unchecked quotation exits with 1.
 
 ### Checking papers cited in code
 

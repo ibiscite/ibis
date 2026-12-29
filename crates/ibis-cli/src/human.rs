@@ -290,7 +290,6 @@ fn summary_reply(
         | Reply::Undone(_)
         | Reply::Retractions(_)
         | Reply::Links(_)
-        | Reply::Archive(_)
         | Reply::Verify(_)
         | Reply::PdfIndex(_)
         | Reply::ImportPreflight(_)

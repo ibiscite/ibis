@@ -58,22 +58,8 @@ pub(crate) enum Target {
     PageReview {
         path: String,
     },
-    /// The review of those pages on screen, whose ticked corrections can be saved.
-    PageCorrections {
-        path: String,
-    },
-    /// The words stay behind an opaque offer. Only an answered preview can go online.
-    FreeQuote {
-        path: String,
-        doi: String,
-        quote: String,
-        confirm: Option<Fingerprint>,
-    },
     BackToCheck {
         path: String,
-    },
-    Archive {
-        url: String,
     },
     /// Run an ability on the document a report is about. Its form can be answered once it was `shown`.
     Ability {
@@ -175,10 +161,7 @@ impl Target {
             Self::ZoteroCollection { .. }
             | Self::CompareSet { .. }
             | Self::PageReview { .. }
-            | Self::PageCorrections { .. }
-            | Self::FreeQuote { .. }
             | Self::BackToCheck { .. }
-            | Self::Archive { .. }
             | Self::Ability { .. }
             | Self::Carry { .. }
             | Self::ChooseMark(_)
@@ -251,6 +234,7 @@ impl Target {
 }
 
 pub(super) struct Offers {
+    pub pages: super::card::Pages,
     pub checked: Option<super::shown::Checked>,
     pub revision: u64,
     /// By number.
@@ -303,6 +287,7 @@ impl Memory {
             .map(|(number, target)| words.action(HomeOffer { revision, number }, target))
             .collect();
         self.overview = Some(Offers {
+            pages: Default::default(),
             revision,
             targets,
             saves: None,

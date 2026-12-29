@@ -2091,6 +2091,7 @@
       "--help Help -h"
     ],
     "ibis word steps": [
+      "--mac-writer SetTrue default=false",
       "--file <PATH> Append",
       "--zotero-group <GROUP_ID> Append",
       "--source <NAME[=LIBRARY]> Append",

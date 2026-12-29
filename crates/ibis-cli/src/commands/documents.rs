@@ -88,9 +88,33 @@ pub(super) fn project<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
 
 pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
     let flag = flags(method);
+    let quotation = ibis_engine::abilities::for_quotation();
+    let examples = quotation.map_or(String::new(), |ability| {
+        format!("ibis check --{} 10.5555/invented.1 < quotation.txt\n  ", ability.id)
+    });
+    let alternatives = ["library", "item"].into_iter().chain(quotation.map(|a| a.id));
+    let reply_conflicts = ["online", "set", "quotes"]
+        .into_iter()
+        .chain(quotation.map(|a| a.id))
+        .chain(["item", "library"]);
+    let optional = quotation.into_iter().flat_map(|ability| {
+        let confirm = format!("confirm-{}", ability.id);
+        [
+            Arg::new(ability.id)
+                .long(ability.id)
+                .value_name("DOI")
+                .conflicts_with_all(["document", "online", "quotes", "set", "item", "library"])
+                .help(ability.docs),
+            Arg::new(confirm.clone())
+                .long(confirm)
+                .value_name("TOKEN")
+                .requires(ability.id)
+                .help(ability.after_help.unwrap_or_default()),
+        ]
+    });
     subcommand
     .about("Check a manuscript's citations before it builds or is shared, or a library online")
-    .after_help(
+    .after_help(format!(
         "Each problem is named at its line and column: keys no library holds or holds twice,\n\
          damaged citations and, with --set, keys the reference set lacks and records that changed\n\
          since it was written. Exit 0 means no problems in the markers read. Exit 1 means findings.\n\n\
@@ -107,28 +131,23 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
          ibis check thesis.md --file library.bib\n  \
          ibis check model.py --file library.bib\n  \
          ibis check thesis.tex --set references.json --quotes --json\n  \
-         ibis check --free-copy 10.5555/invented.1 < quotation.txt\n  \
-         ibis check --online retractions --item 10.5555/invented.1\n  \
+         {examples}ibis check --online retractions --item 10.5555/invented.1\n  \
          ibis check --online identifiers --library --file refs.bib",
-    )
+    ))
     .arg(
         Arg::new("document")
             .value_name("MANUSCRIPT")
-            .required_unless_present_any(["library", "item", "free-copy"])
+            .required_unless_present_any(alternatives)
             .value_parser(clap::value_parser!(PathBuf))
             .help("A Markdown, Quarto, R Markdown, LaTeX, Typst, Word, OpenDocument, Python or Rust file, or plain text with --reply. Ibis never changes it."),
     )
     .arg(Arg::new("reply").long("reply").value_name("REPLY")
-        .value_parser(clap::value_parser!(PathBuf)).conflicts_with_all(["online", "set", "quotes", "free-copy", "item", "library"])
+        .value_parser(clap::value_parser!(PathBuf)).conflicts_with_all(reply_conflicts)
         .help("Compare double-quoted sentences and line references in a reviewer reply with the manuscript. Both must be local UTF-8 text or Markdown files. Skips citation checks."))
     .arg(flag("set", "SET_FILE").conflicts_with("online").value_parser(clap::value_parser!(PathBuf)))
     .arg(flag("citation", "KEY").requires("set"))
     .arg(flag("quotes", "").conflicts_with("online"))
-    .arg(Arg::new("free-copy").long("free-copy").value_name("DOI")
-        .conflicts_with_all(["document", "online", "quotes", "set", "item", "library"])
-        .help("Preview checking one quotation from stdin (up to 1,024 characters) against a free PDF"))
-    .arg(Arg::new("confirm-free-copy").long("confirm-free-copy").value_name("TOKEN").requires("free-copy")
-        .help("Send the previewed DOI and email to Unpaywall, then check the same quotation locally"))
+    .args(optional)
     .arg(
         Arg::new("online")
             .long("online")
@@ -143,15 +162,15 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
 }
 
 /// Keep stdin out of both the shared daemon's requests and the process arguments.
-pub(crate) fn free_copy(
+pub(crate) fn check_quotation(
     engine: &Engine,
+    id: &str,
     doi: &str,
     args: &ArgMatches,
     input: &mut impl BufRead,
 ) -> Result<Execution, Failure> {
-    use ibis_engine::online::FreeCopyOutcome;
     // Allow four UTF-8 bytes per character and a trailing CRLF.
-    const MAX_BYTES: usize = ibis_engine::online::MAX_FREE_QUOTE_CHARS * 4 + 2;
+    const MAX_BYTES: usize = ibis_engine::abilities::MAX_QUOTATION_CHARS * 4 + 2;
     let mut quote = String::new();
     let size = input
         .take(MAX_BYTES as u64 + 1)
@@ -160,26 +179,14 @@ pub(crate) fn free_copy(
     if size > MAX_BYTES {
         return Err(EngineError::new(ErrorCode::BadInput).into());
     }
-    let answer = engine.check_free_copy(
-        doi,
+    let (data, text, found) = engine.check_quotation(
         quote.trim(),
-        args.get_one::<String>("confirm-free-copy").map(String::as_str),
-        None,
+        doi,
+        args.get_one::<String>(&format!("confirm-{id}")).map(String::as_str),
         &Cancellation::default(),
     )?;
-    let mut text = answer.message.clone();
-    if let Some(options) = &answer.other_copies {
-        options.append_to(&mut text);
-    }
-    if let FreeCopyOutcome::Preview { confirm } = &answer.outcome {
-        text.push('\n');
-        text.push_str(&cli("cli-free-copy-confirm", &[("token", confirm.as_str())]));
-    }
-    let mut result = success(json!(answer), Some(text));
-    result.exit_code = ExitCode::from_check(matches!(
-        answer.outcome,
-        FreeCopyOutcome::Preview { .. } | FreeCopyOutcome::Found { .. }
-    ));
+    let mut result = success(data, Some(text));
+    result.exit_code = ExitCode::from_check(!found);
     Ok(Execution::Result(local(result), None))
 }
 

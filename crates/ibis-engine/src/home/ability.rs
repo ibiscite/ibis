@@ -71,7 +71,7 @@ impl Work {
         request: AbilityRequest,
         shown: Option<Fingerprint>,
     ) -> Result<HomeResult, String> {
-        if !request.answers.is_empty() {
+        if request.url.is_some() || shown.is_some() || !request.answers.is_empty() {
             self.phase(&format!("{}-running", request.id))?;
         }
         let ran = self
@@ -79,6 +79,10 @@ impl Work {
             .run_ability(&request, self.words.0, Origin::Window(shown), &self.cancel);
         match ran.map_err(|error| self.words.error(error))?.value {
             Answer::Ask { wrong, form, .. } => self.form(request, wrong, form),
+            Answer::Open { uri, text, .. } => uri
+                .filter(|url| crate::actions::home::web_link(url))
+                .map(|uri| HomeResult::Open { uri })
+                .ok_or(text),
             Answer::Report(found) => self.found(request, found),
             Answer::Rows(_) | Answer::Change(_) => Err(self.words.get("home-report-changed")),
         }
@@ -90,7 +94,10 @@ impl Work {
         let said = |name: &str| self.words.get(&format!("{}-{name}", ability.id));
         let answers = std::mem::take(&mut request.answers);
         let mut report = document::plain_report(form.message.unwrap_or_else(|| said("ask")), Vec::new());
-        let shown = Some(abilities::fingerprint(&form.citations).map_err(|error| self.words.error(error))?);
+        let shown = Some(match form.shown {
+            Some(shown) => shown,
+            None => abilities::fingerprint(&form.citations).map_err(|error| self.words.error(error))?,
+        });
         report.citations = form
             .citations
             .into_iter()
@@ -131,16 +138,26 @@ impl Work {
             text: finding.text,
             place: None,
             location: None,
-            action: finding.opens.map(|url| self.action(Target::OpenLink { url })),
+            action: finding
+                .opens
+                .filter(|url| crate::actions::home::web_link(url))
+                .map(|url| self.action(Target::OpenLink { url })),
         });
-        // With the message, so every window shows what was left out.
-        let message: Vec<_> = std::iter::once(found.summary).chain(found.notes).collect();
-        let mut report = document::plain_report(message.join(" "), findings.collect());
         let path = document_path(&request);
-        request.answers.clear();
-        report
-            .actions
-            .push(self.action(Target::Ability { request, shown: None }));
+        let mut report = document::plain_report(found.summary, findings.collect());
+        if request.quotation.is_some() {
+            report.note = (!found.notes.is_empty()).then(|| found.notes.join(" "));
+        } else {
+            // With the message, so every window shows what was left out.
+            report.message = std::iter::once(report.message)
+                .chain(found.notes)
+                .collect::<Vec<_>>()
+                .join(" ");
+            request.answers.clear();
+            report
+                .actions
+                .push(self.action(Target::Ability { request, shown: None }));
+        }
         report.actions.push(self.action(Target::BackToCheck { path }));
         Ok(HomeResult::Report { report })
     }
@@ -166,7 +183,7 @@ impl Work {
 
     pub(super) fn answer_ability(&self, mut held: Proposed, act: &CardAct) -> Result<HomeResult, String> {
         match act {
-            CardAct::Tick { row } => {
+            CardAct::Set { row, on: true } => {
                 let project = row.parse().ok().and_then(|row: usize| held.projects.get(row));
                 held.request.project = Some(project.ok_or_else(|| self.card_ended())?.clone());
                 // The yes was for the other one.

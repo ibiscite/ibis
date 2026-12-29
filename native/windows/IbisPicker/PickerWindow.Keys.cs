@@ -80,14 +80,14 @@ public sealed partial class PickerWindow
             SendFilter();
             if (pressed == "Return")
             {
-                if (!repeat && !filterWaiting && menu.Marked is { } choice &&
+                if (!repeat && !filterWaiting && menu.Marked is { } choice && Named(choice) is { Off: null } &&
                     MenuList.SelectedItem is ListViewItem { Tag: string selected } && selected == choice)
                     PressButton(choice);
                 return true;
             }
             if (pressed is "Up" or "Down" or "PageUp" or "PageDown")
             {
-                string[] ids = menu.Groups.SelectMany(group => group.Buttons).ToArray();
+                string[] ids = menu.Groups.SelectMany(group => group.Buttons).Where(id => Named(id) is { Off: null }).ToArray();
                 int at = Array.IndexOf(ids, menu.Marked);
                 int step = pressed is "PageUp" or "PageDown" ? (int)PageRows : 1;
                 if (pressed is "Up" or "PageUp") step = -step;
@@ -96,7 +96,7 @@ public sealed partial class PickerWindow
                 return true;
             }
         }
-        if (shown.Buttons.FirstOrDefault(button => PickerKeys.Has(button.Keys, pressed)) is { } match)
+        if (shown.Buttons.FirstOrDefault(button => button.Off is null && PickerKeys.Has(button.Keys, pressed)) is { } match)
         {
             if (!repeat || match.Repeats)
                 PressButton(match.Id);
@@ -250,13 +250,12 @@ public sealed partial class PickerWindow
     /// Shows a local file selected in File Explorer.
     internal static bool Reveal(string uri)
     {
-        var target = new Uri(uri);
-        if (!target.IsFile)
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var target) || !target.IsFile || !File.Exists(target.LocalPath))
             return false;
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{target.LocalPath}\""));
-            return true;
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{target.LocalPath}\""));
+            return process is not null;
         }
         catch (System.ComponentModel.Win32Exception)
         {

@@ -4,6 +4,7 @@ import SwiftUI
 struct HomeCardSheet: View {
     @ObservedObject var store: HomeStore
     let card: HomeCard
+    var inline = false
     @FocusState private var focused: String?
     /// The row that had the keyboard before the card was busy.
     @State private var left: String?
@@ -14,16 +15,28 @@ struct HomeCardSheet: View {
     private func answer(_ act: CardAct) {
         left = focused
         if case .press = act { pressed = true }
-        store.answer(act, typed: typed, revision: card.revision)
+        if inline {
+            store.run(.card(act: act, revision: card.revision, typed: typed.map { CardTyped(row: $0.key, text: $0.value) }), in: .thisDocument)
+        } else {
+            store.answer(act, typed: typed, revision: card.revision)
+        }
     }
 
     private func button(_ role: CardRole) -> CardButton? { card.buttons.first { $0.role == role } }
 
     private func press(_ button: CardButton) {
-        guard let extensions = button.extensions, !extensions.isEmpty else { return answer(.press(button: button.role, file: nil)) }
-        store.chooseFile(extensions: extensions) {
-            if store.card?.revision == card.revision { answer(.press(button: button.role, file: $0)) }
+        switch button.ask {
+        case let .open(extensions):
+            store.chooseFile(extensions: extensions) { answer(.press(button: button.role, file: $0)) }
+        case let .save(file, _):
+            store.chooseSaveDestination(name: file.basename, ext: file.extension) { answer(.press(button: button.role, file: $0.path)) }
+        case nil: answer(.press(button: button.role, file: nil))
         }
+    }
+
+    private func help(_ button: CardButton) -> String {
+        if case let .save(_, help) = button.ask { return help }
+        return ""
     }
 
     private func draw(_ row: CardRow) -> some View {
@@ -33,11 +46,18 @@ struct HomeCardSheet: View {
                     Text(heading).font(.headline).accessibilityAddTraits(.isHeader)
                 }
                 if let tick = row.tick {
-                    Toggle(isOn: Binding(get: { tick.on }, set: { _ in
+                    Toggle(isOn: Binding(get: { tick.on }, set: { on in
                         focused = row.id
-                        answer(.tick(row: row.id))
+                        answer(.set(on: on, row: row.id))
                     })) {
-                        Text(row.title ?? "").fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading) {
+                            Text(row.title ?? "").fixedSize(horizontal: false, vertical: true)
+                            if let line = row.line {
+                                Text("− " + line.before).font(.callout.monospaced()).foregroundStyle(.secondary)
+                                Text("+ " + line.after).font(.callout.monospaced())
+                                ForEach(row.details ?? [], id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
                     }
                     .toggleStyle(.checkbox)
                     .modifier(TakesFocus(focused: $focused, id: row.input == nil ? row.id : nil))
@@ -45,8 +65,10 @@ struct HomeCardSheet: View {
                 } else if let title = row.title {
                     Text(title).textSelection(.enabled)
                 }
-                ForEach((row.details ?? []).indices, id: \.self) { index in
-                    Text(row.details?[index] ?? "").foregroundStyle(.secondary).textSelection(.enabled)
+                if row.line == nil {
+                    ForEach((row.details ?? []).indices, id: \.self) { index in
+                        Text(row.details?[index] ?? "").foregroundStyle(.secondary).textSelection(.enabled)
+                    }
                 }
             }
             .accessibilityElement(children: row.tick == nil ? .combine : .contain)
@@ -76,6 +98,27 @@ struct HomeCardSheet: View {
     }
 
     var body: some View {
+        if inline {
+            Section(card.heading) {
+                ForEach(card.rows, id: \.id) { draw($0) }
+                ForEach(card.buttons, id: \.role) { button in
+                    Button(button.label) { press(button) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!button.enabled)
+                        .accessibilityHint(help(button))
+                        .help(help(button))
+                }
+            }
+            .disabled(store.busy)
+            .onChange(of: store.busy) { _, busy in
+                if !busy { focused = left }
+            }
+        } else {
+            sheet
+        }
+    }
+
+    private var sheet: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
             Text(card.heading).font(.headline).textSelection(.enabled)
             if let message = store.messages[.library] ?? card.message {

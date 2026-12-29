@@ -49,7 +49,6 @@ const COMMANDS: &[(&str, &str)] = &[
     ("verify", "verify-citations check-copied-citation"),
     ("carry", "document:answered"),
     ("format", "document:finish-document"),
-    ("correct-pages", "document:save-corrections"),
     ("reference-set", "document:save-revision"),
     (
         "pack",
@@ -143,7 +142,10 @@ fn every_window_action_has_a_command_or_is_written_down() {
         assert!(listed, "docs/cli.md lists no command `ibis {command}`");
     }
     for ability in ibis_engine::abilities::ALL {
-        let listed = guide.contains(&format!("**`ibis {}`**", ability.id));
+        let listed = match ability.mode {
+            Some(mode) => guide.contains(&format!("#### About `ibis {mode}`")),
+            None => guide.contains(&format!("**`ibis {}`**", ability.id)),
+        };
         assert!(listed, "docs/cli.md lists no command `ibis {}`", ability.id);
     }
     let mut left: BTreeMap<String, usize> = BTreeMap::new();

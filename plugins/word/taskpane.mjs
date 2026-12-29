@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { bibliographyEditor, engineCall, leftToSettle, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, typedWords, typedReview, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { afterRepair, zoomPage, excelSelection, sameItem, NothingAdded, citationValues, copyText, reviewCitations, watchQuery, paneRequest, resultKey, pickerSession as engineSession } from "./session.mjs";
+import { afterRepair, zoomPage, excelSelection, sameItem, NothingAdded, citationValues, copyText, reviewCitations, watchQuery, paneRequest, sceneKey, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -309,7 +309,7 @@ export function mountPane(page, office, word, host, platform) {
     }
   }, { capture: true });
   style.addEventListener("keydown", (event) => {
-    if (resultKey(event) === "choose") event.preventDefault();
+    if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) event.preventDefault();
   });
   const tablist = get("tabs");
   const views = get("views");
@@ -461,17 +461,19 @@ export function mountPane(page, office, word, host, platform) {
     term.setAttribute("size", "small");
     term.setAttribute("aria-label", words.locator);
     const list = element("fluent-listbox");
-    for (const [value, label] of Object.entries(words.terms)) {
+    const choices = entries => list.replaceChildren(...entries.map(([value, label]) => {
       const option = element("fluent-option", null, label);
       option.setAttribute("value", value);
-      list.append(option);
-    }
+      return option;
+    }));
+    choices(servedTerms);
     term.append(list);
     const value = element("fluent-text-input", "locator-value");
     value.setAttribute("control-size", "small");
     value.setAttribute("autocomplete", "off");
     box.append(term, value);
-    const set = (locator) => {
+    const set = (locator, locators) => {
+      if (locators) choices(locators.map(item => [item.term, item.name]));
       const chosen = locator?.term in words.terms ? locator.term : "page";
       for (const option of term.querySelectorAll("fluent-option")) option.selected = option.value === chosen;
       value.value = locator?.value ?? "";
@@ -498,6 +500,11 @@ export function mountPane(page, office, word, host, platform) {
     const byline = [added && words.picker["in-citation"], row.bylines[0] ?? row.full_byline, note].filter(Boolean).join(" · ");
     const reasons = row.match_reasons.join(" · ");
     const text = element("span", "row-copy");
+    if (row.sentence) {
+      const match = element("span", "row-line", row.sentence.place + " ");
+      for (const part of row.sentence.words) match.append(element(part.found ? "mark" : "span", null, part.text));
+      text.append(match);
+    }
     text.append(element("span", "row-title", row.title || words.untitled));
     if (byline || reasons) {
       const line = element("span", "row-line");
@@ -526,11 +533,31 @@ export function mountPane(page, office, word, host, platform) {
 
   // The picker's search, rows and keys over one engine session. The Cite
   // view and Swap's search for a replacement draw the same rows.
-  function pickerView(session, box, list, empty, {choose, chooseLabel, shown, write, written}) {
+  function pickerView(session, box, list, empty, {choose, chooseLabel, close, shown, write, written}) {
     const input = box.control;
     const clear = box.querySelector("fluent-button");
-    let scene, pendingInput;
-    const filter = element("input", "picker-filter");
+    let scene, pendingInput, catalog, pendingSpeech, menuTitle;
+    const context = element("div", "picker-notes");
+    const notice = element("div", "picker-notes");
+    const speech = element("div", "picker-speech");
+    speech.setAttribute("role", "status");
+    list.before(speech, notice, context);
+    function announce(change) {
+      if (!change) return;
+      const speak = lines => speech.replaceChildren(lines.filter(Boolean).join(" "));
+      const {citation, notice, hint, results} = change;
+      if (citation.length || notice || hint) speak([...citation, notice, hint]);
+      if (!results) return;
+      const keep = results.keep_count && pendingSpeech?.query === input.value;
+      const count = keep ? pendingSpeech.count : results.count;
+      const delay = keep ? Math.max(0, pendingSpeech.until - performance.now()) : results.delay_ms;
+      clearTimeout(pendingSpeech?.timer);
+      pendingSpeech = {query:input.value, count, until:performance.now()+delay, timer:setTimeout(() => {
+        if (pendingSpeech.query === input.value && (count || results.selection)) speak([count, results.selection]);
+        pendingSpeech = undefined;
+      }, delay)};
+    }
+    const filter = element("input", "query");
     filter.type = "search";
     filter.hidden = true;
 
@@ -542,7 +569,10 @@ export function mountPane(page, office, word, host, platform) {
       if (!["Enter", "Escape", "ArrowDown", "ArrowUp"].includes(event.key)) return;
       event.preventDefault();
       if (event.repeat || (event.key !== "Escape" && scene.panel.filter !== filter.value)) return;
-      if (event.key === "Enter") return void click(scene.panel.marked);
+      if (event.key === "Enter") {
+        if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) void click(scene.panel.marked);
+        return;
+      }
       if (event.key === "Escape") return void click("escape");
       const enabled = scene.panel.groups.flatMap(group => group.buttons)
         .filter(id => scene.buttons.some(b => b.id === id && !b.off));
@@ -553,23 +583,40 @@ export function mountPane(page, office, word, host, platform) {
     const press = (what, drawn = scene) => session.press(drawn, what).catch(showError);
     const click = (id, on, drawn = scene) => {
       if (id !== "escape" && drawn?.panel?.panel === "menu" && drawn.panel.filter !== filter.value) return;
-      if (!id || busy) return;
+      if (!id || busy || !drawn?.buttons.some(b => b.id === id && !b.off)) return;
       const what = {touch:"button", id, on};
       if (["cite", "cite-row", "again", "add"].includes(id)) {
         const trigger = choose ? box : id === "add" ? addButton : insert;
         return perform(trigger, async () => {
-          const next = choose ? await session.act(drawn, what) : await citePress(drawn, what);
+          const next = await session.act(drawn, what);
           if (next?.says[0]?.outside) showError(Error(next.says[0].outside));
         }, () => input);
       }
       return press(what, drawn);
     };
+    function control(drawn, id, on, label) {
+      const spec = drawn.buttons.find(b => b.id === id);
+      if (!spec) return [];
+      const node = button(id === drawn.main ? "primary" : "subtle", label ?? spec.label, event => {
+        event.stopPropagation();
+        void click(id, on, drawn);
+      });
+      node.type = "button";
+      node.dataset.action = id;
+      node.disabled = !!spec.off;
+      node.title = [spec.off ?? spec.description ?? spec.label,
+        ...spec.keys.map(k => [...k.modifiers, k.key].join("+"))].join(" · ");
+      if (spec.checked != null) node.setAttribute("aria-pressed", String(spec.checked));
+      return [node];
+    }
     function draw(next) {
       scene = next;
       const menu = scene.panel?.panel === "menu";
-      if (menu && filter.hidden) {
+      box.hidden = menu;
+      if (menu && (filter.hidden || menuTitle !== scene.panel.title)) {
+        menuTitle = scene.panel.title;
         box.after(filter);
-        filter.value = "";
+        filter.value = scene.panel.filter;
         filter.hidden = false;
         filter.setAttribute("aria-label", scene.panel.title);
         filter.placeholder = scene.panel.title;
@@ -583,11 +630,80 @@ export function mountPane(page, office, word, host, platform) {
         void session.type(pendingInput).catch(showError);
         pendingInput = undefined;
       }
+      box.setAttribute("placeholder", scene.field.prompt);
+      list.setAttribute("aria-busy", String(scene.searching));
+      context.replaceChildren();
+      const line = text => { if (text) context.append(element("div", "row-meta", text)); };
+      const actions = ids => context.append(...ids.flatMap(id => control(next,id)));
+      const say = scene.says[0];
+      // The pane server accepts the receipt's button presses, but
+      // excludes pause-notice from the touches it forwards.
+      const active = notice.contains(page.activeElement) && page.activeElement.dataset.action;
+      notice.replaceChildren();
+      if (say) {
+        notice.append(element("div", null, say.text), ...[...say.buttons, say.close].flatMap(id => control(next,id)));
+        if (active) [...notice.children].find(n => n.dataset.action === active)?.focus();
+      }
+      announce(scene.announcement);
+      if (scene.panel) {
+        const panel = scene.panel;
+        line(panel.title);
+        line(panel.about);
+        if (menu) {
+          for (const group of panel.groups) {
+            line(group.label);
+            actions(group.buttons);
+          }
+          const selected = [...context.children].find(n => n.dataset.action === panel.marked);
+          selected?.scrollIntoView({block:"nearest"});
+          const sample = panel.preview?.sample;
+          const citation = panel.preview?.citation?.text;
+          if (sample && citation) {
+            line(sample.before + (sample.note_mark ?? citation) + sample.after);
+            if (sample.note_mark) line(sample.note_mark + " " + citation);
+            line(sample.heading);
+          } else line(citation);
+          line(panel.preview?.entry?.text);
+        } else if (panel.panel === "ask") {
+          panel.text.forEach(line);
+          line(panel.changes?.summary);
+          for (const text of [panel.sends, panel.changes?.diff])
+            if (text) context.append(element("pre", null, text));
+          actions(panel.buttons);
+        } else if (panel.panel === "paper") {
+          const paper = panel.paper;
+          [paper.heading,...paper.publication,paper.citation?.text,paper.entry?.text,paper.note,...paper.history??[]].forEach(line);
+          actions(panel.buttons);
+        }
+        actions([panel.close ?? "escape"]);
+        if (panel.close && panel.close !== "escape") actions(["escape"]);
+      } else {
+        if (scene.searching || catalog.libraries.some(l => l.condition === "loading")) context.append(element("progress"));
+        line(scene.hint);
+        actions(scene.search_tools);
+        for (const chip of scene.filters) context.append(...control(next,chip.button,undefined,chip.label));
+        if (scene.clue) {
+          line(scene.clue.title);
+          line(scene.clue.detail);
+          actions(scene.clue.buttons);
+        }
+        line(scene.count);
+        if (choose) actions(scene.footer);
+      }
       const references = scene.citation?.references ?? [];
       let index = 0;
       list.replaceChildren(...scene.sections.map(section => {
         const group = page.createDocumentFragment();
-        group.append(element("div","section-heading",words.picker[section.kind] ?? ""));
+        if (section.word) {
+          const word = button("subtle", section.word, () => {
+            box.value = section.word;
+            search();
+            input.focus();
+          });
+          group.append(word, section.more ?? "");
+        } else if (section.heading) {
+          group.append(element("div","section-heading",section.title ?? words.picker[section.kind]));
+        }
         for (const row of section.rows) {
           const at = index++;
           const node = element("fluent-option","choice");
@@ -598,7 +714,9 @@ export function mountPane(page, office, word, host, platform) {
           node.addEventListener("mousedown",event => event.preventDefault());
           node.addEventListener("click",event => {
             event.stopPropagation();
-            if (!busy && event.detail < 2) void press({touch:"row",row:at},next);
+            if (busy || event.detail > 1) return;
+            if ((event.ctrlKey || event.metaKey) && place?.toggle) void click(place.toggle,spot,next);
+            else void press({touch:"row",row:at},next);
           });
           if (choose && node.selected && next.main) {
             const accept = button("subtle",chooseLabel,event=>{
@@ -608,21 +726,40 @@ export function mountPane(page, office, word, host, platform) {
             node.append(accept);
           }
           const place = scene.row_menus.find(p => p.rows.includes(at));
-          if (place?.activate) node.ondblclick = () => click(place.activate,{at:"row",row:at},next);
+          const spot = {at:"row", row:at};
+          if (!choose && place?.inline.length) {
+            const actions = element("span", "row-actions");
+            actions.append(...place.inline.flatMap(id => control(next,id,spot)));
+            node.append(actions);
+          }
+          if (place?.activate) node.ondblclick = event => {
+            if (!(event.ctrlKey || event.metaKey) && !event.target.closest("fluent-button"))
+              void click(place.activate,spot,next);
+          };
           group.append(node);
         }
         return group;
       }));
-      list.hidden = menu || !index;
-      input.setAttribute("aria-expanded", String(Boolean(index)));
+      list.hidden = !!scene.panel || !index;
+      input.setAttribute("aria-expanded", String(!list.hidden));
       input.removeAttribute("aria-activedescendant");
       if (scene.marked != null) input.setAttribute("aria-activedescendant",list.id+"-"+scene.marked);
-      empty.textContent = scene.empty?.title ?? "";
-      empty.hidden = !empty.textContent;
-      shown?.(scene,rows()[scene.marked]);
+      empty.hidden = !!scene.panel || !scene.empty;
+      if (!empty.hidden) {
+        const {title,detail,buttons} = scene.empty;
+        empty.replaceChildren(element("span","empty-title",title));
+        if (detail) empty.append(element("span","empty-detail",detail));
+        empty.append(...buttons.flatMap(id => control(next,id)));
+      }
+      shown?.(scene,rows()[scene.marked], catalog);
     }
     session.watch({
-      draw, write, written, failed:showError,
+      draw, write, written, query: () => input.value, close, failed:showError,
+      opened: result => {
+        catalog = result;
+        if (scene?.opening === catalog.revision && !scene.searching && !catalog.libraries.some(l => l.condition === "loading"))
+          context.querySelector("progress")?.remove();
+      },
       assign: set => {
         if (composing() || pendingInput !== undefined) return;
         box.value = set.text;
@@ -630,8 +767,11 @@ export function mountPane(page, office, word, host, platform) {
         if (set.selected) input.select();
       },
       choose: works => {
+        if (!list.isConnected) return false;
         const row=rows().find(r=>sameItem(r.id,works[0]?.item) && r.cite===works[0].cite);
-        if (row && works.length===1) choose?.(row);
+        if (!row || !choose || works.length !== 1) return false;
+        choose(row);
+        return true;
       },
     });
     const search = () => {
@@ -644,20 +784,20 @@ export function mountPane(page, office, word, host, platform) {
     clear.onclick=()=>{box.value="";search();input.focus();};
     input.addEventListener("keydown", event => {
       if (busy || !scene || composing() || event.isComposing || event.keyCode===229) return;
-      if (["ArrowDown","ArrowUp"].includes(event.key)) {
-        event.preventDefault();
-        void press({touch:"move",steps:event.key==="ArrowDown"?1:-1});
-        return;
+      const plain = !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
+      const spec = sceneKey(event, scene.buttons);
+      if (event.key === "Enter" || spec) event.preventDefault();
+      if (spec) {
+        if (!(choose && spec.id === "add")) void click(spec.id);
+      } else if (plain && !scene.panel) {
+        const steps = {ArrowDown:1, ArrowUp:-1, PageDown:10, PageUp:-10}[event.key];
+        if (steps || (event.key === "Backspace" && !input.value)) {
+          event.preventDefault();
+          if (steps || !event.repeat) void press(steps ? {touch:"move",steps} : {touch:"backspace"});
+        }
       }
-      if (!["Enter","Escape"].includes(event.key)) return;
-      event.preventDefault();
-      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-      const key = event.key === "Enter" ? "Return" : "Escape";
-      const button = scene.buttons.find(b => !b.off && b.keys.some(k => k.key===key && k.modifiers.length===Number(event.shiftKey)
-        && (!event.shiftKey || k.modifiers.includes("shift"))));
-      if (button && !(choose && event.shiftKey)) void click(button.id);
     });
-    return {state:()=>scene, highlighted:()=>rows()[scene?.marked],click,press};
+    return {state:()=>scene, highlighted:()=>rows()[scene?.marked],click,press,control};
   }
 
   function report({ written, kept, listKept, stale, unresolved, outdated, damaged, warning, styleBack }) {
@@ -787,9 +927,8 @@ export function mountPane(page, office, word, host, platform) {
   // A citation can hold several references, each with its own page, text
   // around it and author shown or omitted, as in Zotero's citation dialog.
   const addButton = get("add");
-  const more = get("more");
   const options = get("options");
-  const omitAuthor = get("omit-author");
+  const form = get("citation-form");
   addButton.title = words.addTip("Shift");
   get("start-keys").replaceChildren(
     ...parts("startInsert", { key: element("kbd", null, "Enter") }), page.createElement("br"),
@@ -828,93 +967,108 @@ export function mountPane(page, office, word, host, platform) {
     get("cited").hidden = !works.length;
     referenceList.hidden = !textOnly || !works.length;
   }
-  // An untouched Fluent input has no value yet.
-  const typed = (id) => (get(id).value ?? "").trim();
   const citeLocator = locatorControl(null);
   get("locator").append(citeLocator.box);
-  // What the options panel sets for the reference it adds, over what the search read from the query.
+  // Only Details owns a page edit. It names one occurrence, even for repeated papers.
   function chosenDetails() {
     const locator = citeLocator.read();
-    const prefix = typed("prefix");
-    const suffix = typed("suffix");
-    const details = {
-      ...(locator ? { locator } : {}),
-      ...(prefix ? { prefix } : {}),
-      ...(suffix ? { suffix } : {}),
-      ...(omitAuthor.checked ? { form: "year-only" } : {}),
-    };
-    return Object.keys(details).length ? details : null;
+    return {locator, prefix:get("prefix").value, suffix:get("suffix").value, form:form.value || undefined};
   }
   // The engine's citation: what Return cites, and the references added to it.
   const preview = get("preview");
   const notes = get("picker-notes");
-  let edited, editedLocator, styleOpening;
-  function showCitation(scene, highlighted) {
-    const refs = scene.citation?.references ?? [];
-    get("basket-items").replaceChildren(...refs.flatMap((ref,reference) => {
-      if (!ref.added) return [];
-      const item=element("li","basket-item");
-      const spot={at:"reference",reference};
-      const edit=button("subtle", [ref.label,ref.note].filter(Boolean).join(" · "),()=>library.click("details",spot,scene));
-      const remove=button("subtle",words.remove(ref.label),()=>library.click("remove",spot,scene));
-      item.append(edit,remove);
-      return [item];
-    }));
-    get("basket").hidden=!refs.some(ref=>ref.added);
-    preview.textContent=scene.citation?.text ?? "";
-    preview.hidden=!preview.textContent;
-    notes.replaceChildren(...scene.says.map(say=>{
-      const line=element("div",null,say.text);
-      for(const id of say.buttons){
-        const b=scene.buttons.find(b=>b.id===id);
-        if(b)line.append(button("subtle",b.label,()=>library.click(id,undefined,scene)));
+  let edited, styleOpening;
+  function styledRuns(runs) {
+    return runs.map(run => {
+      const span = element(run.script === "superscript" ? "sup" : run.script === "subscript" ? "sub" : "span", null, run.text);
+      if (run.italic) span.style.fontStyle = "italic";
+      if (run.bold) span.style.fontWeight = "bold";
+      if (run.underline) span.style.textDecoration = "underline";
+      if (run.small_caps) span.style.fontVariant = "small-caps";
+      return span;
+    });
+  }
+  function showCitation(scene, highlighted, catalog) {
+    get("cite").dataset.textSize = catalog.text_size;
+    const line = scene.citation;
+    const refs = line?.references ?? [];
+    const action = (id, on, label) => library.control(scene,id,on,label);
+    const focus = page.activeElement?.dataset?.reference;
+    const basket = get("basket-items");
+    basket.replaceChildren(...refs.map((ref,reference) => {
+      const item = element("li",ref.added ? "basket-item" : "typed-item");
+      const spot = {at:"reference",reference};
+      const label = [ref.label,ref.note,ref.problem].filter(Boolean).join(" · ");
+      const [title] = action("focus-reference",spot,label);
+      if (title) {
+        title.className = "row-copy";
+        title.title = label;
+        title.dataset.reference = ref.id;
+        if (ref.added) title.addEventListener("keydown", event => {
+          if (!["ArrowUp","ArrowDown"].includes(event.key)) return;
+          event.preventDefault();
+          void library.press({touch:"reorder",reference,steps:event.key==="ArrowUp"?-1:1},scene);
+        });
       }
-      return line;
+      item.append(title ?? label, ...ref.menu.flatMap(group => group.buttons.flatMap(id => action(id,spot))));
+      return item;
     }));
-    function action(id) {
-      const spec = scene.buttons.find(b => b.id === id);
-      if (!spec) return;
-      const control = button("subtle", spec.label, () => library.click(id, undefined, scene));
-      control.type = "button";
-      control.disabled = !!spec.off;
-      control.title = spec.off ?? spec.description ?? spec.label;
-      if (id === scene.panel?.marked) control.setAttribute("appearance", "primary");
-      notes.append(control);
+    if (focus) [...basket.querySelectorAll("[data-reference]")].find(n => n.dataset.reference === focus)?.focus();
+    get("basket").hidden = !refs.length || !!scene.panel;
+    preview.replaceChildren();
+    if (line?.replaces) preview.append(line.replaces," ");
+    const addPage = line?.add_page;
+    const [link] = addPage && !scene.panel ? action(addPage.button,undefined,addPage.label) : [];
+    if (link) {
+      link.setAttribute("aria-label", addPage.description);
+      preview.append(...styledRuns(addPage.before),link,...styledRuns(addPage.after));
+    } else if (line?.display?.nodes.every(n => !n.blocks.length)) {
+      preview.append(...line.display.nodes.flatMap(n => styledRuns(n.content)));
+    } else if (line?.text) preview.append(line.text);
+    preview.setAttribute("aria-busy", String(!!line?.writing));
+    preview.hidden = !preview.textContent;
+    notes.replaceChildren();
+    for (const text of [line?.count,line?.left_out]) if (text) notes.append(element("div",null,text));
+    if (!scene.panel) {
+      if (scene.format_button) notes.append(...action(scene.format_button,undefined,scene.format));
+      for (const id of scene.footer) if (id !== "add") notes.append(...action(id));
     }
-    if (scene.panel?.panel === "menu") {
-      for (const group of scene.panel.groups) {
-        if (group.label) notes.append(element("div", "section-heading", group.label));
-        group.buttons.forEach(action);
+    const panel = scene.panel;
+    const ref = panel?.panel === "details" ? refs[panel.reference] : null;
+    if (ref) {
+      notes.append(element("strong",null,ref.label));
+      if (edited !== ref.id) {
+        get("prefix").value = ref.details.prefix ?? "";
+        get("suffix").value = ref.details.suffix ?? "";
+        citeLocator.label(ref.label);
+        citeLocator.set(ref.details.locator ?? {term:ref.locator_kind,value:""}, panel.locators);
       }
-      action("escape");
-    } else if (!scene.panel) {
-      scene.footer.filter(id => id !== "add").forEach(action);
+      form.hidden = !panel.forms.length;
+      form.setAttribute("aria-label", ref.label);
+      form.replaceChildren(...panel.forms.map(value => {
+        const example = panel.examples?.forms.find(f => f.form === value);
+        const name = catalog.forms.find(f => f.form === value)?.name;
+        const option = element("option",null,[name,example?.example].filter(Boolean).join(" · "));
+        option.value = value;
+        option.disabled = !!example?.reason;
+        option.selected = value === ref.details.form;
+        return option;
+      }));
     }
+    options.hidden = get("locator").hidden = !ref;
+    if (ref && edited !== ref.id) citeLocator.value.focus();
+    if (edited && !ref) query.focus();
+    edited = ref?.id;
     notes.hidden = !notes.childElementCount;
-    const index=scene.panel?.panel==="details"?scene.panel.reference:null;
-    const ref=refs[index];
-    if(ref && edited!==ref.id) {
-      get("prefix").value=ref.details.prefix??"";
-      get("suffix").value=ref.details.suffix??"";
-      omitAuthor.checked=ref.details.form==="year-only";
-      citeLocator.label(ref.label);
-      citeLocator.set(ref.details.locator ?? {term:ref.locator_kind,value:""});
-    }
-    edited=ref?.id;
-    options.hidden=!ref;
-    const target = refs.at(-1);
-    const inline = !scene.panel && target && !target.added;
-    if (!ref && (editedLocator !== target?.id || !inline)) {
-      citeLocator.set(null);
-      if (inline) citeLocator.label(target.label);
-    }
-    editedLocator = inline ? target.id : undefined;
-    get("locator").hidden = !ref && !inline;
-    more.disabled = !refs.length || (!!scene.panel && !ref);
-    more.setAttribute("aria-expanded",String(!!ref));
-    insert.disabled=!scene.main || !!scene.panel;
-    addButton.disabled=!scene.buttons.some(b=>b.id==="add"&&!b.off);
-    offerPdf(highlighted);
+    const primary = scene.buttons.find(b => b.id === scene.main);
+    insert.disabled = !primary || !!primary.off || !!panel;
+    insert.hidden = !!panel;
+    if (primary && !panel) insert.querySelector("span").textContent = primary.label;
+    addButton.hidden = !!panel || !scene.footer.includes("add");
+    const add = scene.buttons.find(b => b.id === "add");
+    addButton.disabled = !add || !!add.off;
+    if (add) addButton.querySelector("span").textContent = add.short ?? add.label;
+    offerPdf(panel ? undefined : highlighted);
     if (styleOpening!==scene.opening) {
       styleOpening=scene.opening;
       formatIn(shownStyle ?? newStyle());
@@ -927,6 +1081,11 @@ export function mountPane(page, office, word, host, platform) {
   const cite=pickerSession(opening);
   const library=pickerView(cite,query,results,get("search-empty"),{
     shown:showCitation,
+    close: async () => {
+      if (!office.addin?.hide) return false;
+      await office.addin.hide();
+      return true;
+    },
     async write({action,word,text,before},beginWrite) {
       if(action!=="send-to-editor") throw Error(words.unavailable);
       return word ? writeDocument("insert",citationValues(word),before,beginWrite)
@@ -937,38 +1096,21 @@ export function mountPane(page, office, word, host, platform) {
       return relist();
     },
   });
-  async function citePress(scene, what) {
-    // The inline page belongs to the last typed reference. Opening Details
-    // stages that reference, so Add is finished when the panel closes.
-    const locator = citeLocator.read();
-    if (scene.pane !== "passage" && editedLocator && locator && ["add", "cite"].includes(what.id)) {
-      const reference = scene.citation.references.length - 1;
-      const item = scene.citation.references[reference].item;
-      const editing = await cite.act(scene, {touch:"button", id:"details", on:{at:"reference", reference}});
-      if (editing.panel?.panel !== "details" || editing.panel.reference !== reference ||
-          !sameItem(editing.citation.references[reference].item, item)) throw Error(words.unavailable);
-      const changed = await cite.act(editing, {touch:"details", reference, control:"locator-value",
-        locator_kind:locator.term, details:{locator}});
-      scene = await cite.act(changed, {touch:"button", id:"escape"});
-      if (what.id === "add") return scene;
-      if (scene.main !== "cite") throw Error(words.unavailable);
-    }
-    return cite.act(scene, what);
-  }
   function formatIn(id) {
     if(id && library.state()) void library.press({touch:"document-style",id});
   }
-  more.addEventListener("click",()=>{
-    const scene=library.state();
-    if(!options.hidden) void library.click(scene.panel.close);
-    else if(scene?.citation) void library.click("details",{at:"reference",reference:scene.citation.references.length-1});
+  get("insert-form").addEventListener("keydown", event => {
+    const scene = library.state();
+    if (scene?.panel?.panel !== "details" || event.target === form) return;
+    const spec = sceneKey(event, scene.buttons);
+    if (spec) { event.preventDefault(); void library.click(spec.id); }
   });
   for(const [field,control,event] of [[citeLocator.term,"locator-kind","change"],[citeLocator.value,"locator-value","input"],
-    [get("prefix"),"prefix","input"],[get("suffix"),"suffix","input"],[omitAuthor,"show-as","change"]]){
+    [get("prefix"),"prefix","input"],[get("suffix"),"suffix","input"],[form,"show-as","change"]]){
     field.addEventListener(event,()=>{
       const panel=library.state()?.panel;
       if(panel?.panel==="details") void library.press({touch:"details",reference:panel.reference,control,
-        locator_kind:citeLocator.term.value||"page",details:chosenDetails()??{}});
+        locator_kind:citeLocator.term.value||"page",details:chosenDetails()});
     });
   }
   addButton.addEventListener("click",()=>library.click("add"));
@@ -1025,7 +1167,7 @@ export function mountPane(page, office, word, host, platform) {
   });
   get("pdf-back").addEventListener("click", closePdf);
   pdfPanel.addEventListener("keydown", (event) => {
-    if (resultKey(event) === "clear") {
+    if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault();
       closePdf();
     }
@@ -1127,7 +1269,7 @@ export function mountPane(page, office, word, host, platform) {
           if (checked.pane !== "passage" || checked.main !== "cite") {
             throw Error(checked.says[0]?.text ?? words.passageMoved);
           }
-          await citePress(checked, {touch:"button", id:"cite"});
+          await cite.act(checked, {touch:"button", id:"cite"});
         }, () => query.control);
       });
       review.disabled = !physical;
@@ -1192,6 +1334,7 @@ export function mountPane(page, office, word, host, platform) {
       host.append(panel);
       pickerView(swapping, query, results, empty, {
         chooseLabel: trigger.textContent.trim(),
+        close: () => { close(); trigger.focus(); return true; },
         choose: (row) => {
           close();
           trigger.focus({ preventScroll: true });

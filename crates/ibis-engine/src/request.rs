@@ -578,6 +578,16 @@ pub struct AbilityRequest {
     /// The document's absolute path, for an ability that reads one. It is never sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub document: Option<PathBuf>,
+    /// The DOI, private quotation and (on the command line) confirmation.
+    /// Never accepted over the wire or serialized into a request.
+    #[serde(skip)]
+    pub(crate) quotation: Option<Box<crate::abilities::Quotation>>,
+    /// The public address to check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Explicit permission to publish a copy if none exists.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub publish: bool,
     /// What the ability asks for, by name, such as `grant` for `grant-report`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub answers: std::collections::BTreeMap<String, String>,
@@ -590,12 +600,22 @@ pub struct AbilityRequest {
 }
 
 impl AbilityRequest {
+    pub fn link(ability: &crate::abilities::Ability, url: String) -> Self {
+        Self {
+            url: Some(url),
+            ..Self::of(ability.id)
+        }
+    }
+
     pub fn of(id: &str) -> Self {
         Self {
             id: id.to_owned(),
             project: None,
             items: Vec::new(),
             document: None,
+            quotation: None,
+            url: None,
+            publish: false,
             answers: Default::default(),
             yes: None,
             send: None,

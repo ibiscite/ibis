@@ -18,22 +18,6 @@ final class ScreenSnip {
         _ = CGRequestScreenCaptureAccess()
     }
 
-    static func openSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    /// Quits, then opens this Ibis again once it has gone, so a new grant applies.
-    static func relaunch() {
-        let reopen = Process()
-        reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
-        reopen.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$2\"",
-                            "relaunch", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
-        guard (try? reopen.run()) != nil else { return }
-        NSApp.terminate(nil)
-    }
-
     func capture() async throws -> CGImage? {
         try Task.checkCancellation()
         // Include panels, popovers and other non-document windows in the snapshot.
@@ -47,15 +31,10 @@ final class ScreenSnip {
         return try await SCScreenshotManager.captureImage(in: rect)
     }
 
-    func cancel(dismissing picker: NSWindow?) {
-        finish(nil)
-        restoreWindows(except: picker)
-    }
-
-    private func restoreWindows(except picker: NSWindow? = nil) {
+    private func restoreWindows() {
         let windows = hiddenWindows
         hiddenWindows.removeAll()
-        for window in windows.reversed() where window !== picker {
+        for window in windows.reversed() {
             window.orderFrontRegardless()
         }
     }

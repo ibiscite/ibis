@@ -148,17 +148,20 @@ internal static class WordPane
         }
     }
 
-    internal static async Task<string> DocumentAsync(PickerTaskWord request, nint window,
+    internal static async Task<(bool Ok, string Report)> DocumentAsync(PickerTaskWord request, nint window,
         string? digest, CancellationToken cancellation)
     {
+        if (request.Command is not (PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle) ||
+            request is { Command: PickerActionId.WordRestyle, Format: null })
+            return (false, SettingsDeclaration.Text("picker-word-not-done"));
         string action = request.Command == PickerActionId.WordBibliography ? "bibliography" : "refresh";
-        string[] style = request.Format is { } format ? ["--style", format] : [];
+        string[] style = request.Command != PickerActionId.WordRefresh && request.Format is { } format ? ["--style", format] : [];
         var args = WordArguments(window, digest)[3..];
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(PublicDeadlines.Fields);
         var (status, output, errors) = await RunAsync("", limit.Token, ["word", action, .. args, .. style]);
         string report = (status == 0 ? output : errors).Trim();
-        return report.Length > 0 ? report : SettingsDeclaration.Text(status == 0 ? "picker-word-done" : "picker-word-not-done");
+        return (status == 0, report.Length > 0 ? report : SettingsDeclaration.Text(status == 0 ? "picker-word-done" : "picker-word-not-done"));
     }
 
     private static async Task<(int Status, string Output, string Errors)> RunAsync(string input, CancellationToken cancellation,

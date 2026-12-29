@@ -949,12 +949,27 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         showPreview(request)
     }
 
+    private var readingScreen = false
+
     private func runStatusAction(_ action: StatusItemMenu.Action) {
         switch action {
         case .open: toggle()
         case .searchFromScreen:
-            guard !updates.restarting, !store.isDelivering else { return }
-            summonPicker()
+            guard !updates.restarting, !store.isDelivering, !panel.pickerIsOpen, !readingScreen else { return }
+            readingScreen = true
+            let generation = store.openingGeneration
+            Task {
+                defer { readingScreen = false }
+                do {
+                    guard let lines = try await ScreenText.capture(), !updates.restarting,
+                          generation == store.openingGeneration, !panel.pickerIsOpen else { return }
+                    let text = lines.joined(separator: " ")
+                    guard !text.isEmpty else { throw CocoaError(.fileReadUnknown) }
+                    _ = lookUpReference(text)
+                } catch {
+                    if generation == store.openingGeneration { NoticeHUD.shared.show(pickerError(error)) }
+                }
+            }
         case .addReference: addReference()
         case .openHome: showHome()
         case .openPreview: choosePreview()

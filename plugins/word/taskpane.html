@@ -60,14 +60,6 @@
         <section id="cite" class="view" role="tabpanel" aria-labelledby="tab-cite">
           <div id="library-search" class="search-band"></div>
           <div class="scroller">
-            <section id="suggestion" class="suggestion" aria-labelledby="suggestion-title" hidden>
-              <span id="suggestion-title" class="row-title"></span>
-              <p id="suggestion-excerpt" class="suggestion-excerpt"></p>
-              <div class="suggestion-line">
-                <span id="suggestion-page" class="row-meta"></span>
-                <fluent-button id="suggestion-cite" size="small"></fluent-button>
-              </div>
-            </section>
             <fluent-listbox id="results" class="rows" data-label="references" hidden></fluent-listbox>
             <p id="search-empty" class="empty" hidden></p>
             <div id="search-hint" class="getting-started">
@@ -82,6 +74,7 @@
                 <fluent-button id="pdf-back" appearance="subtle" size="small" icon-only data-label="backToResults" data-tip="backToResults">
                   <svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"/></svg>
                 </fluent-button>
+                <svg class="icon" aria-hidden="true"><use href="#icon-document-pdf"/></svg>
                 <div class="row-copy">
                   <h3 id="pdf-title" data-word="findInPdf"></h3>
                   <span id="pdf-reference" class="row-meta"></span>
@@ -103,27 +96,20 @@
                 <ul id="basket-items" class="rows"></ul>
               </section>
               <div id="picker-notes" class="picker-notes" hidden></div>
-              <p id="preview" class="preview" aria-live="polite" hidden></p>
+              <p id="preview" class="preview" hidden></p>
               <div id="locator"></div>
               <div id="options" class="options" hidden>
                 <fluent-text-input id="prefix" control-size="small" autocomplete="off" data-word="prefix"></fluent-text-input>
                 <fluent-text-input id="suffix" control-size="small" autocomplete="off" data-word="suffix"></fluent-text-input>
-                <div class="checkbox-row">
-                  <fluent-checkbox id="omit-author"></fluent-checkbox>
-                  <label for="omit-author" data-word="omitAuthor"></label>
-                </div>
+                <select id="citation-form"></select>
               </div>
             </div>
             <div class="cite-actions">
-              <fluent-button id="more" appearance="subtle" size="small" aria-expanded="false" aria-controls="options">
-                <span data-word="more"></span>
-                <svg slot="end" class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg>
-              </fluent-button>
-              <fluent-button id="find-pdf" appearance="subtle" size="small" hidden>
+              <fluent-button type="button" id="find-pdf" appearance="subtle" size="small" hidden>
                 <svg slot="start" class="icon" aria-hidden="true"><use href="#icon-document-search"/></svg>
                 <span data-word="findInPdf"></span>
               </fluent-button>
-              <fluent-button id="add" disabled>
+              <fluent-button type="button" id="add" disabled>
                 <svg slot="start" class="icon" aria-hidden="true"><use href="#icon-add"/></svg>
                 <span data-word="add"></span>
               </fluent-button>

@@ -8,6 +8,7 @@ use crate::service::accounts::ServiceAccount;
 use ibis_os::secrets::Account;
 
 pub(super) static ABILITY: Ability = Ability {
+    mode: None,
     id: "upload",
     docs: "Upload a pack of references to Zenodo, as a draft only you can publish, or to a secret GitHub Gist.",
     help: include_str!("help.md"),
@@ -17,6 +18,7 @@ pub(super) static ABILITY: Ability = Ability {
     asks: &[],
     offer_if: None,
     online: Online::Asks(&[]),
+    lookup: None,
     for_apps: None,
     run: Run::Send(&SENDS),
 };

@@ -30,12 +30,12 @@ final class LibraryEvidenceTests: XCTestCase {
         let scene = try await engine.find("Invented Atlas, p. 2", in: opened.revision)
         let reference = try XCTUnwrap(scene.citation?.references.first)
         let preview = PreviewOpenRequest(target: .item(reference.item), printed: reference.details.locator?.value,
-                                         libraryFile: library.path)
+                                         libraryFile: library.path, peek: scene.number)
         let peek = try await readerClient.open(preview)
         let anchor = try XCTUnwrap(peek.anchor)
         await readerClient.close(peek.doc)
         XCTAssertEqual(anchor.place.page, 3)
-        let request = PreviewOpenRequest(target: .item(reference.item), libraryFile: library.path, handoff: anchor)
+        let request = PreviewOpenRequest(target: .item(reference.item), libraryFile: library.path, peek: scene.number, handoff: anchor)
         let reader = try await readerClient.open(request)
         await readerClient.close(reader.doc)
         XCTAssertEqual(reader.anchor, anchor)
@@ -66,9 +66,9 @@ final class LibraryEvidenceTests: XCTestCase {
         picker.pressButton("add")
         try await eventually { picker.settled && picker.citation.filter(\.added).count == 2 }
         XCTAssertTrue(picker.citationDrag(scene).registeredTypeIdentifiers.isEmpty)
-        XCTAssertTrue(rowText.contains("Fen"))
-        XCTAssertFalse(rowText.contains("Vale"))
-        XCTAssertTrue(shelfText.contains("Vale"))
+        XCTAssertTrue(rowText.lowercased().contains("fen"))
+        XCTAssertFalse(rowText.lowercased().contains("vale"))
+        XCTAssertTrue(shelfText.lowercased().contains("vale"))
     }
 
     @MainActor

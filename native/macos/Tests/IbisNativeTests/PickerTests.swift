@@ -45,7 +45,7 @@ final class PickerTests: XCTestCase {
                                 journal: "Estuary Institute", kind: .report, kindLabel: "Report",
                                 lineParts: [], marks: nil, matchReasons: ["Matches the title"], sentence: nil, title: "Invented estuary report", year: nil)
             let view = ResultRow(row: row, highlighted: true, emphasized: true, added: true,
-                                 note: nil, number: 1, size: .small)
+                                 note: nil, size: .small)
             let byline = ["Invented estuary report", "Jon Aster", "Lena Brook", "Estuary Institute", "Matches the title"]
             let tail = [PickerWords.text(.cited), "Report", "aster-report"]
             XCTAssertEqual(view.spokenLabel, (byline + [date].compactMap { $0 } + tail).joined(separator: ", "))
@@ -64,7 +64,7 @@ final class PickerTests: XCTestCase {
                             year: "2018")
         for size in [Density.small, .medium, .large] {
             let view = ResultRow(row: row, highlighted: false, emphasized: false, added: false,
-                                 note: nil, number: nil, size: size)
+                                 note: nil, size: size)
             XCTAssertTrue(view.bylineParts.contains(missing))
             XCTAssertTrue(view.spokenLabel.contains("Missing “2019”, Matches “tides”"))
         }

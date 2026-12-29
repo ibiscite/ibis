@@ -187,8 +187,8 @@ public sealed partial class PickerWindow
         }
         if (!wasOpen || MenuTitle.Text != menu.Title)
         {
-            filter = "";
-            MenuFilter.Text = "";
+            filter = menu.Filter;
+            MenuFilter.Text = filter;
             if (active) MenuFilter.Focus(FocusState.Programmatic);
         }
         filterWaiting = menu.Filter != MenuFilter.Text;
