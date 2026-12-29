@@ -122,7 +122,7 @@ pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -
     Ok(result)
 }
 
-fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
+pub(crate) fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
     let Value::Object(fields) = request.record else {
         return Err(input());
     };

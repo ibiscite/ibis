@@ -3050,7 +3050,6 @@ fn highlight(
 mod tests {
     use super::*;
     use ibis_core::contract::LibraryId;
-    use serde_json::json;
 
     #[test]
     fn a_highlight_reads_as_its_words_then_its_page_and_note() {
@@ -3292,106 +3291,6 @@ mod tests {
         assert_eq!(shown, ["The foghorn failed.", "Nobody heard the foghorn in March."]);
     }
 
-    fn press_in(
-        view: &mut View,
-        engine: &Engine,
-        settings: &std::path::Path,
-        picker: Option<&mut crate::picker::citing::Session>,
-        act: Value,
-    ) -> Result<Reply, EngineError> {
-        let mut cx = Context {
-            engine,
-            settings,
-            picker,
-            places: None,
-            library: None,
-            links: Default::default(),
-            profile: None,
-            output: crate::outputs::find("chicago-notes-bibliography").map(|found| found.output.clone()),
-            output_locale: None,
-            loaded: true,
-        };
-        view.act(decode(act).unwrap(), &mut cx)
-    }
-
-    fn open_reader(bytes: &[u8]) -> (tempfile::TempDir, View, Engine) {
-        let root = crate::test_support::scratch().unwrap();
-        let bib = root.path().join("voyage.bib");
-        std::fs::write(root.path().join("sea.pdf"), bytes).unwrap();
-        std::fs::write(
-            &bib,
-            "@book{tide,title={Wind},author={Vale, Ada},year={2026},file={:sea.pdf:PDF}}",
-        )
-        .unwrap();
-        let cancel = Cancellation::default();
-        let engine = Engine::new().unwrap().without_file_watches();
-        engine.open_file_id(&bib, &cancel).unwrap();
-        let target = PreviewTarget::Item {
-            item: ItemSelector::Key("tide".into()),
-            attachment: None,
-        };
-        let (source, revision, _) = engine.preview_snapshot(target, &cancel).unwrap();
-        let view = View {
-            info: Some(Arc::new(PreviewDocument {
-                source,
-                revision,
-                pages: 3,
-                first: Err(RenderError::Page),
-                at: None,
-                hit: None,
-                sought: Some(Sought { pages: 0, whole: true }),
-                shown: None,
-            })),
-            labels: Some(vec![Some("41".into()), Some("42".into()), Some("43".into())]),
-            unplaced: Some(1),
-            ..View::default()
-        };
-        (root, view, engine)
-    }
-
-    #[test]
-    fn return_cites_the_page_through_the_picker_and_shift_return_goes_back_to_search() {
-        use crate::picker::tests::{act, session};
-        let (root, mut view, engine) = open_reader(b"%PDF-1.7\ninvented");
-        view.unplaced = None;
-        let settings = root.path().join("settings.json");
-        let mut picker = session(&engine, "pandoc");
-        act(&mut picker, &engine, json!({"intent":"type","query":"wind"}));
-        let mut press = |picker: &mut crate::picker::citing::Session, action: &str, page: u32| {
-            let act = json!({"doc":1,"action":action,"page":page});
-            match press_in(&mut view, &engine, &settings, Some(picker), act).unwrap() {
-                Reply::Effect {
-                    value: Effect::Added { next, notice: None },
-                    ..
-                } => next,
-                _ => panic!("the picker takes {action}"),
-            }
-        };
-        assert_eq!(press(&mut picker, "add", 1), Next::Search);
-        let state = act(&mut picker, &engine, json!({"intent":"preview"}));
-        assert_eq!((state.query.as_str(), state.citation.len()), ("", 1));
-        assert!(state.query_set, "the picker empties its search field too");
-        assert!(!act(&mut picker, &engine, json!({"intent":"preview"})).query_set);
-        // Through starts at the page that was added, and Return in the picker delivers it.
-        assert_eq!(press(&mut picker, "cite-through", 2), Next::Deliver);
-        let cited = |picker: &mut crate::picker::citing::Session| {
-            let shown = act(picker, &engine, json!({"intent":"preview"})).revision;
-            let state = act(
-                picker,
-                &engine,
-                json!({"intent":"enter","shown":shown,"run_action":true}),
-            );
-            assert!(state.deliver.is_some(), "Return in the picker delivers it");
-            state.screen.preview.unwrap().text
-        };
-        assert_eq!(cited(&mut picker), "[@tide, pp. 41-42]");
-        act(&mut picker, &engine, json!({"intent":"type","query":"wind"}));
-        assert_eq!(press(&mut picker, "cite", 3), Next::Deliver);
-        assert_eq!(cited(&mut picker), "[@tide, p. 43]");
-        // Without a picker there is nothing to add to, and nothing is copied instead.
-        let act = json!({"doc":1,"action":"add","page":1});
-        assert!(press_in(&mut view, &engine, &settings, None, act).is_err());
-    }
 
     #[test]
     fn the_sentence_with_the_found_words_reads_as_one() {

@@ -3,12 +3,12 @@ import AppKit
 @MainActor
 final class AppUpdates {
     static let notificationID = "ibis.update"
-    private let picker: () -> (PickerPanel, PickerStore)?
+    private let picker: () -> (CitationWindow, SceneDriver)?
     private let isIdle: () -> Bool
 
     /// `isIdle` says nobody is working in Ibis outside the picker: no Settings,
     /// Library or About window, shortcut recording or the paste permission guide.
-    init(picker: @escaping () -> (PickerPanel, PickerStore)?, isIdle: @escaping () -> Bool) {
+    init(picker: @escaping () -> (CitationWindow, SceneDriver)?, isIdle: @escaping () -> Bool) {
         self.picker = picker
         self.isIdle = isIdle
     }

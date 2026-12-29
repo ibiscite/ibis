@@ -578,7 +578,7 @@ mod tests {
 
     /// A table holds one form of each word, so a shell cannot choose a plural
     /// or any other form by the value it fills in. Words that need one come
-    /// from the engine, as `PickerState::added_label` does.
+    /// from the engine, as the citation line does.
     #[test]
     fn no_shell_word_fills_in_a_value_a_language_selects_on() {
         let filled = with_args()

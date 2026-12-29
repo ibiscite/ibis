@@ -9,8 +9,10 @@ use std::sync::Arc;
 
 pub(in crate::picker) struct Screen {
     pub shown: Shown,
+    #[cfg(test)]
     pub text: String,
     pub sections: Vec<PickerSection>,
+    #[cfg(test)]
     pub marked: Option<ItemRef>,
     /// The citation as it would be made, the shelf first.
     pub citation: Vec<Cite>,
@@ -45,7 +47,7 @@ pub(in crate::picker) struct Shown {
     pub added: Vec<u64>,
     pub offer: Option<Offer>,
     pub spent: u64,
-    pub bindings: Vec<super::wire::Binding>,
+    pub(super) bindings: Vec<super::wire::Binding>,
     pub tokens: Vec<Token>,
     pub rows: Vec<Option<usize>>,
     pub panel: Option<u64>,
@@ -246,6 +248,7 @@ impl Session {
         Some(CitationAsked {
             cites: cites.into_iter().map(Asked).collect(),
             format: draft.style.clone().or_else(|| front.format.clone())?,
+            form: front.form,
             locale: front.locale.clone(),
             keep_order: draft.keep_order,
             language: self.language,
@@ -296,8 +299,10 @@ impl Session {
             .and_then(|asked| self.known.citation_for(&asked)?.as_ref().err());
         let status = self.failure().into_iter().chain(refused);
         Screen {
+            #[cfg(test)]
             text: person.field.text().to_owned(),
             sections: shown.map(|rows| rows.sections.clone()).unwrap_or_default(),
+            #[cfg(test)]
             marked: marked.map(|at| picks[at].row.id.clone()),
             written: written.map(|written| written.shown.clone()),
             writing: self.writing(),

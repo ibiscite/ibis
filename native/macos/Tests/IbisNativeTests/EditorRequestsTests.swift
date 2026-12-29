@@ -8,23 +8,13 @@ final class EditorRequestsTests: XCTestCase {
     func testEditorSubscriptionAndDeliveryUseTheRequestedFormat() async throws {
         let fixture = try Fixture()
         let (body, response) = try await withEditorRequest(fixture, query: "format=biblatex&command=textcite") { engine, id, _ in
-            let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-            let picker = try await engine.openWhenRead(PickerOpenRequest(app: nil, appRun: nil, editor: id, file: nil,
-                                                               historyDocument: nil, identity: nil, language: .enUS, presentation: nil, reload: nil,
-                                                               resume: false, rowsFirst: nil, site: nil, summoned: true, writerToken: nil))
-            XCTAssertEqual(picker.state.screen.deliveryPlan.action, .sendToEditor)
-            XCTAssertEqual(picker.state.screen.deliveryPlan.title, "Send to Editor")
-            let state = try await engine.act(.type(query: "lanterns"))
-            let preview = try XCTUnwrap(state.screen.preview)
-            let delivery = PickerDeliverRequest(contentHash: preview.contentHash, delivery: token,
-                                                intent: .return(shown: .sendToEditor, shownReason: nil),
-                                                refusal: nil, ticket: preview.ticket)
-            let receipt = try await engine.deliver(delivery) { grant in
-                XCTAssertEqual(grant.editor?.copy, false)
-                XCTAssertEqual(grant.plan.action, .sendToEditor)
-                return 1
-            }
-            XCTAssertNil(receipt)
+            let opened = try await engine.openWhenRead(PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: id, file: nil,
+                historyDocument: nil, identity: nil, language: .enUS, practice: nil, presentation: nil, reload: nil,
+                resume: false, site: nil, summoned: true, writerToken: nil))
+            let scene = try await engine.find("lanterns", in: opened.revision)
+            let main = try XCTUnwrap(scene.main)
+            XCTAssertEqual(scene.buttons.first { $0.id == main }?.label, "Send to Editor")
+            try await engine.press(main, in: scene)
         }
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertEqual(String(decoding: body, as: UTF8.self), #"\textcite{vale2024lanterns}"#)

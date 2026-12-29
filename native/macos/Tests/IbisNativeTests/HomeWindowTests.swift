@@ -745,18 +745,12 @@ final class HomeWindowTests: XCTestCase {
                                                 withIntermediateDirectories: true)
         try Data(#"{"online_actions":false,"paste":false}"#.utf8).write(to: fixture.settings)
         try fixture.identifyDaemon()
-        var written = false
-        let picker = PickerStore(engine: fixture.client(), file: library, writeCitation: { _ in
-            written = true
-            return 1
-        }, nativePasteDecision: { _, _ in .copied(reason: nil) })
-        picker.present(app: "com.apple.TextEdit", name: "TextEdit")
-        defer { picker.dismiss() }
-        try await eventually { picker.libraryReady && picker.settled }
-        picker.type("tides")
-        try await eventually { picker.settled && picker.screen?.preview != nil }
-        picker.deliver()
-        try await eventually { written && !picker.isDelivering }
+        let picker = fixture.client()
+        let opened = try await picker.openWhenRead(PickerOpenRequest(app: "com.apple.TextEdit", appRun: nil, choose: nil,
+            editor: nil, file: library.path, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
+            presentation: nil, reload: nil, resume: false, site: nil, summoned: true, writerToken: nil))
+        let first = try await picker.find("tides", in: opened.revision)
+        try await picker.confirmCopy(in: first)
         let updated = Data(original.replacingOccurrences(of: "1.2", with: "2.0").utf8)
         try updated.write(to: library)
         let store = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
@@ -891,17 +885,12 @@ final class HomeWindowTests: XCTestCase {
         let picker = fixture.client()
         let home = fixture.client()
         let document = PickerHistoryDocument(identity: String(repeating: "a", count: 64), name: "Invented Draft.md")
-        _ = try await picker.openWhenRead(PickerOpenRequest(
-            app: "com.apple.TextEdit", appRun: nil, editor: nil, file: fixture.library.path, historyDocument: document,
-            identity: nil, language: .enUS, presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil, writerToken: nil
+        let opening = try await picker.openWhenRead(PickerOpenRequest(
+            app: "com.apple.TextEdit", appRun: nil, choose: nil, editor: nil, file: fixture.library.path, historyDocument: document,
+            identity: nil, language: .enUS, practice: nil, presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil, writerToken: nil
         ))
-        let picked = try await picker.act(.type(query: "lanterns"))
-        let preview = try XCTUnwrap(picked.screen.preview)
-        let delivery = PickerDeliverRequest(contentHash: preview.contentHash,
-                                            delivery: "0123456789abcdef0123456789abcdef",
-                                            intent: .copy, refusal: nil, ticket: preview.ticket)
-        // Acknowledge an invented copy without using the system pasteboard.
-        _ = try await picker.deliver(delivery) { _ in 42 }
+        let reply = try await picker.find("lanterns", in: opening.revision)
+        try await picker.confirmCopy(in: reply)
         _ = try await home.requestHomeOverview(.init(again: false, language: .enUS, libraryFile: fixture.library.path))
         let history = try await browse(.cited, on: home)
         let place = try XCTUnwrap(history.lists.first { $0.app != nil })

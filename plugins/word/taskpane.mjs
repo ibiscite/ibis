@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { bibliographyEditor, engineCall, leftToSettle, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, typedWords, typedReview, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { afterRepair, zoomPage, excelSelection, sameItem, stageReference, NothingAdded, cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
+import { afterRepair, zoomPage, excelSelection, sameItem, NothingAdded, citationValues, copyText, reviewCitations, watchQuery, paneRequest, resultKey, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -481,7 +481,7 @@ export function mountPane(page, office, word, host, platform) {
       return text ? { term: term.value || "page", value: text } : null;
     };
     set(initial);
-    return { box, set, read, value, label: (title) => value.setAttribute("aria-label", words.locatorFor(title)) };
+    return { box, set, read, value, term, label: (title) => value.setAttribute("aria-label", words.locatorFor(title)) };
   }
 
   // A work the document cites, or a placeholder's match: its title, then its people and year.
@@ -526,218 +526,89 @@ export function mountPane(page, office, word, host, platform) {
 
   // The picker's search, rows and keys over one engine session. The Cite
   // view and Swap's search for a replacement draw the same rows.
-  function pickerView(session, box, list, empty, { enter, add, choose, chooseLabel, shown, card }) {
+  function pickerView(session, box, list, empty, {choose, chooseLabel, shown, write}) {
     const input = box.control;
-    session.onLibraryChange(render, failed);
-    input.setAttribute("role", "combobox");
-    input.setAttribute("aria-label", box.getAttribute("placeholder"));
-    input.setAttribute("aria-autocomplete", "list");
-    input.setAttribute("aria-expanded", "false");
-    input.ariaControlsElements = [list];
     const clear = box.querySelector("fluent-button");
-    let state = null;
-    let shownRows = [];
-    const actions = element("div", "row-actions");
-    actions.setAttribute("role", "toolbar");
-    actions.setAttribute("focusgroup", "toolbar");
-    actions.hidden = true;
-    list.before(actions);
-    actions.addEventListener("keydown", event => {
-      if (resultKey(event) === "clear") {
-        event.preventDefault();
-        input.focus();
+    let scene, pendingInput;
+    const rows = () => scene?.sections.flatMap(section => section.rows) ?? [];
+    const press = (what, drawn = scene) => session.press(drawn, what).catch(showError);
+    const click = (id, on, drawn = scene) => id && press({touch:"button", id, on}, drawn);
+    function draw(next) {
+      scene = next;
+      if (pendingInput !== undefined) {
+        void session.type(pendingInput).catch(showError);
+        pendingInput = undefined;
       }
-    });
-    const upToDate = () => session.idle() && state?.query === (input.value ?? "");
-    let openPaper = null;
-    function showActions(row, option) {
-      openPaper = null;
-      const menu = row && state.screen.row_menus.find(menu => menu.items.some(item => sameItem(item, row.id)));
-      actions.replaceChildren();
-      actions.hidden = !menu && !(choose && row);
-      if (actions.hidden) return;
-      actions.setAttribute("aria-labelledby", option.id);
-      const revision = state.revision;
-      for (const { id, label } of menu?.groups.flatMap(group => group.commands) ?? []) {
-        const copy = id === "copy-citation";
-        const control = button("subtle", label, () => {
-          if (!upToDate() || !control.isConnected) return;
-          void perform(control, async () => {
-            const result = session.rowAction(revision, row.id, id).then(render);
-            if (copy) {
-              await copyText(result.then(({ effect }) => {
-                if (effect?.effect !== id) throw Error(words.notCopied);
-                return effect.content.text;
-              }), words.notCopied);
-              tell(words.citationCopied);
-            } else {
-              const { effect, screen } = await result;
-              if (effect?.effect !== "open") throw Error(screen.notice?.text || words.pdfOpenFailed);
-            }
-          }, () => input);
-        });
-        control.setAttribute("size", "small");
-        control.type = "button";
-        control.prepend(icon(copy ? "copy" : "document-pdf", "start"));
-        if (!copy) openPaper ??= control;
-        actions.append(control);
-      }
-      if (choose) {
-        const take = button(null, chooseLabel, () => { if (upToDate()) choose(row); });
-        take.type = "button";
-        take.setAttribute("size", "small");
-        actions.append(take);
-      }
-    }
-    // While the card above the results leads, no row looks chosen.
-    let leading = false;
-    const highlighted = () => (leading ? null : shownRows.find(({ row }) => sameItem(row.id, state?.highlight))?.row ?? null);
-    function choseRow() {
-      if (!leading) return;
-      card.end();
-      render(state);
-    }
-    function render(next) {
-      if (!next || !input.isConnected) return next;
-      state = next;
-      const { screen } = state;
-      leading = Boolean(card?.show(state));
-      const chosen = new Map(state.citation.filter(({ added }) => added).map((entry) => [JSON.stringify(entry.row.id), entry]));
-      shownRows = [];
-      list.replaceChildren(...screen.sections.filter(({ rows }) => rows.length).map(({ kind, rows }, at) => {
+      const references = scene.citation?.references ?? [];
+      let index = 0;
+      list.replaceChildren(...scene.sections.map(section => {
         const group = page.createDocumentFragment();
-        const heading = element("div", "section-heading", words.picker[kind] ?? "");
-        heading.id = `${list.id}-section-${at}`;
-        heading.setAttribute("role", "presentation");
-        group.append(heading);
-        for (const row of rows) {
-          const node = element("fluent-option", "choice");
-          node.id = `${list.id}-${shownRows.length}`;
-          node.setAttribute("aria-describedby", heading.id);
-          const current = !leading && sameItem(row.id, state.highlight);
-          node.selected = current;
-          const entry = chosen.get(JSON.stringify(row.id));
-          pickerRow(node, row, { added: Boolean(entry), note: entry?.note, highlighted: current });
-          node.addEventListener("mousedown", (event) => event.preventDefault());
-          node.addEventListener("click", event => {
-            // Only the engine moves selection, for pointer and keyboard alike.
+        group.append(element("div","section-heading",words.picker[section.kind] ?? ""));
+        for (const row of section.rows) {
+          const at = index++;
+          const node = element("fluent-option","choice");
+          node.id = list.id + "-" + at;
+          node.selected = scene.marked === at;
+          const entry = references.find(ref => sameItem(ref.item,row.id));
+          pickerRow(node,row,{added:entry?.added,note:entry?.note,highlighted:node.selected});
+          node.addEventListener("mousedown",event => event.preventDefault());
+          node.addEventListener("click",event => {
             event.stopPropagation();
-            if (busy || event.detail > 1) return;
-            input.focus({ preventScroll: true });
-            card?.end();
-            void act({ intent: "highlight", item: row.id }).catch(failed);
+            if (!busy && event.detail < 2) void press({touch:"row",row:at},next);
           });
-          // A double-click cites the row, as in the desktop pickers.
-          node.addEventListener("dblclick", () => {
-            if (busy) return;
-            if (choose) choose(row);
-            else enter(row.id);
-          });
-          shownRows.push({ row, node });
+          if (choose && node.selected && next.main) {
+            const accept = button("subtle",chooseLabel,event=>{
+              event.stopPropagation();
+              void click(next.main,undefined,next);
+            });
+            node.append(accept);
+          }
+          const place = scene.row_menus.find(p => p.rows.includes(at));
+          if (place?.activate) node.ondblclick = () => click(place.activate,{at:"row",row:at},next);
           group.append(node);
         }
         return group;
       }));
-      list.hidden = !shownRows.length;
-      input.setAttribute("aria-expanded", String(shownRows.length > 0));
-      const current = leading ? null : shownRows.find(({ row }) => sameItem(row.id, state.highlight))?.node;
-      input.ariaActiveDescendantElement = leading ? card.button : current ?? null;
-      showActions(highlighted(), current);
-      current?.scrollIntoView({ block: "nearest" });
-      // Why nothing is listed, and the lookups the engine offers when nothing matches.
-      // Before a search the pane says how to begin; a library problem still shows.
-      const nothing = screen.empty && !["new-library", "practice-offer", "practice-search"].includes(screen.empty.kind)
-        ? screen.empty : null;
-      const ways = [nothing?.primary, nothing?.secondary]
-        .filter((action) => action?.enabled && ["online", "type"].includes(action.intent?.intent));
-      empty.replaceChildren();
-      if (nothing) empty.append(element("span", "empty-title", nothing.title));
-      if (nothing?.detail) empty.append(element("span", "empty-detail", nothing.detail));
-      for (const action of ways) {
-        empty.append(button(null, action.label, () => {
-          if (action.intent.intent === "type") box.value = action.intent.query;
-          void act(action.intent).catch(failed);
-        }));
-      }
-      empty.hidden = !nothing;
-      clear.hidden = !input.value;
-      shown?.(state, highlighted(), leading);
-      return state;
+      list.hidden = !index;
+      input.setAttribute("aria-expanded", String(Boolean(index)));
+      input.removeAttribute("aria-activedescendant");
+      if (scene.marked != null) input.setAttribute("aria-activedescendant",list.id+"-"+scene.marked);
+      empty.textContent = scene.empty?.title ?? "";
+      empty.hidden = !empty.textContent;
+      shown?.(scene,rows()[scene.marked]);
     }
-    const act = (intent) => session.act(intent).then(render);
-    function failed(error) {
-      if (input.isConnected) showError(error);
-    }
-    function clearQuery() {
-      box.value = "";
-      clear.hidden = true;
-      input.focus({ preventScroll: true });
-      return act({ intent: "clear-search" });
-    }
-    clear.addEventListener("click", () => void clearQuery().catch(failed));
-    watchQuery(input, () => {
-      clear.hidden = !input.value;
-      if (status.getAttribute("intent") === "error") tell("");
-      card?.end();
-      void session.type(input.value ?? "").then(render, failed);
-    });
-    input.addEventListener("keydown", (event) => {
-      const key = resultKey(event, state?.revision);
-      if (key === "open" || key === "nothing") {
-        event.preventDefault();
-        event.stopPropagation();
-        if (busy || key === "nothing" || !upToDate()) return;
-        if (openPaper) openPaper.click();
-        else if (leading || highlighted()) showError(Error(words.pdfOpenFailed));
-        return;
-      }
-      if (event.key === "Enter" && event.repeat && !event.isComposing && event.keyCode !== 229) {
-        event.preventDefault();
-        return;
-      }
-      if (busy) return;
-      if (add && addsReference(event, state?.screen)) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat) add();
-      } else if (key === "commands" && !actions.hidden) {
-        event.preventDefault();
-        actions.firstElementChild.focus();
-      } else if (key === "choose") {
-        event.preventDefault();
-        event.stopPropagation();
-        if (choose) {
-          if (upToDate() && highlighted()) choose(highlighted());
-        } else enter?.();
-      } else if (key?.intent === "move" && shownRows.length) {
-        event.preventDefault();
-        // The first arrow goes from the card to the row below it.
-        if (leading) choseRow();
-        else {
-          card?.end();
-          void act(key).catch(failed);
-        }
-      } else if (key === "clear" && input.value) {
-        event.preventDefault();
-        void clearQuery().catch(failed);
-      }
-    });
-    return {
-      act,
-      render,
-      highlighted,
-      state: () => state,
-      // Adding clears the search in the engine; the box follows so the next reference starts fresh.
-      showQuery(text) {
-        if ((input.value ?? "") === text) return;
-        box.value = text;
-        clear.hidden = !text;
+    session.watch({
+      draw, write, failed:showError,
+      assign: set => {box.value=set.text;clear.hidden=!set.text;if(set.selected) input.select();},
+      choose: works => {
+        const row=rows().find(r=>sameItem(r.id,works[0]?.item) && r.cite===works[0].cite);
+        if (row && works.length===1) choose?.(row);
       },
-      // The highlight Return cites only when the rows on screen answer what is typed.
-      seen: () => (state && state.query === (input.value ?? "") ? state.highlight : null),
-      // Everything typed or pressed so far is answered and shown.
-      settle: () => session.open(),
+    });
+    const search = () => {
+      clear.hidden = !input.value;
+      if (scene) void session.type(input.value).catch(showError);
+      else pendingInput = input.value;
     };
+    const composing = watchQuery(input, search);
+    input.addEventListener("compositionstart", () => {if(scene) void press({touch:"composing"});});
+    clear.onclick=()=>{box.value="";search();input.focus();};
+    input.addEventListener("keydown", event => {
+      if (!scene || composing() || event.isComposing || event.keyCode===229) return;
+      if (["ArrowDown","ArrowUp"].includes(event.key)) {
+        event.preventDefault();
+        void press({touch:"move",steps:event.key==="ArrowDown"?1:-1});
+        return;
+      }
+      if (!["Enter","Escape"].includes(event.key)) return;
+      event.preventDefault();
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      const key = event.key === "Enter" ? "Return" : "Escape";
+      const button = scene.buttons.find(b => !b.off && b.keys.some(k => k.key===key && k.modifiers.length===Number(event.shiftKey)
+        && (!event.shiftKey || k.modifiers.includes("shift"))));
+      if (button && !(choose && event.shiftKey)) void click(button.id);
+    });
+    return {state:()=>scene, highlighted:()=>rows()[scene?.marked],click,press};
   }
 
   function report({ written, kept, listKept, stale, unresolved, outdated, damaged, warning, styleBack }) {
@@ -933,227 +804,86 @@ export function mountPane(page, office, word, host, platform) {
   // The engine's citation: what Return cites, and the references added to it.
   const preview = get("preview");
   const notes = get("picker-notes");
-  let zoteroCheck;
-  function showCitation(state, highlighted, leading) {
-    const tokens = new Map(state.screen.tokens.map((token) => [JSON.stringify(token.item), token]));
-    const added = state.citation.filter((entry) => entry.added);
-    get("basket-items").replaceChildren(...added.map(({ row, details, occurrence, note }) => {
-      const item = element("li", "basket-item");
-      const copy = element("span", "row-copy");
-      const shownNote = [details.prefix, note ?? tokens.get(JSON.stringify(row.id))?.locator, details.suffix,
-        details.form === "year-only" && words.authorOmitted].filter(Boolean).join(" · ");
-      copy.append(element("span", "row-title", row.title || words.untitled));
-      if (shownNote) copy.append(element("span", "row-meta", shownNote));
-      const remove = button("subtle", null, () => void perform(remove, async () => {
-        await library.act({ intent: "remove", item: row.id, occurrence: occurrence ?? null });
-      }, () => query.control));
-      remove.setAttribute("icon-only", "");
-      remove.setAttribute("size", "small");
-      remove.setAttribute("aria-label", words.remove(row.title));
-      remove.title = words.remove(row.title);
-      remove.append(icon("dismiss"));
-      item.append(copy, remove);
-      return item;
+  let edited, styleOpening;
+  function showCitation(scene, highlighted) {
+    const refs = scene.citation?.references ?? [];
+    get("basket-items").replaceChildren(...refs.flatMap((ref,reference) => {
+      if (!ref.added) return [];
+      const item=element("li","basket-item");
+      const spot={at:"reference",reference};
+      const edit=button("subtle", [ref.label,ref.note].filter(Boolean).join(" · "),()=>library.click("details",spot,scene));
+      const remove=button("subtle",words.remove(ref.label),()=>library.click("remove",spot,scene));
+      item.append(edit,remove);
+      return [item];
     }));
-    get("basket").hidden = !added.length;
-    const text = (leading ? state.suggestion.citation : state.screen.preview?.text ?? state.screen.shown_preview?.text) ?? "";
-    preview.textContent = text;
-    preview.hidden = !text || !(leading || state.citation.length);
-    const { notice } = state.screen;
-    const said = [...state.status, ...(state.screen.preview?.warnings ?? [])].map(({ text: line }) => line);
-    notes.replaceChildren(...[...new Set(said)].filter(Boolean).map((line) => statusNote(line)));
-    if (notice?.text && !said.includes(notice.text)) notes.append(statusNote(notice.text, notice.kind === "problem" ? "warning" : "info"));
-    clearTimeout(zoteroCheck);
-    if (notice?.status?.fix === "open-zotero" && notice.action_label) {
-      const open = element("a", null, notice.action_label);
-      open.href = "zotero://select/library";
-      notes.append(open);
-      if (notice.remaining_ms) {
-        zoteroCheck = setTimeout(function check() {
-          if (busy || !cite.idle() || page.hidden) zoteroCheck = setTimeout(check, notice.remaining_ms);
-          else void library.act({ intent: "refresh-notice" }).catch(showError);
-        }, notice.remaining_ms);
+    get("basket").hidden=!refs.some(ref=>ref.added);
+    preview.textContent=scene.citation?.text ?? "";
+    preview.hidden=!preview.textContent;
+    notes.replaceChildren(...scene.says.map(say=>{
+      const line=element("div",null,say.text);
+      for(const id of say.buttons){
+        const b=scene.buttons.find(b=>b.id===id);
+        if(b)line.append(button("subtle",b.label,()=>library.click(id,undefined,scene)));
       }
+      return line;
+    }));
+    const index=scene.panel?.panel==="details"?scene.panel.reference:null;
+    const ref=refs[index];
+    if(ref && edited!==ref.id) {
+      get("prefix").value=ref.details.prefix??"";
+      get("suffix").value=ref.details.suffix??"";
+      omitAuthor.checked=ref.details.form==="year-only";
+      citeLocator.set(ref.details.locator ?? {term:ref.locator_kind,value:""});
     }
-    // A reference just added from a lookup can be taken out again, as in the desktop pickers.
-    const undo = state.screen.notice?.command === "undo-lookup" && state.screen.actions.find(({ id, enabled }) => id === "undo-lookup" && enabled);
-    if (undo) notes.append(button(null, undo.label, () => void library.act({ intent: "online", command: "undo-lookup" }).catch(showError)));
-    notes.hidden = !notes.childElementCount;
-    showPickerActions(state.screen, insert, addButton);
-    if (leading) insert.disabled = addButton.disabled = false;
+    edited=ref?.id;
+    options.hidden=!ref;
+    more.disabled=!refs.length;
+    more.setAttribute("aria-expanded",String(!!ref));
+    insert.disabled=!scene.main || !!scene.panel;
+    addButton.disabled=!scene.buttons.some(b=>b.id==="add"&&!b.off);
     offerPdf(highlighted);
-    showSuggestion(state, leading);
-    reviewAddition(state);
-  }
-  // A reference found online is saved to the library only after this review, as in the desktop pickers.
-  const additionDialog = get("addition-dialog");
-  let reviewing = null;
-  function reviewAddition(state) {
-    const review = state.screen.addition?.review;
-    const key = review && JSON.stringify(review.confirm);
-    if (!review || reviewing === key) return;
-    reviewing = key;
-    get("addition-title").textContent = review.target;
-    get("addition-contents").textContent = review.contents.trim();
-    const attachment = get("addition-attachment");
-    attachment.hidden = !review.attachment;
-    attachment.textContent = review.attachment ? `${review.attachment_label} · ${review.attachment}` : "";
-    const save = get("addition-save");
-    const cancel = get("addition-cancel");
-    save.textContent = review.save_label;
-    cancel.textContent = review.cancel_label;
-    const answer = (intent) => () => {
-      save.onclick = cancel.onclick = additionDialog.onclose = null;
-      additionDialog.hide();
-      reviewing = null;
-      void library.act(intent).catch(showError);
-    };
-    save.onclick = answer({ intent: "confirm-lookup", confirm: review.confirm });
-    cancel.onclick = additionDialog.onclose = answer({ intent: "cancel-lookup-preview" });
-    additionDialog.show();
-  }
-  // A passage just highlighted in Zotero's reader, ready to cite with its page.
-  const suggestion = get("suggestion");
-  const citeSuggestion = get("suggestion-cite");
-  let shownOffer;
-  function showSuggestion(state, leading) {
-    const card = state.query ? null : state.suggestion;
-    shownOffer = card?.offer;
-    suggestion.hidden = !card;
-    suggestion.classList.toggle("leading", leading);
-    if (card) {
-      get("suggestion-title").textContent = card.title || words.untitled;
-      const excerpt = get("suggestion-excerpt");
-      excerpt.textContent = card.excerpt;
-      excerpt.title = card.excerpt;
-      get("suggestion-page").textContent = card.page ?? "";
-      citeSuggestion.textContent = card.action_label;
+    if (styleOpening!==scene.opening) {
+      styleOpening=scene.opening;
+      formatIn(shownStyle ?? newStyle());
     }
   }
-  const lead = cardLead();
-  // Adds the card's reference, or nothing when Ibis holds another card by now.
-  async function addCard(card) {
-    let state = await library.act({ intent: "cite-suggestion", offer: card.offer });
-    if (!citesCard(state, card)) return false;
-    const details = chosenDetails();
-    if (details) {
-      const entry = state.citation.find(({ added }) => added);
-      state = await library.act({ intent: "details", target: entry.edit_target, details: { ...entry.details, ...details } });
-      clearDetails();
-    }
-    return true;
-  }
-  citeSuggestion.addEventListener("click", () => {
-    const offer = shownOffer;
-    if (offer == null) return;
-    void perform(citeSuggestion, () => {
-      lead.end();
-      return library.act({ intent: "cite-suggestion", offer });
-    }, () => query.control);
-  });
   const opening = () => ({
-    app: officeApp(office, host, platform),
-    file: null,
-    identity: null,
-    site: null,
-    language: paneLanguage,
-    rows_first: true,
-    summoned: true,
-    resume: false,
-    presentation: { word_pane: true },
+    app: officeApp(office,host,platform), language:paneLanguage, summoned:true,
+    presentation:{word_pane:true},
   });
-  const cite = pickerSession(opening);
-  const library = pickerView(cite, query, results, get("search-empty"), {
-    enter: (clicked) => void perform(insert, () => insertChosen(clicked)),
-    add: () => addToCitation(),
-    shown: showCitation,
-    card: { show: lead.show, end: lead.end, button: citeSuggestion },
+  const cite=pickerSession(opening);
+  const library=pickerView(cite,query,results,get("search-empty"),{
+    shown:showCitation,
+    async write({action,word,text,before},beginWrite) {
+      if(action!=="send-to-editor") throw Error(words.unavailable);
+      const result=word ? await writeDocument("insert",citationValues(word),before,beginWrite)
+        : await withWord(async doc=>{await doc.type((before??"")+text,beginWrite);return {written:1,kept:[]};});
+      report(result);
+      void relist();
+    },
   });
-  const addHighlighted = (clicked) => stageReference(library, chosenDetails(), clearDetails, clicked, words.alreadyAdded);
-  function addToCitation() {
-    void perform(addButton, () => {
-      const card = lead.take();
-      return card ? addCard(card) : card === null ? addHighlighted() : undefined;
-    }, () => query.control);
-  }
-  addButton.addEventListener("click", addToCitation);
-  more.addEventListener("click", () => {
-    options.hidden = !options.hidden;
-    more.setAttribute("aria-expanded", String(!options.hidden));
-    if (!options.hidden) options.scrollIntoView({ block: "nearest" });
-    more.querySelector("use").setAttribute("href", `#icon-chevron-${options.hidden ? "down" : "up"}`);
-  });
-  // The picker formats in the document's style, or the one chosen here for a document without one.
   function formatIn(id) {
-    if (id && id !== library.state()?.format) void library.act({ intent: "use-format", id }).catch(() => {});
+    if(id && library.state()) void library.press({touch:"document-style",id});
   }
-  // Return cites what looks chosen: the card while it leads, or else the reference.
-  async function insertChosen(clicked = null) {
-    if (clicked) lead.end();
-    const card = lead.take();
-    if (card === null) return insertCitation(null, clicked);
-    if (card && await addCard(card)) await insertCitation();
-  }
-  // Return as in the desktop pickers: the engine checks the citation and
-  // grants it as Word's citation fields hold it, the pane writes it, then
-  // says the write ended. Text before it, such as a quotation, goes in first.
-  // A passage brings its paper and page, and nothing goes in without that very paper: another
-  // work can take its key at any time. The page is never put in the options, and leaves the
-  // citation when Ibis grants none, so the next paper can't get it.
-  async function insertCitation(before, clicked = null, passage = null) {
-    const chosen = chosenDetails();
-    const details = passage?.locator ? { ...chosen, locator: passage.locator } : chosen;
-    // Return ahead of the answer: the rows come up to choose from, as for any guess nobody saw.
-    if (details && !clicked && !library.seen()) return void await library.settle();
-    let staged = false;
-    let state;
-    try {
-      staged = Boolean(details && await stageReference(library, details, clearDetails, clicked, words.alreadyAdded));
-      if (!details || staged) {
-        const shown = library.state()?.revision;
-        // A clicked row with details is in the citation now.
-        const row = staged ? null : clicked;
-        state = await library.act({ intent: "enter", shown, clicked: row, page: null, run_action: false });
-      }
-      const granted = state?.deliver && state.screen.preview;
-      if (passage && !(granted && state.citation.some(({ row }) => sameItem(row.id, clicked) && row.cite === passage.cite))) {
-        throw new Error(words.passageMoved);
-      }
-      // A guess the person has not seen stays up to choose from.
-      if (!granted) return;
-    } catch (error) {
-      if (passage && staged) await library.act({ intent: "remove", item: clicked, occurrence: null }).catch(() => {});
-      throw error;
-    }
-    const { preview, delivery_plan: plan } = state.screen;
-    let result;
-    await cite.deliver({
-      ticket: preview.ticket,
-      content_hash: preview.content_hash,
-      intent: { action: "return", shown: plan.action, shown_reason: plan.reason ?? null, refusal: null },
-      delivery: crypto.randomUUID().replaceAll("-", ""),
-    }, async ({ word, text }, beginWrite) => {
-      // With editable Word citations turned off in Ibis, the citation goes in as text.
-      result = word
-        ? await writeDocument("insert", citationValues(word), before, beginWrite)
-        : await withWord(async (doc) => {
-          await doc.type(`${before ?? ""}${text}`, beginWrite);
-          return { written: 1, kept: [] };
-        });
+  more.addEventListener("click",()=>{
+    const scene=library.state();
+    if(!options.hidden) void library.click(scene.panel.close);
+    else if(scene?.citation) void library.click("details",{at:"reference",reference:scene.citation.references.length-1});
+  });
+  for(const [field,control,event] of [[citeLocator.term,"locator-kind","change"],[citeLocator.value,"locator-value","input"],
+    [get("prefix"),"prefix","input"],[get("suffix"),"suffix","input"],[omitAuthor,"show-as","change"]]){
+    field.addEventListener(event,()=>{
+      const panel=library.state()?.panel;
+      if(panel?.panel==="details") void library.press({touch:"details",reference:panel.reference,control,
+        locator_kind:citeLocator.term.value||"page",details:chosenDetails()??{}});
     });
-    query.value = "";
-    lead.renew();
-    report(result);
-    await library.act({ intent: "start-over" }).catch(() => {});
-    formatIn(shownStyle ?? newStyle());
-    await relist();
   }
-  // In PowerPoint and Excel, the works this file cites, at the cursor.
+  addButton.addEventListener("click",()=>library.click("add"));
   const referenceList = get("reference-list");
   referenceList.addEventListener("click", () => void perform(referenceList, () => write("bibliography")));
   get("insert-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (!insert.disabled) void perform(insert, () => insertChosen(), () => query.control);
+    if (!insert.disabled) void library.click(library.state()?.main);
   });
 
   // A reference's PDF, searched for words to cite or quote with their page,
@@ -1168,7 +898,7 @@ export function mountPane(page, office, word, host, platform) {
   function offerPdf(row) {
     clearTimeout(pdfCheck);
     // The passages belong to one paper, so they close when the search moves to another.
-    if (!sameItem(pdf?.item, row?.id) || pdf.cite !== row.cite) {
+    if (!sameItem(pdf?.item, row?.id) || pdf?.cite !== row?.cite) {
       pdf = null;
       pdfPanel.hidden = true;
     }
@@ -1178,7 +908,7 @@ export function mountPane(page, office, word, host, platform) {
       try {
         const { attachments } = await rpc("attachments", { item: { by: "id", value: row.id } });
         const found = attachments.find((file) => file.media_type === "application/pdf" && file.text === "available");
-        if (found && sameItem(library.state()?.highlight, row.id)) {
+        if (found && sameItem(library.highlighted()?.id, row.id)) {
           pdf = { item: row.id, cite: row.cite, title: row.title, attachment: found.id };
           findPdf.hidden = false;
         }
@@ -1233,23 +963,6 @@ export function mountPane(page, office, word, host, platform) {
     if (mark < 0) body.textContent = shown;
     else body.append(shown.slice(0, mark), element("mark", null, shown.slice(mark, mark + quote.length)), shown.slice(mark + quote.length));
     const actions = element("div", "passage-actions");
-    // Ibis confirms the words are on that page of the PDF before anything is
-    // written, and says when the printed page is unknown.
-    const use = (quoting) => () => void perform(insert, async () => {
-      const found = await rpc("quote", {
-        attachment,
-        quote: quoting ? shown.replace(/^…|…$/g, "") : quote,
-        pdf_page: physical,
-      });
-      // The words are this paper's, whatever else the citation holds: choose it as a click would.
-      const { highlight } = await library.act({ intent: "highlight", item });
-      if (!sameItem(highlight, item)) throw new Error(words.passageMoved);
-      // Only a printed page is cited. Without one, a page the person typed stands.
-      const locator = found.cite_page ? { term: "page", value: found.cite_page } : null;
-      pdfPanel.hidden = true;
-      await insertCitation(quoting ? `“${shown.startsWith("…") ? "…" : ""}${found.quote}${shown.endsWith("…") ? "…" : ""}”` : null, item, { cite: work, locator });
-      if (found.notice) tell(found.notice, "warning");
-    });
     // The whole page as text, to read around the words without opening the PDF.
     const preview = element("div", "page-text");
     preview.hidden = true;
@@ -1304,12 +1017,6 @@ export function mountPane(page, office, word, host, platform) {
     toggle.setAttribute("size", "small");
     toggle.classList.add("page-toggle");
     actions.append(toggle);
-    for (const [label, before] of [[words.quote, true], [words.cite, false]]) {
-      const action = button("subtle", label, use(before));
-      action.setAttribute("size", "small");
-      action.title = `${label}: ${printed ? words.printedPage(printed) : words.pdfPage(physical)}`;
-      actions.append(action);
-    }
     row.append(body, actions, preview);
     return row;
   }
@@ -1334,7 +1041,7 @@ export function mountPane(page, office, word, host, platform) {
   });
 
   const citationList = get("citations");
-  const swapping = pickerSession(opening);
+  const swapping = pickerSession(() => ({...opening(),choose:"one"}));
   let closeEditor;
   let editorId = 0;
 
@@ -1366,7 +1073,7 @@ export function mountPane(page, office, word, host, platform) {
       empty.hidden = true;
       panel.append(query, results, empty);
       host.append(panel);
-      const found = pickerView(swapping, query, results, empty, {
+      pickerView(swapping, query, results, empty, {
         chooseLabel: trigger.textContent.trim(),
         choose: (row) => {
           close();
@@ -1375,7 +1082,7 @@ export function mountPane(page, office, word, host, platform) {
         },
       });
       // Each search starts afresh.
-      void found.act({ intent: "start-over" }).catch(showError);
+      void swapping.open().catch(showError);
       trigger.setAttribute("aria-expanded", "true");
       closeSearch = close;
       query.focus();
@@ -2062,19 +1769,7 @@ export function mountPane(page, office, word, host, platform) {
       query.focus();
     });
   }
-  void cite.open().then(library.render).catch(showError);
-  // Back from Zotero with nothing typed, the pane looks again for a fresh highlight.
-  let reopened = Date.now();
-  page.defaultView.addEventListener("focus", () => {
-    if (busy || query.value || !pdfPanel.hidden || Date.now() - reopened < 2000 || !cite.idle()) return;
-    reopened = Date.now();
-    lead.renew();
-    void cite.reopen().then(async (state) => {
-      await settled();
-      library.render(state);
-      formatIn(shownStyle ?? newStyle());
-    }).catch(() => {});
-  });
+  void cite.open().catch(showError);
   welcome.hidden = true;
   controls.hidden = false;
   const saved = get(readView(page));

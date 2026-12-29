@@ -5,10 +5,6 @@ use super::*;
 /// Snapshot the target at grant time. Re-entry can change the picker
 /// before a held write finishes, and an uncertain write is not a success.
 pub(super) struct Delivered {
-    /// The library its citation was collected in.
-    pub(super) library: Option<settings::LibrarySetting>,
-    /// It changed one of the document's. The collected one still waits.
-    pub(super) corrected: bool,
     pub(super) items: Vec<ItemRef>,
     pub(super) epoch: Arc<u64>,
     pub(super) capture: Option<CitationCapture>,

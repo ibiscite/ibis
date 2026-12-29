@@ -37,7 +37,7 @@ mod prepared;
 mod receipt;
 mod search_content;
 pub use prepared::{CitationCommitError, PreparedCitation};
-pub(crate) use search_content::{PassageRequest, observe_library, pdf_search_changed};
+pub(crate) use search_content::{observe_library, pdf_search_changed};
 pub(crate) mod accounts;
 pub(crate) mod answers;
 pub use answers::MethodSchema;
@@ -73,7 +73,7 @@ pub use document::{
     UnresolvedPage, UnresolvedReason, Which, WithoutPdf, WordInsertion, WordParagraph, WordPlacement, WordSelection,
     WordStep, bibliography_files, citation_spaces, missing_work, plan_placement, plan_word_placement,
 };
-pub(crate) use document::{CitedInField, bibliography_heading};
+pub(crate) use document::CitedInField;
 pub(crate) use document::{DocumentCheck, OnlineDocument, OpenMark};
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub(crate) use project::same_file;

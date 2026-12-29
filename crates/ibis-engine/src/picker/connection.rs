@@ -12,7 +12,7 @@ mod runner;
 use super::LibraryRead as Library;
 use super::editors::{self, Attached, Editors};
 use super::watches;
-use super::{Drafts, PdfPlaces, PickerDraft, PickerResume, PickerSession, WriterBinding, delivery};
+use super::{Drafts, PdfPlaces, PickerDraft, WriterBinding, delivery};
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
@@ -27,7 +27,7 @@ use ibis_core::contract::events::{Event, Subscribed};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::system_actions::{RecentAction, SystemAction, SystemActionResult, SystemCitation};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
-use ibis_core::destination::{AppId, CopyReason, System};
+use ibis_core::destination::{AppId, CopyReason};
 use ibis_os::file_io::{Admission, Error as WorkerError};
 use ibis_os::sync::MutexExt;
 pub use library::{Checks, LibraryCompletion, current_library};
@@ -368,7 +368,6 @@ impl<'a> Connection<'a> {
         let _speaking = crate::catalogue::speak(self.language);
         self.check_history();
         // A refusal is kept for diagnostics once, where it is made.
-        let mut noted = false;
         #[deny(unreachable_patterns)]
         let result = match method {
             ShellMethod::Hello => answer::<shell_methods::Hello>(params, |request| {
@@ -820,7 +819,6 @@ impl<'a> Connection<'a> {
             }
         };
         if let Err(error) = &result
-            && !noted
         {
             self.services.problems.note(method.as_str(), *error);
             if matches!(method, ShellMethod::SettingsChange | ShellMethod::SettingsImport) {
@@ -895,6 +893,7 @@ impl<'a> Connection<'a> {
             self.stop_loading();
             self.stop_check();
             self.home.clear();
+            self.leave_editor();
             self.engine = samples;
             self.selection = None;
             self.sample = true;
@@ -926,7 +925,8 @@ impl<'a> Connection<'a> {
         }
         // Refuse unsupported openings before touching the current target or its orders.
         let elsewhere = |app: &AppId| !delivery::is_writer(app) && ibis_core::destination::lookup(app).is_some();
-        if request.editor.is_some()
+        if request.editor.is_some() && (request.presentation.is_some() || request.choose.is_some()
+            || request.file.is_some() || request.app.is_some() || request.writer_token.is_some() || request.site.is_some())
             || (asked.is_some() && !super::open_destination(&request).as_ref().is_some_and(elsewhere))
         {
             return Err(ErrorCode::Usage.into());
@@ -981,7 +981,14 @@ impl<'a> Connection<'a> {
             .loading
             .as_ref()
             .is_some_and(|loading| loading.can_join(selection.as_ref(), request.reload));
-        self.leave_editor();
+        if let Some(id) = request.editor.as_deref() {
+            let continuing = self.editor.as_ref().is_some_and(|old| old.id == id);
+            let editor = self.editors.claim(id, continuing).ok_or(ErrorCode::NotFound)?;
+            if !continuing { self.leave_editor(); }
+            self.editor = Some(editor);
+        } else {
+            self.leave_editor();
+        }
 
         let _speaking = self.speak_as(request.language)?;
 
@@ -997,7 +1004,7 @@ impl<'a> Connection<'a> {
         self.writer_binding = writer_binding;
         self.history_document = request.history_document;
 
-        self.memory_only_draft = request
+        self.memory_only_draft = self.editor.is_some() || request
             .presentation
             .as_ref()
             .is_some_and(|presentation| presentation.word_pane);
@@ -1024,6 +1031,7 @@ impl<'a> Connection<'a> {
                         .is_some_and(|opening| opening.reload)),
             restore: request.resume,
             continuing,
+            app_run: request.app_run,
         };
         let loading = matches!(library, Library::Loading);
         let source = selection.as_ref().map(|selection| &selection.source);

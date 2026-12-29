@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 /// A command as `docs/cli.md` lists it, and the window actions it does.
 const COMMANDS: &[(&str, &str)] = &[
     ("search", "sort-relevance sort-year sort-date-added home/browse"),
-    ("show", "peek picker/peek home/record"),
+    ("show", "peek home/record"),
     (
         "preview",
         "quick-look-pdf open-reference open-at-page document:open-reference preview/open",
@@ -27,9 +27,9 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         "cite",
         "choose-manuscript page keep-order copy copy-entry deliver-bibliography reference-list document:copy-citation \
-         document:review-bibliography picker/forms picker/format-preview",
+         document:review-bibliography",
     ),
-    ("outputs", "format picker/format-menu"),
+    ("outputs", "format"),
     ("lookup", "lookup-online copy-online-result welcome/lookup"),
     ("add", "add-reference add-lookup-bibtex add-lookup-zotero library:save"),
     ("undo", "undo-lookup library:undo"),
@@ -64,7 +64,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "settings set",
-        "enable-online-lookup settings/change picker/change-format",
+        "enable-online-lookup settings/change",
     ),
     ("settings import", "settings/import"),
     ("settings export", "settings/export"),
@@ -80,7 +80,7 @@ const COMMANDS: &[(&str, &str)] = &[
 const ONLY_WINDOWS: &[(&str, &str)] = &[
     (
         "Put a citation into the app in front; in Word, `word insert` does.",
-        "deliver picker/deliver",
+        "deliver",
     ),
     (
         "Leave the current unmatched picker search in the writing app for Word to fill later.",
@@ -115,8 +115,8 @@ const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo 
     read-page-photo respond-to-notice dismiss-notice open-ibis-window reload cited-since-opening larger-text smaller-text \
     reset-text-size larger-picker keep-open reset-position actions practice allow-paste allow-file-access library \
     document:choose-document document:card document:acknowledge-share document:library-change document:ability \
-    picker/hello changes/subscribe picker/capture-policy picker/place library/open picker/practice-open \
-    picker/practice picker/practice-paper welcome/step picker/act picker/format picker/why-format picker/drag picker/delivery-receipt picker/pick write/lookup \
+    picker/hello changes/subscribe picker/capture-policy picker/place library/open \
+    picker/practice-paper welcome/step picker/typed picker/press picker/done picker/pick write/lookup \
     preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close \
     preview/cancel preview/keys preview/words settings/licences system/action \
     system/spotlight-change system/shortcuts-change app/updates home/model home/start home/cancel";

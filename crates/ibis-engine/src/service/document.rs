@@ -2244,7 +2244,7 @@ mod format;
 mod marks;
 mod missing;
 mod pages;
-pub(crate) use fields::{Cited as CitedInField, bibliography_heading};
+pub(crate) use fields::Cited as CitedInField;
 pub use fields::{
     CorrectedCite, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal,
     FieldsRequest, FieldsResult, KeptField, KeptReason, ReviewRequest,
@@ -2257,7 +2257,6 @@ pub use pages::{
     UnresolvedReason,
 };
 mod own_bibliography;
-pub(crate) use own_bibliography::sibling_bibliography;
 pub use own_bibliography::{BibliographyName, bibliography_files};
 mod reference_set;
 mod revision;

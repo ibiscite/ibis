@@ -3,7 +3,6 @@
 //! nothing until one reference's list is opened.
 use super::*;
 use crate::request::HighlightsRequest;
-use ibis_core::contract::picker::{PickerHighlight, PickerHighlights, PickerRow};
 use ibis_sources::zotero_local::{AnnotationKind, ItemAnnotation};
 use ibis_sources::zotero_source::LocalZotero;
 
@@ -116,64 +115,6 @@ impl Engine {
         reading
             .annotations(&mut LocalZotero::on_port(port), item, stopped)
             .map_err(sources::zotero_error)
-    }
-
-    /// Unlike the Reader overlay, the row covers all this reference's attachments.
-    /// Read only on demand, and don't show a result for a replaced record.
-    pub(crate) fn picker_highlights(
-        &self,
-        row: &PickerRow,
-        language: Language,
-        cancel: &Cancellation,
-    ) -> PickerHighlights {
-        let current = || -> Result<(), EngineError> {
-            let state = self.state()?;
-            let info = state.libraries.get(&row.id.library).ok_or(ErrorCode::NotFound)?;
-            let snapshot = state.index.snapshot();
-            let item = snapshot.get(&row.id).ok_or(ErrorCode::NotFound)?;
-            if info.zotero.is_none()
-                || info.refresh_error.is_some()
-                || !matches!(item.object, LibraryObject::Record(_))
-                || item.fingerprints.cite != row.cite
-            {
-                return Err(ErrorCode::NotFound.into());
-            }
-            Ok(())
-        };
-        let read = || -> Result<Vec<PickerHighlight>, EngineError> {
-            current()?;
-            let found = self.annotations(&row.id, cancel)?;
-            current()?;
-            let marks = found
-                .into_iter()
-                .filter(|mark| matches!(mark.kind, AnnotationKind::Highlight | AnnotationKind::Underline))
-                .filter_map(|mark| {
-                    let quote = PageWords::new(&mark.text).text;
-                    (!quote.is_empty()).then(|| PickerHighlight {
-                        page: mark
-                            .page_label
-                            .map(|page| crate::catalogue::say(language, "word-pane-printed-page", &[("page", &page)])),
-                        quote,
-                        comment: Some(mark.comment).filter(|comment| !comment.is_empty()),
-                    })
-                })
-                .collect::<Vec<_>>();
-            // Leave room for the rest of the picker reply.
-            crate::wire::serialized_size(&marks, crate::protocol::MAX_RESULT_BYTES / 2)
-                .map_err(|_| ErrorCode::ResourceLimit)?;
-            Ok(marks)
-        };
-        let (marks, message) = match read() {
-            Ok(marks) if !marks.is_empty() => (marks, None),
-            Ok(_) => (vec![], Some("picker-highlights-empty")),
-            Err(_) => (vec![], Some("picker-highlights-unavailable")),
-        };
-        PickerHighlights {
-            title: crate::catalogue::say(language, "picker-row-highlights", &[]),
-            reference: row.title.clone(),
-            marks,
-            message: message.map(|key| crate::catalogue::say(language, key, &[])),
-        }
     }
 
     /// What the person marked in one open PDF, and in none of its reference's others.

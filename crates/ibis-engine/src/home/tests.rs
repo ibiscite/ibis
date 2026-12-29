@@ -2988,21 +2988,14 @@ fn picker_and_window_share_the_work_collected() {
     let mut f = Fixture::new();
     let engine = Fixture::engine().unwrap();
     engine.open_file(&f.library, &Cancellation::default()).unwrap();
-    let mut picker = crate::picker::tests::session(&engine, "bibtex");
-    picker
-        .shown_works
-        .library(Some(&settings::LibrarySetting::Bibtex(f.library.clone())));
-    f.jobs.picked = picker.shown_works.clone();
-    use crate::picker::tests::act;
-    act(
-        &mut picker,
-        &engine,
-        serde_json::json!({"intent":"type","query":"lantern"}),
-    );
-    let added = act(&mut picker, &engine, serde_json::json!({"intent":"add"}));
+    let snapshot=engine.snapshot().unwrap();
+    let item=snapshot.unique_key_owner("lantern2026").unwrap().clone();
+    let row=crate::picker::row(snapshot.get(&item).unwrap(),Language::English,Default::default()).unwrap();
+    f.jobs.picked.library(Some(&settings::LibrarySetting::Bibtex(f.library.clone())));
+    f.jobs.picked.remember(&item,crate::service::verification::ConfirmedWork::shown(&row));
     let share = HomeWork::PrepareShare {
         source: HomePackSource::Draft {
-            items: vec![added.citation[0].row.id.clone()],
+            items: vec![item],
         },
         choice: as_pack(),
     };

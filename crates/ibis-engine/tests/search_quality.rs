@@ -271,13 +271,10 @@ fn search_quality() {
 fn check_learning(fixture: &Fixture) {
     use ibis_core::{
         contract::{
-            picker::{PickerFormatScope, PickerIntent, PickerLibrary, PickerLibraryCondition, PickerSectionKind},
             settings::{Preference, PreferenceValue, SettingsChangeRequest},
         },
-        destination::{FormatFrom, FormatKind},
     };
     use ibis_engine::{
-        picker::{PickerOpening, PickerSession},
         settings::{Owner, native::change_settings},
         test_support::cited_in,
     };
@@ -336,49 +333,5 @@ fn check_learning(fixture: &Fixture) {
         cited_in(&path, &first, &[id("old")]).unwrap();
     }
     cited_in(&path, &first, &[id("rnn"), id("undated")]).unwrap();
-    let mut opening = PickerOpening::default();
-    opening.library = Some(PickerLibrary {
-        name: "Invented library".into(),
-        kind: LibraryKind::File,
-        condition: PickerLibraryCondition::Ready,
-        file: None,
-    });
-    let scope = PickerFormatScope {
-        format: Some("pandoc".into()),
-        from: FormatFrom::Yours,
-        kind: FormatKind::Keys,
-        usual_format: Some("pandoc".into()),
-        usual_suggested: false,
-        remembers_for: None,
-        remembered_for: None,
-        project: None,
-        requires_bibliography: false,
-    };
-    let mut picker = PickerSession::default();
-    picker.open(&engine, opening, scope, vec![], Language::English, None);
-    let type_query = |picker: &mut PickerSession, query: &str| {
-        picker
-            .act(&engine, PickerIntent::Type { query: query.into() })
-            .unwrap()
-            .screen
-            .sections
-            .into_iter()
-            .filter(|section| section.kind == PickerSectionKind::Best)
-            .flat_map(|section| section.rows)
-            .find(|row| row.is_reference())
-            .unwrap()
-            .id
-    };
-    assert_eq!(type_query(&mut picker, query), id("old"));
-    assert_eq!(type_query(&mut picker, "recurrent neural networks"), id("rnn"));
-    picker
-        .act(
-            &engine,
-            PickerIntent::Add {
-                shown: None,
-                details: None,
-            },
-        )
-        .unwrap();
-    assert_eq!(type_query(&mut picker, query), id("undated"));
+    assert_eq!(search(&engine, query, 3).hits[0].item.object.id(), &id("old"));
 }

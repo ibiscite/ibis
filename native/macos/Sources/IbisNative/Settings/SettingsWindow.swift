@@ -115,7 +115,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
     func showAboutLinksForReview() { model.details = [.aboutLinks] }
 
     var reviewMatches: [SettingsMatch] { model.matches }
-    var reviewSidebar: [PickerStore.Anchor: CGRect] { model.reviewSidebar }
+    var reviewSidebar: [ReviewAnchor: CGRect] { model.reviewSidebar }
 
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
     /// Settings saved elsewhere, such as a library chosen or a text size stepped in the picker.
@@ -189,7 +189,7 @@ struct SettingsReveal: Equatable {
 @MainActor
 final class SettingsModel: ObservableObject {
     weak var hostWindow: NSWindow?
-    var reviewSidebar: [PickerStore.Anchor: CGRect] = [:]
+    var reviewSidebar: [ReviewAnchor: CGRect] = [:]
     @Published private(set) var saved: SettingsResult? {
         didSet { if saved?.preferences != oldValue?.preferences { values = saved?.preferences.values ?? [:] } }
     }

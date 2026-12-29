@@ -754,18 +754,6 @@ fn asked_in(folder: &Path) -> Option<Asked> {
     (left <= OPENS_WITHIN.as_millis() as u64).then_some(question.asked)
 }
 
-/// Writer as the picker knows it, when it could not see which app is in front.
-pub(crate) fn app() -> ibis_core::destination::AppId {
-    ibis_core::destination::AppId {
-        system: crate::SYSTEM,
-        id: if cfg!(target_os = "macos") {
-            "org.libreoffice.script".into()
-        } else {
-            "soffice.bin".into()
-        },
-    }
-}
-
 /// What waits for Writer: the citation the picker chose.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -895,18 +883,6 @@ pub fn script(function: &str) -> String {
 /// Whether this Ibis's own add-on is in LibreOffice, so a citation can go straight in.
 pub(crate) fn ready() -> bool {
     program().is_some() && installed().is_some_and(|installed| installed == version())
-}
-
-/// Have an open Writer load the add-on before it is needed. The first command
-/// after LibreOffice starts loads Python, which takes longer than a citation
-/// waits to be claimed. `insert` without a token does nothing. Only Linux is
-/// known to pass this on without bringing LibreOffice to the front.
-pub(crate) fn warm() {
-    if cfg!(target_os = "linux")
-        && let Some(program) = program()
-    {
-        run(&program, &[script("insert()").as_str()]);
-    }
 }
 
 /// A claim alone is never proof of a write. Keep the claim file in place

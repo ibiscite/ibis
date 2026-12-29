@@ -236,13 +236,10 @@ final class HomeSharingTests: XCTestCase {
 
     @MainActor
     private func store(in fixture: Fixture) async throws -> HomeStore {
-        let picker = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in 0 })
-        picker.present(app: nil)
-        defer { picker.dismiss() }
-        try await eventually { picker.libraryReady }
-        picker.type("invented")
-        try await eventually { picker.settled && !picker.rows.isEmpty }
-        let row = try XCTUnwrap(picker.rows.first)
+        let picker = fixture.client()
+        let opening = try await picker.openWhenRead(fixture.opening)
+        let scene = try await picker.find("invented", in: opening.revision)
+        let row = try XCTUnwrap(scene.sections.flatMap(\.rows).first)
         let home = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
                              useLibrary: { _ in }, dropPDF: { _ in })
         await home.load()

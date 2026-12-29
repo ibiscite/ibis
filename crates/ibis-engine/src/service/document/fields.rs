@@ -2034,20 +2034,6 @@ impl Field {
         read(one).is_some_and(|one| Some(one) == read(other))
     }
 
-    pub(crate) fn unsorted(code: &str) -> bool {
-        matches!(Read::parse(code), Some(Read::Citation { json, .. }) if is_unsorted(&json))
-    }
-}
-
-impl Engine {
-    /// Where the open library has the work a citation holds, and only that work.
-    pub(crate) fn cited_here(&self, cited: &Cited) -> Option<ItemRef> {
-        let state = self.state().ok()?;
-        let (record, _) = state.cited_work(cited.addresses.iter().map(String::as_str)).ok()?;
-        ConfirmedWork::of(&cited.data.clone().into())
-            .still(record)
-            .then(|| record.id.clone())
-    }
 }
 
 /// A reference as a citation in a document has it.

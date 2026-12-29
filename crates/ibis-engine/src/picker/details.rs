@@ -111,7 +111,7 @@ impl NoticeMemory {
             && self.crash_report_answered.is_none()
     }
 }
-fn work(record: &Record) -> Option<Fingerprint> {
+pub(super) fn work(record: &Record) -> Option<Fingerprint> {
     let doi = ibis_core::identifier::record_doi(record);
     let authors = record.csl.get("author");
     let year = ibis_core::summary::issued_year(record.csl.get("issued"));

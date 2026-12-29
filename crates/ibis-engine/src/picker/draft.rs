@@ -54,17 +54,6 @@ impl Origin {
         *self == Self::default()
     }
 
-    /// Whether an opening on `document` may take this back.
-    fn returns_to(&self, generation: u64, document: Option<&DocumentScope>) -> bool {
-        self.repeat.is_none_or(|old| {
-            old == generation
-                && match &self.of {
-                    Some(RepeatOf::Last) => true,
-                    Some(RepeatOf::Document(cited_in)) => Some(cited_in) == document,
-                    None => false,
-                }
-        })
-    }
 }
 
 /// One reference of a kept citation. A key in a file can move to another entry,
@@ -297,3 +286,6 @@ impl Drafts {
             .collect())
     }
 }
+
+#[cfg(test)]
+mod tests;

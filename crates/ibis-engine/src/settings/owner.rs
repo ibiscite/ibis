@@ -3,7 +3,7 @@ use ibis_core::contract::Fingerprint as CopyFingerprint;
 use ibis_os::sync::MutexExt;
 use ibis_os::sync::attempt;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 #[cfg(test)]
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -151,13 +151,8 @@ pub struct Owner {
     pub(crate) updates: crate::updates::Scheduler,
     pub(crate) additions: crate::additions::Additions,
     pub(crate) quotes: Mutex<crate::preview::offers::Offers>,
-    /// How often each new document's own library was offered since Ibis started.
-    documents_offered: Mutex<BTreeMap<CopyFingerprint, u8>>,
-}
 
-/// Someone who cites from Zotero may leave a document's own `.bib` alone, and
-/// is not asked at every summon.
-const DOCUMENT_OFFERS: u8 = 3;
+}
 
 /// How long an Undo receipt shows, as docs/patterns.md sets it for every
 /// system. Each app pauses it while the pointer or focus is on it.
@@ -211,11 +206,9 @@ pub(crate) const LIBRARY_SWITCHED: &str = "settings-library-switched";
 
 /// The picker's share of a library change's receipt.
 #[derive(Clone, Copy)]
+#[cfg(test)]
 pub(crate) struct LibraryUndo {
     pub token: u64,
-    pub shown_until: std::time::Instant,
-    /// The Undo key works past the receipt, as for any receipt.
-    pub until: std::time::Instant,
 }
 
 #[derive(PartialEq)]
@@ -458,16 +451,6 @@ fn signal_edit(
 }
 
 impl Owner {
-    /// Whether a document in front for the first time may still offer its own
-    /// library. Asking counts as one offer.
-    pub(crate) fn offers_document(&self, document: CopyFingerprint) -> bool {
-        let mut offered = self.documents_offered.recover_lock();
-        let times = offered.entry(document).or_default();
-        let more = *times < DOCUMENT_OFFERS;
-        *times += u8::from(more);
-        more
-    }
-
     pub fn open(path: PathBuf) -> Self {
         let (sender, jobs) = mpsc::channel::<Job>();
         let file = path.clone();
@@ -555,7 +538,6 @@ impl Owner {
             reset: Mutex::default(),
             updates: Default::default(),
             quotes: Default::default(),
-            documents_offered: Default::default(),
         }
     }
 
@@ -914,14 +896,13 @@ impl Owner {
     }
 
     /// The library change Undo can still take back, while its receipt shows.
+    #[cfg(test)]
     pub(crate) fn library_undo(&self, settings: &Settings) -> Option<LibraryUndo> {
         let pending = self.reset.recover_lock();
         let pending = pending.as_ref()?;
         pending.receipt(settings)?;
         matches!(pending.change, UndoableSettings::Library { .. }).then_some(LibraryUndo {
             token: pending.token,
-            shown_until: pending.shown_until,
-            until: pending.until,
         })
     }
 

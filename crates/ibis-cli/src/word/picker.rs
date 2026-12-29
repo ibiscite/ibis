@@ -242,6 +242,7 @@ fn allowed(frame: &Value) -> bool {
                     "history_document",
                     "writer_token",
                     "app_run",
+                    "practice",
                 ]
                 .iter()
                 .all(|key| p[*key].is_null())
@@ -252,6 +253,8 @@ fn allowed(frame: &Value) -> bool {
             Some(
                 "document-style"
                     | "button"
+                    | "mark"
+                    | "filter"
                     | "move"
                     | "row"
                     | "backspace"
