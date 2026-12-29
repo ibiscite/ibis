@@ -194,6 +194,7 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
             edits: edits.into(),
             relies: vec![],
             created: None,
+            staged: None,
             mark: Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes()),
         };
         Site {
@@ -255,7 +256,7 @@ impl Carrier for Memory<'_> {
     fn carry_out(
         &self,
         order: &Order<'_>,
-        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+        check: &dyn Fn(Option<Staged>) -> Result<(), WriteError>,
     ) -> Result<(), WriteError> {
         check(None)?;
         let moves = order.moves(&Document::Invented { path: self.0.into() })?;
@@ -349,7 +350,7 @@ impl Carrier for Watch<'_> {
     fn carry_out(
         &self,
         order: &Order<'_>,
-        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+        check: &dyn Fn(Option<Staged>) -> Result<(), WriteError>,
     ) -> Result<(), WriteError> {
         self.at("carry");
         let done = self.1.carry_out(order, &|file| {
@@ -471,13 +472,16 @@ fn whole(states: &[State]) -> State {
     })
 }
 fn allow(s: &Site, back: bool) -> Permit {
-    Permit {
+    let mut permit = Permit {
         change: s.step.mark.clone(),
         step: 0,
         document: s.step.document.clone(),
         back,
         until: u64::MAX,
-    }
+        proof: s.step.mark.clone(),
+    };
+    permit.proof = all_of(s, &permit).proof().unwrap();
+    permit
 }
 fn all_of<'a>(s: &'a Site, permit: &'a Permit) -> Order<'a> {
     let runs = if permit.back { TakingBack } else { Started };
@@ -595,9 +599,13 @@ fn every_record_prefix() {
     let head = ends[0]; // A line ends the one before it first.
     for n in (0..=bytes.len()).filter(|n| *n + 1 >= head || n % 32 == 0) {
         let back = n > turning;
-        let started = bytes[..n]
-            .split(|b| *b == b'\n')
-            .any(|line| matches!(serde_json::from_slice(line), Ok(Line::Step {is, ..}) if is.contains(&Started)));
+        // Undo installed another file. Rewriting it cannot prove the
+        // original trade without the line recording its success.
+        let has = |state| {
+            bytes[..n]
+                .split(|b| *b == b'\n')
+                .any(|line| matches!(serde_json::from_slice(line), Ok(Line::Step {is, ..}) if is.contains(&state)))
+        };
         let words = if back { s.old.clone() } else { s.added() };
         s.put(&words);
         fs::write(&open, &bytes[..n]).unwrap();
@@ -616,8 +624,10 @@ fn every_record_prefix() {
                 t.states(&id),
                 [if back {
                     TakenBack
-                } else if started {
+                } else if has(Done) {
                     Done
+                } else if has(Started) {
+                    Unknown
                 } else {
                     NotDone
                 }],
@@ -801,12 +811,13 @@ fn an_unstarted_change_cannot_undo_a_coauthors_identical_save() {
             fs::create_dir(&folder).unwrap();
             t.sites.push(Bib::arrange(&folder, 1));
         }
-        let id = t.book.begin(t.change()).unwrap();
-        if later {
-            let permit = t.book.start(&id, 0).unwrap();
-            t.sites[0].put(&t.sites[0].added());
-            t.book.ended(&permit, Done).unwrap();
-        }
+        let id = if later {
+            t.hook(0, "carried", stop);
+            stopped(|| t.make());
+            t.book.places().pop().unwrap().0
+        } else {
+            t.book.begin(t.change()).unwrap()
+        };
         let theirs = t.sites.last().unwrap();
         theirs.put(&theirs.added());
         t.twice();
