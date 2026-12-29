@@ -377,13 +377,12 @@ impl Engine {
             .pop()
             .ok_or(ErrorCode::Internal)?;
         // The reading lists are written again for an upload, so their sizes are taken here.
-        let mut files = sizes(&plan.files);
-        if request.to == UploadTo::Gist {
-            files.retain(|file| {
-                plan.selected(true)
-                    .any(|(name, _)| file.path.rsplit('/').next() == Some(name))
-            });
-        }
+        let gist = request.to == UploadTo::Gist;
+        let sent = plan
+            .files
+            .iter()
+            .filter(|(_, content)| !gist || matches!(content, Content::Bytes(_)));
+        let files = sizes(sent);
         Ok(UploadReview {
             preview: UploadResult {
                 message: offer.review,
