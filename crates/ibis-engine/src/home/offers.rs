@@ -49,15 +49,6 @@ pub(crate) enum Target {
         name: String,
         confirm: Option<Fingerprint>,
     },
-    /// Check the document against a reference set saved beside it. Nothing is written.
-    CompareSet {
-        path: String,
-        set: PathBuf,
-    },
-    /// Look for the new pages of the document's quotations. Nothing is written.
-    PageReview {
-        path: String,
-    },
     BackToCheck {
         path: String,
     },
@@ -159,8 +150,6 @@ impl Target {
             },
             Self::CheckLibrary => HomeTarget::CheckLibrary {},
             Self::ZoteroCollection { .. }
-            | Self::CompareSet { .. }
-            | Self::PageReview { .. }
             | Self::BackToCheck { .. }
             | Self::Ability { .. }
             | Self::Carry { .. }

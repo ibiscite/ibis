@@ -1660,9 +1660,6 @@ home-finish-no-markers = El documento no contiene marcadores de cita que se pued
 home-finish-live = Word o Writer ya mantiene actualizadas las citas de este documento. Añade allí la bibliografía. Una copia hecha aquí dejaría esas citas fuera de la lista.
 home-finish-style = No se pudo crear una copia estática de estas citas con este estilo.
 home-finish-destination = Elige un nuevo archivo del mismo tipo que el documento original.
-home-pages-review = Revisar cambios de paginación…
-home-pages-review-help = Busca cada cita textual en los archivos adjuntos y elige qué números de página corregir en las citas. El documento se mantendrá intacto.
-home-pages-title = Páginas por corregir
 home-pages-found =
     { $corrections ->
         [0] No se puede corregir ninguna página con certeza.
@@ -1676,8 +1673,6 @@ home-pages-found =
        *[other] Quedan { $unresolved } citas por revisar a mano.
     }
 home-pages-save = Guardar copia con las páginas elegidas…
-home-pages-save-help = Compara cada cita textual con su fuente y elige qué páginas corregir. El documento original se mantendrá intacto.
-home-pages-suffix = páginas
 home-pages-saved =
     { $changed ->
         [one] Se guardó una copia con una página corregida.
@@ -4033,10 +4028,7 @@ revision-date = fecha { $value }
 revision-no-date = sin fecha
 revision-doi = DOI { $value }
 revision-no-doi = sin DOI
-home-compare-set = Comparar con { $file }
-home-compare-set-help = Comprueba qué referencias citadas han cambiado desde que se guardó { $file }. Tus archivos no se modificarán.
 home-compared-set = Se comparó con { $file }. Tus archivos no se han modificado.
-home-set-unreadable = Ibis no pudo leer las referencias guardadas. Vuelve a exportarlas o elige Comprobar documento.
 home-back-to-check = Volver a comprobar el documento
 home-back-to-check-help = Vuelve a comprobar el documento en este equipo.
 home-key-pages = Mostrar una página

@@ -1923,9 +1923,6 @@ home-finish-no-markers = 此文稿没有可转换的引用标记。
 home-finish-live = 此文稿的引用已由 Word 或 Writer 保持更新。请在那里添加参考文献列表。在此处制作的副本会在列表中漏掉这些引用。
 home-finish-style = 此样式无法为这些引用写出静态副本。
 home-finish-destination = 请选择一个与原文稿类型相同的新文件。
-home-pages-review = 检查引用页码变动…
-home-pages-review-help = 在附件中查找每段引文，选择要更正的引用页码。文稿保持不变。
-home-pages-title = 待更正的页码
 home-pages-found = { $corrections ->
     [0] 没有可准确更正的页码。
    *[other] 有 { $corrections } 处页码可以更正。
@@ -1934,8 +1931,6 @@ home-pages-found = { $corrections ->
    *[other] 还有 { $unresolved } 条引用需要你自行核对。
 }
 home-pages-save = 更正所选页码并保存副本…
-home-pages-save-help = 将每段引文与原文对照，再选择要更正的页码。原文稿保持不变。
-home-pages-suffix = 页码
 home-pages-saved = { $changed ->
    *[other] 已保存副本，更正了 { $changed } 处页码。
 }{ $left ->
@@ -3714,10 +3709,7 @@ revision-date = 日期 { $value }
 revision-no-date = 无日期
 revision-doi = DOI { $value }
 revision-no-doi = 无 DOI
-home-compare-set = 与 { $file } 比较
-home-compare-set-help = 查看自保存 { $file } 后哪些引用的文献发生了变化。文件不会被修改。
 home-compared-set = 已与 { $file } 比较。文件未被修改。
-home-set-unreadable = Ibis 无法读取已保存的参考文献。请重新导出，或选择“检查文稿”。
 home-back-to-check = 返回文档检查
 home-back-to-check-help = 在本机重新检查文档。
 home-key-pages = 显示页面

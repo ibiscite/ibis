@@ -2427,9 +2427,6 @@ home-finish-no-markers = This document has no citation markers to finish.
 home-finish-live = Word or Writer already keeps citations of this document up to date. Add its reference list there. A copy made here would leave those citations out of the list.
 home-finish-style = This style couldn’t write a static copy of these citations.
 home-finish-destination = Choose a new file of the same kind as the original document.
-home-pages-review = Review Moved Pages…
-home-pages-review-help = Look for each quotation in the attached files and choose which cited pages to correct. Your document stays unchanged.
-home-pages-title = Pages to Correct
 home-pages-found =
     { $corrections ->
         [0] No page can be corrected for certain.
@@ -2441,8 +2438,6 @@ home-pages-found =
        *[other] { $unresolved } citations are left to check yourself.
     }
 home-pages-save = Save Copy with Chosen Pages…
-home-pages-save-help = Compare each quotation with its source, then choose the pages to correct. The original document stays unchanged.
-home-pages-suffix = pages
 home-pages-saved =
     { $changed ->
         [one] Saved a copy with one corrected page.
@@ -4909,10 +4904,7 @@ home-key-pages = Show a Page
 home-local-select-all = Select All (up to 1,000)
 home-local-pdf = PDF
 
-home-compare-set = Compare with { $file }
-home-compare-set-help = See which cited references changed since { $file } was saved. Your files stay unchanged.
 home-compared-set = Compared with { $file }. Your files are unchanged.
-home-set-unreadable = Ibis couldn’t read the saved references. Export them again or choose Check Document.
 collection-preview = Preview collection in { $library }
 collection-preview-help = See which cited items are in { $library } before creating a collection.
 collection-create = Create collection in { $library }

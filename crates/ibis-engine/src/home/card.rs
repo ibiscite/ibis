@@ -109,6 +109,33 @@ impl Work {
         Some(HomeResult::Card { card: Box::new(card) })
     }
 
+    /// The page corrections on screen: nothing is ticked, and Save waits for a tick.
+    pub(crate) fn show_pages(
+        &self,
+        path: &str,
+        heading: String,
+        rows: Vec<CardRow>,
+        save: String,
+        ask: CardAsk,
+    ) -> Result<Box<HomeCard>, String> {
+        let mut save = button(CardRole::Main, save, false);
+        save.ask = Some(ask);
+        let card = HomeCard {
+            revision: offers::revision().map_err(|error| self.words.error(error))?,
+            heading,
+            message: None,
+            focus: first_tick(&rows),
+            rows,
+            buttons: vec![save],
+        };
+        *self.pages_card.recover_lock() = Some((path.to_owned(), card.clone()));
+        Ok(Box::new(card))
+    }
+
+    pub(crate) fn forget_pages(&self) {
+        *self.pages_card.recover_lock() = None;
+    }
+
     pub(super) fn page_path(&self, revision: u64) -> Option<String> {
         self.pages_card
             .recover_lock()

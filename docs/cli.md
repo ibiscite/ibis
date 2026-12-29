@@ -1160,6 +1160,15 @@ and `data.snapshot_date` when it has a snapshot. Only `--save` asks Wayback to
 make a public snapshot if the check finds none. The `archive_link` AI tool can
 only look up an existing snapshot.
 
+#### About `ibis check --set`
+
+```sh
+ibis check draft.md --set references.json
+```
+
+Compare the cited works with saved references without going online.
+Use `--citation KEY` to see the saved revision of one reference.
+
 #### About `ibis check --free-copy`
 
 With online actions and Unpaywall enabled and your email set, read a quotation
@@ -1222,6 +1231,12 @@ inventory, skips missing or invalid creation times and ignores later edits
 when dating a mark. It shows the newest 100 entries that fit. In `--json`,
 `notice` says that marks were left out, `item` identifies the library and paper,
 and `facts` holds the kind, page and UTC time.
+
+#### About `ibis correct-pages`
+
+In the window, check a manuscript and choose **Review Moved Pages…**.
+Check each quotation against the PDF before choosing the pages to correct.
+`ibis correct-pages MANUSCRIPT` shows the proposed corrections without saving a copy.
 
 #### About `ibis upload`
 

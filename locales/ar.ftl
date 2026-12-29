@@ -2150,9 +2150,6 @@ home-finish-no-markers = لا علامات استشهاد في هذا المست
 home-finish-live = يحدّث Word أو Writer استشهادات هذا المستند بالفعل. أضف قائمة المراجع هناك. النسخة المنشأة هنا ستُسقط تلك الاستشهادات من القائمة.
 home-finish-style = تعذّر على هذا النمط كتابة نسخة ثابتة من هذه الاستشهادات.
 home-finish-destination = اختر ملفًا جديدًا من نوع المستند الأصلي نفسه.
-home-pages-review = راجع تغييرات أرقام الصفحات…
-home-pages-review-help = ابحث عن كل اقتباس في الملفات المرفقة واختر أرقام الصفحات التي تريد تصحيحها في الاستشهادات. سيبقى المستند كما هو.
-home-pages-title = الصفحات المطلوب تصحيحها
 home-pages-found =
     { $corrections ->
         [0] لا يمكن تصحيح أي صفحة بيقين.
@@ -2172,8 +2169,6 @@ home-pages-found =
        *[other] بقي { $unresolved } استشهاد لتراجعها بنفسك.
     }
 home-pages-save = احفظ نسخة بالصفحات المختارة…
-home-pages-save-help = قارن كل اقتباس بمصدره ثم اختر الصفحات التي تريد تصحيحها. سيبقى المستند الأصلي كما هو.
-home-pages-suffix = صفحات
 home-pages-saved =
     { $changed ->
         [zero] حُفظت نسخة دون تصحيح أي صفحة.
@@ -4148,10 +4143,7 @@ revision-date = بتاريخ { $value }
 revision-no-date = بلا تاريخ
 revision-doi = DOI { $value }
 revision-no-doi = بلا DOI
-home-compare-set = قارن مع { $file }
-home-compare-set-help = اعرف أي المراجع المستشهد بها تغيّرت منذ حفظ { $file }. لن تتغيّر ملفاتك.
 home-compared-set = تمت المقارنة مع { $file }. لم تتغيّر ملفاتك.
-home-set-unreadable = تعذّر على Ibis قراءة المراجع المحفوظة. صدّرها مجددًا أو اختر «تحقّق من المستند».
 home-back-to-check = العودة إلى فحص المستند
 home-back-to-check-help = افحص المستند مجددًا على هذا الكمبيوتر.
 home-key-pages = أظهر صفحة

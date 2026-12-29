@@ -702,7 +702,7 @@ impl Session {
 /// The text, its fingerprint, and the places of the keys it cites.
 type Manuscript = (String, Fingerprint, crate::write::manuscript::Keys);
 
-struct Work {
+pub(crate) struct Work {
     /// The whole list a query showed, when that is what is shared.
     list: Option<library::List>,
     owner: Option<Arc<settings::Owner>>,
@@ -729,7 +729,7 @@ struct Work {
     targets: std::cell::RefCell<Vec<Target>>,
     engine: Engine,
     settings: PathBuf,
-    words: Words,
+    pub(crate) words: Words,
     cancel: Cancellation,
     progress: Progress,
 }
@@ -769,13 +769,13 @@ impl Work {
     }
 
     /// Remember a target and give the action that names it.
-    fn action(&self, target: Target) -> HomeAction {
+    pub(crate) fn action(&self, target: Target) -> HomeAction {
         let action = self.words.action(self.next_offer(), &target);
         self.targets.borrow_mut().push(target);
         action
     }
 
-    fn offer(&self, target: Target) -> HomeOffer {
+    pub(crate) fn offer(&self, target: Target) -> HomeOffer {
         let offer = self.next_offer();
         self.targets.borrow_mut().push(target);
         offer
@@ -906,9 +906,7 @@ impl Work {
                     matches!(
                         &target,
                         Some(
-                            Target::CompareSet { path, .. }
-                                | Target::BackToCheck { path }
-                                | Target::PageReview { path }
+                            Target::BackToCheck { path }
                                 | Target::Carry { path, .. }
                                 | Target::ChooseMark(Mark { path, .. })
                                 | Target::FillMark(Mark { path, .. }, _)
@@ -929,7 +927,8 @@ impl Work {
         if matches!(
             work,
             CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
-        ) || matches!(target, Some(Target::CompareSet { .. } | Target::BackToCheck { .. }))
+        ) || matches!(target, Some(Target::BackToCheck { .. }))
+            || matches!(&target, Some(Target::Ability { request, .. }) if request.second.is_some())
         {
             self.shown.library(source.as_ref());
         }
@@ -955,8 +954,6 @@ impl Work {
                 Some(Target::ZoteroCollection {
                     path, library, confirm, ..
                 }) => self.collection(path, library, confirm),
-                Some(Target::CompareSet { path, set }) => self.check_against(self.standing(&path)?, false, Some(&set)),
-                Some(Target::PageReview { path }) => self.review_pages(path),
                 Some(Target::Rename(rename)) => self.rename_key(rename),
                 Some(Target::ChooseMark(mark)) => self.choose_mark(mark),
                 Some(Target::FillMark(mark, shown)) => self.fill_mark(&mark, &shown),
@@ -1084,7 +1081,7 @@ impl Words {
         catalogue::left(Some(self.0), pdfs, claims)
     }
 
-    fn error(self, error: EngineError) -> String {
+    pub(crate) fn error(self, error: EngineError) -> String {
         if error.code == ErrorCode::Cancelled {
             self.get("home-cancelled")
         } else {

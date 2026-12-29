@@ -41,7 +41,7 @@ pub(super) fn input(ability: &Ability) -> Value {
             Takes::Pack => continue,
             Takes::Link => ("url", json!({"type": "string"})),
             // An app never gets a file: no ability that takes one is `for_apps`.
-            Takes::Document | Takes::Quotation => continue,
+            Takes::SecondFile | Takes::Document | Takes::Quotation => continue,
             Takes::Project => (
                 "project",
                 json!({"type":"string","minLength":1,"maxLength":80,"description":"A name from projects in libraries."}),

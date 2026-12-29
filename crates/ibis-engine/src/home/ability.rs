@@ -37,7 +37,8 @@ impl Work {
     ) -> Result<Vec<Target>, String> {
         let mut offered = Vec::new();
         for ability in abilities::ALL {
-            if !ability.takes.contains(&Takes::Document)
+            if matches!(ability.run, abilities::Run::Review { .. })
+                || !ability.takes.contains(&Takes::Document)
                 || (ability.online != Online::Never && self.engine.online_for(ability.online, &self.cancel).is_err())
             {
                 continue;
@@ -53,6 +54,11 @@ impl Work {
             offered.push(Target::Ability { request, shown: None });
         }
         Ok(offered)
+    }
+
+    #[allow(dead_code, reason = "a review may be removed")]
+    pub(crate) fn offered_document(&self, request: &AbilityRequest) -> Result<HomeDocument, String> {
+        self.standing(&document_path(request))
     }
 
     /// Only the lines the form showed are kept.
@@ -73,6 +79,14 @@ impl Work {
     ) -> Result<HomeResult, String> {
         if request.url.is_some() || shown.is_some() || !request.answers.is_empty() {
             self.phase(&format!("{}-running", request.id))?;
+        }
+        if let Some(ability) = abilities::find(&request.id)
+            && let abilities::Run::Review { run, .. } = ability.run
+        {
+            if shown.is_some() || ability.takes.contains(&Takes::SecondFile) != request.second.is_some() {
+                return Err(self.words.get("home-report-changed"));
+            }
+            return run(self, request);
         }
         let ran = self
             .engine

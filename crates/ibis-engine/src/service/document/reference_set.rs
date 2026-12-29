@@ -634,7 +634,8 @@ impl Engine {
     /// The reference sets beside `document` under the names Ibis saves them
     /// by: the document's own from an export, or a pack's or project's. An
     /// open library is left out, since it would be compared with itself.
-    pub(super) fn sets_beside(
+    #[allow(dead_code, reason = "the comparison ability may be removed")]
+    pub(crate) fn sets_beside(
         &self,
         document: &Path,
         selected: Option<&Path>,
@@ -662,7 +663,7 @@ impl Engine {
             if !seen.insert(path.clone()) || open.iter().any(|other| crate::service::same_file(other, &path)) {
                 continue;
             }
-            // read_set validates the selected file immediately after discovery.
+            // read_set already validated the selected file.
             if selected == Some(path.as_path()) {
                 found.push(path);
                 continue;

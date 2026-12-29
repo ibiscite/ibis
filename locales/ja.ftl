@@ -1605,9 +1605,6 @@ home-finish-no-markers = この書類には変換できる引用マーカーが�
 home-finish-live = この書類の引用はWordまたはWriterがすでに更新しています。文献リストもそちらで追加してください。ここで作るコピーのリストには、それらの引用が入りません。
 home-finish-style = このスタイルでは、これらの引用の自動更新しないコピーを作成できませんでした。
 home-finish-destination = 元の書類と同じ形式で、新しいファイルを指定してください。
-home-pages-review = 引用ページのずれを確認…
-home-pages-review-help = 添付ファイルで各引用文を探し、修正する引用ページ番号を選びます。書類は変更されません。
-home-pages-title = 修正するページ番号
 home-pages-found =
     { $corrections ->
         [0] 確実に修正できるページ番号はありません。
@@ -1617,8 +1614,6 @@ home-pages-found =
        *[other] ご自身で確認する必要のある引用があと{ $unresolved }件あります。
     }
 home-pages-save = 選んだページ番号を修正してコピーを保存…
-home-pages-save-help = 各引用文を出典と照らし合わせて、修正するページ番号を選んでください。元の書類は変更されません。
-home-pages-suffix = ページ
 home-pages-saved =
     { $changed ->
        *[other] ページ番号を{ $changed }か所修正したコピーを保存しました。
@@ -3893,10 +3888,7 @@ revision-date = 日付 { $value }
 revision-no-date = 日付なし
 revision-doi = DOI { $value }
 revision-no-doi = DOIなし
-home-compare-set = { $file }と比較
-home-compare-set-help = { $file }の保存後に変更された引用文献を確認します。ファイルは変更されません。
 home-compared-set = { $file }と比較しました。ファイルは変更されていません。
-home-set-unreadable = 保存した文献を読み込めませんでした。再度書き出すか、「書類を確認」を選んでください。
 home-back-to-check = 文書のチェックに戻る
 home-back-to-check-help = このコンピュータで文書を再確認します。
 home-key-pages = ページを表示

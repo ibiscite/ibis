@@ -84,9 +84,51 @@ pub(crate) struct Quotation {
 pub(crate) enum Run {
     /// Reads, then lists something or plans a change.
     Plan(fn(&Known) -> Result<Checked<Answer>, EngineError>),
+    /// An option of an existing check. The window keeps its files with the offer.
+    #[allow(dead_code, reason = "any review folder may be removed")]
+    Review {
+        offers: fn(&Draft) -> Result<Vec<AbilityRequest>, EngineError>,
+        run: fn(&crate::home::Work, AbilityRequest) -> Result<ibis_core::contract::home::HomeResult, String>,
+    },
     /// Sends a prepared pack to a service, after a person's yes. AI apps never get it.
     #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
     Send(&'static sending::Sends),
+}
+
+/// What a checked document can offer without reading it a second time.
+#[allow(dead_code, reason = "each review may be removed")]
+pub(crate) struct Draft<'a> {
+    engine: &'a Engine,
+    path: &'a Path,
+    set: Option<&'a Path>,
+    check: &'a crate::service::DocumentCheck,
+    cancel: &'a Cancellation,
+}
+
+pub(crate) fn reviews(
+    engine: &Engine,
+    path: &Path,
+    set: Option<&Path>,
+    check: &crate::service::DocumentCheck,
+    cancel: &Cancellation,
+) -> Result<Vec<AbilityRequest>, EngineError> {
+    let draft = Draft {
+        engine,
+        path,
+        set,
+        check,
+        cancel,
+    };
+    let mut reviews = Vec::new();
+    for ability in ALL {
+        if let Run::Review { offers, .. } = ability.run {
+            for mut request in offers(&draft)? {
+                request.document = Some(path.to_owned());
+                reviews.push(request);
+            }
+        }
+    }
+    Ok(reviews)
 }
 
 /// Every ability that sends a pack.
@@ -105,6 +147,8 @@ pub enum Takes {
     Pack,
     /// One document, read and never changed. The window offers it once the document is checked.
     Document,
+    /// A local file chosen beside that document.
+    SecondFile,
     /// A public web link. Only an explicit request can publish a copy.
     Link,
     /// A DOI and private words, from stdin or held behind a window offer.
@@ -350,7 +394,7 @@ pub fn find(id: &str) -> Option<&'static Ability> {
 impl Ability {
     pub fn sends(&self) -> Option<&'static sending::Sends> {
         match self.run {
-            Run::Plan(_) => None,
+            Run::Plan(_) | Run::Review { .. } => None,
             Run::Send(sends) => Some(sends),
         }
     }

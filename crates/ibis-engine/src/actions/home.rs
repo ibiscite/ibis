@@ -8,13 +8,20 @@ impl Words {
         use Target::*;
         if let Ability { request, .. } = target {
             let id = format!("{}-title", request.id);
+            let word = |key: &str| match &request.second {
+                Some(file) => self.with(
+                    key,
+                    &[("file", &file.file_name().unwrap_or_default().to_string_lossy())],
+                ),
+                None => self.get(key),
+            };
             return HomeAction {
                 target: target.shape(offer),
                 line: None,
                 batch: None,
-                label: self.get(&id),
+                label: word(&id),
                 label_id: id,
-                help: self.get(&format!("{}-help", request.id)),
+                help: word(&format!("{}-help", request.id)),
             };
         }
         let (id, help) = match target {
@@ -29,8 +36,6 @@ impl Words {
             OpenLink { .. } => ("app-open-link-title", "home-open-link-help"),
             ZoteroCollection { confirm: None, .. } => ("collection-preview", "collection-preview-help"),
             ZoteroCollection { .. } => ("collection-create", "collection-create-help"),
-            CompareSet { .. } => ("home-compare-set", "home-compare-set-help"),
-            PageReview { .. } => ("home-pages-review", "home-pages-review-help"),
             BackToCheck { .. } => ("home-back-to-check", "home-back-to-check-help"),
             Carry { from: None, .. } => ("home-carry", "home-carry-help"),
             Carry { confirm: None, .. } => ("home-carry-show", "home-carry-show-help"),
@@ -52,7 +57,6 @@ impl Words {
         let filename = |file: &Path| file.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let text = |key| match target {
             ZoteroCollection { name, .. } => self.with(key, &[("library", name)]),
-            CompareSet { set, .. } => self.with(key, &[("file", &filename(set))]),
             Add { file, .. } if key == "home-fix-add" => self.with(key, &[("file", &filename(file))]),
             Rename(rename) => self.with(key, &[("from", &rename.from), ("to", &rename.to), ("key", &rename.to)]),
             _ => self.get(key),
