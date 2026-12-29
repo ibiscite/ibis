@@ -1,5 +1,6 @@
 //! Shared engine contract. Front ends consume these same types.
 
+pub mod ability;
 pub mod actions;
 pub mod adapter;
 pub mod change;
