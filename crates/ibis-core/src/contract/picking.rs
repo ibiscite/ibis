@@ -461,11 +461,16 @@ pub enum PickerTask {
     Chosen {
         works: Vec<PickedWork>,
     },
+    /// Open the Home share sheet for exactly these staged references. Send nothing.
+    Share {
+        works: Vec<PickedWork>,
+    },
     Drag {
         provider: String,
         content: super::picker::PickerDragResult,
     },
     Reload {},
+    Restart {},
     ResetPosition {},
     Capture {
         source: PickerCapture,
@@ -549,6 +554,8 @@ pub enum PickerCapture {
     Selection,
     Screen,
     Photo,
+    /// Only after choosing to read an image on the clipboard.
+    Screenshot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -609,4 +616,6 @@ pub enum PickerOutcome {
     },
     Done {},
     Failed {},
+    /// The requested OCR tool or language is missing.
+    NoReader {},
 }

@@ -2460,6 +2460,73 @@ fn checking_the_clipboard_is_local_and_a_late_capture_cannot_replace_a_search() 
 }
 
 #[test]
+fn share_reviews_only_the_staged_references_from_the_pressed_scene() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "atlas");
+    let typed = p.scene();
+    assert!(!typed.buttons.iter().any(|b| b.id == "cmd-ShareReferences"));
+    p.press(&typed, button("add"), 0);
+    p.scene();
+    p.type_in(opening, 2, "tide, p. 8");
+    let shown = p.scene();
+    p.press(&shown, button("cmd-ShareReferences"), 0);
+    let (still, tasks) = p.settle();
+    assert_eq!(tasks.len(), 1);
+    let PickerTask::Share { works } = &tasks[0].task else {
+        panic!()
+    };
+    assert_eq!(works.len(), 1);
+    assert_eq!(works[0].item, shown.citation.as_ref().unwrap().references[0].item);
+    assert_eq!(still.field, shown.field);
+    assert_eq!(still.field.typed, 2);
+    assert!(still.field.set.as_ref().is_none_or(|set| set.after < still.field.typed));
+    p.call(
+        ShellMethod::Done,
+        json!({"id":tasks[0].id,"outcome":{"outcome":"done"}}),
+    );
+    p.press(&still, button("add"), 0);
+    let both = p.scene();
+    p.press(&shown, button("cmd-ShareReferences"), 0);
+    assert_eq!(p.scene().citation.as_ref().unwrap().references.len(), 2);
+    p.press(&both, button("cmd-ShareReferences"), 0);
+    let (_, tasks) = p.settle();
+    assert_eq!(tasks.len(), 1);
+    let PickerTask::Share { works } = &tasks[0].task else {
+        panic!()
+    };
+    assert_eq!(works.len(), 2);
+    for (work, staged) in works.iter().zip(&both.citation.as_ref().unwrap().references) {
+        assert_eq!(work.item, staged.item);
+    }
+}
+
+#[test]
+fn add_reference_from_no_matches_keeps_the_query_local_and_intact() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "Unlisted marbles");
+    let shown = p.scene();
+    assert!(
+        shown
+            .empty
+            .as_ref()
+            .unwrap()
+            .buttons
+            .iter()
+            .any(|id| id == "add-reference")
+    );
+    p.press(&shown, button("add-reference"), 0);
+    let (scene, tasks) = p.settle();
+    assert!(scene.field.set.is_none());
+    assert_eq!(scene.empty, shown.empty);
+    assert_eq!(tasks.len(), 1);
+    assert!(matches!(&tasks[0].task, PickerTask::Home { page } if page == "add-reference"));
+}
+
+#[test]
 fn the_picker_opens_the_named_library_list_without_staging_it() {
     let rig = Switching::new();
     let mut p = books(&rig);
@@ -2856,4 +2923,80 @@ fn saving_and_sending_a_lookup_requires_the_explicit_combined_button() {
     };
     assert!(delivery.text.contains("Shore"), "{}", delivery.text);
     assert_eq!(tasks[0].clipboard_guard, Some(2));
+}
+
+#[test]
+fn one_row_copies_only_the_displayed_work_under_the_original_clipboard_guard() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "tide");
+    let tide = p.scene();
+    let copy = json!({"touch":"button","id":"copy-bibtex","on":{"at":"row","row":0}});
+    p.type_in(opening, 2, "atlas");
+    p.press(&tide, copy.clone(), 7);
+    let atlas = p.scene();
+    p.press(&atlas, copy, 8);
+    let (_, tasks) = p.settle();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].clipboard_guard, Some(8));
+    assert!(
+        matches!(&tasks[0].task, PickerTask::Copy {text,..} if text.contains("Island Atlas") && !text.contains("Tide Tables"))
+    );
+}
+
+#[test]
+fn screen_capture_never_replaces_typing() {
+    for (before, during, words, expected) in [
+        (
+            false,
+            false,
+            "Atlas\n[DOI:10.5555/Tides.2031)]",
+            Some("10.5555/tides.2031"),
+        ),
+        (
+            false,
+            false,
+            "Biol-\nogy of the Northern Marsh",
+            Some("Biology of the Northern Marsh"),
+        ),
+        (true, false, "Island Atlas", None),
+        (false, true, "Island Atlas", None),
+        (false, false, "  ", None),
+    ] {
+        let rig = Switching::new();
+        let mut p = books(&rig);
+        let opening = p.open(false);
+        if before {
+            p.type_in(opening, 1, "tide, p. 8");
+        }
+        let shown = p.scene();
+        p.press(&shown, button("cmd-SearchFromScreen"), 4);
+        let (reading, tasks) = p.settle();
+        assert!(reading.says.iter().any(|s| s.text == "Reading…"));
+        assert!(matches!(
+            tasks[0].task,
+            PickerTask::Capture {
+                source: ibis_core::contract::picking::PickerCapture::Screen,
+            }
+        ));
+        if during {
+            p.type_in(opening, 1, "tide, p. 8");
+        }
+        p.call(
+            ShellMethod::Done,
+            json!({"id":tasks[0].id,"outcome":{"outcome":"text","text":words}}),
+        );
+        let after = p.scene();
+        assert_eq!(after.field.set.as_ref().map(|s| s.text.as_str()), expected);
+        if before || during {
+            assert_eq!(after.citation.as_ref().unwrap().references[0].label, "Tide Tables");
+            assert_eq!(
+                after.clue.as_ref().map(|c| c.detail.as_str()),
+                before.then_some("Island Atlas")
+            );
+        } else if words.trim().is_empty() {
+            assert!(after.says.iter().any(|s| s.text.contains("No text")));
+        }
+    }
 }

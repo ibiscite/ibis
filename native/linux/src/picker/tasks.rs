@@ -65,6 +65,14 @@ impl Picker {
                 self.search.grab_focus_without_selecting();
                 true
             }
+            PickerTask::Share { works } => {
+                let Some(share) = self.share.get().filter(|_| !works.is_empty()) else {
+                    return PickerOutcome::Failed {};
+                };
+                self.step_aside(&window);
+                share(works.iter().map(|work| work.item.clone()).collect());
+                true
+            }
             PickerTask::Home { page } => {
                 let action = match page.as_str() {
                     "library" => "app.ibis-window",
@@ -182,6 +190,32 @@ impl Picker {
             }
             PickerTask::Drag { provider, content } => self.start_drag(provider, content),
             PickerTask::Capture {
+                source: PickerCapture::Photo,
+            } => {
+                return self.read_page_photo(&window).await;
+            }
+            PickerTask::Capture {
+                source: PickerCapture::Screen,
+            } => {
+                use crate::screen_text::{self, Failure};
+                let Some(app) = window.application() else {
+                    return PickerOutcome::Failed {};
+                };
+                let opening = self.opening.get();
+                let _outside = Outside::new(self);
+                let result = screen_text::read(&window, &app, catalogue::language().tag()).await;
+                if self.closed.get() || opening != self.opening.get() {
+                    return PickerOutcome::Done {};
+                }
+                window.present();
+                return match result {
+                    Ok(lines) => PickerOutcome::Text { text: lines.join("\n") },
+                    Err(Failure::Cancelled) => PickerOutcome::Done {},
+                    Err(Failure::NoCapture) => PickerOutcome::Failed {},
+                    Err(Failure::NoReader) => PickerOutcome::NoReader {},
+                };
+            }
+            PickerTask::Capture {
                 source: PickerCapture::Clipboard | PickerCapture::ClipboardMatch,
             } => {
                 if count == Some(self.clipboard_changes.get())
@@ -204,6 +238,7 @@ impl Picker {
                 }
             }
             PickerTask::Word { .. }
+            | PickerTask::Restart {}
             | PickerTask::CopyFile { .. }
             | PickerTask::ShareFile { .. }
             | PickerTask::Permission { .. }
@@ -217,7 +252,7 @@ impl Picker {
         }
     }
 
-    fn publish_copy(&self, content: &gdk::ContentProvider, count: u64) -> bool {
+    pub(super) fn publish_copy(&self, content: &gdk::ContentProvider, count: u64) -> bool {
         let clipboard = self.search.clipboard();
         self.clipboard_changes.get() == count
             && !self.closed.get()

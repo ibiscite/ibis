@@ -1,5 +1,6 @@
 //! Picker commands, in shortcut order. Rank preserves browsing order, independently
 //! of where a shortcut appears in Settings. Buttons have no bindable shortcut.
+use super::copies::{Kind, Request};
 use super::files::Action;
 use super::{Out, Press, Screen, Session, Way};
 use PickerActionId::*;
@@ -149,7 +150,7 @@ impl Context<'_> {
             Box::new(self.s.known.front.clone()),
         ))
     }
-    fn paper(&self) -> Option<&PickerRow> {
+    pub(super) fn paper(&self) -> Option<&PickerRow> {
         if self.screen.searching {
             return None;
         }
@@ -167,6 +168,42 @@ impl Context<'_> {
             .map(|c| &c.row)
             .or_else(|| Some(&self.screen.shown.picks.get(self.screen.shown.marked?)?.row))
             .or_else(|| self.screen.citation.last().map(|c| &c.row))
+    }
+    fn copy(&self, kind: Kind) -> Option<Press> {
+        let paper = self.paper()?;
+        if !paper.is_reference() || self.s.correction.is_some() {
+            return None;
+        }
+        let mut cites = self
+            .screen
+            .citation
+            .iter()
+            .filter(|c| c.row.id == paper.id && c.row.cite == paper.cite);
+        let one = cites.next();
+        let duplicate = cites.next().is_some();
+        if duplicate && matches!(kind, Kind::Citation | Kind::OpenTime | Kind::CopyTime) {
+            return None;
+        }
+        let details = one.map(|c| c.details.clone()).unwrap_or_default();
+        if matches!(kind, Kind::Question) && (self.screen.citation.len() != 1 || one.is_none()) {
+            return None;
+        }
+        if matches!(kind, Kind::OpenTime | Kind::CopyTime)
+            && details.locator.as_ref()?.term != ibis_core::contract::LocatorTerm::Timestamp
+        {
+            return None;
+        }
+        if let Kind::Export("selection") = kind {
+            crate::outputs::template("selection")?;
+        }
+        Some(Press::One(std::sync::Arc::new(Request {
+            kind,
+            item: paper.id.clone(),
+            cite: paper.cite.clone(),
+            details,
+            style: self.s.current_style().unwrap_or_default().to_owned(),
+            library: self.s.known.library?,
+        })))
     }
     fn file(&self, action: Action) -> Option<Press> {
         self.s.file_press(self.paper()?, action)

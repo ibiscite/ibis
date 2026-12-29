@@ -24,6 +24,7 @@ pub(crate) fn is_picker_scheme(value: &str) -> bool {
 }
 
 enum Source {
+    Screen,
     Desktop,
     Editor(String),
     Search(String),
@@ -152,12 +153,7 @@ impl PickerApplication {
                     tray::Action::Help(command) => state.run_help(&app, command),
                     tray::Action::IbisWindow => app.activate_action("ibis-window", None),
                     tray::Action::AddReference => app.activate_action("add-reference", None),
-                    tray::Action::SearchFromScreen => {
-                        state.show(&app, None, None, false);
-                        if let Some(window) = state.window.borrow().as_ref() {
-                            window.picker.read_screen(&window.window);
-                        }
-                    }
+                    tray::Action::SearchFromScreen => state.show_for(&app, None, None, false, Source::Screen),
                     tray::Action::ReviewAiAdditions => {
                         state.show_library_list(&app, HomeLibraryListId::AddedByAi {});
                     }
@@ -950,8 +946,9 @@ impl PickerApplication {
         } else {
             None
         };
+        let screen = matches!(source, Source::Screen);
         let (editor, desktop_query, writer_token) = match source {
-            Source::Desktop => (None, None, None),
+            Source::Desktop | Source::Screen => (None, None, None),
             Source::Editor(id) => (Some(id), None, None),
             Source::Search(query) => (None, Some(query), None),
             Source::Writer(token) => (None, None, Some(token)),
@@ -1002,12 +999,20 @@ impl PickerApplication {
                 }
                 window.present(token);
                 window.picker.summoned(page);
+                window.picker.screen_on_open.set(screen);
             }
             _ => {
                 self.close();
                 self.tray_session.take();
                 let may_show_welcome = file.is_none() && editor.is_none();
                 let window = Rc::new(Picker::new_window(app, file));
+                let _ = window.picker.share.set(Box::new(glib::clone!(
+                    #[weak]
+                    app,
+                    #[weak(rename_to = owner)]
+                    self,
+                    move |items| owner.show_ibis_window(&app, items, None)
+                )));
                 window
                     .picker
                     .delivery
@@ -1095,6 +1100,7 @@ impl PickerApplication {
                     window.present(token);
                 }
                 window.picker.summoned(page);
+                window.picker.screen_on_open.set(screen);
             }
         }
         if let Some(query) = desktop_query
@@ -1139,46 +1145,6 @@ impl PickerApplication {
             window.picker.close();
             window.window.destroy();
         }
-    }
-}
-
-impl Picker {
-    fn read_screen(self: &Rc<Self>, window: &adw::ApplicationWindow) {
-        let Some(app) = window.application() else { return };
-        let outside = Outside::new(self);
-        let at = self.drawn();
-        let window = window.clone();
-        glib::spawn_future_local(glib::clone!(
-            #[weak(rename_to=picker)]
-            self,
-            async move {
-                let result = crate::screen_text::read(window.upcast_ref(), &app, catalogue::language().tag()).await;
-                drop(outside);
-                if picker.closed.get() {
-                    return;
-                }
-                window.present();
-                match result {
-                    Ok(lines) => {
-                        if let Some(at) = at {
-                            picker.press(
-                                at,
-                                PickerTouch::Drop {
-                                    what: PickerDropped::Text { text: lines.join("\n") },
-                                },
-                            );
-                        }
-                    }
-                    Err(crate::screen_text::Failure::Cancelled) => {}
-                    Err(crate::screen_text::Failure::NoCapture) => {
-                        picker.set_status(&word("picker-native-screen-capture-unavailable"))
-                    }
-                    Err(crate::screen_text::Failure::NoReader) => {
-                        picker.set_status(&word("picker-native-screen-reader-missing"))
-                    }
-                }
-            }
-        ));
     }
 }
 

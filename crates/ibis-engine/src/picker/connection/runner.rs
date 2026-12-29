@@ -345,6 +345,15 @@ impl Runner {
                         self.run(cx, work);
                     }
                 }
+                Out::One(request) => {
+                    if let Some(task) = request.task(&self.session, &cx.engine)
+                        && let Ok(id) = task_id()
+                    {
+                        self.task(id, task);
+                    } else {
+                        self.session.notice = Some(crate::catalogue::say(cx.language, request.unavailable(), &[]));
+                    }
+                }
                 Out::File(target, action) => self.file(cx, target, action),
                 Out::Read(item, cite, printed, words) => {
                     if cx.sample || cx.memory_only_draft {
@@ -420,6 +429,19 @@ impl Runner {
                     }
                 }
                 Out::Task(task) => {
+                    if let PickerTask::Share { works } = &task
+                        && !cx.engine.snapshot().is_ok_and(|snapshot| {
+                            works.iter().all(|work| {
+                                snapshot
+                                    .get(&work.item)
+                                    .is_some_and(|row| row.fingerprints.cite == work.cite)
+                            })
+                        })
+                    {
+                        self.session.notice =
+                            Some(crate::catalogue::say(cx.language, "picker-native-engine-changed", &[]));
+                        continue;
+                    }
                     if let Ok(id) = task_id() {
                         if let PickerTask::Capture { source } = &task {
                             self.capture = Some((id.clone(), self.session.person.field.number(), *source));
@@ -1709,7 +1731,7 @@ impl Connection<'_> {
                     .draft
                     .items
                     .iter()
-                    .filter_map(|i| i.row.as_ref())
+                    .filter_map(|i| r.session.shelf_row(i))
                     .find(|row| row.id == reference.item)
                 {
                     history
@@ -2010,6 +2032,10 @@ impl Connection<'_> {
                     && r.session.correction.is_none()
                 {
                     match (source, done.outcome) {
+                        (PickerCapture::Screen | PickerCapture::Screenshot | PickerCapture::Photo, outcome) => {
+                            let out = r.session.captured_image(source, outcome);
+                            r.run(self, out);
+                        }
                         (
                             source @ (PickerCapture::Clipboard | PickerCapture::ClipboardMatch),
                             PickerOutcome::Text { text },

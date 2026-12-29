@@ -389,7 +389,7 @@ impl Session {
                     continue;
                 }
                 let group = if spec.row.is_some() || id == OpenAtPage {
-                    shown.marked.map(|at| shown.picks[at].row.title.clone())
+                    context.paper().map(|row| row.title.clone())
                 } else {
                     (!spec.group.is_empty()).then(|| say(spec.group))
                 };

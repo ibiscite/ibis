@@ -103,8 +103,10 @@ impl Session {
         }
         if let PickerTouch::Button { id, on } = &touch
             && let Some(binding) = s.bindings.iter().find(|b| b.0 == *id && b.1 == *on)
-            && (matches!(binding.2, Press::File(..) | Press::Part(_))
-                || matches!(self.menu, Some(Menu::Files(..)))
+            && (matches!(
+                binding.2,
+                Press::File(..) | Press::Part(_) | Press::ScreenFix(_) | Press::One(_)
+            ) || matches!(self.menu, Some(Menu::Files(..)))
                 || self.reading.is_some())
             && !self.screens.back().is_some_and(|latest| {
                 latest
@@ -279,6 +281,17 @@ impl Session {
                 crate::catalogue::say(language, "picker-delivery-waiting", &[("app", app)]),
                 vec![],
             );
+        }
+        if let Some(prompt) = self.image {
+            let (text, fixes) = prompt.message();
+            let actions = fixes
+                .iter()
+                .map(|&fix| {
+                    let label = fix.label();
+                    button(label, say(label), vec![], None, Press::ScreenFix(fix))
+                })
+                .collect();
+            message(say(text), actions);
         }
         if let Some(text) = &self.notice {
             message(text.clone(), vec![]);
@@ -848,7 +861,7 @@ impl Session {
                             page: None,
                         };
                         let press = (spec.bind)(&cx)?;
-                        if !matches!(press, Press::File(..)) {
+                        if !matches!(press, Press::File(..) | Press::One(_)) {
                             return None;
                         }
                         Some(button(key, say(spec.label), vec![], on, press))
@@ -856,7 +869,7 @@ impl Session {
                     .collect();
                 if !actions.is_empty() {
                     menu.push(PickerButtonGroup {
-                        label: Some(say("picker-row-files")),
+                        label: Some(cite.row.title.clone()),
                         buttons: actions,
                     });
                 }
@@ -1436,7 +1449,7 @@ impl Session {
             && self
                 .known
                 .rows_now(&self.person)
-                .is_some_and(|r| r.entry.is_none() && !r.near)
+                .is_some_and(|r| r.entry.is_none() && (r.picks.is_empty() || r.near))
             && self.can_use_library
             && !self.person.field.is_empty()
             && !screen.searching

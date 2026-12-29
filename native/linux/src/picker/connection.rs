@@ -271,6 +271,7 @@ impl Picker {
     fn request(&self, turn: Turn, kind: Request) {
         if matches!(kind, Request::Open(_) | Request::Practice | Request::Library) {
             self.close_quick_look();
+            self.screen_on_open.set(false);
             self.reader_page.take();
             self.opening.set(None);
             self.fields.set_sensitive(true);
