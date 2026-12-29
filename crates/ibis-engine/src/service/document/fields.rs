@@ -618,6 +618,22 @@ pub enum FieldsRefusal {
     TooLarge,
 }
 
+impl FieldsRefusal {
+    /// The field it is about.
+    pub fn field(&self) -> Option<&str> {
+        match self {
+            Self::UnreadableField(field)
+            | Self::Damaged { field, .. }
+            | Self::SameId(field)
+            | Self::Reference { field, .. }
+            | Self::AnotherWork(field)
+            | Self::Citation { field, .. }
+            | Self::LocatorNotPrinted(field) => Some(field),
+            _ => None,
+        }
+    }
+}
+
 impl FieldsRequest {
     fn damaged_citation(&self, safe: bool) -> Option<(&Field, String)> {
         let mut damaged = self
