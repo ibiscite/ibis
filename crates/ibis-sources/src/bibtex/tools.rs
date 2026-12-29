@@ -239,6 +239,46 @@ pub fn readable(text: &str) -> (Cow<'_, str>, Vec<usize>) {
     (Cow::Owned(kept), lines)
 }
 
+/// Entries that lack nothing but a citation key, so the reader skips them: the
+/// line each starts on, and where in the text a key goes, with what follows it.
+fn keyless(text: &str) -> Vec<(usize, usize, &'static str)> {
+    let blocks = split_blocks(text).0;
+    let skipped = blocks.iter().filter(|block| block.complete && malformed(block));
+    skipped
+        .filter_map(|block| {
+            let start = block.body.as_ptr() as usize - text.as_ptr() as usize;
+            let blank = block.body.len() - block.body.trim_start().len();
+            let (at, after) = match block.body[blank..].starts_with(',') {
+                true => (blank, ""),
+                false => (0, ","),
+            };
+            let named = format!("{}key{after}{}", &block.body[..at], &block.body[at..]);
+            let (_, fields) = field_spans(&named)?;
+            (!fields.is_empty()).then_some((block.line, start + at, after))
+        })
+        .collect()
+}
+
+/// `text` with the key `name` gives, by place in the file, to each entry that
+/// lacks nothing else.
+pub fn with_keys(text: &str, mut name: impl FnMut(usize) -> String) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for (index, (_, at, after)) in keyless(text).into_iter().enumerate() {
+        out.push_str(&text[done..at]);
+        out.push_str(&name(index));
+        out.push_str(after);
+        done = at;
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
+/// The lines of the entries [`with_keys`] gives a key.
+pub fn keyless_lines(text: &str) -> Vec<usize> {
+    keyless(text).into_iter().map(|(line, ..)| line).collect()
+}
+
 /// Everything wrong with a file that can be told from its text alone.
 pub fn check(bytes: &[u8]) -> Vec<Finding> {
     let mut findings = Vec::new();
