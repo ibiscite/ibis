@@ -17,7 +17,14 @@ fn a_typed_token_stays_hidden_and_the_terminal_comes_back() {
     let home = TestHome::new().unwrap();
     for (typed, code) in [("invented secret\r", 3), ("\r", 2), ("invented\x03", 130)] {
         let terminal = openpty(None, None).unwrap();
-        let before = tcgetattr(&terminal.slave).unwrap();
+        let flags = || {
+            let flags = tcgetattr(&terminal.slave).unwrap().local_flags;
+            // macOS sets PENDIN itself when there is input to reprocess.
+            #[cfg(target_os = "macos")]
+            let flags = flags - LocalFlags::PENDIN;
+            flags
+        };
+        let before = flags();
         let side = |fd: &OwnedFd| Stdio::from(fd.try_clone().unwrap());
         let mut ibis = home
             .command(env!("CARGO_BIN_EXE_ibis"))
@@ -44,11 +51,7 @@ fn a_typed_token_stays_hidden_and_the_terminal_comes_back() {
         }
         hidden.unwrap();
         assert_eq!(status.unwrap().code(), Some(code), "{typed:?}");
-        assert_eq!(
-            tcgetattr(&terminal.slave).unwrap().local_flags,
-            before.local_flags,
-            "{typed:?}"
-        );
+        assert_eq!(flags(), before, "{typed:?}");
         drop(terminal.slave);
         let mut screen = Vec::new();
         // Linux ends a closed terminal with an error, after everything it still held.

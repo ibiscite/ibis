@@ -258,7 +258,7 @@ pub fn write(engine: &Engine, file: &Path) -> Outcome {
     let written = engine.snapshot().and_then(|shown| {
         let job = Job {
             engine: engine.clone(),
-            file: file.to_owned(),
+            file: keep_path(file)?,
             revision: shown.fingerprints().full.as_str().to_owned(),
             looked: SystemTime::now(),
             chosen: Box::new(|| true),
@@ -509,6 +509,44 @@ mod tests {
             looked,
             chosen: Box::new(|| true),
         }
+    }
+
+    #[test]
+    fn the_keeper_updates_an_export_through_the_same_folder_alias() {
+        let folder = tempfile::tempdir().unwrap();
+        let library = folder.path().join("refs.bib");
+        std::fs::create_dir(folder.path().join("drafts")).unwrap();
+        let file = folder.path().join("drafts/../kept.bib");
+        let engine = Engine::new().unwrap().without_file_watches();
+        let cancel = Cancellation::default();
+        let open = |text| {
+            std::fs::write(&library, text).unwrap();
+            engine.open_file(&library, &cancel).unwrap();
+        };
+        let first = "@book{lake,title={Invented Lake}}\n";
+        open(first);
+        engine
+            .dispatch(
+                crate::Method::ExportBib,
+                &serde_json::json!({"library":true,"destination":file}),
+                &cancel,
+            )
+            .unwrap();
+        open(&format!("{first}@book{{river,title={{Invented River}}}}\n"));
+        let kept = write(&engine, &file);
+        assert_eq!((kept.references, kept.error), (2, None));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("river"));
+        let new = file.with_file_name("new.bib");
+        assert_eq!(write(&engine, &new).references, 2);
+        assert_eq!(std::fs::read_to_string(new).unwrap(), text);
+        let edited = text + "% my note\n";
+        std::fs::write(&file, &edited).unwrap();
+        assert_eq!(
+            write(&engine, &file).error.unwrap().reason,
+            Some(ErrorReason::DestinationChanged)
+        );
+        assert_eq!(std::fs::read_to_string(file).unwrap(), edited);
     }
 
     #[test]
