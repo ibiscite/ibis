@@ -58,7 +58,7 @@ AREAS = {
     "live Writer": ("test(/^plugins::writer_leaves_what_a_person_wrote_alone/)", (
         *LIBREOFFICE, "crates/ibis-cli/tests/all.rs", "crates/ibis-engine/src/test_support.rs",
         "crates/ibis-cli/src/lib.rs", "crates/ibis-cli/src/main.rs", "crates/ibis-cli/src/word.rs",
-        "crates/ibis-cli/src/word/document.rs", "crates/ibis-engine/src/service/document.rs",
+        "crates/ibis-engine/src/word/", "crates/ibis-engine/src/service/document.rs",
         "crates/ibis-engine/src/integrations/destinations/libreoffice.rs", "crates/ibis-engine/src/protocol.rs",
         # Document edits share citation fields, identifiers and file handling across these crates.
         "crates/ibis-core/", "crates/ibis-os/", "crates/ibis-cli/Cargo.toml", "crates/ibis-engine/Cargo.toml",
@@ -69,7 +69,7 @@ AREAS = {
     "plugins::google_docs": ("test(=plugins::google_docs)", (
         "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/served.mjs", "plugins/word/session.mjs",
         "plugins/word/deadlines.generated.mjs", "plugins/word/picker-inputs.generated.mjs",
-        "crates/ibis-cli/src/word/gdocs.rs", "crates/ibis-cli/src/word/picker.rs", "crates/ibis-engine/src/google_docs.rs")),
+        "crates/ibis-cli/src/word/gdocs.rs", "crates/ibis-engine/src/word/", "crates/ibis-cli/src/word/picker.rs", "crates/ibis-engine/src/google_docs.rs")),
     "plugins::obsidian": ("test(=plugins::obsidian)", (
         "plugins/obsidian/", "crates/ibis-cli/src/obsidian.rs", "crates/ibis-engine/src/obsidian.rs")),
     "large office files": ("(package(=ibis-sources) & test(/^document::office::/))", (

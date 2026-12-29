@@ -577,6 +577,13 @@ fn default_styles_limit() -> usize {
 #[serde(deny_unknown_fields)]
 pub struct OutputsRequest {}
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AbilityRequest {
+    /// The ability's name, such as its command.
+    pub id: String,
+}
+
 /// What the `choices` method answers for.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

@@ -1,20 +1,22 @@
 //! One return to a previous style, inside the helper that changed it.
 //! Keep only the old style and a digest of the expected new fields. Prose
 //! outside the fields can change without being read back into the document.
-use super::*;
+use super::steps::{answered, store};
+use super::{Command, Document, Edit, Fields, Look, Outcome, Problem, Snapshot, run};
+use crate::{Field, FieldsAnswer, FieldsApp, FieldsRequest, FieldsResult};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
 /// Only a host that can bind this same open window and guard every live
 /// range through the write can offer a return.
-pub(crate) trait StyleDocument: Document {
+pub trait StyleDocument: Document {
     /// Only after the ordinary restyle has finished.
     fn bind_style_window(&mut self, path: &Path) -> Result<(), Problem>;
     /// On the click, arm the writer with the exact preferences it must recheck.
     fn guard_style_ranges(&mut self, snapshot: &Snapshot, writing: bool) -> Result<(), Problem>;
 }
 
-pub(crate) struct RestoreStyle {
+pub struct RestoreStyle {
     previous: String,
     expected: [u8; 32],
 }
@@ -27,7 +29,7 @@ fn fingerprint(prefs: Option<&str>, fields: &[Field]) -> Option<[u8; 32]> {
 impl Edit {
     /// A restore must never select a span, reset a font or reformat the
     /// surrounding paragraph. Only single-line, plain body citations qualify.
-    pub(crate) fn plain_citation(&self, index: usize) -> bool {
+    pub fn plain_citation(&self, index: usize) -> bool {
         self.id == format!("b{}", index + 1)
             && !self.code_only
             && self.indent.is_none()
@@ -66,7 +68,7 @@ impl RestoreStyle {
         if previous == target
             || [previous.as_str(), target]
                 .into_iter()
-                .any(ibis_engine::outputs::is_custom_style)
+                .any(crate::outputs::is_custom_style)
         {
             return None;
         }
@@ -99,7 +101,7 @@ impl RestoreStyle {
     fn plan(
         &self,
         document: &mut impl StyleDocument,
-        fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
+        fields: &mut Fields<'_>,
         writing: bool,
     ) -> Result<(Snapshot, FieldsAnswer, [u8; 32]), Problem> {
         let now = document.read()?;
@@ -120,18 +122,14 @@ impl RestoreStyle {
         if fingerprint(request.prefs.as_deref(), &request.fields) != Some(self.expected) {
             return Err(Problem::Changed);
         }
-        let answer = answered(fields(&request)?)?;
+        let answer = answered(fields(&request, None)?)?;
         let expected = Self::after(&request, &answer).ok_or(Problem::Changed)?.expected;
         document.guard_style_ranges(&now, writing)?;
         Ok((now, answer, expected))
     }
 
     /// Reformat from today's embedded records. Never replay the dry run.
-    pub(crate) fn apply(
-        self,
-        document: &mut impl StyleDocument,
-        fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
-    ) -> Result<Outcome, Problem> {
+    pub fn apply(self, document: &mut impl StyleDocument, fields: &mut Fields<'_>) -> Result<Outcome, Problem> {
         let (now, answer, expected) = self.plan(document, fields, true)?;
         let outcome = store(document, &now, &answer, None)?;
         // A successful host call alone does not prove every write landed.
@@ -146,23 +144,29 @@ impl RestoreStyle {
     }
 }
 
-pub(crate) fn restyle(
+pub fn restyle(
     document: &mut impl StyleDocument,
     path: &Path,
     style: &str,
-    fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
+    fields: &mut Fields<'_>,
 ) -> Result<(Outcome, Option<RestoreStyle>), Problem> {
     let mut candidate = None;
-    let outcome = run(document, Command::Refresh, Some(style), true, &mut |request| {
-        let result = fields(request)?;
-        if let FieldsResult::Refreshed(answer) = &result {
-            candidate = RestoreStyle::after(request, answer);
-        }
-        Ok(result)
-    })?;
+    let outcome = run(
+        document,
+        FieldsApp::Word,
+        Command::Refresh,
+        &Look::new(Some(style), true),
+        &mut |request, options| {
+            let result = fields(request, options)?;
+            if let FieldsResult::Refreshed(answer) = &result {
+                candidate = RestoreStyle::after(request, answer);
+            }
+            Ok(result)
+        },
+    )?;
     // A failed read after a successful change only withdraws the offer.
     let offer = candidate.filter(|intent| {
-        matches!(outcome, Outcome::Written { tracked: false, .. })
+        !outcome.tracked
             && document.bind_style_window(path).is_ok()
             && intent.plan(document, fields, false).is_ok_and(|(now, _, _)| {
                 // The range queries can take long enough for someone to type.

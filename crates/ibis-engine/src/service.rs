@@ -429,7 +429,7 @@ pub enum Reply {
     FindIn(health::Checked<FindInResult>),
     Quote(health::Checked<QuoteResult>),
     Highlights(health::Checked<HighlightsResult>),
-    ReadingWeek(health::Checked<ReadingWeekResult>),
+    Ability(health::Checked<ibis_core::contract::ability::ShownRows>),
     PageImage(health::Checked<PageImageResult>),
     Share(Box<health::Checked<ShareResult>>),
     Upload(Box<health::Checked<UploadResult>>),

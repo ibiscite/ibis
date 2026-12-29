@@ -235,8 +235,7 @@ impl PickerSession {
             correction.places = places;
         }
         if new {
-            // A Return kept while the library was read was not meant for this.
-            self.shelf_changed();
+            self.retire_screens();
             // A form the style does not have was never the person's change.
             let shown: Vec<_> = self.added().map(|(_, details)| details.clone()).collect();
             if let Some(correction) = &mut self.correction {
