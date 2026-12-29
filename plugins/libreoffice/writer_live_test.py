@@ -51,7 +51,7 @@ def load_tests(loader, tests, pattern):
     if group is None:
         return tests
     cases = [case for suite in tests for case in suite]
-    selected = cases[("1", "2").index(group)::2]
+    selected = cases[("1", "2", "3").index(group)::3]
     if not selected:
         raise RuntimeError("Empty Writer test group")
     return unittest.TestSuite(selected)
