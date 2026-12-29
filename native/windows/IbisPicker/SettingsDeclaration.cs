@@ -4,7 +4,7 @@ namespace IbisPicker;
 
 internal static partial class SettingsDeclaration
 {
-    internal static PickerEngine OpenEngine() => new(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
+    internal static PickerEngine OpenEngine() => new(Path.Combine(AppContext.BaseDirectory, "ibis.exe"),
         interfaceLanguage: Language);
 
     /// The culture for dates and numbers: the interface language with the person's region.

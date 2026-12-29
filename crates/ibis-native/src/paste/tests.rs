@@ -352,17 +352,11 @@ fn proof_for(captured: Option<Captured>) -> DeliveryTicket {
     }
 }
 
-fn pasted() -> Delivered {
-    Delivered::Pasted {
-        app: Some("Writer".into()),
-    }
-}
-
 #[test]
 fn an_editor_with_verified_window_identity_pastes_once_after_returning() {
     let desk = Fake::new();
     desk.fronts.replace(vec![7, 7, 42]);
-    assert_eq!(deliver(&desk, Some(&proof()), consent(true)), pasted());
+    assert_eq!(deliver(&desk, Some(&proof()), consent(true)), Delivered::Pasted);
     assert_eq!(*desk.posts.borrow(), [42]);
     assert_eq!(
         *desk.checks.borrow(),
@@ -383,10 +377,7 @@ fn an_editor_with_verified_window_identity_pastes_once_after_returning() {
 #[test]
 #[cfg(target_os = "macos")]
 fn granting_access_cannot_repair_a_failed_capture_without_a_fresh_external_activation() {
-    for (reason, message) in [
-        (CopyReason::AccessibilityRequired, "accessibility-required"),
-        (CopyReason::NoPermission, "no-permission"),
-    ] {
+    for reason in [CopyReason::AccessibilityRequired, CopyReason::NoPermission] {
         let desk = Fake::new(); // both authorizations are now present
         let last = LastTarget::default();
         let external = || Front {
@@ -405,7 +396,7 @@ fn granting_access_cannot_repair_a_failed_capture_without_a_fresh_external_activ
         };
         for _fresh_enter_in_failed_presentation in 0..2 {
             let proof = copy();
-            assert_eq!(deliver(&desk, Some(&proof), consent(true)), copied(message));
+            assert_eq!(deliver(&desk, Some(&proof), consent(true)), Delivered::Copied(reason));
             assert_eq!(desk.change_count.get(), proof.clipboard);
             assert!(desk.posts.borrow().is_empty());
         }
@@ -413,7 +404,7 @@ fn granting_access_cannot_repair_a_failed_capture_without_a_fresh_external_activ
         last.begin_presentation(capture::captured(System::Macos, valid, 7));
         let proof = copy();
         desk.presentation.set(proof.target.presentation);
-        assert_eq!(deliver(&desk, Some(&proof), consent(true)), pasted());
+        assert_eq!(deliver(&desk, Some(&proof), consent(true)), Delivered::Pasted);
         assert_eq!(*desk.posted_windows.borrow(), [Some(100)]);
     }
 }
@@ -505,7 +496,10 @@ fn a_field_that_hides_typing_says_so_whether_secure_typing_or_an_unproved_target
             ..Fake::new()
         },
     ] {
-        assert_eq!(deliver(&desk, Some(&proof()), consent(true)), copied("secure-field"));
+        assert_eq!(
+            deliver(&desk, Some(&proof()), consent(true)),
+            Delivered::Copied(CopyReason::SecureField)
+        );
         assert!(desk.posts.borrow().is_empty());
     }
 }
@@ -518,7 +512,7 @@ fn clipboard_replaced_during_the_final_check_is_never_read_or_pasted() {
     };
     assert_eq!(
         deliver(&desk, Some(&proof()), consent(true)),
-        copied("clipboard-changed")
+        Delivered::Copied(CopyReason::ClipboardChanged)
     );
     assert!(desk.posts.borrow().is_empty());
     assert_eq!(*desk.checks.borrow(), ["foreground", "secure-input", "change-count"]);
@@ -538,14 +532,20 @@ fn a_saved_delivery_change_revokes_a_detached_proof_without_touching_the_clipboa
     let proof = last.take_ticket(Some(token)).unwrap_or_else(|| panic!("copy proof"));
     // The worker already took its proof; removing the pending slot alone cannot revoke it.
     last.0.lock().unwrap_or_else(|e| panic!("{e}")).invalidate_policy();
-    assert_eq!(deliver(&desk, Some(&proof), consent(true)), copied("paste-unavailable"));
+    assert_eq!(
+        deliver(&desk, Some(&proof), consent(true)),
+        Delivered::Copied(CopyReason::PasteUnavailable)
+    );
     assert!(desk.posts.borrow().is_empty());
     assert_eq!(desk.change_count.get(), COUNT);
     let fresh = last
         .copy_at(desk.stamp.get(), |_| Ok(Some(AppPaste::CopyOnly)), || Ok(Some(COUNT)))
         .unwrap_or_else(|e| panic!("{e}"));
     let fresh = last.take_ticket(Some(fresh)).unwrap_or_else(|| panic!("fresh proof"));
-    assert_eq!(deliver(&desk, Some(&fresh), consent(true)), copied("copy-only"));
+    assert_eq!(
+        deliver(&desk, Some(&fresh), consent(true)),
+        Delivered::Copied(CopyReason::CopyOnly)
+    );
     assert!(desk.posts.borrow().is_empty());
 }
 
@@ -554,12 +554,18 @@ fn a_saved_delivery_change_revokes_a_detached_proof_without_touching_the_clipboa
 fn terminals_and_missing_postevent_permission_keep_the_existing_flow() {
     let desk = Fake::new();
     let terminal = proof_for(Some(writer("com.apple.Terminal")));
-    assert_eq!(deliver(&desk, Some(&terminal), consent(true)), copied("terminal"));
+    assert_eq!(
+        deliver(&desk, Some(&terminal), consent(true)),
+        Delivered::Copied(CopyReason::Terminal)
+    );
     let desk = Fake {
         may_post: false,
         ..Fake::new()
     };
-    assert_eq!(deliver(&desk, Some(&proof()), consent(true)), copied("no-permission"));
+    assert_eq!(
+        deliver(&desk, Some(&proof()), consent(true)),
+        Delivered::Copied(CopyReason::NoPermission)
+    );
     assert!(desk.posts.borrow().is_empty());
 }
 

@@ -527,16 +527,14 @@ class HelperTest(unittest.TestCase):
         self.writer.placeholder.assert_not_called()
 
     def test_no_retry_when_the_helper_ends_after_one_frame(self):
-        self.session["frames"] = lambda stream: iter([{"action": "read"}])
-        self.writer.read.return_value = {}
-        self.assertEqual(self.session["run"](self.writer, "to-word"), (None, "failed"))
-        self.writer.read.assert_called_once()
-        self.start.assert_called_once()
-        self.assertFalse(self.session["idle"])
+        self.check_read_once(b"")
 
     def test_a_truncated_reply_after_read_does_not_repeat_the_save(self):
+        self.check_read_once(b'Content-Length: 11\r\n\r\n{"done"')
+
+    def check_read_once(self, tail):
         self.session["frames"] = self.frames
-        self.helper.stdout = BytesIO(b'Content-Length: 17\r\n\r\n{"action":"read"}Content-Length: 11\r\n\r\n{"done"')
+        self.helper.stdout = BytesIO(b'Content-Length: 17\r\n\r\n{"action":"read"}' + tail)
         self.writer.read.return_value = {}
         self.assertEqual(self.session["run"](self.writer, "to-word"), (None, "failed"))
         self.writer.read.assert_called_once()
