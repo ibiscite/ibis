@@ -1766,12 +1766,7 @@ on run argv
     }
 
     impl Word {
-        fn put(
-            &mut self,
-            insert: WordInsertion,
-            ready: &str,
-            prefs: &[(String, String)],
-        ) -> Result<String, Problem> {
+        fn put(&mut self, insert: WordInsertion, ready: &str, prefs: &[(String, String)]) -> Result<String, Problem> {
             self.check_foreground()?;
             let bibliography = matches!(&insert, WordInsertion::Bibliography { .. });
             let opening = self.opening.take().ok_or(Problem::Changed)?;
