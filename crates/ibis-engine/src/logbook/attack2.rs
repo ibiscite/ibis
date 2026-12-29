@@ -239,6 +239,74 @@ probe!(recovery_rewinds_a_save_made_after_a_good_swap, p, {
     assert_eq!(p.read(), latest, "report: {:?}", p.news());
 });
 
+probe!(open_links_reserve_keys_during_a_rename, p, {
+    use crate::request::BibRequest;
+    use crate::write::{KeyStyle, bibtools::BibResult};
+    let engine = p.engine();
+    let fix = |apply| {
+        engine
+            .bib(
+                &BibRequest::Fix {
+                    path: p.path.clone(),
+                    keys: Some(KeyStyle::AuthorYear),
+                    documents: vec![],
+                    journals: false,
+                    capitals: false,
+                    sort: false,
+                    files: false,
+                    pdfs: false,
+                    missing_keys: false,
+                    set: vec![],
+                    apply,
+                },
+                &Cancellation::default(),
+            )
+            .unwrap()
+    };
+    for link in ["crossref", "xref", "xdata", "related", "entryset"] {
+        let leaf = format!("@inbook{{leaf,{link}={{Vale2024}}}}\n");
+        p.save(&(leaf.clone() + "@book{other,author={Vale, Ada},year=2024,title={Rocks}}\n"));
+        let BibResult::Preview(plan) = fix(None) else {
+            panic!("{link}")
+        };
+        assert!(matches!(fix(Some(plan.changes.confirm)), BibResult::Applied(_)));
+        let saved = p.read();
+        assert!(
+            saved.starts_with(&leaf) && saved.contains("@book{vale2024a,"),
+            "{saved}"
+        );
+    }
+});
+
+probe!(open_links_follow_the_string_in_force_at_the_entry, p, {
+    let text = "@string{s={o}}\n@inbook{leaf,title={Leaves},crossref=s # {ak}}\n@string{s={x}}\n";
+    p.save(text);
+    assert!(p.attempt(&["oak"]).is_err());
+    assert_eq!(p.read(), text);
+    p.add(&["xak"]);
+    let unread = "@inbook{leaf,title={Leaves},crossref=unknown # {ak}}\n";
+    p.save(unread);
+    let Err(error) = p.attempt(&["oak"]) else {
+        panic!("unread link")
+    };
+    assert_eq!(error.kind(), WriteProblem::Damaged);
+    assert_eq!(p.read(), unread);
+});
+
+probe!(open_links_in_another_list_keep_a_parent_on_undo, p, {
+    let id = p.add(&["cedar"]);
+    p.draft("parts.bib", LEAF);
+    p.draft("paper.tex", "\\cite{leaf}\n\\bibliography{parts,refs}\n");
+    let before = p.read();
+    let undo = p.undo(&id).unwrap();
+    assert_eq!(p.read(), before);
+    assert_eq!(undo.claims[0].is, Became::Used);
+    assert!(undo.claims[0].by.as_ref().unwrap().contains("parts.bib"));
+    p.draft("paper.tex", "\\bibliography{refs}\n");
+    p.undo(&id).unwrap();
+    assert_eq!(p.read(), "");
+});
+
 probe!(undo_rechecks_a_new_crossref_before_removing_its_parent, p, {
     let id = p.add(&["cedar"]);
     let record = p.book.record(&id).unwrap();

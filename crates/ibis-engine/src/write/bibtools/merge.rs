@@ -547,7 +547,12 @@ pub(super) fn plan(
                 refreshed: None,
             }));
         }
-        Err(tools::MergeProblem::Unreadable) => return Ok(Err(refused(WriteProblem::Damaged.into()))),
+        Err(tools::MergeProblem::Unreadable) => {
+            let error = bib::check_links(&into)
+                .err()
+                .unwrap_or_else(|| WriteProblem::Damaged.into());
+            return Ok(Err(refused_in(before, error)));
+        }
         Err(tools::MergeProblem::StringConflict(_)) => return Ok(Err(refused(WriteProblem::StringConflict.into()))),
     };
     let Ok(file) = BibFile::read(&merged.text) else {

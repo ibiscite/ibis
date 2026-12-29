@@ -108,6 +108,9 @@ impl Engine {
         let mut entries = Vec::new();
         let mut papers = Vec::new();
         let mut attempted = 0;
+        if !waiting.is_empty() {
+            bib::check_links(&file)?;
+        }
         for relative in waiting.iter().take(KEEP_BATCH) {
             attempted += 1;
             let path = resolved.join(relative);

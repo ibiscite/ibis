@@ -209,9 +209,9 @@ impl Cited {
             pending.push((path, folder));
         };
         let noted = files.logbook().documents_with(&Document::Bib { path: path.into() });
-        let cites = |path: &PathBuf| path.extension().is_none_or(|kind| !kind.eq_ignore_ascii_case("bib"));
+        let list = path;
         // One that isn't there can be on a drive that is away.
-        noted.into_iter().filter(cites).for_each(&mut add);
+        noted.into_iter().filter(|path| !bib(path)).for_each(&mut add);
         drafts.neighbours.iter().cloned().for_each(add);
         let until = Instant::now() + LIMIT;
         let stop = move || Instant::now() > until;
@@ -230,6 +230,12 @@ impl Cited {
             };
             drafts.read.insert(path.clone(), before);
             let read = match Kind::of(&path) {
+                None if bib(&path) => {
+                    if path == list || crate::service::same_file(&path, list) {
+                        continue;
+                    }
+                    links(&path, &keys)
+                }
                 Some(Kind::Text(kind)) => text(kind, &path, &root, &mut pending, &stop),
                 Some(Kind::Office) => office(&path, &stop),
                 Some(Kind::Other) if skip.contains(&path.as_path()) => continue,
@@ -269,6 +275,28 @@ impl Cited {
 /// both in small letters, and whether it was read whole.
 type Said = (HashSet<String>, String, bool);
 
+fn bib(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
+}
+
+fn links(path: &Path, keys: &BTreeSet<String>) -> Option<Said> {
+    let text = write::bib::read(path).ok()?;
+    let file = BibFile::read(&text).ok()?;
+    let mut used = HashSet::new();
+    let mut whole = true;
+    // A chapter with its own parent does not need the copy in this list.
+    for key in keys.iter().filter(|key| !file.defines(key)) {
+        match file.needs(&Name::Key(key.clone())) {
+            Some(Need::By(_)) => {
+                used.insert(key.clone());
+            }
+            Some(Need::CantTell) => whole = false,
+            None => {}
+        }
+    }
+    Some((used, String::new(), whole))
+}
+
 fn text(
     kind: TextKind,
     path: &Path,
@@ -280,12 +308,24 @@ fn text(
     let text = words(&bytes)?;
     let text = document::without_bom(&text);
     let scan = manuscript::scan(kind, text, stop);
-    let whole = scan.complete() && scan.problems.is_empty() && !scan.unresolved_includes;
+    let mut whole = scan.complete() && scan.problems.is_empty() && !scan.unresolved_includes;
+    let folder = if kind == TextKind::Typst {
+        path.parent().unwrap_or(root)
+    } else {
+        root
+    };
+    for name in crate::service::document::bibliography_names(kind, text, folder, root) {
+        match name {
+            Ok(file) if bib(&file) => pending.push((file, root.into())),
+            Err(_) => whole = false,
+            _ => {}
+        }
+    }
     for name in scan.unread_files {
-        let folder = match kind {
-            TextKind::Typst if name.starts_with('/') => root,
-            TextKind::Typst => path.parent().unwrap_or(root),
-            _ => root,
+        let folder = if kind == TextKind::Typst && name.starts_with('/') {
+            root
+        } else {
+            folder
         };
         let name = match kind {
             TextKind::Typst => name.trim_start_matches('/'),

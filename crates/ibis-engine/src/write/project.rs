@@ -192,7 +192,12 @@ pub(crate) fn adding(
                 there.push(key.to_owned());
                 continue;
             }
-            KeyCheck::Missing if file.key_unused(key) => {}
+            KeyCheck::Missing => {
+                bib::check_links(&file)?;
+                if !file.key_unused(key) {
+                    return Err(WriteProblem::KeyTaken.into());
+                }
+            }
             _ => return Err(WriteProblem::KeyTaken.into()),
         }
         if let Some(previous) = taken.insert(key.to_lowercase(), record) {

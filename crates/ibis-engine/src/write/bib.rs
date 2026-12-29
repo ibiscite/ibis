@@ -165,7 +165,16 @@ pub(super) fn to_add<'a>(current: &LoadedLibrary, before: &'a str) -> Result<Bib
     if current.cut_short {
         return Err(WriteProblem::Damaged.into());
     }
-    BibFile::for_adding(before).map_err(problem)
+    let file = BibFile::for_adding(before).map_err(problem)?;
+    check_links(&file)?;
+    Ok(file)
+}
+
+pub(crate) fn check_links(file: &BibFile<'_>) -> Result<(), WriteError> {
+    if let Some(line) = file.unread_link() {
+        return Err(WriteError::on_line(WriteProblem::Damaged, line));
+    }
+    Ok(())
 }
 
 /// The text of `file` with `entry`, which holds `keys`, at its end. Read back

@@ -1042,20 +1042,6 @@ impl<'a> Index<'a> {
     }
 }
 
-// Index the link targets once, including abbreviations and concatenations.
-// Like BibFile::key_unused, protect a missing parent from a new entry.
-fn targets(works: &[Work]) -> BTreeMap<String, usize> {
-    let mut targets = BTreeMap::new();
-    for (i, work) in works.iter().enumerate() {
-        for field in LINKS.iter().filter_map(|name| work.fields.get(*name)) {
-            for key in field.text.split(',') {
-                targets.entry(key.trim().to_lowercase()).or_insert(i);
-            }
-        }
-    }
-    targets
-}
-
 type Item<'a> = (&'a Entry<'a>, &'a Work);
 
 /// Decide which copies agree before omitting any of them. If the first
@@ -1128,8 +1114,8 @@ pub fn merge(
     let (ours, our_strings) = read(into, true)?;
     let (theirs, their_strings) = read(other, false)?;
     merged.definitions_only = theirs.is_empty() && !their_strings.is_empty();
-    let reserved = targets(&ours);
-    let their_targets = targets(&theirs);
+    let reserved = &into.links.targets;
+    let their_targets = &other.links.targets;
     let items: Vec<_> = into
         .entries()
         .iter()
@@ -1407,13 +1393,7 @@ pub fn merge(
     let leave = omit(&merged);
     adding.retain(|a| !leave.contains(&a.key));
     // An incomplete expansion can still resolve to a key after appending.
-    if !adding.is_empty()
-        && ours.iter().any(|work| {
-            LINKS
-                .iter()
-                .any(|name| work.fields.get(*name).is_some_and(|link| !link.resolved))
-        })
-    {
+    if !adding.is_empty() && into.unread_link().is_some() {
         return Err(MergeProblem::Unreadable);
     }
     let children = adding
@@ -1441,7 +1421,7 @@ pub fn merge(
         }
     }
     check_inherited_files(&mut merged, ours.len(), &children, folders)?;
-    effects(&mut merged, &ours, &reserved)?;
+    effects(&mut merged, &ours, reserved)?;
     Ok(merged)
 }
 
