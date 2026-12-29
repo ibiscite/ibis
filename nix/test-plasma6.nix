@@ -14,6 +14,7 @@ import ./test-wayland.nix {
     };
   };
   session = "export KDE_SESSION_VERSION=6";
-  ready = "pgrep -x plasmashell && pgrep -x kwin_wayland";
+  # Nix wraps the programs, so their processes have other names.
+  ready = "busctl --user status org.kde.plasmashell && busctl --user status org.kde.KWin";
   picker = ''${pkgs.kdotool}/bin/kdotool search --name "^Ibis$" | grep -q .'';
 }
