@@ -354,13 +354,31 @@ fn every_state_is_told_as_it_is() {
     let mut words = std::collections::BTreeMap::new();
     for state in states {
         for spots in [vec!["fen"], vec!["fen", "sea"], vec![""]] {
-            let claims: Vec<_> = spots.iter().map(|spot| state.claim(spot)).collect();
+            let claims: Vec<_> = spots
+                .iter()
+                .map(|spot| Edit {
+                    spot: (*spot).into(),
+                    before: None,
+                    after: None,
+                    at: None,
+                    needs: vec![],
+                })
+                .map(|edit| {
+                    state.claim(
+                        &Document::Bib {
+                            path: "refs.bib".into(),
+                        },
+                        &edit,
+                    )
+                })
+                .collect();
             let said = crate::catalogue::left(None, &[], &claims).unwrap();
             assert!(
                 spots.iter().all(|spot| said.contains(spot)) && !said.contains("claim-"),
                 "{said}"
             );
             assert_eq!(said.contains("Took back"), state == TakenBack);
+            assert_eq!(said.contains("No text in"), state == TakenBack && spots != [""]);
             let is = words.entry(said).or_insert(claims[0].is);
             assert_eq!(*is, claims[0].is);
         }

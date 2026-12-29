@@ -88,6 +88,9 @@ pub struct Claim {
     /// For [`Became::Used`], the document or entry that uses it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// Ibis read the texts in the file's folder first, and none of them cites it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folder_asked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]

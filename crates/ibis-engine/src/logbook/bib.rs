@@ -29,6 +29,11 @@ fn names(text: &Option<Text>) -> Vec<Name> {
 const WHOLE: &str = "";
 const STRING: &str = "@string{";
 
+/// Whether `edit` brings a whole entry, which a text can cite.
+pub(super) fn adds_entry(edit: &Edit) -> bool {
+    edit.before.is_none() && edit.spot != WHOLE && string(&edit.spot).is_none()
+}
+
 /// The step that puts `entries`, each with its key, at the end of `file`.
 pub(crate) fn adding(path: &Path, file: &BibFile<'_>, entries: &[(String, String)]) -> Result<Step, WriteError> {
     let texts: Vec<_> = entries.iter().map(|(_, text)| text.as_str()).collect();

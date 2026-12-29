@@ -261,7 +261,10 @@ probe!(partial, p, {
     );
     let words = crate::catalogue::left(Some(Language::English), &[], &left.claims).unwrap();
     let plain = words.replace(['\u{2068}', '\u{2069}'], "");
-    assert_eq!(plain, "Took back oak. cedar stays, because chapter still uses it.");
+    assert_eq!(
+        plain,
+        "Took back oak. No text in the file’s folder cites it. cedar stays, because chapter still uses it."
+    );
 });
 
 probe!(offer, p, {

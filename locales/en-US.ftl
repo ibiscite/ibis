@@ -2595,13 +2595,22 @@ picker-online-pdf-failed = Reference saved to Zotero. Zotero didn’t attach the
 picker-online-undone = Addition undone.
 # What became of parts of a change. $spots are citation keys, $by the file or key that uses them.
 claim-whole-file = the whole file
-claim-done = Wrote { $spots }.
+claim-done =
+    { $count ->
+        [one] { $spots } is in the document.
+       *[other] These are in the document: { $spots }.
+    }
 claim-not-done =
     { $count ->
         [one] { $spots } wasn’t written.
        *[other] These weren’t written: { $spots }.
     }
 claim-taken-back = Took back { $spots }.
+claim-folder-asked =
+    { $count ->
+        [one] No text in the file’s folder cites it.
+       *[other] No text in the file’s folder cites them.
+    }
 claim-changed =
     { $count ->
         [one] { $spots } stays, because it was changed since.
