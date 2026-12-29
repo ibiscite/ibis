@@ -275,6 +275,10 @@ pub enum BibRequest {
         /// them: DOIs, ISBNs, links and fuller names.
         #[serde(default)]
         set: Vec<EntryFields>,
+        /// Give each entry without a citation key one in the file's own
+        /// pattern. Until then it is left out of the library. Not with `keys`.
+        #[serde(default)]
+        missing_keys: bool,
         #[serde(default)]
         apply: Option<Fingerprint>,
     },
