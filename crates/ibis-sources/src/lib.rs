@@ -51,6 +51,7 @@ mod urls;
 pub mod zotero;
 /// Zotero on this computer: its local API, closed database and Better BibTeX.
 pub mod zotero_local;
+pub use zotero_local::closed::disk_path;
 
 use std::collections::{BTreeMap, HashMap};
 

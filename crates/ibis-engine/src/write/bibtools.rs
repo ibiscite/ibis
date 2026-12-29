@@ -250,8 +250,14 @@ fn bad_input() -> EngineError {
     EngineError::new(ErrorCode::BadInput)
 }
 
+fn absolute(path: &Path) -> Result<PathBuf, EngineError> {
+    std::path::absolute(path)
+        .map(|path| ibis_sources::disk_path(&path))
+        .map_err(|_| bad_input())
+}
+
 fn bib_path(path: &Path) -> Result<PathBuf, EngineError> {
-    let path = std::path::absolute(path).map_err(|_| bad_input())?;
+    let path = absolute(path)?;
     if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
         return Err(bad_input());
     }
@@ -926,7 +932,7 @@ impl Engine {
                     Ok(file) => file,
                     Err(problem) => return Ok(refused_in(&text, bib::problem(problem))),
                 };
-                let document = std::path::absolute(document).map_err(|_| bad_input())?;
+                let document = absolute(document)?;
                 let cited = self.manuscript_citations(&document, cancel)?;
                 let mut seen = BTreeSet::new();
                 let keys: Vec<_> = cited
@@ -1064,7 +1070,7 @@ impl Engine {
                     plan.in_place = true;
                     let mut cited: Vec<(String, Vec<String>)> = Vec::new();
                     for document in documents {
-                        let document = std::path::absolute(document).map_err(|_| bad_input())?;
+                        let document = absolute(document)?;
                         cited.push((name(&document), self.manuscript_keys(&document, cancel)?));
                     }
                     plan.renamed = renames

@@ -156,7 +156,7 @@ impl Snapshot {
         })
     }
 
-    pub(super) fn check(&self, now: &Self) -> Result<(), Problem> {
+    pub fn check(&self, now: &Self) -> Result<(), Problem> {
         if now.name != self.name {
             return Err(Problem::Switched);
         }

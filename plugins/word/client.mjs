@@ -494,8 +494,9 @@ function asked(command, values, original) {
   switch (command) {
     case "insert":
       return { command: values.resolvedReferences ? { "insert-resolved": values.resolvedReferences } : { insert: cite(values) }, look };
+    case "undo":
     case "bibliography":
-      return { command: "bibliography", look };
+      return { command, look };
     case "refresh":
       return { command: values.currentLibrary ? "refresh-from-library" : "refresh", look };
     case "language":
@@ -522,10 +523,10 @@ function asked(command, values, original) {
   }
 }
 
-function outcome({ written, left = [], style_back, stale, warning, unresolved, list_kept, outdated, unprinted, damaged, tracked }) {
+function outcome({ written, claims, left = [], style_back, stale, warning, unresolved, list_kept, outdated, unprinted, damaged, tracked }) {
   const kept = left.map(({ original, ...field }) => original
     ? { ...field, original: { ...original, unsorted: field.correction.correct.unsorted } } : field);
-  const said = { styleBack: style_back, stale, warning, unresolved, listKept: list_kept, outdated, unprinted, damaged, tracked };
+  const said = { claims, styleBack: style_back, stale, warning, unresolved, listKept: list_kept, outdated, unprinted, damaged, tracked };
   return { written, kept, ...Object.fromEntries(Object.entries(said).filter(([, value]) => value)) };
 }
 
@@ -533,11 +534,11 @@ function outcome({ written, left = [], style_back, stale, warning, unresolved, l
 function howItFailed(error) {
   if (error?.word === "actionTracking") return "tracking-off";
   if (error?.unconfirmed) return "unconfirmed";
-  return ["actionDocumentChanged", "actionPlaceholderChanged"].includes(error?.word) ? "changed" : "failed";
+  return error?.word === "actionDocumentChanged" ? "changed" : "failed";
 }
 
 // Why the engine stopped. A failure of the document's own app keeps its words.
-function stopped({ why, because, reason, style, field, citation, message }, failures, doc, changed) {
+function stopped({ why, reason, style, field, citation, message }, failures, doc, changed) {
   const last = failures.at(-1);
   switch (why) {
     case "changed":
@@ -547,10 +548,6 @@ function stopped({ why, because, reason, style, field, citation, message }, fail
         ?? (!doc.halfway && last || new WordActionError(doc.halfway ?? "actionHalfway", {}, { cause: failures[0] }));
     case "tracking-off":
       return last ?? new WordActionError("actionTracking");
-    case "empty-left": {
-      const cause = stopped(because, failures.slice(0, -1), doc, changed);
-      return new WordActionError("emptyLeft", { message: cause.message }, { cause });
-    }
     case "refused":
       return message ? new Error(message)
         : new WordActionError("actionFieldsRefused", { reason, ...(style ? { style } : {}), ...(field ? { field, citation } : {}) });
@@ -573,49 +570,36 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
   let original = values.original;
   if (command === "edit" && !original) original = (await doc.read()).fields.find(({ id }) => id === values.field);
   const start = { app: doc.app ?? "word", ...asked(command, values, original) };
-  let last, placed, moved = false, wrote;
+  let last, inFlight = false;
   const carryOut = {
     async read() {
       last = await doc.read();
       const { prefs = null, fields, notes = 0, tracked = false } = last;
-      return { prefs, notes, tracked, fields: fields.map(({ id, code, text, note, held, fixed }) => ({
+      return { prefs, notes, tracked, tab: last.tab, marks: last.marks, adopted: last.adopted, fields: fields.map(({ id, code, text, note, held, fixed }) => ({
         id, code, text, note, ...(held ? { held } : {}), ...(fixed ? { fixed } : {}),
       })) };
     },
-    async placeholder({ insert }) {
-      return placed = await doc.placeholder(insert, last, beginWrite);
-    },
-    remove: ({ id }) => doc.remove?.(id),
-    // What the person decides here, unlike what follows from it, is theirs.
-    async write({ prefs, edits }) {
-      await doc.apply(last, { prefs: prefs ?? last.prefs ?? null, edits, own: original?.id }, beginWrite);
-      wrote = edits.length;
+    project: ({ insert }) => doc.project(insert, last),
+    async write({ prefs, edits, until }) {
+      const check = () => {
+        if (!Number.isSafeInteger(until) || Date.now() >= until) throw new WordActionError("actionDocumentChanged");
+      };
+      check();
+      await doc.apply(last, { prefs, edits, own: original?.id }, () => { check(); return beginWrite(); });
     },
     places: ({ notes, ids }) => doc.places(notes, ids, last),
-    async convert({ steps }) {
-      await doc.convert(steps, last);
-      moved = true;
+    async convert({ steps, until }) {
+      if (!Number.isSafeInteger(until) || Date.now() >= until) throw new WordActionError("actionDocumentChanged");
+      await doc.convert(steps, last, until);
     },
     "confirm-zotero": async () => Boolean(await values.confirmZotero?.()),
   };
   const failures = [];
   for (let message = { start }; ;) {
-    let answer;
-    try {
-      answer = await engine(message);
-    } catch (error) {
-      // Writing is the last step: someone told that it failed would do it again.
-      if (wrote !== undefined) return { written: wrote, kept: [] };
-      if (moved && doc.halfway) throw new WordActionError(doc.halfway, {}, { cause: error });
-      if (placed !== undefined) {
-        try {
-          await doc.remove?.(placed);
-        } catch {
-          throw new WordActionError("emptyLeft", { message: error?.message ?? String(error) }, { cause: error });
-        }
-      }
+    const answer = await engine(message).catch(error => {
+      if (inFlight && doc.halfway) throw new WordActionError(doc.halfway, {}, { cause: error });
       throw error;
-    }
+    });
     const { turn, step, done, entries } = answer;
     if (done) return outcome(done);
     if (entries) return { original: entries.list, entries: entries.entries };
@@ -634,6 +618,7 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
       failures.push(error);
       said = { failed: howItFailed(error) };
     }
+    inFlight ||= ["convert", "write"].includes(step.do);
     message = { said: [turn, said] };
   }
 }

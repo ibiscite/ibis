@@ -402,8 +402,7 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
         "places": writer.places,
         "convert": writer.convert,
         "beside": writer.beside,
-        "placeholder": writer.placeholder,
-        "remove": writer.remove,
+        "project": writer.project,
         "write": writer.apply,
         **asked,
     }
@@ -466,7 +465,7 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
             elif "action" in message:
                 editing = message.pop("corrected", False)
                 if (not planning and step is None
-                        and message["action"] in ("placeholder", "convert", "mark", "write")):
+                        and message["action"] in ("convert", "mark", "write")):
                     # A late insert gets no actions and leaves Undo alone.
                     step = Step(writer.document, WORDS["step-change"] if editing else title)
                     if command == "typed" and not step.alone:

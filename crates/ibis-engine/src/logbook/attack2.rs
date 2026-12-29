@@ -220,7 +220,8 @@ probe!(absolute_tex_include_has_a_relative_namesake, p, {
     fs::create_dir(dir.join("parts")).unwrap();
     fs::write(&real, r"\cite{cedar}").unwrap();
     // A relative file is no evidence about the absolute input.
-    let shadow = dir.join(real.strip_prefix("/").unwrap());
+    let root = real.ancestors().last().unwrap();
+    let shadow = dir.join(real.strip_prefix(root).unwrap());
     fs::create_dir_all(shadow.parent().unwrap()).unwrap();
     fs::write(shadow, "% no citations").unwrap();
     p.draft("book.tex", format!("\\input{{{}}}", real.display()));

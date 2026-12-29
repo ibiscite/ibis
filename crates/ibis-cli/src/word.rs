@@ -135,6 +135,7 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                 )),
         )
         .subcommand(refresh)
+        .subcommand(Command::new("undo").about("Undo the last Ibis change in the front Word document"))
         .subcommand(
             Command::new("steps")
                 .arg(
@@ -252,7 +253,7 @@ pub(super) fn run(
             Ok(ExitCode::Ok)
         }
         #[cfg(any(target_os = "macos", windows))]
-        "insert" | "bibliography" | "refresh" => edit(engine, matches, args, defaults, json, input, output),
+        "insert" | "bibliography" | "refresh" | "undo" => edit(engine, matches, args, defaults, json, input, output),
         "serve" => {
             // The pane is interface, so it speaks the app's language; the
             // rest of the command line stays English.
@@ -343,8 +344,7 @@ fn plugin_write(input: &mut impl BufRead) -> Result<ExitCode, Problem> {
                 Ok(document::Edit::new(edit, text))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        word.write(batch.prefs.as_deref().map(document::pref_pieces).as_deref(), &edits)?;
-        Ok(())
+        document::apply(word, &doc, batch.prefs.as_deref(), &edits)
     })?;
     if let Some(message) = word.notice() {
         eprintln!("{message}");
@@ -470,7 +470,7 @@ fn edit(
     use ibis_core::contract::picker::WordInsertion;
     use ibis_core::contract::{Locator, LocatorTerm};
     use ibis_engine::{FieldCite, request::ItemSelector};
-    let mut style = action.get_one::<String>("style").cloned();
+    let mut style = action.try_get_one::<String>("style").ok().flatten().cloned();
     let with_app = name == "insert" && action.get_flag("with-app");
     let offered = with_app && action.get_flag("offer-citation");
     let target = with_app.then(|| action.get_one::<PathBuf>("document")).flatten();
@@ -564,6 +564,7 @@ fn edit(
             )
         }
         "bibliography" => Command::Bibliography,
+        "undo" => Command::Undo,
         _ => refresh_command(matches),
     };
     // An Ibis format id, as the picker sends it, names its CSL style.
@@ -616,7 +617,7 @@ fn edit(
             && !json
             && let Some(style) = &style
         {
-            let (outcome, offer) = word.writing(|word| document::restore::restyle(word, path, style, &mut fields))?;
+            let (outcome, offer) = word.writing(|word| document::restyle(word, path, style, &mut fields))?;
             if let Some(offer) = unless_warned(word.notice(), offer, output)? {
                 // The picker's private pipe: one record separator offers a
                 // return. Only an explicit click sends R. EOF dismisses it.
@@ -689,6 +690,8 @@ fn edit(
         serde_json::to_string(&outcome)
             .map_err(|_| EngineError::new(ErrorCode::Internal))
             .map(|line| writeln!(output, "{line}"))?
+    } else if name == "undo" {
+        writeln!(output, "{}", outcome.warning.unwrap_or_default())
     } else {
         let Outcome {
             written,
@@ -892,7 +895,7 @@ impl<'a> Libraries<'a> {
             defaults,
             open: Mutex::new(None),
             shells: picker::Shells::new(std::env::current_exe().unwrap_or_default()),
-            exchanges: document::Exchanges::default(),
+            exchanges: document::Exchanges::new(settings_file()),
         }
     }
 

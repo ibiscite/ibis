@@ -22,6 +22,7 @@ mod links;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod mounts;
 mod platform;
+pub use platform::disk_path;
 #[cfg(windows)]
 pub(crate) use platform::windows::{canonicalize_without_recall, path_attributes};
 mod source;
@@ -320,7 +321,7 @@ impl Chosen {
     /// [`Self::stands`] before it is used. Windows spells a resolved path
     /// `\\?\C:\`, which is the same place, not one behind a link.
     pub fn saved(path: &Path) -> Self {
-        Self(crate::file::plain_disk(path))
+        Self(disk_path(path))
     }
 
     /// Whether the place is still itself, and not now reached through a link.

@@ -930,8 +930,7 @@ pub fn has_other_name(path: &Path) -> io::Result<bool> {
     }
     #[cfg(windows)]
     {
-        let _ = path;
-        Ok(false)
+        crate::paths::one_link(path).map(|one| !one)
     }
 }
 

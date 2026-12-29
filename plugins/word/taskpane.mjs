@@ -78,7 +78,6 @@ const words = {
     "too-long": served.invalidClueTooLong,
     "too-many-references": served.invalidClueTooManyReferences,
   },
-  emptyLeft: (message) => fill("emptyLeft", { message }),
   refusals: {
     "no-style": served.refusalNoStyle,
     "unknown-style": served.refusalUnknownStyle,
@@ -408,7 +407,6 @@ export function mountPane(page, office, word, host, platform) {
     if (error?.unconfirmed) return words.picker.unconfirmed;
     if (error instanceof NothingAdded) return words.nothingAdded;
     if (!(error instanceof WordActionError)) return error?.message || words.wordError;
-    if (error.word === "emptyLeft") return words.emptyLeft(errorMessage(error.cause));
     if (error.word === "actionFieldsRefused") {
       const message = words.refusals[error.values.reason] ?? words.didNotFinish;
       if (error.values.style && unlistedStyle(error.values.style) === error.values.style) return `${error.values.style} — ${message}`;
@@ -1594,6 +1592,7 @@ export function mountPane(page, office, word, host, platform) {
       editor.replaceChildren();
     }));
   }));
+  get("undo-change").addEventListener("click", () => void perform(moreActions, () => write("undo"), () => moreActions));
   get("refresh-library").addEventListener("click", () => void perform(moreActions, () => write("refresh", { currentLibrary: true }), () => moreActions));
   get("refresh").addEventListener("click", () => void perform(moreActions,
     () => write("refresh", { confirmZotero: () => confirmChange("zotero") }), () => moreActions));
