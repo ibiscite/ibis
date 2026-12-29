@@ -200,6 +200,11 @@ pub(super) mod disk {
     }
 }
 
+/// Do `act` at the document at `path` each time a carrier comes to `event`.
+pub(super) fn when(path: &Path, event: &'static str, act: fn(&Path)) {
+    HOOK.set(Some((path.into(), event, act)));
+}
+
 struct Watch<'a>(&'a Path, Box<dyn Carrier + 'a>);
 pub(super) fn carrier(path: &Path) -> Box<dyn Carrier + '_> {
     watched(path, Box::new(Memory(path)))

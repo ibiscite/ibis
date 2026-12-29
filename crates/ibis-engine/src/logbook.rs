@@ -906,10 +906,12 @@ impl Logbook {
                 }
                 let edits: Vec<_> = going.iter().map(|place| &step.edits[*place]).collect();
                 let all = |_| (0..going.len()).map(|place| (place, Why::CantTell(None))).collect();
+                let moves: Vec<_> = edits.iter().map(|edit| Move { edit, back: true }).collect();
+                // Before asking, so that a save made meanwhile stops the write.
+                let mark = carrier.mark(&moves);
                 let needed = carrier.needed(files, &edits).unwrap_or_else(all);
                 if needed.is_empty() {
-                    let moves: Vec<_> = edits.iter().map(|edit| Move { edit, back: true }).collect();
-                    marks[at] = Some(carrier.mark(&moves)?);
+                    marks[at] = Some(mark?);
                     break;
                 }
                 for (place, why) in needed {
