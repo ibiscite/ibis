@@ -30,6 +30,8 @@ mod laws;
 mod needed;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod undo_tests;
 pub(crate) mod waiting;
 
 /// Another number means that another version of Ibis wrote the record. This one
@@ -84,7 +86,7 @@ pub(crate) struct Step {
     /// document keeps it in the same write, or shows it: a `.bib` is a person's
     /// own and gets no mark, so it is the print of the whole file as written.
     pub mark: Fingerprint,
-    /// Identity of the staged file, written down before it takes a free name.
+    /// Identity of the staged file, recorded before creation or replacement.
     #[serde(skip_serializing_if = "Option::is_none")]
     created: Option<Fingerprint>,
 }
@@ -185,7 +187,7 @@ pub(crate) struct Order<'a> {
     moves: Vec<Move<'a>>,
     created: Option<&'a Fingerprint>,
     /// The file whose remaining users were checked.
-    input: Option<Fingerprint>,
+    input: Option<bib::Input>,
 }
 
 impl<'a> Order<'a> {
@@ -240,7 +242,7 @@ impl Permit {
 
 /// Both prints and the reasons to leave edits come from one reading.
 pub(crate) struct Review {
-    input: Option<Fingerprint>,
+    input: Option<bib::Input>,
     mark: Fingerprint,
     needed: Vec<(usize, Why)>,
 }
@@ -941,8 +943,10 @@ impl Logbook {
                     }
                     // The file can hold it although the disk complained.
                     states[at].fill(State::Unknown);
+                    let Some(record) = self.record(&id) else { continue };
+                    let step = &record.change.steps[at];
                     let Ok(seen) = carrier.look(step) else { continue };
-                    let came = came(&started, &seen);
+                    let came = came(step, &started, &seen);
                     states[at].clone_from(&came);
                     self.became(&permit, |at| came[at].clone())
                 }
@@ -1005,7 +1009,7 @@ impl Logbook {
                 }
                 let carrier = step.document.carrier();
                 carrier.settle(files)?;
-                let is = came(states, &carrier.look(step)?);
+                let is = came(step, states, &carrier.look(step)?);
                 let unknown = step.edits.iter().zip(&is).filter(|(_, is)| **is == State::Unknown);
                 let unknown: Vec<_> = unknown.map(|(edit, _)| edit.spot.as_str()).collect();
                 if !unknown.is_empty() {
@@ -1075,6 +1079,9 @@ impl Logbook {
                     })
                     .collect();
                 let needed = match carrier.review(files, &moves) {
+                    Ok(review) if review.input.as_ref().is_some_and(|input| !input.belongs(step)) => {
+                        (0..going.len()).map(|place| (place, Why::Changed)).collect()
+                    }
                     Ok(review) if review.needed.is_empty() => {
                         marks[at] = Some(review.mark);
                         inputs[at] = review.input;
@@ -1133,7 +1140,7 @@ impl Logbook {
             let Ok(seen) = carrier.look(step) else {
                 return Err(error);
             };
-            let came = came(going, &seen);
+            let came = came(step, going, &seen);
             let _ = self.became(&permit, |at| came[at].clone());
             record.states[at] = came;
             // An earlier try can have taken some back.
@@ -1220,10 +1227,17 @@ fn said(step: usize, is: Vec<State>) -> Line {
 
 /// What the open edits of a step came to, from what stands now. They are one
 /// write: where one of them can't have come, none of them did.
-fn came(states: &[State], seen: &Seen) -> Vec<State> {
+fn came(step: &Step, states: &[State], seen: &Seen) -> Vec<State> {
     let open = states.iter().zip(&seen.now).filter(|(state, _)| state.open());
     let now: Vec<_> = open.map(|(_, now)| *now).collect();
     let all = |is: Now| now.iter().all(|now| *now == is);
+    // Even an exact copy of the preview can be somebody else's save.
+    let written = seen.marked
+        && all(Now::After)
+        && step
+            .document
+            .file()
+            .is_none_or(|path| step.created.is_some() && file::identity(path) == step.created);
     let each = states.iter().zip(&seen.now).map(|(state, now)| match (state, now) {
         (State::TakingBack, Now::After) => State::Done,
         (State::TakingBack, Now::Before) if all(Now::Before) && seen.marked => State::TakenBack,
@@ -1231,7 +1245,7 @@ fn came(states: &[State], seen: &Seen) -> Vec<State> {
         (State::TakingBack, Now::Changed) => State::Left(Why::Changed),
         (State::Planned, _) | (State::Started, Now::Before) => State::NotDone,
         // The words alone can be someone else's.
-        (State::Started, Now::After) if all(Now::After) && seen.marked => State::Done,
+        (State::Started, Now::After) if written => State::Done,
         (State::Started, _) => State::Unknown,
         (state, _) => state.clone(),
     });
