@@ -24,12 +24,7 @@ fn command_match(id: Id, label: &str, query: &str, language: Language, menu: boo
     use ibis_core::search::normalize;
     let query = normalize(query);
     let label = normalize(label);
-    let words = match id {
-        Id::Peek => "palette-words-peek",
-        Id::Settings => "palette-words-settings",
-        Id::SortRelevance | Id::SortYear | Id::SortDateAdded => "picker-sort",
-        _ => "",
-    };
+    let words = command(id).words;
     let synonyms = if words.is_empty() {
         String::new()
     } else {
@@ -119,66 +114,6 @@ impl Session {
             ready.then(|| self.examples_asked()).flatten(),
             out,
         );
-    }
-
-    pub(super) fn run_command(&mut self, id: Id, out: &mut Vec<Out>) {
-        use Id::*;
-        let task = match id {
-            KeyboardHelp => PickerTask::Help {},
-            Settings => PickerTask::Settings { page: None },
-            ReviewAiAdditions if self.proposals > 0 => PickerTask::Home {
-                page: "added-by-ai".into(),
-            },
-            OpenIbisWindow => PickerTask::Home { page: "library".into() },
-            CitedSinceOpening => PickerTask::Home {
-                page: "cited-since-opening".into(),
-            },
-            CheckLibrary => PickerTask::Home {
-                page: "check-library".into(),
-            },
-            AddReference => PickerTask::Home {
-                page: "add-reference".into(),
-            },
-            CheckCopiedCitation => PickerTask::Capture {
-                source: PickerCapture::Clipboard,
-            },
-            VerifyCitations => PickerTask::CheckDocument {},
-            ChooseLibrary => PickerTask::ChooseLibrary {},
-            ChooseManuscript if self.can_choose_document && self.person.field.is_empty() => PickerTask::ChooseFile {
-                title: crate::catalogue::say(self.language, "picker-choose-manuscript", &[]),
-                extensions: crate::home::document::EXTENSIONS
-                    .iter()
-                    .filter(|ext| {
-                        ibis_core::contract::TextKind::of(std::path::Path::new(&format!("x.{ext}"))).is_some()
-                    })
-                    .map(|ext| (*ext).to_owned())
-                    .collect(),
-            },
-            Reload => PickerTask::Reload {},
-            ResetPosition => PickerTask::ResetPosition {},
-            KeepOpen => {
-                self.stays = !self.stays;
-                return;
-            }
-            LargerPicker => {
-                self.controls.picker_size = if self.controls.picker_size == PickerSize::Large {
-                    PickerSize::Standard
-                } else {
-                    PickerSize::Large
-                };
-                return;
-            }
-            WhyFormat => {
-                if self.fixed_style {
-                    self.notice = self.why.clone();
-                } else {
-                    out.push(Out::Formats(String::new()));
-                }
-                return;
-            }
-            _ => return,
-        };
-        out.push(Out::Task(task));
     }
 
     fn why_format(&self, scope: &ibis_core::contract::picker::PickerFormatScope, current: &str) -> String {
@@ -300,177 +235,58 @@ impl Session {
             && scene.filters.is_empty()
             && !search.contains(';')
             && ibis_core::search::normalize(search).len() >= 3;
-        let mut ids = crate::picker::commands::COMMANDS.to_vec();
-        ids.extend([CheckLibrary, LeavePlaceholder]);
+        let mut ids = commands::ALL.to_vec();
         ids.sort_by_key(|&id| command(id).rank);
         for id in ids {
             let spec = command(id);
             let id = spec.id;
-            let mut existing = None;
-            let mut checked = None;
-            let press = match id {
-                Deliver => {
-                    existing = Some("cite");
-                    Some(Press::Cite(Way::Main))
-                }
-                Toggle => {
-                    existing = Some("add");
-                    Some(Press::QuickAdd)
-                }
-                Copy if !pane && self.correction.is_none() => {
-                    existing = Some("copy");
-                    ready.then_some(Press::Cite(Way::Copy))
-                }
-                RespondToNotice | DismissNotice => {
-                    let Some(say) = scene.says.first() else { continue };
-                    let target = if id == RespondToNotice {
-                        say.buttons.first()
-                    } else {
-                        say.close.as_ref()
-                    };
-                    let Some(key) = target else { continue };
-                    // A generic notice key is never consent to an assistant's proposal.
-                    if key == "assistant-review" {
-                        continue;
-                    }
-                    if let Some(button) = scene.buttons.iter_mut().find(|b| b.id == *key && b.keys.is_empty()) {
-                        button.keys = self.controls.keys.get(&id).map_or_else(
-                            || crate::keys::default_chords(id, crate::SYSTEM),
-                            |keys| keys.iter().map(crate::keys::Binding::chord).collect(),
-                        );
-                    }
+            if pane && spec.desktop {
+                continue;
+            }
+            if matches!(id, RespondToNotice | DismissNotice) {
+                let Some(say) = scene.says.first() else { continue };
+                let target = if id == RespondToNotice {
+                    say.buttons.first()
+                } else {
+                    say.close.as_ref()
+                };
+                let Some(key) = target else { continue };
+                // A generic notice key is never consent to an assistant's proposal.
+                if key == "assistant-review" {
                     continue;
                 }
-                Undo => {
-                    existing = Some("undo");
-                    screen.can_undo.then_some(Press::Undo)
+                if let Some(button) = scene.buttons.iter_mut().find(|b| b.id == *key && b.keys.is_empty()) {
+                    button.keys = self.controls.keys.get(&id).map_or_else(
+                        || crate::keys::default_chords(id, crate::SYSTEM),
+                        |keys| keys.iter().map(crate::keys::Binding::chord).collect(),
+                    );
                 }
-                Redo => {
-                    existing = Some("redo");
-                    screen.can_redo.then_some(Press::Redo)
-                }
-                Page | CitationDetails => shown.target.clone().map(Press::OpenDetails),
-                Format if !self.fixed_style => Some(Press::Formats(String::new())),
-                KeepOrder => {
-                    existing = Some("order");
-                    checked = Some(screen.keep_order);
-                    (shown.added.len() > 1).then_some(Press::KeepOrder(!screen.keep_order))
-                }
-                ReopenLast | ReferenceList if !pane => {
-                    let draft = if id == ReopenLast { &self.last } else { &self.list };
-                    draft
-                        .clone()
-                        .filter(|_| {
-                            shown.words.is_empty() && shown.added.is_empty()
-                                || id == ReopenLast
-                                    && shown.offer.is_some()
-                                    && self.sent().is_none()
-                                    && !self.reading().conflict
-                        })
-                        .map(Press::Reopen)
-                }
-                QuickLookPdf if !pane && !screen.searching => shown.marked.map(Press::Read),
-                Peek if !pane && !screen.searching => shown
-                    .marked
-                    .and_then(|at| shown.picks.get(at))
-                    .map(|p| Press::Paper(p.row.id.clone(), p.row.cite.clone())),
-                OpenReference | OpenAtPage if !pane && !screen.searching => {
-                    let focused = self
-                        .person
-                        .focus
-                        .as_ref()
-                        .and_then(|t| screen.citation.iter().find(|c| &c.token == t));
-                    let Some(row) = focused
-                        .map(|c| &c.row)
-                        .or_else(|| shown.marked.and_then(|at| shown.picks.get(at)).map(|p| &p.row))
-                    else {
-                        continue;
-                    };
-                    let page = if id == OpenAtPage {
-                        let Some(page) = page_number.or_else(|| {
-                            focused
-                                .or_else(|| screen.citation.iter().find(|c| c.row.id == row.id))
-                                .and_then(|c| c.details.locator.as_ref())
-                                .filter(|l| l.term == ibis_core::contract::LocatorTerm::Page)
-                                .and_then(|l| l.value.parse().ok())
-                        }) else {
-                            continue;
-                        };
-                        Some(page)
-                    } else {
-                        None
-                    };
-                    Some(Press::Open(row.id.clone(), row.cite.clone(), page))
-                }
-                StartOver => (!shown.added.is_empty() || !shown.words.is_empty()).then_some(Press::StartOver),
-                ClearSearch => (!shown.words.is_empty()).then_some(Press::ClearSearch),
-                SortRelevance => Some(Press::Sort(PickerSort::Relevance)),
-                SortYear => Some(Press::Sort(PickerSort::Year)),
-                SortDateAdded => Some(Press::Sort(PickerSort::DateAdded)),
-                Actions => Some(Press::Commands),
-                RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
-                    if !pane && !screen.searching && self.online =>
-                {
-                    let Some(target) = self.online_target(shown, id) else {
-                        continue;
-                    };
-                    Some(Press::CheckOnline(id, target))
-                }
-                LeavePlaceholder if !pane && !screen.searching && self.sent().is_none() => {
-                    let Some(mark) = self.placeholder() else { continue };
-                    Some(Press::Placeholder(mark, Box::new(self.known.front.clone())))
-                }
-                WordBibliography | WordRefresh | WordRestyle if !pane => {
-                    let Some(style) = self.word_format(id) else { continue };
-                    Some(Press::Word(id, style, Box::new(self.known.front.clone())))
-                }
-                Reload => Some(Press::Command(id)),
-                CheckCopiedCitation | VerifyCitations | CitedSinceOpening | AddReference | CheckLibrary
-                    if !pane && self.can_use_library && self.correction.is_none() =>
-                {
-                    Some(Press::Command(id))
-                }
-                ChooseManuscript
-                    if !pane
-                        && self.can_choose_document
-                        && self.person.field.is_empty()
-                        && self.sent().is_none()
-                        && self.correction.is_none()
-                        && self.refused.is_none()
-                        && !self.unsaved =>
-                {
-                    Some(Press::Command(id))
-                }
-                KeepOpen if !pane => {
-                    checked = Some(self.stays);
-                    Some(Press::Command(id))
-                }
-                LargerPicker if !pane => {
-                    checked = Some(scene.size == PickerSize::Large);
-                    Some(Press::Command(id))
-                }
-                KeyboardHelp | Settings | OpenIbisWindow | ChooseLibrary | ResetPosition if !pane => {
-                    Some(Press::Command(id))
-                }
-                WhyFormat if (self.scope.is_some() && !self.fixed_style) || self.why.is_some() => {
-                    Some(Press::Command(id))
-                }
-                DeliverBibliography if !pane && self.correction.is_none() => (ready
-                    && self.known.citation_now().is_some_and(|c| c.bibliography.is_some()))
-                .then_some(Press::Cite(Way::Bibliography)),
-                _ => continue,
-            };
-            if let Some(Press::Sort(sort)) = &press {
-                checked = Some(*sort == self.person.sort)
+                continue;
             }
-            let key = existing.map(str::to_owned).unwrap_or_else(|| format!("cmd-{id:?}"));
-            let mut label = say(if id == QuickLookPdf {
-                "preview-open"
-            } else if id == ReferenceList {
-                "picker-stage-list"
-            } else {
-                spec.label
-            });
+            let context = commands::Context {
+                s: self,
+                screen,
+                id,
+                ready,
+                row: None,
+                page: page_number,
+            };
+            let press = (spec.bind)(&context);
+            if press.is_none() && spec.off.is_none() {
+                continue;
+            }
+            let checked = match &press {
+                Some(Press::Sort(sort)) => Some(*sort == self.person.sort),
+                Some(Press::KeepOrder(_)) => Some(screen.keep_order),
+                Some(Press::Command(KeepOpen)) => Some(self.stays),
+                Some(Press::Command(LargerPicker)) => Some(scene.size == PickerSize::Large),
+                _ => None,
+            };
+            let key = spec
+                .existing
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("cmd-{id:?}"));
+            let mut label = say(spec.label);
             if id == OpenAtPage
                 && let Some(page) = page_number
             {
@@ -514,18 +330,11 @@ impl Session {
             } else {
                 let off = press.is_none().then(|| {
                     say(match id {
-                        KeepOrder => "picker-native-order-unavailable",
-                        Undo => "picker-native-nothing-to-undo",
-                        Redo => "picker-native-nothing-to-redo",
-                        StartOver => "picker-native-no-draft",
-                        ClearSearch => "picker-native-no-search",
                         ReopenLast | ReferenceList if !shown.added.is_empty() || !shown.words.is_empty() => {
                             "picker-empty-first"
                         }
-                        ReferenceList => "picker-no-list",
-                        ReopenLast => "picker-no-last",
                         DeliverBibliography if ready => "picker-peek-no-entry",
-                        _ => "picker-native-no-citation",
+                        _ => spec.off.unwrap_or("picker-native-no-citation"),
                     })
                 });
                 scene.buttons.push(PickerButton {
@@ -558,19 +367,7 @@ impl Session {
             }
             if suggest
                 && enabled
-                && matches!(
-                    id,
-                    Settings
-                        | OpenIbisWindow
-                        | ChooseLibrary
-                        | KeyboardHelp
-                        | Format
-                        | SortRelevance
-                        | SortYear
-                        | SortDateAdded
-                        | CitedSinceOpening
-                        | CheckLibrary
-                )
+                && spec.suggest
                 && let Some(rank) = command_match(id, &label, search, self.language, false)
             {
                 ranked.push((false, rank, key));
@@ -589,7 +386,7 @@ impl Session {
                     ranked.push((!enabled, rank, key));
                     continue;
                 }
-                let group = if matches!(id, Peek | QuickLookPdf | OpenReference | OpenAtPage) {
+                let group = if spec.row.is_some() || id == OpenAtPage {
                     shown.marked.map(|at| shown.picks[at].row.title.clone())
                 } else {
                     (!spec.group.is_empty()).then(|| say(spec.group))

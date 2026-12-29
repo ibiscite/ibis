@@ -7,6 +7,7 @@
 //!
 //! [`Session::step`] has no thread, clock, file or network. Whoever calls it does
 //! what the [`Out`]s ask and brings the answers back.
+pub(crate) mod commands;
 pub(super) mod delivery;
 mod draft;
 mod field;
@@ -1420,7 +1421,7 @@ impl Session {
                 }
             }
             Press::ChangeFormat(request) => out.push(Out::ChangeFormat(request)),
-            Press::Command(id) => self.run_command(id, out),
+            Press::Command(id) => (commands::command(id).run)(self, out),
             Press::Add | Press::Cite(_) => self.take(screen, press, out),
             Press::QuickAdd if screen.typing == self.person.field.number() && screen.offer.is_some() => {
                 self.take(screen, Press::Add, out)

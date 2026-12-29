@@ -658,26 +658,22 @@ impl Session {
                 let mut groups = vec![];
                 if !front.pane && front.editor.is_none() && !screen.searching {
                     let paper = &s.picks[at].row;
-                    let actions = vec![
-                        button(
-                            "show-paper",
-                            say(
-                                crate::picker::commands::command(ibis_core::contract::picker::PickerActionId::Peek)
-                                    .label,
-                            ),
-                            vec![],
-                            on,
-                            Press::Paper(item.clone(), paper.cite.clone()),
-                        ),
-                        button("read-paper", say("preview-open"), vec![], on, Press::Read(at)),
-                        button(
-                            "open-paper",
-                            say("palette-open-reference"),
-                            vec![],
-                            on,
-                            Press::Open(item.clone(), paper.cite.clone(), None),
-                        ),
-                    ];
+                    let actions = commands::ALL
+                        .iter()
+                        .filter_map(|&id| {
+                            let spec = commands::command(id);
+                            let key = spec.row?;
+                            let context = commands::Context {
+                                s: self,
+                                screen: &screen,
+                                id,
+                                ready: ready.is_some(),
+                                row: Some(at),
+                                page: None,
+                            };
+                            Some(button(key, say(spec.label), vec![], on, (spec.bind)(&context)?))
+                        })
+                        .collect();
                     groups.push(PickerButtonGroup {
                         label: Some(paper.title.clone()),
                         buttons: actions,

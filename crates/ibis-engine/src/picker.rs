@@ -27,7 +27,7 @@ pub(crate) mod links;
 pub mod assistant;
 
 pub(crate) mod citing;
-pub(crate) mod commands;
+pub(crate) use citing::commands;
 pub mod connection;
 pub(crate) mod correction;
 pub(crate) mod delivery;
