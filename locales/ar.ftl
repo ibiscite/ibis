@@ -397,7 +397,6 @@ picker-format-label = تنسيق الاستشهاد
 picker-group-library = المجموعة { $id }
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = تراجع عن إلحاق قائمة المراجع لـ { $project }
-picker-project-undone = استُعيدت قائمة المراجع لـ { $project }.
 picker-project-missing =
     { $count ->
         [zero] لم يُضف «{ $title }» بعد إلى قائمة المراجع لـ { $project }.
@@ -3643,7 +3642,6 @@ cli-key-empty = لا يمكن ترك مفتاح الاستشهاد فارغًا.
 cli-styles-showing = المعروض { $shown } من { $total } نمط. للتضييق: ibis styles WORDS
 cli-project-unreadable = تعذّرت قراءة { $name }: { $reason }.
 cli-project-appended = أُضيفت مدخلات إلى { $name } عددها { $count }. رمز التراجع: { $undo }
-cli-project-undone = استُعيد { $name } إلى حالته قبل الإضافة.
 cli-project-damaged = تعذّرت قراءة { $name } بالكامل. تحقق من السطر { $lines }.
 cli-warning-text-kept = تعذّر تحويل { $subject } بالكامل. يستخدم Ibis النص الأصلي
 cli-warning-date = تعذّر تحويل { $subject } بالكامل. حُفظ المرجع، فتحقق من التاريخ قبل الاستشهاد

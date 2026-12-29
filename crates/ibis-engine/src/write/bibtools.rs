@@ -15,6 +15,7 @@ use crate::request::{BibRequest, EntryFields, PersonName};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
+use ibis_core::contract::write::Claim;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, LibraryObject};
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use ibis_sources::bibtex_tools::{self as tools, Finding, FindingCode};
@@ -48,6 +49,9 @@ pub enum BibResult {
         /// PDFs the change saved, from the file's folder. They stay there.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pdfs: Vec<String>,
+        /// What became of each entry. Empty when the change is taken back whole.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        claims: Vec<Claim>,
     },
     /// Nothing was written, and why.
     Refused {
@@ -96,6 +100,7 @@ impl BibResult {
                 WriteStatus::Committed,
                 change.undo.as_ref().map(|token| token.as_str().to_owned()),
             ),
+            Self::Undone { claims, .. } if Claim::none_back(claims) => (WriteStatus::Refused, None),
             Self::Undone { .. } => (WriteStatus::Undone, None),
             Self::Refused { .. } => (WriteStatus::Refused, None),
         };
@@ -824,7 +829,7 @@ impl Engine {
         path: &Path,
         token: &Fingerprint,
         cancel: &Cancellation,
-    ) -> Result<Vec<String>, WriteError> {
+    ) -> Result<change::Undone, WriteError> {
         change::undo(&self.project_store()?, path, token, cancel)
     }
 
@@ -876,7 +881,7 @@ impl Engine {
                     bib_path(&path)?;
                 }
                 Ok(match self.undo_bib_file(&path, token, cancel) {
-                    Ok(pdfs) => BibResult::Undone { pdfs },
+                    Ok(change::Undone { pdfs, claims }) => BibResult::Undone { pdfs, claims },
                     Err(error) => refused(error),
                 })
             }
@@ -1782,7 +1787,7 @@ mod tests {
                 assert!(change::undo(&store, &path, &undos[earlier], &cancel).is_err());
             }
             let left = change::undo(&store, &path, undo, &cancel).unwrap_or_else(|error| panic!("{at}: {error:?}"));
-            assert_eq!(left, if at == 2 { vec!["free.pdf"] } else { vec![] });
+            assert_eq!(left.pdfs, if at == 2 { vec!["free.pdf"] } else { vec![] });
             assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), texts[at]);
             assert!(dir.join("free.pdf").exists());
             assert_eq!(dir.join("Atlas.pdf").exists(), at > 1);
@@ -1931,7 +1936,7 @@ mod tests {
             path: path.clone(),
             token: applied.undo.unwrap(),
         };
-        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { pdfs }) if pdfs.is_empty()));
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { pdfs, .. }) if pdfs.is_empty()));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
     }
 

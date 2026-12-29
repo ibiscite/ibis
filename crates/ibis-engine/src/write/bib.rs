@@ -52,7 +52,7 @@ pub(super) fn check_write(target: &Target, text: &str, cancel: &Cancellation) ->
 }
 
 /// [`check_write`] by what the text's fingerprint is.
-pub(super) fn check_same(target: &Target, text: &Fingerprint, cancel: &Cancellation) -> Result<(), WriteProblem> {
+pub(crate) fn check_same(target: &Target, text: &Fingerprint, cancel: &Cancellation) -> Result<(), WriteProblem> {
     ours(&target.resolved)?;
     if std::fs::canonicalize(&target.path).ok().as_ref() != Some(&target.resolved) {
         return Err(WriteProblem::LinkMoved);
@@ -63,7 +63,7 @@ pub(super) fn check_same(target: &Target, text: &Fingerprint, cancel: &Cancellat
     cancel.check().map_err(|_| WriteProblem::Cancelled)
 }
 
-pub(super) fn problem(problem: EditProblem) -> WriteError {
+pub(crate) fn problem(problem: EditProblem) -> WriteError {
     match problem {
         EditProblem::NotClosed(line) => return WriteError::on_line(WriteProblem::NotClosed, line),
         EditProblem::Damaged => WriteProblem::Damaged,
@@ -93,7 +93,7 @@ pub(super) fn to_add<'a>(current: &LoadedLibrary, before: &'a str) -> Result<Bib
 
 /// The text of `file` with `entry`, which holds `keys`, at its end. Read back
 /// before it is written: every earlier entry is as it was, and only these came.
-pub(super) fn appended(file: &BibFile<'_>, entry: &str, keys: &[&str]) -> Result<String, WriteError> {
+pub(crate) fn appended(file: &BibFile<'_>, entry: &str, keys: &[&str]) -> Result<String, WriteError> {
     let after = file.append(entry);
     if !file.only_gains(&after, keys) {
         return Err(WriteProblem::Damaged.into());
