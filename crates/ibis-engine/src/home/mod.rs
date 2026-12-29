@@ -47,7 +47,6 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
                 title: words.get(id),
             })
             .into(),
-        pack_defaults: HomePackOptions::default(),
         exports: document::exports(words, None),
         styles: settings::native::settings_catalogue(
             ibis_core::contract::settings::SettingsCatalogueRequest::Formats { query: None },
@@ -294,10 +293,8 @@ fn writes(work: &HomeWork) -> bool {
         | CopyCitation { .. }
         | ReviewBibliography { .. }
         | OpenReference { .. }
-        | Share { .. }
         | PrepareShare { .. }
         | AcknowledgeShare { .. }
-        | AcknowledgePack { .. }
         | Answered { .. }
         | ReadingWeek {}
         | CheckLibrary {} => false,
@@ -488,10 +485,11 @@ impl Session {
         };
         let mut job = Job::new(id, words, changes, replaceable, writes(&request.work));
         job.share = share;
-        let acknowledged = if let AcknowledgePack { revision } | AcknowledgeShare { revision } = &request.work {
-            state.last.as_mut().and_then(|prior| {
-                prior.acknowledge(*revision, &mut job, matches!(request.work, AcknowledgeShare { .. }))
-            })
+        let acknowledged = if let AcknowledgeShare { revision } = &request.work {
+            state
+                .last
+                .as_mut()
+                .and_then(|prior| prior.acknowledge(*revision, &mut job))
         } else {
             None
         };
@@ -509,8 +507,6 @@ impl Session {
                         prior.state.result,
                         Some(HomeResult::Share {
                             share: HomeShare { handoff: Some(_), .. }
-                        }) | Some(HomeResult::Pack {
-                            pack: HomePack { handoff: Some(_), .. }
                         })
                     )
                 })
@@ -598,7 +594,7 @@ impl Session {
                     if !offered {
                         return Err(words.get("home-report-changed"));
                     }
-                    if let AcknowledgePack { .. } | AcknowledgeShare { .. } = request.work {
+                    if let AcknowledgeShare { .. } = request.work {
                         return acknowledged.ok_or_else(|| words.get("home-upload-changed"));
                     }
                     if let Upload { confirmation } = &request.work {
@@ -865,7 +861,7 @@ impl Work {
             return Err(self.words.get("home-report-changed"));
         }
         // Save must protect the library used for this preview even if Settings changes.
-        if matches!(work, PrepareShare { .. } | Share { .. })
+        if matches!(work, PrepareShare { .. })
             && let Some(settings::LibrarySetting::Bibtex(file)) = &source
         {
             let original = saving::resolved_library(file).map_err(|error| self.words.error(error))?;
@@ -901,10 +897,6 @@ impl Work {
                 | OpenDocument { path }
                 | ExportDocument { path, .. }
                 | PrepareShare {
-                    source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
-                    ..
-                }
-                | Share {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
                 } => names_own(path),
@@ -1029,19 +1021,8 @@ impl Work {
             } => self.save(destination, replace, source.as_ref(), None, |to| {
                 self.export_references(items, format, to, style, saved)
             }),
-            Share { source, options } => {
-                let (pack, handoff, _, _) = self.stage_pack(source, options, saved)?;
-                Ok(self.review(HomeResult::Pack {
-                    pack: HomePack {
-                        handoff: Some(handoff),
-                        ..pack
-                    },
-                }))
-            }
             PrepareShare { source, choice } => self.prepare_share(source, choice, saved),
-            AcknowledgePack { .. } | AcknowledgeShare { .. } | Upload { .. } => {
-                Err(self.words.get("home-upload-changed"))
-            }
+            AcknowledgeShare { .. } | Upload { .. } => Err(self.words.get("home-upload-changed")),
             SaveRevision { destination, .. } => {
                 let Some(Target::SaveRevision { key, confirm, .. }) = target else {
                     return Err(self.words.get("revision-unavailable-now"));

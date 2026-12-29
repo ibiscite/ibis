@@ -332,6 +332,12 @@ fn legal_citations_are_local_and_the_catalogue_formats_the_printed_fields() {
             assert!(citation.contains(printed), "{style}: {citation}");
         }
     }
+    for name in ["In re Vale Lantern Co.", "Ex parte Vale"] {
+        let cited = format!("{name}, 123 F.3d 456 (9th Cir. 2020)");
+        let reply = dispatch(&engine, Method::Lookup, json!({"identifier":cited}));
+        assert_eq!(reply["record"]["type"], "legal_case");
+        assert_eq!(reply["record"]["title"], name);
+    }
     let refused = engine.dispatch(
         Method::Lookup,
         &json!({"identifier":"Vale v. Northwind, 123 F.3d 456"}),

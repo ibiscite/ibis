@@ -1109,10 +1109,6 @@ impl Home {
             | HomeWork::ExportReferences { .. }
             | HomeWork::CopyCitation { .. }
             | HomeWork::ReviewBibliography { view: Some(_), .. }
-            | HomeWork::Share {
-                source: HomePackSource::Shown { .. } | HomePackSource::Selection { .. },
-                ..
-            }
             | HomeWork::PrepareShare {
                 source: HomePackSource::Shown { .. } | HomePackSource::Selection { .. },
                 ..
@@ -1364,7 +1360,6 @@ impl Home {
                 }
             }
             HomeResult::Share { share } => return self.share_ready(Ok(share), destination),
-            HomeResult::Pack { .. } => {}
             HomeResult::Copied {
                 text,
                 html,
@@ -1836,6 +1831,7 @@ impl Home {
             ("shortcuts-command-settings", "app.settings"),
             ("picker-keyboard-help", "app.shortcuts"),
             ("onboarding-title", "app.welcome"),
+            ("demo-title", "app.demo"),
             ("settings-about", "app.about"),
         ] {
             app.append(Some(&word(id)), Some(action));

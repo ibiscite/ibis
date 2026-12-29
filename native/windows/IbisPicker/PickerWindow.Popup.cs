@@ -64,7 +64,7 @@ public sealed partial class PickerWindow
         {
             popupSubclass = subclass;
             SetWindowPos(Handle, 0, 0, 0, 0, 0, FrameChanged);
-            notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
+            if (demo is null) notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
             {
                 if (command.Command == NotificationArea.Command.Open) CancelDelivery();
                 var press = command.Command == NotificationArea.Command.Recent ? BeginPress() : null;
@@ -81,7 +81,7 @@ public sealed partial class PickerWindow
     /// <summary>Registers the saved shortcut, keeping the one in use when Windows refuses it.</summary>
     private void UseOpeningShortcut(string binding)
     {
-        if (popupSubclass is null || changingOpening || OpeningShortcut.Same(binding, openingBinding))
+        if (demo is not null || popupSubclass is null || changingOpening || OpeningShortcut.Same(binding, openingBinding))
             return;
         // A different copy may have quit since Windows last refused this shortcut.
         openingTried = true;
@@ -167,7 +167,7 @@ public sealed partial class PickerWindow
     /// another one since, Return only copies.</param>
     private void TakeTarget(nint foreground, nint? pressedIn)
     {
-        capture = NativePaste.Capture(Handle);
+        capture = demo is null ? NativePaste.Capture(Handle) : demo.Capture();
         if (capture is not null && previewWindows.FirstOrDefault(reader =>
             WinRT.Interop.WindowNative.GetWindowHandle(reader) == foreground)?.ActivePage is { } page)
             capture = capture with { Selection = null, Clue = page };
@@ -428,7 +428,8 @@ public sealed partial class PickerWindow
         if (foreground == Handle || pickerPreview is { } reader && foreground == WinRT.Interop.WindowNative.GetWindowHandle(reader))
             return;
 
-        if (!handingOff && !OwnWindowActive(foreground))
+        bool leftForDemo = demo is not null && foreground == demo.Handle;
+        if (!handingOff && (leftForDemo || !OwnWindowActive(foreground)))
             CancelDelivery();
         if (screen?.KeepOpen == true && HighlightSuggestion(shownState) is not null)
             SubmitAct(new PickerIntentDismissSuggestion());
@@ -440,7 +441,7 @@ public sealed partial class PickerWindow
                 PickerStayRule.ReviewingAddition => reviewingAddition,
                 PickerStayRule.ReadingScreen => screenReading is not null || screenSearch is not null,
                 PickerStayRule.ChooserOpen => choosingLibraryFile || pickerDialog is not null,
-                PickerStayRule.OwnWindowActive => OwnWindowActive(foreground),
+                PickerStayRule.OwnWindowActive => !leftForDemo && OwnWindowActive(foreground),
             };
             if (stay)
                 return;
@@ -453,6 +454,16 @@ public sealed partial class PickerWindow
         GetWindowThreadProcessId(foreground, out uint owner);
         return owner != 0 && owner == (uint)Environment.ProcessId;
     }
+
+    /// <summary>Whether one of this process's windows is the one in front.</summary>
+    internal static bool OwnWindowInFront => OwnWindowActive(GetForegroundWindow());
+
+    /// <summary>Lets a process this one started come to the front, as the person asked.</summary>
+    internal static void LetComeForward(System.Diagnostics.Process process) => AllowSetForegroundWindow((uint)process.Id);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AllowSetForegroundWindow(uint process);
 
     /// <summary>The window a menu or dialog belongs to, or the window itself.</summary>
     private static nint MainWindow(nint window) => GetAncestor(window, 3); // GA_ROOTOWNER
@@ -628,7 +639,12 @@ public sealed partial class PickerWindow
         // Before hiding, while the picker still has the keyboard, so the paste
         // never has to take it back from the background.
         if (returnFocus && shown && !practice && !captureSuperseded)
-            NativePaste.ReturnFocus();
+        {
+            if (demo is null)
+                NativePaste.ReturnFocus();
+            else
+                demo.Activate();
+        }
         AppWindow.IsShownInSwitchers = false;
         earlyKey = null;
         AppWindow.Hide();
@@ -677,7 +693,8 @@ public sealed partial class PickerWindow
         if (message == HotKeyMessage && key == (nuint)openingId)
         {
             // Windows grants foreground activation to the registered hotkey handler.
-            Summon(fromShortcut: true);
+            if (demoHost?.Summon() is not true)
+                Summon(fromShortcut: true);
             return 0;
         }
 

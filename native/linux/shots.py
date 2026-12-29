@@ -29,6 +29,7 @@ REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text())
 PREVIEW = {"id": "preview"}
 PREVIEW_LINK = {"id": "preview-link"}
 HOME = {"id": "home"}
+DEMO = {"id": "demo", "library": "none"}
 HOME_CITED = {"id": "home-cited"}
 HOME_TIDY = {"id": "home-tidy"}
 SETTINGS_CITATION_HISTORY = {"id": "settings-citation-history", "library": "ready"}
@@ -609,6 +610,53 @@ def check_online_grant(settings):
                            for node in check.walk(settings)), "Online services was absent from Libraries")
 
 
+def check_demo(binary, environment, out, appearance):
+    """Cite in the Demo, step through the whole talk, and run its check and pack on the way."""
+    title = check.say("demo-title")
+    check.output("gapplication", "action", check.output(binary, "--application-id"), "demo", env=environment)
+    window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$"),
+                        "the Demo did not open", 30).splitlines()[0]
+    check.output("xdotool", "windowactivate", "--sync", window)
+    desktop = pyatspi.Registry.getDesktop(0)
+    frame = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME), "the Demo was absent from AT-SPI")
+    picture(window, out, appearance, "demo")
+
+    def shown():
+        return "\n".join(node.queryText().getText(0, -1) for node in check.walk(frame)
+                         if node.getState().contains(pyatspi.STATE_EDITABLE))
+
+    before = shown()
+    check.click(frame, check.say("demo-cite"))
+    check.wait(lambda: check.output("xdotool", "getactivewindow") != window, "the picker did not open over the Demo")
+    settle()
+    check.type_text("turing")
+    settle()
+    check.key("Return")
+    check.wait(lambda: "uring" in shown().replace(before, ""), "the citation did not land in the Demo's document")
+    check.output("xdotool", "windowactivate", "--sync", window)
+    picture(window, out, appearance, "demo-cited")
+
+    check.click(frame, check.say("demo-present"))
+    settle()
+    forward = check.say("demo-next-scene")
+    ran = set()
+    for stop in range(1, 30):
+        picture(window, out, appearance, f"demo-talk-{stop:02}")
+        for action in ("demo-check-action", "demo-share-action"):
+            if action not in ran and check.named(frame, check.say(action)):
+                check.click(frame, check.say(action))
+                time.sleep(3)
+                picture(window, out, appearance, f"demo-talk-{stop:02}-done")
+                ran.add(action)
+        button = check.named(frame, forward)
+        if button is None or not button.getState().contains(pyatspi.STATE_SENSITIVE):
+            break
+        check.click(frame, forward)
+    assert len(ran) == 2, "the talk left out the check or the pack"
+    check.key("Escape")
+    check.wait(lambda: check.named(frame, check.say("demo-present")), "Escape did not end the talk")
+
+
 def check_tidy(window, frame, desktop, library, out, appearance):
     menu = check.say("picker-native-main-menu")
     check.wait(lambda: any(check.plain(node.name).startswith("Paper lanterns and DNA") for node in check.walk(frame)),
@@ -740,6 +788,9 @@ def capture(binary, scenario, appearance, out):
                                "Preview did not reopen Find with an empty search")
                     assert not check.named(desktop, count), "Preview kept a stale Find result"
                     return
+                if scenario == DEMO:
+                    check_demo(binary, environment, out, appearance)
+                    return
                 if scenario == HOME:
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check_home_document(window, frame, document, out, appearance)
@@ -854,7 +905,7 @@ if __name__ == "__main__":
     parser.add_argument("--only", nargs="+", metavar="ID", help="capture only these review states")
     args = parser.parse_args()
     scenarios = list(REVIEW["scenarios"])
-    extra = [HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_LIBRARIES, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
+    extra = [HOME, DEMO, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_LIBRARIES, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
              SETTINGS_UPDATES, SETTINGS_APPEARANCE, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE]
     # A build can use a packaged or explicitly configured PDFium.
     if args.only or os.environ.get("IBIS_PDFIUM") or args.binary.resolve().with_name("libpdfium.so").is_file():

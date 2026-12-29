@@ -239,9 +239,8 @@ fn marked(folder: &Path) -> io::Result<bool> {
 
 fn test_root(folder: &Path) -> bool {
     let mark = marked(folder);
-    // The Mac demo runs another engine in an immediate subdirectory
+    // The demo runs another engine in an immediate subdirectory
     // of the marked profile. It never makes a mark of its own.
-    #[cfg(target_os = "macos")]
     if matches!(&mark, Err(e) if e.kind() == io::ErrorKind::NotFound)
         && folder
             .file_name()

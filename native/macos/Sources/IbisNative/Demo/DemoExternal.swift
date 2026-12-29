@@ -4,19 +4,6 @@ import Foundation
 enum DemoExternal {
     static let word = "com.microsoft.Word"
 
-    static func executable(_ name: String, setting: String) -> URL? {
-        let environment = ProcessInfo.processInfo.environment
-        if let path = environment[setting] {
-            guard path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: path) else { return nil }
-            return URL(fileURLWithPath: path)
-        }
-        let local = ["/opt/homebrew/bin", "/usr/local/bin", "/Library/TeX/texbin"]
-        let paths = (environment["PATH"] ?? "").split(separator: ":").map(String.init) + local
-        return paths.lazy.filter { $0.hasPrefix("/") }
-            .map { URL(fileURLWithPath: $0, isDirectory: true).appendingPathComponent(name) }
-            .first { FileManager.default.isExecutableFile(atPath: $0.path) }
-    }
-
     static func wordDocument(_ url: URL, source: String) throws {
         guard !FileManager.default.fileExists(atPath: url.path) else { return }
         let draft = url.deletingPathExtension().appendingPathExtension("txt")
@@ -27,57 +14,24 @@ enum DemoExternal {
                 in: url.deletingLastPathComponent())
     }
 
-    static func markdown(_ source: String, tool: URL, library: URL, folder: URL) throws -> URL {
-        let output = try previewFolder(inside: folder)
-        try source.write(to: output.appendingPathComponent("notes.md"), atomically: true, encoding: .utf8)
-        guard var records = try JSONSerialization.jsonObject(with: Data(contentsOf: library)) as? [[String: Any]] else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        // Pandoc resolves an @key against CSL JSON's id.
-        for index in records.indices {
-            guard let key = records[index]["citation-key"] as? String else { throw CocoaError(.fileReadCorruptFile) }
-            records[index]["id"] = key
-        }
-        let references = output.appendingPathComponent("References.json")
-        try JSONSerialization.data(withJSONObject: records).write(to: references, options: .atomic)
-        try run(tool, ["--sandbox", "--from=markdown-raw_html", "--standalone", "--citeproc",
-                       "--bibliography", references.path, "--metadata", "pagetitle=Ibis Demo",
-                       "--output", "Notes.html", "notes.md"], in: output)
-        return output.appendingPathComponent("Notes.html")
-    }
-
-    static func latex(_ source: String, tool: URL, binary: URL, library: URL, folder: URL) throws -> URL {
-        let output = try previewFolder(inside: folder)
-        let chapter = output.appendingPathComponent("Chapter.tex")
-        let bibliography = output.appendingPathComponent("references.bib")
-        struct Reference: Decodable {
-            let key: String
-            enum CodingKeys: String, CodingKey { case key = "citation-key" }
-        }
-        let keys = try JSONDecoder().decode([Reference].self, from: Data(contentsOf: library))
-        let list = output.appendingPathComponent("keys.txt")
-        try keys.map(\.key).joined(separator: "\n").write(to: list, atomically: true, encoding: .utf8)
-        try run(binary, ["bib", "export", "--keys-from", list.path, "--bibtex",
-                         "--file", library.path, "--to", bibliography.path],
-                in: output, environment: ["IBIS_CONFIG_DIR": folder.path])
-        let printable = #"""
-            \documentclass[11pt]{article}
-            \usepackage[round]{natbib}
-            \begin{document}
-            \#(source)
-            \bibliographystyle{plainnat}
-            \bibliography{references}
-            \end{document}
-            """#
-        try printable.write(to: chapter, atomically: true, encoding: .utf8)
-        let system = ProcessInfo.processInfo.environment
-        let toolDirectory = tool.deletingLastPathComponent().path
-        try run(tool, ["-norc", "-pdf", "-interaction=nonstopmode", "-halt-on-error",
-                       "-pdflatex=pdflatex -no-shell-escape %O %S", "Chapter.tex"], in: output,
-                environment: ["PATH": "\(toolDirectory):/Library/TeX/texbin:\(system["PATH"] ?? "/usr/bin:/bin")",
-                              "TEXMFHOME": output.path, "TEXMFCONFIG": output.path,
-                              "TEXMFVAR": output.path, "openin_any": "p", "openout_any": "p"])
-        return output.appendingPathComponent("Chapter.pdf")
+    /// The draft as Pandoc or LaTeX makes it, or nil when that tool is not installed.
+    static func rendered(_ source: String, as kind: String, binary: URL, folder: URL) throws -> URL? {
+        let process = Process()
+        let input = Pipe()
+        let output = Pipe()
+        process.executableURL = binary
+        process.arguments = ["__demo_render", folder.path, kind]
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        try input.fileHandleForWriting.write(contentsOf: Data(source.utf8))
+        try input.fileHandleForWriting.close()
+        let made = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        if process.terminationStatus == 4 { return nil }
+        guard process.terminationStatus == 0 else { throw CocoaError(.executableRuntimeMismatch) }
+        return URL(fileURLWithPath: String(decoding: made, as: UTF8.self).trimmingCharacters(in: .newlines))
     }
 
     static func closeWordDocument(_ url: URL, folder: URL) throws {
@@ -100,19 +54,11 @@ enum DemoExternal {
                 in: folder)
     }
 
-    private static func previewFolder(inside folder: URL) throws -> URL {
-        let preview = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: preview, withIntermediateDirectories: false)
-        return preview
-    }
-
-    private static func run(_ tool: URL, _ arguments: [String], in folder: URL,
-                            environment: [String: String] = [:]) throws {
+    private static func run(_ tool: URL, _ arguments: [String], in folder: URL) throws {
         let process = Process()
         process.executableURL = tool
         process.arguments = arguments
         process.currentDirectoryURL = folder
-        process.environment = ProcessInfo.processInfo.environment.merging(environment) { _, value in value }
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
