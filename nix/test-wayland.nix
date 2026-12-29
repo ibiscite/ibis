@@ -80,7 +80,7 @@ pkgs.testers.runNixOSTest {
     with subtest("Ibis starts and registers its own tray item"):
         ${beforePicker}
         machine.succeed(alice("ibis-gtk ${./invented.bib} >&2 &"))
-        machine.wait_until_succeeds(alice("busctl --user --no-auto-start call ${id} /org/ibiscite/Ibis/Development org.freedesktop.DBus.Peer Ping"))
+        machine.wait_until_succeeds(alice("busctl --user --auto-start=no call ${id} /org/ibiscite/Ibis/Development org.freedesktop.DBus.Peer Ping"))
         machine.wait_until_succeeds(alice("${checkItem}"))
 
     with subtest("the picker opens on ${name}"):

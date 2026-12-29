@@ -1060,7 +1060,11 @@ mod tests {
         std::fs::write(&path, "Another edition of the tides.").unwrap();
         assert_eq!(read(100, go.clone()).err(), Some(Refusal::Missing));
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(read(100, go).err(), Some(Refusal::Missing));
+        assert_eq!(read(100, go.clone()).err(), Some(Refusal::Missing));
+        let private = path.with_file_name(ibis_os::secrets::TEST_KEYS);
+        std::fs::create_dir(&private).unwrap();
+        std::fs::write(private.join("store"), "invented").unwrap();
+        assert!(LocalPdf::open_any(&private.join("store"), go).is_err());
     }
 
     /// Returns once the child that wrote its process id to `file` is gone. The
