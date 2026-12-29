@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn declare_libraries(subcommand: Command) -> Command {
+pub(super) fn declare_libraries(_: Method, subcommand: Command) -> Command {
     subcommand.about("List the libraries and their warnings")
 }
 
@@ -40,7 +40,7 @@ pub(super) fn styles<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     })))
 }
 
-pub(super) fn declare_outputs(subcommand: Command) -> Command {
+pub(super) fn declare_outputs(_: Method, subcommand: Command) -> Command {
     subcommand
         .about("List the outputs cite writes: key syntaxes, templates and common styles")
         .after_help("Each id is what --format takes. Any other bundled style: ibis styles")

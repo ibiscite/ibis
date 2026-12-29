@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn declare_schema(subcommand: Command) -> Command {
+pub(super) fn declare_schema(_: Method, subcommand: Command) -> Command {
     subcommand.about("Print the JSON Schema of each method").arg(
         Arg::new("method")
             .value_name("METHOD")
@@ -14,7 +14,7 @@ pub(super) fn schema<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     Ok(Step::Ask(json!({"method":args.get_one::<Method>("method")})))
 }
 
-pub(super) fn declare_call(subcommand: Command) -> Command {
+pub(super) fn declare_call(_: Method, subcommand: Command) -> Command {
     subcommand
         .about("Call a method with JSON parameters")
         .after_help("Example:\n  ibis call search --params '{\"query\":\"garcia\",\"limit\":5}' --file refs.bib --json")
