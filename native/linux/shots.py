@@ -227,7 +227,7 @@ def check_home_document(window, frame, document, out, appearance):
                "choosing the manuscript did not report the missing citation offline", seconds=30)
     picture(window, out, appearance, "home")
     actions = [check.say(key, key="clouds2025") for key in
-               ("home-open-document", "home-reveal-file", "home-check-document", "reply-compare", "home-fix-rename")]
+               ("home-open-document", "home-reveal-file", "home-check-document", "reply-title", "home-fix-rename")]
     buttons = [node for node in check.walk(frame) if node.getRole() == pyatspi.ROLE_PUSH_BUTTON
                and check.plain(node.name) in actions]
     names = [check.plain(node.name) for node in buttons]
@@ -662,12 +662,13 @@ def check_tidy(window, frame, desktop, library, out, appearance):
     check.wait(lambda: any(check.plain(node.name).startswith("Paper lanterns and DNA") for node in check.walk(frame)),
                "the Library did not list its references")
     check.click(frame, menu)
-    check.wait(lambda: check.named(frame, check.say("home-library-checked-never")), "the menu did not say it was never checked")
+    check.wait(lambda: check.named(frame, check.say("check-library-never")), "the menu did not say it was never checked")
     check.click(frame, check.say("home-check-library"), item=True)
     check.wait(lambda: any(check.plain(node.name).startswith("No changes to suggest") for node in check.walk(frame)),
                "Check Library did not finish")
     check.click(frame, menu)
-    check.wait(lambda: check.named(frame, check.say("home-library-checked-today")), "the menu did not say it was checked")
+    check.wait(lambda: any(check.named(frame, check.say_variant("check-library-today", part)) for part in ("0", "other")),
+               "the menu did not say it was checked")
     picture(window, out, appearance, "library")
     check.click(frame, check.say("home-tidy-file"), item=True)
     review = check.say("home-review-changes")

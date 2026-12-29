@@ -1396,28 +1396,8 @@ home-check-document-help = 文書内または Python や Rust のコメント内
 home-reveal-file-help = 文書があるフォルダで文書を選択します。
 home-open-link-help = ブラウザでリンクを開きます。
 home-fix-rename-help = 表示された行の { $from } を { $to } に置き換えます。
-home-check-library-help = 最近引用した版と比較し、このライブラリの識別子、名前、無料で入手できる文献を確認します。
 home-review-help = ファイルに書き込む前に変更内容を確認します。
 home-check-document = 書類を確認
-reply-compare = 査読者への回答を確認…
-reply-compare-help = テキストまたは Markdown 形式の回答を選び、二重引用符で囲んだ文と行番号をこの原稿と照合します。
-reply-choose = 「査読者への回答を確認」を選んで、引用文をこのテキストファイルと照合してください。
-reply-reveal = 回答をフォルダに表示
-reply-copy = 修正案をコピー
-reply-copy-help = 修正案と原稿の行番号をコピーします。どちらのファイルも変更しません。
-reply-copied = 文と行番号をコピーしました。
-reply-lines = { $first }–{ $last }行目
-reply-location = 回答の{ $line }行目
-reply-empty = 引用文が見つかりません。引用文を二重引用符で囲んでください。
-reply-current = すべての引用文と行番号が原稿と一致しています。
-reply-review = これらの引用文を原稿と照合してください。行番号は元のファイルの先頭から数えます。
-reply-lines-unverified = 行番号を確認できませんでした。表示された原稿の行を確認してください。
-reply-unchanged = 文が一致しています
-reply-moved = 行番号が変わりました
-reply-edited = 文が変わった可能性があります
-reply-edited-moved = 行番号が変わり、文も変わった可能性があります
-reply-ambiguous = 一致する箇所が複数あります。原稿を確認してください。
-reply-missing = 一致する箇所がありません。原稿を確認してください。
 home-finish-document = 書類を仕上げる…
 home-export-references = 参考文献を書き出す
 home-export-bibtex = BibTeXに書き出す…
@@ -2814,12 +2794,8 @@ home-check-library = ライブラリをチェック
 home-pack-numbered = 番号付き
 home-share-link = リンクで共有
 home-share-link-help = Ibisはパックをこのクラウドフォルダに保存し、共有メニューを開きます。クラウドサービスが作成するリンクを知っていれば、誰でもPDFを含むパックを開けます。
-home-checking-identifiers = DOIとISBNを確認中…
-home-checking-names = ORCIDでより完全な氏名を検索中…
 home-checking-free-copies = 無料版を検索中…
-home-free-copy = 「{ $title }」の無料版
 home-twice = 「{ $title }」がこのライブラリに複数あります
-home-twice-keys = 「{ $title }」がこのライブラリに複数あります: { $keys }
 send-status = パックをアップロード中…
 send-open = サービスで開く
 send-changed = アカウントまたはパックが変更されました。アップロード前にパックを再確認してください。
@@ -2836,24 +2812,11 @@ home-free-pdfs = 無料のPDFを入手…
 home-library-kind-zotero = Zoteroライブラリ
 home-library = ライブラリ
 home-library-kind-file = ライブラリファイル
-home-library-checked-never = 未チェック
-home-library-checked-today = { $part ->
-    [0] 今日チェック済み
-   *[other] 今日一部をチェック済み
-}
 home-library-references = { $count ->
    *[other] 参考文献 { $count } 件
 }
 home-library-unread = { $count ->
    *[other] { $count } 件の項目を読み取れません
-}
-home-library-checked-days = { $part ->
-    [0] { $count ->
-       *[other] { $count } 日前にチェック済み
-    }
-   *[other] { $count ->
-       *[other] { $count } 日前に一部をチェック済み
-    }
 }
 maintenance-repair-title = Ibisを修復しますか？
 maintenance-repair-line = Ibisが次の操作を行います。
@@ -2942,16 +2905,6 @@ word-pane-action-unknown-field = 該当するフィールドがありません�
 word-pane-action-document-switched = 別の文書が前面に移動したため、Ibisは変更を中止しました。
 word-pane-other-citations = { $count ->
    *[other] { $app } の引用 { $count } 件は変更されません。{ $app } で更新してください。
-}
-home-library-checked = { $changes ->
-    [0] 変更の提案はありません
-   *[other] 確認する変更は { $changes } 件です
-}。{ $findings ->
-    [0] { $part ->
-        [0] ほかに問題はありません。
-       *[other] チェックした範囲では、ほかに問題はありません。
-    }
-   *[other] ほかに { $findings } 件見つかりました。
 }
 
 settings-library-details-description = 各ライブラリの内容とIbisが読み込めない場合の修復方法です。

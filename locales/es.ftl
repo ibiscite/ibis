@@ -1433,28 +1433,8 @@ home-check-document-help = Comprueba las citas en un documento o en comentarios 
 home-reveal-file-help = Selecciona el documento en su carpeta.
 home-open-link-help = Abre el enlace en el navegador.
 home-fix-rename-help = Sustituye { $from } por { $to } en la línea que se muestra.
-home-check-library-help = Compara las versiones citadas recientemente y comprueba los identificadores, los nombres y las copias gratuitas de esta biblioteca.
 home-review-help = Revisa los cambios antes de guardarlos en el archivo.
 home-check-document = Comprobar documento
-reply-compare = Comprobar respuesta a los revisores…
-reply-compare-help = Elige una respuesta en texto o Markdown para comparar las frases entre comillas dobles y los números de línea con este manuscrito.
-reply-choose = Elige Comprobar respuesta a los revisores para comparar las citas con este archivo de texto.
-reply-reveal = Mostrar la respuesta en su carpeta
-reply-copy = Copiar reemplazo
-reply-copy-help = Copia el texto sugerido y los números de línea del original. Ambos archivos quedan intactos.
-reply-copied = Se han copiado el texto y los números de línea.
-reply-lines = Líneas { $first }–{ $last }
-reply-location = Línea { $line } de la respuesta
-reply-empty = No se encontraron citas. Pon las frases citadas entre comillas dobles.
-reply-current = Todas las citas y sus referencias de línea coinciden con el manuscrito.
-reply-review = Compara estas citas con el manuscrito. La numeración empieza en la primera línea del archivo original.
-reply-lines-unverified = No se pudo verificar la referencia de línea. Comprueba las líneas indicadas del original.
-reply-unchanged = El texto coincide
-reply-moved = Cambió la referencia de línea
-reply-edited = Posible cambio de redacción
-reply-edited-moved = Posible cambio de redacción y nueva referencia de línea
-reply-ambiguous = Coincide más de un pasaje. Revisa el manuscrito.
-reply-missing = No se encontró ningún pasaje que coincida. Revisa el manuscrito.
 home-finish-document = Finalizar documento…
 home-export-references = Exportar referencias
 home-export-bibtex = Exportar BibTeX…
@@ -2912,12 +2892,8 @@ home-check-library = Comprobar biblioteca
 home-pack-numbered = Numerado
 home-share-link = Compartir como enlace
 home-share-link-help = Ibis guarda el paquete en esta carpeta de la nube y abre el menú para compartir. El servicio crea un enlace que permite a cualquiera que lo tenga abrir el paquete, incluidos los PDF.
-home-checking-identifiers = Comprobando DOI e ISBN…
-home-checking-names = Consultando nombres más completos en ORCID…
 home-checking-free-copies = Buscando copias gratuitas…
-home-free-copy = Copia gratuita de «{ $title }»
 home-twice = «{ $title }» está más de una vez en esta biblioteca
-home-twice-keys = «{ $title }» está más de una vez en esta biblioteca: { $keys }
 send-status = Subiendo el paquete…
 send-open = Abrir en el servicio
 send-changed = La cuenta o el paquete ha cambiado. Revisa el paquete de nuevo antes de subirlo.
@@ -2934,11 +2910,6 @@ home-free-pdfs = Obtener PDF gratuitos…
 home-library-kind-zotero = Biblioteca de Zotero
 home-library = Biblioteca
 home-library-kind-file = Archivo de biblioteca
-home-library-checked-never = Sin comprobar
-home-library-checked-today = { $part ->
-    [0] Comprobada hoy
-   *[other] Comprobada en parte hoy
-}
 home-library-references = { $count ->
     [one] Una referencia
     [many] { $count } referencias
@@ -2948,18 +2919,6 @@ home-library-unread = { $count ->
     [one] No se puede leer una entrada
     [many] No se pueden leer { $count } entradas
    *[other] No se pueden leer { $count } entradas
-}
-home-library-checked-days = { $part ->
-    [0] { $count ->
-        [one] Comprobada ayer
-        [many] Comprobada hace { $count } días
-       *[other] Comprobada hace { $count } días
-    }
-   *[other] { $count ->
-        [one] Comprobada en parte ayer
-        [many] Comprobada en parte hace { $count } días
-       *[other] Comprobada en parte hace { $count } días
-    }
 }
 maintenance-repair-title = ¿Reparar Ibis?
 maintenance-repair-line = Ibis hará lo siguiente:
@@ -3054,20 +3013,6 @@ word-pane-other-citations = { $count ->
     [one] Se conserva { $count } cita de { $app } sin cambios. Actualízala en { $app }.
     [many] Se conservan { $count } citas de { $app } sin cambios. Actualízalas en { $app }.
    *[other] Se conservan { $count } citas de { $app } sin cambios. Actualízalas en { $app }.
-}
-home-library-checked = { $changes ->
-    [0] Sin cambios sugeridos
-    [one] 1 cambio por revisar
-    [many] { $changes } cambios por revisar
-   *[other] { $changes } cambios por revisar
-}, { $findings ->
-    [0] { $part ->
-        [0] no se encontró nada más.
-       *[other] nada más en lo que se comprobó.
-    }
-    [one] 1 hallazgo más.
-    [many] { $findings } hallazgos más.
-   *[other] { $findings } hallazgos más.
 }
 
 settings-library-details-description = Qué contiene cada biblioteca y cómo reparar las que Ibis no puede leer.

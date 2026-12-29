@@ -14,7 +14,7 @@ pub(crate) struct Fixture {
     _folder: tempfile::TempDir,
     pub(crate) settings: PathBuf,
     pub(crate) library: PathBuf,
-    jobs: Session,
+    pub(crate) jobs: Session,
     changes: Arc<Subscription>,
     ready: mpsc::Receiver<()>,
 }
@@ -52,7 +52,7 @@ impl Fixture {
         }
     }
 
-    fn engine() -> Result<Engine, EngineError> {
+    pub(crate) fn engine() -> Result<Engine, EngineError> {
         Ok(Engine::new()?.without_file_watches().with_documents_in_process())
     }
 
@@ -61,7 +61,7 @@ impl Fixture {
     }
 
     /// Without a file named, the window reads the saved library.
-    fn run_from(&mut self, library_file: Option<String>, work: HomeWork) -> HomeJobState {
+    pub(crate) fn run_from(&mut self, library_file: Option<String>, work: HomeWork) -> HomeJobState {
         let job = self
             .jobs
             .start(
@@ -122,7 +122,7 @@ impl Fixture {
             )
             .unwrap()
     }
-    fn overview(&mut self) -> HomeLibraryOverview {
+    pub(crate) fn overview(&mut self) -> HomeLibraryOverview {
         let request = HomeOverviewRequest {
             language: Language::default(),
             library_file: Some(self.library.to_str().unwrap().into()),
@@ -142,7 +142,7 @@ impl Fixture {
     }
 
     /// What the engine remembers under the action an app would send back.
-    fn target(&self, action: &HomeAction) -> Target {
+    pub(crate) fn target(&self, action: &HomeAction) -> Target {
         self.jobs
             .state
             .recover_lock()
@@ -389,6 +389,7 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
             Ok(HomeResult::Document {
                 document: document("stale.md"),
             }),
+            None,
             |_, _| {},
         );
     };
@@ -525,36 +526,6 @@ fn source_comments_open_locally_with_no_script_launch_or_edit() {
     }
 }
 
-#[test]
-fn reviewer_reply_offers_only_a_local_copy_of_a_unique_revision() {
-    let mut fixture = Fixture::new();
-    let path = fixture.path("draft.txt");
-    let reply = fixture.path("response.md");
-    let draft = "We found six lanterns by the river.\n";
-    let response = "Line 1: “We found four lanterns by the river.”\n“Unrelated words.”";
-    fs::write(&path, draft).unwrap();
-    fs::write(&reply, response).unwrap();
-    fs::remove_file(&fixture.library).unwrap();
-    let opened = fixture.run(HomeWork::OpenDocument { path: path.clone() });
-    let document = opened.opened_document.unwrap();
-    assert!(document.actions.iter().any(|action| matches!(
-        &action.target, HomeTarget::CompareReply { path: selected, extensions }
-            if selected == &path && extensions.iter().any(|ext| ext == "md")
-    )));
-    let report = fixture.report(HomeWork::CompareReply {
-        path: path.clone(),
-        reply: reply.clone(),
-    });
-    assert!(report.tools.is_none() && report.saved.is_none());
-    assert!(matches!(
-        &report.findings[0].action.as_ref().unwrap().target,
-        HomeTarget::CopyReply { text, .. } if text == "“We found six lanterns by the river.” (Line 1)"
-    ));
-    assert!(report.findings[1].action.is_none());
-    assert_eq!(fs::read_to_string(path).unwrap(), draft);
-    assert_eq!(fs::read_to_string(reply).unwrap(), response);
-}
-
 /// Adding a reference and undoing that check the document again, and must not
 /// send its links and cases when the person had only opened it.
 #[test]
@@ -590,19 +561,17 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
     let opened = fixture.run(HomeWork::OpenDocument { path: path.clone() });
     let document = opened.opened_document.unwrap();
     assert_eq!(document.path, path);
-    assert_eq!(
-        document
-            .actions
-            .iter()
-            .map(|action| action.label_id.as_str())
-            .collect::<Vec<_>>(),
-        [
-            "home-check-document",
-            "home-open-document",
-            "home-reveal-file",
-            "reply-compare"
-        ]
+    let mut labels = vec![
+        "home-check-document".to_owned(),
+        "home-open-document".to_owned(),
+        "home-reveal-file".to_owned(),
+    ];
+    labels.extend(
+        crate::abilities::file_checks()
+            .filter(|ability| ability.accepts_file(Path::new(&path)))
+            .map(|ability| format!("{}-title", ability.id)),
     );
+    assert!(document.actions.iter().map(|action| &action.label_id).eq(&labels));
     assert!(matches!(&document.actions[1].target, HomeTarget::OpenDocument {path:p} if p == &path));
     assert!(matches!(&document.actions[2].target, HomeTarget::Reveal {path:p} if p == &path));
     let Some(HomeResult::Report { report }) = opened.result else {
@@ -1449,94 +1418,6 @@ fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection()
 }
 
 #[test]
-fn check_library_shows_the_broken_line_before_offering_changes() {
-    let mut fixture = Fixture::new();
-    fs::write(
-        &fixture.library,
-        "@book{fen,title={Invented Rivers},doi={https://doi.org/10.5555/rivers}}\n@book{broken,title={Unclosed\n",
-    )
-    .unwrap();
-    let report = fixture.report(HomeWork::CheckLibrary {});
-    assert!(report.fixes.is_none(), "a damaged file can't preview fixes");
-    assert!(report.findings.iter().any(|f| crate::catalogue::unmarked(&f.text).contains("line 2")
-        && matches!(&f.action, Some(HomeAction {target: HomeTarget::OpenDocument {path}, ..}) if path == fixture.library.to_str().unwrap())));
-    assert_eq!(report.message, "No changes to suggest, 1 other finding.");
-    assert!(report.note.as_deref().unwrap().contains("One entry can’t be read"));
-}
-
-#[test]
-fn check_library_opens_duplicates_and_names_missing_pdfs() {
-    let mut fixture = Fixture::new();
-    fs::write(fixture.path("here.pdf"), b"%PDF-1.7\n").unwrap();
-    fs::write(&fixture.library, "@book{fen,title={Invented Rivers},author={Rook, Mo},year=1999,file={gone.pdf}}\n@book{reed,title={Invented Rivers},author={Rook, Mo},year=1999,file={here.pdf}}\n").unwrap();
-    let report = fixture.report(HomeWork::CheckLibrary {});
-    let duplicate = report
-        .findings
-        .iter()
-        .find(|f| matches!(f.kind, HomeFindingKind::Duplicate))
-        .unwrap();
-    assert!(
-        matches!(&duplicate.action, Some(HomeAction {target: HomeTarget::OpenDocument {path}, ..}) if path == fixture.library.to_str().unwrap())
-    );
-    let missing = report
-        .findings
-        .iter()
-        .filter(|f| f.text.contains("PDF"))
-        .collect::<Vec<_>>();
-    assert_eq!(missing.len(), 1);
-    assert!(missing[0].text.contains("fen"));
-}
-
-#[test]
-fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_review() {
-    let mut fixture = Fixture::new();
-    fs::write(
-        &fixture.library,
-        format!("{LIBRARY}\n@article{{fen2025, author={{Fen, Rui}}, title={{Invented Bridges}}, year={{2025}}, doi={{https://doi.org/10.5555/Bridges}}}}\n"),
-    )
-    .unwrap();
-    let report = fixture.report(HomeWork::CheckLibrary {});
-    assert_eq!(report.message, "1 change to review, 1 other finding.");
-    assert_eq!(report.findings.len(), 1);
-    assert!(matches!(report.findings[0].kind, HomeFindingKind::Identifier));
-    assert!(report.findings[0].action.is_none());
-    assert!(
-        report.findings[0].text.contains("not-a-doi"),
-        "{}",
-        report.findings[0].text
-    );
-    let offer = report.fixes.unwrap();
-    // Reading the overview again must not end the review the check opened.
-    assert_eq!(fixture.overview().checked, "Partly checked today");
-    let change = fixture.jobs.change(HomeChange::Offered { offer, apply: None }).unwrap();
-    let BibRequest::Fix { path, set, .. } = change.request else {
-        panic!("expected corrections")
-    };
-    assert_eq!(path, fixture.library);
-    let [entry] = set.as_slice() else {
-        panic!("expected one correction")
-    };
-    assert_eq!(
-        (entry.key.as_str(), entry.doi.as_deref()),
-        ("fen2025", Some("10.5555/Bridges"))
-    );
-    let words = Words(Language::default());
-    assert_eq!(report.note.unwrap(), words.get("review-offline"));
-
-    fs::write(
-        &fixture.library,
-        "@article{fen, author={Fen, Rui}, title={Invented Bridges}, year={2025}, doi={10.5555/bridges}}\n",
-    )
-    .unwrap();
-    let report = fixture.report(HomeWork::CheckLibrary {});
-    assert_eq!(report.note.unwrap(), words.get("review-offline"));
-    assert_eq!(
-        report.message,
-        "No changes to suggest, nothing else found in what was checked."
-    );
-}
-
-#[test]
 fn library_copy_keeps_the_numbered_style() {
     let mut fixture = Fixture::new();
     fs::write(&fixture.settings, r#"{"output":"nature"}"#).unwrap();
@@ -1615,86 +1496,6 @@ fn a_citation_copied_in_the_library_window_counts_as_cited() {
             ("ibis".into(), vec![item])
         ]
     );
-}
-
-/// Two keys for one paper print it twice, so the check names them. Another
-/// edition is a work of its own.
-#[test]
-fn check_library_names_a_paper_kept_under_two_keys() {
-    let mut fixture = Fixture::new();
-    let fen = "author={Fen, Rui}, title={Invented Bridges}, year={2025}";
-    fs::write(
-        &fixture.library,
-        format!(
-            "@article{{fen2025, {fen}, doi={{10.5555/bridges}}}}\n@article{{fenbridges, {fen}}}\n\
-             @book{{moss1, author={{Moss, Ivo}}, title={{Moss}}, year={{2020}}, edition={{1}}}}\n\
-             @book{{moss2, author={{Moss, Ivo}}, title={{Moss}}, year={{2020}}, edition={{2}}}}\n"
-        ),
-    )
-    .unwrap();
-    let report = fixture.report(HomeWork::CheckLibrary {});
-    let named: Vec<_> = report.findings.iter().map(|finding| finding.text.as_str()).collect();
-    assert_eq!(
-        named,
-        ["“\u{2068}Invented Bridges\u{2069}” is in this library more than once: \u{2068}fen2025, fenbridges\u{2069}"]
-    );
-}
-
-/// The file gives the key to another paper after the check, before the change is
-/// shown or after.
-#[test]
-fn a_fix_from_a_check_is_never_written_to_another_paper() {
-    let lantern = "@book{k,title={Lantern},doi={https://doi.org/10.5555/lantern}}\n";
-    let other = "@book{k,title={Other Lamp},doi={10.5555/lamp}}\n";
-    let more = "@book{moss,title={Moss}}\n";
-    for named in [false, true] {
-        let mut fixture = Fixture::new();
-        let file = fixture.library.clone();
-        let source = crate::settings::LibrarySetting::Bibtex(file.clone());
-        let saved = serde_json::json!({"online_actions": false, "library": source});
-        fs::write(&fixture.settings, saved.to_string()).unwrap();
-        fs::write(&file, lantern).unwrap();
-        let job = fixture.run_from(named.then(|| file.to_str().unwrap().into()), HomeWork::CheckLibrary {});
-        let Some(HomeResult::Report { report }) = job.result else {
-            panic!("{}", job.status)
-        };
-        let offer = report.fixes.unwrap();
-        let engine = Fixture::engine()
-            .unwrap()
-            .with_online_settings(fixture.settings.clone());
-        let ask = |apply| {
-            let request = fixture
-                .jobs
-                .change(HomeChange::Offered { offer, apply })
-                .unwrap()
-                .request;
-            engine.bib(&request, &Cancellation::default()).unwrap()
-        };
-        let changed = |result| {
-            matches!(
-                result,
-                BibResult::Refused {
-                    refusal: WriteProblem::Changed,
-                    ..
-                }
-            )
-        };
-        // Another entry in the file is no reason to refuse.
-        fs::write(&file, format!("{lantern}{more}")).unwrap();
-        let BibResult::Preview(shown) = ask(None) else {
-            panic!("expected the change")
-        };
-        fs::write(&file, format!("{other}{more}")).unwrap();
-        assert!(changed(ask(None)));
-        assert!(changed(ask(Some(shown.changes.confirm.clone()))));
-        fs::write(&file, more).unwrap();
-        assert!(changed(ask(None)));
-        assert_eq!(fs::read_to_string(&file).unwrap(), more);
-        fs::write(&file, format!("{lantern}{more}")).unwrap();
-        let made = ask(Some(shown.changes.confirm));
-        assert!(matches!(made, BibResult::Applied(_)), "{made:?}");
-        assert!(fs::read_to_string(&file).unwrap().contains("doi={10.5555/lantern}"));
-    }
 }
 
 #[test]
@@ -2530,24 +2331,6 @@ fn a_document_is_compared_with_a_grant_after_the_window_says_what_goes_out() {
 }
 
 #[test]
-fn an_entry_without_a_key_is_named_and_offered_one() {
-    let mut fixture = Fixture::new();
-    let kept = fs::read_to_string(&fixture.library).unwrap();
-    fs::write(
-        &fixture.library,
-        format!("{kept}\n@book{{, title={{Tide songs}}, author={{Moss, Lee}}, year={{2020}}}}\n"),
-    )
-    .unwrap();
-    let report = fixture.report(HomeWork::CheckLibrary {});
-    let finding = (report.findings.iter())
-        .find(|finding| finding.text.contains("has no citation key"))
-        .unwrap();
-    let action = finding.action.as_ref().unwrap();
-    assert_eq!(action.label_id, "home-give-keys");
-    assert!(matches!(fixture.target(action), Target::GiveKeys { .. }));
-}
-
-#[test]
 fn a_copied_paragraph_brings_its_paper_along_from_a_text_checked_before() {
     let mut fixture = Fixture::new();
     let line = "Lanterns stood along the invented harbour [@vale2024].\n";
@@ -2931,7 +2714,7 @@ fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
             session: Arc::downgrade(&session.state),
         };
         session.cancel(id).unwrap();
-        worker.finish(saved, |_, _| {});
+        worker.finish(saved, None, |_, _| {});
         let state = session.state.recover_lock().last.as_ref().unwrap().state.clone();
         assert!(!state.running);
         state
@@ -4525,7 +4308,7 @@ mod merge {
             session: Arc::downgrade(&f.jobs.state),
         };
         f.jobs.cancel(id).unwrap();
-        progress.finish(Ok(HomeResult::Card { card }), |_, _| {});
+        progress.finish(Ok(HomeResult::Card { card }), None, |_, _| {});
         assert!(
             matches!(&f.jobs.state.recover_lock().last.as_ref().unwrap().state.result,
             Some(HomeResult::Card{card}) if card.revision==revision)

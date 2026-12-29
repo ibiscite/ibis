@@ -654,12 +654,16 @@ final class HomeWindowTests: XCTestCase {
         let reply = "Line 1:\n“We counted four lanterns.”\n“The river froze.” (Line 4)"
         try Data(draft.utf8).write(to: paper)
         try Data(reply.utf8).write(to: letter)
-        let job = try await completed(.compareReply(path: paper.path, reply: letter.path), on: home, fixture: fixture)
+        let opened = try await completed(.openDocument(path: paper.path), on: home, fixture: fixture)
+        let compare = try XCTUnwrap(opened.openedDocument?.actions.first { $0.labelId == "reply-title" })
+        guard case let .withFile(_, offer, _) = compare.target else { return XCTFail(compare.label) }
+        let job = try await completed(.answered(offer: offer, values: [RecordValue(id: "file", value: letter.path)]),
+                                      on: home, fixture: fixture)
         await home.closeHome()
         guard case let .report(report)? = job.result else { return XCTFail(job.status) }
         XCTAssertEqual(report.findings.count, 2)
         let first = try XCTUnwrap(report.findings.first?.action)
-        guard case let .copyReply(_, text) = first.target else { return XCTFail(first.label) }
+        guard case let .copyText(_, text) = first.target else { return XCTFail(first.label) }
         XCTAssertEqual(text, "“We counted six lanterns.” (Line 3)")
         XCTAssertNil(report.findings.last?.action)
         XCTAssertEqual(try Data(contentsOf: paper), Data(draft.utf8))
@@ -764,7 +768,7 @@ final class HomeWindowTests: XCTestCase {
         let controller = HomeWindow(store: store, additions: nil, closed: {})
         controller.showWindow(nil)
         defer { controller.close() }
-        let check = { store.overview?.actions.first { $0.target == .checkLibrary } }
+        let check = { store.overview?.actions.first { $0.isLibraryReport } }
         try await eventually { check() != nil && !store.busy }
         store.perform(try XCTUnwrap(check()))
         try await eventually { !store.busy && store.reports[.library] != nil }
@@ -814,7 +818,7 @@ final class HomeWindowTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in })
-        let checkLibrary = { store.overview?.actions.first { $0.target == .checkLibrary } }
+        let checkLibrary = { store.overview?.actions.first { $0.isLibraryReport } }
         let controller = HomeWindow(store: store, additions: nil, closed: {})
         controller.showWindow(nil)
         defer { controller.close() }

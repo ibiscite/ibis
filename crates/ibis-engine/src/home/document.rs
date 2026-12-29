@@ -30,12 +30,23 @@ pub(crate) const EXTENSIONS: &[&str] = &[
     Source::Rust.extension(),
 ];
 
-// Extra formats for the document window only. The citation picker keeps its existing file types.
-pub(crate) const REPLY_ONLY: &[&str] = &["txt", "markdown"];
-
-pub(super) fn reply_only(path: &Path) -> bool {
+pub(super) fn checks_citations(path: &Path) -> bool {
     path.extension()
-        .is_some_and(|ext| REPLY_ONLY.iter().any(|name| ext.eq_ignore_ascii_case(name)))
+        .is_some_and(|ext| EXTENSIONS.iter().any(|name| ext.eq_ignore_ascii_case(name)))
+}
+
+/// An extra file type offered in the document window never becomes a picker input.
+pub(super) fn window_extensions() -> Vec<String> {
+    let mut names: Vec<_> = EXTENSIONS.iter().map(|ext| (*ext).to_owned()).collect();
+    for ext in crate::abilities::file_checks()
+        .filter_map(|ability| ability.file_types())
+        .flatten()
+    {
+        if !names.iter().any(|name| name == *ext) {
+            names.push((*ext).to_owned());
+        }
+    }
+    names
 }
 
 use HomeExportFormat::*;
@@ -174,7 +185,7 @@ impl Work {
             .map_err(|_| self.words.get("home-unsupported-document"))?;
         let document = Path::new(&path);
         let mut actions = Vec::new();
-        if !reply_only(document) {
+        if checks_citations(document) {
             actions.push(self.action(Target::CheckDocument { path: path.clone() }));
         }
         // Opening a script with the system's default app can run it.
@@ -182,8 +193,14 @@ impl Work {
             actions.push(self.action(Target::OpenDocument { path: path.clone() }));
         }
         actions.push(self.action(Target::Reveal { path: path.clone() }));
-        if crate::reviewer_reply::supported(document) {
-            actions.push(self.action(Target::CompareReply { path: path.clone() }));
+        for ability in crate::abilities::file_checks().filter(|ability| ability.accepts_file(document)) {
+            if let Some(extensions) = ability.file_types() {
+                actions.push(self.action(Target::WithFile {
+                    id: ability.id,
+                    path: path.clone(),
+                    extensions,
+                }));
+            }
         }
         Ok(HomeDocument {
             actions,
@@ -199,14 +216,9 @@ impl Work {
     }
 
     fn supported(&self, document: &Path) -> Result<(), String> {
-        let extension = document
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .map(str::to_ascii_lowercase);
         if !document.is_absolute()
-            || extension
-                .as_deref()
-                .is_none_or(|ext| !EXTENSIONS.contains(&ext) && !REPLY_ONLY.contains(&ext))
+            || (!checks_citations(document)
+                && !crate::abilities::file_checks().any(|ability| ability.accepts_file(document)))
         {
             return Err(self.words.get("home-unsupported-document"));
         }

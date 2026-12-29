@@ -345,9 +345,11 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
     let overview = json!({"language":language});
     let before = s.request::<HomeOverview>(overview.clone()).unwrap();
     assert_eq!(before["path"], file);
+    let check = crate::abilities::find("check-library").is_some();
+    let checked = if check { "Not checked yet" } else { "" };
     snapshot(
         &before,
-        json!({"name":"invented","references":"One reference","checked":"Not checked yet","problem":null}),
+        json!({"name":"invented","references":"One reference","checked":checked,"problem":null}),
     );
     assert_eq!(
         before["actions"]
@@ -356,15 +358,14 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
             .iter()
             .map(|a| a["label_id"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        [
-            "home-check-library",
-            "home-merge",
-            "home-tidy-file",
-            "home-rename-files"
-        ]
+        check
+            .then_some("home-check-library")
+            .into_iter()
+            .chain(["home-merge", "home-tidy-file", "home-rename-files"])
+            .collect::<Vec<_>>()
     );
     assert_eq!(
-        before["actions"][1]["target"],
+        before["actions"][usize::from(check)]["target"],
         json!({"command":"merge","extensions":["bib"]})
     );
     s.case::<HomeStart>();
@@ -401,12 +402,18 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
     for list in ["cited", "cited-since-opening"] {
         assert_eq!(cited(s, list)["rows"], json!([]));
     }
-    job(s, file, json!({"action":"check-library"}));
-    assert_eq!(
-        s.run(ShellMethod::HomeOverview, overview.clone())["checked"],
-        "Partly checked today",
-        "without the network, the lookups are left out"
-    );
+    if check {
+        job(
+            s,
+            file,
+            json!({"action":"offered","offer":before["actions"][0]["target"]["offer"]}),
+        );
+        assert_eq!(
+            s.run(ShellMethod::HomeOverview, overview.clone())["checked"],
+            "Partly checked today",
+            "without the network, the lookups are left out"
+        );
+    }
     document(s, root);
     let library = std::fs::read(file).unwrap();
     std::fs::remove_file(file).unwrap();

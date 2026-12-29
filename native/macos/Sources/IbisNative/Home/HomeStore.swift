@@ -812,7 +812,7 @@ final class HomeStore: ObservableObject {
                     overview = result
                     if pendingLibraryCheck, !busy, result.readAgainMs == nil {
                         pendingLibraryCheck = false
-                        if let check = result.actions.first(where: { $0.target == .checkLibrary }) {
+                        if let check = result.actions.first(where: { $0.isLibraryReport }) {
                             perform(check)
                         }
                     }
@@ -892,23 +892,25 @@ final class HomeStore: ObservableObject {
             }
         case let .checkDocument(path):
             run(.checkDocument(path: path))
-        case let .compareReply(extensions, path):
+        case let .withFile(extensions, offer, path):
             guard let window else { return }
             let panel = NSOpenPanel()
             panel.message = action.help
             panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
             panel.beginSheetModal(for: window) { [weak self] result in
                 guard let self, result == .OK, let file = panel.url, self.document?.path == path else { return }
-                self.run(.compareReply(path: path, reply: file.path), in: .thisDocument)
+                guard !self.busy else { return }
+                self.clearDocumentReport()
+                self.run(.answered(offer: offer, values: [RecordValue(id: "file", value: file.path)]), in: .thisDocument)
             }
-        case let .copyReply(message, text):
+        case let .copyText(message, text):
             messages[section] = write(text, html: nil, rtf: nil, token: ibis_native_begin(false))
                 ? message : PickerWords.text(.requestFailed)
         case let .merge(extensions):
             chooseFile(extensions: extensions) { [weak self] in self?.changeLibrary(.readMerge(path: $0)) }
         case let .openReference(item): openReference(item)
-        case .checkLibrary:
-            run(.checkLibrary)
+        case let .libraryReport(offer):
+            run(.offered(offer: offer), in: .library)
         }
     }
 
@@ -1054,7 +1056,7 @@ final class HomeStore: ObservableObject {
         }
         switch work {
         case .checkDocumentLocal: refreshing = true
-        case .checkDocument, .recheckDocument, .compareReply, .undoRename: clearDocumentReport()
+        case .checkDocument, .recheckDocument, .undoRename: clearDocumentReport()
         case .finishDocument, .exportDocument, .exportReferences, .saveRevision, .card(act: .press, revision: _, typed: _): savedFiles[destination] = nil
         default: break
         }
@@ -1187,7 +1189,7 @@ final class HomeStore: ObservableObject {
             libraryNotice = LibraryNotice(text: message, change: undo?.change, problem: problem)
             readOverview()
         }
-        if case .checkLibrary = work, case let .report(report) = result {
+        if destination == .library, case .offered = work, case let .report(report) = result {
             readOverview()
             messages[destination] = nil
             libraryPane = .check
@@ -1304,5 +1306,12 @@ private extension HomeWork {
         case .prepareShare, .acknowledgeShare, .send: true
         default: false
         }
+    }
+}
+
+extension HomeAction {
+    var isLibraryReport: Bool {
+        if case .libraryReport = target { return true }
+        return false
     }
 }

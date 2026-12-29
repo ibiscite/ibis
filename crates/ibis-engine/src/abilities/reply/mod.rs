@@ -1,7 +1,10 @@
 //! Check the quotations in a reply against a single local manuscript.
 //! Lines always count source lines, including blank lines and Markdown markup.
 
+use super::{Ability, Online, Reads, Run, Takes};
+use crate::home::{Work, document};
 use crate::{Cancellation, catalogue, chosen};
+use ibis_core::contract::home::{HomeAction, HomeFinding, HomeFindingKind, HomeResult, HomeTarget};
 use ibis_core::contract::{EngineError, ErrorCode, Language, MAX_QUOTE_CHARS};
 use ibis_sources::document::{Refusal, read_text};
 use regex::Regex;
@@ -9,11 +12,79 @@ use serde::Serialize;
 use std::{ops::Range, path::Path, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
 
-pub(crate) const EXTENSIONS: &[&str] = &["txt", "md", "markdown", "qmd", "rmd"];
+pub(super) static ABILITY: Ability = Ability {
+    id: "reply",
+    mode: Some("check --reply"),
+    docs: "Compare double-quoted sentences and line references in a reviewer reply with the manuscript. Both must be local UTF-8 text or Markdown files. Skips citation checks.",
+    help: include_str!("help.md"),
+    after_help: Some("ibis check revision.md --reply response.txt"),
+    reads: Reads::Nothing,
+    takes: &[Takes::Document, Takes::SecondFile],
+    asks: &[],
+    offer_if: None,
+    online: Online::Never,
+    lookup: None,
+    for_apps: None,
+    run: Run::WithFile {
+        extensions: &["txt", "md", "markdown", "qmd", "rmd"],
+        local,
+        run,
+    },
+};
 
-pub(crate) fn supported(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| EXTENSIONS.iter().any(|name| ext.eq_ignore_ascii_case(name)))
+fn local(
+    manuscript: &Path,
+    reply: &Path,
+    language: Language,
+    cancel: &Cancellation,
+) -> Result<(serde_json::Value, String, bool), EngineError> {
+    let report = compare(manuscript, reply, language, cancel)?;
+    Ok((serde_json::json!(report), report.display(language), report.settled()))
+}
+
+fn run(work: &Work, manuscript: &Path, reply: &Path, cancel: &Cancellation) -> Result<HomeResult, String> {
+    let words = work.words;
+    let report = compare(manuscript, reply, words.0, cancel).map_err(|error| words.error(error))?;
+    let file = reply.file_name().unwrap_or_default().to_string_lossy();
+    let message = format!("{file} · {}", report.summary(words.0));
+    let button = |label: &str, help: &str, target| HomeAction {
+        label_id: label.to_owned(),
+        label: words.get(label),
+        help: words.get(help),
+        target,
+        line: None,
+        batch: None,
+    };
+    let findings = report
+        .findings
+        .into_iter()
+        .filter(Finding::needs_review)
+        .map(|row| HomeFinding {
+            kind: HomeFindingKind::Quote,
+            text: row.display(words.0),
+            location: None,
+            place: None,
+            action: row.replacement.map(|text| {
+                button(
+                    "reply-copy",
+                    "reply-copy-help",
+                    HomeTarget::CopyText {
+                        text,
+                        message: words.get("reply-copied"),
+                    },
+                )
+            }),
+        })
+        .collect();
+    let mut report = document::plain_report(message, findings);
+    report.actions.push(button(
+        "reply-reveal",
+        "home-reveal-file-help",
+        HomeTarget::Reveal {
+            path: reply.to_string_lossy().into_owned(),
+        },
+    ));
+    Ok(HomeResult::Report { report })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -51,19 +122,19 @@ enum Status {
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct Finding {
+struct Finding {
     reply_line: usize,
     quote: String,
     cited: Option<Lines>,
     status: Status,
     current: Option<Lines>,
     stale_lines: Option<bool>,
-    pub(crate) replacement: Option<String>,
+    replacement: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
-pub struct Report {
-    pub(crate) findings: Vec<Finding>,
+struct Report {
+    findings: Vec<Finding>,
 }
 
 fn text(language: Language, id: &str, args: &[(&str, &str)]) -> String {
@@ -71,11 +142,11 @@ fn text(language: Language, id: &str, args: &[(&str, &str)]) -> String {
 }
 
 impl Report {
-    pub fn settled(&self) -> bool {
+    fn settled(&self) -> bool {
         !self.findings.is_empty() && !self.findings.iter().any(Finding::needs_review)
     }
 
-    pub(crate) fn summary(&self, language: Language) -> String {
+    fn summary(&self, language: Language) -> String {
         let key = if self.findings.is_empty() {
             "reply-empty"
         } else if self.settled() {
@@ -86,7 +157,7 @@ impl Report {
         text(language, key, &[])
     }
 
-    pub fn display(&self, language: Language) -> String {
+    fn display(&self, language: Language) -> String {
         let mut lines = vec![self.summary(language)];
         lines.extend(self.findings.iter().map(|row| row.display(language)));
         lines.join("\n")
@@ -94,11 +165,11 @@ impl Report {
 }
 
 impl Finding {
-    pub(crate) fn needs_review(&self) -> bool {
+    fn needs_review(&self) -> bool {
         self.status != Status::Current
     }
 
-    pub(crate) fn display(&self, language: Language) -> String {
+    fn display(&self, language: Language) -> String {
         let status = match self.status {
             Status::Current => "reply-unchanged",
             Status::UnverifiedLines => "reply-lines-unverified",
@@ -126,19 +197,14 @@ impl Finding {
 }
 
 /// Neither file is a library. Do not follow references, load settings or open a network service.
-pub fn compare(
-    manuscript: &Path,
-    reply: &Path,
-    language: Language,
-    cancel: &Cancellation,
-) -> Result<Report, EngineError> {
+fn compare(manuscript: &Path, reply: &Path, language: Language, cancel: &Cancellation) -> Result<Report, EngineError> {
     fn read(path: &Path, limit: u64, cancel: &Cancellation) -> Result<String, EngineError> {
         cancel.check()?;
-        if !path.is_absolute() || !supported(path) {
+        if !path.is_absolute() || !ABILITY.accepts_file(path) {
             return Err(ErrorCode::BadInput.into());
         }
         let file = chosen::file(path)?;
-        if !supported(&file) {
+        if !ABILITY.accepts_file(&file) {
             return Err(ErrorCode::BadInput.into());
         }
         let stop = cancel.clone();
@@ -159,24 +225,20 @@ pub fn compare(
 }
 
 // Join soft wraps, keeping the byte at which each physical line starts.
-// Blank lines and Markdown headings separate sentences even without a full stop.
+// Blank lines, headings and front matter delimiters separate prose even without a full stop.
 fn manuscript(paper: &str) -> (String, Vec<usize>) {
     let mut body = String::new();
     let mut starts = Vec::new();
     let mut separate = false;
     for line in paper.lines() {
         let line = line.trim();
-        let heading = line.starts_with('#');
+        let boundary = line.is_empty() || line.starts_with('#') || line == "---";
         if !starts.is_empty() {
-            body.push(if separate || heading || line.is_empty() {
-                '\n'
-            } else {
-                ' '
-            });
+            body.push(if separate || boundary { '\n' } else { ' ' });
         }
         starts.push(body.len());
         body.push_str(&line.split_whitespace().collect::<Vec<_>>().join(" "));
-        separate = heading || line.is_empty();
+        separate = boundary;
     }
     (body, starts)
 }
@@ -428,189 +490,4 @@ fn check(paper: &str, letter: &str, language: Language, cancel: &Cancellation) -
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn rows(paper: &str, reply: &str) -> Vec<Finding> {
-        check(paper, reply, Language::English, &Cancellation::default())
-            .unwrap()
-            .findings
-    }
-
-    #[test]
-    fn unchanged_words_can_move_and_rewrap_onto_different_lines() {
-        let paper = "# Invented study\r\n\r\nThe brass lanterns\r\n  lit the quay.";
-        let reply = "Thank you.\nLines 2–3: “The brass lanterns lit\nthe quay.”";
-        let found = rows(paper, reply);
-        assert_eq!(found[0].reply_line, 2);
-        assert_eq!(found[0].status, Status::Moved);
-        assert_eq!(
-            found[0].replacement.as_deref(),
-            Some("“The brass lanterns lit the quay.” (Lines 3–4)")
-        );
-        let checked = rows(paper, found[0].replacement.as_deref().unwrap());
-        assert_eq!(checked[0].status, Status::Current);
-        assert_eq!(checked[0].stale_lines, Some(false));
-    }
-
-    #[test]
-    fn a_quotation_that_was_not_compared_is_never_called_checked() {
-        let paper = "The brass lanterns lit the quay.";
-        let good = "Line 1: “The brass lanterns lit the quay.”\n\n";
-        for bad in [
-            "Line 9: “A sentence that went.\n\nMore.",
-            "«Otra frase.»",
-            "„Ein Satz.“",
-            "第9行「別の文」",
-            "Line 9: ‘Another sentence.’",
-            "Line 9: 'Another sentence.'",
-            "Line 9: “   ”",
-        ] {
-            let report = check(
-                paper,
-                &format!("{good}{bad}"),
-                Language::English,
-                &Cancellation::default(),
-            )
-            .unwrap();
-            assert_eq!(report.findings[0].status, Status::Current);
-            assert_eq!(
-                (report.findings[1].reply_line, report.findings[1].status),
-                (3, Status::Unread),
-                "{bad}"
-            );
-            assert!(!report.settled());
-        }
-    }
-
-    #[test]
-    fn an_apostrophe_or_a_quotation_within_one_starts_none() {
-        let paper = "The keeper’s ‘brass’ lanterns lit the quay.";
-        let reply = "The authors' view and the reviewers’ notes, as in the '90s.\nLine 1: “The keeper’s ‘brass’ lanterns lit the quay.”";
-        assert_eq!(
-            rows(paper, reply).iter().map(|row| row.status).collect::<Vec<_>>(),
-            [Status::Current]
-        );
-    }
-
-    #[test]
-    fn copied_line_ranges_work_across_languages() {
-        for language in Language::ALL {
-            for paper in [
-                "\nThe brass lanterns lit the quay.",
-                "\nThe brass lanterns\nlit the quay.",
-            ] {
-                let result = check(
-                    paper,
-                    "Line 1: “The brass lanterns lit the quay.”",
-                    language,
-                    &Cancellation::default(),
-                )
-                .unwrap();
-                let copy = result.findings[0].replacement.as_ref().unwrap();
-                assert!(!copy.chars().any(ibis_core::model::is_hidden), "{copy}");
-                let again = rows(paper, copy);
-                assert_eq!(again[0].stale_lines, Some(false), "{copy}");
-            }
-        }
-    }
-
-    #[test]
-    fn edits_keep_the_actual_sentence_and_check_the_old_range_independently() {
-        let paper = "We counted seven gulls. The birds did not\nreturn in June.";
-        let reply = "\"We counted six gulls.\" (line 1) “The birds did return in June.” (lines 1-3)";
-        let found = rows(paper, reply);
-        assert_eq!(found.len(), 2);
-        assert_eq!(found[0].status, Status::Edited);
-        assert_eq!(found[0].stale_lines, Some(false));
-        assert_eq!(
-            found[0].replacement.as_deref(),
-            Some("“We counted seven gulls.” (Line 1)")
-        );
-        assert_eq!(found[1].status, Status::Edited);
-        assert_eq!(found[1].stale_lines, Some(true));
-        assert_eq!(
-            found[1].replacement.as_deref(),
-            Some("“The birds did not return in June.” (Lines 1–2)")
-        );
-    }
-
-    #[test]
-    fn neither_old_line_numbers_nor_similar_wording_break_a_tie() {
-        for paper in [
-            "We counted six gulls.\nWe counted six gulls.",
-            "We counted two gulls.\nWe counted seven gulls.",
-        ] {
-            let found = rows(paper, "Line 1: “We counted six gulls.”");
-            assert_eq!(found[0].status, Status::Ambiguous);
-            assert_eq!(found[0].current, None);
-            assert_eq!(found[0].replacement, None);
-        }
-    }
-
-    #[test]
-    fn adjacent_references_can_wrap_but_never_borrow_another_sentences_line() {
-        for reply in ["Line 12:\n“A.”", "“A.”\n(line 12)", "Lines 12 to 14: “A.”"] {
-            assert_eq!(rows("A.", reply)[0].status, Status::Moved, "{reply}");
-        }
-        for reply in [
-            "An L2 penalty: “A.”",
-            "“A.” We also fixed a typo on line 90.",
-            "“A.” (lines 1, 9)",
-            "Line 999999999999999999999999: “A.”",
-            "“A.”\n\n(line 3)",
-        ] {
-            let row = &rows("A.", reply)[0];
-            assert_eq!(row.status, Status::UnverifiedLines, "{reply}");
-            assert!(row.replacement.is_none());
-        }
-        let pair = rows("A.\nB.", "“A.” On line 2, “B.”");
-        assert_eq!(pair[0].status, Status::UnverifiedLines);
-        assert_eq!(pair[1].status, Status::Current);
-    }
-
-    #[test]
-    fn simple_markdown_and_apostrophes_do_not_change_wording() {
-        let paper = "> We **don't** need\n> more lanterns.";
-        let reply = "Lines 1 and 2: “We don’t need\n> more lanterns.”";
-        assert_eq!(rows(paper, reply)[0].status, Status::Current);
-        let nested = rows("We called it \"the lantern\".", "Line 1: “We called it the light.”");
-        assert_eq!(nested[0].status, Status::Edited);
-        assert!(nested[0].replacement.is_none());
-    }
-
-    #[test]
-    fn incomplete_reviews_never_report_a_clean_result() {
-        let cancel = Cancellation::default();
-        let repeated = "“The lamps lit the quay.”\n".repeat(129);
-        assert_eq!(
-            check("The lamps lit the quay.", &repeated, Language::English, &cancel)
-                .unwrap_err()
-                .code,
-            ErrorCode::ResourceLimit
-        );
-        cancel.cancel();
-        assert_eq!(
-            check("", "", Language::English, &cancel).unwrap_err().code,
-            ErrorCode::Cancelled
-        );
-    }
-
-    #[test]
-    fn an_unrelated_sentence_on_the_cited_line_is_not_a_replacement() {
-        let found = rows("No boats remained in port.", "L. 1 “The cranes flew north.”");
-        assert_eq!(found[0].status, Status::Missing);
-        assert_eq!(found[0].stale_lines, None);
-        assert_eq!(found[0].replacement, None);
-        assert!(
-            !check(
-                "",
-                "Line 1, no quoted text.",
-                Language::English,
-                &Cancellation::default()
-            )
-            .unwrap()
-            .settled()
-        );
-    }
-}
+mod tests;

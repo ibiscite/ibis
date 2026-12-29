@@ -101,7 +101,8 @@ fn dropped(language: Language, place: DropPlace, paths: Vec<String>) -> DroppedF
         return DroppedFiles::LookUpPdf { path };
     }
     if named(&path, crate::home::document::EXTENSIONS)
-        || (place == DropPlace::Window && named(&path, crate::home::document::REPLY_ONLY))
+        || (place == DropPlace::Window
+            && crate::abilities::file_checks().any(|ability| ability.accepts_file(Path::new(&path))))
     {
         return DroppedFiles::OpenDocument { path };
     }
@@ -1228,7 +1229,10 @@ mod tests {
         let folder = folder.to_string_lossy().into_owned();
         let one = |path: &str| path.to_owned();
         let drop = |place, paths: &[&str]| dropped(Language::English, place, paths.iter().copied().map(one).collect());
-        for name in ["Draft.txt", "Study.markdown"] {
+        for name in ["Draft.txt", "Study.markdown"]
+            .into_iter()
+            .filter(|name| crate::abilities::file_checks().any(|ability| ability.accepts_file(Path::new(name))))
+        {
             assert_eq!(drop(Window, &[name]), DroppedFiles::OpenDocument { path: one(name) });
         }
         for place in [Picker, Window, Library] {
@@ -1268,7 +1272,9 @@ mod tests {
                 }
             );
             let window = drop(Window, &files[..1]);
-            if matches!(files[0], "A.docx" | "Notes.txt") {
+            if files[0] == "A.docx"
+                || crate::abilities::file_checks().any(|ability| ability.accepts_file(Path::new(files[0])))
+            {
                 assert_eq!(window, DroppedFiles::OpenDocument { path: one(files[0]) });
             } else {
                 assert!(matches!(window, DroppedFiles::Refused { .. }));

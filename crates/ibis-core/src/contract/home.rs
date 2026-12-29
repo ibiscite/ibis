@@ -201,10 +201,6 @@ pub enum HomeWork {
     RecheckDocument {
         path: String,
     },
-    CompareReply {
-        path: String,
-        reply: String,
-    },
     /// The local check for the Mac's Shortcuts, with only the libraries granted to it.
     CheckDocumentForShortcut {
         path: String,
@@ -264,7 +260,7 @@ pub enum HomeWork {
         offer: HomeOffer,
         destination: String,
     },
-    /// Carry out one offered `HomeTarget::Run`.
+    /// Carry out one offered `HomeTarget::Run` or `HomeTarget::LibraryReport`.
     Offered {
         offer: HomeOffer,
     },
@@ -273,9 +269,6 @@ pub enum HomeWork {
         offer: HomeOffer,
         values: Vec<RecordValue>,
     },
-    /// Check every DOI and ISBN of the open library, ask ORCID for fuller
-    /// names and Unpaywall for free copies, as far as each is switched on.
-    CheckLibrary {},
     /// Reopen the selected library on a cancellable worker and run one ability on it.
     Ability {
         id: String,
@@ -1201,15 +1194,20 @@ pub enum HomeTarget {
     CheckDocument {
         path: String,
     },
-    CompareReply {
+    /// Choose one local file and answer the selection's offer with a single `file` value.
+    WithFile {
+        offer: HomeOffer,
         path: String,
         extensions: Vec<String>,
     },
-    CopyReply {
+    CopyText {
         text: String,
         message: String,
     },
-    CheckLibrary {},
+    /// Run a report on the library in this overview.
+    LibraryReport {
+        offer: HomeOffer,
+    },
     /// Choose one file for ReadMerge.
     Merge {
         extensions: Vec<String>,

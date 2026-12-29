@@ -55,7 +55,7 @@ struct HomeSidebar: View {
                             .badge(Int(clamping: list.count))
                             .tag(Item.list(list.id))
                     }
-                    if let check = store.overview?.actions.first(where: { $0.target == .checkLibrary }) {
+                    if let check = store.overview?.actions.first(where: { $0.isLibraryReport }) {
                         HomeActionButton(store: store, action: check, symbol: "checklist")
                             .buttonStyle(.plain)
                             .selectionDisabled()

@@ -1908,6 +1908,9 @@ fn run_home_job(
 
 #[test]
 fn checking_the_library_keeps_the_live_draft_and_its_undo_history() {
+    if crate::abilities::find("check-library").is_none() {
+        return;
+    }
     use ibis_core::contract::home::*;
     let rig = Switching::new();
     let file = rig.file("coast.bib", &format!("{COAST}\n@book{{broken,title={{Unclosed\n"));
@@ -1945,15 +1948,18 @@ fn checking_the_library_keeps_the_live_draft_and_its_undo_history() {
     let check = overview
         .actions
         .iter()
-        .find(|action| matches!(action.target, HomeTarget::CheckLibrary {}))
+        .find(|action| matches!(action.target, HomeTarget::LibraryReport { .. }))
         .unwrap();
+    let HomeTarget::LibraryReport { offer } = check.target else {
+        unreachable!()
+    };
     assert_eq!(notice.action_label.as_ref(), Some(&check.label));
     let result = run_home_job(
         &mut window,
         HomeStartRequest {
             language: Language::English,
             library_file: overview.path,
-            work: HomeWork::CheckLibrary {},
+            work: HomeWork::Offered { offer },
         },
     );
     assert!(matches!(result, HomeResult::Report { report } if !report.findings.is_empty()));
@@ -2410,6 +2416,9 @@ const TIDES: &str = "@dataset{tides, title={Invented Tides}, author={Vale, Avery
 
 #[test]
 fn check_library_offers_the_changed_dataset_only_after_a_successful_citation() {
+    if crate::abilities::find("check-library").is_none() {
+        return;
+    }
     use ibis_core::contract::home::*;
     let rig = coast_library();
     let file = rig.file("coast.bib", TIDES);
@@ -2443,6 +2452,19 @@ fn check_library_offers_the_changed_dataset_only_after_a_successful_citation() {
         .replace("v1", "v2");
     rig.file("coast.bib", &current);
     let mut window = rig.picker();
+    let overview: HomeLibraryOverview = serde_json::from_value(window.call(
+        ShellMethod::HomeOverview,
+        json!({"language":"en-US","library_file":file}),
+    ))
+    .unwrap();
+    let offer = overview
+        .actions
+        .into_iter()
+        .find_map(|action| match action.target {
+            HomeTarget::LibraryReport { offer } => Some(offer),
+            _ => None,
+        })
+        .unwrap();
     let mut run = |work| {
         run_home_job(
             &mut window,
@@ -2453,7 +2475,7 @@ fn check_library_offers_the_changed_dataset_only_after_a_successful_citation() {
             },
         )
     };
-    let HomeResult::Report { report } = run(HomeWork::CheckLibrary {}) else {
+    let HomeResult::Report { report } = run(HomeWork::Offered { offer }) else {
         panic!()
     };
     let (finding, offer) = report

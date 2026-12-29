@@ -15,7 +15,6 @@ mod offers;
 mod pack_scope;
 mod references;
 mod review;
-mod reviewer_reply;
 mod saving;
 mod share;
 mod shown;
@@ -25,7 +24,7 @@ pub(crate) use checked_documents::CheckedDocuments;
 pub(crate) use library::Beside;
 pub use library::record_form;
 use offers::{Change, Memory, Offers};
-pub(crate) use offers::{Mark, Rename, Target};
+pub(crate) use offers::{Displayed, Mark, Rename, Target};
 
 pub(crate) use references::clear_old_packs;
 
@@ -62,11 +61,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
         )
         .map(|catalogue| catalogue.options)
         .unwrap_or_default(),
-        document_extensions: document::EXTENSIONS
-            .iter()
-            .chain(document::REPLY_ONLY)
-            .map(|ext| (*ext).into())
-            .collect(),
+        document_extensions: document::window_extensions(),
         library_import_extensions: ibis_sources::library_file_extensions()
             .chain(["pdf"])
             .map(str::to_owned)
@@ -153,7 +148,7 @@ impl Session {
         let work = Work::local(&settings, Words(request.language), engine);
         let profile = saved.device.zotero_profile.as_deref();
         let read = work.engine.open_chosen(source.as_ref(), profile, &work.cancel);
-        self.show(work, source.as_ref(), read.err())
+        self.show(work, source.as_ref(), read.err(), Some(saved))
     }
 
     /// The overview of a library that is open in `engine`, or still `reading`.
@@ -168,7 +163,8 @@ impl Session {
     ) -> Result<HomeLibraryOverview, EngineError> {
         let unread = reading && engine.snapshot()?.objects().is_empty();
         let work = Work::local(settings, Words(language), engine);
-        let mut overview = self.show(work, Some(source), problem)?;
+        let loaded = settings::load(settings);
+        let mut overview = self.show(work, Some(source), problem, loaded.cites().ok())?;
         if unread {
             // The rows say how many are known. The source's own count follows.
             overview.references = None;
@@ -182,14 +178,12 @@ impl Session {
         work: Work,
         source: Option<&settings::LibrarySetting>,
         problem: Option<EngineError>,
+        saved: Option<&settings::Settings>,
     ) -> Result<HomeLibraryOverview, EngineError> {
         self.browse.shown.library(source);
         let mut overview = work.library_overview(source, problem);
-        overview.actions = self
-            .state
-            .recover_lock()
-            .memory
-            .overview(work.words, work.library_tools(&overview))?;
+        let tools = work.library_tools(&overview, source, saved);
+        overview.actions = self.state.recover_lock().memory.overview(work.words, tools)?;
         self.browse.reading = false;
         self.browse.libraries.clear();
         self.browse.problem = overview.problem.clone();
@@ -280,7 +274,6 @@ fn writes(work: &HomeWork) -> bool {
         | CheckDocument { .. }
         | CheckDocumentLocal { .. }
         | RecheckDocument { .. }
-        | CompareReply { .. }
         | CheckDocumentForShortcut { .. }
         | CopyCitation { .. }
         | ReviewBibliography { .. }
@@ -288,8 +281,7 @@ fn writes(work: &HomeWork) -> bool {
         | PrepareShare { .. }
         | AcknowledgeShare { .. }
         | Answered { .. }
-        | Ability { .. }
-        | CheckLibrary {} => false,
+        | Ability { .. } => false,
     }
 }
 
@@ -361,7 +353,12 @@ impl Progress {
         });
     }
 
-    fn finish(&self, result: Result<HomeResult, String>, before_publish: impl FnOnce(&HomeResult, &mut Memory)) {
+    fn finish(
+        &self,
+        result: Result<HomeResult, String>,
+        library_offer: Option<HomeOffer>,
+        before_publish: impl FnOnce(&HomeResult, &mut Memory),
+    ) {
         self.update(|job, memory| {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
@@ -379,6 +376,9 @@ impl Progress {
             // The held card already has this revision. A late Cancel must still
             // deliver it so the next press can name it.
             match result {
+                _ if library_offer.is_some_and(|offer| memory.find(offer).is_none()) => {
+                    state.status = job.words.get("reason-addition-changed")
+                }
                 _ if job.cancel.is_cancelled()
                     && !(job.writes && result.is_ok())
                     && !matches!(result, Ok(HomeResult::Card { .. })) =>
@@ -440,18 +440,26 @@ impl Session {
                 CheckDocumentLocal { path }
             };
         }
-        let read = matches!(
-            request.work,
-            CheckDocument { .. }
-                | CheckDocumentLocal { .. }
-                | CheckDocumentForShortcut { .. }
-                | OpenDocument { .. }
-                | CompareReply { .. }
-        );
+        let file_button = match &request.work {
+            Answered { offer, .. } => state
+                .memory
+                .files
+                .iter()
+                .find(|(shown, _)| shown == offer)
+                .map(|(_, target)| target.clone()),
+            _ => None,
+        };
+        let read = file_button.is_some()
+            || matches!(
+                request.work,
+                CheckDocument { .. }
+                    | CheckDocumentLocal { .. }
+                    | CheckDocumentForShortcut { .. }
+                    | OpenDocument { .. }
+            );
         let replaceable = read || matches!(request.work, ChooseDocument { .. } | PrepareShare { .. });
         let share = matches!(request.work, PrepareShare { .. });
         let checks_document = read || matches!(request.work, UndoRename { .. } | Offered { .. } | Answered { .. });
-        let checks_library = matches!(request.work, CheckLibrary {});
         if state.last.as_ref().is_some_and(|job| {
             job.state.running
                 && !card::supersedes(&request.work, &job.state)
@@ -466,26 +474,41 @@ impl Session {
             _ => {}
         }
         let words = Words(request.language);
-        let target = match &request.work {
+        let target = file_button.or_else(|| match &request.work {
             Offered { offer } | Answered { offer, .. } | SaveRevision { offer, .. } => {
                 state.memory.find(*offer).map(|(_, target)| target.clone())
             }
             _ => None,
-        };
+        });
         let saves = state.memory.document.as_ref().and_then(|doc| doc.saves.as_ref());
         let offered = match &request.work {
             Offered { .. } => target.is_some(),
             // Only a form on screen can be answered, so nothing leaves that the person hasn't seen.
             Answered { .. } => matches!(
                 target,
-                Some(Target::Ability { shown: Some(_), .. } | Target::Carry { .. } | Target::ChooseMark(_))
+                Some(
+                    Target::Ability { shown: Some(_), .. }
+                        | Target::WithFile { .. }
+                        | Target::Carry { .. }
+                        | Target::ChooseMark(_)
+                )
             ),
             SaveRevision { .. } => matches!(target, Some(Target::SaveRevision { .. })),
             ExportDocument { path, .. } => saves.is_some_and(|(checked, _)| checked == path),
             FinishDocument { path, .. } => saves.is_some_and(|(checked, finish)| checked == path && *finish),
             _ => true,
         };
-        let mut job = Job::new(id, words, changes, replaceable, writes(&request.work));
+        let library_offer = match (&request.work, &target) {
+            (Offered { offer }, Some(Target::LibraryReport { .. })) => Some(*offer),
+            _ => None,
+        };
+        let mut job = Job::new(
+            id,
+            words,
+            changes,
+            replaceable,
+            library_offer.is_none() && writes(&request.work),
+        );
         job.share = share;
         let acknowledged = if let AcknowledgeShare { revision } = &request.work {
             state
@@ -601,6 +624,7 @@ impl Session {
             .spawn(crate::catalogue::carried(move || {
                 let mut checked_path = None;
                 let mut offers = None;
+                let mut selected = None;
                 let mut sources = None;
                 let keep_format = share::keeps_format(&work);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -624,9 +648,12 @@ impl Session {
                         {
                             checked_path = Some(path);
                         }
+                        if let HomeResult::Document { .. } = result {
+                            selected = Some(work.file_buttons());
+                        }
                         if let HomeResult::Report { report } = result {
                             sources = work.sources.take();
-                            offers = Some(work.bind(report, checks_library));
+                            offers = Some(work.bind(report, library_offer.is_some()));
                         }
                     })
                 }))
@@ -639,8 +666,11 @@ impl Session {
                     Ok(HomeResult::Share { share }) => share.choice.format,
                     _ => None,
                 };
-                progress.finish(result, |result, memory| {
-                    if checks_library {
+                progress.finish(result, library_offer, |result, memory| {
+                    if let Some(buttons) = selected {
+                        memory.files = buttons;
+                    }
+                    if library_offer.is_some() {
                         memory.library = offers;
                     } else if checks_document && offers.is_some() {
                         memory.document = offers;
@@ -757,10 +787,10 @@ pub(crate) struct Work {
     /// The revision and, by number, the targets of what this work offers.
     offers: u64,
     targets: std::cell::RefCell<Vec<Target>>,
-    engine: Engine,
-    settings: PathBuf,
+    pub(crate) engine: Engine,
+    pub(crate) settings: PathBuf,
     pub(crate) words: Words,
-    cancel: Cancellation,
+    pub(crate) cancel: Cancellation,
     progress: Progress,
 }
 
@@ -793,7 +823,7 @@ impl Work {
         }
     }
 
-    fn phase(&self, id: &str) -> Result<(), String> {
+    pub(crate) fn phase(&self, id: &str) -> Result<(), String> {
         self.cancel.check().map_err(|error| self.words.error(error))?;
         self.progress.phase(|job| job.status = self.words.get(id));
         Ok(())
@@ -817,6 +847,24 @@ impl Work {
             revision: self.offers,
             number: self.targets.borrow().len(),
         }
+    }
+
+    fn file_buttons(&self) -> Vec<(HomeOffer, Target)> {
+        self.targets
+            .borrow()
+            .iter()
+            .enumerate()
+            .filter(|(_, target)| matches!(target, Target::WithFile { .. }))
+            .map(|(number, target)| {
+                (
+                    HomeOffer {
+                        revision: self.offers,
+                        number,
+                    },
+                    target.clone(),
+                )
+            })
+            .collect()
     }
 
     fn bind(self, report: &HomeReport, library: bool) -> Offers {
@@ -851,7 +899,13 @@ impl Work {
     fn run(&mut self, request: HomeStartRequest, target: Option<Target>) -> Result<HomeResult, String> {
         let opened = if let HomeWork::OpenDocument { path } = &request.work {
             let document = self.document(path.clone())?;
-            self.progress.phase(|job| job.opened_document = Some(document.clone()));
+            self.progress.update(|job, memory| {
+                if job.state.cancellable {
+                    memory.files = self.file_buttons();
+                    Arc::make_mut(&mut job.state).opened_document = Some(document.clone());
+                    job.publish();
+                }
+            });
             Some(document)
         } else {
             None
@@ -870,9 +924,18 @@ impl Work {
     ) -> Result<HomeResult, String> {
         use HomeWork::*;
         if let Some(doc) = &opened
-            && document::reply_only(Path::new(&doc.path))
+            && !document::checks_citations(Path::new(&doc.path))
+            && let Some(action) =
+                crate::abilities::file_checks().find(|ability| ability.accepts_file(Path::new(&doc.path)))
         {
-            return Ok(document::report(self.words.get("reply-choose"), Vec::new(), None));
+            return Ok(document::report(
+                self.words.get(&format!("{}-choose", action.id)),
+                Vec::new(),
+                None,
+            ));
+        }
+        if let (Answered { values, .. }, Some(Target::WithFile { id, path, .. })) = (&request.work, &target) {
+            return self.with_file(id, path, values);
         }
         let loaded = settings::load(&self.settings);
         let defaults = settings::Settings::default();
@@ -885,12 +948,28 @@ impl Work {
             return self.check(self.document(path)?, false);
         }
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
+        // Check the selection before opening anything, including a web library.
+        let displayed = match &target {
+            Some(Target::LibraryReport { displayed, .. } | Target::SaveRevision { displayed, .. }) => {
+                Some(displayed.as_ref())
+            }
+            _ => None,
+        };
+        if let Some(displayed) = displayed
+            && !source.as_ref().is_some_and(|source| displayed.chosen(source, saved))
+        {
+            return Err(self.words.get("reason-addition-changed"));
+        }
+        let real = displayed
+            .and_then(|shown| shown.real.clone())
+            .map(settings::LibrarySetting::Bibtex);
         // A library switch must never turn a request for the local Zotero into an online read.
         if let Ability { id, .. } = &work
             && !crate::abilities::find(id).is_some_and(|ability| {
-                ability
-                    .reads
-                    .allows(matches!(source, Some(settings::LibrarySetting::Zotero(_))))
+                !ability.takes.contains(&crate::abilities::Takes::Library)
+                    && ability
+                        .reads
+                        .allows(matches!(source, Some(settings::LibrarySetting::Zotero(_))))
             })
         {
             return Err(self.words.get("home-report-changed"));
@@ -911,7 +990,7 @@ impl Work {
                 return Ok(answer);
             }
         }
-        if !matches!(work, ChooseDocument { .. } | CompareReply { .. })
+        if !matches!(work, ChooseDocument { .. })
             && !matches!(&target, Some(Target::Ability { request, .. })
                 if crate::abilities::find(&request.id).is_some_and(|ability| ability.reads == Reads::Nothing))
         {
@@ -949,7 +1028,9 @@ impl Work {
                 UndoRename { .. } => true,
                 _ => false,
             };
-            if let Err(error) = self.engine.open_chosen(source.as_ref(), profile, &self.cancel)
+            if let Err(error) = self
+                .engine
+                .open_chosen(real.as_ref().or(source.as_ref()), profile, &self.cancel)
                 && (error.code == ErrorCode::Cancelled || !optional)
             {
                 return Err(self.words.error(error));
@@ -962,6 +1043,15 @@ impl Work {
             || matches!(&target, Some(Target::Ability { request, .. }) if request.second.is_some())
         {
             self.shown.library(source.as_ref());
+        }
+        if let Some(displayed) = displayed
+            && source
+                .as_ref()
+                .and_then(|source| Displayed::read(&self.engine, source, Some(saved)))
+                .as_ref()
+                != Some(displayed)
+        {
+            return Err(self.words.get("reason-addition-changed"));
         }
         self.verify(&mut work, source.as_ref())?;
         if let ReviewBibliography {
@@ -982,6 +1072,20 @@ impl Work {
                 document: self.document(path)?,
             }),
             Offered { .. } => match target {
+                Some(Target::LibraryReport { id, displayed }) => {
+                    let Some(crate::abilities::Run::LibraryReport { run, .. }) =
+                        crate::abilities::find(id).map(|ability| &ability.run)
+                    else {
+                        return Err(self.words.get("home-report-changed"));
+                    };
+                    run(
+                        self,
+                        source
+                            .as_ref()
+                            .ok_or_else(|| self.words.get("reason-addition-changed"))?,
+                        &displayed,
+                    )
+                }
                 Some(Target::ZoteroCollection {
                     path, library, confirm, ..
                 }) => self.collection(path, library, confirm),
@@ -1002,7 +1106,6 @@ impl Work {
                 Some(Target::ChooseMark(mark)) => self.search_mark(mark, &values),
                 _ => Err(self.words.get("home-report-changed")),
             },
-            CompareReply { path, reply } => self.compare_reply(&path, &reply),
             CheckDocument { path } => self.check(self.document(path)?, true),
             CheckDocumentForShortcut { .. } | RecheckDocument { .. } => Err(self.words.error(ErrorCode::Usage.into())),
             CheckDocumentLocal { path } | OpenDocument { path } => {
@@ -1065,16 +1168,6 @@ impl Work {
                     _ => Err(self.words.get("revision-unavailable-now")),
                 }
             }
-            CheckLibrary {} => {
-                let result = self.check_library(match &source {
-                    Some(settings::LibrarySetting::Bibtex(path)) => Some(path.as_path()),
-                    _ => None,
-                });
-                if let Ok(result) = &result {
-                    self.checked_now(source.as_ref(), result);
-                }
-                result
-            }
         }
     }
 }
@@ -1091,7 +1184,7 @@ impl Words {
         catalogue::say(self.0, id, args)
     }
 
-    fn counted(self, id: &str, counts: &[(&str, usize)]) -> String {
+    pub(crate) fn counted(self, id: &str, counts: &[(&str, usize)]) -> String {
         catalogue::counted_in(self.0, id, &[], counts).unwrap_or_else(|| id.to_owned())
     }
 

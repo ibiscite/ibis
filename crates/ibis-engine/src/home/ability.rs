@@ -102,7 +102,7 @@ impl Work {
     ) -> Result<Vec<Target>, String> {
         let mut offered = Vec::new();
         for ability in abilities::ALL {
-            if matches!(ability.run, abilities::Run::Review { .. })
+            if !matches!(ability.run, abilities::Run::Plan(_))
                 || !ability.takes.contains(&Takes::Document)
                 || (ability.online != Online::Never && self.engine.online_for(ability.online, &self.cancel).is_err())
             {
@@ -124,6 +124,28 @@ impl Work {
     #[allow(dead_code, reason = "a review may be removed")]
     pub(crate) fn offered_document(&self, request: &AbilityRequest) -> Result<HomeDocument, String> {
         self.standing(&document_path(request))
+    }
+
+    /// A second file is the only value accepted by a file button. The original
+    /// document comes from the selection the engine published with that button.
+    pub(super) fn with_file(&self, id: &str, path: &str, values: &[RecordValue]) -> Result<HomeResult, String> {
+        let changed = || self.words.get("home-report-changed");
+        let [file] = values else { return Err(changed()) };
+        let ability = abilities::find(id).ok_or_else(changed)?;
+        let abilities::Run::WithFile { run, .. } = ability.run else {
+            return Err(changed());
+        };
+        if file.id != "file" || !ability.accepts_file(Path::new(&file.value)) {
+            return Err(changed());
+        }
+        self.phase("home-checking")?;
+        let document = self.standing(path)?;
+        run(
+            self,
+            document::absolute(&document.path, self.words)?,
+            document::absolute(&file.value, self.words)?,
+            &self.cancel,
+        )
     }
 
     /// Only the lines the form showed are kept.

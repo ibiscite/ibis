@@ -233,6 +233,7 @@ impl Engine {
 
     /// One pass over the library even when many recent citations have changed.
     /// Do not resolve through aliases, duplicate keys, or a replacement item.
+    #[allow(dead_code, reason = "its ability may be removed")]
     pub(crate) fn recent_revisions(&self, cancel: &Cancellation) -> Result<Vec<RevisionReview>, EngineError> {
         let state = self.state()?;
         Ok(self

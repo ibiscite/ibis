@@ -1973,28 +1973,8 @@ home-check-document-help = تحقّق من الاستشهادات في مستن�
 home-reveal-file-help = حدّد المستند في مجلده.
 home-open-link-help = افتح الرابط في متصفحك.
 home-fix-rename-help = استبدل { $from } بـ { $to } في السطر المعروض.
-home-check-library-help = قارن الإصدارات التي استشهدت بها مؤخرًا وتحقّق من المعرّفات والأسماء والنسخ المجانية في هذه المكتبة.
 home-review-help = راجِع التغييرات قبل كتابتها في الملف.
 home-check-document = تحقّق من المستند
-reply-compare = تحقّق من الرد على المراجعين…
-reply-compare-help = اختر ردًا بصيغة نص عادي أو Markdown لمقارنة الجمل بين علامتي اقتباس مزدوجتين وأرقام الأسطر بهذه المخطوطة.
-reply-choose = اختر «تحقّق من الرد على المراجعين» لمقارنة الاقتباسات بهذا الملف النصي.
-reply-reveal = أظهر الرد في المجلد
-reply-copy = انسخ النص البديل
-reply-copy-help = انسخ الصياغة المقترحة وأرقام الأسطر في المصدر. لن يتغير أي من الملفين.
-reply-copied = نُسخت الصياغة وأرقام الأسطر.
-reply-lines = الأسطر { $first }–{ $last }
-reply-location = السطر { $line } من الرد
-reply-empty = لم يُعثر على اقتباسات. ضع الجمل المقتبسة بين علامتي اقتباس مزدوجتين.
-reply-current = تتطابق جميع الاقتباسات وأرقام أسطرها مع المخطوطة.
-reply-review = راجع هذه الاقتباسات بالرجوع إلى المخطوطة. يبدأ ترقيم الأسطر من أول سطر في الملف الأصلي.
-reply-lines-unverified = تعذّر التحقق من رقم السطر. راجع أسطر المصدر المعروضة.
-reply-unchanged = الصياغة مطابقة
-reply-moved = تغيّر رقم السطر
-reply-edited = ربما تغيّرت الصياغة
-reply-edited-moved = تغيّر رقم السطر وربما تغيّرت الصياغة
-reply-ambiguous = يتطابق أكثر من مقطع. راجع المخطوطة.
-reply-missing = لم يُعثر على مقطع مطابق. راجع المخطوطة.
 home-finish-document = أنهِ المستند…
 home-export-references = صدّر المراجع
 home-export-bibtex = صدّر BibTeX…
@@ -2965,12 +2945,8 @@ home-check-library = افحص المكتبة
 home-pack-numbered = مرقّم
 home-share-link = شارك كرابط
 home-share-link-help = يحفظ Ibis الحزمة في هذا المجلد السحابي ويفتح قائمة المشاركة. تنشئ الخدمة السحابية رابطًا يتيح لكل من يملكه فتح الحزمة بما فيها ملفات PDF.
-home-checking-identifiers = جارٍ فحص معرّفات DOI وISBN…
-home-checking-names = جارٍ طلب أسماء أكمل من ORCID…
 home-checking-free-copies = جارٍ البحث عن نسخ مجانية…
-home-free-copy = نسخة مجانية من «{ $title }»
 home-twice = «{ $title }» موجود أكثر من مرة في هذه المكتبة
-home-twice-keys = «{ $title }» موجود أكثر من مرة في هذه المكتبة: { $keys }
 send-status = جارٍ رفع الحزمة…
 send-open = فتح في الخدمة
 send-changed = تغيّر الحساب أو الحزمة. راجع الحزمة مجددًا قبل الرفع.
@@ -2987,11 +2963,6 @@ home-free-pdfs = احصل على ملفات PDF مجانية…
 home-library-kind-zotero = مكتبة Zotero
 home-library = المكتبة
 home-library-kind-file = ملف المكتبة
-home-library-checked-never = لم يُفحص بعد
-home-library-checked-today = { $part ->
-    [0] فُحص اليوم
-   *[other] فُحص جزء منها اليوم
-}
 home-library-references = { $count ->
     [zero] لا مراجع
     [one] مرجع واحد
@@ -3007,24 +2978,6 @@ home-library-unread = { $count ->
     [few] تعذّرت قراءة { $count } مدخلات
     [many] تعذّرت قراءة { $count } مدخلًا
    *[other] تعذّرت قراءة { $count } مدخل
-}
-home-library-checked-days = { $part ->
-    [0] { $count ->
-        [zero] فُحص اليوم
-        [one] فُحص أمس
-        [two] فُحص قبل يومين
-        [few] فُحص قبل { $count } أيام
-        [many] فُحص قبل { $count } يومًا
-       *[other] فُحص قبل { $count } يوم
-    }
-   *[other] { $count ->
-        [zero] فُحص جزء منها اليوم
-        [one] فُحص جزء منها أمس
-        [two] فُحص جزء منها قبل يومين
-        [few] فُحص جزء منها قبل { $count } أيام
-        [many] فُحص جزء منها قبل { $count } يومًا
-       *[other] فُحص جزء منها قبل { $count } يوم
-    }
 }
 maintenance-repair-title = هل تريد إصلاح Ibis؟
 maintenance-repair-line = سينفّذ Ibis ما يلي:
@@ -3128,26 +3081,6 @@ word-pane-other-citations = { $count ->
     [few] يبقى عدد من الاستشهادات من { $app } دون تغيير ({ $count }). حدّثها في { $app }.
     [many] يبقى عدد من الاستشهادات من { $app } دون تغيير ({ $count }). حدّثها في { $app }.
    *[other] يبقى عدد من الاستشهادات من { $app } دون تغيير ({ $count }). حدّثها في { $app }.
-}
-home-library-checked = { $changes ->
-    [0] لا تغييرات مقترحة
-    [zero] لا تغييرات مقترحة
-    [one] تغيير واحد للمراجعة
-    [two] تغييران للمراجعة
-    [few] { $changes } تغييرات للمراجعة
-    [many] { $changes } تغييرًا للمراجعة
-   *[other] { $changes } تغيير للمراجعة
-}، { $findings ->
-    [0] { $part ->
-        [0] لم يُعثر على شيء آخر.
-       *[other] لا نتائج أخرى فيما فُحص.
-    }
-    [zero] لم يُعثر على شيء آخر.
-    [one] نتيجة أخرى واحدة.
-    [two] نتيجتان أخريان.
-    [few] { $findings } نتائج أخرى.
-    [many] { $findings } نتيجة أخرى.
-   *[other] { $findings } نتيجة أخرى.
 }
 
 settings-library-details-description = محتوى كل مكتبة وكيفية إصلاح أي مكتبة يتعذّر على Ibis قراءتها.

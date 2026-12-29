@@ -269,7 +269,7 @@ try
     if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
         || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
         || checkedJob.OpenedDocument?.Actions is not [{ Target: HomeTargetCheckDocument }, { Target: HomeTargetOpenDocument },
-                                                  { Target: HomeTargetReveal }, { Target: HomeTargetCompareReply }])
+                                                  { Target: HomeTargetReveal }, { Target: HomeTargetWithFile }])
         throw new Exception("Missing document controls.");
     if ((await engine.RunHomeAsync(new HomeWorkOpenReference(cited), token, file)).Result
         is not HomeResultOpen { Uri: "https://example.net/invented" })
@@ -286,9 +286,12 @@ try
     const string responseText = "Line 1:\n“We counted four lanterns.”\n“The river froze.” (Line 4)";
     File.WriteAllText(revisionPath, revisedPaper);
     File.WriteAllText(letterPath, responseText);
-    var comparison = await engine.RunHomeAsync(new HomeWorkCompareReply(revisionPath, letterPath), token, file);
+    var openedRevision = await engine.RunHomeAsync(new HomeWorkOpenDocument(revisionPath), token, file);
+    var chooseFile = openedRevision.OpenedDocument?.Actions.Select(row => row.Target).OfType<HomeTargetWithFile>().Single()
+        ?? throw new Exception("Missing file comparison.");
+    var comparison = await engine.RunHomeAsync(new HomeWorkAnswered(chooseFile.Offer, [new RecordValue("file", letterPath)]), token, file);
     if (comparison.Result is not HomeResultReport { Report.Findings: [
-            { Action.Target: HomeTargetCopyReply { Text: "“We counted six lanterns.” (Line 3)" } },
+            { Action.Target: HomeTargetCopyText { Text: "“We counted six lanterns.” (Line 3)" } },
             { Action: null }
         ] } || File.ReadAllText(revisionPath) != revisedPaper || File.ReadAllText(letterPath) != responseText)
         throw new Exception("A reviewer reply must offer only the unique replacement and leave both files intact.");

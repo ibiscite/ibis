@@ -307,7 +307,6 @@ fn document_check(work: &HomeWork) -> bool {
         HomeWork::OpenDocument { .. }
             | HomeWork::CheckDocument { .. }
             | HomeWork::RecheckDocument { .. }
-            | HomeWork::CompareReply { .. }
             | HomeWork::CheckDocumentForShortcut { .. }
             | HomeWork::UndoRename { .. }
     )
@@ -872,7 +871,7 @@ impl Home {
         if let Some(check) = library
             .actions
             .iter()
-            .find(|action| matches!(action.target, HomeTarget::CheckLibrary {}))
+            .find(|action| matches!(action.target, HomeTarget::LibraryReport { .. }))
             .cloned()
         {
             drop(overview);
@@ -1135,7 +1134,6 @@ impl Home {
         let uses_library = match &work {
             HomeWork::LibraryChange { .. }
             | HomeWork::Card { .. }
-            | HomeWork::CheckLibrary {}
             | HomeWork::SaveRevision { .. }
             | HomeWork::Ability { .. }
             | HomeWork::ExportReferences { .. }
@@ -1170,7 +1168,7 @@ impl Home {
             HomeWork::PrepareShare { .. } | HomeWork::AcknowledgeShare { .. } | HomeWork::Send { .. }
         );
         // Like a refresh, a check reads the library. Keep the list and Add menu usable.
-        if matches!(work, HomeWork::CheckLibrary {}) {
+        if destination == HomeSection::Library && matches!(work, HomeWork::Offered { .. }) {
             self.library.reading.set(true);
             self.overview_stale.set(true);
         }
@@ -2308,7 +2306,7 @@ mod tests {
             serde_json::from_value(serde_json::json!({
                 "name": "Lanterns", "kind": "File", "references": "12 references",
                 "checked": "Never", "rows_changed": true,
-                "actions": [{"target": {"command": "check-library"}, "label_id": "home-check-library",
+                "actions": [{"target": {"command": "library-report", "offer": {"revision": 1, "number": 0}}, "label_id": "home-check-library",
                              "label": "Check Library", "help": "Check identifiers"}]
             }))
             .unwrap(),
