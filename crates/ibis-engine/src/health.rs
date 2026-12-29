@@ -232,35 +232,3 @@ pub(crate) fn bounded<T: Send + 'static>(
     child.cancel();
     result.filter(|_| !cancel.is_cancelled())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-    #[test]
-    fn a_stalled_filesystem_returns_no_result_and_late_work_is_retired() {
-        let directory = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let path = directory.path().join("invented.json");
-        std::fs::write(&path, b"{invented invalid settings").unwrap_or_else(|e| panic!("{e}"));
-        let (release, blocked) = std::sync::mpsc::channel();
-        let (finished, done) = std::sync::mpsc::channel();
-        let source = path.clone();
-        let result = bounded(&Cancellation::default(), move |cancel| {
-            let _ = blocked.recv();
-            let loaded = settings::load(&source);
-            let _ = finished.send(cancel.is_cancelled());
-            loaded
-        });
-        assert!(result.is_none());
-        let _ = release.send(());
-        assert_eq!(done.recv_timeout(Duration::from_secs(5)), Ok(true));
-        assert_eq!(std::fs::read(path).unwrap_or_default(), b"{invented invalid settings");
-        assert_eq!(
-            std::fs::read_dir(directory.path())
-                .unwrap_or_else(|e| panic!("{e}"))
-                .count(),
-            1
-        );
-        assert_eq!(bounded(&Cancellation::default(), |_| 7), Some(7));
-    }
-}

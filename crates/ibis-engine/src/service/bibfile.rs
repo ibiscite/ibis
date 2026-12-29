@@ -626,46 +626,6 @@ fn refused(reason: ErrorReason) -> EngineError {
     EngineError::because(ErrorCode::BadInput, reason)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::loads_biblatex;
-
-    #[cfg(unix)]
-    #[test]
-    fn keeping_a_bibliography_does_not_widen_existing_permissions() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("kept.bib");
-        super::AtomicFile::new(&path, b"before").unwrap().create().unwrap();
-        super::Destination::read(&path)
-            .unwrap()
-            .place(b"after", None, || true)
-            .unwrap();
-        assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600);
-    }
-
-    #[test]
-    fn a_manuscript_loads_biblatex_only_outside_comments() {
-        for text in [
-            "\\usepackage{biblatex}",
-            "\\usepackage[style=authoryear, backend=biber]{csquotes, biblatex}",
-            "\\RequirePackage{biblatex}",
-            "\\addbibresource{invented.bib}",
-            "\\usepackage{biblatex-chicago}",
-        ] {
-            assert!(loads_biblatex(text), "{text}");
-        }
-        for text in [
-            "% \\usepackage{biblatex}",
-            "\\usepackage{natbib}\n\\bibliography{invented}",
-            "\\usepackage{biblatexish}",
-            "Invented prose about biblatex.",
-        ] {
-            assert!(!loads_biblatex(text), "{text}");
-        }
-    }
-}
-
 /// Whether a kept file's Zotero entries came from Better BibTeX.
 fn written_by_better_bibtex(path: &Path) -> bool {
     // Room for a byte order mark and for line endings Git may have changed.

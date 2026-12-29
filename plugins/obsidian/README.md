@@ -224,6 +224,14 @@ Right-click a citation key or use **Open cited reference in Zotero or Ibis**.
 If two libraries use the key, choose the paper. For a PDF, Ibis uses the
 page in the citation. Without a PDF, Zotero selects the reference.
 
+### Fill in citations later
+
+When you don't remember the source, write a mark such as
+`[cite: Rivera, marsh maps, p. 42]` and go on. **Ibis: Fill in the next
+citation** opens the search on the next mark with its words typed in, and
+Enter writes the citation in its place. The side panel lists every mark in the
+note.
+
 ### Insert highlights from Zotero
 
 Put the cursor on a key or search for a reference. In **Insert highlights

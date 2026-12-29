@@ -30,6 +30,7 @@ pub(super) mod diagnosis {
         PROBE.set((PROBE.get().0, name));
     }
 
+    #[cfg(windows)]
     pub fn last() -> (&'static str, &'static str) {
         PROBE.get()
     }

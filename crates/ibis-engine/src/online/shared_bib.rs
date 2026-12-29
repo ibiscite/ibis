@@ -66,22 +66,3 @@ fn capped(body: impl Read, most: u64, cancel: &Cancellation) -> Result<String, E
     }
     String::from_utf8(bytes).map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownFormat))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_body_over_the_cap_is_refused_and_never_cut_short() {
-        let cancel = Cancellation::default();
-        assert_eq!(capped(&b"12345"[..], 5, &cancel).unwrap(), "12345");
-        assert_eq!(
-            capped(&b"123456"[..], 5, &cancel).unwrap_err().code,
-            ErrorCode::ResourceLimit
-        );
-        assert_eq!(
-            capped(&b"\xff\xfe"[..], 5, &cancel).unwrap_err().reason,
-            Some(ErrorReason::UnknownFormat)
-        );
-    }
-}

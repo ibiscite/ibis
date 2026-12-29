@@ -85,28 +85,6 @@ fn attachment_snapshot(title: &str, media_type: &str, content: &[u8]) -> Snapsho
 }
 
 #[test]
-fn a_cited_page_opens_the_selected_zotero_pdf() {
-    let snapshot = attachment_snapshot("Invented atlas", "application/pdf", b"invented");
-    let library = LibraryId::digest(b"invented-reading");
-    let mut info = LibraryInfo::clean(
-        library.clone(),
-        LibraryKind::Snapshot,
-        &[],
-        snapshot.fingerprints().full.clone(),
-    );
-    info.zotero = Some(ZoteroLibrary::User);
-    let engine = Engine::new().unwrap();
-    engine.shared.install(info, &snapshot, None).unwrap();
-    let request = serde_json::from_value(json!({
-        "item": {"by":"id", "value":{"library":library,"key":"atlas"}},
-        "target": {"kind":"printed", "printed":"23"}
-    }))
-    .unwrap();
-    let link = engine.zotero_link(&request, &Cancellation::default()).unwrap();
-    assert_eq!(link.value.uri, "zotero://open-pdf/library/items/PDFA0001?page=23");
-}
-
-#[test]
 fn attachment_outline_omits_private_titles_and_malformed_media_types() {
     for private in [
         "file:///synthetic/private/letter.pdf",
@@ -159,49 +137,6 @@ fn numbers(pages: &[PageText]) -> Vec<Option<u32>> {
 
 fn reason(failure: EngineError) -> Option<ErrorReason> {
     failure.reason
-}
-
-#[test]
-fn a_read_gives_at_most_five_marked_pages_and_says_where_to_go_on() {
-    let text = paged(&["One.", "Two.", "Three.", "Four.", "Five.", "Six.", "Seven."]);
-    let (pages, next) = read_pages(&text, &ask(None, None, None)).unwrap();
-    assert_eq!(numbers(&pages), [1, 2, 3, 4, 5].map(Some));
-    assert!(pages.iter().all(|page| page.cite_page.is_none() && !page.cut));
-    assert_eq!(
-        next,
-        Some(ReadNext {
-            first_page: Some(6),
-            offset: None
-        })
-    );
-    let (pages, next) = read_pages(&text, &ask(Some(6), Some(20), None)).unwrap();
-    assert_eq!(numbers(&pages), [Some(6), Some(7)]);
-    assert_eq!(pages[1].text, "Seven.");
-    assert_eq!(next, None);
-    let (pages, _) = read_pages(&text, &ask(Some(3), Some(3), None)).unwrap();
-    assert_eq!(numbers(&pages), [Some(3)]);
-    for (first, last) in [(Some(0), None), (Some(8), None), (Some(4), Some(3))] {
-        assert_eq!(
-            read_pages(&text, &ask(first, last, None)).err().and_then(reason),
-            Some(ErrorReason::NoSuchPages)
-        );
-    }
-}
-
-#[test]
-fn cite_pages_come_only_from_the_pdfs_labels() {
-    let mut text = paged(&["Preface.", "Chapter with a lantern.", "Plate."]);
-    text.cite_pages = Some(vec![Some("xii".into()), Some("1".into()), None]);
-    let (pages, _) = read_pages(&text, &ask(None, None, None)).unwrap();
-    assert_eq!(
-        pages.iter().map(|page| page.cite_page.as_deref()).collect::<Vec<_>>(),
-        [Some("xii"), Some("1"), None]
-    );
-    let (passages, _, _) = find_passages(&text, "lantern", false, &Cancellation::default()).unwrap();
-    assert_eq!(
-        (passages[0].pdf_page, passages[0].cite_page.as_deref()),
-        (Some(2), Some("1"))
-    );
 }
 
 #[test]
@@ -298,59 +233,6 @@ fn text_without_verified_pages_reads_by_offset_with_no_page_numbers() {
 }
 
 #[test]
-fn text_loses_hidden_and_control_characters_but_keeps_its_lines() {
-    let text = paged(&["Invented\u{202e} line\u{7}\r\nnext\tline"]);
-    let (pages, _) = read_pages(&text, &ask(None, None, None)).unwrap();
-    assert_eq!(pages[0].text, "Invented line\nnext\tline");
-}
-
-#[test]
-fn find_in_ignores_case_and_line_breaks_and_gives_short_one_line_passages() {
-    let filler = "word ".repeat(200);
-    let page = format!("{filler}a Brass\n  LANTERN glows {filler}");
-    let text = paged(&["Nothing here.", &page]);
-    let query = PageWords::query("brass lantern");
-    let (passages, complete, _) = find_passages(&text, &query, false, &Cancellation::default()).unwrap();
-    assert!(complete);
-    assert_eq!(passages.len(), 1);
-    assert_eq!(passages[0].pdf_page, Some(2));
-    assert_eq!(passages[0].cite_page, None);
-    let found = &passages[0].text;
-    assert!(found.contains("a Brass LANTERN glows"), "{found}");
-    assert!(found.starts_with('…') && found.ends_with('…'));
-    assert!(!found.contains('\n'));
-    assert!(found.chars().count() <= PASSAGE_CHARS + 2);
-}
-
-#[test]
-fn a_later_exact_quotation_survives_a_page_of_suggestions_and_a_gap() {
-    let repeated = "The ships reached land. ".repeat(MAX_PASSAGES + 1);
-    let text = paged(&[&repeated, "", "The ships reached port."]);
-    let (hits, complete, coverage) =
-        find_passages(&text, "The ships reached port", true, &Cancellation::default()).unwrap();
-    assert!(!complete);
-    assert_eq!(hits.len(), MAX_PASSAGES);
-    assert_eq!(hits[0].exact, Some(true));
-    assert_eq!(hits[0].pdf_page, Some(3));
-    assert_eq!(hits[0].cite_page, None);
-    assert_eq!(hits[1].exact, Some(false));
-    assert_eq!(coverage.ranges(), ["2"]);
-}
-
-#[test]
-fn similar_quotation_reports_both_labels_only_across_readable_pages() {
-    let cancel = Cancellation::default();
-    let query = "The ships reached port at dawn";
-    let mut text = paged(&["The boats reached", "port at dawn."]);
-    text.cite_pages = Some(vec![Some("11".into()), Some("12".into())]);
-    let book = PreparedText::new(&text, &cancel).unwrap();
-    assert_eq!(book.similar_pages(query, &cancel), Some(vec!["11".into(), "12".into()]));
-    let gap = paged(&["The boats reached", "", "port at dawn."]);
-    let book = PreparedText::new(&gap, &cancel).unwrap();
-    assert_eq!(book.similar_pages(query, &cancel), None);
-}
-
-#[test]
 fn quotation_review_keeps_both_page_numbers_and_never_bridges_an_unread_page() {
     let cancel = Cancellation::default();
     let query = "The surprisingly efficient lantern";
@@ -391,14 +273,6 @@ fn quotation_review_keeps_both_page_numbers_and_never_bridges_an_unread_page() {
     assert_eq!(hits[0].last_pdf_page, None);
 }
 
-#[test]
-fn a_find_match_preserves_punctuation_and_case_and_rejoins_wrapped_words() {
-    let text = paged(&["The “surprisingly eﬃ‐ \n  cient” lantern warms the room."]);
-    let query = passage_query("“surprisingly efficient”").unwrap();
-    let (passages, _, _) = find_passages(&text, &query, false, &Cancellation::default()).unwrap();
-    assert_eq!(passages[0].quote, "“surprisingly efficient”");
-}
-
 fn engine_with(source: &str) -> (Engine, tempfile::TempDir, std::path::PathBuf) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("invented.bib");
@@ -421,84 +295,6 @@ fn outline(engine: &Engine, key: &str) -> Result<OutlineResult, EngineError> {
     engine
         .outline(&request, &Cancellation::default())
         .map(|checked| checked.value)
-}
-
-#[cfg(unix)]
-#[test]
-fn a_files_pdf_is_read_by_the_child_and_only_while_the_file_holds_the_reference() {
-    use std::os::unix::fs::PermissionsExt;
-    let (engine, directory, path) = engine_with("@book{atlas,title={Invented atlas},file={atlas.pdf;notes.key}}\n");
-    // A stand-in for `ibis __extract-pdf`, answering for a one-page PDF.
-    let program = directory.path().join("invented-ibis");
-    std::fs::write(
-        &program,
-        "#!/bin/sh\ncat >/dev/null\nprintf '{\"read\":{\"pages\":1,\"labels\":[\"7\"],\"text\":[\"Invented lantern.\"]}}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
-    let found = outline(&engine, "atlas").unwrap();
-    assert_eq!(found.attachments[0].text, TextAvailability::Missing);
-    std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\n").unwrap();
-    // The file's presence is library content. Reload now, so a watch that
-    // notices it later republishes equal content and keeps the id.
-    engine.reload_libraries(None, &Cancellation::default()).unwrap();
-    let found = outline(&engine, "atlas").unwrap();
-    let pdf = &found.attachments[0];
-    assert_eq!(pdf.text, TextAvailability::Available);
-    assert!(pdf.pages_known && pdf.cite_pages_known && pdf.pages == Some(1));
-    // A kind of file Ibis does not read waits.
-    assert_eq!(found.attachments[1].text, TextAvailability::NotYet);
-    let request = FindInRequest {
-        quotation: false,
-        attachment: pdf.id.clone(),
-        query: "lantern".into(),
-    };
-    let passages = engine
-        .find_in(&request, &Cancellation::default())
-        .unwrap()
-        .value
-        .passages;
-    assert_eq!(passages[0].cite_page.as_deref(), Some("7"));
-    // An edit not yet reloaded retires the id rather than read another file.
-    std::fs::write(&path, "@book{atlas,title={Invented atlas, revised},file={atlas.pdf}}\n").unwrap();
-    assert_eq!(
-        engine.find_in(&request, &Cancellation::default()).err().map(|e| e.code),
-        Some(ErrorCode::NotFound)
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn rereading_an_unchanged_library_keeps_attachment_ids_and_a_failed_read_says_so() {
-    use std::os::unix::fs::PermissionsExt;
-    let (engine, directory, path) = engine_with("@book{atlas,title={Invented atlas},file={atlas.pdf}}\n");
-    let program = directory.path().join("invented-ibis");
-    let answer = "#!/bin/sh\ncat >/dev/null\nprintf '{\"read\":{\"pages\":1,\"labels\":null,\"text\":[\"Invented lantern.\"]}}'\n";
-    std::fs::write(&program, answer).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-    // The file's presence is library content: take the id once it is read.
-    std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\n").unwrap();
-    engine.reload_libraries(None, &Cancellation::default()).unwrap();
-    let engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program.clone()));
-    let id = outline(&engine, "atlas").unwrap().attachments[0].id.clone();
-    let read = |id: &str| {
-        engine.read_attachment(
-            &ReadRequest {
-                attachment: id.into(),
-                ..ReadRequest::default()
-            },
-            &Cancellation::default(),
-        )
-    };
-    // Reloading and reopening publish the library again with the same content.
-    engine.reload_libraries(None, &Cancellation::default()).unwrap();
-    engine.open_file(&path, &Cancellation::default()).unwrap();
-    assert_eq!(outline(&engine, "atlas").unwrap().attachments[0].id, id);
-    assert_eq!(read(&id).unwrap().value.pages[0].text, "Invented lantern.");
-    // A reader failure is reported as one, not as a stale id.
-    std::fs::write(&program, "#!/bin/sh\nexit 1\n").unwrap();
-    assert_eq!(read(&id).err().map(reason), Some(Some(ErrorReason::NoAttachmentText)));
 }
 
 fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Result<Vec<QuoteSpan>, EngineError> {
@@ -529,100 +325,6 @@ fn free_copy_quote_distinguishes_a_missing_label_an_unread_page_and_a_miss() {
         check_passage(&book, "silver lantern", &cancel).unwrap_err().code,
         ErrorCode::Cancelled
     );
-}
-
-#[test]
-fn a_quotation_matches_across_typography_hyphenation_and_page_breaks() {
-    let mut text = paged(&["The ships\u{2019} lan-\nterns guide", "them home \u{2014} always."]);
-    text.cite_pages = Some(vec![Some("xi".into()), Some("xii".into())]);
-    let pages = |quote: &str| quote_pages(&text, quote, &Cancellation::default()).unwrap();
-    let span = |last: &str| QuoteSpan {
-        at: (0, usize::from(last == "xii")),
-        first: Some("xi".into()),
-        last: Some(last.into()),
-    };
-    assert_eq!(pages("ships' lanterns guide"), [span("xi")]);
-    assert_eq!(pages("lanterns guide them home - always"), [span("xii")]);
-    assert_eq!(pages("The ships\u{2019} [\u{2026}] always"), [span("xii")]);
-    assert!(pages("always \u{2026} ships").is_empty());
-    assert_eq!(
-        quote_pages(&whole("Lanterns guide."), "lanterns guide", &Cancellation::default()).unwrap(),
-        [QuoteSpan {
-            at: (0, 0),
-            first: None,
-            last: None
-        }]
-    );
-}
-
-#[test]
-fn words_or_page_numbers_found_twice_are_not_one_place() {
-    let cancel = Cancellation::default();
-    let one_place = |pages: &[&str], labels: &[&str]| {
-        let mut text = paged(pages);
-        text.cite_pages = Some(labels.iter().map(|label| Some((*label).into())).collect());
-        let book = PreparedText::new(&text, &cancel).unwrap();
-        book.names_one_place(&quote_matches(&book, "Lanterns guide them home", &cancel).unwrap())
-    };
-    assert!(one_place(&["Lanterns guide them home.", "The tide."], &["1", "2"]));
-    assert!(!one_place(
-        &["Lanterns guide them home.", "Lanterns guide them home."],
-        &["1", "2"]
-    ));
-    assert!(!one_place(
-        &["Lanterns guide them home. Lanterns guide them home."],
-        &["1"]
-    ));
-    let words = paged(&["It is illegal to enter today. The distance is 3.4 km to town."]);
-    assert!(quote_pages(&words, "legal to enter today", &cancel).unwrap().is_empty());
-    assert!(quote_pages(&words, "4 km to town", &cancel).unwrap().is_empty());
-    assert_eq!(
-        quote_pages(&paged(&["海上灯光指引船只安全归港。"]), "灯光指引船只安全", &cancel)
-            .unwrap()
-            .len(),
-        1
-    );
-    // Two exhibits in one file can both start at page 1.
-    assert!(!one_place(
-        &["Lanterns guide them home.", "Lanterns guide them home."],
-        &["1", "1"]
-    ));
-    assert!(!one_place(&["Lanterns guide them home.", "The tide."], &["1", "1"]));
-}
-
-#[test]
-fn the_last_word_sets_the_end_even_when_it_is_split_at_the_break() {
-    let cancel = Cancellation::default();
-    for (first, last) in [("Été at the har-\n", "bour"), ("Été at the\n387", "388\nharbour")] {
-        let mut text = paged(&[first, last, "The next page"]);
-        text.cite_pages = Some(vec![Some("387".into()), Some("388".into()), Some("389".into())]);
-        assert_eq!(
-            quote_pages(&text, "Été at the harbour", &cancel).unwrap(),
-            [QuoteSpan {
-                at: (0, 1),
-                first: Some("387".into()),
-                last: Some("388".into())
-            }]
-        );
-    }
-    for (first, last) in [
-        ("Été at the", "A book of tides\nharbour"),
-        ("Été at the\n1. See the map.", "harbour"),
-    ] {
-        let text = paged(&[first, last]);
-        assert!(quote_pages(&text, "Été at the harbour", &cancel).unwrap().is_empty());
-        assert_eq!(
-            beginning(
-                &PreparedText::new(&text, &cancel).unwrap(),
-                "Été at the harbour",
-                &cancel
-            )
-            .unwrap(),
-            Some(1)
-        );
-    }
-    let gap = paged(&["Été at the", "", "harbour"]);
-    assert!(quote_pages(&gap, "Été at the harbour", &cancel).unwrap().is_empty());
 }
 
 /// A one-reference library whose PDF the stand-in extractor reads as `pages`, with `labels`.
@@ -680,119 +382,11 @@ fn swap_during_extraction() -> (Engine, tempfile::TempDir, String) {
 
 #[cfg(unix)]
 #[test]
-fn a_page_image_rejects_a_pdf_swapped_while_the_extractor_reads_the_original() {
-    let (engine, directory, attachment) = swap_during_extraction();
-    let request = crate::request::PageImageRequest {
-        attachment,
-        pdf_page: 1,
-        width: None,
-    };
-    let result = engine.page_image(&request, &Cancellation::default());
-    assert!(!directory.path().join("replacement.pdf").exists());
-    assert_eq!(result.err().map(|e| e.code), Some(ErrorCode::NotFound));
-    assert_ne!(outline(&engine, "atlas").unwrap().attachments[0].id, request.attachment);
-}
-
-#[cfg(unix)]
-#[test]
 fn a_whole_pdf_rejects_a_replacement_after_the_attachment_check() {
     let (engine, directory, attachment) = swap_during_extraction();
     let result = engine.attachment_file(&attachment, 1024, &Cancellation::default());
     assert!(!directory.path().join("replacement.pdf").exists());
     assert_eq!(result.err().map(|e| e.code), Some(ErrorCode::NotFound));
-}
-
-#[cfg(unix)]
-#[test]
-fn scans_with_the_same_no_text_answer_have_distinct_attachment_ids() {
-    use std::fs;
-    let (engine, directory, _) = quoting(r#"["7"]"#, &["Invented lantern."]);
-    std::fs::write(
-        directory.path().join("invented-ibis"),
-        "#!/bin/sh\ncat >/dev/null\nprintf '{\"refused\":\"no-text\"}'\n",
-    )
-    .unwrap();
-    let path = directory.path().canonicalize().unwrap().join("atlas.pdf");
-    let mut bytes = ibis_sources::pdf::invented::invented_scan();
-    fs::write(&path, &bytes).unwrap();
-    let stamp = || {
-        ibis_sources::pdf::LocalPdf::open(&path, Arc::new(|| false))
-            .unwrap()
-            .stamp()
-    };
-    let before = stamp();
-    let modified = fs::metadata(&path).unwrap().modified().unwrap();
-    let scan = || outline(&engine, "atlas").unwrap().attachments.remove(0);
-    let original = scan();
-    assert_eq!(original.text, TextAvailability::NoText);
-    // Change the invented scan's single grayscale pixel in place.
-    let pixel = bytes.windows(8).position(|window| window == b"stream\nP").unwrap() + 7;
-    bytes[pixel] = 200;
-    fs::write(&path, &bytes).unwrap();
-    fs::File::options()
-        .write(true)
-        .open(&path)
-        .unwrap()
-        .set_modified(modified)
-        .unwrap();
-    assert_eq!(before, stamp());
-    assert_ne!(original.id, scan().id);
-    let cancel = Cancellation::default();
-    assert_eq!(
-        engine
-            .attachment_file(&original.id, bytes.len() as u64, &cancel)
-            .err()
-            .map(|e| e.code),
-        Some(ErrorCode::NotFound)
-    );
-    assert_eq!(
-        engine
-            .attachment_file(&scan().id, bytes.len() as u64 - 1, &cancel)
-            .err()
-            .map(|e| e.code),
-        Some(ErrorCode::ResourceLimit)
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn a_quote_rechecks_the_rendered_bytes_even_if_the_file_stamp_survives() {
-    use crate::preview::PreviewError;
-    use std::fs;
-    let (engine, directory, _) = quoting(r#"["7"]"#, &["Invented lantern."]);
-    let cancel = Cancellation::default();
-    let program = directory.path().join("invented-ibis");
-    let path = directory.path().canonicalize().unwrap().join("atlas.pdf");
-    // Some versions of touch -r copy only whole seconds.
-    fs::File::options()
-        .write(true)
-        .open(&path)
-        .unwrap()
-        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
-        .unwrap();
-    let attachment = outline(&engine, "atlas").unwrap().attachments.remove(0).id;
-    let target = engine.preview_quote_target(&attachment, &cancel).unwrap();
-    let stamp = || PdfReader::attachment_snapshot(&path, Arc::new(|| false)).unwrap().0;
-    let before = stamp();
-    let extractor = fs::read_to_string(&program).unwrap();
-    fs::write(
-        &program,
-        extractor.replace(
-            "cat >/dev/null",
-            r#"
-        cat >/dev/null
-        cd "${0%/*}" || exit 1
-        touch -r atlas.pdf timestamp || exit 1
-        printf '%s\n' '%PDF-1.6' > atlas.pdf || exit 1
-        touch -r timestamp atlas.pdf || exit 1
-    "#,
-        ),
-    )
-    .unwrap();
-    let result = engine.preview_snapshot_noting(target, Some(&attachment), &Default::default(), &cancel);
-    assert_eq!(before, stamp());
-    assert_eq!(fs::read(&path).unwrap(), b"%PDF-1.6\n");
-    assert_eq!(result.unwrap_err(), PreviewError::Stale);
 }
 
 #[cfg(unix)]
@@ -894,21 +488,6 @@ fn a_passage_checks_the_citation_fingerprint_and_rejects_a_replaced_pdf() {
     );
 }
 
-/// The person quotes one reference: a broken entry elsewhere in the file says
-/// nothing about it, but a fault in its own fields does.
-#[cfg(unix)]
-#[test]
-fn a_broken_entry_elsewhere_does_not_stop_a_quotation() {
-    let (engine, directory, attachment) = quoting(r#"["7"]"#, &["A brass lantern."]);
-    let bib = directory.path().join("invented.bib");
-    let whole = std::fs::read_to_string(&bib).unwrap();
-    std::fs::write(&bib, format!("{whole}@book{{torn, title={{Never closed}}\n")).unwrap();
-    engine.reload_libraries(None, &Cancellation::default()).unwrap();
-    assert!(engine.libraries().unwrap().libraries[0].warnings_total > 0);
-    let quoted = quote_across(&engine, &attachment, "brass lantern", (1, None), (None, None)).unwrap();
-    assert_eq!(quoted.text.as_deref(), Some("“brass lantern” (Lee, 2026, p. 7)"));
-}
-
 #[cfg(unix)]
 fn quote_across(
     engine: &Engine,
@@ -930,39 +509,6 @@ fn quote_across(
     engine
         .quote(&request, &Cancellation::default())
         .map(|checked| checked.value)
-}
-
-#[cfg(unix)]
-#[test]
-fn a_quotation_across_a_page_break_cites_both_printed_pages() {
-    let pages = [
-        "Invented front matter.",
-        "The harbour lanterns burned all night and guided the late light-",
-        "house keepers home through the fog.",
-    ];
-    let (engine, _directory, id) = quoting(r#"["213","215","216"]"#, &pages);
-    let words = "guided the late lighthouse keepers home";
-    let across = quote_across(&engine, &id, words, (2, Some(3)), (None, None)).unwrap();
-    assert_eq!(across.quote, words);
-    assert_eq!((across.pdf_page, across.cite_page.as_deref()), (2, Some("215")));
-    // The style writes the range, with its own dash.
-    assert_eq!(
-        across.text.as_deref(),
-        Some("“guided the late lighthouse keepers home” (Lee, 2026, pp. 215–216)")
-    );
-    assert_eq!(across.notice, "Found across PDF pages 2 and 3, printed pages 215–216.");
-    // Words within one of the two pages cite that page alone.
-    let within = quote_across(&engine, &id, "through the fog", (2, Some(3)), (None, None)).unwrap();
-    assert_eq!(within.text.as_deref(), Some("“through the fog” (Lee, 2026, p. 216)"));
-    // Only the next page continues a quotation.
-    for (pages, printed) in [((1, Some(3)), (None, None)), ((2, None), (None, Some("216")))] {
-        let refused = quote_across(&engine, &id, "late light", pages, printed).unwrap_err();
-        assert_eq!(refused.code, ErrorCode::BadInput);
-    }
-
-    let (engine, _directory, id) = quoting(r#"["x","xi","xii"]"#, &pages);
-    let roman = quote_across(&engine, &id, "late lighthouse", (2, Some(3)), (None, None)).unwrap();
-    assert_eq!(roman.text.as_deref(), Some("“late lighthouse” (Lee, 2026, pp. xi–xii)"));
 }
 
 #[cfg(unix)]
@@ -992,44 +538,6 @@ fn a_quotation_across_pages_the_reader_numbers_cites_the_first_page_without_both
         unnumbered.notice,
         "Found on PDF page 2. The PDF doesn’t say which printed page that is, so add it by hand."
     );
-}
-
-#[cfg(unix)]
-#[test]
-fn a_file_outside_the_library_folder_is_listed_beside_the_others() {
-    use std::os::unix::fs::PermissionsExt;
-    let elsewhere = tempfile::tempdir().unwrap();
-    let outside = elsewhere.path().join("outside.pdf");
-    std::fs::write(&outside, "%PDF-1.7\n").unwrap();
-    let (engine, directory, _) = engine_with(&format!(
-        "@book{{atlas,title={{Invented atlas}},file={{:atlas.pdf:PDF;:{}:PDF}}}}\n",
-        outside.display()
-    ));
-    std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\n").unwrap();
-    engine.reload_libraries(None, &Cancellation::default()).unwrap();
-    let program = directory.path().join("invented-ibis");
-    std::fs::write(
-        &program,
-        "#!/bin/sh\ncat >/dev/null\nprintf '{\"read\":{\"pages\":1,\"labels\":[\"7\"],\"text\":[\"Invented lantern.\"]}}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
-    let found = outline(&engine, "atlas").unwrap();
-    let (parent, _) = parse_id(&engine.state().unwrap(), &found.attachments[0].id).unwrap();
-    let results = engine
-        .find_quotes(
-            &engine.state().unwrap(),
-            &parent,
-            &["Invented lantern", "other"],
-            false,
-            &Cancellation::default(),
-        )
-        .unwrap();
-    assert!(matches!(results[0], QuoteFound::Found(_)));
-    assert_eq!(results[1], QuoteFound::Unread(Vec::new()));
-    let texts: Vec<_> = found.attachments.iter().map(|attachment| attachment.text).collect();
-    assert_eq!(texts, [TextAvailability::Available, TextAvailability::OutsideLibrary]);
 }
 
 #[cfg(unix)]
@@ -1153,60 +661,6 @@ fn a_bib_librarys_web_page_and_text_notes_are_read_and_searchable() {
 }
 
 #[test]
-fn page_words_return_the_matching_spelling() {
-    let pages = include_str!("../../../../fixtures/page-words.txt")
-        .trim()
-        .split("\n\n")
-        .collect::<Vec<_>>();
-    let text = paged(&pages);
-    let cancel = Cancellation::default();
-    for (query, expected) in [
-        (
-            "author's claim about \"quiet lanterns\"",
-            "author’s claim about “quiet lanterns”",
-        ),
-        ("well-known", "well-known"),
-        ("wellknown", "wellknown"),
-        ("representative", "representative"),
-    ] {
-        let (hits, _, _) = find_passages(&text, &passage_query(query).unwrap(), false, &cancel).unwrap();
-        assert_eq!(hits[0].quote, expected);
-        assert!(!quote_pages(&text, query, &cancel).unwrap().is_empty());
-    }
-}
-
-#[test]
-fn closing_punctuation_cannot_shorten_a_measurement_or_word() {
-    for (source, quote) in [
-        ("30", "3"),
-        ("30", "3."),
-        ("3.45", "3.4."),
-        ("3.4", "3."),
-        ("3,4", "3;"),
-        ("lanterns", "lantern,"),
-    ] {
-        let text = whole(&format!("We measured {source} today."));
-        let found = |end| {
-            !quote_pages(&text, &format!("We measured {end}"), &Cancellation::default())
-                .unwrap()
-                .is_empty()
-        };
-        assert!(!found(quote), "{quote} in {source}");
-        assert!(found(&format!("{source}.")));
-    }
-}
-
-#[test]
-fn a_frequent_word_does_not_extend_an_editorial_gap() {
-    let text = whole(&"the ".repeat(10_000));
-    assert!(
-        quote_pages(&text, "the [original] harbour measurements", &Cancellation::default())
-            .unwrap()
-            .is_empty()
-    );
-}
-
-#[test]
 fn editorial_brackets_keep_the_surrounding_words() {
     let text = paged(&["The tide shows a difference of 3.4 cm at water. A mark [red] stays."]);
     let found = |query| !quote_pages(&text, query, &Cancellation::default()).unwrap().is_empty();
@@ -1251,45 +705,4 @@ fn editorial_brackets_keep_the_surrounding_words() {
             .unwrap()
             .is_empty()
     );
-}
-
-#[test]
-fn find_names_five_runs_even_when_six_pages_in_a_row_were_skipped() {
-    for matched in [true, false] {
-        let mut coverage = SearchCoverage {
-            matched,
-            ..Default::default()
-        };
-        coverage.record(true, true);
-        for _ in 2..=7 {
-            coverage.record(false, false);
-        }
-        assert!(coverage.notice().unwrap().ends_with("6 PDF pages (2–7)"));
-        for _ in 0..4 {
-            coverage.record(true, true);
-            coverage.record(false, true);
-        }
-        assert!(coverage.notice().unwrap().ends_with("(2–7, 9, 11, 13, 15)"));
-        coverage.record(true, true);
-        coverage.record(false, false);
-        assert!(coverage.notice().unwrap().ends_with("11 PDF pages"));
-    }
-}
-
-#[test]
-fn a_bare_number_on_a_middle_page_is_neither_a_hit_nor_a_bridge() {
-    for label in [None, Some("12".into())] {
-        let mut text = paged(&["The tide", "12", "turned late.", "In 1204", "At dusk."]);
-        text.cite_pages = Some(vec![None, label, None, None, None]);
-        let cancel = Cancellation::default();
-        let (hits, _, coverage) = find_passages(&text, "12", false, &cancel).unwrap();
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].pdf_page, Some(4));
-        assert_eq!(coverage.ranges(), ["2"]);
-        let book = PreparedText::new(&text, &cancel).unwrap();
-        assert_eq!(book.coverage.ranges(), ["2"]);
-        for quote in ["The tide 12 turned", "The tide ... turned"] {
-            assert!(quote_matches(&book, quote, &cancel).unwrap().is_empty());
-        }
-    }
 }

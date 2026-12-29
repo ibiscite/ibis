@@ -40,9 +40,9 @@ pub(super) struct Browser {
     pub reading: Cell<bool>,
     pub pending: RefCell<std::collections::VecDeque<HomeLibraryChange>>,
     pub source_generation: Cell<u64>,
-    pub merge: RefCell<Option<Rc<super::merge_review::Sheet>>>,
+    pub card: RefCell<Option<Rc<super::card::Sheet>>>,
     pub intake: RefCell<Option<adw::Dialog>>,
-    pub saves: RefCell<std::collections::VecDeque<(adw::Dialog, gtk::Label, HomeLibraryChange)>>,
+    pub saves: RefCell<std::collections::VecDeque<(adw::Dialog, gtk::Label, HomeWork)>>,
     pub saving: RefCell<Option<(adw::Dialog, gtk::Label)>>,
     updating_search: Cell<bool>,
 }
@@ -199,7 +199,7 @@ impl Home {
             .source_generation
             .set(self.library.source_generation.get() + 1);
         self.library.pending.take();
-        self.dismiss_merge();
+        self.dismiss_card();
         self.dismiss_library_share();
         if let Some(dialog) = self.library.intake.take() {
             dialog.force_close();
@@ -341,7 +341,7 @@ impl Home {
     }
 
     pub(super) fn next_files(&self) -> Option<HomeLibraryChange> {
-        if self.library.merge.borrow().is_some() || self.library.intake.borrow().is_some() {
+        if self.library.card.borrow().is_some() || self.library.intake.borrow().is_some() {
             return None;
         }
         self.library.pending.borrow_mut().pop_front()
@@ -358,14 +358,14 @@ impl Home {
     }
 
     /// Saves what a form or review holds, right away or after the work under way. The dialog stays until it is saved.
-    pub(super) fn save_from(self: &Rc<Self>, dialog: adw::Dialog, error: gtk::Label, change: HomeLibraryChange) {
+    pub(super) fn save_from(self: &Rc<Self>, dialog: adw::Dialog, error: gtk::Label, work: HomeWork) {
         dialog.set_can_close(false);
         if self.busy.get() {
-            self.library.saves.borrow_mut().push_back((dialog, error, change));
+            self.library.saves.borrow_mut().push_back((dialog, error, work));
             return;
         }
         self.library.saving.replace(Some((dialog, error)));
-        self.change_library(change);
+        self.run_in(work, HomeSection::Library);
     }
 
     pub(super) fn read_library(self: &Rc<Self>) {
@@ -1318,7 +1318,7 @@ impl Home {
         command(&add, "add", &common.add_reference, can, Box::new(Self::new_reference));
         let start: Run = Box::new(Self::start_references);
         command(&add, "start-references", &common.start_references, true, start);
-        let paste = |home: &Rc<Self>| home.intake_dialog(None);
+        let paste = |home: &Rc<Self>| home.intake_dialog();
         command(&add, "paste", &common.paste_to_add, can, Box::new(paste));
         let (prompt, extensions) = (words.import_files.clone(), model.library_import_extensions.clone());
         let import = move |home: &Rc<Self>| home.choose_import(&prompt, &extensions);

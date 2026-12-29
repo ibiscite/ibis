@@ -645,6 +645,10 @@ def check_tidy(window, frame, desktop, library, out, appearance):
 def capture(binary, scenario, appearance, out):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-shots-") as profile, ExitStack() as processes:
         environment = check.isolated_environment(profile)
+        # A picture taken halfway through an animation shows faults that are not there.
+        gtk = Path(environment["XDG_CONFIG_HOME"]) / "gtk-4.0/settings.ini"
+        gtk.parent.mkdir(parents=True, exist_ok=True)
+        gtk.write_text("[Settings]\ngtk-enable-animations=false\n")
         subprocess.run([binary.with_name("ibis"), "settings", "set", "appearance", appearance],
                        env=environment, check=True, stdout=subprocess.DEVNULL)
         library = {

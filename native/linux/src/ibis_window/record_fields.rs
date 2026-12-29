@@ -362,7 +362,7 @@ impl Home {
                     draft,
                     library: library.clone(),
                 };
-                home.save_from(dialog, error.clone(), change);
+                home.save_from(dialog, error.clone(), HomeWork::LibraryChange { change });
             }
         ));
         // Without this the keyboard starts on Cancel, and a typed space closes the form.

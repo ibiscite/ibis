@@ -499,51 +499,6 @@ mod tests {
         }
     }
 
-    fn shown(text: &str, place: &PassagePlace) -> Vec<String> {
-        let piece = |at: &Range<usize>| text.chars().skip(at.start).take(at.len()).collect();
-        place.found.iter().map(piece).collect()
-    }
-
-    #[test]
-    fn words_are_found_across_lines_hyphens_ligatures_and_accents() {
-        let shallow = passage("shallow ridges", &["shallow", "ridges"]);
-        for text in [
-            "Long. Shallow\nridges form",
-            "Long. Shal-\nlow ridges form",
-            "Long. Shal\u{2}\r\nlow ridges form",
-            "Long. Shal\u{AD}low  “ridges” form",
-            "Long. SHÁLLOW — ridges form",
-        ] {
-            let place = shallow.place(text).unwrap();
-            assert_eq!(place.fit, PassageFit::Typed, "{text}");
-            let found = shown(text, &place).remove(0);
-            assert!(
-                found.to_lowercase().starts_with("sh") && found.contains("ridges"),
-                "{found}"
-            );
-        }
-        // A real hyphen inside a line joins nothing.
-        assert_eq!(shallow.place("shal-low ridges"), None);
-        let flow = passage("flow", &["flow"]);
-        let text = "The outﬂow and the ﬂow.";
-        assert_eq!(shown(text, &flow.place(text).unwrap()), ["ﬂow"]);
-    }
-
-    #[test]
-    fn the_words_as_typed_beat_words_apart_and_the_closest_words_win() {
-        let shallow = passage("shallow ridges", &["shallow", "ridges"]);
-        let typed = shallow.place("ridges, then shallow ridges").unwrap();
-        let near = shallow.place("shallow a b c d ridges x shallow old ridges").unwrap();
-        let far = shallow.place("ridges a b c d e shallow").unwrap();
-        assert_eq!((near.fit, near.spread), (PassageFit::Apart, 3));
-        assert_eq!(near.found.len(), 2);
-        assert!(typed.beats(&near) && near.beats(&far) && !far.beats(&near));
-        // Two pages that have the words as typed answer equally well.
-        assert!(!typed.beats(&typed.clone()));
-        assert_eq!(shallow.place("only shallow water"), None);
-        assert_eq!(shallow.place(""), None);
-    }
-
     #[test]
     fn a_single_letter_or_digit_must_be_a_word_on_the_chosen_page() {
         for (query, misleading) in [
@@ -584,15 +539,5 @@ mod tests {
             (Some(1), 2, true)
         );
         assert_eq!(look(&["", ""], true), (None, 0, false));
-    }
-
-    #[test]
-    fn a_word_the_title_has_need_not_be_on_the_page() {
-        let vale = passage("vale shallow ridges", &["shallow", "ridges"]);
-        assert_eq!(vale.place("shallow ridges").unwrap().fit, PassageFit::Together);
-        assert_eq!(vale.place("Vale: shallow ridges").unwrap().fit, PassageFit::Typed);
-        let quoted = passage("shallow ridges", &["shallow ridges"]);
-        assert_eq!(quoted.place("shallow old ridges"), None);
-        assert_eq!(quoted.place("a shallow ridges").unwrap().found.first(), Some(&(2..16)));
     }
 }

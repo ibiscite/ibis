@@ -244,6 +244,8 @@ pub(crate) fn reference_row(
         .spacing(design::GAP_GROUP)
         .margin_start(design::GAP_GROUP)
         .margin_end(design::GAP_GROUP)
+        .margin_top(design::GAP_RELATED)
+        .margin_bottom(design::GAP_RELATED)
         .build();
     if let Some(icon) = icon {
         let icon = gtk::Image::from_icon_name(icon);
