@@ -78,7 +78,7 @@ impl Desk {
             .ability(&request, Language::English, &Cancellation::default());
         match answer?.value {
             AbilityAnswer::Change(change) => Ok(change),
-            AbilityAnswer::Rows(rows) => panic!("{rows:?}"),
+            other => panic!("{other:?}"),
         }
     }
 
