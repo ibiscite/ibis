@@ -1,8 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Question
-    url: https://github.com/ibiscite/ibis/discussions
-    about: Ask how to use Ibis in Discussions.
+  - name: Ask a question
+    url: https://github.com/ibiscite/ibis/discussions/categories/q-a
+    about: Start here if you are unsure where to ask.
+  - name: Talk through an idea
+    url: https://github.com/ibiscite/ibis/discussions/categories/ideas
+    about: Describe a task you wish were easier or join an existing conversation.
   - name: Security problem
     url: https://github.com/ibiscite/ibis/security/advisories/new
     about: Report vulnerabilities privately.

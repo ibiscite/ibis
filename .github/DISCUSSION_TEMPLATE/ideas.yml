@@ -1,0 +1,13 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One sentence is enough. Anyone can read this page. Use made-up examples and leave out private documents and library records.
+        [Report security problems privately](https://github.com/ibiscite/ibis/security/advisories/new).
+  - type: textarea
+    id: message
+    attributes:
+      label: What would make your work easier?
+      placeholder: I cite several papers at a time. I want to add them without opening the picker again.
+    validations:
+      required: true
